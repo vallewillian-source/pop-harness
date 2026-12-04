@@ -13,37 +13,31 @@ pub const REPORT_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Nivel {
+pub enum Level {
     Ok,
-    #[serde(rename = "aviso")]
     Warning,
-    #[serde(rename = "erro")]
     Error,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Check {
-    pub nome: String,
-    pub nivel: Nivel,
-    #[serde(rename = "detalhe")]
+    pub name: String,
+    pub level: Level,
     pub detail: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Binary {
-    pub nome: &'static str,
-    pub versao: &'static str,
+    pub name: &'static str,
+    pub version: &'static str,
     pub rustc: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Report {
-    #[serde(rename = "versao_relatorio")]
     pub report_version: u32,
     pub status: &'static str,
-    #[serde(rename = "binario")]
     pub binary: Binary,
-    #[serde(rename = "verificacoes")]
     pub checks: Vec<Check>,
 }
 
@@ -51,7 +45,7 @@ pub struct Report {
 pub struct Input<'a> {
     pub config: Result<&'a HarnessConfig, &'a ConfigError>,
     pub file: Option<&'a Path>,
-    pub segredos: &'a Secrets,
+    pub secrets: &'a Secrets,
     pub llm_key: Option<&'a Secret>,
     pub environment: Option<&'a crate::config::Environment>,
     pub agents_by_provider: Option<&'a [(String, u64)]>,
@@ -62,15 +56,15 @@ pub fn generate(input: Input<'_>) -> Report {
 
     match input.config {
         Err(error) => checks.push(Check {
-            nome: "configuração".to_owned(),
-            nivel: Nivel::Error,
+            name: "configuration".to_owned(),
+            level: Level::Error,
             detail: error.to_string(),
         }),
         Ok(config) => {
             checks.push(Check {
-                nome: "configuração".to_owned(),
-                nivel: Nivel::Ok,
-                detail: "valores válidos".to_owned(),
+                name: "configuration".to_owned(),
+                level: Level::Ok,
+                detail: "valid values".to_owned(),
             });
             checks.push(data_folder(&config.data.directory));
             checks.push(database_check("harness.db", &config.harness_db()));
@@ -85,7 +79,7 @@ pub fn generate(input: Input<'_>) -> Report {
 
     checks.push(required_variable(
         VAR_CIPHER,
-        input.segredos.cipher.is_some(),
+        input.secrets.cipher.is_some(),
     ));
     let llm_key_name = match input.config {
         Ok(config) => config.llm.api_key_env.as_str(),
@@ -95,28 +89,28 @@ pub fn generate(input: Input<'_>) -> Report {
     if jev_enabled {
         checks.push(required_variable(
             VAR_TYPESAFE,
-            input.segredos.typesafe.is_some(),
+            input.secrets.typesafe.is_some(),
         ));
     }
     if evolution_configured {
         checks.push(required_variable(
             VAR_EVOLUTION,
-            input.segredos.evolution.is_some(),
+            input.secrets.evolution.is_some(),
         ));
     }
 
     for check in &checks {
-        debug!("verificacao" = %check.nome, nivel = ?check.nivel, "verificação do doctor");
+        debug!("check" = %check.name, level = ?check.level, "doctor check");
     }
 
-    let has_error = checks.iter().any(|v| v.nivel == Nivel::Error);
+    let has_error = checks.iter().any(|v| v.level == Level::Error);
     Report {
         report_version: REPORT_VERSION,
-        status: if has_error { "erro" } else { "ok" },
+        status: if has_error { "error" } else { "ok" },
         binary: Binary {
-            nome: env!("CARGO_PKG_NAME"),
-            versao: env!("CARGO_PKG_VERSION"),
-            rustc: env!("POPH_RUSTC_VERSAO"),
+            name: env!("CARGO_PKG_NAME"),
+            version: env!("CARGO_PKG_VERSION"),
+            rustc: env!("POPH_RUSTC_VERSION"),
         },
         checks,
     }
@@ -124,89 +118,89 @@ pub fn generate(input: Input<'_>) -> Report {
 
 impl Report {
     pub fn has_error(&self) -> bool {
-        self.status == "erro"
+        self.status == "error"
     }
 
-    pub fn texto(&self) -> String {
-        let mut saida = String::from("POP Harness: diagnóstico do ambiente\n\n");
+    pub fn text(&self) -> String {
+        let mut output = String::from("POP Harness: environment diagnosis\n\n");
         for check in &self.checks {
-            let mark = match check.nivel {
-                Nivel::Ok => "[ok]   ",
-                Nivel::Warning => "[aviso]",
-                Nivel::Error => "[erro] ",
+            let mark = match check.level {
+                Level::Ok => "[ok]     ",
+                Level::Warning => "[warning]",
+                Level::Error => "[error]  ",
             };
-            saida.push_str(&format!("{mark} {}: {}\n", check.nome, check.detail));
+            output.push_str(&format!("{mark} {}: {}\n", check.name, check.detail));
         }
         let errors = self
             .checks
             .iter()
-            .filter(|v| v.nivel == Nivel::Error)
+            .filter(|v| v.level == Level::Error)
             .count();
         let warnings = self
             .checks
             .iter()
-            .filter(|v| v.nivel == Nivel::Warning)
+            .filter(|v| v.level == Level::Warning)
             .count();
-        saida.push('\n');
+        output.push('\n');
         if errors == 0 {
-            saida.push_str(&format!("Ambiente pronto ({warnings} aviso(s)).\n"));
+            output.push_str(&format!("Environment ready ({warnings} warning(s)).\n"));
         } else {
-            saida.push_str(&format!(
-                "{errors} erro(s) a corrigir ({warnings} aviso(s)).\n"
+            output.push_str(&format!(
+                "{errors} error(s) to fix ({warnings} warning(s)).\n"
             ));
         }
-        saida
+        output
     }
 
     pub fn json(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_else(|error| {
-            format!("{{\"versao_relatorio\":{REPORT_VERSION},\"status\":\"erro\",\"detalhe\":\"{error}\"}}")
+            format!("{{\"report_version\":{REPORT_VERSION},\"status\":\"erro\",\"detalhe\":\"{error}\"}}")
         })
     }
 }
 
 fn binary_check() -> Check {
     Check {
-        nome: "binário e toolchain".to_owned(),
-        nivel: Nivel::Ok,
+        name: "binary and toolchain".to_owned(),
+        level: Level::Ok,
         detail: format!(
-            "poph {}, compilado com {}",
+            "poph {}, compiled with {}",
             env!("CARGO_PKG_VERSION"),
-            env!("POPH_RUSTC_VERSAO")
+            env!("POPH_RUSTC_VERSION")
         ),
     }
 }
 
 fn file_check(file: Option<&Path>) -> Check {
-    let (nivel, detail) = match file {
+    let (level, detail) = match file {
         None => (
-            Nivel::Ok,
-            "nenhum arquivo indicado; usando padrões e ambiente".to_owned(),
+            Level::Ok,
+            "no file given; using defaults and environment".to_owned(),
         ),
-        Some(path) if path.is_file() => (Nivel::Ok, format!("lido de {}", path.display())),
-        Some(path) => (Nivel::Error, format!("{} não encontrado", path.display())),
+        Some(path) if path.is_file() => (Level::Ok, format!("read from {}", path.display())),
+        Some(path) => (Level::Error, format!("{} not found", path.display())),
     };
     Check {
-        nome: "arquivo de configuração".to_owned(),
-        nivel,
+        name: "configuration file".to_owned(),
+        level,
         detail,
     }
 }
 
 fn provider_checks(config: &HarnessConfig, input: Input<'_>) -> Vec<Check> {
     let mut checks = Vec::new();
-    for (nome, sobreposicao) in &config.providers {
+    for (name, sobreposicao) in &config.providers {
         let efetivo = sobreposicao.effective(&config.llm);
-        let chave = match input.environment {
+        let key = match input.environment {
             Some(environment) => config::llm_key(environment, &efetivo.api_key_env),
             None => None,
         };
-        let (nivel, key_text) = match (input.environment, chave.is_some()) {
-            (None, _) => (Nivel::Ok, String::new()),
-            (Some(_), true) => (Nivel::Ok, format!("chave {} definida", efetivo.api_key_env)),
+        let (level, key_text) = match (input.environment, key.is_some()) {
+            (None, _) => (Level::Ok, String::new()),
+            (Some(_), true) => (Level::Ok, format!("key {} set", efetivo.api_key_env)),
             (Some(_), false) => (
-                Nivel::Warning,
-                format!("chave {} ausente no ambiente", efetivo.api_key_env),
+                Level::Warning,
+                format!("key {} missing from the environment", efetivo.api_key_env),
             ),
         };
         let suffix = if key_text.is_empty() {
@@ -215,10 +209,10 @@ fn provider_checks(config: &HarnessConfig, input: Input<'_>) -> Vec<Check> {
             format!(" · {key_text}")
         };
         checks.push(Check {
-            nome: format!("provedor {nome}"),
-            nivel,
+            name: format!("provider {name}"),
+            level,
             detail: format!(
-                "{} · {} chamadas simultâneas{suffix}",
+                "{} · {} concurrent calls{suffix}",
                 efetivo.url_base, efetivo.concurrent_calls
             ),
         });
@@ -238,10 +232,10 @@ fn provider_checks(config: &HarnessConfig, input: Input<'_>) -> Vec<Check> {
     }
     if !orphans.is_empty() {
         checks.push(Check {
-            nome: "provedor dos agentes".to_owned(),
-            nivel: Nivel::Warning,
+            name: "agents provider".to_owned(),
+            level: Level::Warning,
             detail: format!(
-                "{} agente(s) apontam para provedor inexistente: {}",
+                "{} agent(s) point to a nonexistent provider: {}",
                 orphans.len(),
                 orphans.join(", ")
             ),
@@ -250,51 +244,51 @@ fn provider_checks(config: &HarnessConfig, input: Input<'_>) -> Vec<Check> {
     checks
 }
 
-fn data_folder(diretorio: &Path) -> Check {
-    let path = std::path::absolute(diretorio).unwrap_or_else(|_| diretorio.to_path_buf());
-    let (nivel, detail) = if path.is_dir() {
+fn data_folder(directory: &Path) -> Check {
+    let path = std::path::absolute(directory).unwrap_or_else(|_| directory.to_path_buf());
+    let (level, detail) = if path.is_dir() {
         if gravavel(&path) {
             (
-                Nivel::Ok,
-                format!("{} existe e aceita escrita", path.display()),
+                Level::Ok,
+                format!("{} exists and accepts writes", path.display()),
             )
         } else {
             (
-                Nivel::Error,
-                format!("{} existe, mas não aceita escrita", path.display()),
+                Level::Error,
+                format!("{} exists, but does not accept writes", path.display()),
             )
         }
     } else if path.exists() {
         (
-            Nivel::Error,
-            format!("{} existe e não é uma pasta", path.display()),
+            Level::Error,
+            format!("{} exists and is not a folder", path.display()),
         )
     } else {
         match path.ancestors().skip(1).find(|parent| parent.is_dir()) {
             Some(parent) if gravavel(parent) => (
-                Nivel::Ok,
+                Level::Ok,
                 format!(
-                    "{} ainda não existe; será criada (a pasta acima aceita escrita)",
+                    "{} does not exist yet; it will be created (the folder above accepts writes)",
                     path.display()
                 ),
             ),
             Some(parent) => (
-                Nivel::Error,
+                Level::Error,
                 format!(
-                    "{} não existe e {} não aceita escrita",
+                    "{} does not exist and {} does not accept writes",
                     path.display(),
                     parent.display()
                 ),
             ),
             None => (
-                Nivel::Error,
-                format!("{} não tem pasta-pai existente", path.display()),
+                Level::Error,
+                format!("{} has no existing parent folder", path.display()),
             ),
         }
     };
     Check {
-        nome: "pasta de dados".to_owned(),
-        nivel,
+        name: "data folder".to_owned(),
+        level,
         detail,
     }
 }
@@ -306,90 +300,96 @@ fn gravavel(folder: &Path) -> bool {
     ok
 }
 
-fn database_check(nome: &str, path: &Path) -> Check {
-    let nome = format!("banco {nome}");
-    let (nivel, detail) = if !path.exists() {
+fn database_check(name: &str, path: &Path) -> Check {
+    let name = format!("database {name}");
+    let (level, detail) = if !path.exists() {
         (
-            Nivel::Warning,
+            Level::Warning,
             format!(
-                "{} ainda não existe; crie com `poph migrate`",
+                "{} does not exist yet; create it with `poph migrate`",
                 path.display()
             ),
         )
     } else if path.is_dir() {
         (
-            Nivel::Error,
-            format!("{} é uma pasta, não um banco", path.display()),
+            Level::Error,
+            format!("{} is a folder, not a database", path.display()),
         )
     } else {
         match poph_store::file_version(path) {
-            Ok(Some(versao)) => (
-                Nivel::Ok,
-                format!("formato SQLite, esquema versão {versao}"),
+            Ok(Some(version)) => (
+                Level::Ok,
+                format!("SQLite format, schema version {version}"),
             ),
             Ok(None) => (
-                Nivel::Warning,
+                Level::Warning,
                 format!(
-                    "{} existe, mas ainda não foi migrado; rode `poph migrate`",
+                    "{} exists, but has not been migrated yet; run `poph migrate`",
                     path.display()
                 ),
             ),
-            Err(motivo) => (
-                Nivel::Error,
-                format!("{} não é um banco SQLite válido: {motivo}", path.display()),
+            Err(reason) => (
+                Level::Error,
+                format!(
+                    "{} is not a valid SQLite database: {reason}",
+                    path.display()
+                ),
             ),
         }
     };
     Check {
-        nome,
-        nivel,
+        name,
+        level,
         detail,
     }
 }
 
-fn flow_checks(fluxos: &poph_types::FlowsConfig) -> Vec<Check> {
-    let (nivel, detail) = if fluxos.enabled {
-        (Nivel::Ok, "sim: o motor de fluxos roda".to_owned())
+fn flow_checks(flows: &poph_types::FlowsConfig) -> Vec<Check> {
+    let (level, detail) = if flows.enabled {
+        (Level::Ok, "yes: the flow engine runs".to_owned())
     } else {
         (
-            Nivel::Warning,
-            "não: o motor de fluxos está desligado; as Fichas continuam sendo criadas".to_owned(),
+            Level::Warning,
+            "no: the flow engine is disabled; the Cases are still created".to_owned(),
         )
     };
     vec![
         Check {
-            nome: "fluxos.ativo".to_owned(),
-            nivel,
+            name: "flows.active".to_owned(),
+            level,
             detail,
         },
         Check {
-            nome: "fluxos.tetos".to_owned(),
-            nivel: Nivel::Ok,
+            name: "flows.caps".to_owned(),
+            level: Level::Ok,
             detail: format!(
-                "fluxos por org {}; script {} bytes; nós {}; dados {} bytes; passos de regra {}; \
-                 memória de regra {} bytes; saltos de decisão {}; cache de revisões {} MB",
-                fluxos.max_flows_per_org,
-                fluxos.max_source_bytes,
-                fluxos.max_nodes,
-                fluxos.max_data_bytes,
-                fluxos.max_rule_ticks,
-                fluxos.max_rule_heap,
-                fluxos.max_decision_hops,
-                fluxos.revision_cache_mb,
+                "flows per org {}; script {} bytes; nodes {}; data {} bytes; rule steps {}; \
+                 rule memory {} bytes; decision hops {}; revision cache {} MB",
+                flows.max_flows_per_org,
+                flows.max_source_bytes,
+                flows.max_nodes,
+                flows.max_data_bytes,
+                flows.max_rule_ticks,
+                flows.max_rule_heap,
+                flows.max_decision_hops,
+                flows.revision_cache_mb,
             ),
         },
     ]
 }
 
-fn required_variable(nome: &str, presente: bool) -> Check {
-    let (nivel, detail) = if presente {
-        (Nivel::Ok, "definida (valor não exibido)".to_owned())
+fn required_variable(name: &str, presente: bool) -> Check {
+    let (level, detail) = if presente {
+        (Level::Ok, "set (value not shown)".to_owned())
     } else {
-        (Nivel::Error, format!("ausente; defina {nome} no ambiente"))
+        (
+            Level::Error,
+            format!("missing; set {name} in the environment"),
+        )
     };
     Check {
-        nome: format!("variável {nome}"),
-        nivel,
+        name: format!("variable {name}"),
+        level,
         detail,
     }
 }
@@ -411,13 +411,13 @@ mod tests {
                 .map(|d| d.as_nanos())
                 .unwrap_or(0)
         ));
-        fs::create_dir_all(&folder).expect("cria pasta de teste");
+        fs::create_dir_all(&folder).expect("creates test folder");
         folder
     }
 
     fn config_em(folder: &Path) -> HarnessConfig {
         let mut config = HarnessConfig::default();
-        config.data.directory = folder.join("dados");
+        config.data.directory = folder.join("data");
         config
     }
 
@@ -432,12 +432,12 @@ mod tests {
         Secret::new("SEGREDO-LLM-XYZ-2".to_owned())
     }
 
-    fn achar<'a>(report: &'a Report, nome: &str) -> &'a Check {
+    fn achar<'a>(report: &'a Report, name: &str) -> &'a Check {
         report
             .checks
             .iter()
-            .find(|v| v.nome == nome)
-            .unwrap_or_else(|| panic!("verificação {nome} não encontrada"))
+            .find(|v| v.name == name)
+            .unwrap_or_else(|| panic!("check {name} not found"))
     }
 
     #[test]
@@ -447,24 +447,24 @@ mod tests {
         let report = generate(Input {
             config: Ok(&config),
             file: None,
-            segredos: &full_secrets(),
+            secrets: &full_secrets(),
             llm_key: Some(&llm_key_for_test()),
             environment: None,
             agents_by_provider: None,
         });
-        assert!(!report.has_error(), "{}", report.texto());
-        assert_eq!(achar(&report, "banco harness.db").nivel, Nivel::Warning);
-        assert_eq!(achar(&report, "banco rag.db").nivel, Nivel::Warning);
+        assert!(!report.has_error(), "{}", report.text());
+        assert_eq!(achar(&report, "database harness.db").level, Level::Warning);
+        assert_eq!(achar(&report, "database rag.db").level, Level::Warning);
     }
 
     #[test]
     fn doctor_lists_providers_and_warns_missing_provider() {
-        let folder = temp_folder("provedores");
+        let folder = temp_folder("providers");
         let mut config = config_em(&folder);
         config.providers.insert(
-            "openai-forte".to_owned(),
+            "openai-strong".to_owned(),
             poph_types::ProviderConfig {
-                url_base: Some("https://api.exemplo.com/v1".to_owned()),
+                url_base: Some("https://api.example.com/v1".to_owned()),
                 concurrent_calls: Some(4),
                 ..poph_types::ProviderConfig::default()
             },
@@ -475,42 +475,42 @@ mod tests {
         ]);
         let agents = vec![
             ("antigravity2api".to_owned(), 1_u64),
-            ("openai-forte".to_owned(), 2_u64),
-            ("sumiu-do-toml".to_owned(), 3_u64),
+            ("openai-strong".to_owned(), 2_u64),
+            ("gone-from-toml".to_owned(), 3_u64),
         ];
         let report = generate(Input {
             config: Ok(&config),
             file: None,
-            segredos: &full_secrets(),
+            secrets: &full_secrets(),
             llm_key: Some(&llm_key_for_test()),
             environment: Some(&environment),
             agents_by_provider: Some(&agents),
         });
 
-        let line = achar(&report, "provedor openai-forte");
-        assert_eq!(line.nivel, Nivel::Ok, "{}", line.detail);
+        let line = achar(&report, "provider openai-strong");
+        assert_eq!(line.level, Level::Ok, "{}", line.detail);
         assert!(
-            line.detail.contains("https://api.exemplo.com/v1"),
+            line.detail.contains("https://api.example.com/v1"),
             "{}",
             line.detail
         );
         assert!(
-            line.detail.contains("4 chamadas simultâneas"),
+            line.detail.contains("4 concurrent calls"),
             "{}",
             line.detail
         );
         assert!(line.detail.contains(VAR_ANTIGRAVITY), "{}", line.detail);
-        assert!(line.detail.contains("definida"), "{}", line.detail);
+        assert!(line.detail.contains("set"), "{}", line.detail);
 
-        let orphans = achar(&report, "provedor dos agentes");
-        assert_eq!(orphans.nivel, Nivel::Warning);
+        let orphans = achar(&report, "agents provider");
+        assert_eq!(orphans.level, Level::Warning);
         assert!(
-            orphans.detail.contains("sumiu-do-toml"),
+            orphans.detail.contains("gone-from-toml"),
             "{}",
             orphans.detail
         );
         assert!(
-            !orphans.detail.contains("openai-forte"),
+            !orphans.detail.contains("openai-strong"),
             "{}",
             orphans.detail
         );
@@ -518,103 +518,99 @@ mod tests {
 
     #[test]
     fn doctor_lists_flows_enabled_and_caps() {
-        let folder = temp_folder("fluxos");
+        let folder = temp_folder("flows");
         let config = config_em(&folder);
         let report = generate(Input {
             config: Ok(&config),
             file: None,
-            segredos: &full_secrets(),
+            secrets: &full_secrets(),
             llm_key: Some(&llm_key_for_test()),
             environment: None,
             agents_by_provider: None,
         });
-        let ativo = achar(&report, "fluxos.ativo");
-        assert_eq!(ativo.nivel, Nivel::Ok);
-        assert!(ativo.detail.starts_with("sim"), "{}", ativo.detail);
-        let caps = achar(&report, "fluxos.tetos");
+        let active = achar(&report, "flows.active");
+        assert_eq!(active.level, Level::Ok);
+        assert!(active.detail.starts_with("yes"), "{}", active.detail);
+        let caps = achar(&report, "flows.caps");
         assert!(
-            caps.detail.contains("cache de revisões 16 MB"),
+            caps.detail.contains("revision cache 16 MB"),
             "{}",
             caps.detail
         );
-        assert!(caps.detail.contains("nós 60"), "{}", caps.detail);
-        assert!(
-            caps.detail.contains("saltos de decisão 10"),
-            "{}",
-            caps.detail
-        );
-        assert!(report.texto().contains("fluxos.tetos"));
+        assert!(caps.detail.contains("nodes 60"), "{}", caps.detail);
+        assert!(caps.detail.contains("decision hops 10"), "{}", caps.detail);
+        assert!(report.text().contains("flows.caps"));
     }
 
     #[test]
     fn doctor_warns_flow_engine_disabled_without_error() {
-        let folder = temp_folder("fluxos-off");
+        let folder = temp_folder("flows-off");
         let mut config = config_em(&folder);
         config.flows.enabled = false;
         let report = generate(Input {
             config: Ok(&config),
             file: None,
-            segredos: &full_secrets(),
+            secrets: &full_secrets(),
             llm_key: Some(&llm_key_for_test()),
             environment: None,
             agents_by_provider: None,
         });
-        let ativo = achar(&report, "fluxos.ativo");
-        assert_eq!(ativo.nivel, Nivel::Warning);
-        assert!(ativo.detail.starts_with("não"), "{}", ativo.detail);
-        assert!(!report.has_error(), "{}", report.texto());
+        let active = achar(&report, "flows.active");
+        assert_eq!(active.level, Level::Warning);
+        assert!(active.detail.starts_with("no"), "{}", active.detail);
+        assert!(!report.has_error(), "{}", report.text());
     }
 
     #[test]
     fn missing_variable_is_error_naming_it() {
-        let folder = temp_folder("sem-cifra");
+        let folder = temp_folder("no-cipher");
         let config = config_em(&folder);
-        let segredos = crate::config::secrets(&Environment::from([(
+        let secrets = crate::config::secrets(&Environment::from([(
             VAR_ANTIGRAVITY.to_owned(),
             "SEGREDO-LLM-XYZ-2".to_owned(),
         )]));
         let report = generate(Input {
             config: Ok(&config),
             file: None,
-            segredos: &segredos,
+            secrets: &secrets,
             llm_key: Some(&llm_key_for_test()),
             environment: None,
             agents_by_provider: None,
         });
         assert!(report.has_error());
-        let v = achar(&report, "variável POPH_CHAVE_CIFRA");
-        assert_eq!(v.nivel, Nivel::Error);
-        assert!(v.detail.contains("POPH_CHAVE_CIFRA"));
+        let v = achar(&report, "variable POPH_CIPHER_KEY");
+        assert_eq!(v.level, Level::Error);
+        assert!(v.detail.contains("POPH_CIPHER_KEY"));
     }
 
     #[test]
     fn llm_key_name_comes_from_config() {
-        let folder = temp_folder("chave-llm");
+        let folder = temp_folder("llm-key");
         let mut config = config_em(&folder);
-        config.llm.api_key_env = "MINHA_CHAVE_LLM".to_owned();
+        config.llm.api_key_env = "MY_LLM_KEY".to_owned();
         let report = generate(Input {
             config: Ok(&config),
             file: None,
-            segredos: &full_secrets(),
+            secrets: &full_secrets(),
             llm_key: None,
             environment: None,
             agents_by_provider: None,
         });
-        let v = achar(&report, "variável MINHA_CHAVE_LLM");
-        assert_eq!(v.nivel, Nivel::Error);
-        assert!(v.detail.contains("MINHA_CHAVE_LLM"), "{}", v.detail);
-        assert!(!report.texto().contains("variável ANTIGRAVITY_API_KEY"));
+        let v = achar(&report, "variable MY_LLM_KEY");
+        assert_eq!(v.level, Level::Error);
+        assert!(v.detail.contains("MY_LLM_KEY"), "{}", v.detail);
+        assert!(!report.text().contains("variable ANTIGRAVITY_API_KEY"));
     }
 
     #[test]
     fn jev_key_required_only_with_jev_enabled() {
         let folder = temp_folder("jev");
         let mut config = config_em(&folder);
-        let segredos = full_secrets();
+        let secrets = full_secrets();
         let disabled = generate(Input {
             config: Ok(&config),
             file: None,
-            segredos: &segredos,
+            secrets: &secrets,
             llm_key: Some(&llm_key_for_test()),
             environment: None,
             agents_by_provider: None,
@@ -623,41 +619,41 @@ mod tests {
             disabled
                 .checks
                 .iter()
-                .all(|v| v.nome != "variável TYPESAFE_API_KEY")
+                .all(|v| v.name != "variable TYPESAFE_API_KEY")
         );
         config.jev.enabled = true;
         let enabled = generate(Input {
             config: Ok(&config),
             file: None,
-            segredos: &segredos,
+            secrets: &secrets,
             llm_key: Some(&llm_key_for_test()),
             environment: None,
             agents_by_provider: None,
         });
         assert_eq!(
-            achar(&enabled, "variável TYPESAFE_API_KEY").nivel,
-            Nivel::Error
+            achar(&enabled, "variable TYPESAFE_API_KEY").level,
+            Level::Error
         );
     }
 
     #[test]
     fn secret_never_appears_in_text_or_json() {
-        let folder = temp_folder("segredo");
+        let folder = temp_folder("secret");
         let config = config_em(&folder);
-        let segredos = full_secrets();
+        let secrets = full_secrets();
         let report = generate(Input {
             config: Ok(&config),
             file: None,
-            segredos: &segredos,
+            secrets: &secrets,
             llm_key: Some(&llm_key_for_test()),
             environment: None,
             agents_by_provider: None,
         });
-        let texto = report.texto();
+        let text = report.text();
         let json = report.json();
         for value in ["SEGREDO-CIFRA-XYZ-1", "SEGREDO-LLM-XYZ-2"] {
-            assert!(!texto.contains(value), "vazou no texto");
-            assert!(!json.contains(value), "vazou no JSON");
+            assert!(!text.contains(value), "leaked in the text");
+            assert!(!json.contains(value), "leaked in the JSON");
         }
     }
 
@@ -668,81 +664,81 @@ mod tests {
         let report = generate(Input {
             config: Ok(&config),
             file: None,
-            segredos: &full_secrets(),
+            secrets: &full_secrets(),
             llm_key: Some(&llm_key_for_test()),
             environment: None,
             agents_by_provider: None,
         });
-        let value: serde_json::Value = serde_json::from_str(&report.json()).expect("JSON válido");
-        assert_eq!(value["versao_relatorio"], 1);
+        let value: serde_json::Value = serde_json::from_str(&report.json()).expect("valid JSON");
+        assert_eq!(value["report_version"], 1);
         assert_eq!(value["status"], "ok");
-        assert_eq!(value["binario"]["nome"], "poph");
-        assert!(value["verificacoes"].is_array());
-        let first = &value["verificacoes"][0];
-        assert!(first["nome"].is_string());
-        assert!(["ok", "aviso", "erro"].contains(&first["nivel"].as_str().unwrap_or("")));
+        assert_eq!(value["binary"]["name"], "poph");
+        assert!(value["checks"].is_array());
+        let first = &value["checks"][0];
+        assert!(first["name"].is_string());
+        assert!(["ok", "warning", "error"].contains(&first["level"].as_str().unwrap_or("")));
     }
 
     #[test]
     fn migrated_database_shows_schema_version() {
-        let folder = temp_folder("banco");
+        let folder = temp_folder("database");
         let harness = folder.join("harness.db");
         let rag = folder.join("rag.db");
-        let store = poph_store::Store::open_at(&harness, &rag).expect("cria os bancos");
+        let store = poph_store::Store::open_at(&harness, &rag).expect("creates the databases");
         drop(store);
 
         let v = database_check("harness.db", &harness);
-        assert_eq!(v.nivel, Nivel::Ok, "{}", v.detail);
-        let expected = format!("versão {}", poph_store::harness_target_version());
+        assert_eq!(v.level, Level::Ok, "{}", v.detail);
+        let expected = format!("version {}", poph_store::harness_target_version());
         assert!(v.detail.contains(&expected), "{}", v.detail);
 
         let r = database_check("rag.db", &rag);
-        assert_eq!(r.nivel, Nivel::Ok, "{}", r.detail);
-        assert!(r.detail.contains("versão 0"), "{}", r.detail);
+        assert_eq!(r.level, Level::Ok, "{}", r.detail);
+        assert!(r.detail.contains("version 0"), "{}", r.detail);
     }
 
     #[test]
     fn unmigrated_database_is_warning() {
-        let folder = temp_folder("sem-migracao");
+        let folder = temp_folder("no-migration");
         let path = folder.join("rag.db");
-        fs::write(&path, b"").expect("escreve arquivo vazio");
+        fs::write(&path, b"").expect("writes empty file");
         let v = database_check("rag.db", &path);
-        assert_eq!(v.nivel, Nivel::Warning, "{}", v.detail);
+        assert_eq!(v.level, Level::Warning, "{}", v.detail);
         assert!(v.detail.contains("poph migrate"), "{}", v.detail);
     }
 
     #[test]
     fn non_sqlite_file_is_error() {
-        let folder = temp_folder("lixo");
+        let folder = temp_folder("junk");
         let path = folder.join("rag.db");
-        fs::write(&path, b"isto nao e um banco").expect("escreve");
-        assert_eq!(database_check("rag.db", &path).nivel, Nivel::Error);
+        fs::write(&path, b"this is not a database").expect("writes");
+        assert_eq!(database_check("rag.db", &path).level, Level::Error);
     }
 
     #[test]
     fn data_folder_as_file_is_error() {
-        let folder = temp_folder("arquivo-no-lugar");
-        let path = folder.join("dados");
-        fs::write(&path, b"x").expect("escreve");
-        assert_eq!(data_folder(&path).nivel, Nivel::Error);
+        let folder = temp_folder("file-in-place");
+        let path = folder.join("data");
+        fs::write(&path, b"x").expect("writes");
+        assert_eq!(data_folder(&path).level, Level::Error);
     }
 
     #[test]
     fn config_error_appears_in_report() {
         let error = ConfigError::Key {
             origin: "poph.toml".to_owned(),
-            key: "servidor.portaa".to_owned(),
+            key: "server.portaa".to_owned(),
             reason: "unknown field".to_owned(),
         };
         let report = generate(Input {
             config: Err(&error),
             file: None,
-            segredos: &full_secrets(),
+            secrets: &full_secrets(),
             llm_key: Some(&llm_key_for_test()),
             environment: None,
             agents_by_provider: None,
         });
         assert!(report.has_error());
-        assert!(report.texto().contains("servidor.portaa"));
+        assert!(report.text().contains("server.portaa"));
     }
 }

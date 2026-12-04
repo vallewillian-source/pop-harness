@@ -2,7 +2,7 @@ use poph_types::{DomainError, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{NewOrg, Org, OrgChange, Page, Status};
 use crate::repos::{column_id, column_status, column_u64};
 
@@ -12,7 +12,7 @@ const COLUMNS: &str =
 pub struct Orgs<'a>(pub(crate) &'a Store);
 
 impl Orgs<'_> {
-    pub fn create(&self, fresh: NewOrg) -> Resultado<Org> {
+    pub fn create(&self, fresh: NewOrg) -> TransitionOutcome<Org> {
         self.create_with_external_tenant(fresh, None)
     }
 
@@ -20,7 +20,7 @@ impl Orgs<'_> {
         &self,
         fresh: NewOrg,
         external_tenant_id: Option<String>,
-    ) -> Resultado<Org> {
+    ) -> TransitionOutcome<Org> {
         let id = OrgId::generate();
         let now = self.0.now();
         let config_json = if fresh.config_json.trim().is_empty() {
@@ -44,12 +44,12 @@ impl Orgs<'_> {
         self.get(id)
     }
 
-    pub fn get(&self, id: OrgId) -> Resultado<Org> {
-        let texto = id.to_string();
+    pub fn get(&self, id: OrgId) -> TransitionOutcome<Org> {
+        let text = id.to_string();
         let found = self.0.read(move |conn| {
             conn.query_row(
                 &format!("SELECT {COLUMNS} FROM orgs WHERE id = ?1"),
-                params![texto],
+                params![text],
                 row,
             )
             .optional()
@@ -58,7 +58,7 @@ impl Orgs<'_> {
         super::require(found, "org", &id.to_string())
     }
 
-    pub fn by_slug(&self, slug: &str) -> Resultado<Org> {
+    pub fn by_slug(&self, slug: &str) -> TransitionOutcome<Org> {
         let procurado = slug.to_owned();
         let filter = procurado.clone();
         let found = self.0.read(move |conn| {
@@ -73,7 +73,7 @@ impl Orgs<'_> {
         super::require(found, "org", &slug_for_id(filter))
     }
 
-    pub fn by_external_tenant(&self, external_tenant_id: &str) -> Resultado<Option<Org>> {
+    pub fn by_external_tenant(&self, external_tenant_id: &str) -> TransitionOutcome<Option<Org>> {
         let wanted = external_tenant_id.to_owned();
         self.0.read(move |conn| {
             conn.query_row(
@@ -86,7 +86,7 @@ impl Orgs<'_> {
         })
     }
 
-    pub fn list(&self, page: Page) -> Resultado<Vec<Org>> {
+    pub fn list(&self, page: Page) -> TransitionOutcome<Vec<Org>> {
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
         self.0.read(move |conn| {
@@ -104,7 +104,7 @@ impl Orgs<'_> {
         })
     }
 
-    pub fn update(&self, id: OrgId, expected: u64, change: OrgChange) -> Resultado<Org> {
+    pub fn update(&self, id: OrgId, expected: u64, change: OrgChange) -> TransitionOutcome<Org> {
         self.update_with_external_tenant(id, expected, change, None)
     }
 
@@ -114,7 +114,7 @@ impl Orgs<'_> {
         expected: u64,
         change: OrgChange,
         external_tenant_id: Option<String>,
-    ) -> Resultado<Org> {
+    ) -> TransitionOutcome<Org> {
         let now = self.0.now();
         let text_id = id.to_string();
         let status = change.status.map(Status::as_text);
@@ -150,9 +150,9 @@ impl Orgs<'_> {
         self.get(id)
     }
 
-    pub fn delete(&self, id: OrgId) -> Resultado<()> {
-        let texto = id.to_string();
-        let checked = texto.clone();
+    pub fn delete(&self, id: OrgId) -> TransitionOutcome<()> {
+        let text = id.to_string();
+        let checked = text.clone();
         let deleted = self.0.write(move |conn| {
             let agents: i64 = conn
                 .query_row(
@@ -166,7 +166,7 @@ impl Orgs<'_> {
                     entity: "org",
                     id: checked.clone(),
                     reason: format!(
-                        "{agents} agente(s) na org; exclua os agentes antes, ou confirme com --force"
+                        "{agents} agent(s) in the org; delete the agents first, or confirm with --force"
                     ),
                 }));
             }
@@ -182,9 +182,9 @@ impl Orgs<'_> {
         Ok(())
     }
 
-    pub fn delete_forced(&self, id: OrgId) -> Resultado<u64> {
-        let texto = id.to_string();
-        let checked = texto.clone();
+    pub fn delete_forced(&self, id: OrgId) -> TransitionOutcome<u64> {
+        let text = id.to_string();
+        let checked = text.clone();
         let (deleted, agents) = self.0.write(move |conn| {
             let agents: i64 = conn
                 .query_row(
@@ -201,7 +201,7 @@ impl Orgs<'_> {
         if deleted == 0 {
             return Err(StoreError::Domain(poph_types::DomainError::NotFound {
                 entity: "org",
-                id: texto,
+                id: text,
             }));
         }
         Ok(agents.max(0) as u64)
@@ -212,7 +212,7 @@ fn ensure_tenant_is_free(
     conn: &rusqlite::Connection,
     tenant: &str,
     ignore: Option<&str>,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     let taken: Option<String> = conn
         .query_row(
             "SELECT id FROM orgs WHERE external_tenant_id = ?1 AND (?2 IS NULL OR id <> ?2)",
@@ -232,13 +232,13 @@ fn ensure_tenant_is_free(
 }
 
 fn org_conflict(store: &Store, id: OrgId, expected: u64) -> StoreError {
-    let texto = id.to_string();
+    let text = id.to_string();
     let current: Result<Option<i64>, _> = store.read({
-        let texto = texto.clone();
+        let text = text.clone();
         move |conn| {
             conn.query_row(
                 "SELECT version FROM orgs WHERE id = ?1",
-                params![texto],
+                params![text],
                 |row| row.get(0),
             )
             .optional()
@@ -248,13 +248,13 @@ fn org_conflict(store: &Store, id: OrgId, expected: u64) -> StoreError {
     match current {
         Ok(Some(current)) => StoreError::Domain(poph_types::DomainError::VersionConflict {
             entity: "org",
-            id: texto,
+            id: text,
             expected,
             current: current.max(0) as u64,
         }),
         _ => StoreError::Domain(poph_types::DomainError::NotFound {
             entity: "org",
-            id: texto,
+            id: text,
         }),
     }
 }

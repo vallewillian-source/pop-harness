@@ -12,7 +12,7 @@ use tokio::sync::oneshot;
 
 struct Scenario {
     dir: PathBuf,
-    dados: PathBuf,
+    data: PathBuf,
 }
 
 impl Scenario {
@@ -20,9 +20,9 @@ impl Scenario {
         let dir =
             std::env::temp_dir().join(format!("poph-token-api-{label}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let dados = dir.join("dados");
-        fs::create_dir_all(&dados).expect("pasta de dados");
-        Self { dir, dados }
+        let data = dir.join("dados");
+        fs::create_dir_all(&data).expect("pasta de dados");
+        Self { dir, data }
     }
 
     fn poph(&self, args: &[&str]) -> Output {
@@ -30,13 +30,13 @@ impl Scenario {
             .args(args)
             .current_dir(&self.dir)
             .env_clear()
-            .env("POPH_DADOS_DIRETORIO", &self.dados)
+            .env("POPH_DATA_DIRECTORY", &self.data)
             .output()
             .expect("executa o poph")
     }
 
     fn create_org(&self, slug: &str) -> String {
-        let saida = self.poph(&[
+        let output = self.poph(&[
             "--offline",
             "org",
             "create",
@@ -46,15 +46,15 @@ impl Scenario {
             slug,
             "--json",
         ]);
-        assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
-        json(&saida)["org"]["id"]
+        assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
+        json(&output)["org"]["id"]
             .as_str()
             .expect("id da org")
             .to_owned()
     }
 
     fn create_token(&self, slug: &str) -> String {
-        let saida = self.poph(&[
+        let output = self.poph(&[
             "--offline",
             "--org",
             slug,
@@ -64,8 +64,8 @@ impl Scenario {
             "api",
             "--json",
         ]);
-        assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
-        json(&saida)["valor_do_token"]
+        assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
+        json(&output)["valor_do_token"]
             .as_str()
             .expect("valor do token")
             .to_owned()
@@ -73,23 +73,23 @@ impl Scenario {
 
     async fn start_server(&self) -> (String, oneshot::Sender<()>) {
         let mut config = HarnessConfig::default();
-        config.data.directory = self.dados.clone();
-        config.validar().expect("configuração válida");
+        config.data.directory = self.data.clone();
+        config.validate().expect("valid configuration");
         let store = Arc::new(Store::open(&config).expect("abre o banco"));
-        let estado = ServerState::new(store, config).expect("estado do servidor");
+        let state = ServerState::new(store, config).expect("estado do servidor");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let endereco = listener.local_addr().expect("endereço local");
-        let (desligar, shutdown) = oneshot::channel();
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, shutdown) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = shutdown.await;
             })
             .await;
         });
         let client = reqwest::Client::new();
-        let base = format!("http://{endereco}");
+        let base = format!("http://{address}");
         let started = std::time::Instant::now();
         loop {
             match client.get(format!("{base}/healthz")).send().await {
@@ -97,10 +97,10 @@ impl Scenario {
                 _ if started.elapsed() < std::time::Duration::from_secs(10) => {
                     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
-        (base, desligar)
+        (base, disable)
     }
 }
 
@@ -110,17 +110,17 @@ impl Drop for Scenario {
     }
 }
 
-fn exit_code(saida: &Output) -> i32 {
-    saida.status.code().unwrap_or(-1)
+fn exit_code(output: &Output) -> i32 {
+    output.status.code().unwrap_or(-1)
 }
 
-fn texto(bytes: &[u8]) -> String {
+fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn json(saida: &Output) -> Value {
-    serde_json::from_str(&texto(&saida.stdout))
-        .unwrap_or_else(|error| panic!("saída não é JSON ({error}): {}", texto(&saida.stdout)))
+fn json(output: &Output) -> Value {
+    serde_json::from_str(&text(&output.stdout))
+        .unwrap_or_else(|error| panic!("output is not JSON ({error}): {}", text(&output.stdout)))
 }
 
 async fn request(client: &reqwest::Client, url: &str, token: &str) -> (StatusCode, Value) {
@@ -138,22 +138,22 @@ async fn request(client: &reqwest::Client, url: &str, token: &str) -> (StatusCod
 #[tokio::test(flavor = "multi_thread")]
 async fn token_created_by_cli_authenticates_against_api() {
     let scenario = Scenario::new("e2e");
-    let org_id = scenario.create_org("loja-teste");
-    let other_org = scenario.create_org("outra-loja");
-    let token = scenario.create_token("loja-teste");
+    let org_id = scenario.create_org("test-store");
+    let other_org = scenario.create_org("other-store");
+    let token = scenario.create_token("test-store");
 
     let rest = token.strip_prefix("poph_").expect("prefixo poph_");
     let (id, secret) = rest.split_once('_').expect("uuid e segredo");
     assert!(id.len() == 36 && secret.len() >= 20, "valor: {token}");
     assert!(!other_org.is_empty() && !org_id.is_empty());
 
-    let (base, desligar) = scenario.start_server().await;
+    let (base, disable) = scenario.start_server().await;
     let client = reqwest::Client::new();
 
     let (status, body) = request(&client, &format!("{base}/admin/v1/orgs"), &token).await;
     assert_eq!(status, StatusCode::OK, "listar orgs: {body}");
     let orgs = body["items"].as_array().expect("lista de orgs");
-    assert_eq!(orgs.len(), 1, "token de org viu mais de uma org: {body}");
+    assert_eq!(orgs.len(), 1, "an org token saw more than one org: {body}");
     assert_eq!(orgs[0]["id"].as_str(), Some(org_id.as_str()));
 
     let (status, _) = request(&client, &format!("{base}/admin/v1/orgs/{org_id}"), &token).await;
@@ -164,40 +164,40 @@ async fn token_created_by_cli_authenticates_against_api() {
         &token,
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "outra org: {body}");
+    assert_eq!(status, StatusCode::FORBIDDEN, "other org: {body}");
 
-    let wrong = format!("poph_{id}_segredo-errado-que-nao-e-o-certo");
+    let wrong = format!("poph_{id}_wrong-secret-not-the-right-one");
     let (status, _) = request(&client, &format!("{base}/admin/v1/orgs"), &wrong).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let missing = format!("poph_01920000-0000-7000-8000-000000000000_{secret}");
     let (status, _) = request(&client, &format!("{base}/admin/v1/orgs"), &missing).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    let listar = scenario.poph(&[
+    let list = scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "token",
         "list",
         "--json",
     ]);
-    assert_eq!(exit_code(&listar), 0, "{}", texto(&listar.stderr));
+    assert_eq!(exit_code(&list), 0, "{}", text(&list.stderr));
     assert!(
-        !texto(&listar.stdout).contains(secret),
+        !text(&list.stdout).contains(secret),
         "o segredo vazou na lista: {}",
-        texto(&listar.stdout)
+        text(&list.stdout)
     );
-    let mostrar = scenario.poph(&[
+    let show = scenario.poph(&[
         "--offline",
         "--org",
-        "loja-teste",
+        "test-store",
         "token",
         "show",
         id,
         "--json",
     ]);
-    assert_eq!(exit_code(&mostrar), 0, "{}", texto(&mostrar.stderr));
-    assert!(!texto(&mostrar.stdout).contains(secret));
+    assert_eq!(exit_code(&show), 0, "{}", text(&show.stderr));
+    assert!(!text(&show.stdout).contains(secret));
 
-    let _ = desligar.send(());
+    let _ = disable.send(());
 }

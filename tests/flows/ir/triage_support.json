@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "flow": {
+    "id": "triage_support",
+    "name": "Support triage",
+    "description": "Finds out the problem, classifies the urgency and forwards the service."
+  },
+  "trigger": {
+    "when": "The customer reports a technical problem and needs help to solve it.",
+    "not_when": "The customer wants to buy, schedule a visit or talk about billing.",
+    "examples": [
+      "my system does not open",
+      "it failed when issuing the invoice"
+    ]
+  },
+  "start": "report",
+  "steps": [
+    {
+      "id": "report",
+      "name": "Hear the report",
+      "instruction": "Ask what happened and whether the work is stopped right now. One question at a time.",
+      "action_actors": [
+        "agent"
+      ],
+      "fields": [
+        {
+          "id": "summary",
+          "label": "What happened",
+          "kind": "text",
+          "required": true,
+          "options": [],
+          "help": null
+        },
+        {
+          "id": "affects_now",
+          "label": "Is it stopped now?",
+          "kind": "option",
+          "required": true,
+          "options": [
+            "yes",
+            "no"
+          ],
+          "help": null
+        }
+      ],
+      "actions": [
+        {
+          "id": "recorded",
+          "label": "Report recorded",
+          "requires": [
+            "summary",
+            "affects_now"
+          ],
+          "actor": null,
+          "goes_to": {
+            "kind": "decision",
+            "id": "classify"
+          },
+          "effects": []
+        },
+        {
+          "id": "not_support",
+          "label": "Not support",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
+            "id": "out_of_scope",
+            "result": "Out of support",
+            "ends_service": false
+          },
+          "effects": []
+        }
+      ],
+      "on_enter": []
+    },
+    {
+      "id": "urgent",
+      "name": "Urgent service",
+      "instruction": "Say the team has been called and that we answer within 30 minutes.",
+      "action_actors": [
+        "agent"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "id": "forwarded",
+          "label": "Forwarded to the team",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
+            "id": "urgent_done",
+            "result": "Urgent",
+            "ends_service": false
+          },
+          "effects": []
+        }
+      ],
+      "on_enter": []
+    },
+    {
+      "id": "normal",
+      "name": "Normal queue",
+      "instruction": "Give the one business day deadline and record the customer's contact.",
+      "action_actors": [
+        "agent"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "id": "forwarded",
+          "label": "Forwarded to the team",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
+            "id": "normal_done",
+            "result": "Normal",
+            "ends_service": false
+          },
+          "effects": []
+        }
+      ],
+      "on_enter": []
+    }
+  ],
+  "decisions": [
+    {
+      "id": "classify",
+      "condition": {
+        "kind": "all_of",
+        "args": [
+          {
+            "kind": "equal",
+            "field": "report.affects_now",
+            "value": "yes"
+          },
+          {
+            "kind": "function",
+            "name": "serious_problem"
+          }
+        ]
+      },
+      "then": {
+        "kind": "step",
+        "id": "urgent"
+      },
+      "otherwise": {
+        "kind": "step",
+        "id": "normal"
+      }
+    }
+  ],
+  "ends": [
+    {
+      "id": "out_of_scope",
+      "result": "Out of support",
+      "ends_service": false
+    },
+    {
+      "id": "urgent_done",
+      "result": "Urgent",
+      "ends_service": false
+    },
+    {
+      "id": "normal_done",
+      "result": "Normal",
+      "ends_service": false
+    }
+  ],
+  "defs": [
+    {
+      "name": "serious_problem",
+      "source": "def serious_problem(data):\n    # Advanced rule: receives the flow data and returns True or False.\n    # It only reads what is in the case; there is no clock, network, file or random.\n    summary = data.get(\"report\", {}).get(\"summary\", \"\").lower()\n    for word in [\"stopped\", \"does not open\", \"will not open\", \"lost\", \"urgent\"]:\n        if word in summary:\n            return True\n    return len(summary) > 200"
+    }
+  ]
+}

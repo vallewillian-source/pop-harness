@@ -4,15 +4,15 @@ import type { SchemaObject } from "../components/FormSchema";
 import { translate } from "../i18n";
 import type { TranslationKey } from "../i18n/catalog";
 
-export type Integracao = {
+export type Integration = {
     id: string;
     kind: string;
     status: string;
     connection_state: string;
     version: number;
-    "tem_segredo": boolean;
-    configuracao?: Record<string, unknown> | null;
-    "segredos_preenchidos"?: string[] | null;
+    "has_secret": boolean;
+    configuration?: Record<string, unknown> | null;
+    "secrets_filled"?: string[] | null;
 };
 
 export const INTEGRATION_STATUSES = [
@@ -45,9 +45,9 @@ const CONNECTION_LABEL_KEYS: Record<string, TranslationKey> = {
     connecting: "integrations.connectionConnecting",
 };
 
-export function connectionLabel(estado: string): string {
-    const key = CONNECTION_LABEL_KEYS[estado];
-    return key ? translate(key) : estado;
+export function connectionLabel(state: string): string {
+    const key = CONNECTION_LABEL_KEYS[state];
+    return key ? translate(key) : state;
 }
 
 export const KIND_WHATSAPP = "whatsapp";
@@ -56,88 +56,88 @@ export const LIMIT_INTEGRATION_LIST = 200;
 
 export const LIMIT_KIND = 60;
 
-function base(org: string, agente: string): string {
-    return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}/integrations`;
+function base(org: string, agent: string): string {
+    return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent)}/integrations`;
 }
 
-export async function listIntegrations(org: string, agente: string): Promise<Integracao[]> {
-    const response = await request<{ items: Integracao[]; next_cursor?: string | null }>(
-        `${base(org, agente)}?limit=${LIMIT_INTEGRATION_LIST}`,
+export async function listIntegrations(org: string, agent: string): Promise<Integration[]> {
+    const response = await request<{ items: Integration[]; next_cursor?: string | null }>(
+        `${base(org, agent)}?limit=${LIMIT_INTEGRATION_LIST}`,
     );
     return response.items;
 }
 
 export async function getIntegration(
     org: string,
-    agente: string,
+    agent: string,
     id: string,
-): Promise<Integracao> {
-    return request<Integracao>(`${base(org, agente)}/${encodeURIComponent(id)}`);
+): Promise<Integration> {
+    return request<Integration>(`${base(org, agent)}/${encodeURIComponent(id)}`);
 }
 
 export async function createIntegration(
     org: string,
-    agente: string,
+    agent: string,
     kind: string,
-    dados: IntegrationData = {},
-): Promise<Integracao> {
-    return request<Integracao>(base(org, agente), {
+    data: IntegrationData = {},
+): Promise<Integration> {
+    return request<Integration>(base(org, agent), {
         method: "POST",
-        body: JSON.stringify(integrationBody(kind, dados)),
+        body: JSON.stringify(integrationBody(kind, data)),
     });
 }
 
 export type IntegrationData = {
     status?: IntegrationStatus;
-    configuracao?: Record<string, unknown>;
-    segredos?: Record<string, string>;
+    configuration?: Record<string, unknown>;
+    secrets?: Record<string, string>;
 };
 
 function integrationBody(
     kind: string | null,
-    dados: IntegrationData,
+    data: IntegrationData,
 ): Record<string, unknown> {
     const body: Record<string, unknown> = {};
     if (kind !== null) body["kind"] = kind;
-    if (dados.status !== undefined) body["status"] = dados.status;
-    if (dados.configuracao !== undefined) body["config_json"] = dados.configuracao;
-    if (dados.segredos !== undefined && Object.keys(dados.segredos).length > 0) {
-        body["secrets"] = dados.segredos;
+    if (data.status !== undefined) body["status"] = data.status;
+    if (data.configuration !== undefined) body["config_json"] = data.configuration;
+    if (data.secrets !== undefined && Object.keys(data.secrets).length > 0) {
+        body["secrets"] = data.secrets;
     }
     return body;
 }
 
 export async function updateIntegration(
     org: string,
-    agente: string,
+    agent: string,
     id: string,
-    versao: number,
-    dados: IntegrationData,
-): Promise<Integracao> {
-    return request<Integracao>(`${base(org, agente)}/${encodeURIComponent(id)}`, {
+    version: number,
+    data: IntegrationData,
+): Promise<Integration> {
+    return request<Integration>(`${base(org, agent)}/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        headers: { "if-match": String(versao) },
-        body: JSON.stringify(integrationBody(null, dados)),
+        headers: { "if-match": String(version) },
+        body: JSON.stringify(integrationBody(null, data)),
     });
 }
 
 export async function deleteIntegration(
     org: string,
-    agente: string,
+    agent: string,
     id: string,
 ): Promise<void> {
-    await request<{ deleted: boolean }>(`${base(org, agente)}/${encodeURIComponent(id)}`, {
+    await request<{ deleted: boolean }>(`${base(org, agent)}/${encodeURIComponent(id)}`, {
         method: "DELETE",
     });
 }
 
 
 export type PluginManifest = {
-    nome: string;
+    name: string;
     kind: string;
-    versao: string;
-    configuracao: SchemaObject;
-    segredos?: SchemaObject | null;
+    version: string;
+    configuration: SchemaObject;
+    secrets?: SchemaObject | null;
 };
 
 export async function getManifest(org: string, kind: string): Promise<PluginManifest> {
@@ -161,7 +161,7 @@ export type WhatsappQr = {
     state: string;
     connection_state: string;
     instance?: string;
-    "expira_em"?: string | null;
+    "expires_at"?: string | null;
 };
 
 export type WhatsappState = {
@@ -176,42 +176,42 @@ export type WhatsappDisconnect = {
     instance?: string;
 };
 
-function whatsappBase(org: string, agente: string, id: string): string {
-    return `${base(org, agente)}/${encodeURIComponent(id)}/whatsapp`;
+function whatsappBase(org: string, agent: string, id: string): string {
+    return `${base(org, agent)}/${encodeURIComponent(id)}/whatsapp`;
 }
 
 export async function generateWhatsappQr(
     org: string,
-    agente: string,
+    agent: string,
     id: string,
-    versao: number,
-    numero?: string,
+    version: number,
+    number?: string,
 ): Promise<WhatsappQr> {
-    const body = numero ? JSON.stringify({ number: numero }) : undefined;
-    return request<WhatsappQr>(`${whatsappBase(org, agente, id)}/qrcode`, {
+    const body = number ? JSON.stringify({ number: number }) : undefined;
+    return request<WhatsappQr>(`${whatsappBase(org, agent, id)}/qrcode`, {
         method: "POST",
-        headers: { "if-match": String(versao) },
+        headers: { "if-match": String(version) },
         body: body,
     });
 }
 
 export async function readWhatsappState(
     org: string,
-    agente: string,
+    agent: string,
     id: string,
 ): Promise<WhatsappState> {
-    return request<WhatsappState>(`${whatsappBase(org, agente, id)}/state`);
+    return request<WhatsappState>(`${whatsappBase(org, agent, id)}/state`);
 }
 
 export async function disconnectWhatsapp(
     org: string,
-    agente: string,
+    agent: string,
     id: string,
-    versao: number,
+    version: number,
 ): Promise<WhatsappDisconnect> {
-    return request<WhatsappDisconnect>(`${whatsappBase(org, agente, id)}/disconnect`, {
+    return request<WhatsappDisconnect>(`${whatsappBase(org, agent, id)}/disconnect`, {
         method: "POST",
-        headers: { "if-match": String(versao) },
+        headers: { "if-match": String(version) },
     });
 }
 
@@ -219,14 +219,14 @@ export function qrSource(base64: string): string {
     return base64.startsWith("data:") ? base64 : `data:image/png;base64,${base64}`;
 }
 
-export type WhatsappFailure = { texto: string; "code"?: string; "hint"?: string };
+export type WhatsappFailure = { text: string; "code"?: string; "hint"?: string };
 
 const WHATSAPP_TIP_KEYS: Record<string, TranslationKey> = {
-    "whatsapp_nao_configurado": "integrations.whatsappTipNotConfigured",
-    "evolution_indisponivel": "integrations.whatsappTipEvolutionUnavailable",
-    "integracao_nao_e_whatsapp": "integrations.whatsappTipNotWhatsapp",
-    "evolution_recusou": "integrations.whatsappTipEvolutionRefused",
-    "evolution_sem_qr": "integrations.whatsappTipEvolutionNoQr",
+    "whatsapp_not_configured": "integrations.whatsappTipNotConfigured",
+    "evolution_unavailable": "integrations.whatsappTipEvolutionUnavailable",
+    "integration_not_whatsapp": "integrations.whatsappTipNotWhatsapp",
+    "evolution_refused": "integrations.whatsappTipEvolutionRefused",
+    "evolution_without_qr": "integrations.whatsappTipEvolutionNoQr",
     version_conflict: "integrations.whatsappTipVersionConflict",
     precondition_required: "integrations.whatsappTipPreconditionRequired",
 };
@@ -235,33 +235,33 @@ export function explainWhatsappFailure(failure: unknown): WhatsappFailure {
     if (failure instanceof ApiError) {
         const tipKey = WHATSAPP_TIP_KEYS[failure["code"]];
         return {
-            texto: failure.message,
+            text: failure.message,
             "code": failure["code"],
             "hint": tipKey ? translate(tipKey) : undefined,
         };
     }
     if (failure instanceof Error) {
-        return { texto: failure.message };
+        return { text: failure.message };
     }
-    return { texto: translate("integrations.whatsappUnexpectedFailure") };
+    return { text: translate("integrations.whatsappUnexpectedFailure") };
 }
 
-export function validateIntegration(campos: {
+export function validateIntegration(fields: {
     kind: string;
-    situacao: string;
+    situation: string;
     "editing": boolean;
 }): Record<string, string> {
     const errors: Record<string, string> = {};
-    if (!campos["editing"]) {
-        const kind = campos.kind.trim();
+    if (!fields["editing"]) {
+        const kind = fields.kind.trim();
         if (kind === "") {
             errors["kind"] = translate("integrations.validationKindRequired");
         } else if (kind.length > LIMIT_KIND) {
             errors["kind"] = translate("integrations.validationKindMaxLength", { max: LIMIT_KIND });
         }
     }
-    if (!INTEGRATION_STATUSES.some((situacao) => situacao["value"] === campos.situacao)) {
-        errors["situacao"] = translate("integrations.validationStatusRequired");
+    if (!INTEGRATION_STATUSES.some((situation) => situation["value"] === fields.situation)) {
+        errors["situation"] = translate("integrations.validationStatusRequired");
     }
     return errors;
 }

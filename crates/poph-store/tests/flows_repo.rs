@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::{
-    Agente, CAP_FLOWS_BY_AGENT, Conversa, FlowChange, FlowFilter, Fluxo, NewAgent, NewConversation,
-    NewFlow, NewOrg, Org, Page, REASON_EXCLUSION_FLOW, Status, Store, StoreError,
+    Agent, CAP_FLOWS_BY_AGENT, Conversation, Flow, FlowChange, FlowFilter, NewAgent,
+    NewConversation, NewFlow, NewOrg, Org, Page, REASON_EXCLUSION_FLOW, Status, Store, StoreError,
 };
 use poph_types::{AgentId, DomainError, EventActor, FlowId, OrgId, RecordEventKind, RecordId};
 use rusqlite::Connection;
@@ -19,11 +19,11 @@ impl Scenario {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let folder =
-            std::env::temp_dir().join(format!("poph-fluxos-{label}-{}-{n}", std::process::id()));
+            std::env::temp_dir().join(format!("poph-flows-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco");
+            .expect("opens the database");
         Self {
             folder,
             store: Some(store),
@@ -31,11 +31,11 @@ impl Scenario {
     }
 
     fn store(&self) -> &Store {
-        self.store.as_ref().expect("store viva")
+        self.store.as_ref().expect("live store")
     }
 
     fn connection(&self) -> Connection {
-        let conn = Connection::open(self.folder.join("harness.db")).expect("abre para conferir");
+        let conn = Connection::open(self.folder.join("harness.db")).expect("opens to check");
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")
             .expect("pragmas");
         conn
@@ -49,47 +49,47 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
     }
 
-    fn agent(&self, org: &Org, slug: &str) -> Agente {
+    fn agent(&self, org: &Org, slug: &str) -> Agent {
         self.store()
             .agents()
             .create(
                 org.id,
                 NewAgent {
-                    name: format!("Agente {slug}"),
+                    name: format!("Agent {slug}"),
                     slug: slug.to_owned(),
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
     }
 
-    fn flow(&self, org: &Org, slug: &str) -> Fluxo {
+    fn flow(&self, org: &Org, slug: &str) -> Flow {
         self.store()
             .flows()
             .create(
                 org.id,
                 NewFlow {
                     slug: slug.to_owned(),
-                    name: format!("Fluxo {slug}"),
+                    name: format!("Flow {slug}"),
                     description: String::new(),
-                    rascunho_fonte: String::new(),
+                    draft_source: String::new(),
                 },
             )
-            .expect("cria o fluxo")
+            .expect("creates the flow")
     }
 
-    fn agent_version(&self, org: &Org, agent: &Agente) -> u64 {
+    fn agent_version(&self, org: &Org, agent: &Agent) -> u64 {
         self.store()
             .agents()
             .get(org.id, agent.id)
-            .expect("lê o agente")
+            .expect("reads the agent")
             .version
     }
 
-    fn conversation(&self, org: &Org, agent: &Agente) -> Conversa {
+    fn conversation(&self, org: &Org, agent: &Agent) -> Conversation {
         self.store()
             .conversations()
             .create(
@@ -97,12 +97,12 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "console".to_owned(),
-                    peer_externo: Some("cliente-1".to_owned()),
+                    channel: "console".to_owned(),
+                    external_peer: Some("client-1".to_owned()),
                     target_department: None,
                 },
             )
-            .expect("abre a conversa")
+            .expect("opens the conversation")
     }
 
     fn execution_active(&self, org: OrgId, case: RecordId, flow: FlowId) -> String {
@@ -110,9 +110,9 @@ impl Scenario {
         let revision = uuid::Uuid::now_v7().to_string();
         self.connection()
             .execute(
-                "INSERT INTO fluxo_execucoes
-                    (id, org_id, ficha_id, fluxo_id, revisao_id, status, no_atual, iniciada_em)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'ativa', 'inicio', 1)",
+                "INSERT INTO flow_executions
+                    (id, org_id, case_id, flow_id, revision_id, status, current_node, started_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'active', 'start', 1)",
                 rusqlite::params![
                     execution,
                     org.to_string(),
@@ -121,7 +121,7 @@ impl Scenario {
                     revision
                 ],
             )
-            .expect("execução ativa");
+            .expect("active execution");
         execution
     }
 }
@@ -133,10 +133,10 @@ impl Drop for Scenario {
     }
 }
 
-fn domain<T: std::fmt::Debug>(resultado: Result<T, StoreError>) -> DomainError {
-    match resultado {
+fn domain<T: std::fmt::Debug>(result: Result<T, StoreError>) -> DomainError {
+    match result {
         Err(StoreError::Domain(error)) => error,
-        another => panic!("esperado erro de domínio, veio {another:?}"),
+        another => panic!("expected domain error, got {another:?}"),
     }
 }
 
@@ -146,28 +146,28 @@ fn flow_crud_with_listing_filter_and_cursor() {
     let org = scenario.org("a");
     let store = scenario.store();
 
-    let first_value = scenario.flow(&org, "agendar_visita");
+    let first_value = scenario.flow(&org, "schedule_visit");
     assert_eq!(first_value.status, Status::Active);
-    assert_eq!(first_value.revisao_atual, None);
+    assert_eq!(first_value.current_revision, None);
     assert_eq!(first_value.version, 1);
 
-    let obtained = store.flows().get(org.id, first_value.id).expect("obtém");
+    let obtained = store.flows().get(org.id, first_value.id).expect("gets");
     assert_eq!(obtained, first_value);
     let by_slug = store
         .flows()
-        .by_slug(org.id, "agendar_visita")
-        .expect("por slug");
+        .by_slug(org.id, "schedule_visit")
+        .expect("by slug");
     assert_eq!(by_slug, Some(first_value.clone()));
     assert_eq!(
         store
             .flows()
-            .by_slug(org.id, "nao_existe")
-            .expect("por slug"),
+            .by_slug(org.id, "does_not_exist")
+            .expect("by slug"),
         None
     );
 
-    let second_value = scenario.flow(&org, "triagem_suporte");
-    scenario.flow(&org, "confirmar_entrega");
+    let second_value = scenario.flow(&org, "triage_support");
+    scenario.flow(&org, "confirm_delivery");
     store
         .flows()
         .update(
@@ -190,20 +190,20 @@ fn flow_crud_with_listing_filter_and_cursor() {
             },
             Page::default(),
         )
-        .expect("lista ativos");
+        .expect("lists active");
     assert_eq!(active_rows.len(), 2);
     assert!(active_rows.iter().all(|flow| flow.status == Status::Active));
 
     let all_rows = store
         .flows()
         .list(org.id, &FlowFilter::default(), Page::default())
-        .expect("lista todos");
+        .expect("lists all");
     assert_eq!(all_rows.len(), 3);
 
     let page_1 = store
         .flows()
         .list(org.id, &FlowFilter::default(), Page::with_limit(2))
-        .expect("página 1");
+        .expect("page 1");
     assert_eq!(page_1.len(), 2);
     let after: uuid::Uuid = page_1[1].id.to_string().parse().expect("uuid");
     let page_2 = store
@@ -216,7 +216,7 @@ fn flow_crud_with_listing_filter_and_cursor() {
                 limit: 2,
             },
         )
-        .expect("página 2");
+        .expect("page 2");
     assert_eq!(page_2.len(), 1);
     assert_eq!(page_2[0].id, all_rows[2].id);
 }
@@ -225,7 +225,7 @@ fn flow_crud_with_listing_filter_and_cursor() {
 fn update_uses_if_match_and_refuses_old_version() {
     let scenario = Scenario::new("if-match");
     let org = scenario.org("a");
-    let flow = scenario.flow(&org, "agendar_visita");
+    let flow = scenario.flow(&org, "schedule_visit");
     let store = scenario.store();
 
     let updated = store
@@ -235,22 +235,22 @@ fn update_uses_if_match_and_refuses_old_version() {
             flow.id,
             1,
             FlowChange {
-                name: Some("Agendar visita técnica".to_owned()),
-                rascunho_fonte: Some("fluxo(id = \"agendar_visita\")".to_owned()),
+                name: Some("Technical visit".to_owned()),
+                draft_source: Some("flow(id = \"schedule_visit\")".to_owned()),
                 ..FlowChange::default()
             },
         )
-        .expect("com a versão certa atualiza");
+        .expect("with the right version it updates");
     assert_eq!(updated.version, 2);
-    assert_eq!(updated.name, "Agendar visita técnica");
-    assert_eq!(updated.rascunho_fonte, "fluxo(id = \"agendar_visita\")");
+    assert_eq!(updated.name, "Technical visit");
+    assert_eq!(updated.draft_source, "flow(id = \"schedule_visit\")");
 
     let error = domain(store.flows().update(
         org.id,
         flow.id,
         1,
         FlowChange {
-            name: Some("Outro nome".to_owned()),
+            name: Some("Another name".to_owned()),
             ..FlowChange::default()
         },
     ));
@@ -263,21 +263,21 @@ fn update_uses_if_match_and_refuses_old_version() {
                 ..
             }
         ),
-        "erro inesperado: {error:?}"
+        "unexpected error: {error:?}"
     );
-    let later = store.flows().get(org.id, flow.id).expect("obtém");
+    let later = store.flows().get(org.id, flow.id).expect("gets");
     assert_eq!(
-        later.name, "Agendar visita técnica",
-        "a escrita recusada não gravou"
+        later.name, "Technical visit",
+        "the refused write did not record"
     );
     assert_eq!(later.version, 2);
 }
 
 #[test]
 fn archived_situation_is_refused_in_flow() {
-    let scenario = Scenario::new("arquivado");
+    let scenario = Scenario::new("archived");
     let org = scenario.org("a");
-    let flow = scenario.flow(&org, "agendar_visita");
+    let flow = scenario.flow(&org, "schedule_visit");
 
     let error = domain(scenario.store().flows().update(
         org.id,
@@ -296,7 +296,7 @@ fn archived_situation_is_refused_in_flow() {
                 ..
             }
         ),
-        "erro inesperado: {error:?}"
+        "unexpected error: {error:?}"
     );
 }
 
@@ -305,166 +305,163 @@ fn repeated_slug_is_refused_in_org_and_accepted_in_another() {
     let scenario = Scenario::new("slug");
     let org_a = scenario.org("a");
     let org_b = scenario.org("b");
-    scenario.flow(&org_a, "agendar_visita");
+    scenario.flow(&org_a, "schedule_visit");
 
     let error = domain(scenario.store().flows().create(
         org_a.id,
         NewFlow {
-            slug: "agendar_visita".to_owned(),
-            name: "Repetido".to_owned(),
+            slug: "schedule_visit".to_owned(),
+            name: "Repeated".to_owned(),
             ..NewFlow::default()
         },
     ));
     assert!(
         matches!(&error, DomainError::Validation { field: "slug", .. }),
-        "erro inesperado: {error:?}"
+        "unexpected error: {error:?}"
     );
 
-    let another = scenario.flow(&org_b, "agendar_visita");
+    let another = scenario.flow(&org_b, "schedule_visit");
     assert_eq!(another.org_id, org_b.id);
 }
 
 #[test]
 fn slug_outside_language_format_is_refused() {
-    let scenario = Scenario::new("formato");
+    let scenario = Scenario::new("format");
     let org = scenario.org("a");
     for slug in [
         "",
         "a",
-        "Agendar",
-        "1visita",
-        "agendar-visita",
-        "agendar visita",
+        "Schedule",
+        "1visit",
+        "schedule-visit",
+        "schedule visit",
     ] {
         let error = domain(scenario.store().flows().create(
             org.id,
             NewFlow {
                 slug: slug.to_owned(),
-                name: "Nome".to_owned(),
+                name: "Name".to_owned(),
                 ..NewFlow::default()
             },
         ));
         assert!(
             matches!(&error, DomainError::Validation { field: "slug", .. }),
-            "slug `{slug}` devia ser recusado, veio {error:?}"
+            "slug `{slug}` should be refused, got {error:?}"
         );
     }
 }
 
 #[test]
 fn deleting_without_active_execution_returns_zero_and_takes_permission() {
-    let scenario = Scenario::new("excluir-simples");
+    let scenario = Scenario::new("delete-simple");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
-    let flow = scenario.flow(&org, "agendar_visita");
+    let flow = scenario.flow(&org, "schedule_visit");
     let store = scenario.store();
     store
         .flows()
         .release(org.id, agent.id, flow.id)
-        .expect("libera");
+        .expect("releases");
 
     let active_list = store
         .flows()
         .delete(org.id, flow.id, false)
-        .expect("exclui sem execução ativa");
+        .expect("deletes without active execution");
     assert_eq!(active_list, 0);
     assert!(matches!(
         domain(store.flows().get(org.id, flow.id)),
-        DomainError::NotFound {
-            entity: "fluxo",
-            ..
-        }
+        DomainError::NotFound { entity: "flow", .. }
     ));
     assert!(
         store
             .flows()
             .list_from_agent(org.id, agent.id)
-            .expect("lista")
+            .expect("list")
             .is_empty(),
-        "a permissão do fluxo excluído tem que sair junto"
+        "the permission of the deleted flow must go with it"
     );
     assert!(
         store.agents().get(org.id, agent.id).is_ok(),
-        "excluir fluxo não apaga agente"
+        "deleting a flow does not delete the agent"
     );
 }
 
 #[test]
 fn deleting_with_active_execution_requires_force_and_abandons_keeping_history() {
-    let scenario = Scenario::new("excluir-ativa");
+    let scenario = Scenario::new("delete-active");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
-    let flow = scenario.flow(&org, "agendar_visita");
+    let flow = scenario.flow(&org, "schedule_visit");
     let store = scenario.store();
     store
         .flows()
         .release(org.id, agent.id, flow.id)
-        .expect("libera");
+        .expect("releases");
     let conversation = scenario.conversation(&org, &agent);
     let case = store
         .cases()
         .by_conversation(org.id, conversation.id)
-        .expect("consulta")
-        .expect("a conversa tem Ficha")
+        .expect("query")
+        .expect("the conversation has a case")
         .id;
     let execution = scenario.execution_active(org.id, case, flow.id);
 
     let error = domain(store.flows().delete(org.id, flow.id, false));
     assert!(
-        matches!(&error, DomainError::Conflict { entity: "fluxo", reason, .. } if reason.contains("1 execução")),
-        "erro inesperado: {error:?}"
+        matches!(&error, DomainError::Conflict { entity: "flow", reason, .. } if reason.contains("1 active case execution")),
+        "unexpected error: {error:?}"
     );
     store
         .flows()
         .get(org.id, flow.id)
-        .expect("o fluxo continua existindo depois da recusa");
+        .expect("the flow still exists after the refusal");
     let situation_before: String = scenario
         .connection()
         .query_row(
-            "SELECT status FROM fluxo_execucoes WHERE id = ?1",
+            "SELECT status FROM flow_executions WHERE id = ?1",
             [&execution],
             |row| row.get(0),
         )
-        .expect("lê a execução");
-    assert_eq!(situation_before, "ativa");
+        .expect("reads the execution");
+    assert_eq!(situation_before, "active");
 
     let active_list = store
         .flows()
         .delete(org.id, flow.id, true)
-        .expect("exclui com force");
-    assert_eq!(active_list, 1, "devolve quantas execuções ativas havia");
+        .expect("deletes with force");
+    assert_eq!(
+        active_list, 1,
+        "returns how many active executions there were"
+    );
     assert!(matches!(
         domain(store.flows().get(org.id, flow.id)),
         DomainError::NotFound { .. }
     ));
 
     let conn = scenario.connection();
-    let (status, motivo, finalised): (String, Option<String>, Option<i64>) = conn
+    let (status, reason, finalised): (String, Option<String>, Option<i64>) = conn
         .query_row(
-            "SELECT status, motivo_fim, finalizada_em FROM fluxo_execucoes WHERE id = ?1",
+            "SELECT status, end_reason, completed_at FROM flow_executions WHERE id = ?1",
             [&execution],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
-        .expect("a execução continua no banco: é histórico do atendimento");
-    assert_eq!(status, "abandonada");
-    assert_eq!(motivo.as_deref(), Some(REASON_EXCLUSION_FLOW));
-    assert!(
-        finalised.is_some(),
-        "execução encerrada tem instante de fim"
-    );
+        .expect("the execution remains in the database: it is interaction history");
+    assert_eq!(status, "abandoned");
+    assert_eq!(reason.as_deref(), Some(REASON_EXCLUSION_FLOW));
+    assert!(finalised.is_some(), "a closed execution has an end instant");
 
-    store.cases().get(org.id, case).expect("a Ficha permanece");
+    store.cases().get(org.id, case).expect("the case remains");
     let events = store
         .cases()
         .events(org.id, case, None, 100)
-        .expect("eventos");
+        .expect("events");
     let abandono = events
         .iter()
-        .find(|evento| evento.tipo == RecordEventKind::ExecutionAbandoned)
-        .expect("o abandono entra na linha do tempo da Ficha");
-    assert_eq!(abandono.ator_tipo, EventActor::System);
+        .find(|event| event.kind == RecordEventKind::ExecutionAbandoned)
+        .expect("the abandonment enters the case timeline");
+    assert_eq!(abandono.actor_kind, EventActor::System);
     assert_eq!(
-        abandono.execucao_id.map(|id| id.to_string()),
+        abandono.execution_id.map(|id| id.to_string()),
         Some(execution.clone())
     );
     assert!(abandono.payload_json.contains(REASON_EXCLUSION_FLOW));
@@ -473,25 +470,22 @@ fn deleting_with_active_execution_requires_force_and_abandons_keeping_history() 
         store
             .flows()
             .list_from_agent(org.id, agent.id)
-            .expect("lista")
+            .expect("list")
             .is_empty()
     );
 }
 
 #[test]
 fn deleting_missing_flow_or_from_other_org_is_not_found() {
-    let scenario = Scenario::new("excluir-ausente");
+    let scenario = Scenario::new("delete-missing");
     let org_a = scenario.org("a");
     let org_b = scenario.org("b");
-    let flow_b = scenario.flow(&org_b, "agendar_visita");
+    let flow_b = scenario.flow(&org_b, "schedule_visit");
 
     let error = domain(scenario.store().flows().delete(org_a.id, flow_b.id, true));
     assert!(matches!(
         error,
-        DomainError::NotFound {
-            entity: "fluxo",
-            ..
-        }
+        DomainError::NotFound { entity: "flow", .. }
     ));
     scenario
         .store()
@@ -502,29 +496,29 @@ fn deleting_missing_flow_or_from_other_org_is_not_found() {
 
 #[test]
 fn flow_cap_per_agent_refuses_21st_and_repeating_does_not_count() {
-    let scenario = Scenario::new("teto");
+    let scenario = Scenario::new("cap");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let store = scenario.store();
-    let flows: Vec<Fluxo> = (0..21)
-        .map(|n| scenario.flow(&org, &format!("fluxo_{n:02}")))
+    let flows: Vec<Flow> = (0..21)
+        .map(|n| scenario.flow(&org, &format!("flow_{n:02}")))
         .collect();
 
     for flow in &flows[..20] {
         store
             .flows()
             .release(org.id, agent.id, flow.id)
-            .expect("até o 20º libera");
+            .expect("up to the 20th releases");
     }
     store
         .flows()
         .release(org.id, agent.id, flows[0].id)
-        .expect("repetir não conta de novo");
+        .expect("repeating does not count again");
     assert_eq!(
         store
             .flows()
             .list_from_agent(org.id, agent.id)
-            .expect("lista")
+            .expect("list")
             .len(),
         20
     );
@@ -538,32 +532,32 @@ fn flow_cap_per_agent_refuses_21st_and_repeating_does_not_count() {
             requested: 21,
         }
     );
-    assert_eq!(error.api_code(), "teto_de_fluxos_por_agente");
+    assert_eq!(error.api_code(), "max_flows_per_agent");
     assert_eq!(error.http_status(), 409);
     assert_eq!(
         store
             .flows()
             .list_from_agent(org.id, agent.id)
-            .expect("lista")
+            .expect("list")
             .len(),
         20,
-        "o 21º não entrou"
+        "the 21st did not enter"
     );
 }
 
 #[test]
 fn replacing_list_with_21_is_refused_and_keeps_old_list() {
-    let scenario = Scenario::new("teto-lote");
+    let scenario = Scenario::new("cap-batch");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let store = scenario.store();
-    let old = scenario.flow(&org, "fluxo_antigo");
+    let old = scenario.flow(&org, "flow_old");
     store
         .flows()
         .release(org.id, agent.id, old.id)
-        .expect("libera o antigo");
+        .expect("releases the old one");
     let new_rows: Vec<FlowId> = (0..21)
-        .map(|n| scenario.flow(&org, &format!("fluxo_{n:02}")).id)
+        .map(|n| scenario.flow(&org, &format!("flow_{n:02}")).id)
         .collect();
     let version = scenario.agent_version(&org, &agent);
 
@@ -581,18 +575,18 @@ fn replacing_list_with_21_is_refused_and_keeps_old_list() {
                 ..
             }
         ),
-        "erro inesperado: {error:?}"
+        "unexpected error: {error:?}"
     );
     let list = store
         .flows()
         .list_from_agent(org.id, agent.id)
-        .expect("lista");
-    assert_eq!(list.len(), 1, "a lista antiga continua inteira");
+        .expect("list");
+    assert_eq!(list.len(), 1, "the old list remains whole");
     assert_eq!(list[0].id, old.id);
     assert_eq!(
         scenario.agent_version(&org, &agent),
         version,
-        "versão não avançou"
+        "version did not advance"
     );
 }
 
@@ -602,21 +596,25 @@ fn replacing_list_is_atomic_and_respects_agent_if_match() {
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let store = scenario.store();
-    let a = scenario.flow(&org, "fluxo_a");
-    let b = scenario.flow(&org, "fluxo_b");
-    let c = scenario.flow(&org, "fluxo_c");
+    let a = scenario.flow(&org, "flow_a");
+    let b = scenario.flow(&org, "flow_b");
+    let c = scenario.flow(&org, "flow_c");
 
     let v1 = scenario.agent_version(&org, &agent);
     store
         .flows()
         .replace_list(org.id, agent.id, v1, &[a.id, b.id, a.id])
-        .expect("troca a lista");
+        .expect("swaps the list");
     let v2 = scenario.agent_version(&org, &agent);
-    assert_eq!(v2, v1 + 1, "troca de permissão avança a versão do agente");
+    assert_eq!(
+        v2,
+        v1 + 1,
+        "changing the permission advances the agent version"
+    );
     let list: Vec<FlowId> = store
         .flows()
         .list_from_agent(org.id, agent.id)
-        .expect("lista")
+        .expect("list")
         .into_iter()
         .map(|flow| flow.id)
         .collect();
@@ -626,20 +624,20 @@ fn replacing_list_is_atomic_and_respects_agent_if_match() {
     store
         .flows()
         .replace_list(org.id, agent.id, v2, &[a.id, b.id])
-        .expect("mesma lista de novo");
+        .expect("same list again");
     let v3 = scenario.agent_version(&org, &agent);
 
     let error = domain(store.flows().replace_list(org.id, agent.id, v1, &[c.id]));
     assert!(
         matches!(error, DomainError::VersionConflict { .. }),
-        "erro inesperado: {error:?}"
+        "unexpected error: {error:?}"
     );
     assert_eq!(scenario.agent_version(&org, &agent), v3);
     assert_eq!(
         store
             .flows()
             .list_from_agent(org.id, agent.id)
-            .expect("lista")
+            .expect("list")
             .len(),
         2
     );
@@ -647,55 +645,55 @@ fn replacing_list_is_atomic_and_respects_agent_if_match() {
 
 #[test]
 fn release_and_revoke_advance_agent_version_and_revoke_is_idempotent() {
-    let scenario = Scenario::new("versao-agente");
+    let scenario = Scenario::new("agent-version");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
-    let flow = scenario.flow(&org, "agendar_visita");
+    let flow = scenario.flow(&org, "schedule_visit");
     let store = scenario.store();
     let v0 = scenario.agent_version(&org, &agent);
 
     store
         .flows()
         .release(org.id, agent.id, flow.id)
-        .expect("libera");
+        .expect("releases");
     let v1 = scenario.agent_version(&org, &agent);
     assert_eq!(v1, v0 + 1);
 
     store
         .flows()
         .revoke(org.id, agent.id, flow.id)
-        .expect("revoga");
+        .expect("revokes");
     let v2 = scenario.agent_version(&org, &agent);
     assert_eq!(v2, v1 + 1);
 
     store
         .flows()
         .revoke(org.id, agent.id, flow.id)
-        .expect("revogar de novo não falha");
+        .expect("revoking again does not fail");
     assert_eq!(scenario.agent_version(&org, &agent), v2);
 }
 
 #[test]
 fn listing_agents_of_flow_returns_who_has_permission() {
-    let scenario = Scenario::new("agentes-do-fluxo");
+    let scenario = Scenario::new("flow-agents");
     let org = scenario.org("a");
     let agent_1 = scenario.agent(&org, "um");
-    let agent_2 = scenario.agent(&org, "dois");
-    let flow = scenario.flow(&org, "agendar_visita");
+    let agent_2 = scenario.agent(&org, "two");
+    let flow = scenario.flow(&org, "schedule_visit");
     let store = scenario.store();
     store
         .flows()
         .release(org.id, agent_1.id, flow.id)
-        .expect("libera 1");
+        .expect("releases 1");
     store
         .flows()
         .release(org.id, agent_2.id, flow.id)
-        .expect("libera 2");
+        .expect("releases 2");
 
     let mut who: Vec<AgentId> = store
         .flows()
         .list_agents_of_flow(org.id, flow.id)
-        .expect("lista");
+        .expect("list");
     who.sort();
     let mut expected_values = vec![agent_1.id, agent_2.id];
     expected_values.sort();
@@ -704,36 +702,30 @@ fn listing_agents_of_flow_returns_who_has_permission() {
 
 #[test]
 fn permission_with_flow_or_agent_of_other_org_is_refused() {
-    let scenario = Scenario::new("org-errada");
+    let scenario = Scenario::new("wrong-org");
     let org_a = scenario.org("a");
     let org_b = scenario.org("b");
     let agent_a = scenario.agent(&org_a, "a");
     let agent_b = scenario.agent(&org_b, "b");
-    let flow_a = scenario.flow(&org_a, "fluxo_a");
-    let flow_b = scenario.flow(&org_b, "fluxo_b");
+    let flow_a = scenario.flow(&org_a, "flow_a");
+    let flow_b = scenario.flow(&org_b, "flow_b");
     let store = scenario.store();
 
     let error = domain(store.flows().release(org_a.id, agent_a.id, flow_b.id));
     assert!(
-        matches!(
-            &error,
-            DomainError::NotFound {
-                entity: "fluxo",
-                ..
-            }
-        ),
-        "erro inesperado: {error:?}"
+        matches!(&error, DomainError::NotFound { entity: "flow", .. }),
+        "unexpected error: {error:?}"
     );
     let error = domain(store.flows().release(org_a.id, agent_b.id, flow_a.id));
     assert!(
         matches!(
             &error,
             DomainError::NotFound {
-                entity: "agente",
+                entity: "agent",
                 ..
             }
         ),
-        "erro inesperado: {error:?}"
+        "unexpected error: {error:?}"
     );
     let error = domain(
         store
@@ -742,16 +734,13 @@ fn permission_with_flow_or_agent_of_other_org_is_refused() {
     );
     assert!(matches!(
         error,
-        DomainError::NotFound {
-            entity: "fluxo",
-            ..
-        }
+        DomainError::NotFound { entity: "flow", .. }
     ));
 
     store
         .flows()
         .release(org_a.id, agent_a.id, flow_a.id)
-        .expect("libera o próprio");
+        .expect("releases its own");
     let version = scenario.agent_version(&org_a, &agent_a);
     let error = domain(
         store
@@ -760,21 +749,18 @@ fn permission_with_flow_or_agent_of_other_org_is_refused() {
     );
     assert!(matches!(
         &error,
-        DomainError::NotFound {
-            entity: "fluxo",
-            ..
-        }
+        DomainError::NotFound { entity: "flow", .. }
     ));
     let list = store
         .flows()
         .list_from_agent(org_a.id, agent_a.id)
-        .expect("lista");
-    assert_eq!(list.len(), 1, "a lista antiga não foi apagada");
+        .expect("list");
+    assert_eq!(list.len(), 1, "the old list was not deleted");
     assert_eq!(list[0].id, flow_a.id);
     assert_eq!(
         scenario.agent_version(&org_a, &agent_a),
         version,
-        "a versão do agente também não avançou"
+        "the agent version also did not advance"
     );
 
     let error = domain(store.flows().list_agents_of_flow(org_a.id, flow_b.id));
@@ -783,15 +769,15 @@ fn permission_with_flow_or_agent_of_other_org_is_refused() {
 
 #[test]
 fn deleting_agent_removes_only_permission() {
-    let scenario = Scenario::new("apaga-agente");
+    let scenario = Scenario::new("delete-agent");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
-    let flow = scenario.flow(&org, "agendar_visita");
+    let flow = scenario.flow(&org, "schedule_visit");
     let store = scenario.store();
     store
         .flows()
         .release(org.id, agent.id, flow.id)
-        .expect("libera");
+        .expect("releases");
 
     scenario
         .connection()
@@ -799,50 +785,50 @@ fn deleting_agent_removes_only_permission() {
             "DELETE FROM agents WHERE org_id = ?1 AND id = ?2",
             rusqlite::params![org.id.to_string(), agent.id.to_string()],
         )
-        .expect("apaga o agente");
+        .expect("deletes the agent");
 
-    let ainda = store
+    let still = store
         .flows()
         .get(org.id, flow.id)
-        .expect("o fluxo continua existindo");
-    assert_eq!(ainda.id, flow.id);
+        .expect("the flow still exists");
+    assert_eq!(still.id, flow.id);
     let permissions: i64 = scenario
         .connection()
         .query_row(
-            "SELECT COUNT(*) FROM agente_fluxos WHERE org_id = ?1 AND agent_id = ?2",
+            "SELECT COUNT(*) FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2",
             rusqlite::params![org.id.to_string(), agent.id.to_string()],
             |row| row.get(0),
         )
-        .expect("conta");
-    assert_eq!(permissions, 0, "apagar o agente leva a permissão");
+        .expect("counts");
+    assert_eq!(permissions, 0, "deleting the agent takes the permission");
 }
 
 #[test]
 fn deleting_flow_takes_revisions_with_it() {
-    let scenario = Scenario::new("revisao-cascata");
+    let scenario = Scenario::new("cascade-revision");
     let org = scenario.org("a");
-    let flow = scenario.flow(&org, "agendar_visita");
+    let flow = scenario.flow(&org, "schedule_visit");
     let conn = scenario.connection();
     conn.execute(
-        "INSERT INTO fluxo_revisoes
-            (id, org_id, fluxo_id, numero, fonte, fonte_sha256, definicao_json, publicada_em,
-             publicada_por)
-         VALUES (?1, ?2, ?3, 1, 'fluxo(id = \"agendar_visita\")', 'sha', '{}', 1, 'cli')",
+        "INSERT INTO flow_revisions
+            (id, org_id, flow_id, number, source, source_sha256, definition_json, published_at,
+             published_by)
+         VALUES (?1, ?2, ?3, 1, 'flow(id = \"schedule_visit\")', 'sha', '{}', 1, 'cli')",
         rusqlite::params![
             uuid::Uuid::now_v7().to_string(),
             org.id.to_string(),
             flow.id.to_string()
         ],
     )
-    .expect("revisão");
+    .expect("revision");
 
     scenario
         .store()
         .flows()
         .delete(org.id, flow.id, false)
-        .expect("exclui: a revisão sai junto com o fluxo");
+        .expect("deletes: the revision goes with the flow");
     let restantes: i64 = conn
-        .query_row("SELECT COUNT(*) FROM fluxo_revisoes", [], |row| row.get(0))
-        .expect("conta");
+        .query_row("SELECT COUNT(*) FROM flow_revisions", [], |row| row.get(0))
+        .expect("counts");
     assert_eq!(restantes, 0);
 }

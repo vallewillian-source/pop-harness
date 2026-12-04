@@ -19,11 +19,11 @@ One Rust binary, backed by SQLite. No Redis, no Postgres, no agent framework.
 
 </div>
 
-> **Language note.** Project files (README, contributing guide, security policy, templates, roadmap) are in
-> English, and so is the code: identifiers are in English and comments are being removed. Product text — the Console
-> interface, the example agents' conversations, error messages and log text — is in Brazilian Portuguese, and so are
-> the technical documents under `docs/` that are still being translated. Issues and pull requests are welcome in
-> English or Portuguese, and translations of `docs/` are welcome.
+> **Language.** Everything here is in English: the code and its identifiers, the documentation, the error
+> messages and log text, the agent prompts, the names the outside sees and the examples. The only Portuguese is
+> the Console translation catalogue (`console/src/i18n/pt-BR/`). The policy is stated in [`AGENTS.md`](AGENTS.md),
+> and [`docs/GLOSSARY.md`](docs/GLOSSARY.md) defines the domain terms. Issues and pull requests are welcome in
+> English.
 
 ---
 
@@ -54,7 +54,7 @@ In practice you get:
 
 > **Status as of 2026-11-22: parts of this page describe what is being built.** Already working in the code:
 > multi-org, agents, knowledge base, WhatsApp, files, Jev, Matrix/Element (text) and the Case created for each
-> conversation. **Still in development:** the `poph flow` and `poph ficha` commands, flow effects and
+> conversation. **Still in development:** the `poph flow` and `poph case` commands, flow effects and
 > revisions, Matrix media (images and files) and multiple Matrix instances. Status per item is in
 > [ROADMAP.md](ROADMAP.md). Where this page disagrees with the binary, trust the binary and `ROADMAP.md`.
 
@@ -111,7 +111,7 @@ back to the behavior without it.**
 | G8 | the customer ended the conversation | on |
 | G9 | start a flow (see [Flows and Cases](#flows-and-cases)) | on when the agent has a flow granted |
 
-The Jev itself is off by default (`jev.ativo = false`) and each gate can be switched globally or per agent.
+The Jev itself is off by default (`jev.active = false`) and each gate can be switched globally or per agent.
 Details, measurements and calibration: [`docs/JEV.md`](docs/JEV.md).
 
 ### Channels
@@ -124,7 +124,7 @@ Details, measurements and calibration: [`docs/JEV.md`](docs/JEV.md).
 
 Every message is delivered **at least once**: it is stored before the channel gets its OK, and output goes
 through a durable queue. If the process dies mid-send the message is resent, so a duplicate is the only
-possible failure. Full contract: [`docs/CONTRATO_CANAL.md`](docs/CONTRATO_CANAL.md).
+possible failure. Full contract: [`docs/CHANNEL_CONTRACT.md`](docs/CHANNEL_CONTRACT.md).
 
 ### Operations
 
@@ -137,7 +137,7 @@ possible failure. Full contract: [`docs/CONTRATO_CANAL.md`](docs/CONTRATO_CANAL.
 | **Backup** | A whole org in a single file, with restore. Importing over existing data is refused by default. Secrets are never stored in clear text in the file. |
 | **Retention** | History expires per org (default 30 days; `0` keeps everything). The sweep has `--dry-run`. |
 | **Observability** | `/healthz`, Prometheus metrics at `/metrics`, human-readable or JSON logs, `poph doctor`. Secrets never reach the logs; the Matrix and Flows modules also keep customer text and phone numbers out of them. |
-| **Secrets** | Environment only. Integration secrets are encrypted at rest. The `Sensitive` type prints `[oculto]` in logs and errors. Admin tokens are stored as Argon2id hashes. |
+| **Secrets** | Environment only. Integration secrets are encrypted at rest. The `Sensitive` type prints `[hidden]` in logs and errors. Admin tokens are stored as Argon2id hashes. |
 
 ## How it works
 
@@ -164,7 +164,7 @@ flowchart LR
 4. **In parallel:** one Jev call with the questions of every enabled gate, and the knowledge-base and product
    search. If G1 says transfer, the turn ends without calling the model.
 5. **Agent loop.** A prompt with a stable prefix (to benefit from provider-side caching) and a volatile block
-   after it. Streaming model with the enabled tools: `consultar_base`, `buscar_produto`, `enviar_arquivo`,
+   after it. Streaming model with the enabled tools: `consultar_base`, `buscar_produto`, `send_file`,
    quote cart and the flow tools. File text and retrieved passages enter marked as **data**, never as
    instructions.
 6. **Output.** The reply goes to the `outbox`, idempotent per turn and sequence, and the channel sends it.
@@ -172,7 +172,7 @@ flowchart LR
 
 Design priorities, in order: deliver the message as fast as possible; use little memory; scale vertically
 (thousands of agents) and horizontally (several instances); keep dependencies and processes few. Details:
-[`docs/VISAO_GERAL.md`](docs/VISAO_GERAL.md) and [`docs/TURNO.md`](docs/TURNO.md).
+[`docs/OVERVIEW.md`](docs/OVERVIEW.md) and [`docs/TURN.md`](docs/TURN.md).
 
 ## Quick start
 
@@ -196,7 +196,7 @@ cd pop-harness
 cargo build --release --workspace
 ```
 
-This produces `target/release/poph` and `target/release/poph-extrator`. Keep both in the same folder: the
+This produces `target/release/poph` and `target/release/poph-extractor`. Keep both in the same folder: the
 second one reads PDF and Office files in an isolated process. In the commands below `poph` means
 `target/release/poph`: copy both into a folder on your `PATH` or use the full path.
 
@@ -212,34 +212,34 @@ cargo build --release --workspace
 Create a minimal `poph.toml`:
 
 ```toml
-[servidor]
-porta = 7480
+[server]
+port = 7480
 
-[dados]
-diretorio = "data"
+[data]
+directory = "data"
 
 [llm]
 url_base = "http://127.0.0.1:8045/v1"   # your OpenAI-compatible endpoint
-modelo   = "gemini-3.8-flash-tiered"    # the model it serves
+model    = "gemini-3.8-flash-tiered"    # the model it serves
 ```
 
 Secrets live only in the environment:
 
 ```bash
-export POPH_CHAVE_CIFRA="$(head -c 32 /dev/urandom | base64)"   # keep it: it encrypts stored secrets
+export POPH_CIPHER_KEY="$(head -c 32 /dev/urandom | base64)"   # keep it: it encrypts stored secrets
 export ANTIGRAVITY_API_KEY='<the key for your model endpoint>'
 ```
 
 | Variable | Purpose | Required |
 |---|---|---|
-| `POPH_CHAVE_CIFRA` | encryption key for stored secrets | always |
+| `POPH_CIPHER_KEY` | encryption key for stored secrets | always |
 | `ANTIGRAVITY_API_KEY` | key for the model endpoint | always |
 | `TYPESAFE_API_KEY` | Jev | only with the Jev on |
 | `EVOLUTION_API_KEY` | WhatsApp through EvolutionAPI | only with an `[evolution]` section |
 | `POPH_CLUSTER_SECRET` | signing between instances | only with instances declared in `cluster.toml` |
 | `POPH_MATRIX_AS_TOKEN`, `POPH_MATRIX_HS_TOKEN` | Matrix Application Service | only with `[matrix]` enabled |
 
-All fields and variables: [`docs/CONFIGURACAO.md`](docs/CONFIGURACAO.md).
+All fields and variables: [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 #### Identity modes
 
@@ -269,14 +269,14 @@ off. The model is about 118 MB and its checksum is verified on download.
 
 ```bash
 cat > prompt.md <<'EOF'
-# Bia, assistant at Clínica Exemplo
+# Bia, assistant at Example Clinic
 
-Answer questions about appointments, exams and prices, in Portuguese, briefly and politely.
+Answer questions about appointments, exams and prices in the customer's language, briefly and politely.
 Use the knowledge base and the catalog before answering. If you do not know, say you will
 ask the team to confirm.
 EOF
 
-poph --config poph.toml org create --name "Clínica Exemplo" --slug clinica-exemplo --offline
+poph --config poph.toml org create --name "Example Clinic" --slug clinica-exemplo --offline
 poph --config poph.toml --org clinica-exemplo department create --name "Atendimento" --offline
 poph --config poph.toml --org clinica-exemplo agent create --name "Bia" --offline
 poph --config poph.toml --org clinica-exemplo instructions create bia --markdown-file prompt.md --offline
@@ -297,11 +297,11 @@ Open `http://127.0.0.1:7480/`, sign in with the token and use the agent's **Chat
 terminal or the Console, the conversation works without WhatsApp.
 
 <p align="center">
-  <img src="docs/images/console-modelo-e-jev.png" alt="POP Harness Console: an agent's Model and Jev tab" width="880">
+  <img src="docs/images/console-model-and-jev.png" alt="POP Harness Console: an agent's Model and Jev tab" width="880">
 </p>
 
 To connect a WhatsApp number, add an `[evolution]` section (and `EVOLUTION_API_KEY`) and pair by QR code in
-the agent's **Integrações** tab: [`docs/EVOLUTION.md`](docs/EVOLUTION.md).
+the agent's **Integrations** tab: [`docs/EVOLUTION.md`](docs/EVOLUTION.md).
 
 ## The Console
 
@@ -310,8 +310,8 @@ org admin token, or with an external identity token when `[auth]` enables that m
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/console-organizacoes.png" alt="Organization list"></td>
-    <td width="50%"><img src="docs/images/console-produtos.png" alt="An organization's product catalog"></td>
+    <td width="50%"><img src="docs/images/console-orgs.png" alt="Organization list"></td>
+    <td width="50%"><img src="docs/images/console-products.png" alt="An organization's product catalog"></td>
   </tr>
   <tr>
     <td align="center"><sub>Organizations: each one is an isolated tenant.</sub></td>
@@ -334,7 +334,7 @@ cases, `--offline` (they operate directly on the database). `poph <command> --he
 | `agent`, `instructions` | agents and instructions |
 | `department`, `category`, `product` | departments, categories and catalog |
 | `kb`, `rag`, `file` | knowledge base, search index and the agent's file library |
-| `flow`, `ficha` | flows (validate, publish, diff, format) and Cases |
+| `flow`, `case` | flows (validate, publish, diff, format) and Cases |
 | `chat <agent>` | chat from the terminal |
 | `matrix` | Application Service registration and, per org, enable, disable and spaces |
 | `cluster show`, `cluster check` | show and check the map between instances |
@@ -353,9 +353,8 @@ conversation, and it closes only when the conversation closes: by whoever is ser
 (`atendimento_encerrar`), through the API, or by a flow that ends the conversation. After that, a new
 customer message opens **another conversation and another Case**. A closed Case never changes.
 
-> **Naming:** *Case* is the English name for what the Portuguese documentation, the database tables
-> (`fichas`, `ficha_eventos`) and the CLI (`poph ficha`) call a **Ficha**. Published names are not renamed.
-> See the [glossary](docs/GLOSSARY.md).
+> **Naming:** the record is a **Case** in prose, the tables are `cases` and `case_events` and the command is
+> `poph case`. See the [glossary](docs/GLOSSARY.md).
 
 ### Flow: a plain-text script
 
@@ -365,41 +364,41 @@ in the database. That is why a customer can disappear and come back days later, 
 not lose the flow.
 
 ```python
-fluxo(
-    id = "triagem_suporte",
-    nome = "Triagem de suporte",
-    descricao = "Descobre o problema, classifica a urgência e encaminha o atendimento.",
-    inicio = "relato",
-    gatilho = gatilho(
-        quando = "O cliente relata um problema técnico e precisa de ajuda para resolver.",
-        nao_quando = "O cliente quer comprar, agendar visita ou falar de cobrança.",
-        exemplos = ["meu sistema não abre", "deu erro ao emitir a nota"],
+flow(
+    id = "support_triage",
+    name = "Support triage",
+    description = "Finds out the problem, classifies the urgency and forwards the service.",
+    start = "report",
+    trigger = trigger(
+        when = "The customer reports a technical problem and needs help to solve it.",
+        not_when = "The customer wants to buy, book a visit or talk about billing.",
+        examples = ["my system does not open", "it failed when issuing the invoice"],
     ),
 )
 
-etapa(
-    id = "relato",
-    nome = "Ouvir o relato",
-    instrucao = "Peça o que aconteceu e se o trabalho está parado agora. Uma pergunta por vez.",
-    campos = [
-        campo("resumo", "O que aconteceu", tipo = "texto", obrigatorio = True),
-        campo("afeta_agora", "Está parado agora?", tipo = "opcao", opcoes = ["sim", "nao"], obrigatorio = True),
+step(
+    id = "report",
+    name = "Hear the report",
+    instruction = "Ask what happened and whether the work is stopped right now. One question at a time.",
+    fields = [
+        field("summary", "What happened", kind = "text", required = True),
+        field("affects_now", "Is it stopped right now?", kind = "option", options = ["yes", "no"], required = True),
     ],
-    acoes = [
-        acao("registrado", "Relato registrado", exige = ["resumo", "afeta_agora"], vai_para = "classificar"),
-        acao("nao_e_suporte", "Não é suporte", vai_para = fim("fora_de_escopo", resultado = "Fora do suporte")),
+    actions = [
+        action("recorded", "Report recorded", requires = ["summary", "affects_now"], goes_to = "classify"),
+        action("not_support", "Not support", goes_to = end("out_of_scope", result = "Outside support")),
     ],
 )
 
-decisao(
-    id = "classificar",
-    se = igual("relato.afeta_agora", "sim"),
-    entao = "urgente",
-    senao = "normal",
+decision(
+    id = "classify",
+    condition = equal("report.affects_now", "yes"),
+    then = "urgent",
+    otherwise = "normal",
 )
 ```
 
-The three complete examples, validated on every round, are in [`tests/fluxos/exemplos`](tests/fluxos/exemplos).
+The three complete examples, validated on every round, are in [`tests/flows/examples`](tests/flows/examples).
 
 What this gives you in practice:
 
@@ -411,8 +410,8 @@ What this gives you in practice:
 - **Immutable revisions.** Publishing creates revision `n+1`. Each execution stays pinned to the revision it
   started with. `flow diff` shows, in plain language, what changed and how many in-progress conversations
   remain on the old revision.
-- **Errors that tell you what to do**, with line and column: "action `confirmar` requires field `cep`, which
-  does not exist in step `coleta`". Warnings (a step with no exit, a field never required, an undefined
+- **Errors that tell you what to do**, with line and column: "action `confirm` requires field `zip`, which
+  does not exist in step `collection`". Warnings (a step with no exit, a field never required, an undefined
   variable in a message) do not block publishing.
 - **The agent cannot advance on its own.** If the requested action does not exist in the current step, the
   answer is the error and the list of valid actions. There are no hidden transitions.
@@ -424,20 +423,20 @@ What this gives you in practice:
   server.
 
 ```bash
-poph --org clinica-exemplo flow validar triagem_suporte.star      # errors and warnings, writes nothing
-poph --org clinica-exemplo flow publicar triagem_suporte.star
-poph --org clinica-exemplo flow diff triagem_suporte --de 1 --para 2
-poph --org clinica-exemplo ficha listar --status open
+poph --org clinica-exemplo flow validate triagem_suporte.star      # errors and warnings, writes nothing
+poph --org clinica-exemplo flow publish triagem_suporte.star
+poph --org clinica-exemplo flow diff triagem_suporte --from 1 --to 2
+poph --org clinica-exemplo case list --status open
 ```
 
 Full language reference, the "configure → what happens" table and the list of diagnostics:
-[`docs/FLUXOS_LINGUAGEM.md`](docs/FLUXOS_LINGUAGEM.md).
+[`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md).
 
 ## Human handoff with Matrix and Element
 
 The `poph-matrix` module mirrors each conversation into a Matrix room so your team can serve it in
 [Element](https://element.io), and returns to the customer whatever the agent types. It can be **switched
-off** (no `[matrix]` section, or `habilitado = false`, and none of it loads) and it is **not on the customer's
+off** (no `[matrix]` section, or `enabled = false`, and none of it loads) and it is **not on the customer's
 path**: it reads what the turn already stored and publishes to Synapse. With Synapse down, customer service
 keeps working and the queue drains when it comes back.
 
@@ -458,27 +457,27 @@ keeps working and the queue drains when it comes back.
 
 ```toml
 [matrix]
-habilitado     = true
+enabled        = true
 homeserver_url = "https://synapse.example.com"
 server_name    = "example.com"
-prefixo        = "ph"        # prefix for virtual users and aliases (differs from other integrations on the Synapse)
+prefix         = "ph"        # prefix for virtual users and aliases (differs from other integrations on the Synapse)
 ```
 
 ```bash
 export POPH_MATRIX_AS_TOKEN='<application service token>'
 export POPH_MATRIX_HS_TOKEN='<homeserver token>'
 
-poph matrix registro --saida registro.yaml --url https://harness.example.com   # writes the registration (mode 0600, never prints tokens)
+poph matrix registration --output registro.yaml --url https://harness.example.com   # writes the registration (mode 0600, never prints tokens)
 # add registro.yaml to Synapse and restart Synapse: it only reads registrations at startup
 
-poph --offline --org clinica-exemplo matrix ligar
-poph --offline --org clinica-exemplo matrix espaco --departamento <id>
+poph --offline --org clinica-exemplo matrix enable
+poph --offline --org clinica-exemplo matrix space --department <id>
 ```
 
 Synapse and Element are **yours**: Harness neither installs nor changes them. A development Synapse with two
-registrations is described in [`docs/MATRIX_AMBIENTE_LOCAL.md`](docs/MATRIX_AMBIENTE_LOCAL.md). Memory,
-throughput and resilience measurements: [`docs/MATRIZ_MEMORIA.md`](docs/MATRIZ_MEMORIA.md) and
-[`docs/MATRIZ_RESILIENCIA.md`](docs/MATRIZ_RESILIENCIA.md).
+registrations is described in [`docs/MATRIX_LOCAL_ENVIRONMENT.md`](docs/MATRIX_LOCAL_ENVIRONMENT.md). Memory,
+throughput and resilience measurements: [`docs/MATRIX_MEMORY.md`](docs/MATRIX_MEMORY.md) and
+[`docs/MATRIX_RESILIENCE.md`](docs/MATRIX_RESILIENCE.md).
 
 ## Measured numbers
 
@@ -498,8 +497,8 @@ scale figures below are targets, not results.
 | Embedding model loaded | ~458 MB RSS |
 
 The latency a customer perceives is dominated by the language model (in the spike: first text at ~6.5 s and
-complete reply at ~6.9 s), not by Harness. Method, caveats and how to repeat: [`docs/DECISOES.md`](docs/DECISOES.md)
-(D-07), [`docs/MATRIZ_MEMORIA.md`](docs/MATRIZ_MEMORIA.md) and [`docs/MEMORIA_E_CONCORRENCIA.md`](docs/MEMORIA_E_CONCORRENCIA.md).
+complete reply at ~6.9 s), not by Harness. Method, caveats and how to repeat: [`docs/DECISIONS.md`](docs/DECISIONS.md)
+(D-07), [`docs/MATRIX_MEMORY.md`](docs/MATRIX_MEMORY.md) and [`docs/MEMORY_AND_CONCURRENCY.md`](docs/MEMORY_AND_CONCURRENCY.md).
 
 ## Known limitations
 
@@ -556,17 +555,17 @@ Full map, working rules and where each business rule lives: [`AGENTS.md`](AGENTS
 
 | To | Read |
 |---|---|
-| Understand the project | [`docs/VISAO_GERAL.md`](docs/VISAO_GERAL.md), [`docs/DECISOES.md`](docs/DECISOES.md) |
-| Configure and operate | [`docs/CONFIGURACAO.md`](docs/CONFIGURACAO.md), [`docs/RUNBOOKS.md`](docs/RUNBOOKS.md), [`docs/CLUSTER.md`](docs/CLUSTER.md), [`docs/BACKUP.md`](docs/BACKUP.md), [`docs/RETENCAO.md`](docs/RETENCAO.md) |
+| Understand the project | [`docs/OVERVIEW.md`](docs/OVERVIEW.md), [`docs/DECISIONS.md`](docs/DECISIONS.md) |
+| Configure and operate | [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md), [`docs/RUNBOOKS.md`](docs/RUNBOOKS.md), [`docs/CLUSTER.md`](docs/CLUSTER.md), [`docs/BACKUP.md`](docs/BACKUP.md), [`docs/RETENTION.md`](docs/RETENTION.md) |
 | Use the API | [`docs/API.md`](docs/API.md) and `/admin/v1/openapi.json` |
-| How a message becomes a reply | [`docs/TURNO.md`](docs/TURNO.md), [`docs/ENTRADA_E_SAIDA.md`](docs/ENTRADA_E_SAIDA.md), [`docs/MEMORIA_E_CONCORRENCIA.md`](docs/MEMORIA_E_CONCORRENCIA.md) |
-| Agents, knowledge and products | [`docs/AGENTES.md`](docs/AGENTES.md), [`docs/BASE_DE_CONHECIMENTO.md`](docs/BASE_DE_CONHECIMENTO.md), [`docs/PRODUTOS.md`](docs/PRODUTOS.md), [`docs/ARQUIVOS.md`](docs/ARQUIVOS.md) |
+| How a message becomes a reply | [`docs/TURN.md`](docs/TURN.md), [`docs/INPUT_AND_OUTPUT.md`](docs/INPUT_AND_OUTPUT.md), [`docs/MEMORY_AND_CONCURRENCY.md`](docs/MEMORY_AND_CONCURRENCY.md) |
+| Agents, knowledge and products | [`docs/AGENTS_AND_INSTRUCTIONS.md`](docs/AGENTS_AND_INSTRUCTIONS.md), [`docs/KNOWLEDGE_BASE.md`](docs/KNOWLEDGE_BASE.md), [`docs/PRODUCTS.md`](docs/PRODUCTS.md), [`docs/FILES.md`](docs/FILES.md) |
 | Jev | [`docs/JEV.md`](docs/JEV.md) |
-| Channels and plugins | [`docs/CONTRATO_CANAL.md`](docs/CONTRATO_CANAL.md), [`docs/PLUGIN_PROTOCOLO.md`](docs/PLUGIN_PROTOCOLO.md), [`docs/PLUGIN_EXEMPLO.md`](docs/PLUGIN_EXEMPLO.md), [`docs/EVOLUTION.md`](docs/EVOLUTION.md) |
-| Flows and Cases | [`docs/FLUXOS_LINGUAGEM.md`](docs/FLUXOS_LINGUAGEM.md) |
-| Terms in English (Case = Ficha, Flow = Fluxo, ...) | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) |
-| Matrix and Element | [`docs/MATRIX_AMBIENTE_LOCAL.md`](docs/MATRIX_AMBIENTE_LOCAL.md), [`docs/DADOS.md`](docs/DADOS.md) §11 |
-| Data and schema | [`docs/DADOS.md`](docs/DADOS.md) |
+| Channels and plugins | [`docs/CHANNEL_CONTRACT.md`](docs/CHANNEL_CONTRACT.md), [`docs/PLUGIN_PROTOCOL.md`](docs/PLUGIN_PROTOCOL.md), [`docs/PLUGIN_EXAMPLE.md`](docs/PLUGIN_EXAMPLE.md), [`docs/EVOLUTION.md`](docs/EVOLUTION.md) |
+| Flows and Cases | [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md) |
+| Domain terms (Case, Flow, Turn, Org, ...) | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) |
+| Matrix and Element | [`docs/MATRIX_LOCAL_ENVIRONMENT.md`](docs/MATRIX_LOCAL_ENVIRONMENT.md), [`docs/DATA.md`](docs/DATA.md) §11 |
+| Data and schema | [`docs/DATA.md`](docs/DATA.md) |
 | Console | [`docs/CONSOLE.md`](docs/CONSOLE.md), [`console/UX_SPEC.md`](console/UX_SPEC.md) |
 | Work on the code | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`DEVELOPMENT.md`](DEVELOPMENT.md), [`AGENTS.md`](AGENTS.md) |
 | What comes next | [`ROADMAP.md`](ROADMAP.md) |

@@ -1,6 +1,6 @@
 use crate::{
     Store,
-    error::{Resultado, StoreError},
+    error::{StoreError, TransitionOutcome},
 };
 use poph_types::OrgId;
 use rusqlite::params;
@@ -29,7 +29,7 @@ pub struct TokenUsage {
 }
 pub struct Usage<'a>(pub(crate) &'a Store);
 impl Usage<'_> {
-    pub fn tokens(&self, org: OrgId, from: i64, to: i64) -> Resultado<TokenUsage> {
+    pub fn tokens(&self, org: OrgId, from: i64, to: i64) -> TransitionOutcome<TokenUsage> {
         let org = org.to_string();
         self.0.read(move |conn| {
             let tx = conn.unchecked_transaction().map_err(StoreError::from)?;

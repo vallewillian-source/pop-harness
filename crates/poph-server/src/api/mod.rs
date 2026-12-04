@@ -50,8 +50,8 @@ pub(crate) fn tool_parts(raw: &str) -> (serde_json::Value, serde_json::Value) {
     match serde_json::from_str::<serde_json::Value>(raw) {
         Ok(serde_json::Value::Array(names)) => (serde_json::Value::Array(names), empty()),
         Ok(serde_json::Value::Object(map)) => (
-            map.get("nomes").cloned().unwrap_or_else(empty),
-            map.get("chamadas").cloned().unwrap_or_else(empty),
+            map.get("names").cloned().unwrap_or_else(empty),
+            map.get("calls").cloned().unwrap_or_else(empty),
         ),
         _ => (empty(), empty()),
     }
@@ -118,29 +118,29 @@ pub fn router(state: ServerState) -> Router {
             "/admin/v1/orgs/{org_id}/flows/{flow_id}/preview",
             get(flows::preview),
         )
-        .route("/admin/v1/orgs/{org_id}/fichas", get(cases::list))
+        .route("/admin/v1/orgs/{org_id}/cases", get(cases::list))
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}",
             get(cases::show),
         )
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/events",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/events",
             get(cases::events),
         )
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs",
             axum::routing::post(cases::start_flow),
         )
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/actions",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions",
             axum::routing::post(cases::apply_action),
         )
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon",
             axum::routing::post(cases::abandon),
         )
         .route(
-            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close",
+            "/admin/v1/orgs/{org_id}/cases/{case_id}/close",
             axum::routing::post(cases::close),
         )
         .route("/admin/v1/orgs/{org_id}/analytics/conversations", get(conversation_analytics::report))
@@ -357,7 +357,7 @@ pub fn router(state: ServerState) -> Router {
         .route("/healthz", get(health::healthz))
         .route("/metrics", get(health::metrics))
         .route(
-            "/webhook/evolution/{org_id}/{instancia}",
+            "/webhook/evolution/{org_id}/{instance}",
             axum::routing::post(crate::evolution::receive).layer(
                 axum::extract::DefaultBodyLimit::max(poph_evolution::DEFAULT_BODY_CAP as usize),
             ),
@@ -378,7 +378,7 @@ async fn missing_route(uri: Uri) -> ApiError {
     ApiError::new(
         StatusCode::NOT_FOUND,
         "not_found",
-        format!("a rota `{path}` não existe"),
+        format!("the route `{path}` does not exist"),
     )
     .with_details(json!({ "path": path }))
 }
@@ -394,7 +394,7 @@ async fn method_not_allowed() -> ApiError {
     ApiError::new(
         StatusCode::METHOD_NOT_ALLOWED,
         "method_not_allowed",
-        "método não permitido nesta rota",
+        "method not allowed on this route",
     )
 }
 
@@ -404,7 +404,7 @@ pub fn if_match_version(headers: &HeaderMap, entity: &str) -> Result<u64, ApiErr
         .ok_or_else(|| ApiError::if_match_required(entity))?;
     let text = value
         .to_str()
-        .map_err(|_| ApiError::invalid("If-Match não é texto ASCII"))?;
+        .map_err(|_| ApiError::invalid("If-Match is not ASCII text"))?;
     let clean = text
         .trim()
         .trim_start_matches("W/")
@@ -412,7 +412,7 @@ pub fn if_match_version(headers: &HeaderMap, entity: &str) -> Result<u64, ApiErr
         .trim();
     clean.parse::<u64>().map_err(|_| {
         ApiError::invalid(format!(
-            "If-Match `{text}` não é uma versão numérica (ex.: 3)"
+            "If-Match `{text}` is not a numeric version (e.g.: 3)"
         ))
         .with_details(serde_json::json!({ "header": "If-Match", "value": text }))
     })
@@ -425,7 +425,7 @@ pub fn request_status(text: &str) -> Result<Status, ApiError> {
         "archived" => Ok(Status::Archived),
         other => Err(ApiError::validation(
             "status",
-            format!("`{other}` não é uma situação; use active, inactive ou archived"),
+            format!("`{other}` is not a status; use active, inactive or archived"),
         )),
     }
 }
@@ -443,9 +443,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
 #[openapi(
     info(
         title = "POP Harness — API administrativa",
-        description = "API `/admin/v1` do motor de agentes multi-tenant. Autenticação por token \
-                       (`Authorization: Bearer`), escopo por org, erros em `{code, message, details}` \
-                       e paginação por cursor.",
+        description = "API `/admin/v1` of the multi-tenant agent engine. Token authentication (`Authorization: Bearer`), org scope, errors in `{code, message, details}` and cursor pagination.",
         version = "0.1.0"
     ),
     paths(
@@ -536,12 +534,12 @@ pub fn document() -> utoipa::openapi::OpenApi {
         health::metrics,
     ),
     components(schemas(
-        integrations::Dados,
+        integrations::Data,
         whatsapp::PairingData,
         knowledge::ItemData,
-        knowledge::Dados,
+        knowledge::Data,
         agents::AgentData,
-        instructions::Dados,
+        instructions::Data,
         crate::error::ErrorResponse,
         orgs::OrgJson,
         orgs::CreateOrg,
@@ -586,19 +584,19 @@ pub fn document() -> utoipa::openapi::OpenApi {
     )),
     tags(
         (name = "orgs", description = "Orgs (tenants)"),
-        (name = "tokens", description = "Tokens de acesso à API"),
-        (name = "categories", description = "Categorias de produto"),
-        (name = "departments", description = "Departamentos"),
-        (name = "test-chat", description = "Chat de teste do Console (SSE e anexos)"),
-        (name = "operacao", description = "Saúde, métricas e contrato"),
-        (name = "backup", description = "Exportar e importar a organização num arquivo único"),
-        (name = "cluster", description = "Roteamento estático entre instâncias (cluster.toml)"),
-        (name = "matrix", description = "Módulo Matrix: estado por org e espaços por departamento"),
-        (name = "flows", description = "Fluxos: script, validação, publicação, revisões, diff e preview"),
-        (name = "fichas", description = "Fichas do atendimento, execuções de fluxo e ações humanas"),
-        (name = "usage", description = "Uso agregado de tokens"),
-        (name = "analytics", description = "Leitura agregada do atendimento: contadores e execuções ativas por nó"),
-        (name = "adapter-conversations", description = "Conversas de adaptadores confiáveis: e-mail e POP Bot, com Ficha opcional"),
+        (name = "tokens", description = "API access tokens"),
+        (name = "categories", description = "Product categories"),
+        (name = "departments", description = "Departments"),
+        (name = "test-chat", description = "Console test chat (SSE and attachments)"),
+        (name = "operation", description = "Health, metrics and contract"),
+        (name = "backup", description = "Export and import the organization in a single file"),
+        (name = "cluster", description = "Static routing between instances (cluster.toml)"),
+        (name = "matrix", description = "Matrix module: state per org and spaces per department"),
+        (name = "flows", description = "Flows: script, validation, publishing, revisions, diff and preview"),
+        (name = "cases", description = "Interaction Cases, flow executions and human actions"),
+        (name = "usage", description = "Aggregated token usage"),
+        (name = "analytics", description = "Aggregated reading of the interaction: counters and active executions per node"),
+        (name = "adapter-conversations", description = "Conversations of trusted adapters: e-mail and POP Bot, with an optional Case"),
     ),
     modifiers(&SecurityScheme)
 )]
@@ -625,8 +623,8 @@ mod tool_tests {
     #[test]
     fn current_format_separates_names_and_calls() {
         let raw = json!({
-            "nomes": ["consultar_base"],
-            "chamadas": [{"nome": "consultar_base", "estado": "executada"}]
+            "names": ["consultar_base"],
+            "calls": [{"name": "consultar_base", "state": "executed"}]
         })
         .to_string();
         let (names, call) = tool_parts(&raw);
@@ -643,10 +641,10 @@ mod tool_tests {
 
     #[test]
     fn unreadable_or_empty_value_becomes_empty_list() {
-        for raw in ["", "não é json", "null", "{}"] {
+        for raw in ["", "is not json", "null", "{}"] {
             let (names, call) = tool_parts(raw);
-            assert_eq!(names, json!([]), "nomes de `{raw}`");
-            assert_eq!(call, json!([]), "chamadas de `{raw}`");
+            assert_eq!(names, json!([]), "names of `{raw}`");
+            assert_eq!(call, json!([]), "calls of `{raw}`");
         }
     }
 }

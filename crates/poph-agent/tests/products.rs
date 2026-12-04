@@ -4,7 +4,7 @@ use std::sync::Arc;
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::metrics::MetricsMemory;
 use poph_agent::products::{NAME_TOOL, ProductParameters};
-use poph_agent::turno::{ToolContext, ToolRegistry, UseTools, offered};
+use poph_agent::turn::{ToolContext, ToolRegistry, UseTools, offered};
 use poph_agent::{ProductCatalog, ProductSearcher, SearchProduct};
 use poph_rag::{Embedder, FakeEmbedder, Index, IndexConfig};
 use poph_store::{
@@ -16,7 +16,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
     category: ProductCategoryId,
     catalog: Arc<ProductCatalog>,
 }
@@ -43,7 +43,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -67,26 +67,26 @@ impl Scenario {
             .expect("cria a categoria")
             .id;
         let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::new());
-        let (index, _) =
-            Index::open(store.rag_path(), embedder, IndexConfig::default()).expect("abre o índice");
+        let (index, _) = Index::open(store.rag_path(), embedder, IndexConfig::default())
+            .expect("opens the index");
         let catalog = ProductCatalog::new(Arc::clone(&store), Arc::new(index));
         Self {
             folder,
             store,
             org,
-            agente,
+            agent,
             category,
             catalog,
         }
     }
 
-    fn new_category(&self, nome: &str) -> ProductCategoryId {
+    fn new_category(&self, name: &str) -> ProductCategoryId {
         self.store
             .categories()
             .create(
                 self.org,
                 NewCategory {
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     description: String::new(),
                 },
             )
@@ -97,7 +97,7 @@ impl Scenario {
     fn create_product(
         &self,
         category: ProductCategoryId,
-        nome: &str,
+        name: &str,
         aliases: &[&str],
         price_text: &str,
         cents: i64,
@@ -108,13 +108,13 @@ impl Scenario {
                 self.org,
                 NewProduct {
                     category_id: Some(category),
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     aliases: aliases.iter().map(|alias| (*alias).to_owned()).collect(),
-                    description: format!("Serviço de {nome} com garantia."),
+                    description: format!("Service from {name} with a warranty."),
                     price_text: price_text.to_owned(),
                     price_cents: cents,
                     unit: "por visita".to_owned(),
-                    conditions: "Pagamento em até 3x".to_owned(),
+                    conditions: "Payment in up to 3 instalments".to_owned(),
                     ..NewProduct::default()
                 },
             )
@@ -123,9 +123,9 @@ impl Scenario {
 
     async fn synchronise(&self) {
         self.catalog
-            .synchronise_agent(self.org, self.agente)
+            .synchronise_agent(self.org, self.agent)
             .await
-            .expect("sincroniza o índice");
+            .expect("synchronises the index");
     }
 
     async fn search(&self, term: &str) -> Vec<poph_agent::FoundProduct> {
@@ -134,7 +134,7 @@ impl Scenario {
         catalog
             .search(
                 self.org,
-                self.agente,
+                self.agent,
                 term.to_owned(),
                 None,
                 ProductParameters {
@@ -156,9 +156,9 @@ impl Drop for Scenario {
 fn context(scenario: &Scenario, usage: Arc<UseTools>) -> ToolContext {
     ToolContext {
         org: scenario.org,
-        conversa: ConversationId::generate(),
-        agente: scenario.agente,
-        turno: TurnId::generate(),
+        conversation: ConversationId::generate(),
+        agent: scenario.agent,
+        turn: TurnId::generate(),
         usage,
     }
 }
@@ -168,7 +168,7 @@ async fn tool_respects_d04_returns_price_record() {
     let scenario = Scenario::new("d04");
     let product = scenario.create_product(
         scenario.category,
-        "Dedetização de baratas",
+        "Cockroach disinfestation",
         &["baratas", "barata"],
         "R$ 320,00",
         32_000,
@@ -182,18 +182,18 @@ async fn tool_respects_d04_returns_price_record() {
     ));
     let catalog: Arc<dyn ProductSearcher> =
         Arc::clone(&scenario.catalog) as Arc<dyn ProductSearcher>;
-    let registro = SearchProduct::registro(Arc::clone(&config), catalog);
-    assert_eq!(registro.names(), vec![NAME_TOOL.to_owned()]);
+    let registration = SearchProduct::registration(Arc::clone(&config), catalog);
+    assert_eq!(registration.names(), vec![NAME_TOOL.to_owned()]);
 
     assert!(
-        offered(&registro, &[]).is_empty(),
-        "D-04: sem habilitação, a ferramenta não é oferecida"
+        offered(&registration, &[]).is_empty(),
+        "D-04: without the enabling, the tool is not offered"
     );
-    let enabled = offered(&registro, &[NAME_TOOL.to_owned()]);
+    let enabled = offered(&registration, &[NAME_TOOL.to_owned()]);
     assert_eq!(enabled.len(), 1);
-    assert_eq!(enabled[0].nome, NAME_TOOL);
+    assert_eq!(enabled[0].name, NAME_TOOL);
 
-    let tool = registro.tool(NAME_TOOL).expect("existe");
+    let tool = registration.tool(NAME_TOOL).expect("existe");
     let usage = UseTools::new();
     let response = tool
         .run(
@@ -204,8 +204,8 @@ async fn tool_respects_d04_returns_price_record() {
         .expect("a ferramenta executa");
     assert!(response.contains(&product.id.to_string()), "{response}");
     assert!(response.contains("R$ 320,00"), "{response}");
-    assert!(response.contains("32000 centavos"), "{response}");
-    assert!(response.contains("<produtos_encontrados>"), "{response}");
+    assert!(response.contains("32000 cents"), "{response}");
+    assert!(response.contains("<found_products>"), "{response}");
 
     let used = usage.products();
     assert_eq!(used.len(), 1);
@@ -217,7 +217,7 @@ async fn tool_respects_d04_returns_price_record() {
         .await;
     assert!(
         without_argument.is_err(),
-        "termo vazio devolve erro ao modelo"
+        "an empty term returns an error to the model"
     );
 }
 
@@ -226,7 +226,7 @@ async fn product_inactive_or_archived_leaves_search_tool() {
     let scenario = Scenario::new("inativo");
     let product = scenario.create_product(
         scenario.category,
-        "Dedetização de cupins",
+        "Termite disinfestation",
         &["cupins"],
         "R$ 450,00",
         45_000,
@@ -238,7 +238,7 @@ async fn product_inactive_or_archived_leaves_search_tool() {
         .store
         .products()
         .get(scenario.org, product.id)
-        .expect("lê o produto");
+        .expect("reads the product");
     scenario
         .store
         .products()
@@ -255,14 +255,14 @@ async fn product_inactive_or_archived_leaves_search_tool() {
     scenario.synchronise().await;
     assert!(
         scenario.search("cupins").await.is_empty(),
-        "produto inativo não volta da busca"
+        "an inactive product does not come back from the search"
     );
 
     let current = scenario
         .store
         .products()
         .get(scenario.org, product.id)
-        .expect("lê o produto");
+        .expect("reads the product");
     scenario
         .store
         .products()
@@ -285,7 +285,7 @@ async fn change_price_appears_reply_next_without_reindex() {
     let scenario = Scenario::new("preco");
     let product = scenario.create_product(
         scenario.category,
-        "Desratização",
+        "Rodent control",
         &["ratos", "ratazanas"],
         "R$ 250,00",
         25_000,
@@ -295,7 +295,7 @@ async fn change_price_appears_reply_next_without_reindex() {
     let before = scenario
         .catalog
         .index()
-        .indexed_products(scenario.org, scenario.agente)
+        .indexed_products(scenario.org, scenario.agent)
         .expect("hashes");
     assert_eq!(scenario.search("ratos").await[0].price_cents, 25_000);
 
@@ -303,7 +303,7 @@ async fn change_price_appears_reply_next_without_reindex() {
         .store
         .products()
         .get(scenario.org, product.id)
-        .expect("lê o produto");
+        .expect("reads the product");
     scenario
         .store
         .products()
@@ -317,7 +317,7 @@ async fn change_price_appears_reply_next_without_reindex() {
                 ..ProductChange::default()
             },
         )
-        .expect("muda o preço");
+        .expect("changes the price");
 
     let findings = scenario.search("ratos").await;
     assert_eq!(findings.len(), 1);
@@ -328,9 +328,9 @@ async fn change_price_appears_reply_next_without_reindex() {
         scenario
             .catalog
             .index()
-            .indexed_products(scenario.org, scenario.agente)
+            .indexed_products(scenario.org, scenario.agent)
             .expect("hashes"),
-        "mudar preço não mexe no índice"
+        "changing the price does not touch the index"
     );
 }
 
@@ -339,8 +339,8 @@ async fn price_zero_cents_leave_exact() {
     let scenario = Scenario::new("precos");
     scenario.create_product(
         scenario.category,
-        "Visita de avaliação",
-        &["avaliação", "visita"],
+        "Assessment visit",
+        &["assessment", "visita"],
         "",
         0,
     );
@@ -353,7 +353,7 @@ async fn price_zero_cents_leave_exact() {
     );
     scenario.synchronise().await;
 
-    let gratis = scenario.search("visita de avaliação").await;
+    let gratis = scenario.search("assessment visit").await;
     assert_eq!(gratis[0].price_cents, 0);
     assert_eq!(gratis[0].price_text, "R$ 0,00");
 
@@ -367,7 +367,7 @@ async fn search_read_not_cross_org() {
     let scenario = Scenario::new("orgs");
     let product = scenario.create_product(
         scenario.category,
-        "Dedetização de formigas",
+        "Ant disinfestation",
         &["formigas"],
         "R$ 190,00",
         19_000,
@@ -378,11 +378,11 @@ async fn search_read_not_cross_org() {
         .store
         .orgs()
         .create(NewOrg {
-            name: "Outra org".to_owned(),
-            slug: format!("outra-{}", AgentId::generate()),
+            name: "Other org".to_owned(),
+            slug: format!("other-{}", AgentId::generate()),
             config_json: "{}".to_owned(),
         })
-        .expect("cria a outra org")
+        .expect("creates the other org")
         .id;
     let other_agent = scenario
         .store
@@ -390,18 +390,18 @@ async fn search_read_not_cross_org() {
         .create(
             other,
             NewAgent {
-                name: "Atendente da outra".to_owned(),
-                slug: format!("outro-{}", AgentId::generate()),
+                name: "Attendant from the other".to_owned(),
+                slug: format!("other-{}", AgentId::generate()),
                 ..NewAgent::default()
             },
         )
-        .expect("cria o outro agente")
+        .expect("creates the other agent")
         .id;
     scenario
         .catalog
         .synchronise_agent(other, other_agent)
         .await
-        .expect("sincroniza a outra org");
+        .expect("synchronises the other org");
 
     let catalog: Arc<dyn ProductSearcher> =
         Arc::clone(&scenario.catalog) as Arc<dyn ProductSearcher>;
@@ -417,21 +417,24 @@ async fn search_read_not_cross_org() {
             },
         )
         .await
-        .expect("busca na outra org");
-    assert!(findings.is_empty(), "produto de outra org não aparece");
+        .expect("search in the other org");
+    assert!(
+        findings.is_empty(),
+        "a product from another org does not appear"
+    );
 
     assert!(
         scenario.store.products().get(other, product.id).is_err(),
-        "obter com a org errada não devolve o produto"
+        "getting with the wrong org does not return the product"
     );
     assert!(
         scenario
             .store
             .products()
             .active_by_ids(other, &[product.id])
-            .expect("lê por ids")
+            .expect("reads by ids")
             .is_empty(),
-        "leitura em lote com a org errada não devolve nada"
+        "a batch read with the wrong org returns nothing"
     );
 }
 
@@ -439,10 +442,10 @@ async fn search_read_not_cross_org() {
 async fn filter_by_category_linked() {
     let scenario = Scenario::new("categorias");
     let pragas = scenario.category;
-    let hidraulica = scenario.new_category("Hidráulica");
+    let hidraulica = scenario.new_category("Plumbing");
     let cheap = scenario.create_product(
         pragas,
-        "Dedetização de baratas",
+        "Cockroach disinfestation",
         &["baratas"],
         "R$ 320,00",
         32_000,
@@ -459,20 +462,20 @@ async fn filter_by_category_linked() {
     assert_eq!(scenario.search("baratas").await[0].product, cheap.id);
     assert_eq!(scenario.search("ralo").await[0].product, pia.id);
 
-    let agente = scenario
+    let agent = scenario
         .store
         .agents()
-        .get(scenario.org, scenario.agente)
-        .expect("lê o agente");
+        .get(scenario.org, scenario.agent)
+        .expect("reads the agent");
     scenario
         .store
         .agents()
-        .define_categories(scenario.org, scenario.agente, agente.version, &[pragas])
+        .define_categories(scenario.org, scenario.agent, agent.version, &[pragas])
         .expect("vincula a categoria");
     scenario.synchronise().await;
 
     let findings = scenario.search("baratas").await;
-    assert_eq!(findings.len(), 1, "só o produto da categoria vinculada");
+    assert_eq!(findings.len(), 1, "only the product of the linked category");
     assert_eq!(findings[0].product, cheap.id);
     assert!(
         scenario
@@ -480,7 +483,7 @@ async fn filter_by_category_linked() {
             .await
             .iter()
             .all(|finding| finding.product != pia.id),
-        "produto de categoria não vinculada sai da busca"
+        "a product of an unlinked category leaves the search"
     );
 
     let catalog: Arc<dyn ProductSearcher> =
@@ -488,7 +491,7 @@ async fn filter_by_category_linked() {
     let filtered = catalog
         .search(
             scenario.org,
-            scenario.agente,
+            scenario.agent,
             "baratas".to_owned(),
             Some("pragas urbanas".to_owned()),
             ProductParameters {
@@ -497,23 +500,23 @@ async fn filter_by_category_linked() {
             },
         )
         .await
-        .expect("busca com filtro");
+        .expect("search with a filter");
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].product, cheap.id);
 
     let negado = catalog
         .search(
             scenario.org,
-            scenario.agente,
+            scenario.agent,
             "pia".to_owned(),
-            Some("hidráulica".to_owned()),
+            Some("plumbing".to_owned()),
             ProductParameters {
                 top_k: 3,
                 cutoff: 0.0,
             },
         )
         .await;
-    assert!(negado.is_err(), "categoria fora do vínculo é recusada");
+    assert!(negado.is_err(), "a category outside the link is refused");
 
     assert!(scenario.store.products().get(scenario.org, pia.id).is_ok());
 }

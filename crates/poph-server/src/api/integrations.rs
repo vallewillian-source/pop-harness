@@ -35,7 +35,7 @@ pub struct ItemPath {
 }
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Dados {
+pub struct Data {
     kind: Option<String>,
     config_json: Option<Value>,
     secrets: Option<BTreeMap<String, String>>,
@@ -69,9 +69,9 @@ fn value(v: AdminIntegration, key: Option<&CipherKey>) -> Value {
         "status": v.status,
         "connection_state": v.connection_state,
         "version": v.version,
-        "tem_segredo": v.has_secret,
-        "configuracao": v.configuracao,
-        "segredos_preenchidos": filled,
+        "has_secret": v.has_secret,
+        "configuration": v.configuration,
+        "secrets_filled": filled,
     })
 }
 
@@ -105,11 +105,11 @@ fn check(
 
 async fn kind_manifest(e: &ServerState, kind: &str) -> Result<Option<Manifest>, ApiError> {
     match e.manifests.manifest(kind).await {
-        Ok(manifesto) => Ok(Some(manifesto)),
+        Ok(manifest) => Ok(Some(manifest)),
         Err(ManifestFailure::Undeclared) => Ok(None),
         Err(failure @ ManifestFailure::Unavailable { .. }) => Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "manifesto_indisponivel",
+            "manifest_unavailable",
             failure.message(),
         )
         .with_details(json!({ "kind": kind }))),
@@ -119,9 +119,8 @@ async fn kind_manifest(e: &ServerState, kind: &str) -> Result<Option<Manifest>, 
 fn without_manifest() -> ApiError {
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
-        "manifest_indisponivel",
-        "configuração de integração exige o manifesto do plugin, disponível na entrega de \
-         hospedagem de plugins",
+        "manifest_unavailable",
+        "integration configuration requires the plugin manifest, available in the plugin hosting delivery",
     )
 }
 
@@ -146,14 +145,14 @@ fn whatsapp_instance(configuration: Option<&Value>) -> Result<Option<String>, Ap
     let Some(text) = raw.as_str() else {
         return Err(ApiError::validation(
             WHATSAPP_INSTANCE_FIELD,
-            "precisa ser texto",
+            "must be text",
         ));
     };
     let name = text.trim();
     if name.is_empty() || name.chars().count() > WHATSAPP_INSTANCE_MAX {
         return Err(ApiError::validation(
             WHATSAPP_INSTANCE_FIELD,
-            "entre 1 e 120 caracteres",
+            "between 1 and 120 characters",
         ));
     }
     Ok(Some(name.to_owned()))
@@ -164,20 +163,19 @@ async fn provision_whatsapp(e: &ServerState, instance: &str) -> Result<(), ApiEr
         tracing::warn!(
             target: "poph_server::integrations",
             instance = %instance,
-            "sem `[evolution].url_base`/`EVOLUTION_API_KEY`: a integração fica gravada sem \
-             provisionar a instância (o pareamento responde 409 até a Evolution ser configurada)"
+            "without `[evolution].url_base`/`EVOLUTION_API_KEY`: the integration is stored without provisioning the instance (the pairing answers 409 until Evolution is configured)"
         );
         return Ok(());
     };
     let client = runtime
         .client(instance)
-        .map_err(|error| super::whatsapp::evolution_error(error, "provisionar instância"))?;
+        .map_err(|error| super::whatsapp::evolution_error(error, "provision instance"))?;
     match client.create_instance().await {
         Ok(_) => Ok(()),
         Err(error) if error.instance_already_exists() => Ok(()),
         Err(error) => Err(super::whatsapp::evolution_error(
             error,
-            "provisionar instância",
+            "provision instance",
         )),
     }
 }
@@ -189,7 +187,7 @@ struct Prepared {
 
 fn prepare(
     e: &ServerState,
-    manifesto: &Manifest,
+    manifest: &Manifest,
     configuration: Option<&Value>,
     secrets: Option<BTreeMap<String, String>>,
 ) -> Result<Prepared, ApiError> {
@@ -197,7 +195,7 @@ fn prepare(
         None => None,
         Some(Value::Null) => Some(empty_object()),
         Some(value) => {
-            check("config_json", Some(value), &manifesto.configuration)?;
+            check("config_json", Some(value), &manifest.configuration)?;
             Some(value.clone())
         }
     };
@@ -217,7 +215,7 @@ fn prepare(
             .map(|(name, value)| (name.clone(), Value::String(value.clone())))
             .collect(),
     );
-    check("secrets", Some(&as_value), &manifesto.secrets)?;
+    check("secrets", Some(&as_value), &manifest.secrets)?;
     if secrets.is_empty() {
         return Ok(Prepared {
             configuration,
@@ -227,17 +225,16 @@ fn prepare(
     let key = e.encryption_key.as_deref().ok_or_else(|| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "cifra_indisponivel",
-            "o servidor está sem a chave de cifra (`POPH_CHAVE_CIFRA`): segredo de integração não \
-             é gravado em claro",
+            "cipher_unavailable",
+            "the server is without the cipher key (`POPH_CIPHER_KEY`): an integration secret is not written in clear",
         )
     })?;
     let blob = key.cifrar(&secrets).map_err(|failure| {
-        tracing::error!(%failure, "falha ao cifrar segredo de integração");
+        tracing::error!(%failure, "failed to encrypt integration secret");
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "cifra_falhou",
-            "não consegui cifrar o segredo da integração",
+            "cipher_failed",
+            "could not encrypt the integration secret",
         )
     })?;
     Ok(Prepared {
@@ -257,17 +254,16 @@ fn merge_secrets(
             let key = e.encryption_key.as_deref().ok_or_else(|| {
                 ApiError::new(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "cifra_indisponivel",
-                    "o servidor está sem a chave de cifra (`POPH_CHAVE_CIFRA`): não consigo ler os \
-                     segredos já gravados para mesclar os novos",
+                    "cipher_unavailable",
+                    "the server is without the cipher key (`POPH_CIPHER_KEY`): I cannot read the secrets already written to merge the new ones",
                 )
             })?;
             key.decifrar(blob).map_err(|failure| {
-                tracing::error!(%failure, "segredo de integração ilegível com a chave atual");
+                tracing::error!(%failure, "integration secret unreadable with the current key");
                 ApiError::new(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "cifra_indisponivel",
-                    format!("os segredos gravados não abrem com a chave atual: {failure}"),
+                    "cipher_unavailable",
+                    format!("the stored secrets do not open with the current key: {failure}"),
                 )
             })?
         }
@@ -282,7 +278,7 @@ fn merge_secrets(
     Ok(merged)
 }
 
-#[utoipa::path(operation_id = "listar", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Integrações",body=ListJson<Value>)))]
+#[utoipa::path(operation_id = "integrations_list", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Integrations",body=ListJson<Value>)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -290,7 +286,7 @@ pub async fn list(
     query: Result<Query<PageQuery>, QueryRejection>,
 ) -> Result<Json<ListJson<Value>>, ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
-    let Query(q) = query.map_err(|_| ApiError::invalid("parâmetros de paginação inválidos"))?;
+    let Query(q) = query.map_err(|_| ApiError::invalid("invalid pagination parameters"))?;
     let page = q.page()?;
     let items: Vec<_> = e
         .store
@@ -304,7 +300,7 @@ pub async fn list(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[utoipa::path(operation_id = "mostrar", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integração",body=Value)))]
+#[utoipa::path(operation_id = "integrations_show", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integration",body=Value)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
@@ -318,34 +314,34 @@ pub async fn show(
     )))
 }
 
-#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Dados,responses((status=201,description="Integração criada",body=Value)))]
+#[utoipa::path(operation_id = "integrations_create", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Integration created",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
-    body: Result<Json<Dados>, JsonRejection>,
+    body: Result<Json<Data>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON de integração inválido"))?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid integration JSON body"))?;
     if d.connection_state.is_some() {
         return Err(ApiError::validation(
             "connection_state",
-            "não permitido na criação",
+            "not allowed at creation",
         ));
     }
     let kind = d
         .kind
         .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| ApiError::validation("kind", "obrigatório"))?;
+        .ok_or_else(|| ApiError::validation("kind", "required"))?;
     let status = validate_status(d.status)?.unwrap_or_else(|| "active".into());
     let send = sent_configuration(&d.config_json) || sent_secrets(&d.secrets);
     let instance = whatsapp_instance(d.config_json.as_ref())?;
     let (configuration, secrets) = match kind_manifest(&e, &kind).await? {
-        Some(manifesto) => {
+        Some(manifest) => {
             let without_configuration = empty_object();
             let prepared = prepare(
                 &e,
-                &manifesto,
+                &manifest,
                 Some(d.config_json.as_ref().unwrap_or(&without_configuration)),
                 Some(d.secrets.clone().unwrap_or_default()),
             )?;
@@ -380,31 +376,31 @@ pub async fn create(
     ))
 }
 
-#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Dados,responses((status=200,description="Integração alterada",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "integrations_update", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Integration changed",body=Value),(status=412,description="Conflict",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<ItemPath>,
     h: HeaderMap,
-    body: Result<Json<Dados>, JsonRejection>,
+    body: Result<Json<Data>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
     let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
-    let version = if_match_version(&h, "integração")?;
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON de integração inválido"))?;
+    let version = if_match_version(&h, "integration")?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid integration JSON body"))?;
     if d.kind.is_some() {
-        return Err(ApiError::validation("kind", "não pode ser alterado"));
+        return Err(ApiError::validation("kind", "cannot be changed"));
     }
     let touches_configuration = sent_configuration(&d.config_json) || sent_secrets(&d.secrets);
     if d.status.is_none() && d.connection_state.is_none() && !touches_configuration {
-        return Err(ApiError::invalid("nada a alterar"));
+        return Err(ApiError::invalid("nothing to change"));
     }
     let status = validate_status(d.status)?;
     let instance = whatsapp_instance(d.config_json.as_ref())?;
     let prepared = if touches_configuration {
         let current = e.store.get_integration(org, agent_id, id)?;
         match kind_manifest(&e, &current.kind).await? {
-            Some(manifesto) => {
+            Some(manifest) => {
                 let secrets = match d.secrets.clone() {
                     None => None,
                     Some(new) => Some(merge_secrets(
@@ -413,7 +409,7 @@ pub async fn update(
                         current.encrypted_secrets.as_deref(),
                     )?),
                 };
-                Some(prepare(&e, &manifesto, d.config_json.as_ref(), secrets)?)
+                Some(prepare(&e, &manifest, d.config_json.as_ref(), secrets)?)
             }
             None if whatsapp_kind(&current.kind) && !sent_secrets(&d.secrets) => Some(Prepared {
                 configuration: Some(whatsapp_configuration(d.config_json.as_ref())?),
@@ -439,8 +435,8 @@ pub async fn update(
             version,
             status: status.as_deref(),
             state: d.connection_state.as_deref(),
-            configuracao: configuration.as_ref(),
-            segredos: secrets.as_ref().map(|blob| blob.as_deref()),
+            configuration: configuration.as_ref(),
+            secrets: secrets.as_ref().map(|blob| blob.as_deref()),
         },
     )?;
     super::audit::register(
@@ -454,7 +450,7 @@ pub async fn update(
     Ok(Json(value(v, e.encryption_key.as_deref())))
 }
 
-#[utoipa::path(operation_id = "excluir", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integração excluída",body=Value)))]
+#[utoipa::path(operation_id = "integrations_delete", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integration deleted",body=Value)))]
 pub async fn delete(
     State(e): State<ServerState>,
     ident: Identity,

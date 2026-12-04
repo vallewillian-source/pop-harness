@@ -9,93 +9,95 @@ use crate::agent::{derive_slug, is_valid_slug};
 use crate::config;
 use crate::support::{
     count_all, describe, failure, json_from_text, open_store, parse_status, print_json,
-    require_offline, resolve_org, status_in_portuguese, validate_config_json, validate_limit,
+    require_offline, resolve_org, status_label, validate_config_json, validate_limit,
     validate_text,
 };
 
 #[derive(Debug, Subcommand)]
 pub enum OrgAction {
-    #[command(about = "Cria uma org")]
+    #[command(about = "Creates an org")]
     Create(CreateOrg),
-    #[command(about = "Lista as orgs (primeira página, por id)")]
+    #[command(about = "Lists the orgs (first page, by id)")]
     List(ListOrgs),
-    #[command(about = "Mostra uma org e quantos agentes ela tem")]
+    #[command(about = "Shows an org and how many agents it has")]
     Show(OrgRef),
-    #[command(about = "Altera uma org com `--if-match` (a versão lida antes)")]
+    #[command(about = "Updates an org with `--if-match` (the version read before)")]
     Update(UpdateOrg),
-    #[command(about = "Exclui a org. Se ela tiver conteúdo, exige `--force` e apaga tudo junto")]
+    #[command(
+        about = "Deletes the org. If it has content, requires `--force` and deletes everything with it"
+    )]
     Delete(DeleteOrg),
 }
 
 #[derive(Debug, Args)]
 pub struct CreateOrg {
-    #[arg(long, help = "Nome de exibição (até 120 caracteres)")]
+    #[arg(long, help = "Display name (up to 120 characters)")]
     pub name: String,
 
     #[arg(
         long,
-        help = "Slug único (`^[a-z0-9-]{3,64}$`). Sem ele, é derivado do nome"
+        help = "Unique slug (`^[a-z0-9-]{3,64}$`). Without it, it is derived from the name"
     )]
     pub slug: Option<String>,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ListOrgs {
-    #[arg(long, default_value_t = 50, help = "Quantas orgs trazer (1 a 200)")]
+    #[arg(long, default_value_t = 50, help = "How many orgs to fetch (1 to 200)")]
     pub limit: u32,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct OrgRef {
-    #[arg(help = "Id (UUID v7) ou slug da org")]
+    #[arg(help = "Org id (UUID v7) or slug")]
     pub org: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct UpdateOrg {
-    #[arg(help = "Id (UUID v7) ou slug da org")]
+    #[arg(help = "Org id (UUID v7) or slug")]
     pub org: String,
 
-    #[arg(long, help = "Versão lida com `show` (`If-Match`). Obrigatória")]
+    #[arg(long, help = "Version read with `show` (`If-Match`). Required")]
     pub if_match: u64,
 
-    #[arg(long, help = "Novo nome")]
+    #[arg(long, help = "New name")]
     pub name: Option<String>,
 
-    #[arg(long, help = "Nova situação: `active`, `inactive` ou `archived`")]
+    #[arg(long, help = "New status: `active`, `inactive` or `archived`")]
     pub status: Option<String>,
 
     #[arg(
         long,
-        help = "Nova configuração da org (objeto JSON: retenção, limites, padrões de modelo)"
+        help = "New org configuration (JSON object: retention, limits, model defaults)"
     )]
     pub config_json: Option<String>,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct DeleteOrg {
-    #[arg(help = "Id (UUID v7) ou slug da org")]
+    #[arg(help = "Org id (UUID v7) or slug")]
     pub org: String,
 
     #[arg(
         long,
-        help = "Confirma a exclusão quando a org tem conteúdo (agentes, categorias, departamentos, tokens)"
+        help = "Confirms the deletion when the org has content (agents, categories, departments, tokens)"
     )]
     pub force: bool,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -122,18 +124,18 @@ pub fn run(
 }
 
 fn create(store: &Store, args: CreateOrg) -> ExitCode {
-    let name = match validate_text("nome", &args.name, 120) {
+    let name = match validate_text("name", &args.name, 120) {
         Ok(name) => name,
         Err(error) => return failure(error),
     };
     let slug = args.slug.clone().unwrap_or_else(|| derive_slug(&name));
     if !is_valid_slug(&slug) {
         return failure(format!(
-            "slug `{slug}` inválido: use de 3 a 64 caracteres, só a-z, 0-9 e `-`"
+            "invalid slug `{slug}`: use 3 to 64 characters, only a-z, 0-9 and `-`"
         ));
     }
     match store.orgs().by_slug(&slug) {
-        Ok(_) => return failure(format!("já existe uma org com o slug `{slug}`")),
+        Ok(_) => return failure(format!("an org with slug `{slug}` already exists")),
         Err(error) if error.is_not_found() => {}
         Err(error) => return failure(describe(&error)),
     }
@@ -143,7 +145,7 @@ fn create(store: &Store, args: CreateOrg) -> ExitCode {
         config_json: String::new(),
     };
     match store.orgs().create(new_org) {
-        Ok(org) => print_org(&org, args.json, "org criada", None),
+        Ok(org) => print_org(&org, args.json, "org created", None),
         Err(error) => failure(describe(&error)),
     }
 }
@@ -158,19 +160,19 @@ fn list(store: &Store, args: ListOrgs) -> ExitCode {
             if args.json {
                 let items: Vec<Value> = orgs.iter().map(json_org).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "total": items.len(),
                     "orgs": items,
                 }));
             } else if orgs.is_empty() {
-                println!("Nenhuma org cadastrada.");
+                println!("No org registered.");
             } else {
                 for org in &orgs {
                     println!(
                         "{}  slug={:<24} status={:<9} {}",
                         org.id,
                         org.slug,
-                        status_in_portuguese(org.status),
+                        status_label(org.status),
                         org.name
                     );
                 }
@@ -206,7 +208,7 @@ fn update(store: &Store, args: UpdateOrg) -> ExitCode {
     let name = match args
         .name
         .as_deref()
-        .map(|name| validate_text("nome", name, 120))
+        .map(|name| validate_text("name", name, 120))
         .transpose()
     {
         Ok(name) => name,
@@ -226,7 +228,7 @@ fn update(store: &Store, args: UpdateOrg) -> ExitCode {
         Err(error) => return failure(error),
     };
     if name.is_none() && status.is_none() && config_json.is_none() {
-        return failure("nada a alterar: informe --name, --status ou --config-json");
+        return failure("nothing to change: pass --name, --status or --config-json");
     }
     let change = OrgChange {
         name,
@@ -234,7 +236,7 @@ fn update(store: &Store, args: UpdateOrg) -> ExitCode {
         config_json,
     };
     match store.orgs().update(id, args.if_match, change) {
-        Ok(org) => print_org(&org, args.json, "org alterada", None),
+        Ok(org) => print_org(&org, args.json, "org updated", None),
         Err(error) => failure(describe(&error)),
     }
 }
@@ -250,8 +252,8 @@ fn delete(store: &Store, args: DeleteOrg) -> ExitCode {
     };
     if content.total() > 0 && !args.force {
         return failure(format!(
-            "a org tem conteúdo ({}). Excluir a org apaga tudo isso junto, e os produtos das \
-             categorias. Para confirmar, repita o comando com --force",
+            "the org has content ({}). Deleting the org deletes all of it too, and the products of the \
+             categories. To confirm, repeat the command with --force",
             content.summary()
         ));
     }
@@ -266,7 +268,7 @@ fn delete(store: &Store, args: DeleteOrg) -> ExitCode {
                 error,
                 poph_store::StoreError::Domain(poph_types::DomainError::Conflict { .. })
             ) {
-                "a org tem agentes: exclua os agentes antes, ou repita com --force".to_owned()
+                "the org has agents: delete the agents first, or repeat with --force".to_owned()
             } else {
                 describe(&error)
             }
@@ -276,7 +278,7 @@ fn delete(store: &Store, args: DeleteOrg) -> ExitCode {
         Ok(agents_removed) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "removida": true,
                     "org_id": id.to_string(),
                     "agentes_removidos": agents_removed,
@@ -285,11 +287,19 @@ fn delete(store: &Store, args: DeleteOrg) -> ExitCode {
                     "tokens_removidos": content.tokens,
                 }));
             } else {
-                println!("org {id} excluída ({})", content.summary());
+                println!("org {id} deleted ({})", content.summary());
             }
             ExitCode::SUCCESS
         }
         Err(error) => failure(error),
+    }
+}
+
+fn plural(count: usize, singular: &str, plural: &str) -> String {
+    if count == 1 {
+        format!("{count} {singular}")
+    } else {
+        format!("{count} {plural}")
     }
 }
 
@@ -307,8 +317,11 @@ impl Content {
 
     fn summary(&self) -> String {
         format!(
-            "{} agente(s), {} categoria(s), {} departamento(s), {} token(s)",
-            self.agents, self.categories, self.departments, self.tokens
+            "{}, {}, {}, {}",
+            plural(self.agents, "agent", "agents"),
+            plural(self.categories, "category", "categories"),
+            plural(self.departments, "department", "departments"),
+            plural(self.tokens, "token", "tokens")
         )
     }
 }
@@ -345,7 +358,7 @@ fn print_org(org: &Org, json: bool, message: &str, agents: Option<usize>) -> Exi
             map.insert("agents_count".to_owned(), json!(total));
         }
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org": value,
         }));
     } else {
@@ -373,16 +386,16 @@ fn json_org(org: &Org) -> Value {
 
 fn org_text(org: &Org, agents: Option<usize>) -> String {
     let mut text = format!(
-        "org {}\n  nome: {}\n  slug: {}\n  situação: {}\n",
+        "org {}\n  name: {}\n  slug: {}\n  status: {}\n",
         org.id,
         org.name,
         org.slug,
-        status_in_portuguese(org.status)
+        status_label(org.status)
     );
     if let Some(total) = agents {
-        text.push_str(&format!("  agentes: {total}\n"));
+        text.push_str(&format!("  agents: {total}\n"));
     }
-    text.push_str(&format!("  versão: {}\n", org.version));
+    text.push_str(&format!("  version: {}\n", org.version));
     text
 }
 
@@ -404,6 +417,6 @@ mod tests {
             ..empty
         };
         assert_eq!(with_category.total(), 1);
-        assert!(with_category.summary().contains("1 categoria(s)"));
+        assert!(with_category.summary().contains("1 category"));
     }
 }

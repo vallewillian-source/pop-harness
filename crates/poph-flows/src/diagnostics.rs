@@ -149,8 +149,8 @@ impl Code {
         }
     }
 
-    pub fn from_text(texto: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|c| c.as_text() == texto)
+    pub fn from_text(text: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|c| c.as_text() == text)
     }
 }
 
@@ -176,9 +176,9 @@ impl Serialize for Code {
 
 impl<'de> Deserialize<'de> for Code {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let texto = String::deserialize(d)?;
-        Self::from_text(&texto).ok_or_else(|| {
-            serde::de::Error::custom(format!("código `{texto}` não existe na lista fechada"))
+        let text = String::deserialize(d)?;
+        Self::from_text(&text).ok_or_else(|| {
+            serde::de::Error::custom(format!("code `{text}` does not exist in the closed list"))
         })
     }
 }
@@ -186,17 +186,17 @@ impl<'de> Deserialize<'de> for Code {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
-    #[serde(rename = "erro")]
+    #[serde(rename = "error")]
     Error,
-    #[serde(rename = "aviso")]
+    #[serde(rename = "warning")]
     Warning,
 }
 
 impl Severity {
     pub fn as_text(self) -> &'static str {
         match self {
-            Self::Error => "erro",
-            Self::Warning => "aviso",
+            Self::Error => "error",
+            Self::Warning => "warning",
         }
     }
 }
@@ -209,30 +209,28 @@ impl fmt::Display for Severity {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostic {
-    #[serde(rename = "codigo")]
     pub code: Code,
-    #[serde(rename = "severidade")]
     pub severity: Severity,
-    pub mensagem: String,
-    #[serde(rename = "linha", default, skip_serializing_if = "Option::is_none")]
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<u32>,
-    #[serde(rename = "coluna", default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column: Option<u32>,
-    #[serde(rename = "caminho", default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 }
 
 impl Diagnostic {
     pub fn error(
         code: Code,
-        mensagem: impl Into<String>,
+        message: impl Into<String>,
         line_number: u32,
         column_number: u32,
     ) -> Self {
         Self {
             code,
             severity: Severity::Error,
-            mensagem: mensagem.into(),
+            message: message.into(),
             line: Some(line_number),
             column: Some(column_number),
             path: None,
@@ -241,36 +239,36 @@ impl Diagnostic {
 
     pub fn warning(
         code: Code,
-        mensagem: impl Into<String>,
+        message: impl Into<String>,
         line_number: u32,
         column_number: u32,
     ) -> Self {
         Self {
             code,
             severity: Severity::Warning,
-            mensagem: mensagem.into(),
+            message: message.into(),
             line: Some(line_number),
             column: Some(column_number),
             path: None,
         }
     }
 
-    pub fn error_at(code: Code, mensagem: impl Into<String>, node: impl Into<String>) -> Self {
+    pub fn error_at(code: Code, message: impl Into<String>, node: impl Into<String>) -> Self {
         Self {
             code,
             severity: Severity::Error,
-            mensagem: mensagem.into(),
+            message: message.into(),
             line: None,
             column: None,
             path: Some(node.into()),
         }
     }
 
-    pub fn warning_at(code: Code, mensagem: impl Into<String>, node: impl Into<String>) -> Self {
+    pub fn warning_at(code: Code, message: impl Into<String>, node: impl Into<String>) -> Self {
         Self {
             code,
             severity: Severity::Warning,
-            mensagem: mensagem.into(),
+            message: message.into(),
             line: None,
             column: None,
             path: Some(node.into()),
@@ -299,15 +297,15 @@ impl fmt::Display for Diagnostic {
         match (&self.path, self.line, self.column) {
             (Some(node), _, _) => write!(
                 f,
-                "{}: {}: {} (no nó {})",
-                self.severity, self.code, self.mensagem, node
+                "{}: {}: {} (at node {})",
+                self.severity, self.code, self.message, node
             ),
             (None, Some(line_number), Some(column_number)) => write!(
                 f,
-                "{}: {}: {} (linha {}, coluna {})",
-                self.severity, self.code, self.mensagem, line_number, column_number
+                "{}: {}: {} (line {}, column {})",
+                self.severity, self.code, self.message, line_number, column_number
             ),
-            _ => write!(f, "{}: {}: {}", self.severity, self.code, self.mensagem),
+            _ => write!(f, "{}: {}: {}", self.severity, self.code, self.message),
         }
     }
 }
@@ -326,16 +324,12 @@ mod tests {
     #[test]
     fn each_code_round_trips_through_text_and_refuses_unknown() {
         for code in Code::ALL {
-            let texto = code.as_text();
-            assert_eq!(
-                Code::from_text(texto),
-                Some(*code),
-                "ida e volta de {texto}"
-            );
-            assert_eq!(Code::from_str(texto), Ok(*code));
-            assert_eq!(code.to_string(), texto);
+            let text = code.as_text();
+            assert_eq!(Code::from_text(text), Some(*code), "ida e volta de {text}");
+            assert_eq!(Code::from_str(text), Ok(*code));
+            assert_eq!(code.to_string(), text);
             let json = serde_json::to_string(code).unwrap();
-            assert_eq!(json, format!("\"{texto}\""));
+            assert_eq!(json, format!("\"{text}\""));
         }
         assert_eq!(Code::from_text("FLX99"), None);
         assert!(serde_json::from_str::<Code>("\"FLX99\"").is_err());
@@ -347,15 +341,15 @@ mod tests {
         let total = seen.len();
         seen.sort_unstable();
         seen.dedup();
-        assert_eq!(seen.len(), total, "dois códigos com o mesmo texto");
+        assert_eq!(seen.len(), total, "two codes with the same text");
     }
 
     #[test]
     fn diagnostic_shows_severity_code_and_position() {
-        let d = Diagnostic::error(Code::UnknownArgument, "`obligatorio` não existe", 3, 7);
+        let d = Diagnostic::error(Code::UnknownArgument, "`obligatorio` does not exist", 3, 7);
         assert_eq!(
             d.to_string(),
-            "erro: FLX12: `obligatorio` não existe (linha 3, coluna 7)"
+            "error: FLX12: `obligatorio` does not exist (line 3, column 7)"
         );
         assert!(d.is_error());
         assert!(!Diagnostic::warning(Code::LongText, "longo", 1, 1).is_error());
@@ -365,31 +359,31 @@ mod tests {
     fn ir_diagnostic_points_at_the_node_and_not_at_a_line() {
         let d = Diagnostic::error_at(
             Code::UnknownDestination,
-            "a ação vai para `depois`, que não existe",
-            "etapas[0] (id \"coleta\") > acoes[1] > vai_para",
+            "the action goes to `later`, which does not exist",
+            "steps[0] (id \"collect\") > actions[1] > goes_to",
         );
         assert_eq!(
             d.path(),
-            Some("etapas[0] (id \"coleta\") > acoes[1] > vai_para")
+            Some("steps[0] (id \"collect\") > actions[1] > goes_to")
         );
         assert_eq!((d.line(), d.column()), (None, None));
         assert_eq!(
             d.to_string(),
-            "erro: FLX15: a ação vai para `depois`, que não existe (no nó etapas[0] (id \"coleta\") > acoes[1] > vai_para)"
+            "error: FLX15: the action goes to `later`, which does not exist (at node steps[0] (id \"collect\") > actions[1] > goes_to)"
         );
         let json = serde_json::to_string(&d).unwrap();
-        assert!(!json.contains("linha"), "{json}");
-        assert!(json.contains("\"caminho\""), "{json}");
+        assert!(!json.contains("line"), "{json}");
+        assert!(json.contains("\"path\""), "{json}");
         let round_tripped: Diagnostic = serde_json::from_str(&json).unwrap();
         assert_eq!(round_tripped, d);
     }
 
     #[test]
     fn text_diagnostic_round_trips_in_json_without_path() {
-        let d = Diagnostic::warning(Code::UnusedField, "ninguém usa o campo", 7, 3);
+        let d = Diagnostic::warning(Code::UnusedField, "nobody uses the field", 7, 3);
         let json = serde_json::to_string(&d).unwrap();
-        assert!(json.contains("\"linha\":7"), "{json}");
-        assert!(!json.contains("caminho"), "{json}");
+        assert!(json.contains("\"line\":7"), "{json}");
+        assert!(!json.contains("path"), "{json}");
         assert_eq!(serde_json::from_str::<Diagnostic>(&json).unwrap(), d);
     }
 }

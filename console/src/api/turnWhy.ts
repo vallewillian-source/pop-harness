@@ -10,7 +10,7 @@ export type GateDecision = {
     "origin": string | null;
     "confidence": number | null;
     "margin": number | null;
-    motivo: string | null;
+    reason: string | null;
     ms: number | null;
     tokens: number | null;
 };
@@ -21,7 +21,7 @@ export type JevCall = {
     ms: number | null;
     tokens: number | null;
     "input": number | null;
-    saida: number | null;
+    output: number | null;
     total: number | null;
     "failure": string | null;
 };
@@ -44,14 +44,14 @@ export type TurnExcerpt = {
     item: string | null;
     "title": string;
     "group": string;
-    texto: string;
+    text: string;
     "similarity": number | null;
     "relevance": number | null;
 };
 
 export type TurnProduct = {
     "product": string | null;
-    nome: string;
+    name: string;
     "priceText": string | null;
     "priceCents": number | null;
     "unit": string;
@@ -69,7 +69,7 @@ export type TurnTimings = {
     "firstTextMs": number | null;
     totalMs: number | null;
     "roundsTool": number | null;
-    modelo: string | null;
+    model: string | null;
     "reasonEnd": string | null;
 };
 
@@ -79,11 +79,11 @@ function isObject(value: unknown): value is JsonObject {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function numero(value: unknown): number | null {
+function number(value: unknown): number | null {
     return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function texto(value: unknown): string | null {
+function text(value: unknown): string | null {
     return typeof value === "string" && value.trim() !== "" ? value : null;
 }
 
@@ -98,43 +98,43 @@ function list(value: unknown): unknown[] {
 export function readTurnJev(value: unknown): TurnJev | null {
     if (!isObject(value)) return null;
 
-    const rawCall = isObject(value["chamada"]) ? value["chamada"] : null;
+    const rawCall = isObject(value["call"]) ? value["call"] : null;
     const usage = rawCall && isObject(rawCall.usage) ? rawCall.usage : null;
     const call: JevCall | null = rawCall
         ? {
-              "questions": numero(rawCall["perguntas"]),
-              "decidedByCache": numero(rawCall["decididas_por_cache"]),
-              ms: numero(rawCall.ms),
-              tokens: numero(rawCall.tokens),
-              "input": usage ? numero(usage["entrada"]) : null,
-              saida: usage ? numero(usage.saida) : null,
-              total: usage ? numero(usage.total) : null,
-              "failure": texto(rawCall["falha"]),
+              "questions": number(rawCall["questions"]),
+              "decidedByCache": number(rawCall["decided_by_cache"]),
+              ms: number(rawCall.ms),
+              tokens: number(rawCall.tokens),
+              "input": usage ? number(usage["entry"]) : null,
+              output: usage ? number(usage.output) : null,
+              total: usage ? number(usage.total) : null,
+              "failure": text(rawCall["failure"]),
           }
         : null;
 
-    const decisions: GateDecision[] = list(value["decisoes"])
+    const decisions: GateDecision[] = list(value["decisions"])
         .filter(isObject)
         .map((item) => ({
-            gate: texto(item.gate) ?? translate("testChat.unknownGate"),
-            "choice": texto(item["escolha"]),
-            "jevChoice": texto(item["escolha_do_jev"]),
-            "origin": texto(item["origem"]),
-            "confidence": numero(item["confianca"]),
-            "margin": numero(item["margem"]),
-            motivo: texto(item.motivo),
-            ms: numero(item.ms),
-            tokens: numero(item.tokens),
+            gate: text(item.gate) ?? translate("testChat.unknownGate"),
+            "choice": text(item["choice"]),
+            "jevChoice": text(item["jev_choice"]),
+            "origin": text(item["origin"]),
+            "confidence": number(item["confidence"]),
+            "margin": number(item["margin"]),
+            reason: text(item["reason"]),
+            ms: number(item.ms),
+            tokens: number(item.tokens),
         }));
 
-    const rawReview = isObject(value["revisao"]) ? value["revisao"] : null;
+    const rawReview = isObject(value["revision"]) ? value["revision"] : null;
     const review: ReviewG6 | null = rawReview
         ? {
-              "choice": texto(rawReview["escolha"]),
-              "confidence": numero(rawReview["confianca"]),
+              "choice": text(rawReview["choice"]),
+              "confidence": number(rawReview["confidence"]),
               regenerou: logico(rawReview.regenerou),
-              "secondChoice": texto(rawReview["segunda_escolha"]),
-              "responseSafe": logico(rawReview["resposta_segura"]),
+              "secondChoice": text(rawReview["second_choice"]),
+              "responseSafe": logico(rawReview["response_safe"]),
           }
         : null;
 
@@ -147,23 +147,23 @@ export function readTurnRetrieved(value: unknown): TurnRetrieved {
     const products: TurnProduct[] = [];
     for (const item of list(value)) {
         if (!isObject(item)) continue;
-        if (item.tipo === "produto") {
+        if (item.kind === "product") {
             products.push({
-                "product": texto(item["produto"]),
-                nome: texto(item.nome) ?? translate("testChat.productWithoutName"),
-                "priceText": texto(item["preco_texto"]),
-                "priceCents": numero(item["preco_centavos"]),
-                "unit": texto(item["unidade"]) ?? "",
-                "conditions": texto(item["condicoes"]) ?? "",
+                "product": text(item["product"]),
+                name: text(item.name) ?? translate("testChat.productWithoutName"),
+                "priceText": text(item["price_text"]),
+                "priceCents": number(item["price_cents"]),
+                "unit": text(item["unit"]) ?? "",
+                "conditions": text(item["conditions"]) ?? "",
             });
-        } else if (item.tipo === "trecho" || texto(item["titulo"]) !== null) {
+        } else if (item.kind === "passage" || text(item["title"]) !== null) {
             excerpts.push({
-                item: texto(item.item),
-                "title": texto(item["titulo"]) ?? translate("testChat.snippetWithoutTitle"),
-                "group": texto(item["grupo"]) ?? "",
-                texto: texto(item.texto) ?? "",
-                "similarity": numero(item["similaridade"]),
-                "relevance": numero(item["relevancia"]),
+                item: text(item["item"]),
+                "title": text(item["title"]) ?? translate("testChat.snippetWithoutTitle"),
+                "group": text(item["group"]) ?? "",
+                text: text(item.text) ?? "",
+                "similarity": number(item["similarity"]),
+                "relevance": number(item["relevance"]),
             });
         }
     }
@@ -175,56 +175,56 @@ export function readTurnTools(value: unknown): string[] {
 }
 
 export type ToolCall = {
-    nome: string;
+    name: string;
     "round": number | null;
-    ordem: number | null;
-    estado: "executada" | "recusada" | "nao_registrado";
-    motivo: string | null;
+    order: number | null;
+    state: "executed" | "refused" | "not_recorded";
+    reason: string | null;
     "durationMs": number | null;
     "arguments": string | null;
-    resultado: string | null;
+    result: string | null;
 };
 
 export function readToolCalls(value: unknown): ToolCall[] {
     const calls: ToolCall[] = [];
     for (const item of list(value)) {
         if (!isObject(item)) continue;
-        const nome = texto(item.nome);
-        if (nome === null) continue;
-        const estado =
-            item.estado === "executada" || item.estado === "recusada" ? item.estado : "nao_registrado";
+        const name = text(item.name);
+        if (name === null) continue;
+        const state =
+            item.state === "executed" || item.state === "refused" ? item.state : "not_recorded";
         calls.push({
-            nome,
-            "round": numero(item["rodada"]),
-            ordem: numero(item.ordem),
-            estado,
-            motivo: estado === "recusada" ? texto(item.motivo) : null,
-            "durationMs": numero(item["duracao_ms"]),
-            "arguments": texto(item["argumentos"]),
-            resultado: texto(item.resultado),
+            name,
+            "round": number(item["round"]),
+            order: number(item.order),
+            state,
+            reason: state === "refused" ? text(item["reason"]) : null,
+            "durationMs": number(item["duration_ms"]),
+            "arguments": text(item["arguments"]),
+            result: text(item["result"]),
         });
     }
-    return calls.sort((a, b) => (a["round"] ?? 0) - (b["round"] ?? 0) || (a.ordem ?? 0) - (b.ordem ?? 0));
+    return calls.sort((a, b) => (a["round"] ?? 0) - (b["round"] ?? 0) || (a.order ?? 0) - (b.order ?? 0));
 }
 
-export function refusalReasonLabel(motivo: string | null): string {
-    switch (motivo) {
-        case "nao_habilitada":
+export function refusalReasonLabel(reason: string | null): string {
+    switch (reason) {
+        case "not_enabled":
             return translate("testChat.reasonNotEnabled");
-        case "desconhecida":
+        case "unknown":
             return translate("testChat.reasonUnknownTool");
-        case "argumento_invalido":
+        case "argument_invalid":
             return translate("testChat.reasonInvalidArgument");
-        case "erro_de_execucao":
+        case "execution_error":
             return translate("testChat.reasonExecutionError");
-        case "limite_de_chamadas":
+        case "call_limit":
             return translate("testChat.reasonCallLimit");
-        case "fora_do_turno":
+        case "outside_turn":
             return translate("testChat.reasonOutOfTurn");
         case null:
             return translate("testChat.reasonNotRecorded");
         default:
-            return motivo;
+            return reason;
     }
 }
 
@@ -234,97 +234,97 @@ export function formatToolDuration(ms: number | null): string {
     return formatMs(ms);
 }
 
-export function formatToolContent(texto: string): string {
-    if (!/^\s*[[{]/.test(texto) || /\d{16,}/.test(texto)) return texto;
+export function formatToolContent(text: string): string {
+    if (!/^\s*[[{]/.test(text) || /\d{16,}/.test(text)) return text;
     try {
-        JSON.parse(texto);
+        JSON.parse(text);
     } catch {
-        return texto;
+        return text;
     }
-    const items = tokensJson(texto);
-    let saida = "";
-    let nivel = 0;
-    const newLine = () => `\n${"  ".repeat(nivel)}`;
+    const items = tokensJson(text);
+    let output = "";
+    let level = 0;
+    const newLine = () => `\n${"  ".repeat(level)}`;
     items.forEach((item, index) => {
         const previous = index > 0 ? items[index - 1] : undefined;
         if (item === "," || item === ":") {
-            saida += item;
+            output += item;
             return;
         }
         if (item === "}" || item === "]") {
             if (previous === "{" || previous === "[") {
-                saida += item;
+                output += item;
             } else {
-                nivel -= 1;
-                saida += `${newLine()}${item}`;
+                level -= 1;
+                output += `${newLine()}${item}`;
             }
             return;
         }
-        if (previous === ":") saida += " ";
-        else if (previous === ",") saida += newLine();
+        if (previous === ":") output += " ";
+        else if (previous === ",") output += newLine();
         else if (previous === "{" || previous === "[") {
-            nivel += 1;
-            saida += newLine();
+            level += 1;
+            output += newLine();
         }
-        saida += item;
+        output += item;
     });
-    return saida;
+    return output;
 }
 
-function tokensJson(texto: string): string[] {
+function tokensJson(text: string): string[] {
     const items: string[] = [];
     let i = 0;
-    while (i < texto.length) {
-        const character = texto[i] as string;
+    while (i < text.length) {
+        const character = text[i] as string;
         if (/\s/.test(character)) {
             i += 1;
         } else if (character === '"') {
-            let fim = i + 1;
+            let end = i + 1;
             let escapado = false;
-            while (fim < texto.length) {
-                const current = texto[fim];
+            while (end < text.length) {
+                const current = text[end];
                 if (escapado) escapado = false;
                 else if (current === "\\") escapado = true;
                 else if (current === '"') break;
-                fim += 1;
+                end += 1;
             }
-            items.push(texto.slice(i, fim + 1));
-            i = fim + 1;
+            items.push(text.slice(i, end + 1));
+            i = end + 1;
         } else if ("{}[],:".includes(character)) {
             items.push(character);
             i += 1;
         } else {
-            let fim = i;
-            while (fim < texto.length && !/[\s"{}[\],:]/.test(texto[fim] as string)) fim += 1;
-            items.push(texto.slice(i, fim));
-            i = fim;
+            let end = i;
+            while (end < text.length && !/[\s"{}[\],:]/.test(text[end] as string)) end += 1;
+            items.push(text.slice(i, end));
+            i = end;
         }
     }
     return items;
 }
 
-export function countTools(names: string[]): Array<{ nome: string; "times": number }> {
+export function countTools(names: string[]): Array<{ name: string; "times": number }> {
     const count = new Map<string, number>();
-    for (const nome of names) count.set(nome, (count.get(nome) ?? 0) + 1);
-    return [...count.entries()].map(([nome, times]) => ({ nome, "times": times }));
+    for (const name of names) count.set(name, (count.get(name) ?? 0) + 1);
+    return [...count.entries()].map(([name, times]) => ({ name, "times": times }));
 }
 
 export function readTurnTimings(value: unknown): TurnTimings | null {
     if (!isObject(value)) return null;
     return {
-        "queueMs": numero(value["fila_ms"]),
-        "buildMs": numero(value["montagem_ms"]),
-        "firstTextMs": numero(value["primeiro_texto_ms"]),
-        totalMs: numero(value.total_ms),
-        "roundsTool": numero(value["rodadas_ferramenta"]),
-        modelo: texto(value.modelo),
-        "reasonEnd": texto(value.motivo_fim),
+        "queueMs": number(value["queue_ms"]),
+        "buildMs": number(value["assembly_ms"]),
+        "firstTextMs": number(value["first_text_ms"]),
+        totalMs: number(value["total_ms"]),
+        "roundsTool": number(value["tool_rounds"]),
+        model: text(value["model"]),
+        "reasonEnd": text(value["end_reason"]),
     };
 }
 
 export function gateTitle(gate: string): string {
-    const chave = gate as IdGate;
-    return GATE_DESCRIPTION[chave]?.["title"] ?? gate.toUpperCase();
+    const key = gate as IdGate;
+    return GATE_DESCRIPTION[key]?.["title"] ?? gate.toUpperCase();
 }
 
 export function originLabel(origin: string | null): string {
@@ -340,18 +340,18 @@ export function originLabel(origin: string | null): string {
     }
 }
 
-export function endReasonLabel(motivo: string | null): string {
-    switch (motivo) {
-        case "concluido":
+export function endReasonLabel(reason: string | null): string {
+    switch (reason) {
+        case "completed":
             return translate("testChat.endCompleted");
-        case "chamadas_ferramenta":
+        case "tool_calls":
             return translate("testChat.endToolCalls");
-        case "limite_de_tokens":
+        case "token_limit":
             return translate("testChat.endTokenLimit");
         case null:
             return translate("testChat.notRecorded");
         default:
-            return motivo;
+            return reason;
     }
 }
 
@@ -387,16 +387,16 @@ export function formatPriceCents(cents: number | null): string | null {
 
 export function turnDuration(
     start: number,
-    fim: number | null,
+    end: number | null,
     timings: TurnTimings | null,
 ): number | null {
     if (timings && timings.totalMs !== null) return timings.totalMs;
-    if (fim === null) return null;
-    return Math.max(0, fim - start);
+    if (end === null) return null;
+    return Math.max(0, end - start);
 }
 
-export function turnStateLabel(estado: string): string {
-    switch (estado) {
+export function turnStateLabel(state: string): string {
+    switch (state) {
         case "done":
             return translate("testChat.stateDone");
         case "failed":
@@ -406,12 +406,12 @@ export function turnStateLabel(estado: string): string {
         case "running":
             return translate("testChat.stateRunning");
         default:
-            return estado;
+            return state;
     }
 }
 
-export function phraseForStateWithoutResponse(estado: string): string {
-    switch (estado) {
+export function phraseForStateWithoutResponse(state: string): string {
+    switch (state) {
         case "failed":
             return translate("testChat.noResponseFailed");
         case "skipped":
@@ -425,26 +425,26 @@ export function phraseForStateWithoutResponse(estado: string): string {
     }
 }
 
-export type RegistryItem<M, T> = { tipo: "mensagem"; mensagem: M } | { tipo: "turno"; turno: T };
+export type RegistryItem<M, T> = { kind: "message"; message: M } | { kind: "turn"; turn: T };
 
 export function interleaveTurns<M extends { created_at: number }, T extends { started_at: number }>(
     messages: M[],
     turns: T[],
 ): RegistryItem<M, T>[] {
     const ordenados = [...turns].sort((a, b) => a.started_at - b.started_at);
-    const saida: RegistryItem<M, T>[] = [];
+    const output: RegistryItem<M, T>[] = [];
     let next = 0;
-    for (const mensagem of messages) {
-        let turno = ordenados[next];
-        while (turno !== undefined && turno.started_at < mensagem.created_at) {
-            saida.push({ tipo: "turno", turno });
+    for (const message of messages) {
+        let turn = ordenados[next];
+        while (turn !== undefined && turn.started_at < message.created_at) {
+            output.push({ kind: "turn", turn });
             next += 1;
-            turno = ordenados[next];
+            turn = ordenados[next];
         }
-        saida.push({ tipo: "mensagem", mensagem });
+        output.push({ kind: "message", message });
     }
-    for (const turno of ordenados.slice(next)) {
-        saida.push({ tipo: "turno", turno });
+    for (const turn of ordenados.slice(next)) {
+        output.push({ kind: "turn", turn });
     }
-    return saida;
+    return output;
 }

@@ -8,11 +8,11 @@ use axum::{
 };
 use poph_flows::cache::RevisionKey;
 use poph_flows::engine::{
-    Campos, Context, Estado as EngineState, abandon as abandon_run, entry_effects, execute_action,
+    Context, Fields, State as EngineState, abandon as abandon_run, entry_effects, execute_action,
     start,
 };
 use poph_flows::ir::Destination;
-use poph_flows::{Dados, Ir, Limites, RuleEvaluator, RuleLimits};
+use poph_flows::{Data, Ir, Limits, RuleEvaluator, RuleLimits};
 use poph_store::{
     Execution, ExecutionStart, ExecutionStep, FlowRevision, RecordEvent, RecordFilter, StoreError,
     TransitionExtras,
@@ -35,7 +35,7 @@ use crate::{
     state::ServerState,
 };
 
-const REASON_CLOSING_BY_API: &str = "encerrada pelo administrador";
+const REASON_CLOSING_BY_API: &str = "closed by the administrator";
 
 const LIMIT_DEFAULT_EVENT: u32 = 50;
 
@@ -47,7 +47,7 @@ pub struct OrgPath {
 #[derive(Deserialize)]
 pub struct CasePath {
     org_id: String,
-    #[serde(rename = "ficha_id")]
+    #[serde(rename = "case_id")]
     case_id: String,
 }
 
@@ -56,11 +56,11 @@ pub struct CasesQuery {
     limit: Option<u32>,
     cursor: Option<String>,
     status: Option<String>,
-    #[serde(rename = "agente")]
+    #[serde(rename = "agent")]
     agent: Option<String>,
-    #[serde(rename = "canal")]
+    #[serde(rename = "channel")]
     channel: Option<String>,
-    #[serde(rename = "desde")]
+    #[serde(rename = "since")]
     since: Option<String>,
 }
 
@@ -70,25 +70,25 @@ pub struct EventsQuery {
     cursor: Option<String>,
 }
 
-#[doc = " `GET /fichas`: lista da org, com filtros e cursor."]
+#[doc = " `GET /cases`: org list, with filters and cursor."]
 #[utoipa::path(
     get,
-    path = "/admin/v1/orgs/{org_id}/fichas",
-    tag = "fichas",
-    operation_id = "fichas_listar",
+    path = "/admin/v1/orgs/{org_id}/cases",
+    tag = "cases",
+    operation_id = "cases_list",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("status" = Option<String>, Query, description = "`open` ou `closed`"),
-        ("agente" = Option<String>, Query, description = "Id do agente da Ficha (UUID v7)"),
-        ("canal" = Option<String>, Query, description = "Canal da conversa, por exemplo `whatsapp`"),
-        ("desde" = Option<i64>, Query, description = "Só Fichas abertas a partir deste instante, em milissegundos desde 1970"),
-        ("limit" = Option<u32>, Query, description = "De 1 a 200; padrão 50"),
-        ("cursor" = Option<String>, Query, description = "`next_cursor` da página anterior"),
+        ("status" = Option<String>, Query, description = "`open` or `closed`"),
+        ("agent" = Option<String>, Query, description = "Agent id of the Case (UUID v7)"),
+        ("channel" = Option<String>, Query, description = "Channel of the conversation, for example `whatsapp`"),
+        ("since" = Option<i64>, Query, description = "Only Cases open from this instant on, in milliseconds since 1970"),
+        ("limit" = Option<u32>, Query, description = "From 1 to 200; default 50"),
+        ("cursor" = Option<String>, Query, description = "`next_cursor` of the previous page"),
     ),
     responses(
-        (status = 200, description = "Página de Fichas: `items` e `next_cursor`", body = ListJson<Value>),
-        (status = 400, description = "Filtro ou cursor inválido (`status`, `agente`, `canal`, `desde`, `limit` ou `cursor`)", body = crate::error::ErrorResponse),
+        (status = 200, description = "Page of Cases: `items` and `next_cursor`", body = ListJson<Value>),
+        (status = 400, description = "Invalid filter or cursor (`status`, `agent`, `channel`, `since`, `limit` or `cursor`)", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn list(
@@ -111,21 +111,21 @@ pub async fn list(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[doc = " `GET /fichas/{ficha_id}`: a Ficha, as execuções com as etapas e os campos respondidos, e os"]
-#[doc = " fluxos liberados ao agente da Ficha."]
+#[doc = " `GET /cases/{case_id}`: the Case, the executions with the steps and the answered fields, and the"]
+#[doc = " flows granted to the Case agent."]
 #[utoipa::path(
     get,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}",
-    tag = "fichas",
-    operation_id = "fichas_mostrar",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}",
+    tag = "cases",
+    operation_id = "cases_show",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
+        ("case_id" = String, Path),
     ),
     responses(
-        (status = 200, description = "A Ficha com as execuções, as etapas com os campos respondidos (W6) e os fluxos liberados ao agente", body = Value),
-        (status = 404, description = "Ficha inexistente ou de outra org", body = crate::error::ErrorResponse),
+        (status = 200, description = "The Case with the executions, the steps with the answered fields (W6) and the flows granted to the agent", body = Value),
+        (status = 404, description = "Case does not exist or belongs to another org", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn show(
@@ -140,23 +140,23 @@ pub async fn show(
     Ok(Json(body))
 }
 
-#[doc = " `GET /fichas/{ficha_id}/events`: a linha do tempo da Ficha, em ordem de `seq`."]
+#[doc = " `GET /cases/{case_id}/events`: the Case timeline, in `seq` order."]
 #[utoipa::path(
     get,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/events",
-    tag = "fichas",
-    operation_id = "fichas_eventos",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}/events",
+    tag = "cases",
+    operation_id = "cases_events",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
-        ("limit" = Option<u32>, Query, description = "De 1 a 200; padrão 50"),
-        ("cursor" = Option<String>, Query, description = "`next_cursor` da página anterior"),
+        ("case_id" = String, Path),
+        ("limit" = Option<u32>, Query, description = "From 1 to 200; default 50"),
+        ("cursor" = Option<String>, Query, description = "`next_cursor` of the previous page"),
     ),
     responses(
-        (status = 200, description = "Linha do tempo da Ficha em ordem de `seq`: `items` e `next_cursor` (um `seq`)", body = ListJson<Value>),
-        (status = 400, description = "Cursor inválido", body = crate::error::ErrorResponse),
-        (status = 404, description = "Ficha inexistente ou de outra org", body = crate::error::ErrorResponse),
+        (status = 200, description = "Case timeline in `seq` order: `items` and `next_cursor` (one `seq`)", body = ListJson<Value>),
+        (status = 400, description = "Invalid cursor", body = crate::error::ErrorResponse),
+        (status = 404, description = "Case does not exist or belongs to another org", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn events(
@@ -181,7 +181,7 @@ fn query_filter(q: &CasesQuery) -> Result<RecordFilter, ApiError> {
         None => None,
         Some(text) => Some(
             RecordStatus::from_text(text)
-                .map_err(|_| ApiError::validation("status", "use open ou closed"))?,
+                .map_err(|_| ApiError::validation("status", "use open or closed"))?,
         ),
     };
     let agent = match q.agent.as_deref() {
@@ -192,8 +192,8 @@ fn query_filter(q: &CasesQuery) -> Result<RecordFilter, ApiError> {
         None => None,
         Some(text) if text.trim().is_empty() => {
             return Err(ApiError::validation(
-                "canal",
-                "informe o canal, por exemplo whatsapp",
+                "channel",
+                "provide the channel, for example whatsapp",
             ));
         }
         Some(text) => Some(text.trim().to_owned()),
@@ -201,13 +201,13 @@ fn query_filter(q: &CasesQuery) -> Result<RecordFilter, ApiError> {
     let since = match q.since.as_deref() {
         None => None,
         Some(text) => Some(text.trim().parse::<i64>().map_err(|_| {
-            ApiError::validation("desde", "use milissegundos desde 1970, como número inteiro")
+            ApiError::validation("since", "use milliseconds since 1970, as an integer")
         })?),
     };
     Ok(RecordFilter {
         status,
         agent,
-        canal: channel,
+        channel,
         since,
     })
 }
@@ -221,7 +221,7 @@ fn seq_cursor(cursor: Option<&str>) -> Result<Option<i64>, ApiError> {
             .filter(|seq| *seq >= 0)
             .map(Some)
             .ok_or_else(|| {
-                ApiError::invalid("cursor inválido: use o `next_cursor` da resposta anterior")
+                ApiError::invalid("invalid cursor: use the `next_cursor` of the previous response")
                     .with_details(json!({ "field": "cursor", "value": text }))
             }),
     }
@@ -230,69 +230,69 @@ fn seq_cursor(cursor: Option<&str>) -> Result<Option<i64>, ApiError> {
 #[derive(Deserialize)]
 pub struct ExecutionPath {
     org_id: String,
-    #[serde(rename = "ficha_id")]
+    #[serde(rename = "case_id")]
     case_id: String,
     run_id: String,
 }
 
-#[doc = " Corpo de `POST …/flow-runs`: o fluxo a abrir e a chave que torna a abertura repetível."]
+#[doc = " Body of `POST …/flow-runs`: the flow to open and the key that makes the opening repeatable."]
 #[derive(Debug, Deserialize, ToSchema)]
-#[schema(as = DadosInicio)]
+#[schema(as = StartData)]
 pub struct StartData {
-    #[serde(rename = "fluxo_id")]
+    #[serde(rename = "flow_id")]
     flow_id: String,
-    #[serde(rename = "chave_idempotencia")]
+    #[serde(rename = "idempotency_key")]
     idempotency_key: String,
 }
 
-#[doc = " Corpo de `POST …/actions`: a ação, os campos que ela grava e a chave."]
+#[doc = " Body of `POST …/actions`: the action, the fields it writes and the key."]
 #[derive(Debug, Deserialize, ToSchema)]
-#[schema(as = DadosAcao)]
+#[schema(as = ActionData)]
 pub struct ActionData {
-    #[serde(rename = "acao")]
+    #[serde(rename = "action")]
     action: String,
-    #[serde(default, rename = "campos")]
+    #[serde(default, rename = "fields")]
     fields: Option<Value>,
-    #[serde(rename = "chave_idempotencia")]
+    #[serde(rename = "idempotency_key")]
     idempotency_key: String,
 }
 
-#[doc = " Corpo de `POST …/abandon`: o motivo (fica no histórico) e a chave."]
+#[doc = " Body of `POST …/abandon`: the reason (it stays in the history) and the key."]
 #[derive(Debug, Deserialize, ToSchema)]
-#[schema(as = DadosAbandono)]
+#[schema(as = AbandonmentData)]
 pub struct AbandonmentData {
-    #[serde(rename = "motivo")]
+    #[serde(rename = "reason")]
     reason: String,
-    #[serde(rename = "chave_idempotencia")]
+    #[serde(rename = "idempotency_key")]
     idempotency_key: String,
 }
 
-#[doc = " `POST /fichas/{ficha_id}/flow-runs`: o atendente abre um fluxo na Ficha, sem o Jev."]
+#[doc = " `POST /cases/{case_id}/flow-runs`: the attendant opens a flow in the Case, without Jev."]
 #[doc = " "]
-#[doc = " `If-Match` é a versão da Ficha. Abertura nova responde `201`; repetir a chave responde `200` com a"]
-#[doc = " execução que a primeira chamada abriu. Fluxo não liberado ao agente da Ficha: `403`"]
-#[doc = " (`fluxo_nao_liberado`, a permissão é conferida pelo store)."]
+#[doc = " `If-Match` is the Case version. A new opening answers `201`; repeating the key answers `200` with the"]
+#[doc = " execution the first call opened. Flow not granted to the Case agent: `403`"]
+#[doc = " (`flow_not_allowed`, the permission is checked by the store)."]
 #[utoipa::path(
     post,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs",
-    tag = "fichas",
-    operation_id = "fichas_iniciar_fluxo",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs",
+    tag = "cases",
+    operation_id = "cases_start_flow",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
-        ("If-Match" = String, Header, description = "Versão atual da Ficha ou da execução, como lida antes"),
+        ("case_id" = String, Path),
+        ("If-Match" = String, Header, description = "Current version of the Case or of the execution, as read before"),
     ),
     request_body = StartData,
     responses(
-        (status = 201, description = "Execução aberta na etapa de início do fluxo", body = Value),
-        (status = 200, description = "Chave já usada: devolve a execução que a primeira chamada abriu, com `repetida: true`", body = Value),
-        (status = 400, description = "Chave de idempotência vazia ou corpo inválido", body = crate::error::ErrorResponse),
-        (status = 403, description = "Fluxo não liberado ao agente da Ficha (`fluxo_nao_liberado`); nada é aberto", body = crate::error::ErrorResponse),
-        (status = 404, description = "Ficha ou fluxo inexistente na org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Ficha fechada (`ficha_encerrada`) ou fluxo sem revisão publicada (`conflict`)", body = crate::error::ErrorResponse),
-        (status = 412, description = "Versão da Ficha diferente da atual", body = crate::error::ErrorResponse),
-        (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
+        (status = 201, description = "Execution opened at the flow start step", body = Value),
+        (status = 200, description = "Key already used: returns the execution the first call opened, with `repeated: true`", body = Value),
+        (status = 400, description = "Empty idempotency key or invalid body", body = crate::error::ErrorResponse),
+        (status = 403, description = "Flow not granted to the Case agent (`flow_not_allowed`); nothing is opened", body = crate::error::ErrorResponse),
+        (status = 404, description = "Case or flow does not exist in the org", body = crate::error::ErrorResponse),
+        (status = 409, description = "Case closed (`case_closed`) or flow without a published revision (`conflict`)", body = crate::error::ErrorResponse),
+        (status = 412, description = "Case version differs from the current one", body = crate::error::ErrorResponse),
+        (status = 428, description = "Missing `If-Match`", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn start_flow(
@@ -305,11 +305,9 @@ pub async fn start_flow(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let case_id = parse_path_id::<RecordId>(&c.case_id)?;
-    let version = if_match_version(&h, "ficha")?;
+    let version = if_match_version(&h, "case")?;
     let Json(data) = body.map_err(|_| {
-        ApiError::invalid(
-            "corpo JSON inválido: use {\"fluxo_id\": ..., \"chave_idempotencia\": ...}",
-        )
+        ApiError::invalid("invalid JSON body: use {\"flow_id\": ..., \"idempotency_key\": ...}")
     })?;
     let flow = parse_path_id::<FlowId>(&data.flow_id)?;
     let key = key_required(&data.idempotency_key)?;
@@ -331,7 +329,7 @@ pub async fn start_flow(
     }
     if case.version != version {
         return Err(ApiError::version_conflict(
-            "ficha",
+            "case",
             &case_id.to_string(),
             version,
             case.version,
@@ -341,16 +339,17 @@ pub async fn start_flow(
         .store
         .revisions()
         .current(org, flow)?
-        .ok_or_else(|| ApiError::conflict("o fluxo ainda não tem revisão publicada"))?;
+        .ok_or_else(|| ApiError::conflict("the flow has no published revision yet"))?;
     let ir = revision_ir(&e, &revision)?;
     let evaluator = revision_evaluator(&e, &revision, &ir)?;
     let case_text = case_id.to_string();
-    let peer = case.peer_externo.clone().unwrap_or_default();
+    let peer = case.external_peer.clone().unwrap_or_default();
     let context = Context::new(&evaluator)
         .with_case(&case_text)
         .with_client(&peer);
     let state = start(&ir).map_err(domain)?;
-    let effect = entry_effects(&ir, state.no_atual.id(), &state.dados, &context).map_err(domain)?;
+    let effect =
+        entry_effects(&ir, state.current_node.id(), &state.data, &context).map_err(domain)?;
     let token = ident.actor_id();
     let stored = e.store.executions().start_execution(
         org,
@@ -359,15 +358,15 @@ pub async fn start_flow(
             flow,
             revision: revision.id,
             actor: EventActor::Attendant,
-            ator_ref: Some(&token),
+            actor_ref: Some(&token),
             jev_decision: None,
             initial_state: state_for_database(&state),
             inbound_effects: effect.iter().map(effect_of_transition).collect(),
-            chave_idempotencia: Some(&key),
+            idempotency_key: Some(&key),
         },
     )?;
     if !stored.repeated {
-        super::audit::register(&e, &ident, Some(org), "flow_run_start", "ficha", case_text)?;
+        super::audit::register(&e, &ident, Some(org), "flow_run_start", "case", case_text)?;
     }
     let status = if stored.repeated {
         StatusCode::OK
@@ -386,31 +385,31 @@ pub async fn start_flow(
     ))
 }
 
-#[doc = " `POST /fichas/{ficha_id}/flow-runs/{run_id}/actions`: o atendente executa uma ação da etapa atual."]
+#[doc = " `POST /cases/{case_id}/flow-runs/{run_id}/actions`: the attendant performs an action of the current step."]
 #[doc = " "]
-#[doc = " `If-Match` é a versão da **execução**. Se o agente andou por cima (outro escrito primeiro), a"]
-#[doc = " versão não bate e a resposta é `412`: é a corrida atendente × agente. Ação que só o agente pode"]
-#[doc = " fazer: `409` (`acao_invalida`, a recusa do motor). Campo inválido: `400`."]
+#[doc = " `If-Match` is the **execution** version. If the agent walked over it (another write came first), the"]
+#[doc = " version does not match and the answer is `412`: it is the attendant × agent race. An action only the agent may"]
+#[doc = " perform: `409` (`invalid_action`, the engine refusal). Invalid field: `400`."]
 #[utoipa::path(
     post,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/actions",
-    tag = "fichas",
-    operation_id = "fichas_acao",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions",
+    tag = "cases",
+    operation_id = "cases_action",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
+        ("case_id" = String, Path),
         ("run_id" = String, Path),
-        ("If-Match" = String, Header, description = "Versão atual da Ficha ou da execução, como lida antes"),
+        ("If-Match" = String, Header, description = "Current version of the Case or of the execution, as read before"),
     ),
     request_body = ActionData,
     responses(
-        (status = 200, description = "Execução depois da ação; chave repetida devolve a execução atual, sem evento nem efeito novo", body = Value),
-        (status = 400, description = "Chave vazia ou campos inválidos (`campos_invalidos`)", body = crate::error::ErrorResponse),
-        (status = 404, description = "Execução fora da Ficha ou da org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Ação que só o agente pode fazer (`acao_invalida`) ou Ficha fechada (`ficha_encerrada`)", body = crate::error::ErrorResponse),
-        (status = 412, description = "Versão da execução diferente da atual (corrida com o agente)", body = crate::error::ErrorResponse),
-        (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
+        (status = 200, description = "Execution after the action; a repeated key returns the current execution, without a new event or effect", body = Value),
+        (status = 400, description = "Empty key or invalid fields (`invalid_fields`)", body = crate::error::ErrorResponse),
+        (status = 404, description = "Execution outside the Case or the org", body = crate::error::ErrorResponse),
+        (status = 409, description = "An action only the agent may perform (`invalid_action`) or Case closed (`case_closed`)", body = crate::error::ErrorResponse),
+        (status = 412, description = "Execution version differs from the current one (race with the agent)", body = crate::error::ErrorResponse),
+        (status = 428, description = "Missing `If-Match`", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn apply_action(
@@ -424,10 +423,10 @@ pub async fn apply_action(
     ident.require_org(org)?;
     let case_id = parse_path_id::<RecordId>(&c.case_id)?;
     let run = execution_id(&c.run_id)?;
-    let version = if_match_version(&h, "execução de fluxo")?;
+    let version = if_match_version(&h, "flow execution")?;
     let Json(data) = body.map_err(|_| {
         ApiError::invalid(
-            "corpo JSON inválido: use {\"acao\": ..., \"campos\": {...}, \"chave_idempotencia\": ...}",
+            "invalid JSON body: use {\"action\": ..., \"fields\": {...}, \"idempotency_key\": ...}",
         )
     })?;
     let key = key_required(&data.idempotency_key)?;
@@ -447,7 +446,7 @@ pub async fn apply_action(
     }
     if current.version != version {
         return Err(ApiError::version_conflict(
-            "execução de fluxo",
+            "flow execution",
             &run.to_string(),
             version,
             current.version,
@@ -455,7 +454,7 @@ pub async fn apply_action(
     }
     let (ir, evaluator, state) = action_state(&e, org, &current)?;
     let case_text = case_id.to_string();
-    let peer = case.peer_externo.clone().unwrap_or_default();
+    let peer = case.external_peer.clone().unwrap_or_default();
     let context = Context::new(&evaluator)
         .with_case(&case_text)
         .with_client(&peer);
@@ -477,8 +476,8 @@ pub async fn apply_action(
         &transition_engine(&result),
         &key,
         TransitionExtras {
-            ator_ref: Some(&token),
-            fechada_por: Some(ClosedBy::Attendant),
+            actor_ref: Some(&token),
+            closed_by: Some(ClosedBy::Attendant),
             close_reason: None,
         },
     )?;
@@ -501,29 +500,29 @@ pub async fn apply_action(
     )?))
 }
 
-#[doc = " `POST /fichas/{ficha_id}/flow-runs/{run_id}/abandon`: o atendente para a execução onde ela está."]
+#[doc = " `POST /cases/{case_id}/flow-runs/{run_id}/abandon`: the attendant stops the execution where it is."]
 #[doc = " "]
-#[doc = " Não gera efeito. Execução que já não está ativa: `409`. `If-Match` é a versão da execução."]
+#[doc = " It produces no effect. Execution that is no longer active: `409`. `If-Match` is the execution version."]
 #[utoipa::path(
     post,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon",
-    tag = "fichas",
-    operation_id = "fichas_abandonar",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon",
+    tag = "cases",
+    operation_id = "cases_abandon",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
+        ("case_id" = String, Path),
         ("run_id" = String, Path),
-        ("If-Match" = String, Header, description = "Versão atual da Ficha ou da execução, como lida antes"),
+        ("If-Match" = String, Header, description = "Current version of the Case or of the execution, as read before"),
     ),
     request_body = AbandonmentData,
     responses(
-        (status = 200, description = "Execução abandonada; não gera efeito", body = Value),
-        (status = 400, description = "Chave vazia ou corpo inválido", body = crate::error::ErrorResponse),
-        (status = 404, description = "Execução fora da Ficha ou da org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Execução que já não está ativa, ou Ficha fechada (`ficha_encerrada`)", body = crate::error::ErrorResponse),
-        (status = 412, description = "Versão da execução diferente da atual", body = crate::error::ErrorResponse),
-        (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
+        (status = 200, description = "Execution abandoned; it produces no effect", body = Value),
+        (status = 400, description = "Empty key or invalid body", body = crate::error::ErrorResponse),
+        (status = 404, description = "Execution outside the Case or the org", body = crate::error::ErrorResponse),
+        (status = 409, description = "Execution that is no longer active, or Case closed (`case_closed`)", body = crate::error::ErrorResponse),
+        (status = 412, description = "Execution version differs from the current one", body = crate::error::ErrorResponse),
+        (status = 428, description = "Missing `If-Match`", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn abandon(
@@ -537,9 +536,9 @@ pub async fn abandon(
     ident.require_org(org)?;
     let case_id = parse_path_id::<RecordId>(&c.case_id)?;
     let run = execution_id(&c.run_id)?;
-    let version = if_match_version(&h, "execução de fluxo")?;
+    let version = if_match_version(&h, "flow execution")?;
     let Json(data) = body.map_err(|_| {
-        ApiError::invalid("corpo JSON inválido: use {\"motivo\": ..., \"chave_idempotencia\": ...}")
+        ApiError::invalid("invalid JSON body: use {\"reason\": ..., \"idempotency_key\": ...}")
     })?;
     let key = key_required(&data.idempotency_key)?;
     let current = case_execution(&e, org, case_id, run)?;
@@ -557,7 +556,7 @@ pub async fn abandon(
     }
     if current.version != version {
         return Err(ApiError::version_conflict(
-            "execução de fluxo",
+            "flow execution",
             &run.to_string(),
             version,
             current.version,
@@ -574,8 +573,8 @@ pub async fn abandon(
         &transition_engine(&result),
         &key,
         TransitionExtras {
-            ator_ref: Some(&token),
-            fechada_por: None,
+            actor_ref: Some(&token),
+            closed_by: None,
             close_reason: None,
         },
     )?;
@@ -598,29 +597,29 @@ pub async fn abandon(
     )?))
 }
 
-#[doc = " `POST /fichas/{ficha_id}/close`: encerra o atendimento. Fecha a conversa e a Ficha juntas e"]
-#[doc = " abandona a execução ativa (motivo `atendimento_encerrado`), como o `close` da conversa."]
+#[doc = " `POST /cases/{case_id}/close`: ends the interaction. It closes the conversation and the Case together and"]
+#[doc = " abandons the active execution (reason `atendimento_encerrado`), like the conversation `close`."]
 #[doc = " "]
-#[doc = " `If-Match` é a versão da Ficha. Sem conversa ligada (apagada pela retenção), fecha só a Ficha."]
-#[doc = " Ficha já fechada: `409`. Não tem `chave_idempotencia`: repetir depois de fechado responde `409`"]
-#[doc = " e não gera nada novo."]
+#[doc = " `If-Match` is the Case version. With no linked conversation (deleted by retention), it closes only the Case."]
+#[doc = "  Case already closed: `409`. It has no `idempotency_key`: repeating after closing answers `409`"]
+#[doc = " and generates nothing new."]
 #[utoipa::path(
     post,
-    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close",
-    tag = "fichas",
-    operation_id = "fichas_fechar",
+    path = "/admin/v1/orgs/{org_id}/cases/{case_id}/close",
+    tag = "cases",
+    operation_id = "cases_close",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("ficha_id" = String, Path),
-        ("If-Match" = String, Header, description = "Versão atual da Ficha ou da execução, como lida antes"),
+        ("case_id" = String, Path),
+        ("If-Match" = String, Header, description = "Current version of the Case or of the execution, as read before"),
     ),
     responses(
-        (status = 200, description = "Ficha fechada (e a conversa, quando há); a execução ativa vai para `abandonada`", body = Value),
-        (status = 404, description = "Ficha inexistente ou de outra org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Ficha já fechada (`ficha_encerrada`)", body = crate::error::ErrorResponse),
-        (status = 412, description = "Versão da Ficha diferente da atual", body = crate::error::ErrorResponse),
-        (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
+        (status = 200, description = "Case closed (and the conversation, when there is one); the active execution goes to `abandoned`", body = Value),
+        (status = 404, description = "Case does not exist or belongs to another org", body = crate::error::ErrorResponse),
+        (status = 409, description = "Case already closed (`case_closed`)", body = crate::error::ErrorResponse),
+        (status = 412, description = "Case version differs from the current one", body = crate::error::ErrorResponse),
+        (status = 428, description = "Missing `If-Match`", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn close(
@@ -632,7 +631,7 @@ pub async fn close(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let case_id = parse_path_id::<RecordId>(&c.case_id)?;
-    let expected = if_match_version(&h, "ficha")?;
+    let expected = if_match_version(&h, "case")?;
     let case = e.store.cases().get(org, case_id)?;
     if case.status == RecordStatus::Closed {
         return Err(domain(DomainError::RecordClosed {
@@ -641,7 +640,7 @@ pub async fn close(
     }
     if case.version != expected {
         return Err(ApiError::version_conflict(
-            "ficha",
+            "case",
             &case_id.to_string(),
             expected,
             case.version,
@@ -678,20 +677,20 @@ fn key_required(text: &str) -> Result<String, ApiError> {
     let clean = text.trim();
     if clean.is_empty() {
         return Err(ApiError::validation(
-            "chave_idempotencia",
-            "informe uma chave: repetir a mesma tem de devolver o mesmo resultado",
+            "idempotency_key",
+            "provide a key: repeating the same one must return the same result",
         ));
     }
     Ok(clean.to_owned())
 }
 
-fn body_fields(fields: Option<Value>) -> Result<Campos, ApiError> {
+fn body_fields(fields: Option<Value>) -> Result<Fields, ApiError> {
     match fields {
-        None | Some(Value::Null) => Ok(Campos::new()),
+        None | Some(Value::Null) => Ok(Fields::new()),
         Some(Value::Object(map)) => Ok(map),
         Some(_) => Err(ApiError::validation(
-            "campos",
-            "use um objeto: {\"nome_do_campo\": valor}",
+            "fields",
+            "use an object: {\"field_name\": value}",
         )),
     }
 }
@@ -703,31 +702,31 @@ fn case_execution(
     run: ExecutionId,
 ) -> Result<Execution, ApiError> {
     let execution = e.store.executions().get(org, run)?;
-    if execution.ficha_id != case {
-        return Err(ApiError::not_found("execução de fluxo", &run.to_string()));
+    if execution.case_id != case {
+        return Err(ApiError::not_found("flow execution", &run.to_string()));
     }
     Ok(execution)
 }
 
 fn revision_ir(e: &ServerState, revision: &FlowRevision) -> Result<Arc<Ir>, ApiError> {
-    let stored = Ir::from_json(&revision.definicao_json).map_err(|error| {
-        tracing::error!(error = ?error, "IR gravada de revisão de fluxo não lê");
+    let stored = Ir::from_json(&revision.definition_json).map_err(|error| {
+        tracing::error!(error = ?error, "stored flow revision IR does not read");
         ApiError::internal()
     })?;
     let key = RevisionKey::with_hash(
-        revision.fluxo_id.to_string(),
-        u32::try_from(revision.numero).unwrap_or(u32::MAX),
-        revision.fonte_sha256.clone(),
+        revision.flow_id.to_string(),
+        u32::try_from(revision.number).unwrap_or(u32::MAX),
+        revision.source_sha256.clone(),
     );
     e.flow_cache
         .load(
             &key,
             &stored,
-            &revision.fonte,
-            &Limites::from_config(&e.config.flows),
+            &revision.source,
+            &Limits::from_config(&e.config.flows),
         )
         .map_err(|error| {
-            tracing::error!(error = ?error, "revisão de fluxo publicada não carrega");
+            tracing::error!(error = ?error, "published flow revision does not load");
             ApiError::internal()
         })
 }
@@ -741,12 +740,12 @@ fn revision_evaluator(
         return Ok(RuleEvaluator::without_functions());
     }
     RuleEvaluator::new_with(
-        &revision.fonte,
-        &Limites::from_config(&e.config.flows),
+        &revision.source,
+        &Limits::from_config(&e.config.flows),
         RuleLimits::default(),
     )
     .map_err(|error| {
-        tracing::error!(error = ?error, "módulo de regras de revisão não carrega");
+        tracing::error!(error = ?error, "revision rules module does not load");
         ApiError::internal()
     })
 }
@@ -756,48 +755,48 @@ fn action_state(
     org: OrgId,
     execution: &Execution,
 ) -> Result<(Arc<Ir>, RuleEvaluator, EngineState), ApiError> {
-    let revision = e.store.revisions().get_by_id(org, execution.revisao_id)?;
+    let revision = e.store.revisions().get_by_id(org, execution.revision_id)?;
     let ir = revision_ir(e, &revision)?;
     let evaluator = revision_evaluator(e, &revision, &ir)?;
     let step = e.store.executions().stages(org, execution.id)?;
     let acting_actors = step
         .iter()
         .rev()
-        .find(|etapa| etapa.no_id == execution.no_atual)
-        .map(|etapa| etapa.acting_actors.clone())
+        .find(|step| step.node_id == execution.current_node)
+        .map(|step| step.acting_actors.clone())
         .unwrap_or_default();
-    let data = serde_json::from_str::<Dados>(&execution.dados_json).map_err(|error| {
-        tracing::error!(error = ?error, "dados de execução de fluxo não leem");
+    let data = serde_json::from_str::<Data>(&execution.data_json).map_err(|error| {
+        tracing::error!(error = ?error, "flow execution data does not read");
         ApiError::internal()
     })?;
     let state = EngineState {
-        fluxo_id: ir.fluxo.id.clone(),
+        flow_id: ir.flow.id.clone(),
         status: execution.status,
-        no_atual: destination_id(&ir, &execution.no_atual)?,
-        dados: data,
+        current_node: destination_id(&ir, &execution.current_node)?,
+        data,
         actors_who_acted: acting_actors,
-        resultado: execution.result.clone(),
-        motivo: execution.motivo_fim.clone(),
+        result: execution.result.clone(),
+        reason: execution.end_reason.clone(),
         keys: BTreeMap::new(),
     };
     Ok((ir, evaluator, state))
 }
 
 fn destination_id(ir: &Ir, id: &str) -> Result<Destination, ApiError> {
-    if ir.stages.iter().any(|etapa| etapa.id == id) {
-        return Ok(Destination::Etapa { id: id.to_owned() });
+    if ir.steps.iter().any(|step| step.id == id) {
+        return Ok(Destination::Step { id: id.to_owned() });
     }
-    if ir.decisions.iter().any(|decisao| decisao.id == id) {
-        return Ok(Destination::Decisao { id: id.to_owned() });
+    if ir.decisions.iter().any(|decision| decision.id == id) {
+        return Ok(Destination::Decision { id: id.to_owned() });
     }
-    if let Some(fim) = ir.ends.iter().find(|fim| fim.id == id) {
-        return Ok(Destination::Fim {
-            id: fim.id.clone(),
-            resultado: fim.resultado.clone(),
-            ends_service: fim.ends_service,
+    if let Some(end) = ir.ends.iter().find(|end| end.id == id) {
+        return Ok(Destination::End {
+            id: end.id.clone(),
+            result: end.result.clone(),
+            ends_service: end.ends_service,
         });
     }
-    tracing::error!(no = id, "nó da execução não existe na IR da revisão");
+    tracing::error!(no = id, "execution node does not exist in the revision IR");
     Err(ApiError::internal())
 }
 
@@ -810,17 +809,17 @@ fn execution_response(
 ) -> Result<Value, ApiError> {
     let step: Vec<ExecutionStep> = e.store.executions().stages(org, execution.id)?;
     let mut body = execution_json(execution, &step);
-    body["repetida"] = json!(repeated);
-    body["eventos"] = Value::Array(events.iter().map(event_json).collect());
+    body["repeated"] = json!(repeated);
+    body["events"] = Value::Array(events.iter().map(event_json).collect());
     Ok(body)
 }
 
 fn execution_id(text: &str) -> Result<ExecutionId, ApiError> {
     text.parse::<ExecutionId>().map_err(|_| {
         ApiError::invalid_id(
-            "execução de fluxo",
+            "flow execution",
             text,
-            "use o id de uma execução (UUID v7)",
+            "use the id of an execution (UUID v7)",
         )
     })
 }

@@ -11,7 +11,7 @@ import {
 import { Link } from "react-router-dom";
 import { createPortal } from "react-dom";
 import { IconArrowLeft, IconBot, IconCheck, IconSearch } from "@sofacoding/sofa-ui";
-import { listAgents, getAgent, type Agente } from "../api/agents";
+import { listAgents, getAgent, type Agent } from "../api/agents";
 import { normaliseSearch } from "../components/search";
 import { useGuardChanges } from "../components/GuardChanges";
 import { positionTrigger, type Position } from "../components/SelectorOrganization";
@@ -20,8 +20,8 @@ import "../styles/agent-selector.css";
 
 const DEADLINE_READ_MS = 12_000;
 
-function labelSituation(situacao: string): string {
-    switch (situacao) {
+function labelSituation(situation: string): string {
+    switch (situation) {
         case "active":
             return translate("agents.agentStatusActive");
         case "inactive":
@@ -29,29 +29,29 @@ function labelSituation(situacao: string): string {
         case "archived":
             return translate("agents.agentStatusArchived");
         default:
-            return situacao;
+            return situation;
     }
 }
 
-function labelModel(agente: Agente): string {
-    const modelo = agente.model?.trim();
-    return modelo ? modelo : translate("agents.defaultServerModel");
+function labelModel(agent: Agent): string {
+    const model = agent.model?.trim();
+    return model ? model : translate("agents.defaultServerModel");
 }
 
-function subtitleAgent(agente: Agente): string {
-    const parts = [labelModel(agente), labelSituation(agente.status)].filter(Boolean);
+function subtitleAgent(agent: Agent): string {
+    const parts = [labelModel(agent), labelSituation(agent.status)].filter(Boolean);
     return parts.join(" · ");
 }
 
 function messageError(failure: unknown): string {
-    const texto = failure instanceof Error ? failure.message : String(failure);
-    return texto.length > 120 ? `${texto.slice(0, 117)}…` : texto;
+    const text = failure instanceof Error ? failure.message : String(failure);
+    return text.length > 120 ? `${text.slice(0, 117)}…` : text;
 }
 
 type List =
-    | { estado: "carregando" }
-    | { estado: "pronto"; agents: Agente[] }
-    | { estado: "erro"; mensagem: string };
+    | { state: "carregando" }
+    | { state: "pronto"; agents: Agent[] }
+    | { state: "erro"; message: string };
 
 function IconArrows() {
     return (
@@ -105,38 +105,38 @@ export function SelectorAgent({
     orgId: string;
     agentId: string;
     compact: boolean;
-    onChangeName?: (nome: string) => void;
+    onChangeName?: (name: string) => void;
 }) {
     const { translate: t } = useI18n();
     const guard = useGuardChanges();
     const idBase = useId();
-    const gatilho = useRef<HTMLButtonElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
     const panel = useRef<HTMLDivElement>(null);
-    const campo = useRef<HTMLInputElement>(null);
+    const field = useRef<HTMLInputElement>(null);
     const [isOpen, setOpen] = useState(false);
     const [term, setTerm] = useState("");
-    const [ativo, setActive] = useState(0);
+    const [active, setActive] = useState(0);
     const [position, setPosition] = useState<Position>({ top: 0, left: 0, width: 240, maxHeight: 400 });
 
-    const read = useRef(new Map<string, Agente[]>());
+    const read = useRef(new Map<string, Agent[]>());
     const [list, setList] = useState<List>(() =>
         read.current.has(orgId)
-            ? { estado: "pronto", agents: read.current.get(orgId) ?? [] }
-            : { estado: "carregando" },
+            ? { state: "pronto", agents: read.current.get(orgId) ?? [] }
+            : { state: "carregando" },
     );
 
     useEffect(() => {
         const guarded = read.current.get(orgId);
         if (guarded) {
-            setList({ estado: "pronto", agents: guarded });
+            setList({ state: "pronto", agents: guarded });
             return;
         }
         let ended = false;
-        setList({ estado: "carregando" });
+        setList({ state: "carregando" });
         const deadline = setTimeout(() => {
             if (ended) return;
             ended = true;
-            setList({ estado: "erro", mensagem: translate("agents.agentsTimeout") });
+            setList({ state: "erro", message: translate("agents.agentsTimeout") });
         }, DEADLINE_READ_MS);
         listAgents(orgId)
             .then((agents) => {
@@ -144,13 +144,13 @@ export function SelectorAgent({
                 ended = true;
                 clearTimeout(deadline);
                 read.current.set(orgId, agents);
-                setList({ estado: "pronto", agents });
+                setList({ state: "pronto", agents });
             })
             .catch((failure: unknown) => {
                 if (ended) return;
                 ended = true;
                 clearTimeout(deadline);
-                setList({ estado: "erro", mensagem: messageError(failure) });
+                setList({ state: "erro", message: messageError(failure) });
             });
         return () => {
             ended = true;
@@ -158,44 +158,44 @@ export function SelectorAgent({
         };
     }, [orgId]);
 
-    const agents = list.estado === "pronto" ? list.agents : [];
-    const fromList = agents.find((agente) => agente.id === agentId) ?? null;
-    const needReadStandalone = list.estado === "pronto" && !fromList && agentId !== "";
+    const agents = list.state === "pronto" ? list.agents : [];
+    const fromList = agents.find((agent) => agent.id === agentId) ?? null;
+    const needReadStandalone = list.state === "pronto" && !fromList && agentId !== "";
     const keyOne_off = `${orgId}/${agentId}`;
-    const [standalone, setStandalone] = useState<{ chave: string; agente: Agente | null } | null>(null);
+    const [standalone, setStandalone] = useState<{ key: string; agent: Agent | null } | null>(null);
 
     useEffect(() => {
         if (!needReadStandalone) return;
         let ended = false;
         getAgent(orgId, agentId)
-            .then((agente) => {
-                if (!ended) setStandalone({ chave: keyOne_off, agente });
+            .then((agent) => {
+                if (!ended) setStandalone({ key: keyOne_off, agent });
             })
             .catch(() => {
-                if (!ended) setStandalone({ chave: keyOne_off, agente: null });
+                if (!ended) setStandalone({ key: keyOne_off, agent: null });
             });
         return () => {
             ended = true;
         };
     }, [needReadStandalone, keyOne_off, orgId, agentId]);
 
-    const standaloneKey = standalone?.chave === keyOne_off ? standalone : null;
-    const current: Agente | null = fromList ?? standaloneKey?.agente ?? null;
-    let nome: string;
-    if (current) nome = current.name;
-    else if (list.estado === "erro")
-        nome = agentId ? t("agents.agentsUnavailable") : t("agents.noAgents");
-    else if (list.estado === "carregando") nome = t("agents.loading");
-    else if (!agentId) nome = t("agents.noAgentOpen");
-    else if (!standaloneKey) nome = t("agents.loading");
-    else nome = t("agents.agentNotFound");
+    const standaloneKey = standalone?.key === keyOne_off ? standalone : null;
+    const current: Agent | null = fromList ?? standaloneKey?.agent ?? null;
+    let name: string;
+    if (current) name = current.name;
+    else if (list.state === "erro")
+        name = agentId ? t("agents.agentsUnavailable") : t("agents.noAgents");
+    else if (list.state === "carregando") name = t("agents.loading");
+    else if (!agentId) name = t("agents.noAgentOpen");
+    else if (!standaloneKey) name = t("agents.loading");
+    else name = t("agents.agentNotFound");
     const subtitulo = current ? subtitleAgent(current) : "";
 
     const notifyName = useRef(onChangeName);
     notifyName.current = onChangeName;
     useEffect(() => {
-        notifyName.current?.(nome);
-    }, [nome]);
+        notifyName.current?.(name);
+    }, [name]);
 
     const termClean = term.trim();
     const target = normaliseSearch(termClean);
@@ -203,16 +203,16 @@ export function SelectorAgent({
         target === ""
             ? agents
             : agents.filter(
-                  (agente) =>
-                      normaliseSearch(agente.name).includes(target) ||
-                      normaliseSearch(agente.slug).includes(target),
+                  (agent) =>
+                      normaliseSearch(agent.name).includes(target) ||
+                      normaliseSearch(agent.slug).includes(target),
               );
-    const indexActive = visible.length === 0 ? -1 : Math.min(ativo, visible.length - 1);
+    const indexActive = visible.length === 0 ? -1 : Math.min(active, visible.length - 1);
     const idList = `${idBase}-lista`;
     const idOption = (positionList: number) => `${idBase}-opcao-${positionList}`;
 
     useEffect(() => {
-        if (isOpen) campo.current?.focus();
+        if (isOpen) field.current?.focus();
     }, [isOpen]);
 
     useEffect(() => {
@@ -222,20 +222,20 @@ export function SelectorAgent({
 
     useEffect(() => {
         if (!isOpen) return;
-        const atualizar = (evento: Event) => {
-            if (evento.target instanceof Node && panel.current?.contains(evento.target)) return;
-            setPosition(positionTrigger(gatilho.current));
+        const update = (event: Event) => {
+            if (event.target instanceof Node && panel.current?.contains(event.target)) return;
+            setPosition(positionTrigger(trigger.current));
         };
-        window.addEventListener("resize", atualizar);
-        window.addEventListener("scroll", atualizar, true);
+        window.addEventListener("resize", update);
+        window.addEventListener("scroll", update, true);
         return () => {
-            window.removeEventListener("resize", atualizar);
-            window.removeEventListener("scroll", atualizar, true);
+            window.removeEventListener("resize", update);
+            window.removeEventListener("scroll", update, true);
         };
     }, [isOpen]);
 
     function open() {
-        setPosition(positionTrigger(gatilho.current));
+        setPosition(positionTrigger(trigger.current));
         setTerm("");
         setActive(0);
         setOpen(true);
@@ -244,55 +244,55 @@ export function SelectorAgent({
     function close(returnFocus: boolean) {
         setOpen(false);
         setTerm("");
-        if (returnFocus) gatilho.current?.focus();
+        if (returnFocus) trigger.current?.focus();
     }
 
-    function choose(agente: Agente) {
+    function choose(agent: Agent) {
         close(true);
-        if (agente.id === agentId) return;
-        guard.tryNavigate(`/orgs/${orgId}/agents/${agente.id}/instructions`);
+        if (agent.id === agentId) return;
+        guard.tryNavigate(`/orgs/${orgId}/agents/${agent.id}/instructions`);
     }
 
-    function onExitFocus(evento: FocusEvent<HTMLDivElement>) {
-        const destination = evento.relatedTarget;
+    function onExitFocus(event: FocusEvent<HTMLDivElement>) {
+        const destination = event.relatedTarget;
         if (
             destination instanceof Node &&
-            (panel.current?.contains(destination) || gatilho.current?.contains(destination))
+            (panel.current?.contains(destination) || trigger.current?.contains(destination))
         ) {
             return;
         }
         close(false);
     }
 
-    function pressOnPopover(evento: KeyboardEvent<HTMLDivElement>) {
+    function pressOnPopover(event: KeyboardEvent<HTMLDivElement>) {
         const last = Math.max(visible.length - 1, 0);
-        switch (evento.key) {
+        switch (event.key) {
             case "ArrowDown":
-                evento.preventDefault();
+                event.preventDefault();
                 setActive(Math.min((indexActive < 0 ? 0 : indexActive) + 1, last));
                 return;
             case "ArrowUp":
-                evento.preventDefault();
+                event.preventDefault();
                 setActive(Math.max((indexActive < 0 ? 0 : indexActive) - 1, 0));
                 return;
             case "Home":
-                evento.preventDefault();
+                event.preventDefault();
                 setActive(0);
                 return;
             case "End":
-                evento.preventDefault();
+                event.preventDefault();
                 setActive(last);
                 return;
             case "Enter": {
                 const chosen = indexActive >= 0 ? visible[indexActive] : undefined;
                 if (!chosen) return;
-                evento.preventDefault();
+                event.preventDefault();
                 choose(chosen);
                 return;
             }
             case "Escape":
-                evento.preventDefault();
-                evento.stopPropagation();
+                event.preventDefault();
+                event.stopPropagation();
                 close(true);
                 return;
             default:
@@ -300,8 +300,8 @@ export function SelectorAgent({
         }
     }
 
-    function onPressTrigger(evento: MouseEvent<HTMLButtonElement>) {
-        if (isOpen) evento.preventDefault();
+    function onPressTrigger(event: MouseEvent<HTMLButtonElement>) {
+        if (isOpen) event.preventDefault();
     }
 
     const popover = isOpen
@@ -321,7 +321,7 @@ export function SelectorAgent({
                   <div className="poph-agent-select__search">
                       <IconSearch aria-hidden="true" />
                       <input
-                          ref={campo}
+                          ref={field}
                           id={`${idBase}-filtro`}
                           type="text"
                           className="poph-agent-select__field"
@@ -333,8 +333,8 @@ export function SelectorAgent({
                           aria-controls={idList}
                           aria-autocomplete="list"
                           aria-activedescendant={indexActive >= 0 ? idOption(indexActive) : undefined}
-                          onChange={(evento) => {
-                              setTerm(evento.target.value);
+                          onChange={(event) => {
+                              setTerm(event.target.value);
                               setActive(0);
                           }}
                       />
@@ -342,13 +342,13 @@ export function SelectorAgent({
                   <div className="poph-agent-select__group" aria-hidden="true">
                       {t("agents.agentsOfOrg")}
                   </div>
-                  {list.estado === "carregando" ? (
+                  {list.state === "carregando" ? (
                       <p className="poph-agent-select__notice" role="status">
                           {t("agents.loadingAgents")}
                       </p>
-                  ) : list.estado === "erro" ? (
+                  ) : list.state === "erro" ? (
                       <p className="poph-agent-select__notice" role="status">
-                          {t("agents.agentsLoadFailed", { message: list.mensagem })}
+                          {t("agents.agentsLoadFailed", { message: list.message })}
                       </p>
                   ) : visible.length === 0 ? (
                       <p className="poph-agent-select__notice" role="status">
@@ -363,12 +363,12 @@ export function SelectorAgent({
                           aria-label={t("agents.agentsOfOrg")}
                           className="poph-agent-select__list"
                       >
-                          {visible.map((agente, positionList) => {
+                          {visible.map((agent, positionList) => {
                               const destacado = positionList === indexActive;
-                              const corrente = agente.id === agentId;
+                              const corrente = agent.id === agentId;
                               return (
                                   <li
-                                      key={agente.id}
+                                      key={agent.id}
                                       id={idOption(positionList)}
                                       role="option"
                                       aria-selected={destacado}
@@ -378,15 +378,15 @@ export function SelectorAgent({
                                               ? "poph-agent-select__option poph-agent-select__option--active"
                                               : "poph-agent-select__option"
                                       }
-                                      onMouseDown={(evento) => evento.preventDefault()}
+                                      onMouseDown={(event) => event.preventDefault()}
                                       onMouseEnter={() => setActive(positionList)}
-                                      onClick={() => choose(agente)}
+                                      onClick={() => choose(agent)}
                                   >
                                       <IconBot aria-hidden="true" />
                                       <span className="poph-agent-select__text">
-                                          <span className="poph-agent-select__name">{agente.name}</span>
+                                          <span className="poph-agent-select__name">{agent.name}</span>
                                           <span className="poph-agent-select__slug">
-                                              {subtitleAgent(agente)}
+                                              {subtitleAgent(agent)}
                                           </span>
                                       </span>
                                       {corrente && (
@@ -408,27 +408,27 @@ export function SelectorAgent({
     return (
         <div className={compact ? "poph-agent-select poph-agent-select--compact" : "poph-agent-select"}>
             <button
-                ref={gatilho}
+                ref={trigger}
                 type="button"
                 role="combobox"
                 aria-haspopup="listbox"
                 aria-expanded={isOpen}
                 aria-controls={isOpen ? idList : undefined}
-                aria-label={t("agents.agentSelectorLabel", { name: nome })}
-                title={nome}
+                aria-label={t("agents.agentSelectorLabel", { name: name })}
+                title={name}
                 className="poph-agent-select__trigger"
                 onClick={() => (isOpen ? close(true) : open())}
                 onMouseDown={onPressTrigger}
-                onKeyDown={(evento) => {
-                    if (evento.key === "ArrowDown" && !isOpen) {
-                        evento.preventDefault();
+                onKeyDown={(event) => {
+                    if (event.key === "ArrowDown" && !isOpen) {
+                        event.preventDefault();
                         open();
                     }
                 }}
             >
                 <IconBot aria-hidden="true" className="poph-agent-select__icon" />
                 <span className="poph-agent-select__column">
-                    <span className="poph-agent-select__label">{nome}</span>
+                    <span className="poph-agent-select__label">{name}</span>
                     {subtitulo !== "" && <span className="poph-agent-select__sub">{subtitulo}</span>}
                 </span>
                 <IconArrows />

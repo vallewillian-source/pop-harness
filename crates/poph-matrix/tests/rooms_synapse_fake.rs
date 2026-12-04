@@ -15,7 +15,7 @@ use poph_matrix::{ClientConfig, MatrixClient};
 use poph_types::{AgentId, ConversationId, DepartmentId, MatrixConfig, OrgId, Secret};
 use serde_json::{Value, json};
 
-const CANARIO: &str = "CANARIO-MX11-nao-pode-vazar";
+const CANARIO: &str = "CANARY-MX11-cannot-leak";
 
 const SERVER: &str = "matrix-dev.local";
 
@@ -66,7 +66,7 @@ impl FakeState {
 
 fn reply(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -107,7 +107,7 @@ async fn attend(
     body: String,
 ) -> Response {
     let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-    let mut guard = state.lock().expect("trava do Synapse falso");
+    let mut guard = state.lock().expect("fake Synapse lock");
 
     guard.http_requests.push(Request {
         method: method.to_string(),
@@ -123,7 +123,7 @@ async fn attend(
     if authorization != format!("Bearer {}", guard.expected_token) {
         return reply(
             401,
-            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Token inválido" }),
+            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Invalid token" }),
         );
     }
 
@@ -159,7 +159,7 @@ async fn attend(
             }
             None => reply(
                 404,
-                json!({ "errcode": "M_NOT_FOUND", "error": "Usuário não existe" }),
+                json!({ "errcode": "M_NOT_FOUND", "error": "User does not exist" }),
             ),
         },
         ("PUT", [profile, id, field]) if profile == "profile" && field == "displayname" => {
@@ -241,7 +241,7 @@ async fn attend(
                 Some(room) => reply(200, json!({ "room_id": room })),
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias não encontrado" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias not found" }),
                 ),
             }
         }
@@ -255,7 +255,7 @@ async fn attend(
                 }
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -272,7 +272,7 @@ async fn attend(
                 }
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -288,7 +288,7 @@ async fn attend(
                 }
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -297,11 +297,11 @@ async fn attend(
             match guard.rooms.get_mut(room) {
                 Some(target) => {
                     target.state.insert((kind.clone(), key), body);
-                    reply(200, json!({ "event_id": "$estado" }))
+                    reply(200, json!({ "event_id": "$state" }))
                 }
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -312,32 +312,32 @@ async fn attend(
                     Some(body) => reply(200, body.clone()),
                     None => reply(
                         404,
-                        json!({ "errcode": "M_NOT_FOUND", "error": "Evento de estado não existe" }),
+                        json!({ "errcode": "M_NOT_FOUND", "error": "State event does not exist" }),
                     ),
                 },
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
         ("PUT", [rooms, room, send, kind, txn]) if rooms == "rooms" && send == "send" => {
             match guard.rooms.get_mut(room) {
                 Some(target) => {
-                    if !target.messages.iter().any(|(ja, _, _)| ja == txn) {
+                    if !target.messages.iter().any(|(already, _, _)| already == txn) {
                         target.messages.push((txn.clone(), kind.clone(), body));
                     }
                     reply(200, json!({ "event_id": format!("$msg_{txn}") }))
                 }
                 None => reply(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
         _ => reply(
             404,
-            json!({ "errcode": "M_UNRECOGNIZED", "error": "Rota não existe no Synapse falso" }),
+            json!({ "errcode": "M_UNRECOGNIZED", "error": "Route does not exist in the fake Synapse" }),
         ),
     }
 }
@@ -357,17 +357,17 @@ struct FakePort(Arc<Mutex<PortState>>);
 
 impl FakePort {
     fn history(&self, value: bool) {
-        self.0.lock().expect("trava").history = value;
+        self.0.lock().expect("lock").history = value;
     }
 
     fn fall_back_on_next_write(&self, times: u32) {
-        self.0.lock().expect("trava").write_failures = times;
+        self.0.lock().expect("lock").write_failures = times;
     }
 
     fn room_of(&self, org: OrgId, conversation: ConversationId) -> Option<RoomStored> {
         self.0
             .lock()
-            .expect("trava")
+            .expect("lock")
             .rooms
             .get(&(org, conversation))
             .cloned()
@@ -377,7 +377,7 @@ impl FakePort {
         if let Some(room) = self
             .0
             .lock()
-            .expect("trava")
+            .expect("lock")
             .rooms
             .get_mut(&(org, conversation))
         {
@@ -386,13 +386,13 @@ impl FakePort {
     }
 
     fn ready_marks(&self) -> usize {
-        self.0.lock().expect("trava").ready_marks
+        self.0.lock().expect("lock").ready_marks
     }
 
     fn mirrored_name(&self, org: OrgId, conversation: ConversationId) -> Option<Option<String>> {
         self.0
             .lock()
-            .expect("trava")
+            .expect("lock")
             .mirrored_names
             .get(&(org, conversation))
             .cloned()
@@ -414,10 +414,12 @@ impl RoomsPort for FakePort {
         conversation: ConversationId,
         room_id: &str,
     ) -> Result<RoomStored, PortError> {
-        let mut guard = self.0.lock().expect("trava");
+        let mut guard = self.0.lock().expect("lock");
         if guard.write_failures > 0 {
             guard.write_failures -= 1;
-            return Err(PortError::fresh("o banco caiu antes de gravar a sala"));
+            return Err(PortError::fresh(
+                "the database fell before writing the room",
+            ));
         }
         guard.recordings += 1;
         let room = guard
@@ -436,7 +438,7 @@ impl RoomsPort for FakePort {
         conversation: ConversationId,
         mirrored_name: Option<&str>,
     ) -> Result<RoomStored, PortError> {
-        let mut guard = self.0.lock().expect("trava");
+        let mut guard = self.0.lock().expect("lock");
         guard.ready_marks += 1;
         let name = mirrored_name.map(str::to_owned);
         let room = match guard.rooms.get_mut(&(org, conversation)) {
@@ -444,7 +446,7 @@ impl RoomsPort for FakePort {
                 room.state = StoredState::Ready;
                 room.clone()
             }
-            None => return Err(PortError::fresh("sala ausente na porta")),
+            None => return Err(PortError::fresh("room missing in the port")),
         };
         guard.mirrored_names.insert((org, conversation), name);
         Ok(room)
@@ -456,7 +458,7 @@ impl RoomsPort for FakePort {
         _conversation: ConversationId,
         _cutoff: i64,
     ) -> Result<bool, PortError> {
-        Ok(self.0.lock().expect("trava").history)
+        Ok(self.0.lock().expect("lock").history)
     }
 }
 
@@ -470,7 +472,7 @@ struct Scenario {
 
 impl Scenario {
     fn with_state(&self) -> std::sync::MutexGuard<'_, FakeState> {
-        self.state.lock().expect("trava do Synapse falso")
+        self.state.lock().expect("fake Synapse lock")
     }
 
     fn restart(&self) -> Provisioner<FakePort> {
@@ -493,9 +495,9 @@ impl Scenario {
                 SERVER,
                 Secret::new(CANARIO.to_owned()),
             )
-            .expect("configuração do cliente"),
+            .expect("client configuration"),
         )
-        .expect("cliente")
+        .expect("client")
     }
 
     fn user_provisioner(&self) -> poph_matrix::users::VirtualUsers {
@@ -510,8 +512,8 @@ impl Scenario {
 impl Scenario {
     fn single_room(&self) -> (String, FakeRoom) {
         let guard = self.with_state();
-        assert_eq!(guard.rooms.len(), 1, "esperava uma sala só");
-        let (id, room) = guard.rooms.iter().next().expect("sala");
+        assert_eq!(guard.rooms.len(), 1, "expected a single room");
+        let (id, room) = guard.rooms.iter().next().expect("room");
         (id.clone(), room.clone())
     }
 }
@@ -526,12 +528,10 @@ async fn scenario() -> Scenario {
         .with_state(Arc::clone(&state));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = listener.local_addr().expect("endereço local");
+        .expect("ephemeral port");
+    let address = listener.local_addr().expect("local address");
     tokio::spawn(async move {
-        axum::serve(listener, app)
-            .await
-            .expect("Synapse falso no ar");
+        axum::serve(listener, app).await.expect("fake Synapse up");
     });
 
     let config = MatrixConfig {
@@ -550,11 +550,11 @@ async fn scenario() -> Scenario {
                 hs_token: Secret::new(CANARIO.to_owned()),
             },
         )
-        .expect("configuração do cliente"),
+        .expect("client configuration"),
     )
-    .expect("cliente");
+    .expect("client");
     let port = FakePort::default();
-    let provisioner = Provisioner::of_config(client, port.clone(), &config).expect("provisionador");
+    let provisioner = Provisioner::of_config(client, port.clone(), &config).expect("provisioner");
 
     let givens = ConversationToRoom {
         org: OrgId::generate(),
@@ -562,7 +562,7 @@ async fn scenario() -> Scenario {
         client: "+55 (11) 99999-9999".to_owned(),
         client_name: Some("Maria".to_owned()),
         agent: AgentId::generate(),
-        agent_name: Some("Agente de Teste".to_owned()),
+        agent_name: Some("Test Agent".to_owned()),
         channel: "whatsapp".to_owned(),
         department: Some(DepartmentId::generate()),
         closed: false,
@@ -586,7 +586,7 @@ async fn provisioning_creates_room_with_frontend_kind_name_and_metadata() {
         .provisioner
         .provision(&c.givens)
         .await
-        .expect("sala pronta");
+        .expect("room ready");
 
     let (room_id, room) = c.single_room();
     assert_eq!(ready.room_id, room_id);
@@ -605,14 +605,14 @@ async fn provisioning_creates_room_with_frontend_kind_name_and_metadata() {
 
     let agent = format!("@ph_ag_{}:{SERVER}", c.givens.agent);
     assert_eq!(
-        room.power.as_ref().expect("poder")["users"][&agent],
+        room.power.as_ref().expect("power")["users"][&agent],
         json!(CREATION_POWER),
-        "poder do agente na criação"
+        "agent power at creation"
     );
     assert_eq!(
         room.state[&("m.room.power_levels".to_owned(), String::new())]["users"][&agent],
         json!(50),
-        "poder final do agente na sala"
+        "final agent power in the room"
     );
 
     let client = format!("@ph_wa_5511999999999:{SERVER}");
@@ -622,7 +622,7 @@ async fn provisioning_creates_room_with_frontend_kind_name_and_metadata() {
     let metadata = room
         .state
         .get(&(METADATA_KIND.to_owned(), String::new()))
-        .expect("evento de metadata");
+        .expect("metadata event");
     assert_eq!(
         metadata["conversation_id"],
         json!(c.givens.conversation.to_string())
@@ -634,10 +634,10 @@ async fn provisioning_creates_room_with_frontend_kind_name_and_metadata() {
     assert_eq!(metadata["client_name"], json!("Maria"));
     assert_eq!(
         metadata["department_id"],
-        json!(c.givens.department.expect("departamento").to_string())
+        json!(c.givens.department.expect("department").to_string())
     );
     assert_eq!(metadata["status"], json!("active"));
-    let mut keies: Vec<&String> = metadata.as_object().expect("objeto").keys().collect();
+    let mut keies: Vec<&String> = metadata.as_object().expect("object").keys().collect();
     keies.sort();
     assert_eq!(
         keies,
@@ -651,7 +651,7 @@ async fn provisioning_creates_room_with_frontend_kind_name_and_metadata() {
             "integration_type",
             "status",
         ],
-        "campo a mais ou a menos no metadata"
+        "an extra or missing field in the metadata"
     );
 
     let alias_expected = c.provisioner.alias(c.givens.conversation);
@@ -680,20 +680,17 @@ async fn provisioning_creates_room_with_frontend_kind_name_and_metadata() {
         creation.body["power_level_content_override"]["users"][&agent],
         json!(100)
     );
-    assert_eq!(
-        room.criador, agent,
-        "quem cria a sala é o fantasma do agente"
-    );
+    assert_eq!(room.criador, agent, "the agent ghost creates the room");
 
     for http_request in &guard.http_requests {
         assert!(
             !http_request.body.to_string().contains(CANARIO),
-            "token no corpo de {}",
+            "token in the body of {}",
             http_request.path
         );
         assert!(
             !http_request.path.contains(CANARIO),
-            "token no caminho {}",
+            "token in the path {}",
             http_request.path
         );
         assert!(!http_request.method.is_empty());
@@ -703,14 +700,14 @@ async fn provisioning_creates_room_with_frontend_kind_name_and_metadata() {
     let stored = c
         .port
         .room_of(c.givens.org, c.givens.conversation)
-        .expect("linha da sala");
+        .expect("room row");
     assert_eq!(stored.state, StoredState::Ready);
     assert_eq!(stored.room_id, room_id);
 
     assert_eq!(
         c.port.mirrored_name(c.givens.org, c.givens.conversation),
         Some(Some("Maria".to_owned())),
-        "nome do cliente espelhado na criação"
+        "client name mirrored at creation"
     );
 }
 
@@ -722,12 +719,12 @@ async fn room_created_without_client_name_keeps_mirrored_name_empty() {
     c.provisioner
         .provision(&c.givens)
         .await
-        .expect("sala pronta");
+        .expect("room ready");
 
     assert_eq!(
         c.port.mirrored_name(c.givens.org, c.givens.conversation),
         Some(None),
-        "sem nome do cliente, o nome espelhado é vazio"
+        "without a client name, the mirrored name is empty"
     );
     let (_, room) = c.single_room();
     assert_eq!(room.name.as_deref(), Some("+55 (11) 99999-9999"));
@@ -742,11 +739,11 @@ async fn crash_between_create_and_store_leaves_single_room_and_resume_finds_by_a
         .provisioner
         .provision(&c.givens)
         .await
-        .expect_err("o banco caiu antes de gravar");
+        .expect_err("the database fell before writing");
     assert_eq!(
         error.classification(),
         Classification::Transient,
-        "banco indisponível passa: {error}"
+        "an unavailable database is transient: {error}"
     );
 
     let (created_room_id, _) = c.single_room();
@@ -760,22 +757,22 @@ async fn crash_between_create_and_store_leaves_single_room_and_resume_finds_by_a
     let ready = restart
         .provision(&c.givens)
         .await
-        .expect("a retomada completa a sala");
+        .expect("the resumption completes the room");
 
-    assert_eq!(ready.room_id, created_room_id, "a sala é a mesma");
+    assert_eq!(ready.room_id, created_room_id, "it is the same room");
     let guard = c.with_state();
-    assert_eq!(guard.rooms.len(), 1, "nenhuma sala duplicada");
-    assert_eq!(guard.creations, 1, "o Synapse criou uma sala só");
+    assert_eq!(guard.rooms.len(), 1, "no duplicated room");
+    assert_eq!(guard.creations, 1, "Synapse created a single room");
     assert!(
         guard.count("/createRoom") >= 2,
-        "a retomada tentou criar e caiu no alias em uso"
+        "the resumption tried to create and hit the alias in use"
     );
     drop(guard);
 
     let stored = c
         .port
         .room_of(c.givens.org, c.givens.conversation)
-        .expect("linha gravada na retomada");
+        .expect("row written on the resumption");
     assert_eq!(stored.state, StoredState::Ready);
     assert_eq!(stored.room_id, created_room_id);
 }
@@ -789,11 +786,11 @@ async fn row_in_creating_finishes_creation_without_creating_another_room() {
     c.port
         .ensure_room(c.givens.org, c.givens.conversation, &room_id)
         .await
-        .expect("grava a linha em creating");
+        .expect("write the row in creating");
     assert_eq!(
         c.port
             .room_of(c.givens.org, c.givens.conversation)
-            .expect("linha")
+            .expect("row")
             .state,
         StoredState::Creating
     );
@@ -802,26 +799,26 @@ async fn row_in_creating_finishes_creation_without_creating_another_room() {
         .restart()
         .provision(&c.givens)
         .await
-        .expect("termina a criação");
+        .expect("finish the creation");
 
     assert_eq!(ready.room_id, room_id);
     let guard = c.with_state();
     assert_eq!(guard.rooms.len(), 1);
     assert_eq!(
         guard.creations, 1,
-        "não cria sala nova ao terminar a criação"
+        "it does not create a new room when finishing the creation"
     );
-    let room = guard.rooms.get(&room_id).expect("sala");
+    let room = guard.rooms.get(&room_id).expect("room");
     assert!(
         room.state
             .contains_key(&(METADATA_KIND.to_owned(), String::new())),
-        "a retomada escreve o metadata que faltava"
+        "the resumption writes the missing metadata"
     );
     drop(guard);
     assert_eq!(
         c.port
             .room_of(c.givens.org, c.givens.conversation)
-            .expect("linha")
+            .expect("row")
             .state,
         StoredState::Ready
     );
@@ -833,7 +830,7 @@ async fn different_conversations_never_share_room() {
     let other_one = ConversationToRoom {
         conversation: ConversationId::generate(),
         client: "+55 (21) 98888-8888".to_owned(),
-        client_name: Some("João".to_owned()),
+        client_name: Some("John".to_owned()),
         ..c.givens.clone()
     };
 
@@ -841,12 +838,12 @@ async fn different_conversations_never_share_room() {
         .provisioner
         .provision(&c.givens)
         .await
-        .expect("primeira sala");
+        .expect("first room");
     let second = c
         .provisioner
         .provision(&other_one)
         .await
-        .expect("segunda sala");
+        .expect("second room");
 
     assert_ne!(first.room_id, second.room_id);
     let guard = c.with_state();
@@ -863,7 +860,7 @@ async fn different_conversations_never_share_room() {
         .collect();
     assert_eq!(
         names,
-        BTreeSet::from(["Maria".to_owned(), "João".to_owned()])
+        BTreeSet::from(["Maria".to_owned(), "John".to_owned()])
     );
 }
 
@@ -875,16 +872,19 @@ async fn two_concurrent_calls_create_single_room() {
         c.provisioner.provision(&c.givens),
         c.provisioner.provision(&c.givens)
     );
-    let a = a.expect("primeira chamada");
-    let other_one = other_one.expect("segunda chamada");
+    let a = a.expect("first call");
+    let other_one = other_one.expect("second call");
 
-    assert_eq!(a.room_id, other_one.room_id, "as duas caem na mesma sala");
+    assert_eq!(a.room_id, other_one.room_id, "both fall into the same room");
     let guard = c.with_state();
-    assert_eq!(guard.rooms.len(), 1, "uma sala só no Synapse");
-    assert_eq!(guard.creations, 1, "o alias impediu a segunda criação");
+    assert_eq!(guard.rooms.len(), 1, "a single room in Synapse");
+    assert_eq!(
+        guard.creations, 1,
+        "the alias prevented the second creation"
+    );
     assert!(
         guard.count("/createRoom") >= 2,
-        "a segunda chamada tentou criar e resolveu pelo alias"
+        "the second call tried to create and resolved through the alias"
     );
 }
 
@@ -894,19 +894,19 @@ async fn ready_room_does_not_talk_to_synapse() {
     c.provisioner
         .provision(&c.givens)
         .await
-        .expect("primeira passagem");
+        .expect("first pass");
     let before = c.with_state().http_requests.len();
 
     let ready = c
         .provisioner
         .provision(&c.givens)
         .await
-        .expect("segunda passagem");
+        .expect("second pass");
     assert!(ready.was_already_ready);
     assert_eq!(
         c.with_state().http_requests.len(),
         before,
-        "linha pronta não gera requisição"
+        "a ready row generates no request"
     );
 }
 
@@ -916,19 +916,26 @@ async fn client_already_in_room_gets_no_invite_again() {
     c.provisioner
         .provision(&c.givens)
         .await
-        .expect("primeira passagem");
+        .expect("first pass");
     assert_eq!(c.with_state().count("/invite"), 1);
 
     c.port
         .return_to_creating(c.givens.org, c.givens.conversation);
-    c.provisioner.provision(&c.givens).await.expect("retomada");
+    c.provisioner
+        .provision(&c.givens)
+        .await
+        .expect("resumption");
 
     assert_eq!(
         c.with_state().count("/invite"),
         1,
-        "o cliente já estava na sala: nenhum convite novo"
+        "the client was already in the room: no new invite"
     );
-    assert_eq!(c.port.ready_marks(), 2, "a retomada marca pronta de novo");
+    assert_eq!(
+        c.port.ready_marks(),
+        2,
+        "the resumption marks it ready again"
+    );
 }
 
 #[tokio::test]
@@ -938,10 +945,10 @@ async fn history_notice_only_when_message_existed_before_cutoff() {
         backfill_cutoff: Some(1_000),
         ..c.givens.clone()
     };
-    let ready = c.provisioner.provision(&givens).await.expect("sala");
+    let ready = c.provisioner.provision(&givens).await.expect("room");
     assert!(!ready.notice_sent);
     let (_, room) = c.single_room();
-    assert!(room.messages.is_empty(), "sem histórico: nenhum aviso");
+    assert!(room.messages.is_empty(), "without history: no notice");
 
     let with_history = scenario().await;
     with_history.port.history(true);
@@ -953,10 +960,10 @@ async fn history_notice_only_when_message_existed_before_cutoff() {
         .provisioner
         .provision(&givens)
         .await
-        .expect("sala");
+        .expect("room");
     assert!(ready.notice_sent);
     let (_, room) = with_history.single_room();
-    assert_eq!(room.messages.len(), 1, "um aviso");
+    assert_eq!(room.messages.len(), 1, "one notice");
     let (txn, kind, body) = &room.messages[0];
     assert_eq!(kind, "m.room.message");
     assert_eq!(body["msgtype"], json!("m.notice"));
@@ -972,10 +979,10 @@ async fn history_notice_only_when_message_existed_before_cutoff() {
             ..without_cutoff.givens.clone()
         })
         .await
-        .expect("sala");
+        .expect("room");
     assert!(!ready.notice_sent);
     let (_, room) = without_cutoff.single_room();
-    assert!(room.messages.is_empty(), "sem corte: nenhum aviso");
+    assert!(room.messages.is_empty(), "without a cutoff: no notice");
 }
 
 #[tokio::test]
@@ -983,20 +990,20 @@ async fn transient_synapse_failure_does_not_store_room() {
     let c = scenario().await;
     c.with_state().fail_creation = Some((
         503,
-        json!({ "errcode": "M_UNKNOWN", "error": "Synapse indisponível" }),
+        json!({ "errcode": "M_UNKNOWN", "error": "Synapse unavailable" }),
     ));
 
     let error = c
         .provisioner
         .provision(&c.givens)
         .await
-        .expect_err("o Synapse não respondeu");
+        .expect_err("Synapse did not answer");
     assert_eq!(error.classification(), Classification::Transient, "{error}");
     assert!(
         c.port
             .room_of(c.givens.org, c.givens.conversation)
             .is_none(),
-        "nada gravado quando a sala não nasceu"
+        "nothing stored when the room was not born"
     );
     assert_eq!(c.with_state().rooms.len(), 0);
 }
@@ -1012,7 +1019,7 @@ async fn channel_unknown_to_frontend_goes_without_integration_type() {
         department: None,
         ..c.givens.clone()
     };
-    c.provisioner.provision(&givens).await.expect("sala");
+    c.provisioner.provision(&givens).await.expect("room");
 
     let (_, room) = c.single_room();
     let metadata = room
@@ -1025,7 +1032,7 @@ async fn channel_unknown_to_frontend_goes_without_integration_type() {
     assert!(metadata.get("department_id").is_none(), "{metadata}");
     assert!(
         metadata.get("client_name").is_none(),
-        "sem nome não vai campo vazio: {metadata}"
+        "without a name no empty field goes: {metadata}"
     );
     assert_eq!(room.name.as_deref(), Some("5511999999999"));
 }
@@ -1038,7 +1045,7 @@ async fn room_is_born_with_creation_power_and_drops_to_configured_power() {
     c.with_power(10)
         .provision(&c.givens)
         .await
-        .expect("sala criada mesmo com poder baixo");
+        .expect("room created even with low power");
     {
         let guard = c.with_state();
         let creation = guard
@@ -1049,17 +1056,17 @@ async fn room_is_born_with_creation_power_and_drops_to_configured_power() {
         assert_eq!(
             creation.body["power_level_content_override"]["users"][&agent],
             json!(CREATION_POWER),
-            "a criação precisa do poder que o Synapse exige para escrever os próprios poderes"
+            "the creation needs the power Synapse requires to write its own powers"
         );
-        let (_, room) = guard.rooms.iter().next().expect("sala");
+        let (_, room) = guard.rooms.iter().next().expect("room");
         let powers = room
             .state
             .get(&("m.room.power_levels".to_owned(), String::new()))
-            .expect("poderes da sala");
+            .expect("room powers");
         assert_eq!(
             powers["users"][&agent],
             json!(50),
-            "o piso de poder é o mínimo que mantém o módulo capaz de atualizar a sala"
+            "the power floor is the minimum that keeps the module able to update the room"
         );
     }
 
@@ -1069,7 +1076,7 @@ async fn room_is_born_with_creation_power_and_drops_to_configured_power() {
         .with_power(80)
         .provision(&other.givens)
         .await
-        .expect("sala com poder 80");
+        .expect("room with power 80");
     let guard = other.with_state();
     let creation = guard
         .http_requests
@@ -1085,6 +1092,6 @@ async fn room_is_born_with_creation_power_and_drops_to_configured_power() {
     assert_eq!(
         room.state[&("m.room.power_levels".to_owned(), String::new())]["users"][&other_agent],
         json!(80),
-        "o poder configurado vale como poder final"
+        "the configured power counts as the final power"
     );
 }

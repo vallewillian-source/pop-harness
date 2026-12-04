@@ -8,7 +8,7 @@ import {
     validateRouting,
     type Routing,
 } from "../../api/routing";
-import type { Departamento } from "../../api/structure";
+import type { Department } from "../../api/structure";
 import { useI18n } from "../../i18n";
 import { useGuardChanges } from "../../components/GuardChanges";
 import { useAgentWorkspace } from "../../components/agents/agentData";
@@ -50,7 +50,7 @@ export function AgentServiceTab() {
     const [failure, setFailure] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
-    const [createdDepartments, setCreatedDepartments] = useState<Departamento[]>([]);
+    const [createdDepartments, setCreatedDepartments] = useState<Department[]>([]);
     const [departmentOpen, setDepartmentOpen] = useState(false);
 
     const saved = useMemo(() => (agent === null ? null : agentRouting(agent)), [agent]);

@@ -62,7 +62,7 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     testOutbound: "{agent}: “{text}”",
     testTagReceived: "RECEIVED",
     testTagAnswered: "ANSWERED",
-    testPlaceholder: "Do you accept Bradesco Saúde?",
+    testPlaceholder: "Do you accept Acme Health?",
     sendTest: "Send test",
     sending: "Sending…",
     testErrorTitle: "I couldn't send the test",

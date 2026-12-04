@@ -9,8 +9,8 @@ import { setLocale } from "../i18n";
 import { AgentChatTest } from "./AgentChatTest";
 
 const ORG = "org_1";
-const AGENTE = "ag_1";
-const BASE = `/admin/v1/orgs/${ORG}/agents/${AGENTE}/test-chat`;
+const AGENT = "ag_1";
+const BASE = `/admin/v1/orgs/${ORG}/agents/${AGENT}/test-chat`;
 
 type Order = {
     method: string;
@@ -41,11 +41,11 @@ function error(status: number, code: string, message: string, details: unknown =
     return json(status, { code, message, details });
 }
 
-function frame(evento: string, dados: unknown): string {
-    return `event: ${evento}\ndata: ${JSON.stringify(dados)}\n\n`;
+function frame(event: string, data: unknown): string {
+    return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
-function turno(pieces: string[], options: { opened?: boolean; signal?: AbortSignal | null } = {}): Response {
+function turn(pieces: string[], options: { opened?: boolean; signal?: AbortSignal | null } = {}): Response {
     const body = new ReadableStream<Uint8Array>({
         start(control) {
             for (const piece of pieces) control.enqueue(codificador.encode(piece));
@@ -54,18 +54,18 @@ function turno(pieces: string[], options: { opened?: boolean; signal?: AbortSign
                 return;
             }
             options.signal?.addEventListener("abort", () => {
-                control.error(new DOMException("cancelado pelo operador", "AbortError"));
+                control.error(new DOMException("cancelled by the operator", "AbortError"));
             });
         },
     });
     return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
 }
 
-function conversa(id: string, partial: Record<string, unknown> = {}) {
+function conversation(id: string, partial: Record<string, unknown> = {}) {
     return {
         id,
         org_id: ORG,
-        agent_id: AGENTE,
+        agent_id: AGENT,
         channel: "test",
         status: "open",
         summary: null,
@@ -78,25 +78,25 @@ function conversa(id: string, partial: Record<string, unknown> = {}) {
     };
 }
 
-function mensagem(id: string, direction: "in" | "out", texto: string, conversationId: string) {
+function message(id: string, direction: "in" | "out", text: string, conversationId: string) {
     return {
         id,
         conversation_id: conversationId,
         direction,
         role: direction === "in" ? "user" : "assistant",
-        text: texto,
+        text: text,
         attachments: [],
         turn_id: null,
         created_at: 1_700_000_000_000,
     };
 }
 
-function transcript(conv: ReturnType<typeof conversa>, messages: unknown[] = []) {
+function transcript(conv: ReturnType<typeof conversation>, messages: unknown[] = []) {
     return { conversation: { ...conv, message_count: messages.length }, messages, turns: [] };
 }
 
 const AGENT_JSON = {
-    id: AGENTE,
+    id: AGENT,
     org_id: ORG,
     name: "Beatriz",
     slug: "beatriz",
@@ -111,15 +111,15 @@ const AGENT_JSON = {
 };
 
 function serverDefault() {
-    const c1 = conversa("conv_1", { message_count: 2 });
-    const c2 = conversa("conv_2", { status: "transferred", version: 3 });
+    const c1 = conversation("conv_1", { message_count: 2 });
+    const c2 = conversation("conv_2", { status: "transferred", version: 3 });
     const historyC1 = [
-        mensagem("m1", "in", "qual o prazo?", "conv_1"),
-        mensagem("m2", "out", "Recebi: o prazo é de 5 dias úteis.", "conv_1"),
+        message("m1", "in", "what is the deadline?", "conv_1"),
+        message("m2", "out", "Received: the deadline is 5 business days.", "conv_1"),
     ];
     routes = [
-        { method: "GET", path: `/admin/v1/orgs/${ORG}`, respond: () => json(200, { id: ORG, name: "Clínica Teste" }) },
-        { method: "GET", path: `/admin/v1/orgs/${ORG}/agents/${AGENTE}`, respond: () => json(200, AGENT_JSON) },
+        { method: "GET", path: `/admin/v1/orgs/${ORG}`, respond: () => json(200, { id: ORG, name: "Test Clinic" }) },
+        { method: "GET", path: `/admin/v1/orgs/${ORG}/agents/${AGENT}`, respond: () => json(200, AGENT_JSON) },
         {
             method: "GET",
             path: BASE,
@@ -134,22 +134,22 @@ function serverDefault() {
             method: "GET",
             path: `${BASE}/conv_2`,
             respond: () =>
-                json(200, transcript(c2, [mensagem("m9", "in", "quero falar com alguém", "conv_2")])),
+                json(200, transcript(c2, [message("m9", "in", "I want to talk to someone", "conv_2")])),
         },
         {
             method: "POST",
             path: `${BASE}/conv_1/messages`,
             respond: () =>
-                turno([
-                    frame("mensagem", { conversation_id: "conv_1", message_id: "m3", text: "", attachments: [] }),
-                    frame("inicio", { turn_id: "t1", agent_id: AGENTE, conversation_id: "conv_1" }),
+                turn([
+                    frame("message", { conversation_id: "conv_1", message_id: "m3", text: "", attachments: [] }),
+                    frame("inicio", { turn_id: "t1", agent_id: AGENT, conversation_id: "conv_1" }),
                     frame("texto", { delta: "Recebi: " }),
-                    frame("texto", { delta: "o prazo é de 5 dias úteis." }),
+                    frame("texto", { delta: "the deadline is 5 business days." }),
                     frame("fim", {
                         turn_id: "t1",
                         state: "done",
                         reason: null,
-                        text: "Recebi: o prazo é de 5 dias úteis.",
+                        text: "Received: the deadline is 5 business days.",
                         error: null,
                         input_tokens: 120,
                         output_tokens: 16,
@@ -184,7 +184,7 @@ function installServer() {
             };
             orders.push(order);
             const route = routes.find((candidate) => candidate.method === method && candidate.path === path);
-            if (!route) throw new Error(`sem rota falsa para ${method} ${url}`);
+            if (!route) throw new Error(`no fake route for ${method} ${url}`);
             return route.respond(order);
         }),
     );
@@ -196,11 +196,11 @@ function calls(method: string, path: string): Order[] {
 
 function build() {
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENTE}/test-chat`]}>
+        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/test-chat`]}>
             <GuardChangesProvider>
                 <Routes>
                     <Route path="/orgs/:orgId/agents/:agentId/test-chat" element={<AgentChatTest />} />
-                    <Route path="/orgs/:orgId/agents" element={<div>Tela de agentes</div>} />
+                    <Route path="/orgs/:orgId/agents" element={<div>Agents screen</div>} />
                 </Routes>
             </GuardChangesProvider>
         </MemoryRouter>,
@@ -208,11 +208,11 @@ function build() {
 }
 
 function conversationItem(id: string): HTMLElement {
-    return within(screen.getByRole("list", { name: "Conversas" })).getByText(id).closest("button") as HTMLElement;
+    return within(screen.getByRole("list", { name: "Conversations" })).getByText(id).closest("button") as HTMLElement;
 }
 
 function fieldMessage() {
-    return screen.getByRole("textbox", { name: "Mensagem do cliente" });
+    return screen.getByRole("textbox", { name: "Customer message" });
 }
 
 beforeEach(() => {
@@ -227,66 +227,66 @@ afterEach(() => {
 });
 
 describe("lista e conversa", () => {
-    it("lista as conversas, abre a mais recente e mostra o histórico", async () => {
+    it("lists the conversations, opens the most recent one and shows the history", async () => {
         build();
 
-        expect(await screen.findByText("qual o prazo?")).toBeInTheDocument();
-        expect(screen.getByText("Recebi: o prazo é de 5 dias úteis.")).toBeInTheDocument();
-        expect(screen.getByRole("list", { name: "Conversas" })).toBeInTheDocument();
-        expect(screen.getAllByText("Ativa").length).toBeGreaterThan(0);
-        expect(screen.getAllByText("Transferida").length).toBeGreaterThan(0);
+        expect(await screen.findByText("what is the deadline?")).toBeInTheDocument();
+        expect(screen.getByText("Received: the deadline is 5 business days.")).toBeInTheDocument();
+        expect(screen.getByRole("list", { name: "Conversations" })).toBeInTheDocument();
+        expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
+        expect(screen.getAllByText("Transferred").length).toBeGreaterThan(0);
     });
 
-    it("nova conversa cria com memória zerada e abre a conversa vazia", async () => {
+    it("a new conversation is created with fresh memory and opens empty", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
 
         routes.push({
             method: "POST",
             path: BASE,
-            respond: () => json(201, conversa("conv_novo")),
+            respond: () => json(201, conversation("conv_novo")),
         });
         routes.push({
             method: "GET",
             path: `${BASE}/conv_novo`,
-            respond: () => json(200, transcript(conversa("conv_novo"), [])),
+            respond: () => json(200, transcript(conversation("conv_novo"), [])),
         });
 
-        await user.click(screen.getAllByRole("button", { name: "Nova conversa" })[0]!);
+        await user.click(screen.getAllByRole("button", { name: "New conversation" })[0]!);
 
-        expect(await screen.findByText("Esta conversa ainda não tem mensagens. Escreva a primeira abaixo.")).toBeInTheDocument();
+        expect(await screen.findByText("This conversation has no messages yet. Write the first one below.")).toBeInTheDocument();
         expect(calls("POST", BASE)).toHaveLength(1);
     });
 });
 
 describe("envio e streaming", () => {
-    it("envia com Enter, mostra o texto que chega em ordem e fecha com o fim do turno", async () => {
+    it("sends with Enter, shows the text arriving in order and closes with the end of the turn", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
 
         await user.click(fieldMessage());
-        await user.type(fieldMessage(), "qual o prazo de entrega?{Enter}");
+        await user.type(fieldMessage(), "what is the delivery deadline?{Enter}");
 
-        await waitFor(() => expect(screen.getByText("Turno concluído · entrada 120 tokens · saída 16 tokens · 83 ms")).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText("Turn completed · input 120 tokens · output 16 tokens · 83 ms")).toBeInTheDocument());
         const send = calls("POST", `${BASE}/conv_1/messages`)[0]!;
         expect(send.body).toBeInstanceOf(FormData);
-        expect((send.body as FormData).get("text")).toBe("qual o prazo de entrega?");
+        expect((send.body as FormData).get("text")).toBe("what is the delivery deadline?");
         expect(fieldMessage()).toHaveValue("");
     });
 
-    it("manda o arquivo no FormData como `file`, sem texto quando o campo está vazio", async () => {
+    it("sends the file in the FormData as `file`, with no text when the field is empty", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
 
         const file = new File(["%PDF-1.4"], "procedimento.pdf", { type: "application/pdf" });
         const selector = document.getElementById("chat-teste-arquivos") as HTMLInputElement;
         await user.upload(selector, file);
-        expect(screen.getByRole("button", { name: "Tirar procedimento.pdf da mensagem" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Remove procedimento.pdf from the message" })).toBeInTheDocument();
 
-        await user.click(screen.getByRole("button", { name: "Enviar" }));
+        await user.click(screen.getByRole("button", { name: "Send" }));
 
         await waitFor(() => expect(calls("POST", `${BASE}/conv_1/messages`)).toHaveLength(1));
         const body = calls("POST", `${BASE}/conv_1/messages`)[0]!.body as FormData;
@@ -295,88 +295,88 @@ describe("envio e streaming", () => {
         expect(body.get("text")).toBeNull();
     });
 
-    it("recusa envio sem texto e sem arquivo, sem chamar a API", async () => {
+    it("refuses a send with no text and no file, without calling the API", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
 
-        await user.click(screen.getByRole("button", { name: "Enviar" }));
+        await user.click(screen.getByRole("button", { name: "Send" }));
 
-        expect(await screen.findByText("Escreva uma mensagem ou anexe um arquivo.")).toBeInTheDocument();
+        expect(await screen.findByText("Write a message or attach a file.")).toBeInTheDocument();
         expect(calls("POST", `${BASE}/conv_1/messages`)).toHaveLength(0);
     });
 
-    it("arquivo acima de 16 MB é recusado no campo, sem chamar a API", async () => {
+    it("a file above 16 MB is refused on the field, without calling the API", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
 
-        const large = new File(["x"], "gigante.pdf", { type: "application/pdf" });
+        const large = new File(["x"], "huge.pdf", { type: "application/pdf" });
         Object.defineProperty(large, "size", { value: 17 * 1024 * 1024 });
         const selector = document.getElementById("chat-teste-arquivos") as HTMLInputElement;
         await user.upload(selector, large);
 
-        expect(await screen.findByText(/gigante\.pdf tem 17,0 MB: o limite é 16 MB/)).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Tirar gigante.pdf da mensagem" })).toBeNull();
+        expect(await screen.findByText(/huge\.pdf is 17\.0 MB: the limit is 16 MB/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Remove huge.pdf from the message" })).toBeNull();
         expect(calls("POST", `${BASE}/conv_1/messages`)).toHaveLength(0);
     });
 
-    it("409 explica que já há turno em andamento e devolve o texto digitado", async () => {
+    it("409 explains that a turn is already running and returns the typed text", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
         routes.unshift({
             method: "POST",
             path: `${BASE}/conv_1/messages`,
             respond: () =>
-                error(409, "turno_em_andamento", "esta conversa já tem um turno em andamento"),
+                error(409, "turn_in_progress", "this conversation already has a turn in progress"),
         });
 
         await user.type(fieldMessage(), "segunda aba");
-        await user.click(screen.getByRole("button", { name: "Enviar" }));
+        await user.click(screen.getByRole("button", { name: "Send" }));
 
-        expect(await screen.findByText("Esta conversa já tem uma resposta em andamento")).toBeInTheDocument();
+        expect(await screen.findByText("This conversation already has a response in progress")).toBeInTheDocument();
         expect(fieldMessage()).toHaveValue("segunda aba");
     });
 
-    it("503 explica que o turno não está ligado e não grava a mensagem", async () => {
+    it("503 explains that the turn is not enabled and does not save the message", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
         routes.unshift({
             method: "POST",
             path: `${BASE}/conv_1/messages`,
-            respond: () => error(503, "turno_indisponivel", "o turno não está ligado neste servidor"),
+            respond: () => error(503, "turn_unavailable", "the turn is not enabled on this server"),
         });
 
         await user.type(fieldMessage(), "oi");
-        await user.click(screen.getByRole("button", { name: "Enviar" }));
+        await user.click(screen.getByRole("button", { name: "Send" }));
 
-        expect(await screen.findByText("O turno não está ligado neste servidor")).toBeInTheDocument();
-        expect(screen.getByText(/Sua mensagem não foi gravada/)).toBeInTheDocument();
+        expect(await screen.findByText("The turn is not enabled on this server")).toBeInTheDocument();
+        expect(screen.getByText(/Your message was not recorded/)).toBeInTheDocument();
         expect(fieldMessage()).toHaveValue("oi");
     });
 
-    it("400 com details.field = file aparece no campo de arquivo", async () => {
+    it("400 with details.field = file appears on the file field", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
         routes.unshift({
             method: "POST",
             path: `${BASE}/conv_1/messages`,
             respond: () =>
-                error(400, "validation_error", "o arquivo não é um tipo aceito", { field: "file" }),
+                error(400, "validation_error", "the file is not an accepted type", { field: "file" }),
         });
 
-        const file = new File(["x"], "contrato.docx", {
+        const file = new File(["x"], "contract.docx", {
             type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         });
         const selector = document.getElementById("chat-teste-arquivos") as HTMLInputElement;
         await user.upload(selector, file);
-        await user.click(screen.getByRole("button", { name: "Enviar" }));
+        await user.click(screen.getByRole("button", { name: "Send" }));
 
-        expect(await screen.findByRole("alert")).toHaveTextContent("o arquivo não é um tipo aceito");
-        expect(screen.getByRole("button", { name: "Tirar contrato.docx da mensagem" })).toBeInTheDocument();
+        expect(await screen.findByRole("alert")).toHaveTextContent("the file is not an accepted type");
+        expect(screen.getByRole("button", { name: "Remove contract.docx from the message" })).toBeInTheDocument();
     });
 });
 
@@ -384,138 +384,138 @@ describe("streaming, cancelamento e troca de conversa", () => {
     it("cancelar aborta o turno, avisa e volta a aceitar mensagem", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
         routes.unshift({
             method: "POST",
             path: `${BASE}/conv_1/messages`,
             respond: (order) =>
-                turno(
+                turn(
                     [
-                        frame("mensagem", { conversation_id: "conv_1", message_id: "m3", text: "segure", attachments: [] }),
-                        frame("texto", { delta: "TRECHO-AO-VIVO" }),
+                        frame("message", { conversation_id: "conv_1", message_id: "m3", text: "segure", attachments: [] }),
+                        frame("texto", { delta: "LIVE-CHUNK" }),
                     ],
                     { opened: true, signal: order.signal },
                 ),
         });
 
         await user.type(fieldMessage(), "segure{Enter}");
-        expect(await screen.findByText(/TRECHO-AO-VIVO/)).toBeInTheDocument();
+        expect(await screen.findByText(/LIVE-CHUNK/)).toBeInTheDocument();
 
-        await user.click(screen.getByRole("button", { name: "Cancelar turno em andamento" }));
+        await user.click(screen.getByRole("button", { name: "Cancel the running turn" }));
 
-        expect(await screen.findByText("Turno cancelado")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Enviar" })).toBeInTheDocument();
+        expect(await screen.findByText("Turn cancelled")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
         expect(fieldMessage()).not.toBeDisabled();
     });
 
-    it("trocar de conversa no meio do turno não mistura as duas", async () => {
+    it("switching conversation in the middle of the turn does not mix the two", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
         routes.unshift({
             method: "POST",
             path: `${BASE}/conv_1/messages`,
             respond: (order) =>
-                turno(
+                turn(
                     [
-                        frame("mensagem", { conversation_id: "conv_1", message_id: "m3", text: "segure", attachments: [] }),
-                        frame("texto", { delta: "TEXTO-DA-CONVERSA-UM" }),
+                        frame("message", { conversation_id: "conv_1", message_id: "m3", text: "segure", attachments: [] }),
+                        frame("texto", { delta: "TEXT-OF-CONVERSATION-ONE" }),
                     ],
                     { opened: true, signal: order.signal },
                 ),
         });
 
         await user.type(fieldMessage(), "segure{Enter}");
-        expect(await screen.findByText(/TEXTO-DA-CONVERSA-UM/)).toBeInTheDocument();
+        expect(await screen.findByText(/TEXT-OF-CONVERSATION-ONE/)).toBeInTheDocument();
 
         await user.click(conversationItem("conv_2"));
 
-        expect(await screen.findByText("quero falar com alguém")).toBeInTheDocument();
-        expect(screen.queryByText(/TEXTO-DA-CONVERSA-UM/)).toBeNull();
+        expect(await screen.findByText("I want to talk to someone")).toBeInTheDocument();
+        expect(screen.queryByText(/TEXT-OF-CONVERSATION-ONE/)).toBeNull();
         expect(screen.queryByText("segure")).toBeNull();
         expect(calls("GET", `${BASE}/conv_2`).length).toBeGreaterThan(0);
     });
 });
 
 describe("conversa transferida", () => {
-    it("bloqueia o envio e reabre com If-Match da versão lida", async () => {
+    it("blocks the send and reopens with the If-Match of the version read", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
 
         await user.click(conversationItem("conv_2"));
-        expect(await screen.findByText("Atendimento transferido para uma pessoa")).toBeInTheDocument();
+        expect(await screen.findByText("Conversation transferred to a person")).toBeInTheDocument();
         expect(fieldMessage()).toBeDisabled();
 
         routes.unshift({
             method: "POST",
             path: `${BASE}/conv_2/reopen`,
-            respond: () => json(200, conversa("conv_2", { status: "open", version: 4 })),
+            respond: () => json(200, conversation("conv_2", { status: "open", version: 4 })),
         });
         routes.unshift({
             method: "GET",
             path: `${BASE}/conv_2`,
-            respond: () => json(200, transcript(conversa("conv_2", { status: "open", version: 4 }), [])),
+            respond: () => json(200, transcript(conversation("conv_2", { status: "open", version: 4 }), [])),
         });
 
-        await user.click(screen.getByRole("button", { name: "Reabrir atendimento da IA nesta conversa" }));
+        await user.click(screen.getByRole("button", { name: "Reopen AI service in this conversation" }));
 
-        await waitFor(() => expect(screen.queryByText("Atendimento transferido para uma pessoa")).toBeNull());
+        await waitFor(() => expect(screen.queryByText("Conversation transferred to a person")).toBeNull());
         const reopen = calls("POST", `${BASE}/conv_2/reopen`)[0]!;
         expect(reopen.headers.get("if-match")).toBe("3");
         expect(fieldMessage()).not.toBeDisabled();
     });
 
-    it("412 ao reabrir relê a conversa, mostra o aviso e usa a versão nova na próxima tentativa", async () => {
+    it("412 on reopen re-reads the conversation, shows the warning and uses the new version on the next attempt", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
         await user.click(conversationItem("conv_2"));
-        await screen.findByText("Atendimento transferido para uma pessoa");
+        await screen.findByText("Conversation transferred to a person");
 
-        let tentativas = 0;
+        let attempts = 0;
         routes.unshift({
             method: "POST",
             path: `${BASE}/conv_2/reopen`,
             respond: () => {
-                tentativas += 1;
-                if (tentativas === 1) {
-                    return error(412, "version_conflict", "versão desatualizada", {
+                attempts += 1;
+                if (attempts === 1) {
+                    return error(412, "version_conflict", "outdated version", {
                         expected_version: 3,
                         current_version: 5,
                     });
                 }
-                return json(200, conversa("conv_2", { status: "open", version: 6 }));
+                return json(200, conversation("conv_2", { status: "open", version: 6 }));
             },
         });
         routes.unshift({
             method: "GET",
             path: `${BASE}/conv_2`,
             respond: () =>
-                json(200, transcript(conversa("conv_2", { status: "transferred", version: 5 }), [])),
+                json(200, transcript(conversation("conv_2", { status: "transferred", version: 5 }), [])),
         });
 
-        await user.click(screen.getByRole("button", { name: "Reabrir atendimento da IA nesta conversa" }));
-        expect(await screen.findByText("A conversa mudou em outro lugar")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Reabrir atendimento da IA nesta conversa" })).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Reopen AI service in this conversation" }));
+        expect(await screen.findByText("The conversation changed elsewhere")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Reopen AI service in this conversation" })).toBeInTheDocument();
 
-        await user.click(screen.getByRole("button", { name: "Reabrir atendimento da IA nesta conversa" }));
+        await user.click(screen.getByRole("button", { name: "Reopen AI service in this conversation" }));
         await waitFor(() => expect(calls("POST", `${BASE}/conv_2/reopen`)).toHaveLength(2));
         expect(calls("POST", `${BASE}/conv_2/reopen`)[1]!.headers.get("if-match")).toBe("5");
     });
 });
 
 describe("estados", () => {
-    it("falha ao ler o agente mostra o erro com tentar de novo", async () => {
+    it("an agent read failure shows the error with try again", async () => {
         routes = routes.map((route) =>
-            route.path === `/admin/v1/orgs/${ORG}/agents/${AGENTE}`
-                ? { ...route, respond: () => error(500, "internal", "o servidor não respondeu") }
+            route.path === `/admin/v1/orgs/${ORG}/agents/${AGENT}`
+                ? { ...route, respond: () => error(500, "internal", "the server did not answer") }
                 : route,
         );
         build();
 
-        expect(await screen.findByText("Não consegui carregar o chat de teste")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+        expect(await screen.findByText("Could not load the test chat")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     });
 });
 
@@ -531,7 +531,7 @@ function content(bytes: Uint8Array, mime: string, layout: string): Response {
 
 const ATTACHMENT_IMAGE = {
     id: "anx_img",
-    name: "laudo.png",
+    name: "report.png",
     mime: "image/png",
     size_bytes: PNG.length,
     sha256: "a".repeat(64),
@@ -572,7 +572,7 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
         createdUrls = [];
         releasedUrls = [];
         clicks = [];
-        reportResponse = () => content(PNG, "image/png", 'inline; filename="laudo.png"');
+        reportResponse = () => content(PNG, "image/png", 'inline; filename="report.png"');
 
         let counter = 0;
         URL.createObjectURL = vi.fn(() => {
@@ -595,13 +595,13 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
                       respond: () =>
                           json(
                               200,
-                              transcript(conversa("conv_1", { message_count: 2 }), [
+                              transcript(conversation("conv_1", { message_count: 2 }), [
                                   {
-                                      ...mensagem("m1", "in", "segue o laudo e o procedimento", "conv_1"),
+                                      ...message("m1", "in", "segue o laudo e o procedimento", "conv_1"),
                                       attachments: [ATTACHMENT_IMAGE, ATTACHMENT_PDF],
                                   },
                                   {
-                                      ...mensagem("m2", "out", "Recebi os dois.", "conv_1"),
+                                      ...message("m2", "out", "Recebi os dois.", "conv_1"),
                                       attachments: [ATTACHMENT_AGENT],
                                   },
                               ]),
@@ -638,29 +638,29 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
         URL.revokeObjectURL = releaseOriginal;
     });
 
-    it("Ver abre a imagem em data:, busca com o token da sessão e não oferece ação no anexo do agente", async () => {
+    it("View opens the image in data:, fetches with the session token and offers no action on the agent attachment", async () => {
         setToken("token_da_sessao");
         const user = userEvent.setup();
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Ver laudo.png" }));
-        const image = await screen.findByRole("img", { name: "Imagem enviada pelo cliente: laudo.png" });
+        await user.click(await screen.findByRole("button", { name: "View report.png" }));
+        const image = await screen.findByRole("img", { name: "Image sent by the customer: report.png" });
         expect(image.getAttribute("src")).toMatch(/^data:image\/png;base64,iVBORw0KGgo=$/);
 
         const order = calls("GET", REPORT_PATH)[0]!;
         expect(order.headers.get("authorization")).toBe("Bearer token_da_sessao");
 
-        expect(screen.queryByRole("button", { name: "Ver procedimento.pdf" })).not.toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Baixar procedimento.pdf" })).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Baixar tabela.xlsx" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "View procedimento.pdf" })).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Download procedimento.pdf" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Download tabela.xlsx" })).not.toBeInTheDocument();
         expect(createdUrls).toHaveLength(0);
     });
 
-    it("Baixar PDF usa o nome do Content-Disposition e solta a URL do download depois", async () => {
+    it("Download PDF uses the Content-Disposition name and releases the download URL afterwards", async () => {
         const user = userEvent.setup();
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Baixar procedimento.pdf" }));
+        await user.click(await screen.findByRole("button", { name: "Download procedimento.pdf" }));
         await waitFor(() => expect(clicks).toHaveLength(1));
         expect(clicks[0]!.download).toBe("Procedimento de entrega (v2).pdf");
         expect(clicks[0]!.href).toBe("blob:teste/1");
@@ -668,80 +668,80 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
         expect(releasedUrls).toHaveLength(0);
     });
 
-    it("404 mostra o motivo com Tentar de novo, sem derrubar a conversa", async () => {
-        reportResponse = () => error(404, "not_found", "o conteúdo deste arquivo não está disponível");
+    it("404 shows the reason with Try again, without taking the conversation down", async () => {
+        reportResponse = () => error(404, "not_found", "the content of this file is not available");
         const user = userEvent.setup();
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Baixar laudo.png" }));
-        expect(await screen.findByText("o conteúdo deste arquivo não está disponível")).toBeInTheDocument();
+        await user.click(await screen.findByRole("button", { name: "Download report.png" }));
+        expect(await screen.findByText("the content of this file is not available")).toBeInTheDocument();
         expect(screen.getByText("segue o laudo e o procedimento")).toBeInTheDocument();
 
-        reportResponse = () => content(PNG, "image/png", 'attachment; filename="laudo.png"');
-        await user.click(screen.getByRole("button", { name: "Tentar de novo: baixar laudo.png" }));
+        reportResponse = () => content(PNG, "image/png", 'attachment; filename="report.png"');
+        await user.click(screen.getByRole("button", { name: "Try again: download report.png" }));
         await waitFor(() => expect(clicks).toHaveLength(1));
-        expect(clicks[0]!.download).toBe("laudo.png");
-        expect(screen.queryByText("o conteúdo deste arquivo não está disponível")).not.toBeInTheDocument();
+        expect(clicks[0]!.download).toBe("report.png");
+        expect(screen.queryByText("the content of this file is not available")).not.toBeInTheDocument();
     });
 
-    it("403 de outra org aparece na prévia com Tentar de novo", async () => {
-        reportResponse = () => error(403, "forbidden", "este token é de outra org");
+    it("403 from another org appears in the preview with Try again", async () => {
+        reportResponse = () => error(403, "forbidden", "this token is from another org");
         const user = userEvent.setup();
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Ver laudo.png" }));
-        expect(await screen.findByText("este token é de outra org")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+        await user.click(await screen.findByRole("button", { name: "View report.png" }));
+        expect(await screen.findByText("this token is from another org")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     });
 
-    it("Esc fecha a prévia e devolve o foco ao botão Ver", async () => {
+    it("Esc closes the preview and returns the focus to the View button", async () => {
         const user = userEvent.setup();
         build();
 
-        const buttonView = await screen.findByRole("button", { name: "Ver laudo.png" });
+        const buttonView = await screen.findByRole("button", { name: "View report.png" });
         await user.click(buttonView);
-        await screen.findByRole("img", { name: "Imagem enviada pelo cliente: laudo.png" });
+        await screen.findByRole("img", { name: "Image sent by the customer: report.png" });
 
         await user.keyboard("{Escape}");
         await waitFor(() =>
-            expect(screen.queryByRole("img", { name: "Imagem enviada pelo cliente: laudo.png" })).not.toBeInTheDocument(),
+            expect(screen.queryByRole("img", { name: "Image sent by the customer: report.png" })).not.toBeInTheDocument(),
         );
         await waitFor(() => expect(buttonView).toHaveFocus());
     });
 
-    it("a prévia abre como janela (diálogo) com o nome do arquivo e a imagem dentro dela", async () => {
+    it("the preview opens as a window (dialog) with the file name and the image inside it", async () => {
         const user = userEvent.setup();
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Ver laudo.png" }));
-        const dialog = await screen.findByRole("dialog", { name: "Imagem: laudo.png" });
-        expect(within(dialog).getByRole("img", { name: "Imagem enviada pelo cliente: laudo.png" })).toBeInTheDocument();
+        await user.click(await screen.findByRole("button", { name: "View report.png" }));
+        const dialog = await screen.findByRole("dialog", { name: "Image: report.png" });
+        expect(within(dialog).getByRole("img", { name: "Image sent by the customer: report.png" })).toBeInTheDocument();
     });
 
-    it("resposta que chega depois de fechar a prévia não reabre a imagem", async () => {
-        let liberar: () => void = () => undefined;
+    it("a response arriving after closing the preview does not reopen the image", async () => {
+        let release: () => void = () => undefined;
         reportResponse = () =>
             new Promise<Response>((resolver) => {
-                liberar = () => resolver(content(PNG, "image/png", 'inline; filename="laudo.png"'));
+                release = () => resolver(content(PNG, "image/png", 'inline; filename="report.png"'));
             });
         const user = userEvent.setup();
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Ver laudo.png" }));
-        expect(await screen.findByText("Carregando a imagem…")).toBeInTheDocument();
+        await user.click(await screen.findByRole("button", { name: "View report.png" }));
+        expect(await screen.findByText("Loading the image…")).toBeInTheDocument();
         await user.keyboard("{Escape}");
-        await waitFor(() => expect(screen.queryByText("Carregando a imagem…")).not.toBeInTheDocument());
+        await waitFor(() => expect(screen.queryByText("Loading the image…")).not.toBeInTheDocument());
 
-        liberar();
+        release();
         await new Promise((resolver) => setTimeout(resolver, 30));
-        expect(screen.queryByRole("img", { name: "Imagem enviada pelo cliente: laudo.png" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("img", { name: "Image sent by the customer: report.png" })).not.toBeInTheDocument();
     });
 
-    it("trocar de conversa fecha a prévia e solta a URL de download pendente", async () => {
+    it("switching conversation closes the preview and releases the pending download URL", async () => {
         const user = userEvent.setup();
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Baixar laudo.png" }));
+        await user.click(await screen.findByRole("button", { name: "Download report.png" }));
         await waitFor(() => expect(clicks).toHaveLength(1));
         expect(releasedUrls).toHaveLength(0);
 
@@ -753,36 +753,36 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
         const user = userEvent.setup();
         const { unmount } = build();
 
-        await user.click(await screen.findByRole("button", { name: "Baixar laudo.png" }));
+        await user.click(await screen.findByRole("button", { name: "Download report.png" }));
         await waitFor(() => expect(clicks).toHaveLength(1));
         unmount();
         expect(releasedUrls).toContain("blob:teste/1");
     });
 });
 
-describe("arquivos que o agente enviou no turno (HR-46e)", () => {
-    const AGENT_PDF_PATH = `/admin/v1/orgs/${ORG}/agents/${AGENTE}/files/arq_pdf/content`;
-    const AGENT_PNG_PATH = `/admin/v1/orgs/${ORG}/agents/${AGENTE}/files/arq_png/content`;
-    const PATH_ONLY_AGENT = `/admin/v1/orgs/${ORG}/agents/${AGENTE}/files/arq_so/content`;
+describe("files the agent sent in the turn (HR-46e)", () => {
+    const AGENT_PDF_PATH = `/admin/v1/orgs/${ORG}/agents/${AGENT}/files/arq_pdf/content`;
+    const AGENT_PNG_PATH = `/admin/v1/orgs/${ORG}/agents/${AGENT}/files/arq_png/content`;
+    const PATH_ONLY_AGENT = `/admin/v1/orgs/${ORG}/agents/${AGENT}/files/arq_none/content`;
 
-    const send = (id: string, file: string, nome: string, mime: string, estado: string, turno: string) => ({
+    const send = (id: string, file: string, name: string, mime: string, state: string, turn: string) => ({
         id,
-        turn_id: turno,
+        turn_id: turn,
         seq: 1,
-        arquivo_id: file,
-        name: nome,
+        file_id: file,
+        name: name,
         mime,
         size_bytes: 568,
         sha256: "c2b07337",
-        state: estado,
+        state: state,
         created_at: 1_700_000_000_000,
     });
 
-    const SEND_PDF = send("env_pdf", "arq_pdf", "Catalogo.pdf", "application/pdf", "sent", "t_ag");
-    const SEND_PNG = send("env_png", "arq_png", "tabela.png", "image/png", "sent", "t_ag");
-    const SEND_ONLY = send("env_so", "arq_so", "Relatorio.pdf", "application/pdf", "failed", "t_sem");
+    const SEND_PDF = send("env_pdf", "arq_pdf", "Services catalog.pdf", "application/pdf", "sent", "t_ag");
+    const SEND_PNG = send("env_png", "arq_png", "table.png", "image/png", "sent", "t_ag");
+    const SEND_ONLY = send("env_none", "arq_none", "Report.pdf", "application/pdf", "failed", "t_none");
 
-    const turno = (id: string, files: unknown[], partial: Record<string, unknown> = {}) => ({
+    const turn = (id: string, files: unknown[], partial: Record<string, unknown> = {}) => ({
         id,
         state: "done",
         jev: null,
@@ -813,7 +813,7 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
                       ...route,
                       respond: () =>
                           json(200, {
-                              conversation: conversa("conv_1", { message_count: messages.length }),
+                              conversation: conversation("conv_1", { message_count: messages.length }),
                               messages,
                               turns,
                           }),
@@ -823,8 +823,8 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
     }
 
     const messagesDefault = () => [
-        mensagem("m1", "in", "manda o catálogo e a tabela", "conv_1"),
-        { ...mensagem("m2", "out", "Enviei os arquivos.", "conv_1"), turn_id: "t_ag" },
+        message("m1", "in", "send the catalog and the table", "conv_1"),
+        { ...message("m2", "out", "I sent the files.", "conv_1"), turn_id: "t_ag" },
     ];
 
     beforeEach(() => {
@@ -835,7 +835,7 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
             content(
                 PDF,
                 "application/pdf",
-                "attachment; filename=\"Catalogo.pdf\"; filename*=UTF-8''Cat%C3%A1logo%20de%20servi%C3%A7os.pdf",
+                "attachment; filename=\"Catalog.pdf\"; filename*=UTF-8''Services%20catalog.pdf",
             );
 
         let counter = 0;
@@ -853,7 +853,7 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
         });
 
         respondHistory(
-            [turno("t_ag", [SEND_PDF, SEND_PNG]), turno("t_sem", [SEND_ONLY], { started_at: 1_700_000_001_000 })],
+            [turn("t_ag", [SEND_PDF, SEND_PNG]), turn("t_none", [SEND_ONLY], { started_at: 1_700_000_001_000 })],
             messagesDefault(),
         );
         routes.push(
@@ -861,12 +861,12 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
             {
                 method: "GET",
                 path: AGENT_PNG_PATH,
-                respond: () => content(PNG, "image/png", 'inline; filename="tabela.png"'),
+                respond: () => content(PNG, "image/png", 'inline; filename="table.png"'),
             },
             {
                 method: "GET",
                 path: PATH_ONLY_AGENT,
-                respond: () => content(PDF, "application/pdf", 'attachment; filename="Relatorio.pdf"'),
+                respond: () => content(PDF, "application/pdf", 'attachment; filename="Report.pdf"'),
             },
         );
     });
@@ -881,79 +881,79 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
         URL.revokeObjectURL = releaseOriginal;
     });
 
-    it("mostra os arquivos no turno do agente e baixa pela biblioteca, com o token e o nome do cabeçalho", async () => {
+    it("shows the files in the agent turn and downloads from the library, with the token and the header name", async () => {
         setToken("token_da_sessao");
         const user = userEvent.setup();
         build();
 
-        const lists = await screen.findAllByRole("list", { name: "Arquivos enviados pelo agente" });
+        const lists = await screen.findAllByRole("list", { name: "Files sent by the agent" });
         expect(lists).toHaveLength(2);
-        expect(within(lists[0]!).getAllByText("enviado")).toHaveLength(2);
-        expect(within(lists[1]!).getByText("falhou ao enviar")).toBeInTheDocument();
+        expect(within(lists[0]!).getAllByText("sent")).toHaveLength(2);
+        expect(within(lists[1]!).getByText("failed to send")).toBeInTheDocument();
 
-        await user.click(screen.getByRole("button", { name: "Baixar Catalogo.pdf" }));
+        await user.click(screen.getByRole("button", { name: "Download Services catalog.pdf" }));
         await waitFor(() => expect(clicks).toHaveLength(1));
-        expect(clicks[0]!.download).toBe("Catálogo de serviços.pdf");
+        expect(clicks[0]!.download).toBe("Services catalog.pdf");
 
         const order = calls("GET", AGENT_PDF_PATH)[0]!;
         expect(order.headers.get("authorization")).toBe("Bearer token_da_sessao");
-        expect(screen.queryByRole("button", { name: "Ver Catalogo.pdf" })).not.toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Ver tabela.png" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "View Services catalog.pdf" })).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "View table.png" })).toBeInTheDocument();
     });
 
-    it("imagem enviada pelo agente abre a prévia com o texto de quem enviou", async () => {
+    it("an image sent by the agent opens the preview with the sender text", async () => {
         const user = userEvent.setup();
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Ver tabela.png" }));
-        const image = await screen.findByRole("img", { name: "Imagem enviada pelo agente: tabela.png" });
+        await user.click(await screen.findByRole("button", { name: "View table.png" }));
+        const image = await screen.findByRole("img", { name: "Image sent by the agent: table.png" });
         expect(image.getAttribute("src")).toMatch(/^data:image\/png;base64,iVBORw0KGgo=$/);
         expect(calls("GET", AGENT_PNG_PATH)).toHaveLength(1);
     });
 
-    it("envio que falhou aparece rotulado, sem esconder o download, num turno sem texto do agente", async () => {
+    it("a failed send appears labeled, without hiding the download, in a turn with no agent text", async () => {
         const user = userEvent.setup();
         build();
 
-        expect(await screen.findByText("falhou ao enviar")).toBeInTheDocument();
-        expect(screen.getByText("O turno terminou sem texto de resposta.")).toBeInTheDocument();
-        const download = screen.getByRole("button", { name: "Baixar Relatorio.pdf" });
+        expect(await screen.findByText("failed to send")).toBeInTheDocument();
+        expect(screen.getByText("The turn ended without response text.")).toBeInTheDocument();
+        const download = screen.getByRole("button", { name: "Download Report.pdf" });
         expect(download).toBeEnabled();
 
         await user.click(download);
         await waitFor(() => expect(clicks).toHaveLength(1));
-        expect(clicks[0]!.download).toBe("Relatorio.pdf");
+        expect(clicks[0]!.download).toBe("Report.pdf");
     });
 
-    it("turno sem arquivos não mostra lista de arquivos", async () => {
-        respondHistory([turno("t_ag", [])], messagesDefault());
+    it("a turn with no files shows no file list", async () => {
+        respondHistory([turn("t_ag", [])], messagesDefault());
         build();
 
-        expect(await screen.findByText("Enviei os arquivos.")).toBeInTheDocument();
-        expect(screen.queryByRole("list", { name: "Arquivos enviados pelo agente" })).not.toBeInTheDocument();
+        expect(await screen.findByText("I sent the files.")).toBeInTheDocument();
+        expect(screen.queryByRole("list", { name: "Files sent by the agent" })).not.toBeInTheDocument();
     });
 
-    it("404 ao baixar o arquivo do agente mostra o motivo com Tentar de novo, sem derrubar a conversa", async () => {
-        pdfResponse = () => error(404, "not_found", "o conteúdo deste arquivo não está disponível");
+    it("404 on the agent file download shows the reason with Try again, without taking the conversation down", async () => {
+        pdfResponse = () => error(404, "not_found", "the content of this file is not available");
         const user = userEvent.setup();
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Baixar Catalogo.pdf" }));
-        expect(await screen.findByText("o conteúdo deste arquivo não está disponível")).toBeInTheDocument();
-        expect(screen.getByText("Enviei os arquivos.")).toBeInTheDocument();
+        await user.click(await screen.findByRole("button", { name: "Download Services catalog.pdf" }));
+        expect(await screen.findByText("the content of this file is not available")).toBeInTheDocument();
+        expect(screen.getByText("I sent the files.")).toBeInTheDocument();
 
         pdfResponse = () =>
-            content(PDF, "application/pdf", 'attachment; filename="Catalogo.pdf"');
-        await user.click(screen.getByRole("button", { name: "Tentar de novo: baixar Catalogo.pdf" }));
+            content(PDF, "application/pdf", 'attachment; filename="Catalog.pdf"');
+        await user.click(screen.getByRole("button", { name: "Try again: download Services catalog.pdf" }));
         await waitFor(() => expect(clicks).toHaveLength(1));
-        expect(screen.queryByText("o conteúdo deste arquivo não está disponível")).not.toBeInTheDocument();
+        expect(screen.queryByText("the content of this file is not available")).not.toBeInTheDocument();
     });
 
     it("trocar de conversa solta a URL do download do arquivo do agente", async () => {
         const user = userEvent.setup();
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Baixar Catalogo.pdf" }));
+        await user.click(await screen.findByRole("button", { name: "Download Services catalog.pdf" }));
         await waitFor(() => expect(clicks).toHaveLength(1));
         expect(releasedUrls).toHaveLength(0);
 
@@ -962,17 +962,12 @@ describe("arquivos que o agente enviou no turno (HR-46e)", () => {
     });
 });
 
-describe("I18N-10: chat de teste em en-US", () => {
-    afterEach(() => {
-        act(() => setLocale("pt-BR"));
-    });
-
-    it("a lista, a conversa e o envio falam inglês", async () => {
-        setLocale("en-US");
+describe("test chat labels", () => {
+    it("the list, the conversation and the send are translated", async () => {
         const user = userEvent.setup();
         build();
 
-        expect(await screen.findByText("qual o prazo?")).toBeInTheDocument();
+        expect(await screen.findByText("what is the deadline?")).toBeInTheDocument();
         expect(screen.getByRole("list", { name: "Conversations" })).toBeInTheDocument();
         expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
         expect(screen.getAllByText("Transferred").length).toBeGreaterThan(0);
@@ -990,11 +985,10 @@ describe("I18N-10: chat de teste em en-US", () => {
         );
     });
 
-    it("a validação local e o arquivo grande respondem em inglês", async () => {
-        setLocale("en-US");
+    it("the local validation and the large file answer", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
 
         await user.click(screen.getByRole("button", { name: "Send" }));
         expect(await screen.findByText("Write a message or attach a file.")).toBeInTheDocument();
@@ -1007,11 +1001,10 @@ describe("I18N-10: chat de teste em en-US", () => {
         expect(await screen.findByText(/huge\.pdf is 17\.0 MB: the limit is 16 MB/)).toBeInTheDocument();
     });
 
-    it("a conversa transferida e o estado vazio aparecem em inglês", async () => {
-        setLocale("en-US");
+    it("the transferred conversation and the empty state appear", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("qual o prazo?");
+        await screen.findByText("what is the deadline?");
 
         await user.click(within(screen.getByRole("list", { name: "Conversations" })).getByText("conv_2").closest("button") as HTMLElement);
 
@@ -1019,11 +1012,11 @@ describe("I18N-10: chat de teste em en-US", () => {
         expect(screen.getByRole("button", { name: "Reopen AI service in this conversation" })).toBeInTheDocument();
     });
 
-    it("a troca para inglês reescreve a conversa aberta sem recarregar", async () => {
+    it("switching to English rewrites the open conversation without reloading", async () => {
         build();
-        await screen.findByText("qual o prazo?");
-        expect(screen.getByRole("button", { name: "Nova conversa" })).toBeInTheDocument();
-        expect(screen.getByRole("textbox", { name: "Mensagem do cliente" })).toBeInTheDocument();
+        await screen.findByText("what is the deadline?");
+        expect(screen.getByRole("button", { name: "New conversation" })).toBeInTheDocument();
+        expect(screen.getByRole("textbox", { name: "Customer message" })).toBeInTheDocument();
 
         act(() => setLocale("en-US"));
 

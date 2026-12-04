@@ -1,0 +1,16 @@
+Updates an org with `--if-match` (the version read before)
+
+Usage: poph org update [OPTIONS] --if-match <IF_MATCH> <ORG>
+
+Arguments:
+  <ORG>  Org id (UUID v7) or slug
+
+Options:
+      --config <FILE>              TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --if-match <IF_MATCH>        Version read with `show` (`If-Match`). Required
+      --name <NAME>                New name
+      --offline                    Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --status <STATUS>            New status: `active`, `inactive` or `archived`
+      --config-json <CONFIG_JSON>  New org configuration (JSON object: retention, limits, model defaults)
+      --json                       JSON output (stable format)
+  -h, --help                       Print help

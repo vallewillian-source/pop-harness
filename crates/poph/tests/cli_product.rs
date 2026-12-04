@@ -9,7 +9,7 @@ const CIPHER_SENTINEL: &str = "SENTINELA-CIFRA-hr18";
 const LLM_SENTINEL: &str = "SENTINELA-LLM-hr18";
 
 fn repo_models_dir() -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/modelos"))
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/models"))
 }
 
 struct Scenario {
@@ -21,7 +21,7 @@ impl Scenario {
     fn new(label: &str) -> Option<Self> {
         let models = repo_models_dir();
         if !models.join("model_int8.onnx").is_file() || !models.join("tokenizer.json").is_file() {
-            eprintln!("PULADO ({label}): modelo não instalado; rode `poph model install`");
+            eprintln!("SKIPPED ({label}): model not installed; run `poph model install`");
             return None;
         }
         let dir =
@@ -29,8 +29,8 @@ impl Scenario {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("dados")).expect("cria a pasta de dados");
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&models, dir.join("dados").join("modelos"))
-            .expect("liga a pasta de modelos");
+        std::os::unix::fs::symlink(&models, dir.join("dados").join("models"))
+            .expect("liga the model folder");
         let slug = format!("org-{label}");
         {
             let store = Store::open_at(
@@ -79,35 +79,35 @@ impl Scenario {
             .args(args)
             .current_dir(&self.dir)
             .env_clear()
-            .env("POPH_DADOS_DIRETORIO", self.dir.join("dados"))
-            .env("POPH_CHAVE_CIFRA", CIPHER_SENTINEL)
+            .env("POPH_DATA_DIRECTORY", self.dir.join("dados"))
+            .env("POPH_CIPHER_KEY", CIPHER_SENTINEL)
             .env("ANTIGRAVITY_API_KEY", LLM_SENTINEL);
         command.output().expect("executa o poph")
     }
 
     fn ok(&self, args: &[&str]) -> Value {
-        let saida = self.poph(args);
+        let output = self.poph(args);
         assert!(
-            saida.status.success(),
+            output.status.success(),
             "`poph {}` falhou: {}",
             args.join(" "),
-            String::from_utf8_lossy(&saida.stderr)
+            String::from_utf8_lossy(&output.stderr)
         );
-        let texto = String::from_utf8_lossy(&saida.stdout);
-        assert!(!texto.contains(CIPHER_SENTINEL) && !texto.contains(LLM_SENTINEL));
-        serde_json::from_str(&texto).unwrap_or_else(|error| {
-            panic!("saída não é JSON ({error}): {texto}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(!text.contains(CIPHER_SENTINEL) && !text.contains(LLM_SENTINEL));
+        serde_json::from_str(&text).unwrap_or_else(|error| {
+            panic!("output is not JSON ({error}): {text}");
         })
     }
 
     fn fail(&self, args: &[&str]) -> String {
-        let saida = self.poph(args);
+        let output = self.poph(args);
         assert!(
-            !saida.status.success(),
+            !output.status.success(),
             "`poph {}` devia falhar",
             args.join(" ")
         );
-        String::from_utf8_lossy(&saida.stderr).into_owned()
+        String::from_utf8_lossy(&output.stderr).into_owned()
     }
 }
 
@@ -130,7 +130,7 @@ fn cli_product_creates_shows_updates_and_deletes() {
         "product",
         "create",
         "--name",
-        "Dedetização de baratas",
+        "Cockroach disinfestation",
         "--category",
         "Pragas urbanas",
         "--alias",
@@ -146,11 +146,11 @@ fn cli_product_creates_shows_updates_and_deletes() {
         "--unit",
         "por visita",
         "--conditions",
-        "Pagamento em até 3x",
+        "Payment in up to 3 instalments",
         "--json",
     ]);
     let product = &created["product"];
-    assert_eq!(product["name"], "Dedetização de baratas");
+    assert_eq!(product["name"], "Cockroach disinfestation");
     assert_eq!(product["slug"], "dedetizacao-de-baratas");
     assert_eq!(product["price_cents"], 32_000);
     assert_eq!(product["aliases"][0], "baratas");
@@ -195,8 +195,8 @@ fn cli_product_creates_shows_updates_and_deletes() {
         "1000",
     ]);
     assert!(
-        error.to_lowercase().contains("versão") || error.to_lowercase().contains("versao"),
-        "erro de conflito de versão esperado: {error}"
+        error.to_lowercase().contains("version") || error.to_lowercase().contains("versao"),
+        "expected version conflict error: {error}"
     );
 
     let without_force = scenario.fail(&["--org", &org, "product", "delete", &id]);
@@ -220,7 +220,7 @@ fn cli_product_reindexes_and_respects_the_price_limit() {
         "product",
         "create",
         "--name",
-        "Desratização",
+        "Rodent control",
         "--category",
         "Pragas urbanas",
         "--alias",
@@ -254,11 +254,11 @@ fn cli_product_reindexes_and_respects_the_price_limit() {
         "product",
         "create",
         "--name",
-        "Produto sem categoria",
+        "Product without a category",
         "--category",
-        "Não existe",
+        "Does not exist",
         "--price",
         "100",
     ]);
-    assert!(error.contains("não existe categoria"), "{error}");
+    assert!(error.contains("no category"), "{error}");
 }

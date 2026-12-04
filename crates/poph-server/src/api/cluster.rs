@@ -10,14 +10,14 @@ use crate::state::ServerState;
 
 #[utoipa::path(
     post,
-    operation_id = "recarregar_cluster",
+    operation_id = "reload_cluster",
     path = "/admin/v1/cluster/reload",
     tag = "cluster",
     security(("bearer" = [])),
     responses(
-        (status = 200, description = "Mapa recarregado: impressão digital antes e depois, resumo dos dois mapas e o que mudou (orgs que trocaram de instância, instâncias adicionadas e removidas)", body = Value),
-        (status = 400, description = "cluster.toml inválido: o mapa anterior continua em uso (detalhe em `details.problemas`)", body = crate::error::ErrorResponse),
-        (status = 403, description = "token de org (a recarga exige token global)", body = crate::error::ErrorResponse)
+        (status = 200, description = "Map reloaded: fingerprint before and after, summary of both maps and what changed (orgs that switched instance, instances added and removed)", body = Value),
+        (status = 400, description = "invalid cluster.toml: the previous map stays in use (detail in `details.problems`)", body = crate::error::ErrorResponse),
+        (status = 403, description = "org token (the reload requires a global token)", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn reload(
@@ -37,12 +37,12 @@ pub async fn reload(
                 .unwrap_or_else(|| error.to_string());
             Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
-                "cluster_invalido",
-                format!("cluster.toml inválido: {first}"),
+                "invalid_cluster",
+                format!("invalid cluster.toml: {first}"),
             )
             .with_details(json!({
-                "arquivo": state.cluster().path.display().to_string(),
-                "problemas": problem,
+                "file": state.cluster().path.display().to_string(),
+                "problems": problem,
             })))
         }
     }

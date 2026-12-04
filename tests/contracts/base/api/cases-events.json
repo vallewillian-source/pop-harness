@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "id": "<uuid>",
+        "seq": 1,
+        "kind": "case_opened",
+        "actor_kind": "system",
+        "actor_ref": null,
+        "execution_id": null,
+        "payload": {},
+        "created_at": 1700000000000
+      }
+    ],
+    "next_cursor": null
+  }
+}

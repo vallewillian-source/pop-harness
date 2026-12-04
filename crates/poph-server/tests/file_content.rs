@@ -7,7 +7,7 @@ use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_files::blob::sha256_hex;
 use poph_server::ServerState;
 use poph_store::{
-    Direction, Mensagem, NewChannelAttachment, NewConversation, NewMessage, Role, Store,
+    Direction, Message, NewChannelAttachment, NewConversation, NewMessage, Role, Store,
 };
 use poph_types::config::GlobalTokenConfig;
 use poph_types::{ConversationId, HarnessConfig, OrgId};
@@ -33,7 +33,7 @@ struct Scenario {
     client: Client,
     folder: PathBuf,
     store: std::sync::Arc<Store>,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
 }
 
 impl Scenario {
@@ -47,42 +47,41 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7480;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validar().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = std::sync::Arc::new(Store::open(&config).expect("abre o banco"));
-        let estado =
-            ServerState::new(std::sync::Arc::clone(&store), config).expect("estado do servidor");
+        let store = std::sync::Arc::new(Store::open(&config).expect("opens the database"));
+        let state = ServerState::new(std::sync::Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let endereco = listener.local_addr().expect("endereço local");
-        let (desligar, signal) = oneshot::channel();
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
         });
 
         let scenario = Self {
-            base: format!("http://{endereco}"),
+            base: format!("http://{address}"),
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             folder,
             store,
-            desligar: Some(desligar),
+            disable: Some(disable),
         };
         scenario.wait_boot().await;
         scenario
@@ -101,7 +100,7 @@ impl Scenario {
                 _ if start.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -128,13 +127,13 @@ impl Scenario {
         if let Some(value) = body {
             request = request.json(&value);
         }
-        let response = request.send().await.expect("pedido HTTP");
+        let response = request.send().await.expect("HTTP request");
         let status = response.status();
-        let texto = response.text().await.unwrap_or_default();
-        let json = if texto.trim().is_empty() {
+        let text = response.text().await.unwrap_or_default();
+        let json = if text.trim().is_empty() {
             Value::Null
         } else {
-            serde_json::from_str(&texto).unwrap_or(Value::String(texto))
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
         };
         (status, json)
     }
@@ -148,23 +147,23 @@ impl Scenario {
         if !token.is_empty() {
             request = request.bearer_auth(token);
         }
-        let response = request.send().await.expect("pedido HTTP");
+        let response = request.send().await.expect("HTTP request");
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response.bytes().await.expect("corpo").to_vec();
         (status, headers, bytes)
     }
 
-    async fn create_org(&self, nome: &str, slug: &str) -> String {
+    async fn create_org(&self, name: &str, slug: &str) -> String {
         let (status, body) = self
             .ask(
                 Method::POST,
                 "/admin/v1/orgs",
                 TOKEN_GLOBAL,
-                Some(json!({ "name": nome, "slug": slug })),
+                Some(json!({ "name": name, "slug": slug })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar org: {body}");
+        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
         body["id"].as_str().unwrap().to_owned()
     }
 
@@ -177,7 +176,7 @@ impl Scenario {
                 Some(json!({ "label": label })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar token: {body}");
+        assert_eq!(status, StatusCode::CREATED, "create token: {body}");
         body["value"].as_str().unwrap().to_owned()
     }
 
@@ -190,15 +189,15 @@ impl Scenario {
                 Some(json!({ "name": format!("Agente {slug}"), "slug": slug })),
             )
             .await;
-        assert_eq!(status, StatusCode::CREATED, "criar agente: {body}");
+        assert_eq!(status, StatusCode::CREATED, "create agent: {body}");
         body["id"].as_str().unwrap().to_owned()
     }
 
-    async fn upload_file(&self, org: &str, agente: &str, token: &str, bytes: &[u8]) -> Value {
+    async fn upload_file(&self, org: &str, agent: &str, token: &str, bytes: &[u8]) -> Value {
         let response = self
             .client
             .post(self.url(&format!(
-                "/admin/v1/orgs/{org}/agents/{agente}/files?filename=procedimento.png&name=Procedimento%20t%C3%A9cnico.png"
+                "/admin/v1/orgs/{org}/agents/{agent}/files?filename=procedimento.png&name=Technical%20caf%C3%A9.png"
             )))
             .bearer_auth(token)
             .header("content-type", "application/octet-stream")
@@ -212,40 +211,40 @@ impl Scenario {
         body
     }
 
-    fn seed_attachment(&self, org: &str, agente: &str, sha256: &str) -> (ConversationId, Mensagem) {
+    fn seed_attachment(&self, org: &str, agent: &str, sha256: &str) -> (ConversationId, Message) {
         let org_id: OrgId = org.parse().expect("org");
-        let conversa = self
+        let conversation = self
             .store()
             .conversations()
             .create(
                 org_id,
                 NewConversation {
-                    agent_id: agente.parse().expect("agente"),
+                    agent_id: agent.parse().expect("agente"),
                     integration_id: None,
-                    canal: "test".to_owned(),
-                    peer_externo: None,
+                    channel: "test".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
             .expect("conversa");
-        let mensagem = self
+        let message = self
             .store()
             .messages()
             .write_with_attachments(
                 org_id,
                 NewMessage {
-                    conversation_id: conversa.id,
+                    conversation_id: conversation.id,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: "segue o arquivo".to_owned(),
+                    text: "segue o arquivo".to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
                 &[NewChannelAttachment {
-                    name: "Procedimento técnico.png".to_owned(),
+                    name: "Technical caf\u{e9}.png".to_owned(),
                     mime: "image/png".to_owned(),
                     size_bytes: PNG.len() as u64,
                     sha256: sha256.to_owned(),
@@ -254,15 +253,15 @@ impl Scenario {
                     extraction_status: "skipped",
                 }],
             )
-            .expect("mensagem com anexo");
-        (conversa.id, mensagem)
+            .expect("message with attachment");
+        (conversation.id, message)
     }
 }
 
 impl Drop for Scenario {
     fn drop(&mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
         let _ = fs::remove_dir_all(&self.folder);
     }
@@ -281,45 +280,45 @@ async fn library_content_serves_bytes_with_headers() {
     let c = Scenario::new("biblioteca").await;
     let org = c.create_org("Org A", "org-a").await;
     let token = c.create_token(&org, "org a").await;
-    let agente = c.create_agent(&org, &token, "agente-a").await;
-    let file = c.upload_file(&org, &agente, &token, PNG).await;
+    let agent = c.create_agent(&org, &token, "agente-a").await;
+    let file = c.upload_file(&org, &agent, &token, PNG).await;
     let id = file["id"].as_str().unwrap().to_owned();
     let sha = sha256_hex(PNG);
     assert_eq!(file["sha256"], sha, "hash do upload");
 
-    let route = format!("/admin/v1/orgs/{org}/agents/{agente}/files/{id}/content");
+    let route = format!("/admin/v1/orgs/{org}/agents/{agent}/files/{id}/content");
     let (status, headers, bytes) = c.download(&route, &token).await;
-    assert_eq!(status, StatusCode::OK, "conteúdo do arquivo");
-    assert_eq!(bytes, PNG, "bytes idênticos aos enviados");
+    assert_eq!(status, StatusCode::OK, "file content");
+    assert_eq!(bytes, PNG, "bytes identical to the sent ones");
     assert_eq!(
         sha256_hex(&bytes),
         sha,
-        "SHA-256 conferido dos dois lados (resposta e envio)"
+        "SHA-256 checked on both sides (response and sending)"
     );
-    let header = |nome: &str| {
+    let header = |name: &str| {
         headers
-            .get(nome)
-            .unwrap_or_else(|| panic!("cabeçalho `{nome}` ausente"))
+            .get(name)
+            .unwrap_or_else(|| panic!("header `{name}` missing"))
             .to_str()
             .unwrap()
             .to_owned()
     };
     assert_eq!(header("content-type"), "image/png", "MIME gravado");
-    assert_eq!(header("x-content-sha256"), sha, "sha256 no cabeçalho");
+    assert_eq!(header("x-content-sha256"), sha, "sha256 in the header");
     assert_eq!(header("etag"), format!("\"{sha}\""), "ETag");
     assert_eq!(header("content-length"), PNG.len().to_string(), "tamanho");
     let disposition = header("content-disposition");
     assert!(
         disposition.starts_with("inline"),
-        "imagem abre no lugar: {disposition}"
+        "image opens in place: {disposition}"
     );
     assert!(
-        disposition.contains("filename=\"Procedimento t_cnico.png\""),
-        "nome ASCII sanitizado: {disposition}"
+        disposition.contains("filename=\"Technical caf_.png\""),
+        "sanitized ASCII name: {disposition}"
     );
     assert!(
-        disposition.contains("filename*=UTF-8''Procedimento%20t%C3%A9cnico.png"),
-        "nome com acento em UTF-8: {disposition}"
+        disposition.contains("filename*=UTF-8''Technical%20caf%C3%A9.png"),
+        "name with an accent in UTF-8: {disposition}"
     );
     assert_eq!(header("x-content-type-options"), "nosniff");
     assert!(header("content-security-policy").contains("sandbox"));
@@ -327,7 +326,7 @@ async fn library_content_serves_bytes_with_headers() {
     let (status, meta) = c
         .ask(
             Method::GET,
-            &format!("/admin/v1/orgs/{org}/agents/{agente}/files/{id}"),
+            &format!("/admin/v1/orgs/{org}/agents/{agent}/files/{id}"),
             &token,
             None,
         )
@@ -335,7 +334,7 @@ async fn library_content_serves_bytes_with_headers() {
     assert_eq!(status, StatusCode::OK);
     assert!(
         meta.get("blob_path").is_none(),
-        "metadados sem blob_path: {meta}"
+        "metadata without blob_path: {meta}"
     );
 }
 
@@ -359,7 +358,7 @@ async fn library_content_isolates_org_agent_and_id() {
         "unauthorized"
     );
     let (status, _, body) = c.download(&route_a, &token_b).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "token de outra org");
+    assert_eq!(status, StatusCode::FORBIDDEN, "token of another org");
     assert_eq!(code(&serde_json::from_slice(&body).unwrap()), "forbidden");
 
     let (status, _, body) = c
@@ -368,16 +367,16 @@ async fn library_content_isolates_org_agent_and_id() {
             &token_b,
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "agente de outra org");
-    let texto = String::from_utf8_lossy(&body);
+    assert_eq!(status, StatusCode::NOT_FOUND, "agent of another org");
+    let text = String::from_utf8_lossy(&body);
     assert_eq!(
         code(&serde_json::from_slice(&body).unwrap()),
         "not_found",
-        "corpo de erro"
+        "error body"
     );
     assert!(
-        !texto.contains("blobs") && !texto.contains("dados/"),
-        "resposta sem caminho interno: {texto}"
+        !text.contains("blobs") && !text.contains("dados/"),
+        "response without an internal path: {text}"
     );
 
     let (status, _, _) = c
@@ -396,7 +395,7 @@ async fn library_content_isolates_org_agent_and_id() {
             &token_a,
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "arquivo de outro agente");
+    assert_eq!(status, StatusCode::NOT_FOUND, "file of another agent");
 
     let no_blob = c
         .store()
@@ -413,7 +412,7 @@ async fn library_content_isolates_org_agent_and_id() {
                 blob_path: format!("{org_a}/{}", "b".repeat(64)),
             },
         )
-        .expect("arquivo sem blob");
+        .expect("file without a blob");
     let (status, _, body) = c
         .download(
             &format!(
@@ -423,18 +422,18 @@ async fn library_content_isolates_org_agent_and_id() {
             &token_a,
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "blob ausente");
-    let texto = String::from_utf8_lossy(&body);
+    assert_eq!(status, StatusCode::NOT_FOUND, "missing blob");
+    let text = String::from_utf8_lossy(&body);
     assert_eq!(code(&serde_json::from_slice(&body).unwrap()), "not_found");
     assert!(
-        !texto.contains("blobs") && !texto.contains(&"b".repeat(64)),
-        "mensagem sem caminho nem hash: {texto}"
+        !text.contains("blobs") && !text.contains(&"b".repeat(64)),
+        "message without path or hash: {text}"
     );
 }
 
 #[tokio::test]
 async fn attachment_content_serves_bytes_from_the_test_chat() {
-    let c = Scenario::new("anexo").await;
+    let c = Scenario::new("attachment").await;
     let org_a = c.create_org("Org A", "org-a").await;
     let org_b = c.create_org("Org B", "org-b").await;
     let token_a = c.create_token(&org_a, "org a").await;
@@ -443,27 +442,27 @@ async fn attachment_content_serves_bytes_from_the_test_chat() {
     let file = c.upload_file(&org_a, &agent_a, &token_a, PNG).await;
     let sha = file["sha256"].as_str().unwrap().to_owned();
 
-    let (conversa, mensagem) = c.seed_attachment(&org_a, &agent_a, &sha);
-    let anexos = c
+    let (conversation, message) = c.seed_attachment(&org_a, &agent_a, &sha);
+    let attachments = c
         .store()
         .messages()
-        .attachments(org_a.parse().unwrap(), mensagem.id)
-        .expect("anexos da mensagem");
-    assert_eq!(anexos.len(), 1);
-    let attachment = anexos[0].id;
+        .attachments(org_a.parse().unwrap(), message.id)
+        .expect("message attachments");
+    assert_eq!(attachments.len(), 1);
+    let attachment = attachments[0].id;
     let route = format!(
-        "/admin/v1/orgs/{org_a}/agents/{agent_a}/test-chat/{conversa}/messages/{}/attachments/{attachment}/content",
-        mensagem.id
+        "/admin/v1/orgs/{org_a}/agents/{agent_a}/test-chat/{conversation}/messages/{}/attachments/{attachment}/content",
+        message.id
     );
 
     let (status, headers, bytes) = c.download(&route, &token_a).await;
-    assert_eq!(status, StatusCode::OK, "conteúdo do anexo");
-    assert_eq!(bytes, PNG, "bytes idênticos ao blob");
+    assert_eq!(status, StatusCode::OK, "attachment content");
+    assert_eq!(bytes, PNG, "bytes identical to the blob");
     assert_eq!(sha256_hex(&bytes), sha, "sha256 conferido");
-    let header = |nome: &str| {
+    let header = |name: &str| {
         headers
-            .get(nome)
-            .unwrap_or_else(|| panic!("cabeçalho `{nome}` ausente"))
+            .get(name)
+            .unwrap_or_else(|| panic!("header `{name}` missing"))
             .to_str()
             .unwrap()
             .to_owned()
@@ -471,8 +470,8 @@ async fn attachment_content_serves_bytes_from_the_test_chat() {
     assert_eq!(header("content-type"), "image/png");
     assert_eq!(header("x-content-sha256"), sha);
     assert!(
-        header("content-disposition").contains("filename*=UTF-8''Procedimento%20t%C3%A9cnico.png"),
-        "nome com acento: {}",
+        header("content-disposition").contains("filename*=UTF-8''Technical%20caf%C3%A9.png"),
+        "name with an accent: {}",
         header("content-disposition")
     );
 
@@ -489,27 +488,31 @@ async fn attachment_content_serves_bytes_from_the_test_chat() {
             NewConversation {
                 agent_id: agent_a.parse().unwrap(),
                 integration_id: None,
-                canal: "test".to_owned(),
-                peer_externo: None,
+                channel: "test".to_owned(),
+                external_peer: None,
                 target_department: None,
             },
         )
-        .expect("outra conversa");
+        .expect("another conversation");
     let (status, _, _) = c
         .download(
             &format!(
                 "/admin/v1/orgs/{org_a}/agents/{agent_a}/test-chat/{}/messages/{}/attachments/{attachment}/content",
-                other_conversation.id, mensagem.id
+                other_conversation.id, message.id
             ),
             &token_a,
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "mensagem de outra conversa");
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "message from another conversation"
+    );
     let (status, _, _) = c
         .download(
             &format!(
-                "/admin/v1/orgs/{org_a}/agents/{agent_a}/test-chat/{conversa}/messages/{}/attachments/{}/content",
-                mensagem.id,
+                "/admin/v1/orgs/{org_a}/agents/{agent_a}/test-chat/{conversation}/messages/{}/attachments/{}/content",
+                message.id,
                 poph_types::AttachmentId::generate()
             ),
             &token_a,
@@ -519,7 +522,7 @@ async fn attachment_content_serves_bytes_from_the_test_chat() {
     let (status, _, _) = c
         .download(
             &format!(
-                "/admin/v1/orgs/{org_a}/agents/{agent_a}/test-chat/{conversa}/messages/{}/attachments/{attachment}/content",
+                "/admin/v1/orgs/{org_a}/agents/{agent_a}/test-chat/{conversation}/messages/{}/attachments/{attachment}/content",
                 poph_types::MessageId::generate()
             ),
             &token_a,
@@ -544,10 +547,10 @@ async fn attachment_content_serves_bytes_from_the_test_chat() {
             &token_a,
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "blob ausente");
-    let texto = String::from_utf8_lossy(&body);
+    assert_eq!(status, StatusCode::NOT_FOUND, "missing blob");
+    let text = String::from_utf8_lossy(&body);
     assert!(
-        !texto.contains("blobs") && !texto.contains(&"c".repeat(64)),
-        "mensagem sem caminho nem hash: {texto}"
+        !text.contains("blobs") && !text.contains(&"c".repeat(64)),
+        "message without path or hash: {text}"
     );
 }

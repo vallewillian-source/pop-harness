@@ -9,10 +9,10 @@ DATA="$DIR/data"
 LOGS="$DIR/logs"
 CREDENTIALS="$DIR/credenciais.env"
 
-PORT="${POPH_MATRIX_DEV_PORTA:-18008}"
-PORT_PY="${POPH_MATRIX_DEV_PORTA_PY:-18009}"
-PORT_H="${POPH_MATRIX_DEV_PORTA_H:-18010}"
-IMAGE="${POPH_MATRIX_DEV_IMAGEM:-matrixdotorg/synapse:v1.120.0}"
+PORT="${POPH_MATRIX_DEV_PORT:-18008}"
+PORT_PY="${POPH_MATRIX_DEV_PORT_PY:-18009}"
+PORT_H="${POPH_MATRIX_DEV_PORT_H:-18010}"
+IMAGE="${POPH_MATRIX_DEV_IMAGE:-matrixdotorg/synapse:v1.120.0}"
 
 SERVER_NAME="matrix-dev.local"
 CONTAINER="poph-matrix-synapse"
@@ -87,7 +87,7 @@ up() {
 
     if ! port_free "$PORT"; then
         if ! docker port "$CONTAINER" 2>/dev/null | grep -q ":$PORT$"; then
-            fail "port $PORT is already used by another process; pick another one with POPH_MATRIX_DEV_PORTA"
+            fail "port $PORT is already used by another process; pick another one with POPH_MATRIX_DEV_PORT"
         fi
     fi
 
@@ -95,12 +95,12 @@ up() {
     chmod 700 "$DIR"
 
     local as_py hs_py as_h hs_h
-    if [ "${POPH_MATRIX_DEV_REUSAR_TOKENS:-0}" = "1" ] && [ -f "$CREDENTIALS" ]; then
+    if [ "${POPH_MATRIX_DEV_REUSE_TOKENS:-0}" = "1" ] && [ -f "$CREDENTIALS" ]; then
         as_py="$(credential_value POPH_MATRIX_DEV_PYTHON_AS_TOKEN)"
         hs_py="$(credential_value POPH_MATRIX_DEV_PYTHON_HS_TOKEN)"
         as_h="$(credential_value POPH_MATRIX_DEV_HARNESS_AS_TOKEN)"
         hs_h="$(credential_value POPH_MATRIX_DEV_HARNESS_HS_TOKEN)"
-        [ -n "$as_h" ] && [ -n "$hs_h" ] || fail "credenciais.env has no Harness tokens; run without POPH_MATRIX_DEV_REUSAR_TOKENS"
+        [ -n "$as_h" ] && [ -n "$hs_h" ] || fail "credenciais.env has no Harness tokens; run without POPH_MATRIX_DEV_REUSE_TOKENS"
         echo "--- reusing the tokens from $CREDENTIALS ---"
     else
         as_py="$(generate_token)"; hs_py="$(generate_token)"
@@ -124,14 +124,14 @@ up() {
     } > "$CREDENTIALS"
     chmod 600 "$CREDENTIALS"
 
-    render "$TEMPLATES/registration-python-test.yaml.template" /data/registro-python.yaml "$as_py" "$hs_py" "$URL_PY"
-    if [ -n "${POPH_MATRIX_DEV_REGISTRO_H:-}" ]; then
-        [ -f "$POPH_MATRIX_DEV_REGISTRO_H" ] \
-            || fail "POPH_MATRIX_DEV_REGISTRO_H: file not found: $POPH_MATRIX_DEV_REGISTRO_H"
-        copy_registry "$POPH_MATRIX_DEV_REGISTRO_H" /data/registro-harness.yaml
-        echo "--- Harness registration: using the ready file $POPH_MATRIX_DEV_REGISTRO_H ---"
+    render "$TEMPLATES/registration-python-test.yaml.template" /data/record-python.yaml "$as_py" "$hs_py" "$URL_PY"
+    if [ -n "${POPH_MATRIX_DEV_REGISTRATION_H:-}" ]; then
+        [ -f "$POPH_MATRIX_DEV_REGISTRATION_H" ] \
+            || fail "POPH_MATRIX_DEV_REGISTRATION_H: file not found: $POPH_MATRIX_DEV_REGISTRATION_H"
+        copy_registry "$POPH_MATRIX_DEV_REGISTRATION_H" /data/record-harness.yaml
+        echo "--- Harness registration: using the ready file $POPH_MATRIX_DEV_REGISTRATION_H ---"
     else
-        render "$TEMPLATES/registration-test.yaml.template" /data/registro-harness.yaml "$as_h" "$hs_h" "$URL_H"
+        render "$TEMPLATES/registration-test.yaml.template" /data/record-harness.yaml "$as_h" "$hs_h" "$URL_H"
     fi
 
     if [ ! -f "$DATA/homeserver.yaml" ]; then

@@ -1,0 +1,16 @@
+Creates an item (content up to 1000 characters)
+
+Usage: poph kb item create [OPTIONS] --group <GROUP> --title <TITLE>
+
+Options:
+      --config <FILE>        TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --group <GROUP>        Owning group (UUID v7 id)
+      --org <ORG>            Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --title <TITLE>        Title (becomes the source shown to the model)
+      --content <CONTENT>    Item content
+      --offline              Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --content-file <FILE>  File with the item content
+      --tag <TAG>            Comma-separated tags
+      --position <POSITION>  Position inside the group [default: 0]
+      --json                 JSON output
+  -h, --help                 Print help

@@ -19,27 +19,27 @@ pub const CONFLICT_EXIT: u8 = 3;
 
 #[derive(Debug, Args)]
 pub struct OutputArgs {
-    #[arg(long, help = "Saída em JSON (formato estável, `versao_relatorio` = 1)")]
+    #[arg(long, help = "JSON output (stable format, `report_version` = 1)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct SpaceArgs {
     #[arg(
-        long = "departamento",
+        long = "department",
         value_name = "ID",
-        help = "Departamento do espaço (id UUID v7 da org). Sem ele, lista os espaços da org"
+        help = "Department of the space (org UUID v7 id). Without it, lists the org spaces"
     )]
     pub department: Option<String>,
 
     #[arg(
-        long = "espaco",
-        value_name = "ID_OU_ALIAS",
-        help = "Espaço que já existe no Element: id `!…` ou alias `#…`. Sem ele, o módulo cria o espaço do departamento pelo alias próprio. Só vale junto com `--departamento`"
+        long = "space",
+        value_name = "ID_OR_ALIAS",
+        help = "Space that already exists in Element: id `!…` or alias `#…`. Without it, the module creates the department space under its own alias. Only valid together with `--department`"
     )]
     pub space: Option<String>,
 
-    #[arg(long, help = "Saída em JSON (formato estável, `versao_relatorio` = 1)")]
+    #[arg(long, help = "JSON output (stable format, `report_version` = 1)")]
     pub json: bool,
 
     #[command(subcommand)]
@@ -49,8 +49,7 @@ pub struct SpaceArgs {
 #[derive(Debug, Subcommand)]
 pub enum SpaceAction {
     #[command(
-        name = "desligar",
-        about = "Desliga o espaço do departamento: a linha sai do Harness; a sala e o espaço continuam no Element"
+        about = "Disables the department space: the row leaves the Harness; the room and the space stay in Element"
     )]
     Disable(DisableSpaceArgs),
 }
@@ -58,13 +57,13 @@ pub enum SpaceAction {
 #[derive(Debug, Args)]
 pub struct DisableSpaceArgs {
     #[arg(
-        long = "departamento",
+        long = "department",
         value_name = "ID",
-        help = "Departamento cujo espaço sai do módulo (id UUID v7 da org)"
+        help = "Department whose space leaves the module (org UUID v7 id)"
     )]
     pub department: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável, `versao_relatorio` = 1)")]
+    #[arg(long, help = "JSON output (stable format, `report_version` = 1)")]
     pub json: bool,
 }
 
@@ -83,13 +82,13 @@ fn open(
     org: Option<&str>,
 ) -> Result<Context, String> {
     require_offline(offline)?;
-    let text = org.ok_or_else(|| "informe --org com o id (UUID v7) ou o slug da org".to_owned())?;
+    let text = org.ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())?;
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
     let config = config::load(file.as_deref(), environment)
-        .map_err(|error| format!("configuração inválida: {error}"))?;
+        .map_err(|error| format!("invalid configuration: {error}"))?;
     let store =
-        Store::open(&config).map_err(|error| format!("não consegui abrir o banco: {error}"))?;
+        Store::open(&config).map_err(|error| format!("could not open the database: {error}"))?;
     let org = resolve_org(&store, text)?;
     Ok(Context {
         store: Arc::new(store),
@@ -143,14 +142,14 @@ pub fn space(
             disable_space(&ctx, &disable.department, disable.json)
         }
         (Some(_), _) => Err(
-            "use `espaco desligar --departamento <id>` sozinho: não combine com --departamento ou --espaco"
+            "use `space disable --department <id>` alone: do not combine it with --department or --space"
                 .to_owned(),
         ),
         (None, Some(department)) => {
             ensure_space(&ctx, department, args.space.as_deref(), args.json)
         }
         (None, None) if args.space.is_some() => {
-            Err("--espaco só vale junto com --departamento (o espaço é de um departamento)".to_owned())
+            Err("--space is only valid together with --department (the space belongs to a department)".to_owned())
         }
         (None, None) => list_spaces(&ctx, args.json),
     };
@@ -165,7 +164,7 @@ fn respond(result: CommandResult) -> ExitCode {
 }
 
 fn error(message: &str) -> ExitCode {
-    eprintln!("erro: {message}");
+    eprintln!("error: {message}");
     ExitCode::from(1)
 }
 
@@ -184,12 +183,12 @@ fn show_state(ctx: &Context, json: bool) -> CommandResult {
     let failures = read(ctx.store.matrix().count_failures(ctx.org))?;
     let last_failure = read(ctx.store.matrix().list_failures(ctx.org, 1))?
         .first()
-        .map(|failure| failure.motivo.clone());
+        .map(|failure| failure.reason.clone());
     let slug = read(ctx.store.orgs().get(ctx.org))?.slug;
 
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org": slug,
             "ligado": row.linked,
             "corte_do_backfill_ms": row.linked_at,
@@ -200,28 +199,28 @@ fn show_state(ctx: &Context, json: bool) -> CommandResult {
             "ultima_falha": last_failure,
         }));
     } else {
-        println!("módulo Matrix da org `{slug}`");
-        println!("  ligado:                 {}", yes_no(row.linked));
+        println!("Matrix module of org `{slug}`");
+        println!("  enabled:                {}", yes_no(row.linked));
         println!(
-            "  corte do backfill:      {}",
+            "  backfill cutoff:        {}",
             row.linked_at
                 .map(data_utc)
-                .unwrap_or_else(|| "nunca ligado".to_owned())
+                .unwrap_or_else(|| "never enabled".to_owned())
         );
-        println!("  conectado ao Synapse:   desconhecido pela CLI (a sonda roda no servidor)");
+        println!("  connected to Synapse:   unknown to the CLI (the probe runs in the server)");
         println!(
-            "  pendentes de espelhar:  {} mensagem(ns){}",
+            "  pending to mirror:      {} message(s){}",
             delay.pending,
             if delay.pending > 0 {
-                format!(", a mais antiga há {age_s} s")
+                format!(", the oldest for {age_s} s")
             } else {
                 String::new()
             }
         );
-        println!("  falhas isoladas:        {failures}");
+        println!("  isolated failures:      {failures}");
         println!(
-            "  último motivo de falha: {}",
-            last_failure.as_deref().unwrap_or("nenhum")
+            "  last failure reason:    {}",
+            last_failure.as_deref().unwrap_or("none")
         );
     }
     Ok(ExitCode::SUCCESS)
@@ -241,31 +240,31 @@ fn change_link(ctx: &Context, enable: bool, json: bool) -> CommandResult {
             let slug = read(ctx.store.orgs().get(ctx.org))?.slug;
             if json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org": slug,
                     "ligado": after.linked,
                     "corte_do_backfill_ms": after.linked_at,
                     "versao": after.updated_at,
                 }));
             } else if enable {
-                println!("módulo Matrix ligado na org `{slug}`.");
+                println!("Matrix module enabled in org `{slug}`.");
                 println!(
-                    "  corte do backfill: {} (só o que chegar daqui em diante é espelhado)",
+                    "  backfill cutoff: {} (only what arrives from now on is mirrored)",
                     after.linked_at.map(data_utc).unwrap_or_default()
                 );
-                println!("  o servidor pega a mudança no próximo ciclo, sem reiniciar.");
+                println!("  the server picks up the change on the next cycle, without restarting.");
             } else {
-                println!("módulo Matrix desligado na org `{slug}`.");
+                println!("Matrix module disabled in org `{slug}`.");
                 println!(
-                    "  nada foi apagado: salas e espaços continuam no Element, e o corte do backfill fica registrado."
+                    "  nothing was deleted: rooms and spaces stay in Element, and the backfill cutoff stays recorded."
                 );
-                println!("  o servidor pega a mudança no próximo ciclo, sem reiniciar.");
+                println!("  the server picks up the change on the next cycle, without restarting.");
             }
             Ok(ExitCode::SUCCESS)
         }
         Err(LinkError::VersionChanged) => {
             eprintln!(
-                "erro: o estado do módulo mudou entre a leitura e a gravação (outro processo gravou ao mesmo tempo). Nada foi alterado: rode `poph matrix estado` e tente de novo"
+                "error: the module state changed between the read and the write (another process wrote at the same time). Nothing was changed: run `poph matrix state` and try again"
             );
             Ok(ExitCode::from(CONFLICT_EXIT))
         }
@@ -300,7 +299,7 @@ fn list_spaces(ctx: &Context, json: bool) -> CommandResult {
         let name = ctx
             .store
             .departments()
-            .get(ctx.org, space.departamento)
+            .get(ctx.org, space.department)
             .ok()
             .map(|department| department.name);
         items.push((space, name));
@@ -310,7 +309,7 @@ fn list_spaces(ctx: &Context, json: bool) -> CommandResult {
             .iter()
             .map(|(space, name)| {
                 json!({
-                    "departamento": space.departamento.to_string(),
+                    "departamento": space.department.to_string(),
                     "departamento_nome": name,
                     "espaco": space.room_id,
                     "alias": space.alias,
@@ -318,15 +317,15 @@ fn list_spaces(ctx: &Context, json: bool) -> CommandResult {
                 })
             })
             .collect();
-        print_json(&json!({ "versao_relatorio": 1, "org": slug, "espacos": listed }));
+        print_json(&json!({ "report_version": 1, "org": slug, "espacos": listed }));
     } else if items.is_empty() {
-        println!("nenhum espaço por departamento na org `{slug}`.");
+        println!("no department space in org `{slug}`.");
     } else {
-        println!("espaços por departamento da org `{slug}`: {}", items.len());
+        println!("department spaces of org `{slug}`: {}", items.len());
         for (space, name) in &items {
             println!(
                 "  - {} → {} ({})",
-                name.as_deref().unwrap_or("departamento sem nome"),
+                name.as_deref().unwrap_or("department without a name"),
                 space.room_id,
                 origin_description(space.origin.as_text())
             );
@@ -349,14 +348,14 @@ fn ensure_space(
         Ok(Some(module)) => module,
         Ok(None) => {
             return Err(
-                "o módulo Matrix não está ligado nesta configuração: ponha `habilitado = true` na seção [matrix]"
+                "the Matrix module is not enabled in this configuration: set `habilitado = true` in the [matrix] section"
                     .to_owned(),
             );
         }
         Err(error) => return Err(error.to_string()),
     };
     let client = MatrixClient::from_parts(&module.config, &module.secrets).map_err(|_| {
-        "não consegui montar a conexão com o Synapse: confira `homeserver_url` na seção [matrix]"
+        "could not build the connection to Synapse: check `homeserver_url` in the [matrix] section"
             .to_owned()
     })?;
     let spaces = Spaces::of_config(
@@ -364,7 +363,7 @@ fn ensure_space(
         SpaceStorePort(Arc::clone(&ctx.store)),
         &module.config,
     )
-    .map_err(|_| "não consegui montar o serviço de espaços: confira a seção [matrix]".to_owned())?;
+    .map_err(|_| "could not build the spaces service: check the [matrix] section".to_owned())?;
 
     let target = DepartmentSpace {
         id: department.id,
@@ -380,7 +379,7 @@ fn ensure_space(
     };
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "departamento": department.id.to_string(),
             "departamento_nome": department.name,
             "espaco": stored.room_id,
@@ -389,7 +388,7 @@ fn ensure_space(
         }));
     } else {
         println!(
-            "espaço do departamento `{}`: {} ({})",
+            "department space `{}`: {} ({})",
             department.name,
             stored.room_id,
             origin_description(origin)
@@ -406,22 +405,22 @@ fn disable_space(ctx: &Context, department_text: &str, json: bool) -> CommandRes
     record_audit(ctx, "delete", "matrix_space", department.id.to_string())?;
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "departamento": department.id.to_string(),
             "removido": disabled.removed,
             "salas_esquecidas": disabled.rooms_forgotten,
         }));
     } else if disabled.removed {
         println!(
-            "espaço do departamento `{}` desligado: {} sala(s) deixaram de estar registradas nele.",
+            "department space `{}` disabled: {} room(s) are no longer registered in it.",
             department.name, disabled.rooms_forgotten
         );
         println!(
-            "  nada foi apagado no Element. Na próxima alteração de conversa desse departamento, a sala volta a ser posicionada no mesmo espaço."
+            "  nothing was deleted in Element. On the next conversation change of this department, the room is placed in the same space again."
         );
     } else {
         println!(
-            "o departamento `{}` não tinha espaço ligado: nada a fazer.",
+            "department `{}` had no space enabled: nothing to do.",
             department.name
         );
     }
@@ -431,20 +430,20 @@ fn disable_space(ctx: &Context, department_text: &str, json: bool) -> CommandRes
 fn space_message(error: SpaceError) -> String {
     match error {
         SpaceError::WithoutPermission { what_is_missing } => what_is_missing,
-        SpaceError::InvalidSpace { reason } => format!("espaço informado inválido: {reason}"),
+        SpaceError::InvalidSpace { reason } => format!("invalid space informed: {reason}"),
         SpaceError::Internal { .. } => {
-            "falha interna do módulo Matrix ao garantir o espaço (defeito do módulo, não do ambiente)"
+            "internal failure of the Matrix module while ensuring the space (a module defect, not an environment one)"
                 .to_owned()
         }
         SpaceError::Armazenamento(_) => {
-            "o armazenamento do módulo Matrix não respondeu: tente de novo".to_owned()
+            "the Matrix module storage did not answer: try again".to_owned()
         }
         SpaceError::Call(call) => match call.classification() {
             Classification::Transient => {
-                "o Synapse não respondeu: tente de novo em instantes".to_owned()
+                "Synapse did not answer: try again in a moment".to_owned()
             }
             Classification::Definitive => {
-                "o Synapse recusou a operação do espaço: confira o espaço informado no Element"
+                "Synapse refused the space operation: check the informed space in Element"
                     .to_owned()
             }
         },
@@ -455,14 +454,14 @@ fn run_async<F: std::future::Future>(future: F) -> Result<F::Output, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("não consegui iniciar o runtime: {error}"))?;
+        .map_err(|error| format!("could not start the runtime: {error}"))?;
     Ok(runtime.block_on(future))
 }
 
 fn origin_description(origin: &str) -> &'static str {
     match origin {
-        "auto" | "automatico" => "criado pelo módulo",
-        _ => "ligado a um espaço que já existia no Element",
+        "auto" | "automatico" => "created by the module",
+        _ => "linked to a space that already existed in Element",
     }
 }
 
@@ -470,13 +469,13 @@ fn read<T>(result: Result<T, poph_store::StoreError>) -> Result<T, String> {
     result.map_err(|error| describe(&error))
 }
 
-fn record_audit(ctx: &Context, acao: &str, entity: &str, id: String) -> Result<(), String> {
+fn record_audit(ctx: &Context, action: &str, entity: &str, id: String) -> Result<(), String> {
     read(ctx.store.audit().register(
         Some(ctx.org),
         NewAuditEntry {
-            ator_tipo: "cli".into(),
+            actor_kind: "cli".into(),
             actor_id: None,
-            acao: acao.into(),
+            action: action.into(),
             entity: entity.into(),
             entity_id: Some(id),
             detail_json: "{}".into(),
@@ -486,7 +485,7 @@ fn record_audit(ctx: &Context, acao: &str, entity: &str, id: String) -> Result<(
 }
 
 fn yes_no(value: bool) -> &'static str {
-    if value { "sim" } else { "não" }
+    if value { "yes" } else { "no" }
 }
 
 pub fn data_utc(ms: i64) -> String {
@@ -528,35 +527,35 @@ mod tests {
         let folder =
             std::env::temp_dir().join(format!("poph-matrix-admin-412-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("pasta de teste");
+        fs::create_dir_all(&folder).expect("test folder");
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco de teste");
+            .expect("opens the test database");
         let org = store
             .orgs()
             .create(NewOrg {
-                name: "Loja".into(),
+                name: "Store".into(),
                 slug: "loja-412".into(),
                 config_json: "{}".into(),
             })
-            .expect("cria a org");
+            .expect("creates the org");
         let ctx = Context {
             store: Arc::new(store),
             org: org.id,
             config: HarnessConfig::default(),
         };
-        let current = ctx.store.matrix().state(org.id).expect("estado").updated_at;
+        let current = ctx.store.matrix().state(org.id).expect("state").updated_at;
 
         let refused = apply_link(&ctx, true, current + 1);
         assert!(
             matches!(refused, Err(LinkError::VersionChanged)),
-            "com versão velha tem que recusar: {refused:?}"
+            "with an old version it must refuse: {refused:?}"
         );
         assert!(
-            !ctx.store.matrix().state(org.id).expect("estado").linked,
-            "recusado não pode ter ligado o módulo"
+            !ctx.store.matrix().state(org.id).expect("state").linked,
+            "a refusal cannot have enabled the module"
         );
 
-        let stored = apply_link(&ctx, true, current).expect("com a versão certa grava");
+        let stored = apply_link(&ctx, true, current).expect("with the right version it writes");
         assert!(stored.linked);
         let _ = fs::remove_dir_all(&folder);
     }

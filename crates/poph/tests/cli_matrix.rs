@@ -19,13 +19,13 @@ fn config(dir: &Path, prefix: &str) -> PathBuf {
     fs::write(
         &file,
         format!(
-            "[dados]\ndiretorio = \"{}\"\n\n[matrix]\nhabilitado = true\n\
+            "[data]\ndirectory = \"{}\"\n\n[matrix]\nenabled = true\n\
              homeserver_url = \"http://127.0.0.1:18008\"\nserver_name = \"matrix-dev.local\"\n\
-             prefixo = \"{prefix}\"\n",
+             prefix = \"{prefix}\"\n",
             dir.join("dados").display()
         ),
     )
-    .expect("escreve a configuração");
+    .expect("writes the configuration");
     file
 }
 
@@ -38,19 +38,22 @@ fn environment<'a>(config: &'a Path, tokens: &'a [(&'a str, &'a str)]) -> Vec<(&
 fn poph(dir: &Path, args: &[&str], variables: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_poph"));
     command.args(args).current_dir(dir).env_clear();
-    for (chave, value) in variables {
-        command.env(chave, value);
+    for (key, value) in variables {
+        command.env(key, value);
     }
     command.output().expect("executa o poph")
 }
 
-fn text(saida: &[u8]) -> String {
-    String::from_utf8_lossy(saida).into_owned()
+fn text(output: &[u8]) -> String {
+    String::from_utf8_lossy(output).into_owned()
 }
 
-fn without_tokens(saida: &str) {
+fn without_tokens(output: &str) {
     for canary in [AS_CANARY, HS_CANARY] {
-        assert!(!saida.contains(canary), "token vazou na saída: {saida}");
+        assert!(
+            !output.contains(canary),
+            "token leaked in the output: {output}"
+        );
     }
 }
 
@@ -73,28 +76,28 @@ fn generates_with_0600_without_token_in_output_and_verify_accepts_it() {
             ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
         ],
     );
-    let registro = dir.join("registro.yaml");
+    let registration = dir.join("registro.yaml");
 
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
-            registro.to_str().expect("utf-8"),
+            "registration",
+            "--output",
+            registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
         ],
         &env_vars,
     );
-    let stdout = text(&saida.stdout);
-    assert_eq!(saida.status.code(), Some(0), "stdout: {stdout}");
+    let stdout = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
     without_tokens(&stdout);
-    without_tokens(&text(&saida.stderr));
+    without_tokens(&text(&output.stderr));
 
-    assert_eq!(mode(&registro), 0o600, "o registro tem que ser 0600");
+    assert_eq!(mode(&registration), 0o600, "the record must be 0600");
 
-    let content = fs::read_to_string(&registro).expect("lê o registro");
+    let content = fs::read_to_string(&registration).expect("reads the record");
     assert!(content.contains(AS_CANARY));
     assert!(content.contains(&format!("url: \"{HARNESS_URL}\"")));
     assert!(content.contains("sender_localpart: \"ph_as_bot\""));
@@ -103,9 +106,9 @@ fn generates_with_0600_without_token_in_output_and_verify_accepts_it() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--verificar",
-            registro.to_str().expect("utf-8"),
+            "registration",
+            "--verify",
+            registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
         ],
@@ -113,7 +116,10 @@ fn generates_with_0600_without_token_in_output_and_verify_accepts_it() {
     );
     let stdout = text(&verified.stdout);
     assert_eq!(verified.status.code(), Some(0), "stdout: {stdout}");
-    assert!(stdout.contains("registro em dia"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("registration up to date"),
+        "stdout: {stdout}"
+    );
     without_tokens(&stdout);
     without_tokens(&text(&verified.stderr));
 }
@@ -129,16 +135,16 @@ fn refuses_overwrite_without_force_and_overwrites_with_force() {
             ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
         ],
     );
-    let registro = dir.join("registro.yaml");
-    fs::write(&registro, "id: antigo\n").expect("escreve o arquivo antigo");
-    fs::set_permissions(&registro, fs::Permissions::from_mode(0o644)).expect("permissão 0644");
+    let registration = dir.join("registro.yaml");
+    fs::write(&registration, "id: antigo\n").expect("escreve o arquivo antigo");
+    fs::set_permissions(&registration, fs::Permissions::from_mode(0o644)).expect("permission 0644");
 
     let args = |extra: &'static str| {
         let mut args = vec![
             "matrix",
-            "registro",
-            "--saida",
-            registro.to_str().expect("utf-8"),
+            "registration",
+            "--output",
+            registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
         ];
@@ -151,62 +157,62 @@ fn refuses_overwrite_without_force_and_overwrites_with_force() {
     let refused = poph(&dir, &args(""), &env_vars);
     assert_eq!(refused.status.code(), Some(1));
     let stderr = text(&refused.stderr);
-    assert!(stderr.contains("já existe"), "stderr: {stderr}");
-    assert!(stderr.contains("--forcar"), "stderr: {stderr}");
+    assert!(stderr.contains("already exists"), "stderr: {stderr}");
+    assert!(stderr.contains("--force"), "stderr: {stderr}");
     assert_eq!(
-        fs::read_to_string(&registro).expect("lê"),
+        fs::read_to_string(&registration).expect("reads"),
         "id: antigo\n",
-        "o arquivo não pode ter sido tocado"
+        "the file cannot have been touched"
     );
 
-    let forced = poph(&dir, &args("--forcar"), &env_vars);
+    let forced = poph(&dir, &args("--force"), &env_vars);
     assert_eq!(
         forced.status.code(),
         Some(0),
         "stdout: {}",
         text(&forced.stdout)
     );
-    assert_eq!(mode(&registro), 0o600);
+    assert_eq!(mode(&registration), 0o600);
     assert!(
-        fs::read_to_string(&registro)
-            .expect("lê")
+        fs::read_to_string(&registration)
+            .expect("reads")
             .contains("id: \"poph-matrix\"")
     );
 }
 
 #[test]
 fn missing_token_names_the_variable_without_showing_the_other() {
-    let dir = test_dir("sem-token");
+    let dir = test_dir("without-token");
     let config = config(&dir, "ph");
     let env_vars = environment(&config, &[("POPH_MATRIX_AS_TOKEN", AS_CANARY)]);
-    let registro = dir.join("registro.yaml");
+    let registration = dir.join("registro.yaml");
 
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
-            registro.to_str().expect("utf-8"),
+            "registration",
+            "--output",
+            registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
         ],
         &env_vars,
     );
-    assert_eq!(saida.status.code(), Some(1));
-    let stderr = text(&saida.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = text(&output.stderr);
     assert!(stderr.contains("POPH_MATRIX_HS_TOKEN"), "stderr: {stderr}");
     without_tokens(&stderr);
-    without_tokens(&text(&saida.stdout));
+    without_tokens(&text(&output.stdout));
     assert!(
-        !registro.exists(),
-        "nada pode ser gravado sem os dois tokens"
+        !registration.exists(),
+        "nothing can be recorded without both tokens"
     );
 }
 
 #[test]
 fn without_url_the_error_explains_what_is_missing() {
-    let dir = test_dir("sem-url");
+    let dir = test_dir("without-url");
     let config = config(&dir, "ph");
     let env_vars = environment(
         &config,
@@ -215,18 +221,18 @@ fn without_url_the_error_explains_what_is_missing() {
             ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
         ],
     );
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             dir.join("registro.yaml").to_str().expect("utf-8"),
         ],
         &env_vars,
     );
-    assert_eq!(saida.status.code(), Some(1));
-    let stderr = text(&saida.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = text(&output.stderr);
     assert!(stderr.contains("--url"), "stderr: {stderr}");
     assert!(stderr.contains("POPH_MATRIX_URL_AS"), "stderr: {stderr}");
     without_tokens(&stderr);
@@ -244,26 +250,26 @@ fn url_from_environment_variable_works() {
             ("POPH_MATRIX_URL_AS", HARNESS_URL),
         ],
     );
-    let registro = dir.join("registro.yaml");
-    let saida = poph(
+    let registration = dir.join("registro.yaml");
+    let output = poph(
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
-            registro.to_str().expect("utf-8"),
+            "registration",
+            "--output",
+            registration.to_str().expect("utf-8"),
         ],
         &env_vars,
     );
     assert_eq!(
-        saida.status.code(),
+        output.status.code(),
         Some(0),
         "stderr: {}",
-        text(&saida.stderr)
+        text(&output.stderr)
     );
     assert!(
-        fs::read_to_string(&registro)
-            .expect("lê")
+        fs::read_to_string(&registration)
+            .expect("reads")
             .contains(&format!("url: \"{HARNESS_URL}\""))
     );
 }
@@ -279,14 +285,14 @@ fn verify_refuses_swapped_url_naming_the_field() {
             ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
         ],
     );
-    let registro = dir.join("registro.yaml");
+    let registration = dir.join("registro.yaml");
     let generated = poph(
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
-            registro.to_str().expect("utf-8"),
+            "registration",
+            "--output",
+            registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
         ],
@@ -298,19 +304,19 @@ fn verify_refuses_swapped_url_naming_the_field() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--verificar",
-            registro.to_str().expect("utf-8"),
+            "registration",
+            "--verify",
+            registration.to_str().expect("utf-8"),
             "--url",
-            "http://outro-endereco:9000",
+            "http://outro-address:9000",
         ],
         &env_vars,
     );
     assert_eq!(verified.status.code(), Some(1));
     let stderr = text(&verified.stderr);
-    assert!(stderr.contains("campo url"), "stderr: {stderr}");
+    assert!(stderr.contains("field url"), "stderr: {stderr}");
     assert!(
-        stderr.contains("http://outro-endereco:9000"),
+        stderr.contains("http://outro-address:9000"),
         "stderr: {stderr}"
     );
     without_tokens(&stderr);
@@ -328,14 +334,14 @@ fn verify_refuses_swapped_prefix_naming_the_namespaces() {
             ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
         ],
     );
-    let registro = dir.join("registro.yaml");
+    let registration = dir.join("registro.yaml");
     let generated = poph(
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
-            registro.to_str().expect("utf-8"),
+            "registration",
+            "--output",
+            registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
         ],
@@ -355,9 +361,9 @@ fn verify_refuses_swapped_prefix_naming_the_namespaces() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--verificar",
-            registro.to_str().expect("utf-8"),
+            "registration",
+            "--verify",
+            registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
         ],
@@ -366,15 +372,15 @@ fn verify_refuses_swapped_prefix_naming_the_namespaces() {
     assert_eq!(verified.status.code(), Some(1));
     let stderr = text(&verified.stderr);
     assert!(
-        stderr.contains("campo sender_localpart"),
+        stderr.contains("field sender_localpart"),
         "stderr: {stderr}"
     );
     assert!(
-        stderr.contains("campo namespaces.users"),
+        stderr.contains("field namespaces.users"),
         "stderr: {stderr}"
     );
     assert!(
-        stderr.contains("campo namespaces.aliases"),
+        stderr.contains("field namespaces.aliases"),
         "stderr: {stderr}"
     );
     without_tokens(&stderr);
@@ -384,14 +390,14 @@ fn verify_refuses_swapped_prefix_naming_the_namespaces() {
 fn verify_refuses_token_different_from_environment_without_showing_value() {
     let dir = test_dir("token-trocado");
     let config = config(&dir, "ph");
-    let registro = dir.join("registro.yaml");
+    let registration = dir.join("registro.yaml");
     let generated = poph(
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
-            registro.to_str().expect("utf-8"),
+            "registration",
+            "--output",
+            registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
         ],
@@ -409,36 +415,36 @@ fn verify_refuses_token_different_from_environment_without_showing_value() {
         &dir,
         &[
             "matrix",
-            "registro",
-            "--verificar",
-            registro.to_str().expect("utf-8"),
+            "registration",
+            "--verify",
+            registration.to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
         ],
         &environment(
             &config,
             &[
-                ("POPH_MATRIX_AS_TOKEN", "outro-token-qualquer"),
+                ("POPH_MATRIX_AS_TOKEN", "some-other-token"),
                 ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
             ],
         ),
     );
     assert_eq!(verified.status.code(), Some(1));
     let stderr = text(&verified.stderr);
-    assert!(stderr.contains("campo as_token"), "stderr: {stderr}");
+    assert!(stderr.contains("field as_token"), "stderr: {stderr}");
     assert!(stderr.contains("POPH_MATRIX_AS_TOKEN"), "stderr: {stderr}");
     without_tokens(&stderr);
     assert!(
-        !stderr.contains("outro-token-qualquer"),
-        "o valor do token não pode aparecer: {stderr}"
+        !stderr.contains("some-other-token"),
+        "the token value cannot appear: {stderr}"
     );
 }
 
 #[test]
 fn without_matrix_section_the_error_says_what_is_missing() {
-    let dir = test_dir("sem-secao");
+    let dir = test_dir("without-section");
     let file = dir.join("poph.toml");
-    fs::write(&file, "[dados]\ndiretorio = \"dados\"\n").expect("escreve a configuração");
+    fs::write(&file, "[data]\ndirectory = \"dados\"\n").expect("writes the configuration");
     let env_vars = environment(
         &file,
         &[
@@ -446,20 +452,20 @@ fn without_matrix_section_the_error_says_what_is_missing() {
             ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
         ],
     );
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             dir.join("registro.yaml").to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
         ],
         &env_vars,
     );
-    assert_eq!(saida.status.code(), Some(1));
-    let stderr = text(&saida.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = text(&output.stderr);
     assert!(stderr.contains("[matrix]"), "stderr: {stderr}");
     without_tokens(&stderr);
 }
@@ -475,20 +481,20 @@ fn verify_missing_file_does_not_pass_in_silence() {
             ("POPH_MATRIX_HS_TOKEN", HS_CANARY),
         ],
     );
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
-            "registro",
-            "--verificar",
+            "registration",
+            "--verify",
             dir.join("nao-existe.yaml").to_str().expect("utf-8"),
             "--url",
             HARNESS_URL,
         ],
         &env_vars,
     );
-    assert_eq!(saida.status.code(), Some(1));
-    assert!(text(&saida.stderr).contains("não consegui ler"));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("could not read"));
 }
 
 #[test]
@@ -496,18 +502,18 @@ fn output_and_verify_together_are_refused() {
     let dir = test_dir("dois-modos");
     let config = config(&dir, "ph");
     let env_vars = environment(&config, &[]);
-    let saida = poph(
+    let output = poph(
         &dir,
         &[
             "matrix",
-            "registro",
-            "--saida",
+            "registration",
+            "--output",
             "a.yaml",
-            "--verificar",
+            "--verify",
             "b.yaml",
         ],
         &env_vars,
     );
-    assert_eq!(saida.status.code(), Some(1));
-    assert!(text(&saida.stderr).contains("não os dois"));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("not both"));
 }

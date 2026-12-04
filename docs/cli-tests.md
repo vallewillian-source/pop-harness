@@ -22,7 +22,7 @@ Helpers: `poph` runs the binary with a clean environment, an isolated current di
 
 ## `cli_admin.rs`
 
-End to end for `poph org`, `token`, `category` and `department` (HR-08): a real process, a real database in a temporary directory, `--offline` on every command. The test organization is created by the CLI itself, except when the test needs agents — the test `agent` is created through the store, as in `cli_agente.rs`.
+End to end for `poph org`, `token`, `category` and `department` (HR-08): a real process, a real database in a temporary directory, `--offline` on every command. The test organization is created by the CLI itself, except when the test needs agents — the test `agent` is created through the store, as in `cli_agent.rs`.
 
 Helpers: the fixed UUID v4 is rejected by the CLI with a reason because it is not a v7; the temporary directory holds the data directory, and the database is created on the first CLI run; the helper opens the store directly to seed what the CLI does not create yet (such as agents); organizations are created by the CLI and the v7 UUID is read from the JSON output; `field` reads a field from the JSON output that must exist.
 
@@ -38,7 +38,7 @@ Helpers: the fixed UUID v4 is rejected by the CLI with a reason because it is no
 - `category_only_goes_with_force_and_department_goes_directly`: the refusal does not delete the category; a department leaves directly.
 - `data_from_one_org_does_not_show_in_another`: besides agents, the deletion would take categories, departments and tokens along; one organization does not see or revoke the other's data.
 
-## `cli_agente.rs`
+## `cli_agent.rs`
 
 End to end for `poph agent` and `poph instructions`: a real process, a real database in a temporary directory, a controlled environment. The organization is seeded by the store (the `poph org` command is HR-08 and does not exist in this crate yet). The secrets used here are sentinels, and the tests check that they do not appear in the output.
 
@@ -54,9 +54,9 @@ Helpers: the temporary directory holds a migrated database and an organization r
 - `help_lists_the_two_new_subcommands`.
 - `product_category_link_stays_scoped_by_org`: a category from another organization is refused, because the link does not cross isolation.
 
-## `cli_arquivo.rs`
+## `cli_file.rs`
 
-End to end for `poph file` (HR-24): a real process and a real database. Image upload does not depend on `poph-extrator`; documents (PDF/Office) depend on it and are covered by the `poph-files` crate tests. The focus here is the CLI contract: a readable refusal with exit code 1 (large file, misleading extension), a blob deduplicated by hash, `list`/`show`/`delete`, a stable `--json`, and isolation per agent.
+End to end for `poph file` (HR-24): a real process and a real database. Image upload does not depend on `poph-extractor`; documents (PDF/Office) depend on it and are covered by the `poph-files` crate tests. The focus here is the CLI contract: a readable refusal with exit code 1 (large file, misleading extension), a blob deduplicated by hash, `list`/`show`/`delete`, a stable `--json`, and isolation per agent.
 
 Helpers: the minimal PNG is detected by content through its signature; `ok` and `ok_json` run with `--org` and `--offline` and return stdout or the parsed JSON; `failed` returns the exit code and stderr; `blobs` counts the blobs in the organization folder.
 
@@ -91,7 +91,7 @@ Helpers: the scenario without the embedding model runs the commands and leaves t
 
 - without `cluster.toml`, both commands say the installation runs in single-instance mode;
 - with the file, `show` brings the local instance, the organizations per instance and the fingerprint;
-- `show --json` has a stable format (`versao_relatorio: 1`) and no secret;
+- `show --json` has a stable format (`version_report: 1`) and no secret;
 - an invalid map (`check`) exits 1 and points at the key; a file with broken TOML does the same;
 - a cluster without `POPH_CLUSTER_SECRET` is refused, without printing any secret value;
 - `POPH_CLUSTER` points at a file outside the `poph.toml` directory.
@@ -103,23 +103,23 @@ Helpers: the scenario without the embedding model runs the commands and leaves t
 - `broken_toml_fails_with_source`.
 - `cluster_without_secret_in_environment_is_refused`.
 - `poph_cluster_points_at_file_outside_poph_toml_dir`: `poph.toml` sits in the directory while the map is in a separate file named by `POPH_CLUSTER`.
-- `map_fingerprint_is_equal_across_instances_of_same_cluster` (HR-50b): `x-poph-mapa` compares the shared content, not the local name, so two instances with the same `cluster.toml` (only `instance_id` differs) have the same map fingerprint and different local fingerprints.
+- `map_fingerprint_is_equal_across_instances_of_same_cluster` (HR-50b): `x-poph-map` compares the shared content, not the local name, so two instances with the same `cluster.toml` (only `instance_id` differs) have the same map fingerprint and different local fingerprints.
 - `remote_check_approves_equal_map_across_instances` (HR-50b-2): the fake server answers a single JSON response per connection on a fake `/healthz` and returns the address; the listener is already open so the address enters the map **before** the test computes the fingerprint, because the URL is part of the canonical text. The fingerprint is computed before the fake server answers, and the fake server stays up until the end of the test process (it is not joined to the thread).
 - `remote_check_fails_divergent_map_and_instance_down`: a divergent map on one side and the other side down exits 1 and points at both; the port nobody listens on is opened and closed immediately. In JSON: `ok: false`, one remote problem per instance and no secret.
 - `remote_check_without_cluster_consults_nothing`: nothing to consult, exits 0 and says so.
 
 ## `cli_flow.rs`
 
-End to end for `poph flow` and `poph ficha` (FX-31): a real process and a real database in a temporary directory. The scripts and the publication rules are tested in the API (`crates/poph-server/tests/fluxos_api.rs`); here the command line is checked: exit codes, the shape of `--json`, the error messages and the effect on the database, read by the repository itself. The data is fictional.
+End to end for `poph flow` and `poph case` (FX-31): a real process and a real database in a temporary directory. The scripts and the publication rules are tested in the API (`crates/poph-server/tests/flows_api.rs`); here the command line is checked: exit codes, the shape of `--json`, the error messages and the effect on the database, read by the repository itself. The data is fictional.
 
-Fixtures: `SCRIPT_V1` is the same script the API uses, with the `confirmacao` step as the starting point of revision 2; `SCRIPT_V2` carries another instruction in `confirmacao`, so revision 2 changes one sentence; `BROKEN_SCRIPT` has a syntax error on line 3 (the `nome` value does not exist).
+Fixtures: `SCRIPT_V1` is the same script the API uses, with the `confirmacao` step as the starting point of revision 2; `SCRIPT_V2` carries another instruction in `confirmacao`, so revision 2 changes one sentence; `BROKEN_SCRIPT` has a syntax error on line 3 (the `name` value does not exist).
 
-Helpers: the scenario is a temporary directory with the data directory, and the database is born on the first CLI run; `poph` runs with a clean environment, an isolated current directory and the test data directory; `write_file` writes a file into the test directory and returns the path; `create_org` and `create_agent` create through the CLI and return the id; `store` opens the test database directly through the repository (the CLI already migrated it); `keys` lists the top-level keys of a JSON object in order, to prove the shape does not change; `publish_ok` publishes a script in a new file and checks it worked (creation, revision 1); `fluxo_id` reads the id of the `agendar_visita` flow of the org from the repository.
+Helpers: the scenario is a temporary directory with the data directory, and the database is born on the first CLI run; `poph` runs with a clean environment, an isolated current directory and the test data directory; `write_file` writes a file into the test directory and returns the path; `create_org` and `create_agent` create through the CLI and return the id; `store` opens the test database directly through the repository (the CLI already migrated it); `keys` lists the top-level keys of a JSON object in order, to prove the shape does not change; `publish_ok` publishes a script in a new file and checks it worked (creation, revision 1); `flow_id` reads the id of the `agendar_visita` flow of the org from the repository.
 
 - `validate_good_script_exits_zero_and_json_has_stable_shape`.
 - `validate_bad_script_exits_one_and_points_at_line_and_column`.
 - `publish_lists_and_shows_the_flow`.
-- `publish_new_revision_requires_version_and_leaves_revision_1_untouched`: without `--if-match` the publication of an existing flow does not happen; an old version is a conflict and nothing is written; the right version produces revision 2. The draft becomes the published text, so `mostrar` cannot bring old text, and revision 1 keeps the text byte for byte as published.
+- `publish_new_revision_requires_version_and_leaves_revision_1_untouched`: without `--if-match` the publication of an existing flow does not happen; an old version is a conflict and nothing is written; the right version produces revision 2. The draft becomes the published text, so `show` cannot bring old text, and revision 1 keeps the text byte for byte as published.
 - `publish_invalid_script_writes_nothing`.
 - `format_is_idempotent_and_writes_to_the_same_file`: the script enters in compact form, which is not the canonical one, so without writing the file stays as it is and the test fails; writing puts exactly the canonical form in the file, and formatting the canonical form again changes nothing.
 - `format_script_that_does_not_compile_exits_one`: a bad script is not written.
@@ -145,7 +145,7 @@ Helper: `jev_server` starts a fake Jev that always answers the given choice and 
 
 ## `cli_kb.rs`
 
-End to end for `poph kb` (HR-17): a real process, a real database and a real index. The index needs the embedding model, so the scenario points the model folder at the repository one (symlink in `dados/modelos`); without the installed model the tests are skipped, like the `poph-rag` ones.
+End to end for `poph kb` (HR-17): a real process, a real database and a real index. The index needs the embedding model, so the scenario points the model folder at the repository one (symlink in `data/models`); without the installed model the tests are skipped, like the `poph-rag` ones.
 
 - `cli_kb_creates_indexes_searches_edits_and_deletes`.
 - `cli_kb_refuses_item_above_one_thousand_characters`.
@@ -154,7 +154,7 @@ End to end for `poph kb` (HR-17): a real process, a real database and a real ind
 
 ## `cli_matrix.rs`
 
-End to end for `poph matrix registro`: a real process, a controlled environment. What must be proven (MX-21): the file comes out with mode 0600, it does not overwrite without `--forcar`, a missing token names the variable, no token appears on stdout or stderr, and `--verificar` accepts what this command generated and refuses (naming the field) what diverges from the configuration.
+End to end for `poph matrix registration`: a real process, a controlled environment. What must be proven (MX-21): the file comes out with mode 0600, it does not overwrite without `--force`, a missing token names the variable, no token appears on stdout or stderr, and `--verify` accepts what this command generated and refuses (naming the field) what diverges from the configuration.
 
 Helpers: `config` writes the minimal configuration with the `[matrix]` section on and valid; `environment` is the clean environment with only what the command needs.
 
@@ -172,10 +172,10 @@ Helpers: `config` writes the minimal configuration with the `[matrix]` section o
 
 ## `cli_matrix_module.rs`
 
-End to end for `poph matrix estado|ligar|desligar|espaco` (MX-23): a real process, a real database and, in the space tests, a **fake Synapse** up on an ephemeral port. It proves:
+End to end for `poph matrix state|enable|disable|space` (MX-23): a real process, a real database and, in the space tests, a **fake Synapse** up on an ephemeral port. It proves:
 
-- `estado`, `ligar` and `desligar` show and write the same as the API (MX-22): the backfill cutoff is written on the first turn-on, repeating does not move the cutoff and turning off preserves it;
-- `espaco --departamento` creates the space once (repeating does not create a second), `espaco` lists, and `espaco desligar` removes the row without deleting anything in Synapse;
+- `state`, `enable` and `disable` show and write the same as the API (MX-22): the backfill cutoff is written on the first turn-on, repeating does not move the cutoff and turning off preserves it;
+- `space --department` creates the space once (repeating does not create a second), `space` lists, and `space disable` removes the row without deleting anything in Synapse;
 - a nonexistent org, use without `--offline`/`--org`, the module off, a missing token and a department from another org give a clear error, with no token value in the output;
 - no output carries the token values (the canary values).
 
@@ -195,7 +195,7 @@ Helpers: `Scenario` is a test directory with its own `poph.toml` and database, a
 
 ## `cli_product.rs`
 
-End to end for `poph product` (HR-18): a real process, a real database and a real index. The index needs the embedding model, so the scenario points the model folder at the repository one (symlink in `dados/modelos`); without the installed model the tests are skipped, like the `poph-rag` and `poph kb` ones.
+End to end for `poph product` (HR-18): a real process, a real database and a real index. The index needs the embedding model, so the scenario points the model folder at the repository one (symlink in `data/models`); without the installed model the tests are skipped, like the `poph-rag` and `poph kb` ones.
 
 `Scenario::new` returns `None` when the model is not installed (the test is skipped). Notes kept from the tests: the write reindexes the org agent; an old `If-Match` is refused; without `--force` the deletion does not happen; a negative price is refused with a clear error and nothing is written; a nonexistent category is refused.
 
@@ -218,15 +218,15 @@ Helpers: `Scenario` is a temporary directory with the data directory, and the da
 
 ## `tools_without_store.rs`
 
-HR-46f: without the embedding model installed, the turn still offers the tools that only use the database — `enviar_arquivo` included — and `consultar_base`/`buscar_produto` stay out.
+HR-46f: without the embedding model installed, the turn still offers the tools that only use the database — `send_file` included — and `consultar_base`/`buscar_produto` stay out.
 
-The defect fixed: the tool registry was built **inside** the knowledge base block. On an installation without `poph model install` the provider request went out with `tools: []`, the model did not receive `enviar_arquivo` and the turn ended `done` without sending anything.
+The defect fixed: the tool registry was built **inside** the knowledge base block. On an installation without `poph model install` the provider request went out with `tools: []`, the model did not receive `send_file` and the turn ended `done` without sending anything.
 
-Here the real `poph serve` binary is started with a fake OpenAI-compatible provider and **without** the models folder. What is proven: (a) the provider request carries `tools` with `enviar_arquivo` and without `consultar_base`/`buscar_produto` (all three were enabled on the agent, so the absence comes from the registry, not the filter); (b) the model calls `enviar_arquivo` and the test chat history returns `files_out`; (c) the library download returns the same bytes as the seeded file (same sha256); (d) the history response carries no blob path (`blob_ref`/`blobs/`).
+Here the real `poph serve` binary is started with a fake OpenAI-compatible provider and **without** the models folder. What is proven: (a) the provider request carries `tools` with `send_file` and without `consultar_base`/`buscar_produto` (all three were enabled on the agent, so the absence comes from the registry, not the filter); (b) the model calls `send_file` and the test chat history returns `files_out`; (c) the library download returns the same bytes as the seeded file (same sha256); (d) the history response carries no blob path (`blob_ref`/`blobs/`).
 
-Helpers: `test_dir` is a throwaway directory per test; `Servidor` is the `poph serve` child, killed at the end of the test even when an assertion fails; `fake_provider` is a fake OpenAI-compatible provider whose first request asks for `enviar_arquivo` and whose following requests answer text, keeping each request body for the test; `read_request` reads a whole HTTP request (headers plus body by `content-length`); `evento` writes an SSE event in chunked encoding; `multipart` builds a body with only the `text` field. `Scenario` seeds the database (organization, agent with the three tools enabled, file in the library), starts the fake provider and `poph serve` without the models folder.
+Helpers: `test_dir` is a throwaway directory per test; `Server` is the `poph serve` child, killed at the end of the test even when an assertion fails; `fake_provider` is a fake OpenAI-compatible provider whose first request asks for `send_file` and whose following requests answer text, keeping each request body for the test; `read_request` reads a whole HTTP request (headers plus body by `content-length`); `event` writes an SSE event in chunked encoding; `multipart` builds a body with only the `text` field. `Scenario` seeds the database (organization, agent with the three tools enabled, file in the library), starts the fake provider and `poph serve` without the models folder.
 
-Notes: the grouping window is disabled (`grouping_window_ms: 1`) so the test does not wait 2 s per turn; the second test is the control for the per-agent filter (D-04): with `enviar_arquivo` disabled in the instructions the tool exists in the registry but does not go to the model.
+Notes: the grouping window is disabled (`grouping_window_ms: 1`) so the test does not wait 2 s per turn; the second test is the control for the per-agent filter (D-04): with `send_file` disabled in the instructions the tool exists in the registry but does not go to the model.
 
 - `without_embedding_model_turn_offers_file_tool_and_file_is_sent`.
 - `without_embedding_model_disabled_tool_stays_out`.
@@ -240,12 +240,12 @@ Notes: the grouping window is disabled (`grouping_window_ms: 1`) so the test doe
 
 ## `serve_logs.rs`
 
-`poph serve` writes a log of the operations and writes no sensitive data (HR-26f). It starts the real binary (`poph serve`) over a temporary database with a configured Evolution instance and delivers a text webhook on the public route, then reads the process stderr. Proof in two parts: (i) the capture works — the startup line (`servidor no ar`) and the registered message line appear; (ii) nothing sensitive appears in the log or in the responses: phone, JID, Evolution key, instance token, the right secret and the wrong secret that was sent.
+`poph serve` writes a log of the operations and writes no sensitive data (HR-26f). It starts the real binary (`poph serve`) over a temporary database with a configured Evolution instance and delivers a text webhook on the public route, then reads the process stderr. Proof in two parts: (i) the capture works — the startup line (`server is up`) and the registered message line appear; (ii) nothing sensitive appears in the log or in the responses: phone, JID, Evolution key, instance token, the right secret and the wrong secret that was sent.
 
-Helpers: `Setup` is a temporary directory with configuration and database ready (organization, agent and WhatsApp integration); `free_port` picks a free port; `prepare` builds the setup; `Servidor` is the `poph serve` process with stderr read in the background; `start` starts it with a clean environment (no `RUST_LOG`, to prove the level comes from the configuration); `stop` kills the process and waits for stderr to finish being read; `http` is a minimal HTTP request (no library) to talk to the real process; `wait_until_up` polls `/healthz`; `text_event`/`state_event` build the Evolution webhook payloads.
+Helpers: `Setup` is a temporary directory with configuration and database ready (organization, agent and WhatsApp integration); `free_port` picks a free port; `prepare` builds the setup; `Server` is the `poph serve` process with stderr read in the background; `start` starts it with a clean environment (no `RUST_LOG`, to prove the level comes from the configuration); `stop` kills the process and waits for stderr to finish being read; `http` is a minimal HTTP request (no library) to talk to the real process; `wait_until_up` polls `/healthz`; `text_event`/`state_event` build the Evolution webhook payloads.
 
-- `server_logs_webhook_operation_without_sensitive_data`: the text message is registered as `nova` and no forbidden value (phone, JID, key, token, secrets, message text) appears in the log or in the responses.
-- `server_logs_connection_state_without_sensitive_data`: the connection state update is registered with the new state (`connected`) and the instance (`loja`), and no secret appears.
+- `server_logs_webhook_operation_without_sensitive_data`: the text message is registered as `new` and no forbidden value (phone, JID, key, token, secrets, message text) appears in the log or in the responses.
+- `server_logs_connection_state_without_sensitive_data`: the connection state update is registered with the new state (`connected`) and the instance (`store`), and no secret appears.
 
 ## `token_api.rs`
 

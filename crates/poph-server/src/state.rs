@@ -4,11 +4,11 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use argon2::password_hash::PasswordHash;
-use poph_agent::entry_output::Fluxo;
-use poph_agent::turno::TurnEngine;
+use poph_agent::entry_output::Flow;
+use poph_agent::turn::TurnEngine;
 use poph_evolution::EvolutionClient;
 use poph_files::FileConfig;
-use poph_flows::{Compiled, Ir, Limites, LoadFailure, RevisionCache, RevisionKey, compile};
+use poph_flows::{Compiled, Ir, Limits, LoadFailure, RevisionCache, RevisionKey, compile};
 use poph_store::Store;
 use poph_types::config::{AuthMode, ExternalAuthConfig};
 use poph_types::{BaseMetrics, ConversationId, HarnessConfig, OrgId, Registry};
@@ -67,7 +67,7 @@ pub struct ServerState {
     pub evolution_channels: Arc<Vec<EvolutionChannel>>,
     evolution_runtime: Option<Arc<EvolutionRuntime>>,
     evolution_clients: Arc<Mutex<HashMap<String, EvolutionClient>>>,
-    pub turn: Option<Fluxo>,
+    pub turn: Option<Flow>,
     pub turn_interval: Duration,
     pub manifests: Arc<ManifestCatalog>,
     pub encryption_key: Option<Arc<CipherKey>>,
@@ -111,11 +111,11 @@ fn build_external_verifier(
 
 impl ServerState {
     pub fn new(store: Arc<Store>, config: HarnessConfig) -> Result<Self, String> {
-        let mut global_tokens = Vec::with_capacity(config.admin.tokens_globais.len());
-        for token in &config.admin.tokens_globais {
+        let mut global_tokens = Vec::with_capacity(config.admin.global_tokens.len());
+        for token in &config.admin.global_tokens {
             PasswordHash::new(&token.hash).map_err(|error| {
                 format!(
-                    "token global `{}`: hash argon2 inválido ({}); gere outro com `poph token global`",
+                    "global token `{}`: invalid argon2 hash ({}); generate another with `poph token global`",
                     token.label, error
                 )
             })?;
@@ -126,8 +126,7 @@ impl ServerState {
         }
         if global_tokens.is_empty() {
             tracing::warn!(
-                "nenhum token global configurado ([admin].tokens_globais): só tokens de org \
-                 autenticam na API"
+                "no global token configured ([admin].global_tokens): only org tokens authenticate in the API"
             );
         }
         let auth = AuthSettings::from_config(&config);
@@ -142,14 +141,13 @@ impl ServerState {
         let files = Arc::new(FileConfig::default(config.blobs()));
         let registry = Arc::new(Registry::new());
         let metrics = BaseMetrics::register(&registry)
-            .map_err(|error| format!("não consegui registrar as métricas: {error}"))?;
+            .map_err(|error| format!("could not record the metrics: {error}"))?;
         let flow_cache = Arc::new(RevisionCache::new(
             usize::try_from(config.flows.revision_cache_mb).unwrap_or(usize::MAX),
         ));
         let flow_metrics = if config.flows.enabled {
-            let metrics = FlowMetrics::register(&registry).map_err(|error| {
-                format!("não consegui registrar as métricas de fluxos: {error}")
-            })?;
+            let metrics = FlowMetrics::register(&registry)
+                .map_err(|error| format!("could not record the flow metrics: {error}"))?;
             store.publish_execution_metrics(metrics.execution_metrics());
             Some(Arc::new(metrics))
         } else {
@@ -197,7 +195,7 @@ impl ServerState {
     }
 
     pub fn compile_flow(&self, source: &str) -> Compiled {
-        compile(source, &Limites::from_config(&self.config.flows))
+        compile(source, &Limits::from_config(&self.config.flows))
     }
 
     pub fn load_flow_revision(
@@ -210,7 +208,7 @@ impl ServerState {
             key,
             stored_ir,
             source,
-            &Limites::from_config(&self.config.flows),
+            &Limits::from_config(&self.config.flows),
         )
     }
 
@@ -224,7 +222,7 @@ impl ServerState {
         if seen.len() >= crate::forwarding::MAX_NONCES {
             tracing::warn!(
                 stored_nonces = seen.len(),
-                "memória de nonces do encaminhamento cheia: zerada para continuar aceitando pedidos"
+                "forwarding nonce memory full: cleared to keep accepting requests"
             );
             seen.clear();
         }
@@ -257,7 +255,7 @@ impl ServerState {
             tracing::warn!(
                 conversation_id = %conversation_id,
                 ttl_ms = u64::try_from(self.reservation_ttl.as_millis()).unwrap_or(u64::MAX),
-                "reserva de turno de teste vencida: a conversa volta a aceitar mensagem"
+                "test turn reservation expired: the conversation accepts a message again"
             );
         }
         reservations.insert(conversation_id, Instant::now());
@@ -397,7 +395,7 @@ impl ServerState {
         self
     }
 
-    pub fn with_turn(mut self, flow: Fluxo, interval: Duration) -> Self {
+    pub fn with_turn(mut self, flow: Flow, interval: Duration) -> Self {
         self.turn = Some(flow);
         self.turn_interval = interval;
         self
@@ -423,7 +421,7 @@ impl ServerState {
 
 impl std::fmt::Debug for ServerState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Estado")
+        f.debug_struct("State")
             .field("tokens_globais", &self.global_tokens.len())
             .field("inicio", &self.started_at)
             .finish_non_exhaustive()

@@ -35,11 +35,9 @@ type Errors = { title?: string; content?: string; order?: string };
 
 const FIELDS: Record<string, keyof Errors> = {
     title: "title",
-    titulo: "title",
     content: "content",
-    conteudo: "content",
     position: "order",
-    ordem: "order",
+    order: "order",
 };
 
 function withoutDescribedBy(control: SofaFieldControlProps) {

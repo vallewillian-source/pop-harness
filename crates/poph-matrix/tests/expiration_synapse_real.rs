@@ -26,7 +26,7 @@ impl RoomsPort for MemoryPort {
         Ok(self
             .0
             .lock()
-            .expect("trava")
+            .expect("lock")
             .get(&(org, conversation))
             .cloned())
     }
@@ -37,7 +37,7 @@ impl RoomsPort for MemoryPort {
         conversation: ConversationId,
         room_id: &str,
     ) -> Result<RoomStored, PortError> {
-        let mut guard = self.0.lock().expect("trava");
+        let mut guard = self.0.lock().expect("lock");
         let room = guard
             .entry((org, conversation))
             .or_insert_with(|| RoomStored {
@@ -53,13 +53,13 @@ impl RoomsPort for MemoryPort {
         conversation: ConversationId,
         _mirrored_name: Option<&str>,
     ) -> Result<RoomStored, PortError> {
-        let mut guard = self.0.lock().expect("trava");
+        let mut guard = self.0.lock().expect("lock");
         match guard.get_mut(&(org, conversation)) {
             Some(room) => {
                 room.state = StoredState::Ready;
                 Ok(room.clone())
             }
-            None => Err(PortError::fresh("sala ausente na porta")),
+            None => Err(PortError::fresh("room missing in the port")),
         }
     }
 
@@ -85,7 +85,7 @@ fn credential(name: &str) -> String {
     let path = std::env::var("HOME").expect("HOME") + "/.cache/poph-matrix/credenciais.env";
     let content = std::fs::read_to_string(&path).unwrap_or_else(|error| {
         panic!(
-            "não consegui ler {path} ({error}): suba o ambiente com \
+            "could not read {path} ({error}): bring the environment up with \
              `bash apps/pop-harness/scripts/matrix-dev.sh subir`"
         )
     });
@@ -96,14 +96,14 @@ fn credential(name: &str) -> String {
         .map(|(_, value)| value.trim().trim_matches('"').to_owned())
         .unwrap_or_else(|| {
             panic!(
-                "{name} ausente em {path}. Para a MX-46 é preciso um usuário **administrador** do \
-                 Synapse de desenvolvimento e o token de acesso dele em POPH_MATRIX_DEV_ADMIN_TOKEN."
+                "{name} missing in {path}. For MX-46 an **administrator** user of the \
+                 development Synapse and its access token in POPH_MATRIX_DEV_ADMIN_TOKEN are required."
             )
         })
 }
 
 #[tokio::test]
-#[ignore = "precisa do Synapse de desenvolvimento da MX-01 no ar, com token de administrador"]
+#[ignore = "needs the MX-01 development Synapse up, with an administrator token"]
 async fn expired_attachment_is_redacted_in_room_and_deleted_from_synapse() {
     let base = credential("POPH_MATRIX_DEV_BASE_URL");
     let server_name = credential("POPH_MATRIX_DEV_SERVER_NAME");
@@ -123,14 +123,14 @@ async fn expired_attachment_is_redacted_in_room_and_deleted_from_synapse() {
             server_name.clone(),
             Secret::new(as_token),
         )
-        .expect("configuração do cliente"),
+        .expect("client configuration"),
     )
-    .expect("cliente");
-    let ids = GhostIds::new("ph", server_name.clone()).expect("ids dos fantasmas");
+    .expect("client");
+    let ids = GhostIds::new("ph", server_name.clone()).expect("ghost ids");
 
     let mark = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .expect("relógio")
+        .expect("clock")
         .as_secs();
     let peer = format!("5521{mark}");
     let agent_id = AgentId::generate();
@@ -138,27 +138,25 @@ async fn expired_attachment_is_redacted_in_room_and_deleted_from_synapse() {
         org: OrgId::generate(),
         conversation: ConversationId::generate(),
         client: peer.clone(),
-        client_name: Some(format!("Cliente MX-46 {mark}")),
+        client_name: Some(format!("Customer MX-46 {mark}")),
         agent: agent_id,
-        agent_name: Some("Agente de Expiração".to_owned()),
+        agent_name: Some("Expiration Agent".to_owned()),
         channel: "whatsapp".to_owned(),
         department: None,
         closed: false,
         backfill_cutoff: None,
     };
     let provisioner = Provisioner::of_config(client.clone(), MemoryPort::default(), &config)
-        .expect("provisionador");
+        .expect("provisioner");
     let ready = provisioner
         .provision(&givens)
         .await
-        .expect("sala criada contra o Synapse real");
+        .expect("room created against the real Synapse");
     let room = ready.room_id.clone();
-    let agent = ids
-        .agent(&agent_id.to_string())
-        .expect("fantasma do agente");
-    let client_ghost = ids.client(&peer).expect("fantasma do cliente");
+    let agent = ids.agent(&agent_id.to_string()).expect("agent ghost");
+    let client_ghost = ids.client(&peer).expect("client ghost");
 
-    let name = format!("foto-{mark}.png");
+    let name = format!("photo-{mark}.png");
     let decided_asset = asset::decide(&AttachmentForAsset {
         id: &format!("anx-mx46-{mark}"),
         name: &name,
@@ -166,26 +164,26 @@ async fn expired_attachment_is_redacted_in_room_and_deleted_from_synapse() {
         size_bytes: PNG.len() as u64,
         source: "whatsapp",
     })
-    .expect("decide a mídia");
+    .expect("decide the media");
     let published = asset::send(&client, &client_ghost, &room, &decided_asset, PNG)
         .await
-        .expect("publica a mídia na sala");
+        .expect("publish the media in the room");
 
     assert!(
         published.mxc.starts_with("mxc://"),
-        "a subida devolveu um mxc: {}",
+        "the upload returned an mxc: {}",
         published.mxc
     );
     let before = client
         .read_event(client_ghost.user_id(), &room, &published.event)
         .await
-        .expect("lê o evento publicado");
+        .expect("read the published event");
     assert!(before["content"][ATTACHMENT_BLOCK]["id"].is_string());
     let bytes_before = client
         .download_asset(client_ghost.user_id(), &published.mxc, ASSET_BYTES_LIMIT)
         .await
-        .expect("antes de expirar, a mídia desce");
-    assert_eq!(bytes_before, PNG, "os bytes sobem e descem inteiros");
+        .expect("before expiring, the media downloads");
+    assert_eq!(bytes_before, PNG, "the bytes go up and down whole");
 
     let to_expire = AssetToExpire {
         id: &decided_asset.id_attachment,
@@ -197,23 +195,23 @@ async fn expired_attachment_is_redacted_in_room_and_deleted_from_synapse() {
     };
     expiration::redact(&client, &agent, &room, &published.event, &to_expire)
         .await
-        .expect("o Synapse aceita a redação");
+        .expect("Synapse accepts the redaction");
 
     let after = client
         .read_event(agent.user_id(), &room, &published.event)
         .await
-        .expect("lê o evento redigido");
+        .expect("read the redacted event");
     let redaction = &after["unsigned"]["redacted_because"];
     assert_eq!(
         redaction["sender"],
         json!(agent.user_id()),
-        "a redação foi assinada pelo fantasma do agente"
+        "the redaction was signed by the agent ghost"
     );
     let block = &redaction["content"][EXPIRED_BLOCK];
     assert_eq!(
         block[NAME_FIELD],
         json!(name),
-        "o aviso mostra o nome do arquivo"
+        "the notice shows the file name"
     );
     assert_eq!(block[CATEGORY_FIELD], json!("image"));
     assert_eq!(block[SENT_AT_FIELD], json!("2026-12-22T00:40:00Z"));
@@ -221,36 +219,36 @@ async fn expired_attachment_is_redacted_in_room_and_deleted_from_synapse() {
     assert_eq!(block["size"], json!(PNG.len() as u64));
     assert!(
         after["content"]["url"].is_null(),
-        "o conteúdo do evento foi apagado pela redação: {}",
+        "the event content was erased by the redaction: {}",
         after["content"]
     );
 
     expiration::redact(&client, &agent, &room, &published.event, &to_expire)
         .await
-        .expect("a segunda redação do mesmo evento não é erro");
+        .expect("the second redaction of the same event is not an error");
     let again = client
         .read_event(agent.user_id(), &room, &published.event)
         .await
-        .expect("lê de novo");
+        .expect("read again");
     assert_eq!(
         again["unsigned"]["redacted_because"]["content"][EXPIRED_BLOCK],
         redaction["content"][EXPIRED_BLOCK],
-        "o aviso continua o mesmo"
+        "the notice stays the same"
     );
 
     let deleted = expiration::delete(&client, &Secret::new(admin_token), &published.mxc)
         .await
-        .expect("o Synapse de dev aceita o apagamento pela API admin");
-    assert!(deleted, "o arquivo existia e foi apagado");
+        .expect("the dev Synapse accepts the deletion through the admin API");
+    assert!(deleted, "the file existed and was deleted");
 
     let error = client
         .download_asset(client_ghost.user_id(), &published.mxc, ASSET_BYTES_LIMIT)
         .await
-        .expect_err("mídia apagada não desce");
-    println!("depois do apagamento, o download responde: {error}");
+        .expect_err("deleted media does not download");
+    println!("after the deletion, the download answers: {error}");
 
     println!(
-        "MX-46 no Synapse real: evento {} redigido na sala {room} e arquivo {} apagado",
+        "MX-46 in the real Synapse: event {} redacted in room {room} and file {} deleted",
         published.event, published.mxc
     );
     println!("servidor: {server_name}");

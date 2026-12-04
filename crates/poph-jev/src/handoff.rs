@@ -15,19 +15,19 @@ pub const RISK_TYPES: [&str; 3] = [INGESTION_RISK, ANIMAL_RISK, OTHER_RISK];
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(4);
 
-const INSTRUCTIONS: &str = "A conversa JÁ foi transferida para um atendente humano. Classifique, \
-pela ÚLTIMA mensagem do cliente lida no contexto anterior, se existe RISCO IMEDIATO à saúde de \
-alguém e de que tipo: a escolha define a orientação de primeiros cuidados que o cliente recebe \
-enquanto espera. Julgue o que o cliente DESCREVE, não o que ele pede. Pedido de pessoa, \
-reclamação, cobrança, orçamento e dúvida comum não são risco. Na ausência de sinal claro de risco \
-à saúde, escolha 'nenhum'.";
+const INSTRUCTIONS: &str = "The conversation has ALREADY been transferred to a human agent. \
+Classify, from the customer's LAST message read in the previous context, whether there is an \
+IMMEDIATE risk to anyone's health and of what type: the choice defines the first-aid guidance the \
+customer receives while waiting. Judge what the customer DESCRIBES, not what they ask for. A \
+request for a person, a complaint, billing, a quote and an ordinary question are not risk. In the \
+absence of a clear health-risk signal, choose 'nenhum'.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HandoffGuidance {
-    pub ativo: bool,
+    pub active: bool,
     pub confidence: f64,
     pub timeout: Duration,
-    pub mensagem_automatica: String,
+    pub automatic_message: String,
     pub texts: BTreeMap<String, String>,
 }
 
@@ -53,10 +53,10 @@ impl HandoffGuidance {
             config.guidance_other_health_risk.clone(),
         );
         Self {
-            ativo: config.guidance_enabled,
+            active: config.guidance_enabled,
             confidence: config.guidance_confidence.clamp(0.0, 1.0),
             timeout: Duration::from_secs(u64::from(config.guidance_timeout_seconds.max(1))),
-            mensagem_automatica: config.automatic_message.clone(),
+            automatic_message: config.automatic_message.clone(),
             texts,
         }
     }
@@ -66,41 +66,41 @@ impl HandoffGuidance {
         self
     }
 
-    pub fn with_text(mut self, tipo: &str, texto: impl Into<String>) -> Self {
-        self.texts.insert(tipo.to_owned(), texto.into());
+    pub fn with_text(mut self, kind: &str, text: impl Into<String>) -> Self {
+        self.texts.insert(kind.to_owned(), text.into());
         self
     }
 
-    pub fn texto(&self, tipo: &str) -> &str {
-        self.texts.get(tipo).map(String::as_str).unwrap_or("")
+    pub fn text(&self, kind: &str) -> &str {
+        self.texts.get(kind).map(String::as_str).unwrap_or("")
     }
 
     pub fn question(&self) -> Question {
         risk_question()
     }
 
-    pub fn reliable_type(&self, resultado: &GuidanceResult) -> Option<String> {
-        if !self.ativo || !resultado.queried || resultado.failure.is_some() {
+    pub fn reliable_type(&self, result: &GuidanceResult) -> Option<String> {
+        if !self.active || !result.queried || result.failure.is_some() {
             return None;
         }
-        let tipo = resultado.tipo.as_deref()?;
-        if !RISK_TYPES.contains(&tipo) {
+        let kind = result.kind.as_deref()?;
+        if !RISK_TYPES.contains(&kind) {
             return None;
         }
-        if resultado.confidence < self.confidence {
+        if result.confidence < self.confidence {
             return None;
         }
-        if self.texto(tipo).trim().is_empty() {
+        if self.text(kind).trim().is_empty() {
             return None;
         }
-        Some(tipo.to_owned())
+        Some(kind.to_owned())
     }
 
-    pub fn compose(&self, tipo: Option<&str>) -> String {
-        let automatic_message = self.mensagem_automatica.clone();
-        match tipo {
-            Some(tipo) if !self.texto(tipo).trim().is_empty() => {
-                format!("{}\n\n{automatic_message}", self.texto(tipo))
+    pub fn compose(&self, kind: Option<&str>) -> String {
+        let automatic_message = self.automatic_message.clone();
+        match kind {
+            Some(kind) if !self.text(kind).trim().is_empty() => {
+                format!("{}\n\n{automatic_message}", self.text(kind))
             }
             _ => automatic_message,
         }
@@ -115,31 +115,31 @@ fn options() -> BTreeMap<String, String> {
     let mut options = BTreeMap::new();
     options.insert(
         NO_RISK.to_owned(),
-        "A conversa não indica risco imediato à saúde de ninguém: pedido de atendente/pessoa, \
-         reclamação, cobrança, orçamento, agendamento, dúvida comum, problema com serviço já \
-         feito. Falar de produto, praga, veneno ou isca SEM pessoa exposta ou animal peçonhento \
-         presente também é 'nenhum'."
+        "The conversation does not indicate an immediate risk to anyone's health: request for an \
+         agent/person, complaint, billing, quote, scheduling, ordinary question, a problem with a \
+         service already done. Talking about a product, pest, poison or bait WITHOUT an exposed \
+         person or a venomous animal present is also 'nenhum'."
             .to_owned(),
     );
     options.insert(
         INGESTION_RISK.to_owned(),
-        "Alguém engoliu, inalou, tocou ou de outra forma teve contato com produto químico, veneno, \
-         isca ou inseticida — criança, adulto ou animal de estimação. Sintomas depois da exposição \
-         (vômito, ardência, mal-estar) também entram aqui."
+        "Someone swallowed, inhaled, touched or otherwise had contact with a chemical product, \
+         poison, bait or insecticide — a child, an adult or a pet. Symptoms after exposure \
+         (vomiting, burning, malaise) also fall here."
             .to_owned(),
     );
     options.insert(
         ANIMAL_RISK.to_owned(),
-        "Escorpião, aranha, cobra, abelha/marimbondo ou outro animal peçonhento está presente no \
-         local ou picou alguém. Vale mesmo que ninguém tenha sido picado ainda (animal no berço, \
-         no quintal, dentro de casa)."
+        "A scorpion, spider, snake, bee/wasp or another venomous animal is present at the location \
+         or stung someone. It counts even if nobody has been stung yet (animal in the crib, in the \
+         yard, inside the house)."
             .to_owned(),
     );
     options.insert(
         OTHER_RISK.to_owned(),
-        "Risco imediato à saúde ou à vida que não é ingestão/contato com produto nem animal \
-         peçonhento: falta de ar, convulsão, desmaio, dor no peito, sangramento, queimadura, \
-         reação alérgica grave, mal-estar súbito."
+        "An immediate risk to health or life that is not ingestion/contact with a product nor a \
+         venomous animal: shortness of breath, seizure, fainting, chest pain, bleeding, burn, a \
+         severe allergic reaction, sudden malaise."
             .to_owned(),
     );
     options
@@ -148,7 +148,7 @@ fn options() -> BTreeMap<String, String> {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GuidanceResult {
     pub queried: bool,
-    pub tipo: Option<String>,
+    pub kind: Option<String>,
     pub confidence: f64,
     pub ms: u64,
     pub tokens: u64,
@@ -156,10 +156,10 @@ pub struct GuidanceResult {
 }
 
 impl GuidanceResult {
-    pub fn not_queried(motivo: impl Into<String>) -> Self {
+    pub fn not_queried(reason: impl Into<String>) -> Self {
         Self {
             queried: false,
-            failure: Some(motivo.into()),
+            failure: Some(reason.into()),
             ..Self::default()
         }
     }
@@ -171,21 +171,21 @@ impl GuidanceResult {
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::json!({
             "consultado": self.queried,
-            "tipo": self.tipo,
+            "tipo": self.kind,
             "confianca": self.confidence,
             "ms": self.ms,
             "tokens": self.tokens,
-            "falha": self.failure,
+            "failure": self.failure,
         })
     }
 
     pub fn summary(&self) -> String {
         if let Some(failure) = &self.failure {
-            return format!("risco não classificado ({failure})");
+            return format!("risk not classified ({failure})");
         }
         format!(
-            "risco={} (confiança {:.2})",
-            self.tipo.as_deref().unwrap_or("—"),
+            "risk={} (confidence {:.2})",
+            self.kind.as_deref().unwrap_or("—"),
             self.confidence
         )
     }

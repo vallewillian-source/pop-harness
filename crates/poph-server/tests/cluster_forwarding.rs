@@ -103,7 +103,7 @@ fn directory(label: &str) -> PathBuf {
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(directory.join("dados")).expect("pasta de dados");
+    fs::create_dir_all(directory.join("dados")).expect("data folder");
     directory
 }
 
@@ -111,12 +111,12 @@ fn prepare_instance(label: &str) -> InstanceSetup {
     let directory = directory(label);
     let mut config = HarnessConfig::default();
     config.data.directory = directory.join("dados");
-    config.admin.tokens_globais = vec![GlobalTokenConfig {
+    config.admin.global_tokens = vec![GlobalTokenConfig {
         label: "teste".to_owned(),
         hash: hash_argon2(TOKEN_GLOBAL),
     }];
-    config.validar().expect("configuração válida");
-    let store = Arc::new(Store::open(&config).expect("abre o banco"));
+    config.validate().expect("valid configuration");
+    let store = Arc::new(Store::open(&config).expect("opens the database"));
     InstanceSetup {
         store,
         config,
@@ -150,14 +150,14 @@ async fn start_instance(
     channels: Vec<EvolutionChannel>,
 ) -> TestInstance {
     let server_state = ServerState::new(Arc::clone(&setup.store), setup.config)
-        .expect("estado do servidor")
+        .expect("server state")
         .with_cluster(LiveCluster {
             path: setup.directory.join("cluster.toml"),
             config: map,
             secret: cluster_secret,
         })
         .with_evolution_channels(channels);
-    let address = listener.local_addr().expect("endereço local");
+    let address = listener.local_addr().expect("local address");
     let (shutdown, signal) = oneshot::channel();
     tokio::spawn(async move {
         let _ = poph_server::serve_at(listener, server_state, async {
@@ -182,21 +182,21 @@ async fn start_instance(
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("instância não subiu");
+    panic!("instance did not start");
 }
 
 fn client() -> Client {
     Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
-        .expect("cliente HTTP")
+        .expect("HTTP client")
 }
 
 async fn bind_listener() -> (tokio::net::TcpListener, String) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = listener.local_addr().expect("endereço local");
+        .expect("ephemeral port");
+    let address = listener.local_addr().expect("local address");
     (listener, format!("http://{address}"))
 }
 
@@ -225,7 +225,7 @@ impl TestResponse {
         );
         assert!(
             !self.raw.contains(&body_hash(SECRET.as_bytes())),
-            "hash do segredo na resposta"
+            "secret hash in the response"
         );
     }
 }
@@ -251,7 +251,7 @@ async fn request(
     }
     let response = request.send().await.expect("resposta HTTP");
     let status = response.status();
-    let raw = response.text().await.expect("corpo da resposta");
+    let raw = response.text().await.expect("response body");
     let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
     TestResponse { status, body, raw }
 }
@@ -315,7 +315,7 @@ async fn two_instances(
         .store
         .orgs()
         .create(NewOrg {
-            name: "Org da instância b".to_owned(),
+            name: "Org of instance b".to_owned(),
             slug: "org-da-instancia-b".to_owned(),
             config_json: String::new(),
         })
@@ -397,7 +397,7 @@ async fn admin_and_webhook_calls_reach_org_owner() {
         "{}",
         direct_backup.raw
     );
-    assert_eq!(direct_backup.body["formato"], json!("poph-backup-org"));
+    assert_eq!(direct_backup.body["format"], json!("poph-backup-org"));
     let backup_via_a = request(
         Method::GET,
         &format!("{}/admin/v1/orgs/{org}/backup", a.base),
@@ -408,15 +408,15 @@ async fn admin_and_webhook_calls_reach_org_owner() {
     .await;
     assert_eq!(backup_via_a.status, StatusCode::OK, "{}", backup_via_a.raw);
     assert_eq!(backup_via_a.body["org"], direct_backup.body["org"]);
-    assert_eq!(backup_via_a.body["tabelas"], direct_backup.body["tabelas"]);
+    assert_eq!(backup_via_a.body["tables"], direct_backup.body["tables"]);
     assert_eq!(
-        backup_via_a.body["org_origem"],
-        direct_backup.body["org_origem"]
+        backup_via_a.body["source_org"],
+        direct_backup.body["source_org"]
     );
 
     assert!(
         a.store.orgs().by_slug("org-da-instancia-b").is_err(),
-        "a org não pode existir no banco de `a`"
+        "the org must not exist in the database of `a`"
     );
 
     let missing = OrgId::generate();
@@ -457,8 +457,8 @@ async fn admin_and_webhook_calls_reach_org_owner() {
     )
     .await;
     assert_eq!(webhook.status, StatusCode::OK, "{}", webhook.raw);
-    assert_eq!(webhook.body["recebido"], json!(true));
-    assert_eq!(webhook.body["efeito"], json!("integracao_inexistente"));
+    assert_eq!(webhook.body["received"], json!(true));
+    assert_eq!(webhook.body["effect"], json!("integration_missing"));
 
     let other_event = json!({
         "event": "connection.update",
@@ -482,7 +482,7 @@ async fn admin_and_webhook_calls_reach_org_owner() {
     );
     assert_eq!(
         assert_no_secret.body["code"],
-        json!("webhook_nao_autorizado")
+        json!("webhook_not_authorized")
     );
 
     let logs = captured_logs();
@@ -518,9 +518,9 @@ async fn forwarding_signature_is_verified() {
         "{}",
         repeated.raw
     );
-    assert_eq!(repeated.body["code"], json!("assinatura_invalida"));
+    assert_eq!(repeated.body["code"], json!("invalid_signature"));
 
-    let body = json!({"nome": "Loja", "slug": "loja"}).to_string();
+    let body = json!({"name": "Store", "slug": "loja"}).to_string();
     let assinado = signed_headers(
         &secret,
         &Method::POST,
@@ -535,7 +535,7 @@ async fn forwarding_signature_is_verified() {
         Method::POST,
         &format!("{}/admin/v1/orgs/{org}/agents", b.base),
         Some(TOKEN_GLOBAL),
-        Some(br#"{"nome":"Outra","slug":"outra"}"#),
+        Some(br#"{"name":"Other","slug":"other"}"#),
         &assinado,
     )
     .await;
@@ -545,7 +545,7 @@ async fn forwarding_signature_is_verified() {
         "{}",
         adulterado.raw
     );
-    assert_eq!(adulterado.body["code"], json!("assinatura_invalida"));
+    assert_eq!(adulterado.body["code"], json!("invalid_signature"));
 
     let old = signed_headers(
         &secret,
@@ -559,7 +559,7 @@ async fn forwarding_signature_is_verified() {
     );
     let outside_window = request(Method::GET, &url, Some(TOKEN_GLOBAL), None, &old).await;
     assert_eq!(outside_window.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(outside_window.body["code"], json!("assinatura_invalida"));
+    assert_eq!(outside_window.body["code"], json!("invalid_signature"));
 
     let unknown = signed_headers(
         &secret,
@@ -573,7 +573,7 @@ async fn forwarding_signature_is_verified() {
     );
     let instance_unknown = request(Method::GET, &url, Some(TOKEN_GLOBAL), None, &unknown).await;
     assert_eq!(instance_unknown.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(instance_unknown.body["code"], json!("assinatura_invalida"));
+    assert_eq!(instance_unknown.body["code"], json!("invalid_signature"));
 
     let normal = request(Method::GET, &url, Some(TOKEN_GLOBAL), None, &[]).await;
     assert_eq!(normal.status, StatusCode::OK);
@@ -606,7 +606,7 @@ async fn loop_and_mismatched_map_return_421() {
         "{}",
         loop_task.raw
     );
-    assert_eq!(loop_task.body["code"], json!("rota_em_laco"));
+    assert_eq!(loop_task.body["code"], json!("forwarding_loop"));
 
     let mut other = map.clone();
     other.instance_id = "a".to_owned();
@@ -630,9 +630,9 @@ async fn loop_and_mismatched_map_return_421() {
         "{}",
         refused.raw
     );
-    assert_eq!(refused.body["code"], json!("mapa_divergente"));
+    assert_eq!(refused.body["code"], json!("map_divergent"));
     assert_eq!(
-        refused.body["details"]["fingerprint_recebido"],
+        refused.body["details"]["fingerprint_received"],
         json!(other_fingerprint)
     );
     assert_eq!(
@@ -664,9 +664,9 @@ async fn loop_and_mismatched_map_return_421() {
         "{}",
         on_wrong_instance.raw
     );
-    assert_eq!(on_wrong_instance.body["code"], json!("rota_em_laco"));
+    assert_eq!(on_wrong_instance.body["code"], json!("forwarding_loop"));
     assert_eq!(
-        on_wrong_instance.body["details"]["instancia_dona"],
+        on_wrong_instance.body["details"]["owner_instance"],
         json!("b")
     );
 
@@ -689,7 +689,7 @@ async fn unavailable_owner_returns_503() {
             slug: "org-fora-do-ar".to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
         .id;
     let map_a = map("a", &url_a, &url_b, &org.to_string(), "b");
     let a = start_instance(
@@ -715,8 +715,8 @@ async fn unavailable_owner_returns_503() {
         "{}",
         response.raw
     );
-    assert_eq!(response.body["code"], json!("instancia_fora"));
-    assert_eq!(response.body["details"]["instancia"], json!("b"));
+    assert_eq!(response.body["code"], json!("instance_outside"));
+    assert_eq!(response.body["details"]["instance"], json!("b"));
     assert_eq!(response.body["details"]["url"], json!(url_b));
     response.assert_no_secret();
 }
@@ -773,7 +773,7 @@ async fn single_instance_mode_is_unchanged() {
         "{}",
         with_peer.raw
     );
-    assert_eq!(with_peer.body["code"], json!("assinatura_invalida"));
+    assert_eq!(with_peer.body["code"], json!("invalid_signature"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -812,7 +812,7 @@ async fn nonce_distinguishes_requests_and_prevents_replay() {
         second
             .iter()
             .find(|(display_name, _)| *display_name == NONCE_HEADER),
-        "cada pedido tem de levar um nonce próprio"
+        "each request must carry its own nonce"
     );
     let um = request(Method::GET, &url, Some(TOKEN_GLOBAL), None, &first).await;
     assert_eq!(um.status, StatusCode::OK, "{}", um.raw);
@@ -820,7 +820,7 @@ async fn nonce_distinguishes_requests_and_prevents_replay() {
     assert_eq!(
         two.status,
         StatusCode::OK,
-        "pedido idêntico no mesmo segundo com nonce novo tem de passar: {}",
+        "identical request in the same second with a new nonce must pass: {}",
         two.raw
     );
 
@@ -831,13 +831,13 @@ async fn nonce_distinguishes_requests_and_prevents_replay() {
         "{}",
         repeated.raw
     );
-    assert_eq!(repeated.body["code"], json!("assinatura_invalida"));
+    assert_eq!(repeated.body["code"], json!("invalid_signature"));
     assert!(
         repeated.body["message"]
             .as_str()
             .unwrap_or_default()
             .contains("nonce"),
-        "a mensagem precisa dizer que é o nonce: {}",
+        "the message must say it is the nonce: {}",
         repeated.raw
     );
 
@@ -856,13 +856,13 @@ async fn nonce_distinguishes_requests_and_prevents_replay() {
     .collect();
     let missing = request(Method::GET, &url, Some(TOKEN_GLOBAL), None, &without_nonce).await;
     assert_eq!(missing.status, StatusCode::UNAUTHORIZED, "{}", missing.raw);
-    assert_eq!(missing.body["code"], json!("assinatura_invalida"));
+    assert_eq!(missing.body["code"], json!("invalid_signature"));
     assert!(
         missing.body["message"]
             .as_str()
             .unwrap_or_default()
             .contains("x-poph-nonce"),
-        "a mensagem precisa apontar o cabeçalho que falta: {}",
+        "the message must point to the missing header: {}",
         missing.raw
     );
 
@@ -879,13 +879,13 @@ async fn nonce_distinguishes_requests_and_prevents_replay() {
     );
     let invalid = request(Method::GET, &url, Some(TOKEN_GLOBAL), None, &malformed).await;
     assert_eq!(invalid.status, StatusCode::UNAUTHORIZED, "{}", invalid.raw);
-    assert_eq!(invalid.body["code"], json!("assinatura_invalida"));
+    assert_eq!(invalid.body["code"], json!("invalid_signature"));
     assert!(
         invalid.body["message"]
             .as_str()
             .unwrap_or_default()
-            .contains("malformado"),
-        "a mensagem precisa dizer que o nonce está malformado: {}",
+            .contains("malformed"),
+        "the message must say the nonce is malformed: {}",
         invalid.raw
     );
     invalid.assert_no_secret();
@@ -908,7 +908,7 @@ async fn cluster_listing_aggregates_instances_and_marks_unavailable_peers() {
     assert!(normal.body["next_cursor"].is_null(), "{}", normal.raw);
     assert!(
         normal.body.get("instancias").is_none(),
-        "sem `cluster=true` não pode aparecer `instancias`: {}",
+        "without `cluster=true`, `instancias` may not appear: {}",
         normal.raw
     );
 
@@ -926,22 +926,22 @@ async fn cluster_listing_aggregates_instances_and_marks_unavailable_peers() {
         .unwrap_or_else(|| panic!("items: {}", with_cluster.raw));
     assert_eq!(items.len(), 1, "{}", with_cluster.raw);
     assert_eq!(items[0]["id"], json!(org.to_string()));
-    assert_eq!(items[0]["instancia"], json!("b"));
+    assert_eq!(items[0]["instance"], json!("b"));
     assert!(with_cluster.body["next_cursor"].is_null());
-    let instances = with_cluster.body["instancias"]
+    let instances = with_cluster.body["instances"]
         .as_array()
         .unwrap_or_else(|| panic!("instancias: {}", with_cluster.raw));
     assert_eq!(instances.len(), 2, "{}", with_cluster.raw);
     let local = instances
         .iter()
         .find(|instance| instance["id"] == json!("a"))
-        .expect("instância local no relatório");
-    assert_eq!(local["situacao"], json!("local"));
+        .expect("local instance in the report");
+    assert_eq!(local["situation"], json!("local"));
     let neighbor = instances
         .iter()
         .find(|instance| instance["id"] == json!("b"))
-        .expect("instância vizinha no relatório");
-    assert_eq!(neighbor["situacao"], json!("ok"));
+        .expect("neighboring instance in the report");
+    assert_eq!(neighbor["situation"], json!("ok"));
     assert_eq!(neighbor["orgs"], json!(1));
     with_cluster.assert_no_secret();
 
@@ -953,7 +953,7 @@ async fn cluster_listing_aggregates_instances_and_marks_unavailable_peers() {
             slug: "org-local-hr50b2".to_owned(),
             config_json: String::new(),
         })
-        .expect("cria org local")
+        .expect("creates local org")
         .id;
 
     drop(b);
@@ -969,19 +969,17 @@ async fn cluster_listing_aggregates_instances_and_marks_unavailable_peers() {
     let items = on_failure.body["items"].as_array().expect("items");
     assert_eq!(items.len(), 1, "{}", on_failure.raw);
     assert_eq!(items[0]["id"], json!(local_org.to_string()));
-    assert_eq!(items[0]["instancia"], json!("a"));
-    let instances = on_failure.body["instancias"]
-        .as_array()
-        .expect("instancias");
+    assert_eq!(items[0]["instance"], json!("a"));
+    let instances = on_failure.body["instances"].as_array().expect("instancias");
     let neighbor = instances
         .iter()
         .find(|instance| instance["id"] == json!("b"))
-        .expect("instância vizinha no relatório");
-    assert_eq!(neighbor["situacao"], json!("inacessivel"));
+        .expect("neighboring instance in the report");
+    assert_eq!(neighbor["situation"], json!("unreachable"));
     assert_eq!(neighbor["orgs"], json!(0));
     assert!(
-        neighbor["mensagem"].as_str().unwrap_or_default().len() > 5,
-        "a instância fora do ar precisa de mensagem: {}",
+        neighbor["message"].as_str().unwrap_or_default().len() > 5,
+        "the instance that is down needs a message: {}",
         on_failure.raw
     );
     on_failure.assert_no_secret();
@@ -1016,7 +1014,11 @@ async fn cluster_listing_counts_active_agents_per_instance() {
             },
         )
         .expect("cria o agente inativo em b");
-    let read = b.store.agents().get(org, inactive.id).expect("lê o agente");
+    let read = b
+        .store
+        .agents()
+        .get(org, inactive.id)
+        .expect("reads the agent");
     b.store
         .agents()
         .update(
@@ -1038,7 +1040,7 @@ async fn cluster_listing_counts_active_agents_per_instance() {
             slug: "org-local-cf03a".to_owned(),
             config_json: String::new(),
         })
-        .expect("cria org local")
+        .expect("creates local org")
         .id;
     a.store
         .agents()
@@ -1068,18 +1070,18 @@ async fn cluster_listing_counts_active_agents_per_instance() {
         .iter()
         .find(|item| item["id"] == json!(org.to_string()))
         .unwrap_or_else(|| panic!("org de b fora da listagem: {}", with_cluster.raw));
-    assert_eq!(remote["instancia"], json!("b"), "{}", with_cluster.raw);
+    assert_eq!(remote["instance"], json!("b"), "{}", with_cluster.raw);
     assert_eq!(
         remote["agents_active_count"],
         json!(2),
-        "a contagem da org de b tem de vir no payload remoto, sem o inativo: {}",
+        "the org count of b must come in the remote payload, without the inactive one: {}",
         with_cluster.raw
     );
     let local = items
         .iter()
         .find(|item| item["id"] == json!(local_org.to_string()))
         .unwrap_or_else(|| panic!("org local fora da listagem: {}", with_cluster.raw));
-    assert_eq!(local["instancia"], json!("a"), "{}", with_cluster.raw);
+    assert_eq!(local["instance"], json!("a"), "{}", with_cluster.raw);
     assert_eq!(
         local["agents_active_count"],
         json!(1),
@@ -1089,27 +1091,27 @@ async fn cluster_listing_counts_active_agents_per_instance() {
     with_cluster.assert_no_secret();
 }
 
-const TEST_FLOW: &str = r#"fluxo(
-    id = "agendar_visita",
-    nome = "Agendar visita",
-    descricao = "Marca uma visita técnica no endereço do cliente.",
-    inicio = "coleta",
-    gatilho = gatilho(
-        quando = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-        nao_quando = "Só quer saber preço ou prazo, sem pedir visita.",
-        exemplos = ["queria agendar uma visita", "pode vir aqui amanhã?"],
+const TEST_FLOW: &str = r#"flow(
+    id = "schedule_visit",
+    name = "Schedule visit",
+    description = "Schedules a technical visit at the client address.",
+    start = "collect",
+    trigger = trigger(
+        when = "The client wants to schedule, reschedule or cancel a technical visit.",
+        not_when = "They only want to know the price or deadline, without asking for a visit.",
+        examples = ["I wanted to schedule a visit", "can you come here tomorrow?"],
     ),
 )
 
-etapa(
-    id = "coleta",
-    nome = "Coletar dados",
-    instrucao = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
-    campos = [
-        campo("endereco", "Endereço completo", tipo = "texto", obrigatorio = True),
+step(
+    id = "collect",
+    name = "Collect data",
+    instruction = "Ask for the address and the preferred period. One question at a time.",
+    fields = [
+        field("address", "Full address", kind = "text", required = True),
     ],
-    acoes = [
-        acao("confirmar", "Dados completos", exige = ["endereco"], vai_para = fim("concluida", resultado = "Visita agendada")),
+    actions = [
+        action("confirm", "Complete data", requires = ["address"], goes_to = end("completed", result = "Visit scheduled")),
     ],
 )
 "#;
@@ -1121,7 +1123,7 @@ async fn flow_and_case_routes_are_forwarded_to_owner() {
 
     assert!(
         a.store.orgs().by_slug("org-da-instancia-b").is_err(),
-        "a org não pode existir no banco de `a`"
+        "the org must not exist in the database of `a`"
     );
 
     let body = json!({"source": TEST_FLOW}).to_string();
@@ -1169,22 +1171,22 @@ async fn flow_and_case_routes_are_forwarded_to_owner() {
     )
     .await;
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.raw);
-    assert_eq!(created.body["slug"], json!("agendar_visita"));
+    assert_eq!(created.body["slug"], json!("schedule_visit"));
     assert!(
         b.store
             .flows()
-            .by_slug(org, "agendar_visita")
+            .by_slug(org, "schedule_visit")
             .expect("consulta em b")
             .is_some(),
-        "o fluxo criado por `a` tem de existir em `b`"
+        "the flow created by `a` must exist in `b`"
     );
     assert!(
         a.store
             .flows()
-            .by_slug(org, "agendar_visita")
+            .by_slug(org, "schedule_visit")
             .expect("consulta em a")
             .is_none(),
-        "`a` não grava nada: a org nem existe no banco dela"
+        "`a` writes nothing: the org does not even exist in its database"
     );
 
     let agent = request(
@@ -1192,7 +1194,7 @@ async fn flow_and_case_routes_are_forwarded_to_owner() {
         &format!("{}{root}/agents", a.base),
         Some(TOKEN_GLOBAL),
         Some(
-            json!({"name": "Atendente fictício", "slug": "atendente-ficticio"})
+            json!({"name": "Fictional attendant", "slug": "atendente-ficticio"})
                 .to_string()
                 .as_bytes(),
         ),
@@ -1200,7 +1202,7 @@ async fn flow_and_case_routes_are_forwarded_to_owner() {
     )
     .await;
     assert_eq!(agent.status, StatusCode::CREATED, "{}", agent.raw);
-    let agent_id = agent.body["id"].as_str().expect("id do agente").to_owned();
+    let agent_id = agent.body["id"].as_str().expect("agent id").to_owned();
     let conversation = request(
         Method::POST,
         &format!("{}{root}/agents/{agent_id}/test-chat", a.base),
@@ -1218,7 +1220,7 @@ async fn flow_and_case_routes_are_forwarded_to_owner() {
 
     let cases_via_a = request(
         Method::GET,
-        &format!("{}{root}/fichas", a.base),
+        &format!("{}{root}/cases", a.base),
         Some(TOKEN_GLOBAL),
         None,
         &[],
@@ -1228,11 +1230,11 @@ async fn flow_and_case_routes_are_forwarded_to_owner() {
     let items = cases_via_a.body["items"]
         .as_array()
         .expect("lista de Fichas");
-    assert_eq!(items.len(), 1, "a conversa de teste abriu uma Ficha");
-    let service_case = items[0]["id"].as_str().expect("id da Ficha").to_owned();
+    assert_eq!(items.len(), 1, "the test conversation opened a Case");
+    let service_case = items[0]["id"].as_str().expect("Case id").to_owned();
     let cases_on_owner = request(
         Method::GET,
-        &format!("{}{root}/fichas", b.base),
+        &format!("{}{root}/cases", b.base),
         Some(TOKEN_GLOBAL),
         None,
         &[],
@@ -1242,7 +1244,7 @@ async fn flow_and_case_routes_are_forwarded_to_owner() {
 
     let closed = request(
         Method::POST,
-        &format!("{}{root}/fichas/{service_case}/close", a.base),
+        &format!("{}{root}/cases/{service_case}/close", a.base),
         Some(TOKEN_GLOBAL),
         None,
         &[("if-match", "1".to_owned())],
@@ -1253,7 +1255,7 @@ async fn flow_and_case_routes_are_forwarded_to_owner() {
     let on_owner = b
         .store
         .cases()
-        .get(org, service_case.parse().expect("id da Ficha"))
+        .get(org, service_case.parse().expect("Case id"))
         .expect("Ficha em b");
     assert_eq!(on_owner.status, RecordStatus::Closed);
     assert_eq!(
@@ -1271,11 +1273,11 @@ async fn flow_and_case_routes_are_forwarded_to_owner() {
             .expect("conversas em b")
             .len(),
         1,
-        "a conversa também fecha, mas fica no histórico"
+        "the conversation closes too, but it stays in the history"
     );
 
     assert!(
         a.store.orgs().get(org).is_err(),
-        "a org não pode passar a existir em `a`"
+        "the org may not start existing in `a`"
     );
 }

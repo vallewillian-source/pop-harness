@@ -24,7 +24,7 @@ import {
     connectionLabel,
     type WhatsappState,
     type WhatsappFailure,
-    type Integracao,
+    type Integration,
     type WhatsappQr,
 } from "../api/integrations";
 import { useI18n } from "../i18n";
@@ -41,8 +41,8 @@ function withoutDescribedBy(control: SofaFieldControlProps) {
 
 export const NUMBER_WHATSAPP = /^\d{10,15}$/;
 
-function classConnection(estado: string): string {
-    switch (estado) {
+function classConnection(state: string): string {
+    switch (state) {
         case "connected":
             return "poph-status--active";
         case "awaiting_scan":
@@ -56,15 +56,15 @@ function classConnection(estado: string): string {
 
 export type PanelWhatsAppProps = {
     org: string;
-    agente: string;
-    integracao: Integracao;
-    onUpdateIntegration: (integracao: Integracao) => void;
+    agent: string;
+    integration: Integration;
+    onUpdateIntegration: (integration: Integration) => void;
 };
 
 export function PanelWhatsApp({
     org,
-    agente,
-    integracao,
+    agent,
+    integration,
     onUpdateIntegration,
 }: PanelWhatsAppProps) {
     const { translate: t } = useI18n();
@@ -77,36 +77,36 @@ export function PanelWhatsApp({
     const [failure, setFailure] = useState<WhatsappFailure | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const [loopActive, setLoopActive] = useState(false);
-    const [numero, setNumber] = useState("");
+    const [number, setNumber] = useState("");
     const [errorNumber, setErrorNumber] = useState<string | null>(null);
 
-    const versao = integracao.version;
-    const id = integracao.id;
-    const estado = stateLive?.connection_state ?? integracao.connection_state;
-    const waitingRead = estado === "awaiting_scan";
+    const version = integration.version;
+    const id = integration.id;
+    const state = stateLive?.connection_state ?? integration.connection_state;
+    const waitingRead = state === "awaiting_scan";
 
-    const integrationRef = useRef(integracao);
-    integrationRef.current = integracao;
+    const integrationRef = useRef(integration);
+    integrationRef.current = integration;
 
     const rereadAfterConflict = useCallback(async () => {
         try {
-            const current = await getIntegration(org, agente, id);
+            const current = await getIntegration(org, agent, id);
             onUpdateIntegration(current);
             setFailure({
-                texto: t("integrations.whatsappConflictText", { version: current.version }),
+                text: t("integrations.whatsappConflictText", { version: current.version }),
                 code: "version_conflict",
                 hint: t("integrations.whatsappConflictTip"),
             });
         } catch {
             setFailure({
-                texto: t("integrations.whatsappConflictRereadFailed"),
+                text: t("integrations.whatsappConflictRereadFailed"),
                 code: "version_conflict",
             });
         }
-    }, [org, agente, id, onUpdateIntegration, t]);
+    }, [org, agent, id, onUpdateIntegration, t]);
 
     async function conectar() {
-        const typed = numero.trim();
+        const typed = number.trim();
         if (typed !== "" && !NUMBER_WHATSAPP.test(typed)) {
             setErrorNumber(t("integrations.whatsappPhoneInvalid"));
             return;
@@ -118,9 +118,9 @@ export function PanelWhatsApp({
         try {
             const response = await generateWhatsappQr(
                 org,
-                agente,
+                agent,
                 id,
-                versao,
+                version,
                 typed === "" ? undefined : typed,
             );
             setQr(response);
@@ -160,7 +160,7 @@ export function PanelWhatsApp({
         setQuerying(true);
         setFailure(null);
         try {
-            const response = await readWhatsappState(org, agente, id);
+            const response = await readWhatsappState(org, agent, id);
             setStateLive(response);
             onUpdateIntegration({
                 ...integrationRef.current,
@@ -179,7 +179,7 @@ export function PanelWhatsApp({
         } finally {
             setQuerying(false);
         }
-    }, [org, agente, id, onUpdateIntegration, t]);
+    }, [org, agent, id, onUpdateIntegration, t]);
 
     useEffect(() => {
         if (!loopActive || !waitingRead) return;
@@ -193,7 +193,7 @@ export function PanelWhatsApp({
                 setNotice(t("integrations.whatsappPollingStoppedNotice"));
                 return;
             }
-            void readWhatsappState(org, agente, id)
+            void readWhatsappState(org, agent, id)
                 .then((response) => {
                     if (!live) return;
                     setStateLive(response);
@@ -223,15 +223,15 @@ export function PanelWhatsApp({
             live = false;
             window.clearInterval(interval);
         };
-    }, [loopActive, waitingRead, org, agente, id, onUpdateIntegration, t]);
+    }, [loopActive, waitingRead, org, agent, id, onUpdateIntegration, t]);
 
-    async function desconectar() {
+    async function disconnect() {
         setConfirmingDisconnection(false);
         setDisconnecting(true);
         setFailure(null);
         setNotice(null);
         try {
-            const response = await disconnectWhatsapp(org, agente, id, versao);
+            const response = await disconnectWhatsapp(org, agent, id, version);
             setLoopActive(false);
             setQr(null);
             setStateLive({
@@ -262,12 +262,12 @@ export function PanelWhatsApp({
         <div className="poph-whatsapp">
             <div className="poph-whatsapp__state">
                 <span className="poph-mono-muted">{id}</span>
-                <span className={`poph-status ${classConnection(estado)}`}>
+                <span className={`poph-status ${classConnection(state)}`}>
                     <span className="poph-status__point" aria-hidden="true" />
-                    {connectionLabel(estado)}
+                    {connectionLabel(state)}
                 </span>
                 <span className="poph-mono-muted">
-                    {integracao["tem_segredo"]
+                    {integration["has_secret"]
                         ? t("integrations.whatsappSecretSaved")
                         : t("integrations.whatsappNoSecret")}
                 </span>
@@ -287,11 +287,11 @@ export function PanelWhatsApp({
                 {(control) => (
                     <SofaInput
                         {...withoutDescribedBy(control)}
-                        value={numero}
+                        value={number}
                         inputMode="numeric"
                         autoComplete="off"
                         placeholder="5511999998888"
-                        onChange={(evento) => setNumber(evento.target.value)}
+                        onChange={(event) => setNumber(event.target.value)}
                     />
                 )}
             </SofaField>
@@ -326,7 +326,7 @@ export function PanelWhatsApp({
                         setConfirmingDisconnection(true);
                     }}
                     loading={disconnecting}
-                    disabled={estado === "disconnected"}
+                    disabled={state === "disconnected"}
                 >
                     {t("integrations.whatsappDisconnectDevice")}
                 </SofaButton>
@@ -345,7 +345,7 @@ export function PanelWhatsApp({
 
             {failure && (
                 <SofaBanner tone="danger" title={t("integrations.whatsappOperationErrorTitle")}>
-                    <span>{failure.texto}</span>
+                    <span>{failure.text}</span>
                     {failure.hint && <div className="poph-whatsapp__hint">{failure.hint}</div>}
                     {failure.code && (
                         <div className="poph-mono-muted poph-whatsapp__hint">
@@ -385,7 +385,7 @@ export function PanelWhatsApp({
                         </span>
                     </div>
                 </div>
-            ) : qr?.state === "open" || estado === "connected" ? (
+            ) : qr?.state === "open" || state === "connected" ? (
                 <SofaBanner tone="success" title={t("integrations.whatsappConnectedBannerTitle")}>
                     {t("integrations.whatsappConnectedBannerBody")}
                 </SofaBanner>
@@ -427,7 +427,7 @@ export function PanelWhatsApp({
                             variant="danger"
                             icon={<IconLogOut aria-hidden="true" />}
                             loading={disconnecting}
-                            onClick={() => void desconectar()}
+                            onClick={() => void disconnect()}
                         >
                             {t("integrations.whatsappDisconnectConfirm")}
                         </SofaButton>

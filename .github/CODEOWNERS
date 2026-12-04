@@ -1,5 +1,5 @@
-# Quem é pedido como revisor automaticamente. Troque para um time quando existir.
+# Who is requested as a reviewer automatically. Switch to a team once one exists.
 *                      @vallewillian-source
 /crates/poph-store/migrations/   @vallewillian-source
-/docs/DECISOES.md      @vallewillian-source
+/docs/DECISIONS.md      @vallewillian-source
 /SECURITY.md           @vallewillian-source

@@ -1,0 +1,13 @@
+Deletes the org. If it has content, requires `--force` and deletes everything with it
+
+Usage: poph org delete [OPTIONS] <ORG>
+
+Arguments:
+  <ORG>  Org id (UUID v7) or slug
+
+Options:
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --force          Confirms the deletion when the org has content (agents, categories, departments, tokens)
+      --json           JSON output (stable format)
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

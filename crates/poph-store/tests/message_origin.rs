@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use poph_store::backup::ImportTarget;
 use poph_store::migrations::{HARNESS_MIGRATIONS, migrate};
 use poph_store::{
-    Conversa, Direction, NewAgent, NewConversation, NewMessage, NewOrg, NewOutboxItem, Org, Origin,
-    Page, Role, Store,
+    Conversation, Direction, NewAgent, NewConversation, NewMessage, NewOrg, NewOutboxItem, Org,
+    Origin, Page, Role, Store,
 };
 use poph_types::{ConversationId, MessageId, TurnId};
 use serde_json::Value;
@@ -21,11 +21,11 @@ impl Scenario {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let folder =
-            std::env::temp_dir().join(format!("poph-origem-{label}-{}-{n}", std::process::id()));
+            std::env::temp_dir().join(format!("poph-origin-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco");
+            .expect("opens the database");
         Self {
             folder,
             store: Some(store),
@@ -33,7 +33,7 @@ impl Scenario {
     }
 
     fn store(&self) -> &Store {
-        self.store.as_ref().expect("store viva")
+        self.store.as_ref().expect("live store")
     }
 }
 
@@ -44,7 +44,7 @@ impl Drop for Scenario {
     }
 }
 
-fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
+fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversation) {
     let org = store
         .orgs()
         .create(NewOrg {
@@ -52,7 +52,7 @@ fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
             slug: slug.to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org");
+        .expect("creates the org");
     let agent = store
         .agents()
         .create(
@@ -63,7 +63,7 @@ fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
                 ..NewAgent::default()
             },
         )
-        .expect("cria o agente");
+        .expect("creates the agent");
     let conversation = store
         .conversations()
         .create(
@@ -71,23 +71,23 @@ fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversa) {
             NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                canal: "cli".to_owned(),
-                peer_externo: Some("cliente-1".to_owned()),
+                channel: "cli".to_owned(),
+                external_peer: Some("client-1".to_owned()),
                 target_department: None,
             },
         )
-        .expect("cria a conversa");
+        .expect("creates the conversation");
     (org, conversation)
 }
 
-fn output_from_agent(conversation: ConversationId, texto: &str) -> NewMessage {
+fn output_from_agent(conversation: ConversationId, text: &str) -> NewMessage {
     NewMessage {
         conversation_id: conversation,
         direction: Direction::Outbound,
         role: Role::Assistant,
-        origin: Origin::Agente,
+        origin: Origin::Agent,
         author_name: None,
-        texto: texto.to_owned(),
+        text: text.to_owned(),
         attachments_json: "[]".to_owned(),
         external_id: None,
         turn_id: None,
@@ -95,71 +95,71 @@ fn output_from_agent(conversation: ConversationId, texto: &str) -> NewMessage {
 }
 
 fn raw_row(store: &Store, id: MessageId) -> (String, Option<String>) {
-    let conn = rusqlite::Connection::open(store.harness_path()).expect("abre o banco");
+    let conn = rusqlite::Connection::open(store.harness_path()).expect("opens the database");
     conn.query_row(
         "SELECT origin, author_name FROM messages WHERE id = ?1",
         [id.to_string()],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )
-    .expect("lê a linha")
+    .expect("reads the row")
 }
 
 #[test]
 fn turn_message_remains_agent_without_author() {
-    let scenario = Scenario::new("turno");
+    let scenario = Scenario::new("turn");
     let store = scenario.store();
-    let (org, conversation) = org_and_conversation(store, "turno");
+    let (org, conversation) = org_and_conversation(store, "turn");
 
     let stored = store
         .messages()
-        .write(org.id, output_from_agent(conversation.id, "olá"))
-        .expect("grava");
-    assert_eq!(stored.origin, Origin::Agente);
+        .write(org.id, output_from_agent(conversation.id, "hello"))
+        .expect("records");
+    assert_eq!(stored.origin, Origin::Agent);
     assert_eq!(stored.author_name, None);
     assert_eq!(
         raw_row(store, stored.id),
         ("agent".to_owned(), None),
-        "o banco guarda `agent` e autor nulo"
+        "the database stores `agent` and a null author"
     );
 
-    let turno = TurnId::generate();
+    let turn = TurnId::generate();
     let (with_output, _item) = store
         .messages()
         .write_with_output(
             org.id,
             NewMessage {
-                turn_id: Some(turno),
-                ..output_from_agent(conversation.id, "resposta do turno")
+                turn_id: Some(turn),
+                ..output_from_agent(conversation.id, "turn reply")
             },
             NewOutboxItem {
                 conversation_id: conversation.id,
-                turn_id: turno,
+                turn_id: turn,
                 seq: 0,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: "{}".to_owned(),
             },
         )
-        .expect("grava com saída");
-    assert_eq!(with_output.origin, Origin::Agente);
+        .expect("records with outbox");
+    assert_eq!(with_output.origin, Origin::Agent);
     assert_eq!(with_output.author_name, None);
     assert_eq!(raw_row(store, with_output.id), ("agent".to_owned(), None));
 
     let read_rows = store
         .messages()
         .list(org.id, conversation.id, Page::default())
-        .expect("lista");
+        .expect("list");
     assert_eq!(read_rows.len(), 2);
     assert!(
         read_rows
             .iter()
-            .all(|m| m.origin == Origin::Agente && m.author_name.is_none())
+            .all(|m| m.origin == Origin::Agent && m.author_name.is_none())
     );
 }
 
 #[test]
 fn human_response_goes_and_returns_in_backup_with_author() {
-    let origin = Scenario::new("backup-origem");
-    let (org, conversation) = org_and_conversation(origin.store(), "humano");
+    let origin = Scenario::new("backup-origin");
+    let (org, conversation) = org_and_conversation(origin.store(), "human");
     let human = origin
         .store()
         .messages()
@@ -167,82 +167,82 @@ fn human_response_goes_and_returns_in_backup_with_author() {
             org.id,
             NewMessage {
                 origin: Origin::Human,
-                author_name: Some("Ana Atendente".to_owned()),
-                ..output_from_agent(conversation.id, "*[Ana Atendente]*: posso ajudar")
+                author_name: Some("Ana Attendant".to_owned()),
+                ..output_from_agent(conversation.id, "*[Ana Attendant]*: can I help")
             },
         )
-        .expect("grava a resposta humana");
+        .expect("records the human response");
     assert_eq!(
         raw_row(origin.store(), human.id),
-        ("human".to_owned(), Some("Ana Atendente".to_owned()))
+        ("human".to_owned(), Some("Ana Attendant".to_owned()))
     );
 
     let snapshot = origin
         .store()
         .org_snapshot(org.id, true)
-        .expect("retrato da org");
+        .expect("org snapshot");
     let row = snapshot.tables["messages"]
         .iter()
         .find(|row| row["id"] == Value::String(human.id.to_string()))
-        .expect("a mensagem humana está no arquivo");
+        .expect("the human message is in the file");
     assert_eq!(row["origin"], Value::String("human".to_owned()));
     assert_eq!(
         row["author_name"],
-        Value::String("Ana Atendente".to_owned())
+        Value::String("Ana Attendant".to_owned())
     );
 
-    let destination = Scenario::new("backup-destino");
+    let destination = Scenario::new("backup-destination");
     destination
         .store()
         .import_snapshot(snapshot, ImportTarget::Origin)
-        .expect("importa o arquivo");
+        .expect("imports the file");
 
     let read_rows = destination
         .store()
         .messages()
         .list(org.id, conversation.id, Page::default())
-        .expect("lista no destino");
+        .expect("list at the destination");
     assert_eq!(read_rows.len(), 1);
     assert_eq!(read_rows[0].origin, Origin::Human);
-    assert_eq!(read_rows[0].author_name.as_deref(), Some("Ana Atendente"));
+    assert_eq!(read_rows[0].author_name.as_deref(), Some("Ana Attendant"));
 }
 
 #[test]
 fn old_backup_without_columns_imports_as_agent() {
-    let origin = Scenario::new("backup-antigo-origem");
-    let (org, conversation) = org_and_conversation(origin.store(), "antigo");
+    let origin = Scenario::new("old-backup-origin");
+    let (org, conversation) = org_and_conversation(origin.store(), "old");
     origin
         .store()
         .messages()
         .write(
             org.id,
-            output_from_agent(conversation.id, "mensagem de antes da MX-03"),
+            output_from_agent(conversation.id, "message from before MX-03"),
         )
-        .expect("grava");
+        .expect("records");
 
     let mut snapshot = origin
         .store()
         .org_snapshot(org.id, true)
-        .expect("retrato da org");
-    for row in snapshot.tables.get_mut("messages").expect("tem mensagens") {
-        let object = row.as_object_mut().expect("linha é objeto");
+        .expect("org snapshot");
+    for row in snapshot.tables.get_mut("messages").expect("has messages") {
+        let object = row.as_object_mut().expect("row is an object");
         object.remove("origin");
         object.remove("author_name");
     }
 
-    let destination = Scenario::new("backup-antigo-destino");
+    let destination = Scenario::new("old-backup-destination");
     destination
         .store()
         .import_snapshot(snapshot, ImportTarget::Origin)
-        .expect("importa o arquivo antigo");
+        .expect("imports the old file");
 
     let read_rows = destination
         .store()
         .messages()
         .list(org.id, conversation.id, Page::default())
-        .expect("lista no destino");
+        .expect("list at the destination");
     assert_eq!(read_rows.len(), 1);
-    assert_eq!(read_rows[0].origin, Origin::Agente);
+    assert_eq!(read_rows[0].origin, Origin::Agent);
     assert_eq!(read_rows[0].author_name, None);
 }
 
@@ -251,39 +251,40 @@ fn origin_migration_keeps_messages_that_already_existed() {
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let folder =
-        std::env::temp_dir().join(format!("poph-origem-migracao-{}-{n}", std::process::id()));
+        std::env::temp_dir().join(format!("poph-origin-migration-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).expect("cria a pasta");
+    fs::create_dir_all(&folder).expect("creates the folder");
     let path = folder.join("harness.db");
-    let conn = rusqlite::Connection::open(&path).expect("abre o banco");
+    let conn = rusqlite::Connection::open(&path).expect("opens the database");
 
-    migrate(&conn, "harness.db", &path, &HARNESS_MIGRATIONS[..2], 1).expect("migra até a 2");
+    migrate(&conn, "harness.db", &path, &HARNESS_MIGRATIONS[..2], 1).expect("migrates up to 2");
     conn.execute_batch("PRAGMA foreign_keys = OFF;")
-        .expect("desliga a checagem");
+        .expect("disables the check");
     conn.execute_batch(
         "INSERT INTO messages (id, org_id, conversation_id, direction, role, text, created_at)
-            VALUES ('m-1', 'org-1', 'conv-1', 'out', 'assistant', 'primeira', 10),
-                   ('m-2', 'org-1', 'conv-1', 'in', 'user', 'segunda', 20);",
+            VALUES ('m-1', 'org-1', 'conv-1', 'out', 'assistant', 'first', 10),
+                   ('m-2', 'org-1', 'conv-1', 'in', 'user', 'second', 20);",
     )
-    .expect("grava mensagens no formato antigo");
+    .expect("writes messages in the old format");
 
-    let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migra até a 3");
+    let report =
+        migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates up to 3");
     assert_eq!(report.version_before, 2);
     assert_eq!(report.version_after, poph_store::harness_target_version());
 
     let total: i64 = conn
         .query_row("SELECT count(*) FROM messages", [], |row| row.get(0))
-        .expect("conta");
-    assert_eq!(total, 2, "nenhuma linha perdida");
+        .expect("counts");
+    assert_eq!(total, 2, "no row lost");
 
     let rows: Vec<(String, String, Option<String>)> = {
         let mut statement = conn
             .prepare("SELECT id, origin, author_name FROM messages ORDER BY id")
-            .expect("prepara");
+            .expect("prepares");
         statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-            .expect("consulta")
-            .map(|r| r.expect("linha"))
+            .expect("query")
+            .map(|r| r.expect("row"))
             .collect()
     };
     assert_eq!(
@@ -292,7 +293,7 @@ fn origin_migration_keeps_messages_that_already_existed() {
             ("m-1".to_owned(), "agent".to_owned(), None),
             ("m-2".to_owned(), "agent".to_owned(), None),
         ],
-        "as mensagens antigas ganham `agent` e autor nulo"
+        "the old messages get `agent` and a null author"
     );
 
     let refused = conn.execute(
@@ -302,7 +303,7 @@ fn origin_migration_keeps_messages_that_already_existed() {
     );
     assert!(
         refused.is_err(),
-        "origem fora do conjunto deve ser recusada"
+        "an origin outside the set must be refused"
     );
 
     drop(conn);

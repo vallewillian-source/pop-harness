@@ -1,6 +1,5 @@
 
-import { afterEach, describe, expect, it } from "vitest";
-import { setLocale } from "../i18n";
+import { describe, expect, it } from "vitest";
 import {
     attachmentPath,
     agentFilePath,
@@ -12,47 +11,47 @@ import {
     sendLabel,
 } from "./testFile";
 
-describe("nomeDoCabecalho", () => {
-    it("prefere filename* em UTF-8 (acento e espaço)", () => {
+describe("headerName", () => {
+    it("prefers filename* in UTF-8 (accent and space)", () => {
         expect(
-            headerName("inline; filename=\"Laudo HR46b\"; filename*=UTF-8''Laudo%20HR46b"),
-        ).toBe("Laudo HR46b");
-        expect(headerName("attachment; filename*=UTF-8''Procedimento%20de%20entrega%20(v2).pdf")).toBe(
-            "Procedimento de entrega (v2).pdf",
+            headerName("inline; filename=\"Report HR46b\"; filename*=UTF-8''Report%20HR46b"),
+        ).toBe("Report HR46b");
+        expect(headerName("attachment; filename*=UTF-8''Delivery%20procedure%20(v2).pdf")).toBe(
+            "Delivery procedure (v2).pdf",
         );
     });
 
-    it("cai para filename entre aspas quando não há filename*", () => {
+    it("falls back to the quoted filename when there is no filename*", () => {
         expect(headerName('attachment; filename="a b.pdf"')).toBe("a b.pdf");
     });
 
-    it("aceita filename sem aspas e desfaz a barra no nome", () => {
-        expect(headerName("attachment; filename=laudo.png")).toBe("laudo.png");
+    it("accepts an unquoted filename and undoes the escape in the name", () => {
+        expect(headerName("attachment; filename=report.png")).toBe("report.png");
         expect(headerName('attachment; filename="x\\"y.pdf"')).toBe('x"y.pdf');
     });
 
-    it("percentual malformado cai para o filename simples", () => {
-        expect(headerName("attachment; filename=\"seguro.pdf\"; filename*=UTF-8''%E0%A4%A")).toBe(
-            "seguro.pdf",
+    it("a malformed percent escapes falls back to the plain filename", () => {
+        expect(headerName("attachment; filename=\"safe.pdf\"; filename*=UTF-8''%E0%A4%A")).toBe(
+            "safe.pdf",
         );
     });
 
-    it("sem cabeçalho ou sem nome devolve null", () => {
+    it("with no header or no name returns null", () => {
         expect(headerName(null)).toBeNull();
         expect(headerName("inline")).toBeNull();
     });
 });
 
-describe("caminhoDoAnexo", () => {
-    it("monta o caminho com org, agente, conversa, mensagem e anexo, escapados", () => {
+describe("attachmentPath", () => {
+    it("builds the path with org, agent, conversation, message and attachment, escaped", () => {
         expect(attachmentPath("org 1", "ag/1", "conv_1", "m1", "anx_1")).toBe(
             "/admin/v1/orgs/org%201/agents/ag%2F1/test-chat/conv_1/messages/m1/attachments/anx_1/content",
         );
     });
 });
 
-describe("podeVerNaTela", () => {
-    it("só imagem tem prévia; PDF e Office não", () => {
+describe("canSeeOnScreen", () => {
+    it("only an image has a preview; PDF and Office do not", () => {
         expect(canSeeOnScreen("image/png")).toBe(true);
         expect(canSeeOnScreen("IMAGE/JPEG")).toBe(true);
         expect(canSeeOnScreen("image/webp")).toBe(true);
@@ -62,15 +61,15 @@ describe("podeVerNaTela", () => {
     });
 });
 
-describe("lerComoDataUrl", () => {
-    it("converte os bytes em data URL com o tipo gravado", async () => {
+describe("readAsDataUrl", () => {
+    it("converts the bytes into a data URL with the recorded type", async () => {
         const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
         const file = await new Response(bytes).blob();
         const url = await readAsDataUrl(file, "image/png");
         expect(url).toBe("data:image/png;base64,iVBORw0KGgo=");
     });
 
-    it("funciona com arquivo maior que um pedaço de conversão", async () => {
+    it("works with a file larger than one conversion chunk", async () => {
         const bytes = new Uint8Array(0x8000 * 2 + 5).fill(7);
         const file = await new Response(bytes).blob();
         const url = await readAsDataUrl(file, "image/gif");
@@ -79,66 +78,51 @@ describe("lerComoDataUrl", () => {
     });
 });
 
-describe("caminhoDoArquivoDoAgente (HR-46e)", () => {
-    it("usa o arquivo_id da biblioteca, não o id do item da fila", () => {
+describe("agentFilePath (HR-46e)", () => {
+    it("uses the library file_id, not the queue item id", () => {
         expect(agentFilePath("org_1", "ag_1", "arq_9")).toBe(
             "/admin/v1/orgs/org_1/agents/ag_1/files/arq_9/content",
         );
     });
 });
 
-describe("origens de arquivo (HR-46e)", () => {
-    it("o arquivo do agente sai da biblioteca, com a chave do item e a origem 'agente'", () => {
+describe("file origins (HR-46e)", () => {
+    it("the agent file comes from the library, with the item key and the 'agent' origin", () => {
         const origin = agentFileOrigin("org_1", "ag_1", {
             id: "env_1",
-            "arquivo_id": "arq_9",
-            name: "Catalogo.pdf",
+            "file_id": "arq_9",
+            name: "Catalog.pdf",
             mime: "application/pdf",
         });
         expect(origin).toEqual({
-            chave: "envio:env_1",
-            nome: "Catalogo.pdf",
+            key: "send:env_1",
+            name: "Catalog.pdf",
             mime: "application/pdf",
-            de: "agente",
+            from: "agent",
             "path": "/admin/v1/orgs/org_1/agents/ag_1/files/arq_9/content",
         });
     });
 
-    it("o anexo do cliente sai do histórico da conversa, com a origem 'cliente'", () => {
+    it("the client attachment comes from the conversation history, with the 'client' origin", () => {
         const origin = clientAttachmentOrigin("org_1", "ag_1", "conv_1", "m1", {
             id: "anx_1",
-            name: "laudo.png",
+            name: "report.png",
             mime: "image/png",
         });
-        expect(origin.de).toBe("cliente");
-        expect(origin.chave).toBe("anexo:anx_1");
+        expect(origin.from).toBe("client");
+        expect(origin.key).toBe("attachment:anx_1");
         expect(origin["path"]).toBe(
             "/admin/v1/orgs/org_1/agents/ag_1/test-chat/conv_1/messages/m1/attachments/anx_1/content",
         );
     });
 });
 
-describe("rotuloDoEnvio (HR-46e)", () => {
-    it("traduz os quatro estados da fila e devolve os outros como vieram", () => {
-        expect(sendLabel("sent")).toBe("enviado");
-        expect(sendLabel("pending")).toBe("na fila para envio");
-        expect(sendLabel("sending")).toBe("na fila para envio");
-        expect(sendLabel("failed")).toBe("falhou ao enviar");
-        expect(sendLabel("outro")).toBe("outro");
-    });
-});
-
-describe("I18N-10: rotuloDoEnvio em en-US", () => {
-    afterEach(() => {
-        setLocale("pt-BR");
-    });
-
-    it("os quatro estados da fila em inglês; estado desconhecido sai como veio", () => {
-        setLocale("en-US");
+describe("sendLabel (HR-46e)", () => {
+    it("translates the four queue states and returns the others as they came", () => {
         expect(sendLabel("sent")).toBe("sent");
         expect(sendLabel("pending")).toBe("queued to send");
         expect(sendLabel("sending")).toBe("queued to send");
         expect(sendLabel("failed")).toBe("failed to send");
-        expect(sendLabel("outro")).toBe("outro");
+        expect(sendLabel("other")).toBe("other");
     });
 });

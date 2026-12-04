@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use poph_agent::turno::{SiteRun, SiteTurnError, TurnEvent, TurnInput, TurnObserver};
+use poph_agent::turn::{SiteRun, SiteTurnError, TurnEvent, TurnInput, TurnObserver};
 use poph_store::{SiteOutcome, SiteTurnKey, Store};
 use poph_types::{ConversationId, OrgId, TurnId};
 use tokio::sync::broadcast;
@@ -71,7 +71,7 @@ pub(crate) fn launch(state: ServerState, key: SiteTurnKey) {
                 }
                 Ok(None) => return,
                 Err(error) => {
-                    tracing::error!(%error, turn_id = %key.turn, "falha ao iniciar turno do site");
+                    tracing::error!(%error, turn_id = %key.turn, "failed to start the site turn");
                     finish(&state, key, SiteOutcome::Failed("turn_failed"));
                     return;
                 }
@@ -118,7 +118,7 @@ fn finish(state: &ServerState, key: SiteTurnKey, outcome: SiteOutcome) {
     match state.store.site_chat().finish(key, outcome) {
         Ok(_) => state.site_workers.signal(key),
         Err(error) => {
-            tracing::error!(%error, turn_id = %key.turn, "falha ao finalizar turno do site")
+            tracing::error!(%error, turn_id = %key.turn, "failed to finish the site turn")
         }
     }
 }
@@ -132,14 +132,14 @@ struct SiteObserver<'a> {
 }
 
 impl TurnObserver for SiteObserver<'_> {
-    fn evento(&mut self, event: TurnEvent) {
-        if let TurnEvent::Texto(text) = event {
+    fn event(&mut self, event: TurnEvent) {
+        if let TurnEvent::Text(text) = event {
             match self.store.site_chat().delta(self.key, text) {
                 Ok(()) => self.workers.signal(self.key),
                 Err(error) => {
                     self.failed = true;
                     self.entry.cancellation.cancel();
-                    tracing::error!(%error, turn_id = %self.key.turn, "falha ao gravar trecho do site");
+                    tracing::error!(%error, turn_id = %self.key.turn, "failed to write the site snippet");
                 }
             }
         }

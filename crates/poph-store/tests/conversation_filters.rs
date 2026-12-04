@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
-    Agente, Conversa, ConversationStatus, FilterConversations, NewAgent, NewConversation, NewOrg,
-    OrderConversations, Org, Page, Store,
+    Agent, Conversation, ConversationStatus, FilterConversations, NewAgent, NewConversation,
+    NewOrg, OrderConversations, Org, Page, Store,
 };
 use poph_types::{ConversationId, OrgId};
 
@@ -19,15 +19,15 @@ impl Scenario {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let folder = std::env::temp_dir().join(format!(
-            "poph-filtros-conversas-{label}-{}-{n}",
+            "poph-conversation-filters-{label}-{}-{n}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let clock = Arc::new(AtomicI64::new(1_000));
         let now = Arc::clone(&clock);
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco")
+            .expect("opens the database")
             .with_clock(Arc::new(move || now.fetch_add(10, Ordering::SeqCst)));
         Self {
             folder,
@@ -43,24 +43,24 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
     }
 
-    fn agent(&self, org: &Org, slug: &str) -> Agente {
+    fn agent(&self, org: &Org, slug: &str) -> Agent {
         self.store
             .agents()
             .create(
                 org.id,
                 NewAgent {
-                    name: format!("Agente {slug}"),
+                    name: format!("Agent {slug}"),
                     slug: slug.to_owned(),
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
     }
 
-    fn conversation(&self, org: &Org, agent: &Agente, peer: Option<&str>) -> Conversa {
+    fn conversation(&self, org: &Org, agent: &Agent, peer: Option<&str>) -> Conversation {
         self.store
             .conversations()
             .create(
@@ -68,19 +68,19 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: peer.map(str::to_owned),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: peer.map(str::to_owned),
                     target_department: None,
                 },
             )
-            .expect("cria a conversa")
+            .expect("creates the conversation")
     }
 
     fn list(&self, org: OrgId, filter: &FilterConversations) -> Vec<ConversationId> {
         self.store
             .conversations()
             .list_filter(org, filter, Page::with_limit(200))
-            .expect("lista com filtro")
+            .expect("list with filter")
             .into_iter()
             .map(|c| c.id)
             .collect()
@@ -118,24 +118,24 @@ fn customer_filter_finds_only_its_conversations_in_org() {
     assert_eq!(
         from_a,
         vec![c1.id, c2.id],
-        "só as duas conversas do cliente, na org A"
+        "only the two conversations of the client, in org A"
     );
 
     let from_b = c.list(b.id, &filter_peer("5511"));
     assert_eq!(
         from_b,
         vec![d1.id],
-        "o cliente de outra org não aparece no filtro desta org"
+        "the client of another org does not appear in this org filter"
     );
     assert!(
         c.list(a.id, &filter_peer("9999")).is_empty(),
-        "cliente sem conversa devolve lista vazia"
+        "a client without a conversation returns an empty list"
     );
 }
 
 #[test]
 fn situation_filter_and_both_together() {
-    let c = Scenario::new("situacao");
+    let c = Scenario::new("situation");
     let org = c.org("a");
     let agent = c.agent(&org, "a");
     let opened = c.conversation(&org, &agent, Some("5511"));
@@ -150,7 +150,7 @@ fn situation_filter_and_both_together() {
     c.store
         .conversations()
         .change_status(org.id, closed.id, 1, ConversationStatus::Closed, None)
-        .expect("fecha");
+        .expect("closes");
     c.store
         .conversations()
         .transfer(
@@ -194,13 +194,13 @@ fn situation_filter_and_both_together() {
     assert_eq!(
         c.list(org.id, &client_and_transferred),
         vec![transferred.id],
-        "cliente e situação juntos devolvem só a conversa que atende os dois"
+        "client and situation together return only the conversation matching both"
     );
 }
 
 #[test]
 fn without_filter_listing_is_by_id_with_cursor() {
-    let c = Scenario::new("sem-filtro");
+    let c = Scenario::new("without-filter");
     let org = c.org("a");
     let agent = c.agent(&org, "a");
     let ids: Vec<ConversationId> = (0..5)
@@ -215,7 +215,7 @@ fn without_filter_listing_is_by_id_with_cursor() {
         .store
         .conversations()
         .list_filter(org.id, &empty, Page::with_limit(2))
-        .expect("página 1");
+        .expect("page 1");
     assert_eq!(first.iter().map(|c| c.id).collect::<Vec<_>>(), ids[..2]);
 
     let second = c
@@ -229,17 +229,17 @@ fn without_filter_listing_is_by_id_with_cursor() {
                 limit: 2,
             },
         )
-        .expect("página 2");
+        .expect("page 2");
     assert_eq!(
         second.iter().map(|c| c.id).collect::<Vec<_>>(),
         ids[2..4],
-        "o cursor é o último id da página anterior"
+        "the cursor is the last id of the previous page"
     );
 }
 
 #[test]
 fn recent_order_uses_activity_breaks_ties_by_id_and_respects_limit() {
-    let c = Scenario::new("recente");
+    let c = Scenario::new("recent");
     let org = c.org("a");
     let agent = c.agent(&org, "a");
     let c1 = c.conversation(&org, &agent, Some("5511"));
@@ -249,32 +249,32 @@ fn recent_order_uses_activity_breaks_ties_by_id_and_respects_limit() {
     c.store
         .conversations()
         .touch(org.id, c1.id, 9_000_000)
-        .expect("toca c1");
+        .expect("touches c1");
     c.store
         .conversations()
         .touch(org.id, c3.id, 9_000_000)
-        .expect("toca c3");
+        .expect("touches c3");
 
     let without = FilterConversations::default();
     let sorted: Vec<ConversationId> = c
         .store
         .conversations()
         .list_recents(org.id, &without, 50)
-        .expect("recentes")
+        .expect("recent")
         .iter()
         .map(|c| c.id)
         .collect();
     assert_eq!(
         sorted,
         vec![c3.id, c1.id, c2.id],
-        "atividade decrescente; empate na mesma atividade vai pelo id maior primeiro"
+        "decreasing activity; a tie on the same activity goes by the larger id first"
     );
 
     let two = c
         .store
         .conversations()
         .list_recents(org.id, &without, 2)
-        .expect("limite 2");
+        .expect("limit 2");
     assert_eq!(
         two.iter().map(|c| c.id).collect::<Vec<_>>(),
         vec![c3.id, c1.id]
@@ -284,17 +284,17 @@ fn recent_order_uses_activity_breaks_ties_by_id_and_respects_limit() {
         .store
         .conversations()
         .list_recents(org.id, &filter_peer("5522"), 50)
-        .expect("recentes do cliente");
+        .expect("recent of the client");
     assert_eq!(
         only_client.iter().map(|c| c.id).collect::<Vec<_>>(),
         vec![c2.id],
-        "a ordem recente também respeita o filtro por cliente"
+        "the recent order also respects the client filter"
     );
 }
 
 #[test]
 fn customer_query_plan_uses_new_index_and_does_not_scan_table() {
-    let c = Scenario::new("plano");
+    let c = Scenario::new("plan");
     let org = c.org("a");
     let agent = c.agent(&org, "a");
     for n in 0..3 {
@@ -306,37 +306,37 @@ fn customer_query_plan_uses_new_index_and_does_not_scan_table() {
         status: Some(ConversationStatus::Open),
         ..Default::default()
     };
-    for ordem in [OrderConversations::Id, OrderConversations::Recent] {
+    for order in [OrderConversations::Id, OrderConversations::Recent] {
         let plan = c
             .store
             .conversations()
-            .listing_plan(org.id, &by_client, ordem)
-            .expect("plano");
-        let texto = plan.join(" | ");
+            .listing_plan(org.id, &by_client, order)
+            .expect("plan");
+        let text = plan.join(" | ");
         assert!(
-            texto.contains("ix_conversations_org_peer_id"),
-            "o plano não usa o índice novo ({ordem:?}): {texto}"
+            text.contains("ix_conversations_org_peer_id"),
+            "the plan does not use the new index ({order:?}): {text}"
         );
         assert!(
-            texto.contains("external_peer=?"),
-            "a busca não usa a coluna do cliente ({ordem:?}): {texto}"
+            text.contains("external_peer=?"),
+            "the search does not use the client column ({order:?}): {text}"
         );
-        if ordem == OrderConversations::Id {
+        if order == OrderConversations::Id {
             assert!(
-                !texto.contains("TEMP B-TREE"),
-                "a ordem por id sai do índice, sem ordenação temporária: {texto}"
+                !text.contains("TEMP B-TREE"),
+                "the order by id comes from the index, without temporary sorting: {text}"
             );
         }
         assert!(
-            !texto.contains("SCAN conversations"),
-            "a consulta varre a tabela inteira ({ordem:?}): {texto}"
+            !text.contains("SCAN conversations"),
+            "the query scans the whole table ({order:?}): {text}"
         );
     }
 }
 
 #[test]
 fn customer_identifier_is_peer_without_space_or_id_when_empty() {
-    let c = Scenario::new("identificador");
+    let c = Scenario::new("identifier");
     let org = c.org("a");
     let agent = c.agent(&org, "a");
 
@@ -347,14 +347,14 @@ fn customer_identifier_is_peer_without_space_or_id_when_empty() {
     assert_eq!(
         with_spaces.identifier_client(),
         "5511999999999",
-        "o identificador sai sem espaço nas pontas"
+        "the identifier comes out without surrounding spaces"
     );
 
     let empty = c.conversation(&org, &agent, Some("   "));
     assert_eq!(
         empty.identifier_client(),
         empty.id.to_string(),
-        "peer só com espaço cai no id da conversa"
+        "a peer with only spaces falls back to the conversation id"
     );
 
     let without_peer = c.conversation(&org, &agent, None);
@@ -366,7 +366,7 @@ fn customer_identifier_is_peer_without_space_or_id_when_empty() {
     let found_items = c.list(org.id, &filter_peer(&normal.identifier_client()));
     assert!(
         found_items.contains(&normal.id),
-        "o identificador da sala acha a conversa pelo filtro de cliente"
+        "the room identifier finds the conversation through the client filter"
     );
 }
 
@@ -405,6 +405,6 @@ fn last_activity_filter_brings_only_stalled_conversations_of_org() {
     c.store
         .conversations()
         .change_status(org.id, first.id, 1, ConversationStatus::Closed, None)
-        .expect("fecha a primeira");
+        .expect("closes the first");
     assert_eq!(c.list(org.id, &open_stalled), vec![second.id]);
 }

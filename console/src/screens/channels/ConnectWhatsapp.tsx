@@ -27,11 +27,11 @@ import {
     generateWhatsappQr,
     qrSource,
     readWhatsappState,
-    type Integracao,
+    type Integration,
     type WhatsappFailure,
     type WhatsappQr,
 } from "../../api/integrations";
-import { listStructure, type Departamento } from "../../api/structure";
+import { listStructure, type Department } from "../../api/structure";
 import {
     createTestConversation,
     sendTestMessage,
@@ -41,7 +41,7 @@ import { useChannelsData } from "../../components/channels/channelData";
 import { useConsoleMode } from "../../components/shell/mode";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { useI18n } from "../../i18n";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import "../../styles/channels.css";
 
 const STEP_QUERY = "passo";
@@ -57,8 +57,8 @@ function failureText(failure: unknown, fallback: string): string {
 }
 
 function eventData(event: TurnEvent): Record<string, unknown> {
-    return typeof event.dados === "object" && event.dados !== null
-        ? (event.dados as Record<string, unknown>)
+    return typeof event.data === "object" && event.data !== null
+        ? (event.data as Record<string, unknown>)
         : {};
 }
 
@@ -82,9 +82,9 @@ export function ConnectWhatsapp() {
     const replacing = params.get("trocar") === "1";
     const queryAgent = params.get("agente") ?? "";
     const [agentId, setAgentId] = useState(queryAgent);
-    const [selected, setSelected] = useState<Agente | null>(null);
-    const [integration, setIntegration] = useState<Integracao | null>(null);
-    const [departments, setDepartments] = useState<Departamento[]>([]);
+    const [selected, setSelected] = useState<Agent | null>(null);
+    const [integration, setIntegration] = useState<Integration | null>(null);
+    const [departments, setDepartments] = useState<Department[]>([]);
     const [prepareError, setPrepareError] = useState("");
     const [preparing, setPreparing] = useState(false);
     const preparingKey = useRef("");
@@ -126,8 +126,8 @@ export function ConnectWhatsapp() {
     }, [agents, agentId]);
 
     useEffect(() => {
-        listStructure("departamento", orgId)
-            .then((items) => setDepartments(items as Departamento[]))
+        listStructure("department", orgId)
+            .then((items) => setDepartments(items as Department[]))
             .catch(() => setDepartments([]));
     }, [orgId]);
 
@@ -307,7 +307,7 @@ export function ConnectWhatsapp() {
                 integration.id,
                 integration.version,
             );
-            const next: Integracao = {
+            const next: Integration = {
                 ...integration,
                 connection_state: "disconnected",
             };
@@ -375,17 +375,17 @@ export function ConnectWhatsapp() {
                 orgId,
                 agent.id,
                 conversation.id,
-                { texto: text, files: [] },
+                { text: text, files: [] },
                 {
                     onEvent: (event) => {
                         const data = eventData(event);
-                        if (event.tipo === "texto") {
+                        if (event.kind === "texto") {
                             output += eventText(data.delta);
-                        } else if (event.tipo === "fim") {
+                        } else if (event.kind === "fim") {
                             const final = eventText(data.text);
                             if (final !== "") output = final;
                             if (eventText(data.error) !== "") failed = eventText(data.error);
-                        } else if (event.tipo === "erro") {
+                        } else if (event.kind === "erro") {
                             failed =
                                 eventText(data.message) ||
                                 eventText(data.error) ||
@@ -705,7 +705,7 @@ function ChooseStep({
     onSelect,
     onCreate,
 }: {
-    agents: Agente[];
+    agents: Agent[];
     selectedId: string;
     channels: ReturnType<typeof useChannelsData>["whatsappChannels"];
     onSelect: (id: string) => void;
@@ -977,7 +977,7 @@ function TestStep({
     onDraft,
     onSend,
 }: {
-    agent: Agente | null;
+    agent: Agent | null;
     phone: string;
     draft: string;
     sending: boolean;
@@ -1067,7 +1067,7 @@ function TestStep({
     );
 }
 
-function ChooseSummary({ agent, department }: { agent: Agente | null; department: string }) {
+function ChooseSummary({ agent, department }: { agent: Agent | null; department: string }) {
     const { translate: t } = useI18n();
     return (
         <SofaCard padding="lg" className="poph-ch-wiz__summary">
@@ -1111,7 +1111,7 @@ function DeviceSummary({
     department,
     phone,
 }: {
-    agent: Agente | null;
+    agent: Agent | null;
     department: string;
     phone: string;
 }) {
@@ -1152,7 +1152,7 @@ function TestSummary({
     department,
     phone,
 }: {
-    agent: Agente | null;
+    agent: Agent | null;
     department: string;
     phone: string;
 }) {

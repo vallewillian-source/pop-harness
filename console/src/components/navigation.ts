@@ -29,7 +29,7 @@ export interface ContextNavigation {
     totalAgents?: number | null;
 }
 
-export type StateItem = "ativo" | "emBreve";
+export type StateItem = "active" | "soon";
 
 export type NavigationGroup = "tenants" | "runtime" | "system" | "diagnostics";
 
@@ -50,7 +50,7 @@ export interface ItemNavigation {
     readonly caption: string;
     icon: ComponentType<SofaIconProps>;
     route: (context: ContextNavigation) => string | null;
-    estado: StateItem;
+    state: StateItem;
     requiresOrg: boolean;
     requiresAgent: boolean;
     counter?: (context: ContextNavigation) => number | null;
@@ -69,7 +69,7 @@ export const ITEMS_NAVIGATION: ItemNavigation[] = [
         },
         icon: IconBuilding,
         route: () => "/orgs",
-        estado: "ativo",
+        state: "active",
         requiresOrg: false,
         requiresAgent: false,
         counter: ({ totalOrgs }) => totalOrgs,
@@ -83,7 +83,7 @@ export const ITEMS_NAVIGATION: ItemNavigation[] = [
         },
         icon: IconGrid,
         route: ({ orgId }) => (orgId ? `/orgs/${orgId}/structure` : null),
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: false,
     },
@@ -95,7 +95,7 @@ export const ITEMS_NAVIGATION: ItemNavigation[] = [
         },
         icon: IconTag,
         route: ({ orgId }) => (orgId ? `/orgs/${orgId}/products` : null),
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: false,
     },
@@ -107,7 +107,7 @@ export const ITEMS_NAVIGATION: ItemNavigation[] = [
         },
         icon: IconUsers,
         route: ({ orgId }) => (orgId ? `/orgs/${orgId}/agents` : null),
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: false,
         counter: ({ totalAgents }) => totalAgents ?? null,
@@ -121,7 +121,7 @@ export const ITEMS_NAVIGATION: ItemNavigation[] = [
         icon: IconBot,
         route: ({ orgId, agentId }) =>
             orgId && agentId ? `/orgs/${orgId}/agents/${agentId}/model-jev` : null,
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: true,
     },
@@ -133,7 +133,7 @@ export const ITEMS_NAVIGATION: ItemNavigation[] = [
         },
         icon: IconList,
         route: () => null,
-        estado: "emBreve",
+        state: "soon",
         requiresOrg: true,
         requiresAgent: true,
     },
@@ -146,7 +146,7 @@ export const ITEMS_NAVIGATION: ItemNavigation[] = [
         icon: IconMessage,
         route: ({ orgId, agentId }) =>
             orgId && agentId ? `/orgs/${orgId}/agents/${agentId}/test-chat` : null,
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: true,
     },
@@ -158,7 +158,7 @@ export const ITEMS_NAVIGATION: ItemNavigation[] = [
         },
         icon: IconPhone,
         route: () => null,
-        estado: "emBreve",
+        state: "soon",
         requiresOrg: true,
         requiresAgent: true,
     },
@@ -170,7 +170,7 @@ export const ITEMS_NAVIGATION: ItemNavigation[] = [
         },
         icon: IconLink,
         route: ({ orgId }) => (orgId ? `/orgs/${orgId}/matrix` : null),
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: false,
     },
@@ -182,7 +182,7 @@ export const ITEMS_NAVIGATION: ItemNavigation[] = [
         },
         icon: IconGear,
         route: () => null,
-        estado: "emBreve",
+        state: "soon",
         requiresOrg: false,
         requiresAgent: false,
     },
@@ -194,7 +194,7 @@ export const ITEMS_NAVIGATION: ItemNavigation[] = [
         },
         icon: IconBarChart,
         route: ({ orgId }) => (orgId ? `/orgs/${orgId}/operacao` : null),
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: false,
     },
@@ -214,7 +214,7 @@ export const ITEMS_COCKPIT_AGENT: ItemNavigation[] = [
             orgId && agentId ? `/orgs/${orgId}/agents/${agentId}/instructions` : null,
         routeActive: ({ orgId, agentId }) =>
             orgId && agentId ? `/orgs/${orgId}/agents/${agentId}` : null,
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: true,
     },
@@ -227,7 +227,7 @@ export const ITEMS_COCKPIT_AGENT: ItemNavigation[] = [
         icon: IconDatabase,
         route: ({ orgId, agentId }) =>
             orgId && agentId ? `/orgs/${orgId}/agents/${agentId}/knowledge-base` : null,
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: true,
     },
@@ -240,7 +240,7 @@ export const ITEMS_COCKPIT_AGENT: ItemNavigation[] = [
         icon: IconFolder,
         route: ({ orgId, agentId }) =>
             orgId && agentId ? `/orgs/${orgId}/agents/${agentId}/files` : null,
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: true,
     },
@@ -253,7 +253,7 @@ export const ITEMS_COCKPIT_AGENT: ItemNavigation[] = [
         icon: IconWorkflow,
         route: ({ orgId, agentId }) =>
             orgId && agentId ? `/orgs/${orgId}/agents/${agentId}/routing` : null,
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: true,
     },
@@ -266,7 +266,7 @@ export const ITEMS_COCKPIT_AGENT: ItemNavigation[] = [
         icon: IconSliders,
         route: ({ orgId, agentId }) =>
             orgId && agentId ? `/orgs/${orgId}/agents/${agentId}/model-jev` : null,
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: true,
     },
@@ -279,7 +279,7 @@ export const ITEMS_COCKPIT_AGENT: ItemNavigation[] = [
         icon: IconMessage,
         route: ({ orgId, agentId }) =>
             orgId && agentId ? `/orgs/${orgId}/agents/${agentId}/test-chat` : null,
-        estado: "ativo",
+        state: "active",
         requiresOrg: true,
         requiresAgent: true,
     },
@@ -291,7 +291,7 @@ export const ITEMS_COCKPIT_AGENT: ItemNavigation[] = [
         },
         icon: IconList,
         route: () => null,
-        estado: "emBreve",
+        state: "soon",
         requiresOrg: true,
         requiresAgent: true,
     },

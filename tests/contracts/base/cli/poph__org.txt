@@ -1,0 +1,17 @@
+Manages orgs (tenants): create, list, show, update and delete
+
+Usage: poph org [OPTIONS] <COMMAND>
+
+Commands:
+  create  Creates an org
+  list    Lists the orgs (first page, by id)
+  show    Shows an org and how many agents it has
+  update  Updates an org with `--if-match` (the version read before)
+  delete  Deletes the org. If it has content, requires `--force` and deletes everything with it
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

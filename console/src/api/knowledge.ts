@@ -123,7 +123,7 @@ export async function createGroup(
 export async function updateGroup(
     org: string,
     id: string,
-    versao: number,
+    version: number,
     change: GroupChange,
 ): Promise<KnowledgeGroup> {
     const body: Record<string, unknown> = {};
@@ -132,7 +132,7 @@ export async function updateGroup(
     if (change.status !== undefined) body["status"] = change.status;
     return request<KnowledgeGroup>(`${baseGroup(org)}/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        headers: { "if-match": String(versao) },
+        headers: { "if-match": String(version) },
         body: JSON.stringify(body),
     });
 }
@@ -171,7 +171,7 @@ export async function updateItem(
     org: string,
     group: string,
     id: string,
-    versao: number,
+    version: number,
     change: ItemChange,
 ): Promise<KnowledgeItem> {
     const body: Record<string, unknown> = {};
@@ -182,7 +182,7 @@ export async function updateItem(
     if (change.status !== undefined) body["status"] = change.status;
     return request<KnowledgeItem>(`${itemBase(org, group)}/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        headers: { "if-match": String(versao) },
+        headers: { "if-match": String(version) },
         body: JSON.stringify(body),
     });
 }
@@ -197,8 +197,8 @@ export async function deleteItem(
     });
 }
 
-function baseLink(org: string, agente: string, group: string): string {
-    return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}/knowledge/${encodeURIComponent(group)}`;
+function baseLink(org: string, agent: string, group: string): string {
+    return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent)}/knowledge/${encodeURIComponent(group)}`;
 }
 
 function readWarning(raw: unknown): string | null {
@@ -209,10 +209,10 @@ function readWarning(raw: unknown): string | null {
 
 export async function linkGroup(
     org: string,
-    agente: string,
+    agent: string,
     group: string,
 ): Promise<string | null> {
-    const raw = await request<unknown>(baseLink(org, agente, group), {
+    const raw = await request<unknown>(baseLink(org, agent, group), {
         method: "POST",
     });
     return readWarning(raw);
@@ -220,10 +220,10 @@ export async function linkGroup(
 
 export async function unlinkGroup(
     org: string,
-    agente: string,
+    agent: string,
     group: string,
 ): Promise<string | null> {
-    const raw = await request<unknown>(baseLink(org, agente, group), {
+    const raw = await request<unknown>(baseLink(org, agent, group), {
         method: "DELETE",
     });
     return readWarning(raw);
@@ -236,33 +236,33 @@ function countOrZero(value: unknown): number {
 function readIndexReport(raw: unknown): IndexReport {
     const body = (raw ?? {}) as Record<string, unknown>;
     return {
-        newItems: countOrZero(body["itens_novos"]),
-        changedItems: countOrZero(body["itens_alterados"]),
-        unchangedItems: countOrZero(body["itens_inalterados"]),
-        removedItems: countOrZero(body["itens_removidos"]),
-        embeddingsGenerated: countOrZero(body["embeddings_gerados"]),
-        passagesWritten: countOrZero(body["trechos_gravados"]),
+        newItems: countOrZero(body["items_new"]),
+        changedItems: countOrZero(body["items_changed"]),
+        unchangedItems: countOrZero(body["items_unchanged"]),
+        removedItems: countOrZero(body["items_removed"]),
+        embeddingsGenerated: countOrZero(body["embeddings_generated"]),
+        passagesWritten: countOrZero(body["passages_stored"]),
     };
 }
 
 export async function reindexAgent(
     org: string,
-    agente: string,
+    agent: string,
 ): Promise<ReindexResult> {
     const raw = await request<Record<string, unknown>>(
-        `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}/knowledge/reindex`,
+        `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent)}/knowledge/reindex`,
         { method: "POST" },
     );
-    const agent = raw["agent"];
+    const reindexedAgent = raw["agent"];
     return {
-        agent: typeof agent === "string" ? agent : "",
+        agent: typeof reindexedAgent === "string" ? reindexedAgent : "",
         indexed: readIndexReport(raw["indexed"]),
     };
 }
 
-export function readTags(texto: string): string[] {
+export function readTags(text: string): string[] {
     const seen = new Set<string>();
-    for (const part of texto.split(",")) {
+    for (const part of text.split(",")) {
         const tag = part.trim();
         if (tag) seen.add(tag);
     }

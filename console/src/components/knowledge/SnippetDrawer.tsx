@@ -39,11 +39,9 @@ type Errors = { title?: string; content?: string; order?: string; group?: string
 
 const FIELDS: Record<string, keyof Errors> = {
     title: "title",
-    titulo: "title",
     content: "content",
-    conteudo: "content",
     position: "order",
-    ordem: "order",
+    order: "order",
     group: "group",
     group_id: "group",
 };

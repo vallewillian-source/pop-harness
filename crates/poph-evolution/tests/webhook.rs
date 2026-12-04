@@ -3,26 +3,26 @@ use poph_evolution::{WebhookError, embedded_attachment};
 use poph_types::{InboundAttachment, IntegrationId, Secret, StateEvent};
 use serde_json::{Value, json};
 
-fn integracao() -> IntegrationId {
+fn integration() -> IntegrationId {
     IntegrationId::generate()
 }
 
-fn body(evento: &str, data: Value) -> Value {
+fn body(event: &str, data: Value) -> Value {
     json!({
-        "event": evento,
+        "event": event,
         "instance": "pop-atende",
         "data": data,
     })
 }
 
-fn mensagem(message: Value) -> Value {
+fn envelope(content: Value) -> Value {
     json!({
         "key": {
             "id": "3EB0A1B2C3D4",
             "remoteJid": "5511999999999@s.whatsapp.net",
             "fromMe": false,
         },
-        "message": message,
+        "message": content,
         "messageTimestamp": 1_795_000_000u64,
         "messageType": "conversation",
     })
@@ -32,64 +32,64 @@ fn mensagem(message: Value) -> Value {
 fn plain_text_becomes_a_normalized_event() {
     let body = body(
         "messages.upsert",
-        mensagem(json!({"conversation": "quero um orçamento de dedetização"})),
+        envelope(json!({"conversation": "I want a pest control quote"})),
     );
-    let Decision::Inbound(inbound) = interpret(integracao(), &body, &Policy::default()) else {
-        panic!("esperava entrada");
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &Policy::default()) else {
+        panic!("expected an inbound");
     };
-    assert_eq!(inbound.event.id_externo, "3EB0A1B2C3D4");
+    assert_eq!(inbound.event.external_id, "3EB0A1B2C3D4");
     assert_eq!(inbound.event.peer, "5511999999999");
-    assert_eq!(inbound.event.text, "quero um orçamento de dedetização");
+    assert_eq!(inbound.event.text, "I want a pest control quote");
     assert_eq!(inbound.event.occurred_at, 1_795_000_000_000);
     assert_eq!(inbound.event.attachments.len(), 0);
     assert!(inbound.attachments.is_empty());
-    assert_eq!(inbound.event.validar(), Ok(()));
+    assert_eq!(inbound.event.validate(), Ok(()));
 }
 
 #[test]
 fn extended_text_is_also_read() {
     let body = body(
         "messages.upsert",
-        mensagem(json!({"extendedTextMessage": {"text": "e o prazo?"}})),
+        envelope(json!({"extendedTextMessage": {"text": "what about the deadline?"}})),
     );
-    let Decision::Inbound(inbound) = interpret(integracao(), &body, &Policy::default()) else {
-        panic!("esperava entrada");
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &Policy::default()) else {
+        panic!("expected an inbound");
     };
-    assert_eq!(inbound.event.text, "e o prazo?");
+    assert_eq!(inbound.event.text, "what about the deadline?");
 }
 
 #[test]
 fn image_without_caption_enters_as_attachment_to_download() {
     let body = body(
         "messages.upsert",
-        mensagem(json!({"imageMessage": {
+        envelope(json!({"imageMessage": {
             "mimetype": "image/jpeg",
             "fileLength": 204_800,
         }})),
     );
-    let Decision::Inbound(inbound) = interpret(integracao(), &body, &Policy::default()) else {
-        panic!("esperava entrada");
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &Policy::default()) else {
+        panic!("expected an inbound");
     };
     assert_eq!(inbound.event.text, "");
     assert_eq!(inbound.attachments.len(), 1);
     assert_eq!(inbound.attachments[0].mime, "image/jpeg");
     assert_eq!(inbound.attachments[0].declared_size, Some(204_800));
-    assert_eq!(inbound.attachments[0].name, "imagem-3EB0A1B2C3D4.jpg");
+    assert_eq!(inbound.attachments[0].name, "image-3EB0A1B2C3D4.jpg");
 }
 
 #[test]
 fn image_with_caption_carries_the_text() {
     let body = body(
         "messages.upsert",
-        mensagem(json!({"imageMessage": {
+        envelope(json!({"imageMessage": {
             "mimetype": "image/png",
-            "caption": "essa é a etiqueta do produto",
+            "caption": "this is the product label",
         }})),
     );
-    let Decision::Inbound(inbound) = interpret(integracao(), &body, &Policy::default()) else {
-        panic!("esperava entrada");
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &Policy::default()) else {
+        panic!("expected an inbound");
     };
-    assert_eq!(inbound.event.text, "essa é a etiqueta do produto");
+    assert_eq!(inbound.event.text, "this is the product label");
     assert_eq!(inbound.attachments.len(), 1);
 }
 
@@ -97,17 +97,17 @@ fn image_with_caption_carries_the_text() {
 fn pdf_enters_with_its_original_name() {
     let body = body(
         "messages.upsert",
-        mensagem(json!({"documentMessage": {
+        envelope(json!({"documentMessage": {
             "mimetype": "application/pdf",
-            "fileName": "orcamento.pdf",
+            "fileName": "quote.pdf",
             "fileLength": "524288",
         }})),
     );
-    let Decision::Inbound(inbound) = interpret(integracao(), &body, &Policy::default()) else {
-        panic!("esperava entrada");
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &Policy::default()) else {
+        panic!("expected an inbound");
     };
     assert_eq!(inbound.attachments.len(), 1);
-    assert_eq!(inbound.attachments[0].name, "orcamento.pdf");
+    assert_eq!(inbound.attachments[0].name, "quote.pdf");
     assert_eq!(inbound.attachments[0].declared_size, Some(524_288));
 }
 
@@ -115,13 +115,13 @@ fn pdf_enters_with_its_original_name() {
 fn unsupported_document_type_is_refused_with_a_reason() {
     let body = body(
         "messages.upsert",
-        mensagem(json!({"documentMessage": {
+        envelope(json!({"documentMessage": {
             "mimetype": "application/zip",
-            "fileName": "pacote.zip",
+            "fileName": "package.zip",
         }})),
     );
     assert_eq!(
-        interpret(integracao(), &body, &Policy::default()),
+        interpret(integration(), &body, &Policy::default()),
         Decision::Ignored(IgnoreReason::MimeNotSupported("application/zip".to_owned()))
     );
 }
@@ -146,7 +146,7 @@ fn unsupported_attachment_becomes_history_text_without_download() {
             poph_types::UnsupportedContent::Sticker,
         ),
         (
-            json!({"contactMessage": {"displayName": "Fulano"}}),
+            json!({"contactMessage": {"displayName": "John Doe"}}),
             poph_types::UnsupportedContent::Contact,
         ),
         (
@@ -162,27 +162,30 @@ fn unsupported_attachment_becomes_history_text_without_download() {
             poph_types::UnsupportedContent::Location,
         ),
         (
-            json!({"pollCreationMessage": {"name": "Qual dia?"}}),
+            json!({"pollCreationMessage": {"name": "Which day?"}}),
             poph_types::UnsupportedContent::Poll,
         ),
         (
-            json!({"pollCreationMessageV2": {"name": "Qual dia?"}}),
+            json!({"pollCreationMessageV2": {"name": "Which day?"}}),
             poph_types::UnsupportedContent::Poll,
         ),
         (
-            json!({"pollCreationMessageV3": {"name": "Qual dia?"}}),
+            json!({"pollCreationMessageV3": {"name": "Which day?"}}),
             poph_types::UnsupportedContent::Poll,
         ),
     ];
-    for (message, tipo) in cases {
-        let body = body("messages.upsert", mensagem(message.clone()));
-        match interpret(integracao(), &body, &Policy::default()) {
+    for (message, kind) in cases {
+        let body = body("messages.upsert", envelope(message.clone()));
+        match interpret(integration(), &body, &Policy::default()) {
             Decision::Inbound(inbound) => {
-                assert_eq!(inbound.event.text, tipo.history_text(), "{message}");
-                assert!(inbound.attachments.is_empty(), "não baixa mídia: {message}");
+                assert_eq!(inbound.event.text, kind.history_text(), "{message}");
+                assert!(
+                    inbound.attachments.is_empty(),
+                    "does not download media: {message}"
+                );
                 assert!(inbound.event.attachments.is_empty(), "{message}");
             }
-            other => panic!("esperava texto de histórico para {message}, veio {other:?}"),
+            other => panic!("expected history text for {message}, got {other:?}"),
         }
     }
 }
@@ -191,27 +194,27 @@ fn unsupported_attachment_becomes_history_text_without_download() {
 fn video_caption_does_not_enter_history_as_in_python() {
     let body = body(
         "messages.upsert",
-        mensagem(json!({"videoMessage": {"mimetype": "video/mp4", "caption": "olha isso"}})),
+        envelope(json!({"videoMessage": {"mimetype": "video/mp4", "caption": "look at this"}})),
     );
-    match interpret(integracao(), &body, &Policy::default()) {
+    match interpret(integration(), &body, &Policy::default()) {
         Decision::Inbound(inbound) => assert_eq!(
             inbound.event.text,
             poph_types::UnsupportedContent::Video.history_text()
         ),
-        other => panic!("esperava entrada, veio {other:?}"),
+        other => panic!("expected an inbound, got {other:?}"),
     }
 }
 
 #[test]
 fn echo_of_unsupported_attachment_from_the_device_stays_discarded() {
-    let mut data = mensagem(json!({"audioMessage": {"mimetype": "audio/ogg"}}));
+    let mut data = envelope(json!({"audioMessage": {"mimetype": "audio/ogg"}}));
     data["key"]["fromMe"] = json!(true);
     let body = body("messages.upsert", data);
     let policy = Policy {
         accept_from_me: true,
     };
     assert_eq!(
-        interpret(integracao(), &body, &policy),
+        interpret(integration(), &body, &policy),
         Decision::Ignored(IgnoreReason::AttachmentNotSupported("audio".to_owned()))
     );
 }
@@ -221,11 +224,11 @@ fn event_without_known_content_stays_discarded() {
     for message in [
         json!({"pollUpdateMessage": {"pollCreationMessageKey": {}}}),
         json!({"albumMessage": {"expectedImageCount": 2}}),
-        json!({"tipoQueNaoExisteAinda": {"x": 1}}),
+        json!({"typeThatDoesNotExistYet": {"x": 1}}),
     ] {
-        let body = body("messages.upsert", mensagem(message.clone()));
+        let body = body("messages.upsert", envelope(message.clone()));
         assert_eq!(
-            interpret(integracao(), &body, &Policy::default()),
+            interpret(integration(), &body, &Policy::default()),
             Decision::Ignored(IgnoreReason::NoContent),
             "{message}"
         );
@@ -234,70 +237,70 @@ fn event_without_known_content_stays_discarded() {
 
 #[test]
 fn echo_of_our_own_message_is_discarded() {
-    let mut data = mensagem(json!({"conversation": "resposta do robô"}));
+    let mut data = envelope(json!({"conversation": "bot reply"}));
     data["key"]["fromMe"] = json!(true);
     let body = body("messages.upsert", data);
     assert_eq!(
-        interpret(integracao(), &body, &Policy::default()),
+        interpret(integration(), &body, &Policy::default()),
         Decision::Ignored(IgnoreReason::FromMe)
     );
     let policy = Policy {
         accept_from_me: true,
     };
     assert!(matches!(
-        interpret(integracao(), &body, &policy),
+        interpret(integration(), &body, &policy),
         Decision::Inbound(_)
     ));
 }
 
 #[test]
 fn group_uses_the_jid_as_destination_and_separates_the_sender() {
-    let mut data = mensagem(json!({"conversation": "bom dia, pessoal"}));
+    let mut data = envelope(json!({"conversation": "good morning, everyone"}));
     data["key"]["remoteJid"] = json!("120363000000000000@g.us");
     data["key"]["participant"] = json!("5511888888888@s.whatsapp.net");
     let body = body("messages.upsert", data);
-    let Decision::Inbound(inbound) = interpret(integracao(), &body, &Policy::default()) else {
-        panic!("esperava entrada");
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &Policy::default()) else {
+        panic!("expected an inbound");
     };
     assert_eq!(inbound.event.peer, "120363000000000000@g.us");
     assert_eq!(
-        inbound.event.remetente.as_deref(),
+        inbound.event.sender.as_deref(),
         Some("5511888888888@s.whatsapp.net")
     );
 }
 
 #[test]
 fn jid_with_device_loses_the_suffix() {
-    let mut data = mensagem(json!({"conversation": "oi"}));
+    let mut data = envelope(json!({"conversation": "hi"}));
     data["key"]["remoteJid"] = json!("5511999999999:12@s.whatsapp.net");
     let body = body("messages.upsert", data);
-    let Decision::Inbound(inbound) = interpret(integracao(), &body, &Policy::default()) else {
-        panic!("esperava entrada");
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &Policy::default()) else {
+        panic!("expected an inbound");
     };
     assert_eq!(inbound.event.peer, "5511999999999");
 }
 
 #[test]
 fn message_without_id_or_sender_is_discarded() {
-    let mut without_id = mensagem(json!({"conversation": "oi"}));
+    let mut without_id = envelope(json!({"conversation": "hi"}));
     without_id["key"].as_object_mut().unwrap().remove("id");
     assert_eq!(
         interpret(
-            integracao(),
+            integration(),
             &body("messages.upsert", without_id),
             &Policy::default()
         ),
         Decision::Ignored(IgnoreReason::MissingId)
     );
 
-    let mut without_sender = mensagem(json!({"conversation": "oi"}));
+    let mut without_sender = envelope(json!({"conversation": "hi"}));
     without_sender["key"]
         .as_object_mut()
         .unwrap()
         .remove("remoteJid");
     assert_eq!(
         interpret(
-            integracao(),
+            integration(),
             &body("messages.upsert", without_sender),
             &Policy::default()
         ),
@@ -307,11 +310,11 @@ fn message_without_id_or_sender_is_discarded() {
 
 #[test]
 fn message_without_a_valid_time_is_discarded() {
-    let mut data = mensagem(json!({"conversation": "oi"}));
-    data["messageTimestamp"] = json!("nao-e-numero");
+    let mut data = envelope(json!({"conversation": "hi"}));
+    data["messageTimestamp"] = json!("not-a-number");
     assert_eq!(
         interpret(
-            integracao(),
+            integration(),
             &body("messages.upsert", data),
             &Policy::default()
         ),
@@ -326,7 +329,7 @@ fn unknown_event_is_ignored_with_its_name() {
         json!({"id": "5511999999999@s.whatsapp.net"}),
     );
     assert_eq!(
-        interpret(integracao(), &body, &Policy::default()),
+        interpret(integration(), &body, &Policy::default()),
         Decision::Ignored(IgnoreReason::UnknownEvent("presence.update".to_owned()))
     );
 }
@@ -335,12 +338,12 @@ fn unknown_event_is_ignored_with_its_name() {
 fn connection_state_becomes_a_state_event() {
     let opened = body("connection.update", json!({"state": "open"}));
     assert!(matches!(
-        interpret(integracao(), &opened, &Policy::default()),
+        interpret(integration(), &opened, &Policy::default()),
         Decision::State(StateEvent::Connected { .. })
     ));
     let closed = body("connection.update", json!({"state": "close"}));
     assert!(matches!(
-        interpret(integracao(), &closed, &Policy::default()),
+        interpret(integration(), &closed, &Policy::default()),
         Decision::State(StateEvent::Disconnected { .. })
     ));
     let qr = body(
@@ -348,19 +351,19 @@ fn connection_state_becomes_a_state_event() {
         json!({"qrcode": {"base64": "data:image/png;base64,AAAA"}}),
     );
     let Decision::State(StateEvent::Qr { code, .. }) =
-        interpret(integracao(), &qr, &Policy::default())
+        interpret(integration(), &qr, &Policy::default())
     else {
-        panic!("esperava QR");
+        panic!("expected a QR");
     };
     assert_eq!(code, "data:image/png;base64,AAAA");
 }
 
 #[test]
 fn webhook_secret_is_checked() {
-    let secret = Secret::new("segredo-do-webhook".to_owned());
-    assert_eq!(check_secret(&secret, Some("segredo-do-webhook")), Ok(()));
+    let secret = Secret::new("webhook-secret".to_owned());
+    assert_eq!(check_secret(&secret, Some("webhook-secret")), Ok(()));
     assert_eq!(
-        check_secret(&secret, Some("outro")),
+        check_secret(&secret, Some("other")),
         Err(WebhookError::SecretMismatch)
     );
     assert_eq!(
@@ -368,57 +371,57 @@ fn webhook_secret_is_checked() {
         Err(WebhookError::SecretMissing)
     );
     assert_eq!(
-        check_secret(&Secret::new(String::new()), Some("qualquer")),
+        check_secret(&Secret::new(String::new()), Some("anything")),
         Err(WebhookError::NoSecretConfigured)
     );
 }
 
 #[test]
 fn embedded_attachment_carries_the_content_in_base64() {
-    let attachment = embedded_attachment("nota.pdf", "application/pdf", b"%PDF-1.4");
+    let attachment = embedded_attachment("note.pdf", "application/pdf", b"%PDF-1.4");
     let InboundAttachment::Bytes {
-        name: nome,
+        name,
         mime,
         data_base64: encoded_data,
     } = attachment
     else {
-        panic!("esperava bytes");
+        panic!("expected bytes");
     };
-    assert_eq!(nome, "nota.pdf");
+    assert_eq!(name, "note.pdf");
     assert_eq!(mime, "application/pdf");
     assert!(!encoded_data.is_empty());
 }
 
 #[test]
 fn redelivery_of_the_same_webhook_produces_the_same_external_id() {
-    let integracao = integracao();
+    let integration = integration();
     let body = body(
         "messages.upsert",
-        mensagem(json!({"conversation": "oi, preciso de ajuda"})),
+        envelope(json!({"conversation": "hi, I need help"})),
     );
-    let Decision::Inbound(first) = interpret(integracao, &body, &Policy::default()) else {
-        panic!("esperava entrada");
+    let Decision::Inbound(first) = interpret(integration, &body, &Policy::default()) else {
+        panic!("expected an inbound");
     };
-    let Decision::Inbound(second) = interpret(integracao, &body, &Policy::default()) else {
-        panic!("esperava entrada");
+    let Decision::Inbound(second) = interpret(integration, &body, &Policy::default()) else {
+        panic!("expected an inbound");
     };
-    assert_eq!(first.event.id_externo, second.event.id_externo);
+    assert_eq!(first.event.external_id, second.event.external_id);
     assert_eq!(first.event.peer, second.event.peer);
     assert_eq!(first.event.occurred_at, second.event.occurred_at);
 }
 
-fn message_with_name(nome: Value, from_me: bool, jid: &str) -> Value {
-    let mut dados = mensagem(json!({"conversation": "oi"}));
-    dados["key"]["remoteJid"] = json!(jid);
-    dados["key"]["fromMe"] = json!(from_me);
-    dados["pushName"] = nome;
-    dados
+fn message_with_name(name: Value, from_me: bool, jid: &str) -> Value {
+    let mut data = envelope(json!({"conversation": "hi"}));
+    data["key"]["remoteJid"] = json!(jid);
+    data["key"]["fromMe"] = json!(from_me);
+    data["pushName"] = name;
+    data
 }
 
-fn push_name_of(dados: Value) -> Option<String> {
-    let body = body("messages.upsert", dados);
-    let Decision::Inbound(inbound) = interpret(integracao(), &body, &Policy::default()) else {
-        panic!("esperava entrada");
+fn push_name_of(data: Value) -> Option<String> {
+    let body = body("messages.upsert", data);
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &Policy::default()) else {
+        panic!("expected an inbound");
     };
     inbound
         .event
@@ -430,33 +433,33 @@ fn push_name_of(dados: Value) -> Option<String> {
 
 #[test]
 fn push_name_of_an_individual_contact_goes_to_metadata_without_surrounding_spaces() {
-    let dados = message_with_name(
-        json!("  Ana Cliente  "),
+    let data = message_with_name(
+        json!("  Ana Customer  "),
         false,
         "5511999999999@s.whatsapp.net",
     );
-    assert_eq!(push_name_of(dados).as_deref(), Some("Ana Cliente"));
+    assert_eq!(push_name_of(data).as_deref(), Some("Ana Customer"));
 }
 
 #[test]
 fn push_name_of_a_message_from_our_own_device_is_not_kept() {
     let body = body(
         "messages.upsert",
-        message_with_name(json!("Dono da Loja"), true, "5511999999999@s.whatsapp.net"),
+        message_with_name(json!("Store Owner"), true, "5511999999999@s.whatsapp.net"),
     );
     let policy = Policy {
         accept_from_me: true,
     };
-    let Decision::Inbound(inbound) = interpret(integracao(), &body, &policy) else {
-        panic!("esperava entrada");
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &policy) else {
+        panic!("expected an inbound");
     };
     assert!(inbound.event.metadata.get("push_name").is_none());
 }
 
 #[test]
 fn group_push_name_is_not_kept_because_it_is_the_sender_name() {
-    let dados = message_with_name(json!("Membro do Grupo"), false, "120363000000@g.us");
-    assert_eq!(push_name_of(dados), None);
+    let data = message_with_name(json!("Group Member"), false, "120363000000@g.us");
+    assert_eq!(push_name_of(data), None);
 }
 
 #[test]

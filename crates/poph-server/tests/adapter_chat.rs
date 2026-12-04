@@ -50,7 +50,7 @@ impl Fixture {
         config.data.directory = root.clone();
         config.adapter_chat.max_text_bytes = 256;
         let store = Arc::new(Store::open(&config).expect("open"));
-        let account = add_account(&store, "primeira");
+        let account = add_account(&store, "first");
         Self {
             root,
             config,
@@ -95,7 +95,7 @@ fn add_account(store: &Store, slug: &str) -> Account {
     let org = store
         .orgs()
         .create(NewOrg {
-            name: "Organização de teste".to_owned(),
+            name: "Test organization".to_owned(),
             slug: slug.to_owned(),
             config_json: "{}".to_owned(),
         })
@@ -226,9 +226,9 @@ async fn popbot_defaults_to_no_case_and_honors_an_explicit_override() {
         assert_eq!(conversation["channel"], channel);
         assert_eq!(conversation["create_case"], expected_case, "{reference}");
         if expected_case {
-            assert!(conversation["ficha_id"].is_string(), "{reference}");
+            assert!(conversation["case_id"].is_string(), "{reference}");
         } else {
-            assert_eq!(conversation.get("ficha_id"), Some(&Value::Null));
+            assert_eq!(conversation.get("case_id"), Some(&Value::Null));
         }
     }
 }
@@ -236,8 +236,8 @@ async fn popbot_defaults_to_no_case_and_honors_an_explicit_override() {
 #[tokio::test]
 async fn creates_resumes_writes_and_isolates_adapter_conversations() {
     let fixture = Fixture::new();
-    let other = add_account(&fixture.store, "segunda");
-    let another_agent = add_agent(&fixture.store, fixture.account.org, "outro-agente");
+    let other = add_account(&fixture.store, "second");
+    let another_agent = add_agent(&fixture.store, fixture.account.org, "other-agent");
     let server = fixture.start().await;
     let account = &fixture.account;
 
@@ -256,15 +256,15 @@ async fn creates_resumes_writes_and_isolates_adapter_conversations() {
     assert_eq!(created["create_case"], true);
     assert_eq!(created["status"], "open");
     let conversation = created["id"].as_str().expect("conversation").to_owned();
-    let case_id = created["ficha_id"].as_str().expect("case").to_owned();
+    let case_id = created["case_id"].as_str().expect("case").to_owned();
 
     let stored = fixture
         .store
         .conversations()
         .get(account.org, conversation.parse().expect("id"))
         .expect("stored conversation");
-    assert_eq!(stored.canal, "email");
-    assert_eq!(stored.peer_externo.as_deref(), Some("thread-1"));
+    assert_eq!(stored.channel, "email");
+    assert_eq!(stored.external_peer.as_deref(), Some("thread-1"));
     assert_eq!(stored.integration_id, None);
 
     let resumed = server
@@ -367,7 +367,7 @@ async fn creates_resumes_writes_and_isolates_adapter_conversations() {
         .write(
             account,
             &conversation,
-            customer("Outra pergunta", "k1"),
+            customer("Another question", "k1"),
             StatusCode::CONFLICT,
         )
         .await;
@@ -476,7 +476,7 @@ async fn creates_resumes_writes_and_isolates_adapter_conversations() {
             .await;
         assert_eq!(refused["details"]["field"], "channel", "{channel}");
     }
-    for channel in ["Email", "", "with space", "acentuação"] {
+    for channel in ["Email", "", "with space", "acentua\u{e7}\u{e3}o"] {
         let refused = server
             .open(
                 account,
@@ -501,25 +501,25 @@ async fn creates_resumes_writes_and_isolates_adapter_conversations() {
         )
         .await;
     assert_eq!(without_case["create_case"], false);
-    assert!(without_case["ficha_id"].is_null());
+    assert!(without_case["case_id"].is_null());
     let without_case_id: ConversationId = without_case["id"].as_str().unwrap().parse().unwrap();
     assert!(
         fixture
             .store
             .cases()
             .by_conversation(account.org, without_case_id)
-            .expect("ficha lookup")
+            .expect("case lookup")
             .is_none()
     );
     let body = server
         .write(
             account,
             without_case["id"].as_str().unwrap(),
-            customer("Sem Ficha", "k5"),
+            customer("No Case", "k5"),
             StatusCode::CREATED,
         )
         .await;
-    assert_eq!(body["text"], "Sem Ficha");
+    assert_eq!(body["text"], "No Case");
 
     let detail_general = server
         .send(
@@ -692,7 +692,7 @@ async fn creates_resumes_writes_and_isolates_adapter_conversations() {
         )
         .await;
     assert_ne!(reopened["id"], created["id"]);
-    assert_ne!(reopened["ficha_id"], created["ficha_id"]);
+    assert_ne!(reopened["case_id"], created["case_id"]);
     let previous_case = fixture
         .store
         .cases()
@@ -741,7 +741,7 @@ async fn closing_without_a_case_never_creates_one() {
             account,
             account.agent,
             "email",
-            "sem-ficha",
+            "without-case",
             Some(false),
             StatusCode::CREATED,
         )
@@ -764,7 +764,7 @@ async fn closing_without_a_case_never_creates_one() {
             .store
             .cases()
             .by_conversation(account.org, conversation)
-            .expect("ficha lookup")
+            .expect("case lookup")
             .is_none()
     );
 }

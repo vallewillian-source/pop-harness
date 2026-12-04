@@ -14,25 +14,25 @@ use crate::auth::Identity;
 use crate::error::{ApiError, id_from_url as parse_path_id};
 use crate::state::ServerState;
 
-#[doc = " Categoria na resposta da API."]
+#[doc = " Category in the API response."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = CategoriaJson)]
+#[schema(as = CategoryJson)]
 pub struct CategoryJson {
     #[doc = " Id (UUID v7)."]
     pub id: String,
-    #[doc = " Org dona."]
+    #[doc = " Owning org."]
     pub org_id: String,
-    #[doc = " Nome."]
+    #[doc = " Name."]
     pub name: String,
-    #[doc = " Descrição."]
+    #[doc = " Description."]
     pub description: String,
-    #[doc = " `active`, `inactive` ou `archived`."]
+    #[doc = " `active`, `inactive` or `archived`."]
     pub status: String,
-    #[doc = " Versão para `If-Match`."]
+    #[doc = " Version for `If-Match`."]
     pub version: u64,
-    #[doc = " Criação (ms)."]
+    #[doc = " Creation (ms)."]
     pub created_at: i64,
-    #[doc = " Última alteração (ms)."]
+    #[doc = " Last change (ms)."]
     pub updated_at: i64,
 }
 
@@ -51,25 +51,25 @@ impl CategoryJson {
     }
 }
 
-#[doc = " Corpo de criação de categoria."]
+#[doc = " Category creation body."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[schema(as = CriarCategoria)]
+#[schema(as = CreateCategory)]
 pub struct CreateCategory {
-    #[doc = " Nome (único na org, sem diferenciar maiúsculas)."]
+    #[doc = " Name (unique in the org, case-insensitive)."]
     pub name: String,
-    #[doc = " Descrição."]
+    #[doc = " Description."]
     pub description: Option<String>,
 }
 
-#[doc = " Corpo de alteração de categoria."]
+#[doc = " Category change body."]
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
-#[schema(as = AtualizarCategoria)]
+#[schema(as = UpdateCategory)]
 pub struct UpdateCategory {
-    #[doc = " Novo nome."]
+    #[doc = " New name."]
     pub name: Option<String>,
-    #[doc = " Nova descrição."]
+    #[doc = " New description."]
     pub description: Option<String>,
-    #[doc = " Nova situação."]
+    #[doc = " New status."]
     pub status: Option<String>,
 }
 
@@ -84,16 +84,16 @@ pub struct CategoryPath {
     get,
     path = "/admin/v1/orgs/{org_id}/categories",
     tag = "categories",
-    operation_id = "categorias_listar",
+    operation_id = "categories_list",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("limit" = Option<u32>, Query, description = "Registros por página (1 a 200)"),
-        ("cursor" = Option<String>, Query, description = "Último id da página anterior")
+        ("org_id" = String, Path, description = "Org id"),
+        ("limit" = Option<u32>, Query, description = "Records per page (1 to 200)"),
+        ("cursor" = Option<String>, Query, description = "Last id of the previous page")
     ),
     responses(
-        (status = 200, description = "Página de categorias", body = ListJson<CategoryJson>),
-        (status = 403, description = "Org de outro token", body = crate::error::ErrorResponse)
+        (status = 200, description = "Page of categories", body = ListJson<CategoryJson>),
+        (status = 403, description = "Org of another token", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn list(
@@ -116,14 +116,14 @@ pub async fn list(
     post,
     path = "/admin/v1/orgs/{org_id}/categories",
     tag = "categories",
-    operation_id = "categorias_criar",
+    operation_id = "categories_create",
     security(("bearer" = [])),
-    params(("org_id" = String, Path, description = "Id da org")),
+    params(("org_id" = String, Path, description = "Org id")),
     request_body = CreateCategory,
     responses(
-        (status = 201, description = "Categoria criada", body = CategoryJson),
-        (status = 400, description = "Campo inválido", body = crate::error::ErrorResponse),
-        (status = 404, description = "Org não encontrada", body = crate::error::ErrorResponse)
+        (status = 201, description = "Category created", body = CategoryJson),
+        (status = 400, description = "Invalid field", body = crate::error::ErrorResponse),
+        (status = 404, description = "Org not found", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn create(
@@ -159,15 +159,15 @@ pub async fn create(
     get,
     path = "/admin/v1/orgs/{org_id}/categories/{category_id}",
     tag = "categories",
-    operation_id = "categorias_mostrar",
+    operation_id = "categories_show",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("category_id" = String, Path, description = "Id da categoria")
+        ("org_id" = String, Path, description = "Org id"),
+        ("category_id" = String, Path, description = "Category id")
     ),
     responses(
-        (status = 200, description = "Categoria", body = CategoryJson),
-        (status = 404, description = "Categoria não encontrada", body = crate::error::ErrorResponse)
+        (status = 200, description = "Category", body = CategoryJson),
+        (status = 404, description = "Category not found", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn show(
@@ -182,22 +182,22 @@ pub async fn show(
     Ok(Json(CategoryJson::from_category(&category)))
 }
 
-#[doc = " `PATCH /admin/v1/orgs/{org_id}/categories/{category_id}` (exige `If-Match`)."]
+#[doc = " `PATCH /admin/v1/orgs/{org_id}/categories/{category_id}` (requires `If-Match`)."]
 #[utoipa::path(
     patch,
     path = "/admin/v1/orgs/{org_id}/categories/{category_id}",
     tag = "categories",
-    operation_id = "categorias_atualizar",
+    operation_id = "categories_update",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("category_id" = String, Path, description = "Id da categoria"),
-        ("If-Match" = String, Header, description = "Versão lida antes")
+        ("org_id" = String, Path, description = "Org id"),
+        ("category_id" = String, Path, description = "Category id"),
+        ("If-Match" = String, Header, description = "Version read before")
     ),
     request_body = UpdateCategory,
     responses(
-        (status = 200, description = "Categoria alterada", body = CategoryJson),
-        (status = 412, description = "Versão desatualizada", body = crate::error::ErrorResponse),
+        (status = 200, description = "Category changed", body = CategoryJson),
+        (status = 412, description = "Outdated version", body = crate::error::ErrorResponse),
         (status = 428, description = "Faltou If-Match", body = crate::error::ErrorResponse)
     )
 )]
@@ -211,7 +211,7 @@ pub async fn update(
     let org = parse_path_id::<OrgId>(&path.org_id)?;
     let id = parse_path_id::<ProductCategoryId>(&path.category_id)?;
     identity.require_org(org)?;
-    let expected = if_match_version(&headers, "categoria")?;
+    let expected = if_match_version(&headers, "category")?;
     let status = match &body.status {
         Some(text) => Some(request_status(text)?),
         None => None,
@@ -233,11 +233,11 @@ pub async fn update(
     Ok(Json(CategoryJson::from_category(&category)))
 }
 
-#[doc = " Parâmetros de exclusão de categoria."]
+#[doc = " Category deletion parameters."]
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[schema(as = CategoryDeletion)]
 pub struct ExclusionCategory {
-    #[doc = " Confirma a exclusão de uma categoria com produtos ou agentes vinculados."]
+    #[doc = " Confirms the deletion of a category with linked products or agents."]
     pub force: Option<bool>,
 }
 
@@ -289,24 +289,24 @@ fn count_links(
 
 #[doc = " `DELETE /admin/v1/orgs/{org_id}/categories/{category_id}`."]
 #[doc = ""]
-#[doc = " Sem `force`, uma categoria com produtos ou agentes vinculados responde 409 e nada é apagado."]
-#[doc = " Sem vínculo, apaga como antes. Com `force=true`, apaga a categoria, os produtos dela e os"]
-#[doc = " vínculos com agentes."]
+#[doc = " Without `force`, a category with linked products or agents answers 409 and nothing is deleted."]
+#[doc = " Without a link, it deletes as before. With `force=true`, it deletes the category, its products and the"]
+#[doc = " links with agents."]
 #[utoipa::path(
     delete,
     path = "/admin/v1/orgs/{org_id}/categories/{category_id}",
     tag = "categories",
-    operation_id = "categorias_excluir",
+    operation_id = "categories_delete",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("category_id" = String, Path, description = "Id da categoria"),
-        ("force" = Option<bool>, Query, description = "Confirma a exclusão de categoria com produtos ou agentes vinculados (apaga os produtos dela)")
+        ("org_id" = String, Path, description = "Org id"),
+        ("category_id" = String, Path, description = "Category id"),
+        ("force" = Option<bool>, Query, description = "Confirms the deletion of a category with linked products or agents (deletes its products)")
     ),
     responses(
-        (status = 204, description = "Categoria excluída"),
-        (status = 404, description = "Categoria não encontrada", body = crate::error::ErrorResponse),
-        (status = 409, description = "Categoria tem produtos ou agentes vinculados e faltou force", body = crate::error::ErrorResponse)
+        (status = 204, description = "Category deleted"),
+        (status = 404, description = "Category not found", body = crate::error::ErrorResponse),
+        (status = 409, description = "Category has linked products or agents and force was missing", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn delete(
@@ -323,11 +323,9 @@ pub async fn delete(
         let (products, agents) = count_links(&state, org, id)?;
         if products > 0 || agents > 0 {
             return Err(ApiError::conflict(format!(
-                "a categoria tem {products} produto(s) e {agents} agente(s) vinculados; \
-                 excluir apaga os produtos dela e tira a categoria dos agentes. \
-                 Para confirmar, repita com force=true"
+                "the category has {products} product(s) and {agents} agent(s) linked; deleting removes its products and takes the category off the agents. To confirm, repeat with force=true"
             ))
-            .with_details(json!({ "produtos": products, "agentes": agents })));
+            .with_details(json!({ "products": products, "agents": agents })));
         }
     }
     state.store.categories().delete(org, id)?;
@@ -345,10 +343,7 @@ pub async fn delete(
 fn validate_name(text: &str) -> Result<String, ApiError> {
     let clean = text.trim();
     if clean.is_empty() || clean.chars().count() > 120 {
-        return Err(ApiError::validation(
-            "name",
-            "deve ter de 1 a 120 caracteres",
-        ));
+        return Err(ApiError::validation("name", "must be 1 to 120 characters"));
     }
     Ok(clean.to_owned())
 }

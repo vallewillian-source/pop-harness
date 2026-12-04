@@ -1,0 +1,237 @@
+{
+  "status": 200,
+  "body": {
+    "format": "poph-backup-org",
+    "format_version": 2,
+    "exported_at": 1700000000000,
+    "source_org": {
+      "id": "<uuid>",
+      "slug": "contracts",
+      "name": "Contracts Ltd"
+    },
+    "with_conversations": false,
+    "org": {
+      "id": "<uuid>",
+      "name": "Contracts Ltd",
+      "slug": "contracts",
+      "status": "active",
+      "config_json": "{}",
+      "version": 1,
+      "created_at": 1700000000000,
+      "updated_at": 1700000000000,
+      "external_tenant_id": null
+    },
+    "tables": {
+      "agent_flows": [
+        {
+          "org_id": "<uuid>",
+          "agent_id": "<uuid>",
+          "flow_id": "<uuid>",
+          "released_at": 1700000000000
+        }
+      ],
+      "agent_instructions": [
+        {
+          "agent_id": "<uuid>",
+          "org_id": "<uuid>",
+          "structured_json": "{\"identity\":{\"name\":\"Ana\",\"role\":\"Attendant\"}}",
+          "markdown": "You are Ana, the support attendant.",
+          "derived_from_json": 1,
+          "version": 1,
+          "created_at": 1700000000000,
+          "updated_at": 1700000000000
+        }
+      ],
+      "agent_knowledge_groups": [
+        {
+          "org_id": "<uuid>",
+          "agent_id": "<uuid>",
+          "group_id": "<uuid>",
+          "version": 1,
+          "created_at": 1700000000000
+        }
+      ],
+      "agent_product_categories": [],
+      "agents": [
+        {
+          "id": "<uuid>",
+          "org_id": "<uuid>",
+          "name": "Ana",
+          "slug": "ana",
+          "description": "Support agent",
+          "status": "active",
+          "agent_type": "custom",
+          "category": "generic",
+          "default_department_id": "<uuid>",
+          "human_handoff_enabled": 0,
+          "human_handoff_department_id": null,
+          "provider": "antigravity2api",
+          "model": "gemini-3.8-flash-tiered",
+          "temperature": null,
+          "max_output_tokens": null,
+          "max_context_messages": 30,
+          "max_context_tokens": 64000,
+          "grouping_window_ms": 2000,
+          "max_tool_rounds": 4,
+          "max_tool_calls_per_message": 10,
+          "rag_top_k": 4,
+          "rag_min_score": 0.0,
+          "jev_json": "{}",
+          "version": 2,
+          "created_at": 1700000000000,
+          "updated_at": 1700000000000
+        }
+      ],
+      "departments": [
+        {
+          "id": "<uuid>",
+          "org_id": "<uuid>",
+          "name": "Support",
+          "description": "First-level support",
+          "status": "active",
+          "version": 1,
+          "created_at": 1700000000000,
+          "updated_at": 1700000000000
+        }
+      ],
+      "file_library": [
+        {
+          "id": "<uuid>",
+          "org_id": "<uuid>",
+          "agent_id": "<uuid>",
+          "name": "sample.txt",
+          "description": "Sample file",
+          "mime": "text/plain",
+          "size_bytes": 14,
+          "sha256": "571ca3b4ef92a81f8c062f2c2437b9116435d1575589a7b64a5c607d058fde0d",
+          "created_at": 1700000000000
+        }
+      ],
+      "flow_revisions": [
+        {
+          "id": "<uuid>",
+          "org_id": "<uuid>",
+          "flow_id": "<uuid>",
+          "number": 1,
+          "source": "# Example 1 — the simplest possible: two steps and two ends, no decision.\n# It shows the minimal shape of a valid flow.\nflow(\n    id = \"schedule_visit\",\n    name = \"Schedule a visit\",\n    description = \"Books a technical visit at the customer's address.\",\n    start = \"collect\",\n    trigger = trigger(\n        when = \"The customer wants to book, reschedule or cancel a technical visit.\",\n        not_when = \"The customer only wants to know the price or the deadline, without asking for a visit.\",\n        examples = [\"I wanted to book a visit\", \"can you come here tomorrow?\"],\n    ),\n)\n\nstep(\n    id = \"collect\",\n    name = \"Collect the details\",\n    instruction = \"Ask for the address and the preferred period. One question at a time.\",\n    fields = [\n        field(\"address\", \"Full address\", kind = \"text\", required = True),\n        field(\"period\", \"Period\", kind = \"option\", options = [\"morning\", \"afternoon\"], required = True),\n    ],\n    actions = [\n        action(\"confirm\", \"Details complete\", requires = [\"address\", \"period\"], goes_to = \"confirmation\"),\n        action(\"withdraw\", \"Customer gave up\", goes_to = end(\"withdrawal\", result = \"Customer gave up\")),\n    ],\n)\n\nstep(\n    id = \"confirmation\",\n    name = \"Confirm the visit\",\n    instruction = \"Repeat the agreed address and period and ask the customer to confirm.\",\n    actions = [\n        action(\"ok\", \"Visit agreed\", goes_to = end(\"completed\", result = \"Visit scheduled\")),\n    ],\n)\n",
+          "source_sha256": "475ed28d8f9e2f4bb521cc401e424deeeb3bea2ebdbcb6f0f3562d85008a23e6",
+          "definition_json": "{\"schema_version\":1,\"flow\":{\"id\":\"schedule_visit\",\"name\":\"Schedule a visit\",\"description\":\"Books a technical visit at the customer's address.\"},\"trigger\":{\"when\":\"The customer wants to book, reschedule or cancel a technical visit.\",\"not_when\":\"The customer only wants to know the price or the deadline, without asking for a visit.\",\"examples\":[\"I wanted to book a visit\",\"can you come here tomorrow?\"]},\"start\":\"collect\",\"steps\":[{\"id\":\"collect\",\"name\":\"Collect the details\",\"instruction\":\"Ask for the address and the preferred period. One question at a time.\",\"action_actors\":[\"agent\"],\"fields\":[{\"id\":\"address\",\"label\":\"Full address\",\"kind\":\"text\",\"required\":true,\"options\":[],\"help\":null},{\"id\":\"period\",\"label\":\"Period\",\"kind\":\"option\",\"required\":true,\"options\":[\"morning\",\"afternoon\"],\"help\":null}],\"actions\":[{\"id\":\"confirm\",\"label\":\"Details complete\",\"requires\":[\"address\",\"period\"],\"actor\":null,\"goes_to\":{\"kind\":\"step\",\"id\":\"confirmation\"},\"effects\":[]},{\"id\":\"withdraw\",\"label\":\"Customer gave up\",\"requires\":[],\"actor\":null,\"goes_to\":{\"kind\":\"end\",\"id\":\"withdrawal\",\"result\":\"Customer gave up\",\"ends_service\":false},\"effects\":[]}],\"on_enter\":[]},{\"id\":\"confirmation\",\"name\":\"Confirm the visit\",\"instruction\":\"Repeat the agreed address and period and ask the customer to confirm.\",\"action_actors\":[\"agent\"],\"fields\":[],\"actions\":[{\"id\":\"ok\",\"label\":\"Visit agreed\",\"requires\":[],\"actor\":null,\"goes_to\":{\"kind\":\"end\",\"id\":\"completed\",\"result\":\"Visit scheduled\",\"ends_service\":false},\"effects\":[]}],\"on_enter\":[]}],\"decisions\":[],\"ends\":[{\"id\":\"withdrawal\",\"result\":\"Customer gave up\",\"ends_service\":false},{\"id\":\"completed\",\"result\":\"Visit scheduled\",\"ends_service\":false}],\"defs\":[]}",
+          "schema_version": 1,
+          "published_at": 1700000000000,
+          "published_by": "cli",
+          "resolutions_json": "{}"
+        },
+        {
+          "id": "<uuid>",
+          "org_id": "<uuid>",
+          "flow_id": "<uuid>",
+          "number": 2,
+          "source": "# Example 1 — the simplest possible: two steps and two ends, no decision.\n# It shows the minimal shape of a valid flow.\nflow(\n    id = \"schedule_visit\",\n    name = \"Schedule a visit\",\n    description = \"Books a technical visit at the customer's address.\",\n    start = \"collect\",\n    trigger = trigger(\n        when = \"The customer wants to book, reschedule or cancel a technical visit.\",\n        not_when = \"The customer only wants to know the price or the deadline, without asking for a visit.\",\n        examples = [\"I wanted to book a visit\", \"can you come here tomorrow?\"],\n    ),\n)\n\nstep(\n    id = \"collect\",\n    name = \"Collect the details\",\n    instruction = \"Ask for the address and the preferred period. One question at a time.\",\n    fields = [\n        field(\"address\", \"Full address\", kind = \"text\", required = True),\n        field(\"period\", \"Period\", kind = \"option\", options = [\"morning\", \"afternoon\"], required = True),\n    ],\n    actions = [\n        action(\"confirm\", \"Details complete\", requires = [\"address\", \"period\"], goes_to = \"confirmation\"),\n        action(\"withdraw\", \"Customer gave up\", goes_to = end(\"withdrawal\", result = \"Customer gave up\")),\n    ],\n)\n\nstep(\n    id = \"confirmation\",\n    name = \"Confirm the visit\",\n    instruction = \"Repeat the agreed address and period and ask the customer to confirm.\",\n    actions = [\n        action(\"ok\", \"Visit agreed\", goes_to = end(\"completed\", result = \"Visit scheduled\")),\n    ],\n)\n",
+          "source_sha256": "475ed28d8f9e2f4bb521cc401e424deeeb3bea2ebdbcb6f0f3562d85008a23e6",
+          "definition_json": "{\"schema_version\":1,\"flow\":{\"id\":\"schedule_visit\",\"name\":\"Schedule a visit\",\"description\":\"Books a technical visit at the customer's address.\"},\"trigger\":{\"when\":\"The customer wants to book, reschedule or cancel a technical visit.\",\"not_when\":\"The customer only wants to know the price or the deadline, without asking for a visit.\",\"examples\":[\"I wanted to book a visit\",\"can you come here tomorrow?\"]},\"start\":\"collect\",\"steps\":[{\"id\":\"collect\",\"name\":\"Collect the details\",\"instruction\":\"Ask for the address and the preferred period. One question at a time.\",\"action_actors\":[\"agent\"],\"fields\":[{\"id\":\"address\",\"label\":\"Full address\",\"kind\":\"text\",\"required\":true,\"options\":[],\"help\":null},{\"id\":\"period\",\"label\":\"Period\",\"kind\":\"option\",\"required\":true,\"options\":[\"morning\",\"afternoon\"],\"help\":null}],\"actions\":[{\"id\":\"confirm\",\"label\":\"Details complete\",\"requires\":[\"address\",\"period\"],\"actor\":null,\"goes_to\":{\"kind\":\"step\",\"id\":\"confirmation\"},\"effects\":[]},{\"id\":\"withdraw\",\"label\":\"Customer gave up\",\"requires\":[],\"actor\":null,\"goes_to\":{\"kind\":\"end\",\"id\":\"withdrawal\",\"result\":\"Customer gave up\",\"ends_service\":false},\"effects\":[]}],\"on_enter\":[]},{\"id\":\"confirmation\",\"name\":\"Confirm the visit\",\"instruction\":\"Repeat the agreed address and period and ask the customer to confirm.\",\"action_actors\":[\"agent\"],\"fields\":[],\"actions\":[{\"id\":\"ok\",\"label\":\"Visit agreed\",\"requires\":[],\"actor\":null,\"goes_to\":{\"kind\":\"end\",\"id\":\"completed\",\"result\":\"Visit scheduled\",\"ends_service\":false},\"effects\":[]}],\"on_enter\":[]}],\"decisions\":[],\"ends\":[{\"id\":\"withdrawal\",\"result\":\"Customer gave up\",\"ends_service\":false},{\"id\":\"completed\",\"result\":\"Visit scheduled\",\"ends_service\":false}],\"defs\":[]}",
+          "schema_version": 1,
+          "published_at": 1700000000000,
+          "published_by": "cli",
+          "resolutions_json": "{}"
+        }
+      ],
+      "flows": [
+        {
+          "id": "<uuid>",
+          "org_id": "<uuid>",
+          "slug": "schedule_visit",
+          "name": "Schedule visit",
+          "description": "Schedules the technical visit",
+          "status": "active",
+          "draft_source": "# Example 1 — the simplest possible: two steps and two ends, no decision.\n# It shows the minimal shape of a valid flow.\nflow(\n    id = \"schedule_visit\",\n    name = \"Schedule a visit\",\n    description = \"Books a technical visit at the customer's address.\",\n    start = \"collect\",\n    trigger = trigger(\n        when = \"The customer wants to book, reschedule or cancel a technical visit.\",\n        not_when = \"The customer only wants to know the price or the deadline, without asking for a visit.\",\n        examples = [\"I wanted to book a visit\", \"can you come here tomorrow?\"],\n    ),\n)\n\nstep(\n    id = \"collect\",\n    name = \"Collect the details\",\n    instruction = \"Ask for the address and the preferred period. One question at a time.\",\n    fields = [\n        field(\"address\", \"Full address\", kind = \"text\", required = True),\n        field(\"period\", \"Period\", kind = \"option\", options = [\"morning\", \"afternoon\"], required = True),\n    ],\n    actions = [\n        action(\"confirm\", \"Details complete\", requires = [\"address\", \"period\"], goes_to = \"confirmation\"),\n        action(\"withdraw\", \"Customer gave up\", goes_to = end(\"withdrawal\", result = \"Customer gave up\")),\n    ],\n)\n\nstep(\n    id = \"confirmation\",\n    name = \"Confirm the visit\",\n    instruction = \"Repeat the agreed address and period and ask the customer to confirm.\",\n    actions = [\n        action(\"ok\", \"Visit agreed\", goes_to = end(\"completed\", result = \"Visit scheduled\")),\n    ],\n)\n",
+          "current_revision": 2,
+          "version": 3
+        }
+      ],
+      "integrations": [
+        {
+          "id": "<uuid>",
+          "org_id": "<uuid>",
+          "agent_id": "<uuid>",
+          "kind": "whatsapp",
+          "config_json": "{}",
+          "status": "active",
+          "connection_state": "disconnected",
+          "version": 1,
+          "created_at": 1700000000000,
+          "updated_at": 1700000000000,
+          "has_secret": false,
+          "secret_fields": null
+        }
+      ],
+      "knowledge_groups": [
+        {
+          "id": "<uuid>",
+          "org_id": "<uuid>",
+          "name": "Frequently asked questions",
+          "description": "Recurring questions",
+          "status": "active",
+          "version": 1,
+          "created_at": 1700000000000,
+          "updated_at": 1700000000000
+        }
+      ],
+      "knowledge_items": [
+        {
+          "id": "<uuid>",
+          "org_id": "<uuid>",
+          "group_id": "<uuid>",
+          "title": "Opening hours",
+          "content": "Monday to Friday, from 8am to 6pm.",
+          "tags_json": "[\"hours\"]",
+          "source_type": "manual",
+          "position": 0,
+          "status": "active",
+          "version": 1,
+          "created_at": 1700000000000,
+          "updated_at": 1700000000000
+        }
+      ],
+      "product_categories": [
+        {
+          "id": "<uuid>",
+          "org_id": "<uuid>",
+          "name": "Plans",
+          "description": "Commercial plans",
+          "status": "active",
+          "version": 1,
+          "created_at": 1700000000000,
+          "updated_at": 1700000000000
+        }
+      ],
+      "products": [
+        {
+          "id": "<uuid>",
+          "org_id": "<uuid>",
+          "category_id": "<uuid>",
+          "name": "Basic plan",
+          "slug": "basic-plan",
+          "aliases_json": "[\"basic\"]",
+          "description": "Entry plan",
+          "price_text": "R$ 99,00",
+          "price_cents": 9900,
+          "unit": "month",
+          "includes": "Support over WhatsApp",
+          "excludes": "Visits",
+          "conditions": "12-month contract",
+          "tags_json": "[\"plan\"]",
+          "status": "active",
+          "version": 1,
+          "created_at": 1700000000000,
+          "updated_at": 1700000000000
+        }
+      ]
+    },
+    "blobs": [
+      {
+        "sha256": "571ca3b4ef92a81f8c062f2c2437b9116435d1575589a7b64a5c607d058fde0d",
+        "content_base64": "c2FtcGxlIGNvbnRlbnQ="
+      }
+    ]
+  }
+}

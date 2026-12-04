@@ -1,0 +1,18 @@
+{
+  "harness": {
+    "aplicadas": [],
+    "banco": "harness.db",
+    "caminho": "data/harness.db",
+    "version_after": 26,
+    "version_before": 26
+  },
+  "ja_estava_em_dia": true,
+  "rag": {
+    "aplicadas": [],
+    "banco": "rag.db",
+    "caminho": "data/rag.db",
+    "version_after": 0,
+    "version_before": 0
+  },
+  "report_version": 1
+}

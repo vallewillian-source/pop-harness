@@ -6,11 +6,10 @@ is already a useful contribution: open an issue or fix the text.
 
 By taking part, you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-> **Language.** Issues, pull requests and discussions are welcome in English or Portuguese. Code, identifiers and
-> comments follow the repository rule: code and identifiers in English, no comments. Product text — error messages,
-> log text, prompts, the Console UI, test data — stays in Brazilian Portuguese, and so do the names the outside sees
-> (tables, routes, CLI flags, configuration keys). Most documents under `docs/` are in English; new top-level
-> project files (README, guides, templates) are in English, and translations of `docs/` are welcome.
+> **Language.** The repository is English only: code and identifiers, documentation, product text (error
+> messages, log text, prompts, test data) and the names the outside sees. The only Portuguese is the Console
+> translation catalogue, `console/src/i18n/pt-BR/`, and the vocabulary/external-contract files listed in the
+> [Language policy](AGENTS.md#language-policy); issues, pull requests and discussions are in English too.
 
 ## Before you start
 
@@ -58,7 +57,7 @@ bash scripts/ci.sh
 It runs, in order: build-cache pruning, the Console build and API client check (skipped if
 `console/node_modules` does not exist), `cargo fmt --check`, `cargo clippy` with `-D warnings`, build,
 tests, an ARM64 check of the crates without C code, `cargo deny` and `cargo audit`. At the end it prints
-`CI LOCAL: OK` or the number of checks that failed.
+`CI LOCATION: OK` or the number of checks that failed.
 
 To iterate faster, run only what you touched:
 
@@ -69,13 +68,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 Some contract tests depend on files from outside this repository (the Element frontend) and are ignored by
-default. If you have those files, run `cargo test -p poph-matrix --test contrato_frontend -- --ignored`
-with `POPH_ELEMENT_CONTRATO` pointing to `atendimentoRoom.ts`.
+default. If you have those files, run `cargo test -p poph-matrix --test contract_frontend -- --ignored`
+with `POPH_ELEMENT_CONTRACT` pointing to the Element contract module of the frontend.
 
 ## Project rules
 
 These rules come from decisions already made and are explained in [`AGENTS.md`](AGENTS.md) and
-[`docs/DECISOES.md`](docs/DECISOES.md).
+[`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 - **Secrets never leak.** Keys come only from the environment and never go into a file, log, error
   message, API response or test with a real value. Use the `Sensitive` type for any sensitive value that
@@ -110,65 +109,55 @@ per pull request, and no unrelated fix riding along. Large modules are split by 
 bash scripts/contracts.sh compare
 ```
 
-It has to print `0 diferenças` and exit `0`. It compares the external contract — the OpenAPI document,
+It has to print `0 differences` and exit `0`. It compares the external contract — the OpenAPI document,
 the `--help` of every command, the schema of a fresh and of an upgraded database, the JSON of the read
 routes, `poph.toml`, the metric names, the example flow scripts with their IR, the plugin protocol and
-the backup format — against the baseline in `tests/contratos/base/`, whose `LEIAME.md` explains how to
+the backup format — against the baseline in `tests/contracts/base/`, whose `README.md` explains how to
 recapture it. A difference fails the task even with the tests green: changing the contract is a decision
 taken before the code, not after. When a published description cannot be reproduced as an attribute,
 return the change instead of deleting the description.
 
-Comments and identifiers of a module are removed in a single pass: the comments, the identifiers and the
-file and module names of that module go in the same pull request, and that module leaves the pull request
-with the gates and the contract green. Do not split the work into a comments pass and a names pass.
+Identifiers of a module are renamed in a single pass: the identifiers and the file and module names of that
+module go in the same pull request, and that module leaves the pull request with the gates and the contract
+green. Do not split the work into a names pass and a later pass.
 
-Cleaning a module:
+Renaming a module:
 
-1. `python3 scripts/strip-comments.py <paths>` removes the comments.
-2. `bash scripts/rename.sh --map <file>` applies a map (`old<TAB>new` or `old -> new`) through `rust-analyzer`
+1. `bash scripts/rename.sh --map <file>` applies a map (`old<TAB>new` or `old -> new`) through `rust-analyzer`
    for Rust and the TypeScript language service for the Console, including file and module names. A pair that the
    tool cannot finish is undone.
-3. `bash scripts/check-comments.sh <paths>` and `bash scripts/check-names.sh <paths>` print nothing when the
-   module is clean, and `bash scripts/contracts.sh compare` prints `0 diferenças`.
-4. A comment that carried a rule gets a line in the pull request saying where the rule now lives under
-   `docs/`. A comment that only restated the code needs none.
+2. `bash scripts/check-names.sh <paths>` prints nothing when the module is clean, and
+   `bash scripts/contracts.sh compare` prints `0 differences`.
 
-The two pending lists belong to whoever closes the wave of modules, not to the author of one module: an
-author leaves `scripts/pendentes-comentario.txt` and `scripts/pendentes-nomes.txt` alone. The closing
-commit regenerates both with `--atualizar-pendentes` and runs `python3 scripts/glossary-terms.py --gerar`,
-which keeps the table in `docs/GLOSSARY.md` in step with the tree, together with CI and the contract over
-the whole tree. A list only shrinks: a module that closes never comes back as pending.
+`scripts/pending-names.txt` belongs to whoever closes the wave of modules, not to the author of one module: an
+author leaves it alone. The closing commit regenerates it with `--update-pending`, together with CI and the
+contract over the whole tree. A list only shrinks: a module that closes never comes back as pending.
 
-The rule already applies to new code, including work in progress: a module that has not been cleaned
-yet does not license a new Portuguese identifier or a new comment. When the tools cannot do a rename
-safely — a name that is also published, a word of the flow language, text inside a string — do not do it
-by hand: describe the case and leave that rename out of the pull request.
+The rule already applies to new code, including work in progress: a module that has not been renamed yet does
+not license a new Portuguese identifier. When the tools cannot do a rename safely — a word of the flow language,
+text inside a string, a name the language tool cannot rename — do not do it by hand: describe the case and
+leave that rename out of the pull request.
 
 ## Code style
 
 - Rust: `cargo fmt` and `clippy -D warnings`. Typed errors with `thiserror`; no `unwrap` or `expect` on a
   production path except for invariants documented in `docs/`.
-- Domain names in English (`conversation` for `conversa`, `turn` for `turno`, `org`). The glossary in
-  `docs/GLOSSARY.md` is the reference; published names (tables, routes, CLI flags, configuration keys) keep today's
-  value and are not translated.
+- Domain names in English (`conversation`, `turn`, `org`). `docs/GLOSSARY.md` defines the domain terms and
+  `scripts/glossary-map.txt` is the Portuguese term dictionary the name gate reads.
 - No comments. Code and configuration carry none: a decision that needs explaining goes into `docs/` and is linked
   from the pull request. The only exceptions are the shebang and a directive that breaks the tool if it goes
   (`# noqa`, `# type: ignore`, coverage ignore markers), each one listed in `scripts/allow-comments.txt` with the
   reason.
-- `bash scripts/check-comments.sh` enforces it: a comment outside `scripts/allow-comments.txt` fails the gate. A
-  module not cleaned yet stays in `scripts/pendentes-comentario.txt`, one line per file with its module and the
-  number of comments; the list is generated by `bash scripts/check-comments.sh --atualizar-pendentes`, run by
-  whoever closes the wave and never by the author of one module. A listed file that became clean fails, and so does one
-  extra comment in a listed file. `bash scripts/check-comments.sh <paths>` checks one module and prints nothing
-  when it is clean. A local file the repository does not publish (anything under `.git/info/exclude`) is out of
-  the gate, and an exception in `scripts/allow-comments.txt` that no longer matches any comment fails it.
+- `bash scripts/check-comments.sh` enforces it: a comment outside `scripts/allow-comments.txt` fails the gate,
+  and so does an exception that no longer matches any comment. `bash scripts/check-comments.sh <paths>` checks one
+  module and prints nothing when it is clean. A local file the repository does not publish (anything under
+  `.git/info/exclude`) is out of the gate.
 - `bash scripts/check-names.sh` enforces the identifier rule: a Portuguese word of `scripts/glossary-map.txt`
   (plural, feminine and verb forms included) fails the gate unless the identifier is a published name or one of the
-  exceptions of `scripts/allow-names.txt`. A module not renamed yet stays in `scripts/pendentes-nomes.txt`, one line
+  exceptions of `scripts/allow-names.txt`. A module not renamed yet stays in `scripts/pending-names.txt`, one line
   per file with its module and the number of identifiers, generated by
-  `bash scripts/check-names.sh --atualizar-pendentes` in the commit that closes the wave; a listed file that became clean fails, and so does one extra
-  identifier in a listed file. Strings and comments are not read, so product text never trips it.
-- Product text stays in Portuguese: error messages, log text, prompts, UI labels and test data.
+  `bash scripts/check-names.sh --update-pending` in the commit that closes the wave; a listed file that became clean fails, and so does one extra
+  identifier in a listed file. Strings are not read, so product text never trips it.
 - Tests live next to the code they cover. A new test must fail without your change.
 
 ## Commit messages
@@ -200,7 +189,7 @@ We reply as maintainers have time. If a pull request sits for too long, feel fre
 The project is distributed under the [AGPL-3.0-or-later](LICENSE). By submitting a contribution you state
 that you have the right to submit it and that it comes in under that licence. We use the
 [Developer Certificate of Origin](https://developercertificate.org/) for this: sign off every commit with
-`git commit -s`, which adds the line `Signed-off-by: Your Name <you@example.com>`.
+`git commit -s`, which adds the line `Signed-off-by: Your Name <you@example.org>`.
 
 ## Contributions made with AI assistance
 

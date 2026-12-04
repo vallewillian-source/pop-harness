@@ -630,7 +630,7 @@ export function CompaniesScreen() {
                 opened={deleting !== null}
                 onClose={() => setDeleting(null)}
                 title={t("companies.deleteTitle")}
-                descricao={t("companies.deleteDescription", {
+                description={t("companies.deleteDescription", {
                     name: deleting?.name ?? "",
                 })}
                 resource={deleting?.name ?? ""}

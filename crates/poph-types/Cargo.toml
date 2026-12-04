@@ -1,6 +1,6 @@
 [package]
 name = "poph-types"
-description = "Tipos de domínio do POP Harness: IDs, erros e contratos compartilhados (sem lógica de negócio)."
+description = "POP Harness domain types: IDs, errors and shared contracts (no business logic)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

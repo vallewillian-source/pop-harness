@@ -45,7 +45,7 @@ function sums(report: ImportReport): { inserted: number; updated: number } {
     return { inserted, updated };
 }
 
-function numero(value: number): string {
+function number(value: number): string {
     return formatNumber(value);
 }
 
@@ -60,7 +60,7 @@ function NoticeFailure({
     return (
         <div>
             <SofaBanner tone="danger" title={failure.title}>
-                <p style={{ margin: 0 }}>{failure.texto}</p>
+                <p style={{ margin: 0 }}>{failure.text}</p>
                 {failure.versions ? (
                     <p style={{ margin: "6px 0 0" }}>
                         {t("orgs.failureVersionLine", {
@@ -81,7 +81,7 @@ function NoticeFailure({
                             ))}
                             {failure.conflicts.more > 0 ? (
                                 <li>
-                                    {t("orgs.failureAndMore", { count: numero(failure.conflicts.more) })}
+                                    {t("orgs.failureAndMore", { count: number(failure.conflicts.more) })}
                                 </li>
                             ) : null}
                         </ul>
@@ -111,7 +111,7 @@ function RefusalOverwritten({
     onCancel: () => void;
 }) {
     const { translate: t } = useI18n();
-    const tabelas = Object.entries(refusal.tabelas);
+    const tables = Object.entries(refusal.tables);
     return (
         <SofaBanner tone="warn" title={t("orgs.backupOverwriteTitle")}>
             <p style={{ margin: 0 }}>
@@ -119,10 +119,10 @@ function RefusalOverwritten({
                     refusal.lines === 1
                         ? "orgs.backupOverwriteLinesOne"
                         : "orgs.backupOverwriteLinesMany",
-                    { count: numero(refusal.lines) },
+                    { count: number(refusal.lines) },
                 )}
             </p>
-            {tabelas.length > 0 ? (
+            {tables.length > 0 ? (
                 <table
                     className="poph-operation__table"
                     aria-label={t("orgs.backupOverwriteTableLabel")}
@@ -135,10 +135,10 @@ function RefusalOverwritten({
                         </tr>
                     </thead>
                     <tbody>
-                        {tabelas.map(([table, lines]) => (
+                        {tables.map(([table, lines]) => (
                             <tr key={table}>
                                 <td>{tableName(table)}</td>
-                                <td>{numero(lines)}</td>
+                                <td>{number(lines)}</td>
                             </tr>
                         ))}
                     </tbody>
@@ -184,9 +184,9 @@ function ReportImport({ report }: { report: ImportReport }) {
                     ? t("orgs.backupReportCreated")
                     : t("orgs.backupReportWritten")}{" "}
                 {t("orgs.backupReportTotals", {
-                    total: numero(report.total),
-                    inserted: numero(totais.inserted),
-                    updated: numero(totais.updated),
+                    total: number(report.total),
+                    inserted: number(totais.inserted),
+                    updated: number(totais.updated),
                 })}
                 {totais.inserted === 0 && totais.updated === 0
                     ? t("orgs.backupReportNoChange")
@@ -206,8 +206,8 @@ function ReportImport({ report }: { report: ImportReport }) {
                         {lines.map(([table, line]) => (
                             <tr key={table}>
                                 <td>{tableName(table)}</td>
-                                <td>{numero(line.inserted)}</td>
-                                <td>{numero(line.updated)}</td>
+                                <td>{number(line.inserted)}</td>
+                                <td>{number(line.updated)}</td>
                             </tr>
                         ))}
                     </tbody>
@@ -220,7 +220,7 @@ function ReportImport({ report }: { report: ImportReport }) {
                         {report.secretsToRedo === 1
                             ? t("orgs.backupSecretsOne")
                             : t("orgs.backupSecretsMany", {
-                                  count: numero(report.secretsToRedo),
+                                  count: number(report.secretsToRedo),
                               })}{" "}
                         {t("orgs.backupSecretsAction")}
                     </SofaBanner>
@@ -231,9 +231,9 @@ function ReportImport({ report }: { report: ImportReport }) {
                 {indexReadyNow ? (
                     <SofaBanner tone="success" title={t("orgs.backupIndexReadyTitle")}>
                         {t("orgs.backupIndexReady", {
-                            chunks: numero(report.index.knowledgeBase.passages),
-                            agents: numero(report.index.knowledgeBase.agents),
-                            productChunks: numero(report.index.products.passages),
+                            chunks: number(report.index.knowledgeBase.passages),
+                            agents: number(report.index.knowledgeBase.agents),
+                            productChunks: number(report.index.products.passages),
                         })}
                     </SofaBanner>
                 ) : (
@@ -276,7 +276,7 @@ export function ExportImportOrganization({ org }: SectionBackupProps) {
         try {
             const exported = await exportOrg(org, withConversations);
             downloadFile(exported);
-            setNoticeExport(t("orgs.backupDownloaded", { name: exported.nome }));
+            setNoticeExport(t("orgs.backupDownloaded", { name: exported.name }));
         } catch (error) {
             setFailureExport(backupFailure(error, "export"));
         } finally {
@@ -298,19 +298,19 @@ export function ExportImportOrganization({ org }: SectionBackupProps) {
         setFile(chosen);
     }
 
-    async function runImport(sobrescrever: boolean) {
+    async function runImport(overwrite: boolean) {
         if (!file) return;
         setImporting(true);
         setReport(null);
         setFailureImport(null);
         setRefusal(null);
         try {
-            const texto = await readFileText(file);
-            const resultado = await importOrg(org, texto, sobrescrever);
-            setReport(resultado);
+            const text = await readFileText(file);
+            const result = await importOrg(org, text, overwrite);
+            setReport(result);
             setFile(null);
             setFileRefused(false);
-            setVersionEntry((versao) => versao + 1);
+            setVersionEntry((version) => version + 1);
         } catch (error) {
             const refusalServer = overwriteRefusal(error);
             if (refusalServer) {
@@ -340,7 +340,7 @@ export function ExportImportOrganization({ org }: SectionBackupProps) {
                     description={t("orgs.backupIncludeConversationsDescription")}
                     checked={withConversations}
                     disabled={exporting}
-                    onChange={(evento) => setConversations(evento.target.checked)}
+                    onChange={(event) => setConversations(event.target.checked)}
                 />
                 <div>
                     <SofaButton
@@ -400,7 +400,7 @@ export function ExportImportOrganization({ org }: SectionBackupProps) {
                             type="file"
                             accept=".json,application/json"
                             disabled={importing}
-                            onChange={(evento) => chooseFile(evento.target.files?.[0] ?? null)}
+                            onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
                         />
                     )}
                 </SofaField>

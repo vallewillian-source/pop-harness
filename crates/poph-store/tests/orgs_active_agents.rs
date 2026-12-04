@@ -15,11 +15,11 @@ impl Scenario {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let folder =
-            std::env::temp_dir().join(format!("poph-orgaos-{label}-{}-{n}", std::process::id()));
+            std::env::temp_dir().join(format!("poph-orgs-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco");
+            .expect("opens the database");
         Self {
             folder,
             store: Some(store),
@@ -27,7 +27,7 @@ impl Scenario {
     }
 
     fn store(&self) -> &Store {
-        self.store.as_ref().expect("store viva")
+        self.store.as_ref().expect("live store")
     }
 
     fn org(&self, slug: &str) -> Org {
@@ -38,29 +38,29 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
     }
 
-    fn agent(&self, org: &Org, slug: &str) -> poph_store::Agente {
+    fn agent(&self, org: &Org, slug: &str) -> poph_store::Agent {
         self.store()
             .agents()
             .create(
                 org.id,
                 NewAgent {
-                    name: format!("Agente {slug}"),
+                    name: format!("Agent {slug}"),
                     slug: slug.to_owned(),
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
     }
 
-    fn situation(&self, org: &Org, agent: &poph_store::Agente, status: Status) {
+    fn situation(&self, org: &Org, agent: &poph_store::Agent, status: Status) {
         let current = self
             .store()
             .agents()
             .get(org.id, agent.id)
-            .expect("lê o agente");
+            .expect("reads the agent");
         self.store()
             .agents()
             .update(
@@ -72,7 +72,7 @@ impl Scenario {
                     ..AgentChange::default()
                 },
             )
-            .expect("muda a situação");
+            .expect("changes the situation");
     }
 }
 
@@ -85,11 +85,11 @@ impl Drop for Scenario {
 
 #[test]
 fn counts_only_active_agent_and_omits_org_without_agent() {
-    let scenario = Scenario::new("contagem");
-    let with_agents = scenario.org("com-agentes");
-    let without_agents = scenario.org("sem-agentes");
+    let scenario = Scenario::new("count");
+    let with_agents = scenario.org("with-agents");
+    let without_agents = scenario.org("without-agents");
 
-    for slug in ["um", "dois", "tres"] {
+    for slug in ["one", "two", "three"] {
         scenario.agent(&with_agents, slug);
     }
     let inactive = scenario.agent(&with_agents, "quatro");
@@ -101,24 +101,24 @@ fn counts_only_active_agent_and_omits_org_without_agent() {
         .store()
         .agents()
         .count_active_by_org(&[with_agents.id, without_agents.id])
-        .expect("conta os ativos");
+        .expect("counts the active ones");
 
     assert_eq!(
         count.get(&with_agents.id).copied(),
         Some(3),
-        "inativo e arquivado não podem entrar na conta: {count:?}"
+        "inactive and archived cannot enter the count: {count:?}"
     );
     assert_eq!(
         count.get(&without_agents.id),
         None,
-        "org sem agente ativo não aparece no mapa (quem chama usa 0): {count:?}"
+        "an org without an active agent does not appear in the map (the caller uses 0): {count:?}"
     );
     assert_eq!(count.len(), 1);
 }
 
 #[test]
 fn page_count_is_a_single_query() {
-    let scenario = Scenario::new("uma-consulta");
+    let scenario = Scenario::new("one-query");
     let mut ids: Vec<OrgId> = Vec::new();
     for index in 0..5 {
         let org = scenario.org(&format!("org-{index}"));
@@ -133,14 +133,14 @@ fn page_count_is_a_single_query() {
         .store()
         .agents()
         .count_active_by_org(&ids)
-        .expect("conta os ativos");
+        .expect("counts the active ones");
     let later = scenario.store().reads_done();
 
-    assert_eq!(count.len(), 3, "três orgs com um agente ativo cada");
+    assert_eq!(count.len(), 3, "three orgs with one active agent each");
     assert_eq!(
         later - before,
         1,
-        "a contagem da página inteira tem de custar uma leitura, não uma por org"
+        "the count of the whole page must cost one read, not one per org"
     );
 
     let before = scenario.store().reads_done();
@@ -148,16 +148,16 @@ fn page_count_is_a_single_query() {
         .store()
         .agents()
         .count_active_by_org(&[])
-        .expect("lista vazia");
+        .expect("empty list");
     assert!(empty.is_empty());
     assert_eq!(scenario.store().reads_done(), before);
 }
 
 #[test]
 fn counts_only_requested_orgs() {
-    let scenario = Scenario::new("fechada-na-pagina");
-    let requested = scenario.org("pedida");
-    let other = scenario.org("outra");
+    let scenario = Scenario::new("closed-in-the-page");
+    let requested = scenario.org("requested");
+    let other = scenario.org("other");
     scenario.agent(&requested, "a");
     scenario.agent(&other, "b");
     scenario.agent(&other, "c");
@@ -166,12 +166,12 @@ fn counts_only_requested_orgs() {
         .store()
         .agents()
         .count_active_by_org(&[requested.id])
-        .expect("conta os ativos");
+        .expect("counts the active ones");
 
     assert_eq!(count.get(&requested.id).copied(), Some(1));
     assert_eq!(
         count.get(&other.id),
         None,
-        "a org fora da página não pode aparecer: {count:?}"
+        "the org outside the page cannot appear: {count:?}"
     );
 }

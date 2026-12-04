@@ -1,0 +1,17 @@
+Manages the agent structured instructions and the composed text
+
+Usage: poph instructions [OPTIONS] <COMMAND>
+
+Commands:
+  create  Writes the agent instructions (the agent cannot have instructions yet)
+  update  Updates the existing instructions with `If-Match`
+  show    Shows the structured JSON and the composed text
+  delete  Deletes the agent instructions
+  list    Lists the org instructions (one record per agent that already has instructions)
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

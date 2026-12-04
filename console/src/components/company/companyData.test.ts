@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import {
     chosenRetention,
     companyConfig,
@@ -10,7 +10,7 @@ import {
     statusTone,
 } from "./companyData";
 
-function agent(partial: Partial<Agente> & { id: string; name: string }): Agente {
+function agent(partial: Partial<Agent> & { id: string; name: string }): Agent {
     return {
         org_id: "org_1",
         slug: partial.name.toLowerCase().replace(/\s+/g, "-"),
@@ -22,7 +22,7 @@ function agent(partial: Partial<Agente> & { id: string; name: string }): Agente 
         created_at: 0,
         updated_at: 0,
         ...partial,
-    } as Agente;
+    } as Agent;
 }
 
 describe("company retention", () => {
@@ -47,13 +47,13 @@ describe("company retention", () => {
     it("keeps other config keys and manages the description", () => {
         const config = { retention_days: 30, keep: true };
         expect(companyDescription(config)).toBe("");
-        expect(companyConfig(config, "  Clínica  ", 60)).toEqual({
+        expect(companyConfig(config, "  Clinic  ", 60)).toEqual({
             retention_days: 60,
             keep: true,
-            description: "Clínica",
+            description: "Clinic",
         });
-        expect(companyConfig({ description: "Antiga" }, "  ", null)).toEqual({});
-        expect(companyDescription({ description: "Clínica" })).toBe("Clínica");
+        expect(companyConfig({ description: "Old" }, "  ", null)).toEqual({});
+        expect(companyDescription({ description: "Clinic" })).toBe("Clinic");
     });
 });
 
@@ -69,7 +69,7 @@ describe("company status and models", () => {
     it("groups assistants by provider and model", () => {
         const uses = modelUses([
             agent({ id: "a", name: "Bia", provider: "openai", model: "gpt-4.1" }),
-            agent({ id: "b", name: "Léo", provider: "openai", model: "gpt-4.1" }),
+            agent({ id: "b", name: "Leo", provider: "openai", model: "gpt-4.1" }),
             agent({ id: "c", name: "Sofia", provider: "anthropic", model: "claude" }),
         ]);
         expect(uses).toHaveLength(2);

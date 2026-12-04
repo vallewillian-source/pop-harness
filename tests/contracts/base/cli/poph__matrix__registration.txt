@@ -1,0 +1,14 @@
+Generates (`--output`) or checks (`--verify`) the Application Service registration
+
+Usage: poph matrix registration [OPTIONS]
+
+Options:
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --output <FILE>  File to generate, with 0600 permission. Refuses to overwrite without `--force`
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --verify <FILE>  Existing file to check against the `[matrix]` section and the environment tokens
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --url <BASE>     Address through which Synapse reaches the Harness (default: the `POPH_MATRIX_URL_AS` variable)
+      --id <ID>        Application Service id in the registration (changes per instance in phase 3) [default: poph-matrix]
+      --force          Overwrites the existing file
+  -h, --help           Print help

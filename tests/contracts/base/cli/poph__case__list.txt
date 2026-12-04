@@ -1,0 +1,16 @@
+Lists the org cases, with filters (first page, in id order)
+
+Usage: poph case list [OPTIONS]
+
+Options:
+      --config <FILE>      TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --status <STATUS>    Status: `open` or `closed`
+      --agent <AGENT>      Case agent: id (UUID v7) or slug
+      --org <ORG>          Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --channel <CHANNEL>  Conversation channel, for example `whatsapp`
+      --offline            Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --since <SINCE>      Only cases opened from this instant on, in milliseconds since 1970
+      --limit <LIMIT>      How many cases to fetch (1 to 200) [default: 50]
+      --cursor <CURSOR>    `next_cursor` of the previous page
+      --json               JSON output (stable format, with `report_version`)
+  -h, --help               Print help

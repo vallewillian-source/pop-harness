@@ -11,6 +11,6 @@ pub mod receiving;
 
 pub use config::FileConfig;
 pub use error::FileError;
-pub use file_type::{Tipo, classify};
+pub use file_type::{Kind, classify};
 pub use outbound::{OutboundFamily, OutboundType};
 pub use receiving::{Content, FileMetadata, FilePart, ReceivedFile, receive};

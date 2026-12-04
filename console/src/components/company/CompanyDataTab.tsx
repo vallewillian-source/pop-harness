@@ -394,10 +394,10 @@ export function CompanyDataTab({
                             <dt>{t("company.technicalUpdated")}</dt>
                             <dd>{formatDateTime(org.updated_at)}</dd>
                         </div>
-                        {org["instancia"] !== undefined && org["instancia"] !== null && (
+                        {org["instance"] !== undefined && org["instance"] !== null && (
                             <div>
                                 <dt>{t("company.technicalInstance")}</dt>
-                                <dd>{org["instancia"]}</dd>
+                                <dd>{org["instance"]}</dd>
                             </div>
                         )}
                     </dl>
@@ -504,7 +504,7 @@ export function CompanyDataTab({
                 opened={confirmDelete}
                 onClose={() => setConfirmDelete(false)}
                 title={t("company.deleteTitle")}
-                descricao={t("company.deleteDescription", { name: org.name })}
+                description={t("company.deleteDescription", { name: org.name })}
                 resource={org.name}
                 labelResource={t("company.deleteResourceLabel")}
                 labelConfirm={t("company.deleteConfirm")}

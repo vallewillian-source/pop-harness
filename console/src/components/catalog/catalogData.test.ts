@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import type { Product } from "../../api/products";
 import type { Category } from "../../api/structure";
 import {
@@ -48,7 +48,7 @@ function product(
         description: "",
         price_text: "",
         price_cents: 32000,
-        unit: "por visitProduct",
+        unit: "per visit",
         includes: "",
         excludes: "",
         conditions: "",
@@ -60,7 +60,7 @@ function product(
     };
 }
 
-function agent(id: string, name: string, linked: string[]): Agente {
+function agent(id: string, name: string, linked: string[]): Agent {
     return {
         id,
         org_id: ORG,
@@ -77,13 +77,13 @@ function agent(id: string, name: string, linked: string[]): Agente {
     };
 }
 
-const visits = category("cat_1", "Consultas");
-const exams = category("cat_2", "Exames");
-const oldCategory = category("cat_3", "Antigos", "archived");
+const visits = category("cat_1", "Consultations");
+const exams = category("cat_2", "Exams");
+const oldCategory = category("cat_3", "Archived", "archived");
 
-const visitProduct = product("p_1", "Consulta Cardiológica", visits.id);
-const echoProduct = product("p_2", "Ecocardiograma", exams.id, "inactive");
-const oldProduct = product("p_3", "Campanha antiga", exams.id, "archived");
+const visitProduct = product("p_1", "Cardiology Consultation", visits.id);
+const echoProduct = product("p_2", "Echocardiogram", exams.id, "inactive");
+const oldProduct = product("p_3", "Old campaign", exams.id, "archived");
 
 describe("catalog price", () => {
     it("formats cents as reais", () => {
@@ -107,8 +107,8 @@ describe("catalog price", () => {
     });
 
     it("prefers the free-form price when present", () => {
-        const custom = { ...visitProduct, price_text: "R$ 320,00 com retorno" };
-        expect(productPrice(custom)).toBe("R$ 320,00 com retorno");
+        const custom = { ...visitProduct, price_text: "R$ 320,00 with recheck" };
+        expect(productPrice(custom)).toBe("R$ 320,00 with recheck");
         expect(productPrice(visitProduct)).toBe("R$ 320,00");
     });
 });
@@ -201,8 +201,8 @@ describe("catalog filters", () => {
 });
 
 describe("catalog links", () => {
-    const bia = agent("a_1", "Bia Atendente", []);
-    const leo = agent("a_2", "Léo Orçamentos", ["cat_1", "cat_2"]);
+    const bia = agent("a_1", "Bia Attendant", []);
+    const leo = agent("a_2", "Leo Quotations", ["cat_1", "cat_2"]);
 
     it("treats an empty list as every category", () => {
         expect(agentsForCategory([bia, leo], "cat_1").map((entry) => entry.id)).toEqual([
@@ -245,7 +245,7 @@ describe("catalog links", () => {
     });
 
     it("blocks when removing the last category would mean every category", () => {
-        const only = agent("a_3", "Só Consultas", ["cat_1"]);
+        const only = agent("a_3", "Only Consultations", ["cat_1"]);
         expect(planCategoryLink(only, "cat_1", false, ["cat_1"])).toEqual({
             kind: "blocked",
         });

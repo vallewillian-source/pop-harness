@@ -1,0 +1,15 @@
+{
+  "status": 200,
+  "body": {
+    "flow_id": "<uuid>",
+    "from": {
+      "revision": 1,
+      "active_runs": 0
+    },
+    "to": {
+      "revision": 2,
+      "active_runs": 0
+    },
+    "changes": []
+  }
+}

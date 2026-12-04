@@ -1,10 +1,10 @@
 import { SofaTag } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import { agentShortName } from "./catalogData";
 
 export type CatalogAgentChipsProps = {
-    agents: Agente[];
+    agents: Agent[];
     max?: number;
     count?: number;
 };

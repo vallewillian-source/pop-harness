@@ -22,53 +22,49 @@ impl UnsupportedContent {
         match self {
             Self::Audio => "audio",
             Self::Video => "video",
-            Self::Sticker => "figurinha",
-            Self::Contact => "contato",
-            Self::Location => "localizacao",
-            Self::Poll => "enquete",
+            Self::Sticker => "sticker",
+            Self::Contact => "contact",
+            Self::Location => "location",
+            Self::Poll => "poll",
         }
     }
 
     pub fn history_text(self) -> &'static str {
         match self {
-            Self::Audio => "[O cliente enviou um áudio, que o sistema não consegue abrir]",
-            Self::Video => "[O cliente enviou um vídeo, que o sistema não consegue abrir]",
-            Self::Sticker => "[O cliente enviou uma figurinha, que o sistema não consegue abrir]",
-            Self::Contact => "[O cliente enviou um contato, que o sistema não consegue abrir]",
-            Self::Location => {
-                "[O cliente enviou uma localização, que o sistema não consegue abrir]"
-            }
-            Self::Poll => "[O cliente enviou uma enquete, que o sistema não consegue abrir]",
+            Self::Audio => "[The customer sent an audio message, which the system cannot open]",
+            Self::Video => "[The customer sent a video message, which the system cannot open]",
+            Self::Sticker => "[The customer sent a sticker, which the system cannot open]",
+            Self::Contact => "[The customer sent a contact, which the system cannot open]",
+            Self::Location => "[The customer sent a location, which the system cannot open]",
+            Self::Poll => "[The customer sent a poll, which the system cannot open]",
         }
     }
 
     pub fn room_notice(self) -> &'static str {
         match self {
             Self::Audio => {
-                "O cliente enviou um áudio. Esse tipo de mensagem ainda não é suportado."
+                "The customer sent an audio message. This kind of message is not supported yet."
             }
             Self::Video => {
-                "O cliente enviou um vídeo. Esse tipo de mensagem ainda não é suportado."
+                "The customer sent a video message. This kind of message is not supported yet."
             }
             Self::Sticker => {
-                "O cliente enviou uma figurinha. Esse tipo de mensagem ainda não é suportado."
+                "The customer sent a sticker. This kind of message is not supported yet."
             }
             Self::Contact => {
-                "O cliente enviou um contato. Esse tipo de mensagem ainda não é suportado."
+                "The customer sent a contact. This kind of message is not supported yet."
             }
             Self::Location => {
-                "O cliente enviou uma localização. Esse tipo de mensagem ainda não é suportado."
+                "The customer sent a location. This kind of message is not supported yet."
             }
-            Self::Poll => {
-                "O cliente enviou uma enquete. Esse tipo de mensagem ainda não é suportado."
-            }
+            Self::Poll => "The customer sent a poll. This kind of message is not supported yet.",
         }
     }
 
     pub fn from_history_text(text: &str) -> Option<Self> {
         Self::ALL_VALUES
             .into_iter()
-            .find(|tipo| tipo.history_text() == text)
+            .find(|kind| kind.history_text() == text)
     }
 }
 
@@ -78,10 +74,10 @@ mod tests {
 
     #[test]
     fn each_history_text_recognises_itself() {
-        for tipo in UnsupportedContent::ALL_VALUES {
+        for kind in UnsupportedContent::ALL_VALUES {
             assert_eq!(
-                UnsupportedContent::from_history_text(tipo.history_text()),
-                Some(tipo)
+                UnsupportedContent::from_history_text(kind.history_text()),
+                Some(kind)
             );
         }
     }
@@ -97,18 +93,21 @@ mod tests {
             UnsupportedContent::from_history_text(&format!("{sentence} ")),
             None
         );
-        assert_eq!(UnsupportedContent::from_history_text("oi, tudo bem?"), None);
+        assert_eq!(
+            UnsupportedContent::from_history_text("hi, how are you?"),
+            None
+        );
     }
 
     #[test]
     fn notice_matches_python_text() {
         assert_eq!(
             UnsupportedContent::Audio.room_notice(),
-            "O cliente enviou um áudio. Esse tipo de mensagem ainda não é suportado."
+            "The customer sent an audio message. This kind of message is not supported yet."
         );
         assert_eq!(
             UnsupportedContent::Poll.room_notice(),
-            "O cliente enviou uma enquete. Esse tipo de mensagem ainda não é suportado."
+            "The customer sent a poll. This kind of message is not supported yet."
         );
     }
 }

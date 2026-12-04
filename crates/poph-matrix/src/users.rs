@@ -13,8 +13,8 @@ pub const MARK_DEVICE: &str = "ap";
 pub const SUFFIX_BOT: &str = "as_bot";
 const GHOST_MARKS: [&str; 3] = [MARK_CLIENT, MARK_AGENT, MARK_DEVICE];
 pub const CLIENT_NAME_SUFFIX: &str = " (WhatsApp)";
-pub const DEVICE_NAME: &str = "Humano no Aparelho";
-pub const DEFAULT_CLIENT_NAME: &str = "Cliente";
+pub const DEVICE_NAME: &str = "Human on the Device";
+pub const DEFAULT_CLIENT_NAME: &str = "Customer";
 pub const DEFAULT_CACHE_CAP: usize = 1024;
 pub const LOCALPART_BODY_LIMIT: usize = 48;
 
@@ -22,16 +22,14 @@ const ERRCODE_ALREADY_EXISTS: &str = "M_USER_IN_USE";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GhostsError {
-    #[error("identificador de {target} inválido: {reason}")]
+    #[error("invalid {target} identifier: {reason}")]
     Identifier {
         target: &'static str,
         reason: &'static str,
     },
-    #[error("configuração do módulo Matrix inválida para montar usuários virtuais: {reason}")]
+    #[error("invalid Matrix module configuration to build virtual users: {reason}")]
     Configuration { reason: &'static str },
-    #[error(
-        "o Synapse devolveu um id de usuário diferente do esperado — confira `matrix.server_name`"
-    )]
+    #[error("Synapse returned a different user id than expected — check `matrix.server_name`")]
     DivergentUser,
     #[error(transparent)]
     Call(#[from] CallError),
@@ -61,7 +59,7 @@ impl fmt::Display for Ghost {
 
 impl fmt::Debug for Ghost {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("Fantasma").field(&self.user_id).finish()
+        f.debug_tuple("Ghost").field(&self.user_id).finish()
     }
 }
 
@@ -79,7 +77,7 @@ impl GhostIds {
         let prefix = prefix.into();
         if prefix.is_empty() || prefix.chars().count() > 12 {
             return Err(GhostsError::Configuration {
-                reason: "matrix.prefixo deve ter de 1 a 12 caracteres",
+                reason: "matrix.prefix must have 1 to 12 characters",
             });
         }
         if !prefix
@@ -87,14 +85,14 @@ impl GhostIds {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         {
             return Err(GhostsError::Configuration {
-                reason: "matrix.prefixo só aceita a-z e 0-9",
+                reason: "matrix.prefix only accepts a-z and 0-9",
             });
         }
         let server_name = server_name.into();
         let server_name = server_name.trim();
         if server_name.is_empty() {
             return Err(GhostsError::Configuration {
-                reason: "matrix.server_name está vazio",
+                reason: "matrix.server_name is empty",
             });
         }
         Ok(Self {
@@ -122,16 +120,16 @@ impl GhostIds {
 
     pub fn agent(&self, id_agent: &str) -> Result<Ghost, GhostsError> {
         let body = opaque_body(id_agent).ok_or(GhostsError::Identifier {
-            target: "agente",
-            reason: "vazio",
+            target: "agent",
+            reason: "empty",
         })?;
         Ok(self.build(MARK_AGENT, &body))
     }
 
     pub fn device(&self, instance: &str) -> Result<Ghost, GhostsError> {
         let body = opaque_body(instance).ok_or(GhostsError::Identifier {
-            target: "aparelho",
-            reason: "vazio",
+            target: "device",
+            reason: "empty",
         })?;
         Ok(self.build(MARK_DEVICE, &body))
     }
@@ -249,8 +247,8 @@ impl VirtualUsers {
         let mark_device = format!("{}_{MARK_DEVICE}_", self.ids.prefix());
         if !ghost.localpart().starts_with(&mark_device) {
             return Err(GhostsError::Identifier {
-                target: "aparelho",
-                reason: "o id não é o do aparelho desta instância",
+                target: "device",
+                reason: "the id is not the one of this instance device",
             });
         }
         self.ensure(ghost, DEVICE_NAME.to_owned()).await
@@ -319,7 +317,7 @@ impl VirtualUsers {
 impl fmt::Debug for VirtualUsers {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (ocupado, cap) = self.cache();
-        f.debug_struct("UsuariosVirtuais")
+        f.debug_struct("VirtualUsers")
             .field("ids", &self.ids)
             .field("cache", &format_args!("{ocupado}/{cap}"))
             .finish()
@@ -362,8 +360,8 @@ fn client_body(identifier: &str) -> Result<String, GhostsError> {
     let raw = identifier.trim();
     if raw.is_empty() {
         return Err(GhostsError::Identifier {
-            target: "cliente",
-            reason: "vazio",
+            target: "client",
+            reason: "empty",
         });
     }
     let phone_formatting_only = raw
@@ -373,21 +371,21 @@ fn client_body(identifier: &str) -> Result<String, GhostsError> {
         let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
         if digits.is_empty() {
             return Err(GhostsError::Identifier {
-                target: "cliente",
-                reason: "telefone sem dígito",
+                target: "client",
+                reason: "phone without a digit",
             });
         }
         if digits.chars().count() <= LOCALPART_BODY_LIMIT {
             return Ok(digits);
         }
         return opaque_body(&digits).ok_or(GhostsError::Identifier {
-            target: "cliente",
-            reason: "telefone sem dígito",
+            target: "client",
+            reason: "phone without a digit",
         });
     }
     opaque_body(raw).ok_or(GhostsError::Identifier {
-        target: "cliente",
-        reason: "sem caractere utilizável",
+        target: "client",
+        reason: "no usable character",
     })
 }
 
@@ -433,7 +431,7 @@ mod tests {
     use super::*;
 
     fn ids() -> GhostIds {
-        GhostIds::new("ph", "matrix-dev.local").expect("prefixo e servidor válidos")
+        GhostIds::new("ph", "matrix-dev.local").expect("valid prefix and server")
     }
 
     fn valid_localpart(localpart: &str) -> bool {
@@ -445,7 +443,7 @@ mod tests {
 
     #[test]
     fn digits_only_client_gets_no_digest_suffix() {
-        let ghost = ids().client("5511999999999").expect("telefone válido");
+        let ghost = ids().client("5511999999999").expect("valid phone");
         assert_eq!(ghost.localpart(), "ph_wa_5511999999999");
         assert_eq!(ghost.user_id(), "@ph_wa_5511999999999:matrix-dev.local");
     }
@@ -454,7 +452,7 @@ mod tests {
     fn formatting_of_same_phone_lands_on_same_ghost() {
         let expected = ids()
             .client("5511999999999")
-            .expect("telefone")
+            .expect("phone")
             .user_id()
             .to_owned();
         for variacao in [
@@ -465,18 +463,18 @@ mod tests {
             " 5511999999999 ",
             "55.11.99999.9999",
         ] {
-            let ghost = ids().client(variacao).expect("variação válida");
+            let ghost = ids().client(variacao).expect("valid variation");
             assert_eq!(
                 ghost.user_id(),
                 expected,
-                "formatação {variacao} criou outro fantasma"
+                "formatting {variacao} created another ghost"
             );
         }
     }
 
     #[test]
     fn different_phones_never_collide() {
-        let base = ids().client("5511999999999").expect("telefone");
+        let base = ids().client("5511999999999").expect("phone");
         for other in [
             "5511999999998",
             "5511989999999",
@@ -484,11 +482,11 @@ mod tests {
             "511999999999",
             "55119999999990",
         ] {
-            let ghost = ids().client(other).expect("telefone");
+            let ghost = ids().client(other).expect("phone");
             assert_ne!(
                 ghost.user_id(),
                 base.user_id(),
-                "telefone {other} colidiu com outro cliente"
+                "phone {other} collided with another client"
             );
         }
     }
@@ -498,44 +496,44 @@ mod tests {
         let cases = [
             "120363012345678901@g.us",
             "5511ABC999",
-            "55 11 99999-9999 ramal 2",
+            "55 11 99999-9999 ext 2",
             "!!!",
-            "cliente/sem/numero",
-            "cliente:sem:numero",
+            "client/without/number",
+            "client:without:number",
         ];
         let mut seen = std::collections::BTreeSet::new();
         for case in cases {
             let ghost = ids()
                 .client(case)
-                .unwrap_or_else(|error| panic!("{case} deveria gerar id: {error}"));
+                .unwrap_or_else(|error| panic!("{case} should generate an id: {error}"));
             assert!(
                 valid_localpart(ghost.localpart()),
-                "{case} gerou localpart inválida: {}",
+                "{case} generated an invalid localpart: {}",
                 ghost.localpart()
             );
             assert!(
                 ghost.user_id().starts_with("@ph_wa_"),
-                "{case} saiu do namespace: {}",
+                "{case} left the namespace: {}",
                 ghost.user_id()
             );
-            assert!(seen.insert(ghost.user_id().to_owned()), "{case} colidiu");
+            assert!(seen.insert(ghost.user_id().to_owned()), "{case} collided");
         }
     }
 
     #[test]
     fn agent_ids_with_invalid_character_do_not_collide() {
         let cases = [
-            "Agente Um",
-            "agente um",
-            "AGENTE-UM",
-            "agente_um",
-            "agente.um",
+            "Agent One",
+            "agent one",
+            "AGENT-ONE",
+            "agent_one",
+            "agent.one",
         ];
         let mut seen = std::collections::BTreeSet::new();
         for case in cases {
-            let ghost = ids().agent(case).expect("id de agente");
+            let ghost = ids().agent(case).expect("agent id");
             assert!(valid_localpart(ghost.localpart()), "{case}");
-            assert!(seen.insert(ghost.user_id().to_owned()), "{case} colidiu");
+            assert!(seen.insert(ghost.user_id().to_owned()), "{case} collided");
         }
     }
 
@@ -555,23 +553,23 @@ mod tests {
         let a = "z".repeat(200);
         let mut b = "z".repeat(200);
         b.push('1');
-        let fa = ids().client(&a).expect("id longo");
-        let fb = ids().client(&b).expect("id longo");
+        let fa = ids().client(&a).expect("long id");
+        let fb = ids().client(&b).expect("long id");
         let body = fa.localpart().trim_start_matches("ph_wa_");
         assert_eq!(body.chars().count(), LOCALPART_BODY_LIMIT + 1 + 16);
         assert!(valid_localpart(fa.localpart()));
-        assert_ne!(fa.user_id(), fb.user_id(), "corte colidiu");
+        assert_ne!(fa.user_id(), fb.user_id(), "the cut collided");
     }
 
     #[test]
     fn empty_identifier_is_refused_without_repeating_value() {
         for empty in ["", "   "] {
-            let error = ids().client(empty).expect_err("vazio deve ser recusado");
+            let error = ids().client(empty).expect_err("empty must be refused");
             assert_eq!(
                 error,
                 GhostsError::Identifier {
-                    target: "cliente",
-                    reason: "vazio"
+                    target: "client",
+                    reason: "empty"
                 }
             );
             assert!(!error.to_string().contains("   "));
@@ -582,19 +580,19 @@ mod tests {
 
     #[test]
     fn phone_with_only_formatting_is_refused() {
-        let error = ids().client("+() -.").expect_err("sem dígito");
+        let error = ids().client("+() -.").expect_err("without a digit");
         assert_eq!(
             error,
             GhostsError::Identifier {
-                target: "cliente",
-                reason: "telefone sem dígito"
+                target: "client",
+                reason: "phone without a digit"
             }
         );
     }
 
     #[test]
     fn device_ghost_builds_phase_2_id() {
-        let ghost = ids().device("inst_1").expect("instância");
+        let ghost = ids().device("inst_1").expect("instance");
         assert_eq!(ghost.localpart(), "ph_ap_inst_1");
         assert_eq!(ghost.user_id(), "@ph_ap_inst_1:matrix-dev.local");
     }
@@ -605,9 +603,9 @@ mod tests {
             let error = GhostIds::new(prefix, "matrix-dev.local").expect_err(prefix);
             match error {
                 GhostsError::Configuration { reason } => {
-                    assert!(reason.contains("matrix.prefixo"), "{reason}");
+                    assert!(reason.contains("matrix.prefix"), "{reason}");
                 }
-                other => panic!("esperado erro de configuração: {other:?}"),
+                other => panic!("expected a configuration error: {other:?}"),
             }
         }
         assert!(GhostIds::new("ph", "  ").is_err());
@@ -620,15 +618,15 @@ mod tests {
             client_display_name("  Maria \n da  Silva "),
             "Maria da Silva (WhatsApp)"
         );
-        assert_eq!(client_display_name(""), "Cliente (WhatsApp)");
-        assert_eq!(client_display_name("   "), "Cliente (WhatsApp)");
+        assert_eq!(client_display_name(""), "Customer (WhatsApp)");
+        assert_eq!(client_display_name("   "), "Customer (WhatsApp)");
         assert_eq!(client_display_name("Maria (WhatsApp)"), "Maria (WhatsApp)");
     }
 
     #[test]
     fn agent_name_gets_no_suffix_and_falls_back_to_id_when_empty() {
         let id = "01912345-6789-7abc-8def-0123456789ab";
-        assert_eq!(agent_display_name("  Suporte  ", id), "Suporte");
+        assert_eq!(agent_display_name("  Support  ", id), "Support");
         assert_eq!(agent_display_name("", id), id);
         assert_eq!(agent_display_name("   ", id), id);
     }
@@ -637,20 +635,23 @@ mod tests {
     fn cache_respects_cap_and_forgets_oldest() {
         let mut cache = ReadyCache::new(3);
         for index in 0..10 {
-            cache.register(format!("@u{index}"), format!("nome {index}"));
-            assert!(cache.map.len() <= 3, "passou do teto na inserção {index}");
+            cache.register(format!("@u{index}"), format!("name {index}"));
+            assert!(
+                cache.map.len() <= 3,
+                "it exceeded the cap on insertion {index}"
+            );
         }
         assert_eq!(cache.map.len(), 3);
-        assert_eq!(cache.map.get("@u9").map(String::as_str), Some("nome 9"));
-        assert_eq!(cache.map.get("@u8").map(String::as_str), Some("nome 8"));
-        assert_eq!(cache.map.get("@u7").map(String::as_str), Some("nome 7"));
+        assert_eq!(cache.map.get("@u9").map(String::as_str), Some("name 9"));
+        assert_eq!(cache.map.get("@u8").map(String::as_str), Some("name 8"));
+        assert_eq!(cache.map.get("@u7").map(String::as_str), Some("name 7"));
         assert!(
             !cache.map.contains_key("@u0"),
-            "o mais antigo deveria ter saído"
+            "the oldest should have left"
         );
 
-        cache.register("@u9".to_owned(), "nome novo".to_owned());
+        cache.register("@u9".to_owned(), "new name".to_owned());
         assert_eq!(cache.map.len(), 3);
-        assert_eq!(cache.map.get("@u9").map(String::as_str), Some("nome novo"));
+        assert_eq!(cache.map.get("@u9").map(String::as_str), Some("new name"));
     }
 }

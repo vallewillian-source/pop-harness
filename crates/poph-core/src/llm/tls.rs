@@ -63,7 +63,7 @@ mod tests {
     #[test]
     fn detects_untrusted_certificate_in_chain() {
         let error = Wrapper(Cause("invalid peer certificate: UnknownIssuer".to_owned()));
-        let text = detail(&error).expect("é falha de TLS");
+        let text = detail(&error).expect("it is a TLS failure");
         assert!(text.contains("UnknownIssuer"), "texto: {text}");
         assert!(!text.contains("error sending request"));
     }
@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn long_text_is_truncated_at_limit() {
         let long = "certificate ".repeat(100);
-        let text = detail(&Wrapper(Cause(long))).expect("é falha de TLS");
+        let text = detail(&Wrapper(Cause(long))).expect("it is a TLS failure");
         assert_eq!(text.chars().count(), MAX_DETAIL_LENGTH);
     }
 }

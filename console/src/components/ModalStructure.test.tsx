@@ -1,18 +1,17 @@
 
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Registro } from "../api/structure";
-import { setLocale } from "../i18n";
+import type { StructureRecord } from "../api/structure";
 import { waitForModalFocus } from "../testing/modal";
 import { FakeServer, apiError } from "../testing/server";
 import { ModalStructure } from "../components/ModalStructure";
 
-const CATEGORY: Registro = {
+const CATEGORY: StructureRecord = {
     id: "cat_1",
     org_id: "org_1",
-    name: "Ortodontia",
-    description: "Aparelhos",
+    name: "Orthodontics",
+    description: "Braces",
     status: "active",
     version: 2,
     created_at: 1_700_000_000_000,
@@ -20,142 +19,142 @@ const CATEGORY: Registro = {
 };
 
 function fieldName(): HTMLElement {
-    return screen.getByRole("textbox", { name: "Nome" });
+    return screen.getByRole("textbox", { name: "Name" });
 }
 
-describe("ModalEstrutura", () => {
-    it("cria categoria enviando nome e descrição e fecha ao concluir", async () => {
+describe("ModalStructure", () => {
+    it("creates the category sending name and description and closes when done", async () => {
         const user = userEvent.setup();
         const onSave = vi.fn();
         const onClose = vi.fn();
-        const created: Registro = { ...CATEGORY, id: "cat_9", name: "Implantes", description: "" };
-        const servidor = new FakeServer()
+        const created: StructureRecord = { ...CATEGORY, id: "cat_9", name: "Implants", description: "" };
+        const server = new FakeServer()
             .respond("POST", "/admin/v1/orgs/org_1/categories", { status: 201, body: created })
             .install();
 
         render(
             <ModalStructure
-                tipo="categoria"
+                kind="category"
                 org="org_1"
                 opened
-                registro={null}
+                registration={null}
                 onClose={onClose}
                 onSave={onSave}
             />,
         );
         await waitForModalFocus();
 
-        await user.type(fieldName(), "Implantes");
-        await user.click(screen.getByRole("button", { name: "Criar categoria" }));
+        await user.type(fieldName(), "Implants");
+        await user.click(screen.getByRole("button", { name: "Create category" }));
 
         await waitFor(() => expect(onSave).toHaveBeenCalledWith(created));
         expect(onClose).toHaveBeenCalled();
-        const [request] = servidor.callsFor("POST", "/categories");
-        expect(request?.body).toEqual({ name: "Implantes" });
+        const [request] = server.callsFor("POST", "/categories");
+        expect(request?.body).toEqual({ name: "Implants" });
     });
 
-    it("o título de criar categoria é 'Nova categoria' (o feminino não vaza)", async () => {
+    it("the create-category title is 'New category' (the feminine form never leaks)", async () => {
         new FakeServer().install();
         render(
             <ModalStructure
-                tipo="categoria"
+                kind="category"
                 org="org_1"
                 opened
-                registro={null}
+                registration={null}
                 onClose={vi.fn()}
                 onSave={vi.fn()}
             />,
         );
-        expect(await screen.findByRole("dialog", { name: "Nova categoria" })).toBeInTheDocument();
+        expect(await screen.findByRole("dialog", { name: "New category" })).toBeInTheDocument();
     });
 
-    it("nome vazio não chama a API e mostra o erro no campo Nome", async () => {
+    it("an empty name does not call the API and shows the error on the Name field", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer().install();
+        const server = new FakeServer().install();
 
         render(
             <ModalStructure
-                tipo="departamento"
+                kind="department"
                 org="org_1"
                 opened
-                registro={null}
+                registration={null}
                 onClose={vi.fn()}
                 onSave={vi.fn()}
             />,
         );
         await waitForModalFocus();
 
-        await user.click(screen.getByRole("button", { name: "Criar departamento" }));
+        await user.click(screen.getByRole("button", { name: "Create department" }));
 
-        expect(await screen.findByText("informe o nome do departamento")).toBeInTheDocument();
-        expect(servidor.calls).toHaveLength(0);
+        expect(await screen.findByText("enter the department name")).toBeInTheDocument();
+        expect(server.calls).toHaveLength(0);
     });
 
-    it("nome repetido volta da API e aparece no campo Nome, com o motivo real", async () => {
+    it("a repeated name comes back from the API and appears on the Name field, with the real reason", async () => {
         const user = userEvent.setup();
         new FakeServer()
             .respond(
                 "POST",
                 "/departments",
-                apiError(400, "validation_error", "campo `nome` inválido", {
-                    field: "nome",
-                    reason: "já existe um registro com esse valor nesta org",
+                apiError(400, "validation_error", "field `name` is invalid", {
+                    field: "name",
+                    reason: "a record with this value already exists in this org",
                 }),
             )
             .install();
 
         render(
             <ModalStructure
-                tipo="departamento"
+                kind="department"
                 org="org_1"
                 opened
-                registro={null}
+                registration={null}
                 onClose={vi.fn()}
                 onSave={vi.fn()}
             />,
         );
         await waitForModalFocus();
 
-        await user.type(fieldName(), "Financeiro");
-        await user.click(screen.getByRole("button", { name: "Criar departamento" }));
+        await user.type(fieldName(), "Finance");
+        await user.click(screen.getByRole("button", { name: "Create department" }));
 
         expect(
-            await screen.findByText("já existe um registro com esse valor nesta org"),
+            await screen.findByText("a record with this value already exists in this org"),
         ).toBeInTheDocument();
-        expect(fieldName()).toHaveValue("Financeiro");
+        expect(fieldName()).toHaveValue("Finance");
     });
 
-    it("412 ao editar relê a categoria, mantém o que foi digitado e salva com a versão nova", async () => {
+    it("412 while editing re-reads the category, keeps what was typed and saves with the new version", async () => {
         const user = userEvent.setup();
         const onSave = vi.fn();
         const onClose = vi.fn();
         let attempt = 0;
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("PATCH", "/categories/cat_1", () => {
                 attempt += 1;
                 if (attempt === 1) {
-                    return apiError(412, "version_conflict", "mudou desde a leitura", {
+                    return apiError(412, "version_conflict", "changed since the read", {
                         current_version: 4,
                         expected_version: 2,
                     });
                 }
                 return {
                     status: 200,
-                    body: { ...CATEGORY, name: "Ortodontia digitada", version: 5 },
+                    body: { ...CATEGORY, name: "Typed Orthodontics", version: 5 },
                 };
             })
             .respond("GET", "/categories/cat_1", {
                 status: 200,
-                body: { ...CATEGORY, name: "Ortodontia (outra pessoa)", version: 4 },
+                body: { ...CATEGORY, name: "Orthodontics (someone else)", version: 4 },
             })
             .install();
 
         render(
             <ModalStructure
-                tipo="categoria"
+                kind="category"
                 org="org_1"
                 opened
-                registro={CATEGORY}
+                registration={CATEGORY}
                 onClose={onClose}
                 onSave={onSave}
             />,
@@ -163,36 +162,35 @@ describe("ModalEstrutura", () => {
         await waitForModalFocus();
 
         await user.clear(fieldName());
-        await user.type(fieldName(), "Ortodontia digitada");
-        await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+        await user.type(fieldName(), "Typed Orthodontics");
+        await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-        expect(await screen.findByText(/Outra pessoa salvou esta categoria/)).toBeInTheDocument();
-        expect(screen.getByText(/agora na versão 4/)).toBeInTheDocument();
-        expect(fieldName()).toHaveValue("Ortodontia digitada");
+        expect(await screen.findByText(/Someone else saved this category/)).toBeInTheDocument();
+        expect(screen.getByText(/\(now at version 4\)/)).toBeInTheDocument();
+        expect(fieldName()).toHaveValue("Typed Orthodontics");
         expect(onClose).not.toHaveBeenCalled();
 
-        await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+        await user.click(screen.getByRole("button", { name: "Save changes" }));
         await waitFor(() => expect(onClose).toHaveBeenCalled());
 
-        const patches = servidor.callsFor("PATCH", "/categories/cat_1");
+        const patches = server.callsFor("PATCH", "/categories/cat_1");
         expect(patches[0]?.headers["if-match"]).toBe("2");
         expect(patches[1]?.headers["if-match"]).toBe("4");
         expect(patches[1]?.body).toMatchObject({
-            name: "Ortodontia digitada",
+            name: "Typed Orthodontics",
             status: "active",
         });
         expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ version: 5 }));
     });
 
-    it("renders in en-US and reacts to live locale switch", async () => {
+    it("renders in en-US", async () => {
         const user = userEvent.setup();
-        setLocale("en-US");
         render(
             <ModalStructure
-                tipo="categoria"
+                kind="category"
                 org="org_1"
                 opened
-                registro={CATEGORY}
+                registration={CATEGORY}
                 onClose={vi.fn()}
                 onSave={vi.fn()}
             />,
@@ -208,14 +206,7 @@ describe("ModalEstrutura", () => {
         await user.click(screen.getByRole("button", { name: "Save changes" }));
         expect(await screen.findByText("enter the category name")).toBeInTheDocument();
 
-        act(() => {
-            setLocale("pt-BR");
-        });
-        expect(await screen.findByRole("heading", { name: "Editar categoria" })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
     });
 });
 
-afterEach(() => {
-    setLocale("pt-BR");
-});

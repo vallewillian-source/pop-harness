@@ -11,23 +11,23 @@ use poph_store::{NewAgent, NewOrg, Store};
 use poph_types::{HarnessConfig, IntegrationId, OrgId};
 use serde_json::json;
 
-const SECRET_VAR: &str = "POPH_TESTE_SEGREDO_HR26F";
+const SECRET_VAR: &str = "POPH_TEST_SECRET_HR26F";
 const SECRET: &str = "segredo-webhook-hr26f-certo";
 const WRONG_SECRET: &str = "segredo-webhook-hr26f-errado";
-const EVOLUTION_KEY: &str = "chave-evolution-hr26f-nao-pode-sair";
-const INSTANCE_TOKEN: &str = "token-instancia-hr26f-nao-pode-sair";
+const EVOLUTION_KEY: &str = "evolution-key-hr26f-cannot-leak";
+const INSTANCE_TOKEN: &str = "instance-token-hr26f-cannot-leak";
 const PHONE: &str = "5511987650000";
 const JID: &str = "5511987650000@s.whatsapp.net";
 
 struct Setup {
     dir: PathBuf,
     org: OrgId,
-    porta: u16,
+    port: u16,
 }
 
 fn free_port() -> u16 {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("porta livre");
-    listener.local_addr().expect("endereço").port()
+    listener.local_addr().expect("address").port()
 }
 
 fn prepare(label: &str) -> Setup {
@@ -42,12 +42,12 @@ fn prepare(label: &str) -> Setup {
         .orgs()
         .create(NewOrg {
             name: "Loja HR-26f".to_owned(),
-            slug: format!("loja-hr26f-{label}"),
+            slug: format!("store-hr26f-{label}"),
             config_json: String::new(),
         })
         .expect("cria a org")
         .id;
-    let agente = store
+    let agent = store
         .agents()
         .create(
             org,
@@ -59,35 +59,35 @@ fn prepare(label: &str) -> Setup {
         )
         .expect("cria o agente")
         .id;
-    let integracao: IntegrationId = store
-        .create_integration(org, agente, "whatsapp".to_owned(), "active".to_owned())
-        .expect("cria a integração")
+    let integration: IntegrationId = store
+        .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
+        .expect("creates the integration")
         .id
         .parse()
-        .expect("id da integração");
+        .expect("integration id");
     drop(store);
 
-    let porta = free_port();
-    let texto = format!(
-        "[dados]\ndiretorio = \"{dados}\"\n\n\
-         [servidor]\nporta = {porta}\n\n\
-         [log]\nnivel = \"info\"\n\n\
+    let port = free_port();
+    let text = format!(
+        "[data]\ndirectory = \"{data}\"\n\n\
+         [server]\nport = {port}\n\n\
+         [log]\nlevel = \"info\"\n\n\
          [evolution]\nurl_base = \"http://127.0.0.1:18081\"\n\n\
-         [[evolution.instancias]]\norg_id = \"{org}\"\ninstancia = \"loja\"\n\
-         integracao_id = \"{integracao}\"\nsegredo_env = \"{SECRET_VAR}\"\n",
-        dados = dir.join("dados").display(),
+         [[evolution.instances]]\norg_id = \"{org}\"\ninstance = \"store\"\n\
+         integration_id = \"{integration}\"\nsecret_env = \"{SECRET_VAR}\"\n",
+        data = dir.join("dados").display(),
     );
-    fs::write(dir.join("poph.toml"), texto).expect("grava a configuração");
-    Setup { dir, org, porta }
+    fs::write(dir.join("poph.toml"), text).expect("writes the configuration");
+    Setup { dir, org, port }
 }
 
-struct Servidor {
+struct Server {
     child: Child,
     error: Arc<Mutex<Vec<u8>>>,
     reader: Option<thread::JoinHandle<()>>,
 }
 
-fn start(setup: &Setup) -> Servidor {
+fn start(setup: &Setup) -> Server {
     let mut child = Command::new(env!("CARGO_BIN_EXE_poph"))
         .args(["serve", "--config", "poph.toml"])
         .current_dir(&setup.dir)
@@ -101,30 +101,30 @@ fn start(setup: &Setup) -> Servidor {
         .expect("sobe o poph serve");
 
     let error = Arc::new(Mutex::new(Vec::new()));
-    let mut saida = child.stderr.take().expect("erro padrão do processo");
+    let mut output = child.stderr.take().expect("default process error");
     let stored = Arc::clone(&error);
     let reader = thread::spawn(move || {
         let mut buffer = [0u8; 4096];
         loop {
-            match saida.read(&mut buffer) {
+            match output.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => stored
                     .lock()
-                    .expect("sem veneno")
+                    .expect("without poison")
                     .extend_from_slice(&buffer[..n]),
             }
         }
     });
-    Servidor {
+    Server {
         child,
         error,
         reader: Some(reader),
     }
 }
 
-impl Servidor {
+impl Server {
     fn log(&self) -> String {
-        String::from_utf8_lossy(&self.error.lock().expect("sem veneno")).into_owned()
+        String::from_utf8_lossy(&self.error.lock().expect("without poison")).into_owned()
     }
 
     fn stop(mut self) -> String {
@@ -137,7 +137,7 @@ impl Servidor {
     }
 }
 
-impl Drop for Servidor {
+impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -145,21 +145,21 @@ impl Drop for Servidor {
 }
 
 fn http(
-    porta: u16,
+    port: u16,
     method: &str,
     path: &str,
     headers: &[(&str, &str)],
     body: &str,
 ) -> (u16, String) {
     let mut connection =
-        TcpStream::connect((Ipv4Addr::LOCALHOST, porta)).expect("conecta ao servidor");
+        TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("connects to the server");
     connection
         .set_read_timeout(Some(Duration::from_secs(10)))
         .expect("tempo limite de leitura");
     let mut request =
         format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
-    for (nome, value) in headers {
-        request.push_str(&format!("{nome}: {value}\r\n"));
+    for (name, value) in headers {
+        request.push_str(&format!("{name}: {value}\r\n"));
     }
     request.push_str(&format!(
         "Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
@@ -171,11 +171,11 @@ fn http(
     let mut response = String::new();
     connection
         .read_to_string(&mut response)
-        .expect("lê a resposta");
+        .expect("reads the response");
     let status = response
         .split_whitespace()
         .nth(1)
-        .and_then(|texto| texto.parse::<u16>().ok())
+        .and_then(|text| text.parse::<u16>().ok())
         .expect("status da resposta");
     let body = response
         .split_once("\r\n\r\n")
@@ -184,31 +184,31 @@ fn http(
     (status, format!("{response}\n{body}"))
 }
 
-fn wait_until_up(porta: u16) {
+fn wait_until_up(port: u16) {
     for _ in 0..200 {
-        if let Ok(connection) = TcpStream::connect((Ipv4Addr::LOCALHOST, porta)) {
+        if let Ok(connection) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)) {
             drop(connection);
-            let (status, _) = http(porta, "GET", "/healthz", &[], "");
+            let (status, _) = http(port, "GET", "/healthz", &[], "");
             if status == 200 {
                 return;
             }
         }
         thread::sleep(Duration::from_millis(50));
     }
-    panic!("o servidor não subiu na porta {porta}");
+    panic!("the server did not start on port {port}");
 }
 
 fn text_event() -> String {
     json!({
         "event": "messages.upsert",
-        "instance": "loja",
+        "instance": "store",
         "apikey": INSTANCE_TOKEN,
-        "destination": "http://harness.teste/webhook/evolution/x/loja",
+        "destination": "http://harness.test/webhook/evolution/x/store",
         "data": {
             "key": {"id": "MSG-HR26F-1", "remoteJid": JID, "fromMe": false},
-            "pushName": "Cliente de Teste",
+            "pushName": "Test Customer",
             "messageType": "conversation",
-            "message": {"conversation": "oi, quero um orçamento"},
+            "message": {"conversation": "hi, I want a quote"},
             "messageTimestamp": 1795177000
         }
     })
@@ -218,47 +218,50 @@ fn text_event() -> String {
 #[test]
 fn server_logs_webhook_operation_without_sensitive_data() {
     let setup = prepare("ok");
-    let servidor = start(&setup);
-    wait_until_up(setup.porta);
+    let server = start(&setup);
+    wait_until_up(setup.port);
 
-    let path = format!("/webhook/evolution/{}/loja", setup.org);
+    let path = format!("/webhook/evolution/{}/store", setup.org);
     let body = text_event();
     let (ok, ok_response) = http(
-        setup.porta,
+        setup.port,
         "POST",
         &path,
         &[("X-Evolution-Webhook-Secret", SECRET)],
         &body,
     );
-    assert_eq!(ok, 200, "entrega com segredo certo: {ok_response}");
+    assert_eq!(ok, 200, "delivery with the right secret: {ok_response}");
 
     let (wrong, wrong_response) = http(
-        setup.porta,
+        setup.port,
         "POST",
         &path,
         &[("X-Evolution-Webhook-Secret", WRONG_SECRET)],
         &body,
     );
-    assert_eq!(wrong, 401, "entrega com segredo errado: {wrong_response}");
+    assert_eq!(
+        wrong, 401,
+        "delivery with the wrong secret: {wrong_response}"
+    );
 
-    let registro = servidor.stop();
+    let registration = server.stop();
     let _ = fs::remove_dir_all(&setup.dir);
 
     assert!(
-        registro.contains("servidor no ar"),
-        "a linha de subida não apareceu: o log não está sendo capturado\n{registro}"
+        registration.contains("server is up"),
+        "the startup line did not appear: the log is not being captured\n{registration}"
     );
     assert!(
-        registro.contains("mensagem do WhatsApp registrada"),
-        "a entrada do webhook não deixou rastro\n{registro}"
+        registration.contains("WhatsApp message recorded"),
+        "the webhook entry left no trace\n{registration}"
     );
-    let row = registro
+    let row = registration
         .lines()
-        .find(|row| row.contains("mensagem do WhatsApp registrada"))
+        .find(|row| row.contains("WhatsApp message recorded"))
         .unwrap_or_default();
     assert!(
-        row.contains("nova"),
-        "o rastro não diz que a mensagem entrou como nova: {row}"
+        row.contains("new"),
+        "the trace does not say the message entered as new: {row}"
     );
 
     let forbidden = [
@@ -269,16 +272,16 @@ fn server_logs_webhook_operation_without_sensitive_data() {
         INSTANCE_TOKEN,
         SECRET,
         WRONG_SECRET,
-        "oi, quero um orçamento",
+        "hi, I want a quote",
     ];
     for forbidden_item in forbidden {
         assert!(
-            !registro.contains(forbidden_item),
-            "o log vazou `{forbidden_item}`:\n{registro}"
+            !registration.contains(forbidden_item),
+            "o log vazou `{forbidden_item}`:\n{registration}"
         );
         assert!(
             !ok_response.contains(forbidden_item) && !wrong_response.contains(forbidden_item),
-            "uma resposta devolveu `{forbidden_item}`"
+            "a response returned `{forbidden_item}`"
         );
     }
 }
@@ -286,9 +289,9 @@ fn server_logs_webhook_operation_without_sensitive_data() {
 fn state_event() -> String {
     json!({
         "event": "connection.update",
-        "instance": "loja",
+        "instance": "store",
         "apikey": INSTANCE_TOKEN,
-        "destination": "http://harness.teste/webhook/evolution/x/loja",
+        "destination": "http://harness.test/webhook/evolution/x/store",
         "data": {"state": "open"}
     })
     .to_string()
@@ -296,13 +299,13 @@ fn state_event() -> String {
 
 #[test]
 fn server_logs_connection_state_without_sensitive_data() {
-    let setup = prepare("estado");
-    let servidor = start(&setup);
-    wait_until_up(setup.porta);
+    let setup = prepare("state");
+    let server = start(&setup);
+    wait_until_up(setup.port);
 
-    let path = format!("/webhook/evolution/{}/loja", setup.org);
+    let path = format!("/webhook/evolution/{}/store", setup.org);
     let (status, response) = http(
-        setup.porta,
+        setup.port,
         "POST",
         &path,
         &[("X-Evolution-Webhook-Secret", SECRET)],
@@ -310,34 +313,37 @@ fn server_logs_connection_state_without_sensitive_data() {
     );
     assert_eq!(
         status, 200,
-        "entrega de estado com segredo certo: {response}"
+        "state delivery with the right secret: {response}"
     );
 
-    let registro = servidor.stop();
+    let registration = server.stop();
     let _ = fs::remove_dir_all(&setup.dir);
 
     assert!(
-        registro.contains("servidor no ar"),
-        "a linha de subida não apareceu: o log não está sendo capturado\n{registro}"
+        registration.contains("server is up"),
+        "the startup line did not appear: the log is not being captured\n{registration}"
     );
-    let row = registro
+    let row = registration
         .lines()
-        .find(|row| row.contains("estado de conexão do WhatsApp atualizado"))
+        .find(|row| row.contains("WhatsApp connection state updated"))
         .unwrap_or_default();
     assert!(
         !row.is_empty(),
-        "a atualização de estado não deixou rastro\n{registro}"
+        "the state update left no trace\n{registration}"
     );
     assert!(
         row.contains("connected"),
-        "a linha não diz o estado novo: {row}"
+        "the row does not say the new state: {row}"
     );
-    assert!(row.contains("loja"), "a linha não diz a instância: {row}");
+    assert!(
+        row.contains("store"),
+        "the row does not say the instance: {row}"
+    );
 
     for forbidden_item in [SECRET, EVOLUTION_KEY, INSTANCE_TOKEN] {
         assert!(
-            !registro.contains(forbidden_item),
-            "o log vazou `{forbidden_item}`:\n{registro}"
+            !registration.contains(forbidden_item),
+            "o log vazou `{forbidden_item}`:\n{registration}"
         );
     }
 }

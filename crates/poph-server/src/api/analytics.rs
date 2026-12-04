@@ -32,8 +32,8 @@ pub struct NodeCountJson {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct OperationalSummaryJson {
-    pub open_fichas: u64,
-    pub closed_fichas: u64,
+    pub open_cases: u64,
+    pub closed_cases: u64,
     pub open_conversations: u64,
     pub avg_resolution_ms: Option<f64>,
     pub active_flow_nodes: Vec<NodeCountJson>,
@@ -43,17 +43,17 @@ pub struct OperationalSummaryJson {
     get,
     path = "/admin/v1/orgs/{org_id}/analytics/operational-summary",
     tag = "analytics",
-    operation_id = "analytics_resumo_operacional",
+    operation_id = "analytics_summary_operational",
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("from" = i64, Query, description = "Começo da janela, em milissegundos desde 1970"),
-        ("to" = i64, Query, description = "Fim da janela (exclusivo), em milissegundos desde 1970"),
+        ("from" = i64, Query, description = "Start of the window, in milliseconds since 1970"),
+        ("to" = i64, Query, description = "End of the window (exclusive), in milliseconds since 1970"),
     ),
     responses(
-        (status = 200, description = "Contadores e execuções ativas por nó", body = OperationalSummaryJson),
-        (status = 422, description = "`from` ou `to` ausente ou inválido, ou `from` não anterior a `to`", body = crate::error::ErrorResponse),
-        (status = 404, description = "Org inexistente", body = crate::error::ErrorResponse),
+        (status = 200, description = "Counters and active executions per node", body = OperationalSummaryJson),
+        (status = 422, description = "`from` or `to` missing or invalid, or `from` not before `to`", body = crate::error::ErrorResponse),
+        (status = 404, description = "Org does not exist", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn operational_summary(
@@ -72,8 +72,8 @@ pub async fn operational_summary(
     state.store.orgs().get(org)?;
     let summary = state.store.analytics().operational_summary(org, from, to)?;
     Ok(Json(OperationalSummaryJson {
-        open_fichas: summary.open_fichas,
-        closed_fichas: summary.closed_fichas,
+        open_cases: summary.open_cases,
+        closed_cases: summary.closed_cases,
         open_conversations: summary.open_conversations,
         avg_resolution_ms: summary.avg_resolution_ms,
         active_flow_nodes: summary
@@ -98,7 +98,7 @@ fn invalid_field(field: &'static str, reason: &str) -> ApiError {
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "validation_error",
-        format!("campo `{field}` inválido"),
+        format!("field `{field}` is invalid"),
     )
     .with_details(json!({ "field": field, "reason": reason }))
 }

@@ -15,12 +15,12 @@ use poph_matrix::users::{Ghost, GhostIds};
 use poph_types::Secret;
 use serde_json::{Value, json};
 
-const AS_TOKEN: &str = "as-token-do-teste";
-const ADMIN_TOKEN: &str = "CANARIO-ADMIN-mx46-7c1d-TAO-SECRETO";
+const AS_TOKEN: &str = "test-as-token";
+const ADMIN_TOKEN: &str = "CANARY-ADMIN-mx46-7c1d-SO-SECRET";
 const SERVER: &str = "matrix-dev.local";
 const PREFIX: &str = "ph";
-const ROOM: &str = "!sala-mx46:matrix-dev.local";
-const EVENT: &str = "$midia-mx46:matrix-dev.local";
+const ROOM: &str = "!room-mx46:matrix-dev.local";
+const EVENT: &str = "$media-mx46:matrix-dev.local";
 const ATTACHMENT: &str = "anx-mx46";
 const MXC: &str = "mxc://matrix-dev.local/abc123";
 
@@ -39,12 +39,12 @@ struct Fake {
     deleted_items: Arc<Mutex<Vec<(String, String)>>>,
     authorizations: Arc<Mutex<Vec<String>>>,
     calls: Arc<AtomicUsize>,
-    status_do_delete: Arc<Mutex<Option<u16>>>,
+    delete_status: Arc<Mutex<Option<u16>>>,
 }
 
 fn reply(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -82,18 +82,18 @@ async fn attend(
             .split('/')
             .collect();
         if parts.len() != 2 {
-            return reply(400, json!({ "error": "caminho de mídia inválido" }));
+            return reply(400, json!({ "error": "invalid media path" }));
         }
-        let status = fake.status_do_delete.lock().expect("trava").to_owned();
+        let status = fake.delete_status.lock().expect("lock").to_owned();
         fake.authorizations
             .lock()
-            .expect("trava")
+            .expect("lock")
             .push(authorization.clone());
         if let Some(status) = status {
             return match status {
                 404 => reply(404, json!({ "error": "Unknown media" })),
                 403 => reply(403, json!({ "error": "You are not a server admin" })),
-                other => reply(other, json!({ "error": "indisponível" })),
+                other => reply(other, json!({ "error": "unavailable" })),
             };
         }
         if authorization != format!("Bearer {ADMIN_TOKEN}") {
@@ -101,7 +101,7 @@ async fn attend(
         }
         fake.deleted_items
             .lock()
-            .expect("trava")
+            .expect("lock")
             .push((parts[0].to_owned(), parts[1].to_owned()));
         return reply(200, json!({ "deleted_media": [parts[1]] }));
     }
@@ -118,7 +118,7 @@ async fn attend(
         if authorization != format!("Bearer {AS_TOKEN}") {
             return reply(401, json!({ "errcode": "M_UNKNOWN_TOKEN" }));
         }
-        let mut redactions = fake.redactions.lock().expect("trava");
+        let mut redactions = fake.redactions.lock().expect("lock");
         if !redactions
             .iter()
             .any(|r| r.room == parts[0] && r.txn == parts[3])
@@ -134,13 +134,13 @@ async fn attend(
         let position = redactions.len();
         return reply(
             200,
-            json!({ "event_id": format!("$redacao-{position}:matrix-dev.local") }),
+            json!({ "event_id": format!("$redaction-{position}:matrix-dev.local") }),
         );
     }
 
     reply(
         404,
-        json!({ "errcode": "M_UNRECOGNIZED", "error": "rota não existe no Synapse falso" }),
+        json!({ "errcode": "M_UNRECOGNIZED", "error": "route does not exist in the fake Synapse" }),
     )
 }
 
@@ -156,8 +156,8 @@ impl Synapse {
         let app = Router::new().fallback(attend).with_state(fake.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let url = format!("http://{}", listener.local_addr().expect("endereço"));
+            .expect("ephemeral port");
+        let url = format!("http://{}", listener.local_addr().expect("address"));
         let (disable, signal) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             let _ = axum::serve(listener, app)
@@ -176,9 +176,9 @@ impl Synapse {
     fn client(&self) -> MatrixClient {
         MatrixClient::new(
             ClientConfig::new(self.url.clone(), SERVER.to_owned(), secret(AS_TOKEN))
-                .expect("config do cliente"),
+                .expect("client config"),
         )
-        .expect("cliente do Matrix")
+        .expect("Matrix client")
     }
 
     fn token_admin(&self) -> Secret {
@@ -186,15 +186,15 @@ impl Synapse {
     }
 
     fn redactions(&self) -> Vec<Writing> {
-        self.fake.redactions.lock().expect("trava").clone()
+        self.fake.redactions.lock().expect("lock").clone()
     }
 
     fn deleted_items(&self) -> Vec<(String, String)> {
-        self.fake.deleted_items.lock().expect("trava").clone()
+        self.fake.deleted_items.lock().expect("lock").clone()
     }
 
     fn authorizations(&self) -> Vec<String> {
-        self.fake.authorizations.lock().expect("trava").clone()
+        self.fake.authorizations.lock().expect("lock").clone()
     }
 
     fn calls(&self) -> usize {
@@ -202,7 +202,7 @@ impl Synapse {
     }
 
     fn refuse_delete_with(&self, status: Option<u16>) {
-        *self.fake.status_do_delete.lock().expect("trava") = status;
+        *self.fake.delete_status.lock().expect("lock") = status;
     }
 }
 
@@ -240,7 +240,7 @@ fn secret(value: &str) -> Secret {
 fn asset() -> AssetToExpire<'static> {
     AssetToExpire {
         id: ATTACHMENT,
-        name: "laudo.pdf",
+        name: "report.pdf",
         mime: "application/pdf",
         category: "document",
         size_bytes: 2_048,
@@ -250,9 +250,9 @@ fn asset() -> AssetToExpire<'static> {
 
 fn agent_ghost() -> Ghost {
     GhostIds::new(PREFIX, SERVER)
-        .expect("ids dos fantasmas")
+        .expect("ghost ids")
         .agent("agt_1")
-        .expect("fantasma do agente")
+        .expect("agent ghost")
 }
 
 #[tokio::test]
@@ -263,11 +263,11 @@ async fn redaction_goes_as_agent_ghost_with_frontend_block() {
 
     let redaction_event = expiration::redact(&client, &agent, ROOM, EVENT, &asset())
         .await
-        .expect("redige");
-    assert_eq!(redaction_event, "$redacao-1:matrix-dev.local");
+        .expect("redact");
+    assert_eq!(redaction_event, "$redaction-1:matrix-dev.local");
 
     let redactions = synapse.redactions();
-    assert_eq!(redactions.len(), 1, "uma redação: {redactions:?}");
+    assert_eq!(redactions.len(), 1, "one redaction: {redactions:?}");
     let redaction = &redactions[0];
     assert_eq!(redaction.room, ROOM);
     assert_eq!(redaction.event, EVENT);
@@ -275,10 +275,10 @@ async fn redaction_goes_as_agent_ghost_with_frontend_block() {
     assert_eq!(
         redaction.as_token.as_deref(),
         Some(agent.user_id()),
-        "quem redige é o fantasma do agente (moderador da sala)"
+        "the agent ghost does the redaction (room moderator)"
     );
     let block = &redaction.body[EXPIRED_BLOCK];
-    assert_eq!(block[NAME_FIELD], json!("laudo.pdf"));
+    assert_eq!(block[NAME_FIELD], json!("report.pdf"));
     assert_eq!(block[CATEGORY_FIELD], json!("document"));
     assert_eq!(block[SENT_AT_FIELD], json!("2026-12-22T00:40:00Z"));
     assert_eq!(block["mimetype"], json!("application/pdf"));
@@ -294,12 +294,12 @@ async fn repeating_redaction_creates_no_second_redaction_in_synapse() {
     for _ in 0..3 {
         expiration::redact(&client, &agent, ROOM, EVENT, &asset())
             .await
-            .expect("redige");
+            .expect("redact");
     }
     assert_eq!(
         synapse.redactions().len(),
         1,
-        "o mesmo txnId não duplica a redação (é o que o Synapse faz de verdade)"
+        "the same txnId does not duplicate the redaction (which is what Synapse really does)"
     );
 }
 
@@ -311,19 +311,19 @@ async fn refused_redaction_returns_classified_without_token_in_error() {
         ClientConfig::new(
             synapse.url.clone(),
             SERVER.to_owned(),
-            secret("outro-token"),
+            secret("other-token"),
         )
         .expect("config"),
     )
-    .expect("cliente");
+    .expect("client");
 
     let error = expiration::redact(&intruso, &agent, ROOM, EVENT, &asset())
         .await
-        .expect_err("401 é falha");
+        .expect_err("401 is a failure");
     assert_eq!(error.classification(), Classification::Definitive);
     assert!(
-        !error.to_string().contains("outro-token"),
-        "o erro não leva token: {error}"
+        !error.to_string().contains("other-token"),
+        "the error carries no token: {error}"
     );
     assert!(synapse.redactions().is_empty());
 }
@@ -335,8 +335,8 @@ async fn delete_uses_admin_api_with_admin_token() {
 
     let deleted = expiration::delete(&client, &synapse.token_admin(), MXC)
         .await
-        .expect("apaga");
-    assert!(deleted, "o arquivo existia");
+        .expect("delete");
+    assert!(deleted, "the file existed");
     assert_eq!(
         synapse.deleted_items(),
         vec![(SERVER.to_owned(), "abc123".to_owned())]
@@ -345,7 +345,7 @@ async fn delete_uses_admin_api_with_admin_token() {
         assert_eq!(
             authorization,
             format!("Bearer {ADMIN_TOKEN}"),
-            "o apagamento usa o token de administrador, não o do Application Service"
+            "the deletion uses the administrator token, not the Application Service one"
         );
     }
 }
@@ -358,8 +358,8 @@ async fn attachment_that_no_longer_exists_counts_as_deleted() {
 
     let deleted = expiration::delete(&client, &synapse.token_admin(), MXC)
         .await
-        .expect("404 não é erro");
-    assert!(!deleted, "já não existia: nada foi apagado agora");
+        .expect("404 is not an error");
+    assert!(!deleted, "it no longer existed: nothing was deleted now");
 }
 
 #[tokio::test]
@@ -375,13 +375,13 @@ async fn no_permission_is_definitive_failure_and_unavailable_is_transient() {
         synapse.refuse_delete_with(Some(status));
         let error = expiration::delete(&client, &synapse.token_admin(), MXC)
             .await
-            .expect_err("status de erro não é sucesso");
+            .expect_err("an error status is not success");
         assert_eq!(error.classification(), expected, "status {status}: {error}");
 
         let code = expiration::error_code(&error);
         assert!(
             code.len() <= 64 && !code.contains("mxc://") && !code.contains(ADMIN_TOKEN),
-            "código do erro curto e sem segredo: {code}"
+            "error code short and without a secret: {code}"
         );
     }
 }
@@ -392,25 +392,25 @@ async fn invalid_attachment_address_becomes_no_call() {
     let client = synapse.client();
     let before = synapse.calls();
 
-    let error = expiration::delete(&client, &synapse.token_admin(), "https://outro/servidor")
+    let error = expiration::delete(&client, &synapse.token_admin(), "https://other/server")
         .await
-        .expect_err("endereço que não é mxc:// é recusado");
+        .expect_err("an address that is not mxc:// is refused");
     assert!(matches!(error, AssetError::Address(_)), "{error:?}");
     assert_eq!(
         synapse.calls(),
         before,
-        "nada foi chamado: o endereço é recusado antes da rede"
+        "nothing was called: the address is refused before the network"
     );
 }
 
 #[test]
 fn admin_token_never_appears_in_debug_display_or_error() {
     let token = secret(ADMIN_TOKEN);
-    assert_eq!(format!("{token:?}"), "[oculto]");
-    assert_eq!(format!("{token}"), "[oculto]");
+    assert_eq!(format!("{token:?}"), "[hidden]");
+    assert_eq!(format!("{token}"), "[hidden]");
 
     let error = CallError::Configuration(
-        "o token de administrador do Synapse tem caractere que não cabe em cabeçalho HTTP"
+        "the Synapse administrator token has a character that does not fit in an HTTP header"
             .to_owned(),
     );
     assert!(!error.to_string().contains(ADMIN_TOKEN));

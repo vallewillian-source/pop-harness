@@ -8,7 +8,7 @@ import {
     SofaButton,
     SofaCard,
 } from "@sofacoding/sofa-ui";
-import { createAgent, listAgents, type Agente } from "../../api/agents";
+import { createAgent, listAgents, type Agent } from "../../api/agents";
 import { getOrg } from "../../api/orgs";
 import {
     defaultStructured,
@@ -20,7 +20,7 @@ import { linkGroup, listGroups, listItems, type KnowledgeGroup } from "../../api
 import {
     createStructure,
     listStructure,
-    type Departamento,
+    type Department,
 } from "../../api/structure";
 import { agentsPath, agentBasePath } from "../../components/agents/agentRoutes";
 import { useI18n } from "../../i18n";
@@ -101,10 +101,10 @@ export function AgentWizard() {
     const [departmentDialog, setDepartmentDialog] = useState(false);
 
     const [orgName, setOrgName] = useState("");
-    const [agents, setAgents] = useState<Agente[]>([]);
+    const [agents, setAgents] = useState<Agent[]>([]);
     const [agentsLoaded, setAgentsLoaded] = useState(false);
 
-    const [departments, setDepartments] = useState<Departamento[]>([]);
+    const [departments, setDepartments] = useState<Department[]>([]);
     const [departmentsLoading, setDepartmentsLoading] = useState(true);
     const [departmentsError, setDepartmentsError] = useState(false);
     const [departmentTick, setDepartmentTick] = useState(0);
@@ -144,10 +144,10 @@ export function AgentWizard() {
         let alive = true;
         setDepartmentsLoading(true);
         setDepartmentsError(false);
-        listStructure("departamento", orgId).then(
+        listStructure("department", orgId).then(
             (items) => {
                 if (!alive) return;
-                setDepartments(items as Departamento[]);
+                setDepartments(items as Department[]);
                 setDepartmentsLoading(false);
             },
             () => {
@@ -303,8 +303,8 @@ export function AgentWizard() {
 
     async function createDepartment(name: string): Promise<string | null> {
         try {
-            const created = await createStructure("departamento", orgId, { name });
-            const department = created as Departamento;
+            const created = await createStructure("department", orgId, { name });
+            const department = created as Department;
             setDepartments((previous) =>
                 [...previous, department].sort((a, b) => a.name.localeCompare(b.name)),
             );

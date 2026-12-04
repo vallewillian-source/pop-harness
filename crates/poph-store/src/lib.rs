@@ -27,7 +27,7 @@ pub use repos::*;
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
-pub type Resultado<T> = Result<T, StoreError>;
+pub type TransitionOutcome<T> = Result<T, StoreError>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MigrationReports {
@@ -41,7 +41,7 @@ impl MigrationReports {
     }
 }
 
-pub fn migrate_databases(harness: &Path, rag: &Path) -> Resultado<MigrationReports> {
+pub fn migrate_databases(harness: &Path, rag: &Path) -> TransitionOutcome<MigrationReports> {
     create_folder(harness)?;
     create_folder(rag)?;
     let now = system_now();
@@ -69,16 +69,16 @@ pub struct Store {
 }
 
 impl Store {
-    pub fn open(config: &HarnessConfig) -> Resultado<Self> {
-        let diretorio = &config.data.directory;
-        std::fs::create_dir_all(diretorio).map_err(|error| StoreError::OpenFailed {
-            path: diretorio.display().to_string(),
+    pub fn open(config: &HarnessConfig) -> TransitionOutcome<Self> {
+        let directory = &config.data.directory;
+        std::fs::create_dir_all(directory).map_err(|error| StoreError::OpenFailed {
+            path: directory.display().to_string(),
             reason: error.to_string(),
         })?;
         Self::open_at(&config.harness_db(), &config.rag_db())
     }
 
-    pub fn open_at(harness: &Path, rag: &Path) -> Resultado<Self> {
+    pub fn open_at(harness: &Path, rag: &Path) -> TransitionOutcome<Self> {
         create_folder(harness)?;
         create_folder(rag)?;
         let clock: Clock = Arc::new(system_now);
@@ -146,7 +146,7 @@ impl Store {
         &self.rag
     }
 
-    pub fn migrate(&self) -> Resultado<MigrationReports> {
+    pub fn migrate(&self) -> TransitionOutcome<MigrationReports> {
         let now = self.now();
         let harness_path = self.harness.clone();
         let harness = self.write(move |conn| {
@@ -156,7 +156,7 @@ impl Store {
         Ok(MigrationReports { harness, rag })
     }
 
-    pub fn broken_foreign_keys(&self) -> Resultado<Vec<String>> {
+    pub fn broken_foreign_keys(&self) -> TransitionOutcome<Vec<String>> {
         self.read(|conn| {
             let mut query = conn.prepare("PRAGMA foreign_key_check")?;
             let rows = query.query_map([], |row| {
@@ -173,7 +173,7 @@ impl Store {
         })
     }
 
-    pub fn tables(&self) -> Resultado<Vec<String>> {
+    pub fn tables(&self) -> TransitionOutcome<Vec<String>> {
         self.read(|conn| {
             let mut query = conn.prepare(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
@@ -187,7 +187,7 @@ impl Store {
         })
     }
 
-    pub fn columns(&self, table: &str) -> Resultado<Vec<String>> {
+    pub fn columns(&self, table: &str) -> TransitionOutcome<Vec<String>> {
         self.read(|conn| {
             let mut query = conn.prepare(&format!("PRAGMA table_info({table})"))?;
             let rows = query.query_map([], |row| row.get::<_, String>(1))?;
@@ -201,12 +201,15 @@ impl Store {
 
     pub(crate) fn write<T: Send + 'static>(
         &self,
-        task: impl FnOnce(&Connection) -> Resultado<T> + Send + 'static,
-    ) -> Resultado<T> {
+        task: impl FnOnce(&Connection) -> TransitionOutcome<T> + Send + 'static,
+    ) -> TransitionOutcome<T> {
         self.writer.run(task)
     }
 
-    pub(crate) fn read<T>(&self, query: impl FnOnce(&Connection) -> Resultado<T>) -> Resultado<T> {
+    pub(crate) fn read<T>(
+        &self,
+        query: impl FnOnce(&Connection) -> TransitionOutcome<T>,
+    ) -> TransitionOutcome<T> {
         self.reads.fetch_add(1, Ordering::Relaxed);
         self.readers.run(query)
     }
@@ -255,12 +258,12 @@ impl Store {
         AdapterChat(self)
     }
 
-    pub fn conversations(&self) -> Conversas<'_> {
-        Conversas(self)
+    pub fn conversations(&self) -> Conversations<'_> {
+        Conversations(self)
     }
 
-    pub fn cases(&self) -> Fichas<'_> {
-        Fichas(self)
+    pub fn cases(&self) -> Cases<'_> {
+        Cases(self)
     }
 
     pub fn sla_analytics(&self) -> SlaAnalytics<'_> {
@@ -279,8 +282,8 @@ impl Store {
         Analytics(self)
     }
 
-    pub fn flows(&self) -> Fluxos<'_> {
-        Fluxos(self)
+    pub fn flows(&self) -> Flows<'_> {
+        Flows(self)
     }
 
     pub fn revisions(&self) -> Revisions<'_> {
@@ -315,8 +318,8 @@ impl Store {
         Audit(self)
     }
 
-    pub fn retention(&self) -> Retencao<'_> {
-        Retencao(self)
+    pub fn retention(&self) -> Retention<'_> {
+        Retention(self)
     }
 
     pub fn carts(&self) -> Carts<'_> {
@@ -345,7 +348,7 @@ impl std::fmt::Debug for Store {
     }
 }
 
-fn create_folder(file: &Path) -> Resultado<()> {
+fn create_folder(file: &Path) -> TransitionOutcome<()> {
     let Some(folder) = file.parent() else {
         return Ok(());
     };
@@ -363,7 +366,7 @@ fn prepare(
     database: &'static str,
     migrations: &[migrations::Migration],
     now: i64,
-) -> Resultado<MigrationReport> {
+) -> TransitionOutcome<MigrationReport> {
     let conn = connection::open_for_write(path)?;
     migrations::migrate(&conn, database, path, migrations, now)
 }

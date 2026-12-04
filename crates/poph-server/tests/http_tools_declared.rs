@@ -8,10 +8,10 @@ use axum::http::HeaderMap;
 use axum::{Json, Router, routing::post};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::entry_output::{Flow, FlowOptions};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{HttpToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{HttpToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Message, Script, ToolCall};
 use poph_server::ServerState;
 use poph_store::{NewAgent, NewOrg, Page, Store};
@@ -41,7 +41,7 @@ parameters = {{ type = "object", properties = {{ pedido = {{ type = "string" }} 
 response_fields = {{ estado = "/pedido/estado", token = "/pedido/token" }}
 "#
     ))
-    .expect("declaração TOML")
+    .expect("TOML declaration")
 }
 
 #[test]
@@ -50,16 +50,16 @@ fn invalid_and_reserved_names_are_rejected_at_configuration_load() {
     let url = "http://127.0.0.1:1/pedidos";
     let too_long = "a".repeat(60);
     for (name, expected) in [
-        ("Consultar-Pedido", "inválido"),
-        ("ab", "inválido"),
-        (too_long.as_str(), "inválido"),
-        ("transferir", "reservado"),
-        ("registerlead", "reservado"),
-        ("register__lead", "reservado"),
+        ("Consultar-Pedido", "invalid"),
+        ("ab", "invalid"),
+        (too_long.as_str(), "invalid"),
+        ("transferir", "reserved"),
+        ("registerlead", "reserved"),
+        ("register__lead", "reserved"),
     ] {
         assert!(
             matches!(
-                configured_tool(org, name, url).validar(),
+                configured_tool(org, name, url).validate(),
                 Err(DomainError::Validation { field: "http_tools", reason })
                     if reason.contains(expected)
             ),
@@ -68,13 +68,13 @@ fn invalid_and_reserved_names_are_rejected_at_configuration_load() {
     }
 
     for name in ["a_0", &"a".repeat(41), TOOL, "register_lead"] {
-        configured_tool(org, name, url).validar().expect(name);
+        configured_tool(org, name, url).validate().expect(name);
     }
 
     let mut config = configured_tool(org, TOOL, url);
     config.site_chat.allowed_tools.insert(TOOL.to_owned());
     assert!(matches!(
-        config.validar(),
+        config.validate(),
         Err(DomainError::Validation {
             field: "site_chat.allowed_tools",
             ..
@@ -90,7 +90,7 @@ fn add_agent(store: &Store, slug: &str) -> (OrgId, AgentId) {
             slug: slug.to_owned(),
             config_json: "{}".to_owned(),
         })
-        .expect("organização")
+        .expect("organization")
         .id;
     let agent = store
         .agents()
@@ -115,7 +115,7 @@ async fn lookup_order(
 ) -> Json<Value> {
     calls.send((headers, body)).expect("receber chamada HTTP");
     Json(json!({
-        "pedido": {"estado": "enviado", "token": "valor-ficticio"},
+        "pedido": {"estado": "sent", "token": "valor-ficticio"},
         "interno": "somente na loja"
     }))
 }
@@ -144,33 +144,33 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
         std::env::temp_dir().join(format!("poph-http-tools-{}", OrgId::generate()));
     let store = Arc::new(Store::open(&config).expect("banco local"));
     let (org, agent) = add_agent(&store, "loja-principal");
-    let (other_org, other_agent) = add_agent(&store, "outra-loja");
+    let (other_org, other_agent) = add_agent(&store, "other-store");
     config.http_tools = configured_tool(org, TOOL, &backend_url).http_tools;
-    config.admin.tokens_globais.push(GlobalTokenConfig {
+    config.admin.global_tokens.push(GlobalTokenConfig {
         label: "teste".to_owned(),
         hash: Argon2::default()
             .hash_password(GLOBAL_TOKEN.as_bytes(), &SaltString::generate(&mut OsRng))
             .expect("hash")
             .to_string(),
     });
-    config.validar().expect("configuração válida");
+    config.validate().expect("valid configuration");
 
     let arguments = json!({"pedido": "123"});
     let fake = Arc::new(FakeProvider::with_scripts(vec![
         Script::Events(vec![LlmEvent::Tool(ToolCall {
             id: CALL_ID.to_owned(),
-            nome: TOOL.to_owned(),
+            name: TOOL.to_owned(),
             arguments: arguments.clone(),
         })]),
         Script::Events(vec![
-            LlmEvent::Texto("Seu pedido foi enviado.".to_owned()),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::Text("Your order has been sent.".to_owned()),
+            LlmEvent::End(FinishReason::Completed),
         ]),
     ]));
     let registry = HttpToolRegistry::from_config(&config.http_tools, |name| {
         (name == "POPH_HTTP_TOOL_TEST").then(|| Secret::new(AUTHORIZATION.to_owned()))
     })
-    .expect("ferramentas HTTP");
+    .expect("HTTP tools");
     let memory = MetricsMemory::own();
     let engine = Arc::new(
         TurnEngine::new(
@@ -185,11 +185,11 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     );
     let processor = Arc::new(TurnProcessor::new(engine.clone()));
     let actors = Actors::new(processor.clone(), ActorOptions::default(), memory);
-    let flow = Fluxo::new(store.clone(), actors, FlowOptions::default());
+    let flow = Flow::new(store.clone(), actors, FlowOptions::default());
     processor.attach_io(flow.clone());
     let directory = config.data.directory.clone();
     let state = ServerState::new(store.clone(), config)
-        .expect("estado do servidor")
+        .expect("server state")
         .with_engine(engine)
         .with_turn(flow, Duration::from_millis(20));
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -205,7 +205,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     let client = Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
-        .expect("cliente");
+        .expect("client");
     let agent_url = format!("{base}/orgs/{org}/agents/{agent}");
     let instructions = json!({"structured": {"tools": [{"name": TOOL}]}});
     let write_instructions = |url: &str| {
@@ -218,7 +218,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .json(&instructions)
             .send()
             .await
-            .expect("escrita em outra organização"),
+            .expect("write in another organization"),
         StatusCode::BAD_REQUEST,
     )
     .await;
@@ -228,7 +228,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .json(&json!({"structured": {"tools": [{"name": "nao_declarada"}]}}))
             .send()
             .await
-            .expect("escrita com ferramenta desconhecida"),
+            .expect("write with an unknown tool"),
         StatusCode::BAD_REQUEST,
     )
     .await;
@@ -238,7 +238,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .json(&instructions)
             .send()
             .await
-            .expect("escrita das instruções"),
+            .expect("write of the instructions"),
         StatusCode::CREATED,
     )
     .await;
@@ -250,7 +250,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .json(&json!({"external_ref": "visitante"}))
             .send()
             .await
-            .expect("abertura de conversa pública"),
+            .expect("opening of a public conversation"),
         StatusCode::UNPROCESSABLE_ENTITY,
     )
     .await;
@@ -272,8 +272,8 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     let response = client
         .post(format!("{chat}/{conversation_id}/messages"))
         .bearer_auth(GLOBAL_TOKEN)
-        .header("content-type", "multipart/form-data; boundary=pedido")
-        .body("--pedido\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nComo está meu pedido?\r\n--pedido--\r\n")
+        .header("content-type", "multipart/form-data; boundary=request")
+        .body("--request\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nHow is my order?\r\n--request--\r\n")
         .send()
         .await
         .expect("mensagem");
@@ -283,26 +283,26 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
             .text()
             .await
             .expect("eventos do turno")
-            .contains("Seu pedido foi enviado.")
+            .contains("Your order has been sent.")
     );
 
     let turns = store
         .turns()
         .list(org, conversation_id.parse().unwrap(), Page::with_limit(2))
-        .expect("turno gravado");
+        .expect("turn recorded");
     assert_eq!(turns.len(), 1);
     let turn = &turns[0];
-    let record: Value = serde_json::from_str(&turn.tools_json).expect("JSON das chamadas");
-    assert_eq!(record["chamadas"].as_array().unwrap().len(), 1);
-    assert_eq!(record["chamadas"][0]["nome"], TOOL);
-    assert_eq!(record["chamadas"][0]["estado"], "executada");
-    assert_eq!(record["chamadas"][0]["argumentos"], "null");
+    let record: Value = serde_json::from_str(&turn.tools_json).expect("calls JSON");
+    assert_eq!(record["calls"].as_array().unwrap().len(), 1);
+    assert_eq!(record["calls"][0]["name"], TOOL);
+    assert_eq!(record["calls"][0]["state"], "executed");
+    assert_eq!(record["calls"][0]["arguments"], "null");
     assert_eq!(
-        record["chamadas"][0]["resultado"],
-        r#"{"estado":"enviado","token":"[redigido]"}"#
+        record["calls"][0]["result"],
+        r#"{"estado":"sent","token":"[redigido]"}"#
     );
 
-    let (headers, body) = received.try_recv().expect("chamada da ferramenta");
+    let (headers, body) = received.try_recv().expect("tool call");
     assert_eq!(headers["authorization"], AUTHORIZATION);
     assert_eq!(headers["idempotency-key"], format!("{}:{CALL_ID}", turn.id));
     assert_eq!(body["call_id"], CALL_ID);
@@ -321,8 +321,8 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     let requests = fake.received();
     let tools = &requests[0].tools;
     assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0].nome, TOOL);
-    assert_eq!(tools[0].descricao, DESCRIPTION);
+    assert_eq!(tools[0].name, TOOL);
+    assert_eq!(tools[0].description, DESCRIPTION);
     assert_eq!(
         tools[0].parameters,
         json!({
@@ -331,9 +331,9 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     );
     assert_eq!(
         requests[1].messages.last(),
-        Some(&Message::Resultado {
+        Some(&Message::TransitionOutcome {
             id: CALL_ID.to_owned(),
-            content: r#"{"estado":"enviado","token":"valor-ficticio"}"#.to_owned(),
+            content: r#"{"estado":"sent","token":"valor-ficticio"}"#.to_owned(),
         })
     );
 

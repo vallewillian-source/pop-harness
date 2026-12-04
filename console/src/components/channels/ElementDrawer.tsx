@@ -10,8 +10,8 @@ import {
     SofaTag,
 } from "@sofacoding/sofa-ui";
 import { linkMatrixSpace, updateMatrixModule } from "../../api/matrix";
-import type { Departamento } from "../../api/structure";
-import type { Espaco, MatrixState } from "../../api/matrix";
+import type { Department } from "../../api/structure";
+import type { Space, MatrixState } from "../../api/matrix";
 import { useI18n } from "../../i18n";
 import { activeDepartments } from "./channelData";
 
@@ -19,8 +19,8 @@ export type ElementDrawerProps = {
     open: boolean;
     orgId: string;
     state: MatrixState | null;
-    spaces: Espaco[];
-    departments: Departamento[];
+    spaces: Space[];
+    departments: Department[];
     onOpenChange: (open: boolean) => void;
     onSaved: (state: MatrixState) => void;
     onOpenAdvanced: () => void;

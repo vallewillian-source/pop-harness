@@ -151,12 +151,12 @@ impl Scenario {
         config.auth.mode = mode;
         config.auth.external = external_config(jwks, platform_scopes);
         if mode == AuthMode::TokenAndExternal {
-            config.admin.tokens_globais = vec![GlobalTokenConfig {
+            config.admin.global_tokens = vec![GlobalTokenConfig {
                 label: GLOBAL_LABEL.to_owned(),
                 hash: hash_argon2(GLOBAL_TOKEN),
             }];
         }
-        config.validar().expect("valid configuration");
+        config.validate().expect("valid configuration");
 
         let store = std::sync::Arc::new(Store::open(&config).expect("open database"));
         let org_a = store
@@ -389,7 +389,7 @@ async fn external_create_org_follows_the_configured_platform_scopes() {
             Method::POST,
             "/admin/v1/orgs",
             &platform,
-            Some(json!({ "name": "Nova", "slug": "nova-sem-configuracao" })),
+            Some(json!({ "name": "New", "slug": "new-without-configuration" })),
             None,
         )
         .await;
@@ -404,7 +404,7 @@ async fn external_create_org_follows_the_configured_platform_scopes() {
             Method::POST,
             "/admin/v1/orgs",
             &operator,
-            Some(json!({ "name": "Nova", "slug": "nova-sem-escopo" })),
+            Some(json!({ "name": "New", "slug": "new-without-scope" })),
             None,
         )
         .await;
@@ -415,12 +415,12 @@ async fn external_create_org_follows_the_configured_platform_scopes() {
             Method::POST,
             "/admin/v1/orgs",
             &platform,
-            Some(json!({ "name": "Nova", "slug": "nova-com-escopo" })),
+            Some(json!({ "name": "New", "slug": "new-with-scope" })),
             None,
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    assert_eq!(body["slug"], json!("nova-com-escopo"));
+    assert_eq!(body["slug"], json!("new-with-scope"));
 }
 
 #[tokio::test]
@@ -523,7 +523,7 @@ async fn audit_records_the_user_subject() {
         .expect("audit records");
     let record = records
         .iter()
-        .find(|record| record.entity == "org" && record.acao == "update")
+        .find(|record| record.entity == "org" && record.action == "update")
         .expect("org update audited");
     assert_eq!(
         record.actor_id.as_deref(),

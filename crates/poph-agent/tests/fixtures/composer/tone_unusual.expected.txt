@@ -1,0 +1,8 @@
+
+## Tone and Communication
+
+- Language: fr
+- Tone: poetic
+- Emojis: 
+- Format: markdown
+- No slang.

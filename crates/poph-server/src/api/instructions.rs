@@ -22,7 +22,7 @@ pub struct PathParams {
 }
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Dados {
+pub struct Data {
     structured: Option<Value>,
     markdown: Option<String>,
 }
@@ -45,7 +45,7 @@ fn existing(e: &ServerState, org: OrgId, id: AgentId) -> Result<Option<Instructi
         Err(error) => Err(error.into()),
     }
 }
-#[utoipa::path(operation_id = "listar", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Instruções do agente",body=ListJson<Value>)))]
+#[utoipa::path(operation_id = "instructions_list", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Agent instructions",body=ListJson<Value>)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -62,7 +62,7 @@ pub async fn list(
         next_cursor: None,
     }))
 }
-#[utoipa::path(operation_id = "mostrar", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Instruções",body=Value)))]
+#[utoipa::path(operation_id = "instructions_show", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Instructions",body=Value)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
@@ -77,7 +77,7 @@ fn prepare(
     e: &ServerState,
     org: OrgId,
     id: AgentId,
-    d: Dados,
+    d: Data,
 ) -> Result<(String, String, bool), ApiError> {
     match (d.structured, d.markdown) {
         (Some(value), None) => {
@@ -98,7 +98,7 @@ fn prepare(
             Ok((structured, markdown, false))
         }
         _ => Err(ApiError::invalid(
-            "informe structured ou markdown, exclusivamente",
+            "provide structured or markdown, exclusively",
         )),
     }
 }
@@ -106,9 +106,9 @@ async fn write(
     e: ServerState,
     ident: Identity,
     c: PathParams,
-    d: Dados,
+    d: Data,
     version: u64,
-    acao: &str,
+    action: &str,
 ) -> Result<Json<Value>, ApiError> {
     let (org, id) = ids(c, &ident)?;
     e.store.agents().get(org, id)?;
@@ -121,41 +121,43 @@ async fn write(
         &e,
         &ident,
         Some(org),
-        acao,
+        action,
         "agent_instructions",
         id.to_string(),
     )?;
     Ok(Json(instructions_json(&i)))
 }
-#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Dados,responses((status=201,description="Criadas",body=Value)))]
+#[utoipa::path(operation_id = "instructions_create", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Created",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
-    body: Result<Json<Dados>, JsonRejection>,
+    body: Result<Json<Data>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON de instruções inválido"))?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid instructions JSON body"))?;
     Ok((
         StatusCode::CREATED,
         write(e, ident, c, d, 0, "create").await?,
     ))
 }
-#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Dados,responses((status=200,description="Alteradas",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "instructions_update", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Changed",body=Value),(status=412,description="Conflict",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
     h: HeaderMap,
-    body: Result<Json<Dados>, JsonRejection>,
+    body: Result<Json<Data>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let version = if_match_version(&h, "instruções")?;
+    let version = if_match_version(&h, "instructions")?;
     if version == 0 {
-        return Err(ApiError::invalid("PATCH exige versão maior que zero"));
+        return Err(ApiError::invalid(
+            "PATCH requires a version greater than zero",
+        ));
     }
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON de instruções inválido"))?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid instructions JSON body"))?;
     write(e, ident, c, d, version, "update").await
 }
-#[utoipa::path(operation_id = "excluir", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Excluídas",body=Value)))]
+#[utoipa::path(operation_id = "instructions_delete", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions/current",tag="instructions",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Deleted",body=Value)))]
 pub async fn delete(
     State(e): State<ServerState>,
     ident: Identity,
@@ -171,5 +173,5 @@ pub async fn delete(
         "agent_instructions",
         id.to_string(),
     )?;
-    Ok(Json(json!({"removido":true,"agent_id":id.to_string()})))
+    Ok(Json(json!({"removed":true,"agent_id":id.to_string()})))
 }

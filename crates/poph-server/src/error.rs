@@ -8,14 +8,14 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = RespostaErro)]
-#[doc = "Corpo de erro de qualquer rota."]
+#[schema(as = ErrorResponse)]
+#[doc = "Error body of any route."]
 pub struct ErrorResponse {
-    #[doc = "Código estável (`unauthorized`, `not_found`, `version_conflict`, ...)."]
+    #[doc = "Stable code (`unauthorized`, `not_found`, `version_conflict`, ...)."]
     pub code: &'static str,
-    #[doc = "Mensagem legível, em português."]
+    #[doc = "Readable message, in English."]
     pub message: String,
-    #[doc = "Contexto adicional (campo, versão esperada e atual, org). Pode ser `null`."]
+    #[doc = "Additional context (field, expected and current version, org). It may be `null`."]
     pub details: Value,
 }
 
@@ -46,30 +46,30 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
     }
 
-    pub fn invalid_id(campo: &'static str, value: &str, motivo: impl Into<String>) -> Self {
+    pub fn invalid_id(field: &'static str, value: &str, reason: impl Into<String>) -> Self {
         Self::new(
             StatusCode::BAD_REQUEST,
             "invalid_id",
-            format!("`{value}` não é um id válido de {campo}"),
+            format!("`{value}` is not a valid {field} id"),
         )
-        .with_details(json!({ "field": campo, "reason": motivo.into() }))
+        .with_details(json!({ "field": field, "reason": reason.into() }))
     }
 
-    pub fn validation(campo: impl Into<String>, motivo: impl Into<String>) -> Self {
-        let campo = campo.into();
+    pub fn validation(field: impl Into<String>, reason: impl Into<String>) -> Self {
+        let field = field.into();
         Self::new(
             StatusCode::BAD_REQUEST,
             "validation_error",
-            format!("campo `{campo}` inválido"),
+            format!("field `{field}` is invalid"),
         )
-        .with_details(json!({ "field": campo, "reason": motivo.into() }))
+        .with_details(json!({ "field": field, "reason": reason.into() }))
     }
 
     pub fn unauthorized() -> Self {
         Self::new(
             StatusCode::UNAUTHORIZED,
             "unauthorized",
-            "informe um token válido em `Authorization: Bearer <token>`",
+            "provide a valid token in `Authorization: Bearer <token>`",
         )
     }
 
@@ -81,7 +81,7 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_FOUND,
             "not_found",
-            format!("{entity} `{id}` não encontrado"),
+            format!("{entity} `{id}` not found"),
         )
     }
 
@@ -93,16 +93,16 @@ impl ApiError {
         Self::new(
             StatusCode::PRECONDITION_FAILED,
             "version_conflict",
-            format!("{entity} `{id}` mudou desde a leitura"),
+            format!("{entity} `{id}` changed since the read"),
         )
         .with_details(json!({ "expected_version": expected, "current_version": current }))
     }
 
-    pub fn if_match_required(descricao: &str) -> Self {
+    pub fn if_match_required(description: &str) -> Self {
         Self::new(
             StatusCode::PRECONDITION_REQUIRED,
             "precondition_required",
-            format!("envie o cabeçalho `If-Match` com a versão de {descricao}"),
+            format!("send the `If-Match` header with the version of {description}"),
         )
     }
 
@@ -110,7 +110,7 @@ impl ApiError {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
-            "erro interno do servidor",
+            "server internal error",
         )
     }
 
@@ -146,7 +146,7 @@ impl From<StoreError> for ApiError {
         match &error {
             StoreError::Domain(domain) => Self::from_domain(domain),
             other => {
-                tracing::error!("erro" = %other, "falha no armazenamento ao atender a API");
+                tracing::error!("error" = %other, "storage failure while serving the API");
                 Self::internal()
             }
         }
@@ -170,9 +170,9 @@ impl ApiError {
             } => Self::version_conflict(entity, id, *expected, *current),
             DomainError::Validation { field, reason } => Self::validation(*field, reason.clone()),
             DomainError::Conflict { reason, .. } => Self::conflict(reason.clone()),
-            DomainError::AgentInactive { id, status } => {
-                Self::conflict(format!("agente `{id}` está {status}: não abre turno novo"))
-            }
+            DomainError::AgentInactive { id, status } => Self::conflict(format!(
+                "agent `{id}` is {status}: it does not open a new turn"
+            )),
             other => Self::from_domain_code(other),
         }
     }
@@ -183,14 +183,13 @@ impl ApiError {
     }
 }
 
-pub fn id_from_url<T>(texto: &str) -> Result<T, ApiError>
+pub fn id_from_url<T>(text: &str) -> Result<T, ApiError>
 where
     T: std::str::FromStr<Err = DomainError>,
     T: NamedId,
 {
-    texto
-        .parse::<T>()
-        .map_err(|error| ApiError::invalid_id(T::ENTITY, texto, error.to_string()))
+    text.parse::<T>()
+        .map_err(|error| ApiError::invalid_id(T::ENTITY, text, error.to_string()))
 }
 
 pub trait NamedId {
@@ -207,16 +206,16 @@ macro_rules! named_id {
 
 named_id!(poph_types::OrgId, "org");
 named_id!(poph_types::AdminTokenId, "token");
-named_id!(poph_types::ProductCategoryId, "categoria de produto");
-named_id!(poph_types::DepartmentId, "departamento");
-named_id!(poph_types::AgentId, "agente");
-named_id!(poph_types::FlowId, "fluxo");
-named_id!(poph_types::FileId, "arquivo");
+named_id!(poph_types::ProductCategoryId, "product category");
+named_id!(poph_types::DepartmentId, "department");
+named_id!(poph_types::AgentId, "agent");
+named_id!(poph_types::FlowId, "flow");
+named_id!(poph_types::FileId, "file");
 
-named_id!(poph_types::ConversationId, "conversa");
-named_id!(poph_types::RecordId, "ficha");
-named_id!(poph_types::MessageId, "mensagem");
-named_id!(poph_types::AttachmentId, "anexo");
-named_id!(poph_types::ProductId, "produto");
+named_id!(poph_types::ConversationId, "conversation");
+named_id!(poph_types::RecordId, "case");
+named_id!(poph_types::MessageId, "message");
+named_id!(poph_types::AttachmentId, "attachment");
+named_id!(poph_types::ProductId, "product");
 
-named_id!(poph_types::IntegrationId, "integração");
+named_id!(poph_types::IntegrationId, "integration");

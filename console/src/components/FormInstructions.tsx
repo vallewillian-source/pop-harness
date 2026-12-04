@@ -30,7 +30,7 @@ function withoutDescribedBy(control: SofaFieldControlProps) {
 }
 
 export type ErrorsForm = {
-    nome?: string;
+    name?: string;
     principles?: string;
     tools?: string;
 };
@@ -50,19 +50,19 @@ export function FormInstructions({
 }: FormInstructionsProps) {
     const { translate: t } = useI18n();
     const identity = value.identity;
-    const tom = value.tone;
+    const tone = value.tone;
     const scope = value.scope;
 
-    function changeIdentity(campo: keyof Structured["identity"], texto: string) {
-        onChange({ ...value, identity: { ...identity, [campo]: texto } });
+    function changeIdentity(field: keyof Structured["identity"], text: string) {
+        onChange({ ...value, identity: { ...identity, [field]: text } });
     }
 
-    function changeTone(campo: keyof Structured["tone"], texto: string) {
-        onChange({ ...value, tone: { ...tom, [campo]: texto } });
+    function changeTone(field: keyof Structured["tone"], text: string) {
+        onChange({ ...value, tone: { ...tone, [field]: text } });
     }
 
-    function changeScope(campo: "does" | "does_not", texto: string) {
-        onChange({ ...value, scope: { ...scope, [campo]: texto } });
+    function changeScope(field: "does" | "does_not", text: string) {
+        onChange({ ...value, scope: { ...scope, [field]: text } });
     }
 
     function changePrinciple(index: number, change: Partial<Structured["principles"][number]>) {
@@ -96,15 +96,15 @@ export function FormInstructions({
         onChange({ ...value, tools });
     }
 
-    function toggleTool(nome: string, linked: boolean) {
-        const index = value.tools.findIndex((tool) => tool.name === nome);
+    function toggleTool(name: string, linked: boolean) {
+        const index = value.tools.findIndex((tool) => tool.name === name);
         if (index >= 0) {
             changeTool(index, { enabled: linked });
             return;
         }
         onChange({
             ...value,
-            tools: [...value.tools, { name: nome, enabled: linked, when_to_use: "" }],
+            tools: [...value.tools, { name: name, enabled: linked, when_to_use: "" }],
         });
     }
 
@@ -117,14 +117,14 @@ export function FormInstructions({
         <div className="poph-instructions__form">
             <SectionAgent
                 title={t("instructions.sectionIdentity")}
-                descricao={t("instructions.sectionIdentityDescription")}
+                description={t("instructions.sectionIdentityDescription")}
             >
                 <div className="poph-stack">
                 <div className="poph-grid">
                     <SofaField
                         label={t("instructions.nameLabel")}
                         hint={t("instructions.nameHint")}
-                        error={errors.nome}
+                        error={errors.name}
                         required
                         htmlFor="poph-inst-nome"
                     >
@@ -134,7 +134,7 @@ export function FormInstructions({
                                 value={identity.name}
                                 autoComplete="off"
                                 disabled={disabled}
-                                onChange={(evento) => changeIdentity("name", evento.target.value)}
+                                onChange={(event) => changeIdentity("name", event.target.value)}
                             />
                         )}
                     </SofaField>
@@ -145,7 +145,7 @@ export function FormInstructions({
                                 value={identity.role}
                                 autoComplete="off"
                                 disabled={disabled}
-                                onChange={(evento) => changeIdentity("role", evento.target.value)}
+                                onChange={(event) => changeIdentity("role", event.target.value)}
                             />
                         )}
                     </SofaField>
@@ -156,7 +156,7 @@ export function FormInstructions({
                                 value={identity.company}
                                 autoComplete="off"
                                 disabled={disabled}
-                                onChange={(evento) => changeIdentity("company", evento.target.value)}
+                                onChange={(event) => changeIdentity("company", event.target.value)}
                             />
                         )}
                     </SofaField>
@@ -171,8 +171,8 @@ export function FormInstructions({
                             value={identity.company_description}
                             rows={3}
                             disabled={disabled}
-                            onChange={(evento) =>
-                                changeIdentity("company_description", evento.target.value)
+                            onChange={(event) =>
+                                changeIdentity("company_description", event.target.value)
                             }
                         />
                     )}
@@ -182,7 +182,7 @@ export function FormInstructions({
 
             <SectionAgent
                 title={t("instructions.sectionPrinciples")}
-                descricao={t("instructions.sectionPrinciplesDescription")}
+                description={t("instructions.sectionPrinciplesDescription")}
             >
                 {errors.principles && (
                     <p role="alert" className="poph-section-error">
@@ -209,8 +209,8 @@ export function FormInstructions({
                                             value={principle.rule}
                                             autoComplete="off"
                                             disabled={disabled}
-                                            onChange={(evento) =>
-                                                changePrinciple(index, { rule: evento.target.value })
+                                            onChange={(event) =>
+                                                changePrinciple(index, { rule: event.target.value })
                                             }
                                         />
                                     )}
@@ -221,15 +221,15 @@ export function FormInstructions({
                                             {...withoutDescribedBy(control)}
                                             value={principle.fallback_action}
                                             disabled={disabled}
-                                            onChange={(evento) =>
+                                            onChange={(event) =>
                                                 changePrinciple(index, {
-                                                    fallback_action: evento.target.value,
+                                                    fallback_action: event.target.value,
                                                 })
                                             }
                                         >
-                                            {CONTINGENCY_ACTIONS.map((acao) => (
-                                                <option key={acao.value} value={acao.value}>
-                                                    {t(acao.labelKey)}
+                                            {CONTINGENCY_ACTIONS.map((action) => (
+                                                <option key={action.value} value={action.value}>
+                                                    {t(action.labelKey)}
                                                 </option>
                                             ))}
                                         </SofaSelect>
@@ -263,7 +263,7 @@ export function FormInstructions({
 
             <SectionAgent
                 title={t("instructions.sectionScope")}
-                descricao={t("instructions.sectionScopeDescription")}
+                description={t("instructions.sectionScopeDescription")}
             >
                 <SofaField label={t("instructions.doesLabel")}>
                     {(control) => (
@@ -272,7 +272,7 @@ export function FormInstructions({
                             value={scope.does}
                             rows={3}
                             disabled={disabled}
-                            onChange={(evento) => changeScope("does", evento.target.value)}
+                            onChange={(event) => changeScope("does", event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -283,7 +283,7 @@ export function FormInstructions({
                             value={scope.does_not}
                             rows={3}
                             disabled={disabled}
-                            onChange={(evento) => changeScope("does_not", evento.target.value)}
+                            onChange={(event) => changeScope("does_not", event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -291,16 +291,16 @@ export function FormInstructions({
 
             <SectionAgent
                 title={t("instructions.sectionTone")}
-                descricao={t("instructions.sectionToneDescription")}
+                description={t("instructions.sectionToneDescription")}
             >
                 <div className="poph-grid">
                     <SofaField label={t("instructions.languageLabel")}>
                         {(control) => (
                             <SofaSelect
                                 {...withoutDescribedBy(control)}
-                                value={tom.language}
+                                value={tone.language}
                                 disabled={disabled}
-                                onChange={(evento) => changeTone("language", evento.target.value)}
+                                onChange={(event) => changeTone("language", event.target.value)}
                             >
                                 {IDIOMAS.map((idioma) => (
                                     <option key={idioma.value} value={idioma.value}>
@@ -314,9 +314,9 @@ export function FormInstructions({
                         {(control) => (
                             <SofaSelect
                                 {...withoutDescribedBy(control)}
-                                value={tom.style}
+                                value={tone.style}
                                 disabled={disabled}
-                                onChange={(evento) => changeTone("style", evento.target.value)}
+                                onChange={(event) => changeTone("style", event.target.value)}
                             >
                                 {ESTILOS.map((estilo) => (
                                     <option key={estilo.value} value={estilo.value}>
@@ -330,9 +330,9 @@ export function FormInstructions({
                         {(control) => (
                             <SofaSelect
                                 {...withoutDescribedBy(control)}
-                                value={tom.emoji_policy}
+                                value={tone.emoji_policy}
                                 disabled={disabled}
-                                onChange={(evento) => changeTone("emoji_policy", evento.target.value)}
+                                onChange={(event) => changeTone("emoji_policy", event.target.value)}
                             >
                                 {EMOJIS.map((emoji) => (
                                     <option key={emoji.value} value={emoji.value}>
@@ -346,13 +346,13 @@ export function FormInstructions({
                         {(control) => (
                             <SofaSelect
                                 {...withoutDescribedBy(control)}
-                                value={tom.format}
+                                value={tone.format}
                                 disabled={disabled}
-                                onChange={(evento) => changeTone("format", evento.target.value)}
+                                onChange={(event) => changeTone("format", event.target.value)}
                             >
-                                {FORMATS.map((formato) => (
-                                    <option key={formato.value} value={formato.value}>
-                                        {t(formato.labelKey)}
+                                {FORMATS.map((format) => (
+                                    <option key={format.value} value={format.value}>
+                                        {t(format.labelKey)}
                                     </option>
                                 ))}
                             </SofaSelect>
@@ -366,11 +366,11 @@ export function FormInstructions({
                     {(control) => (
                         <SofaInput
                             {...withoutDescribedBy(control)}
-                            value={tom.extra_restrictions}
+                            value={tone.extra_restrictions}
                             autoComplete="off"
                             disabled={disabled}
-                            onChange={(evento) =>
-                                changeTone("extra_restrictions", evento.target.value)
+                            onChange={(event) =>
+                                changeTone("extra_restrictions", event.target.value)
                             }
                         />
                     )}
@@ -379,7 +379,7 @@ export function FormInstructions({
 
             <SectionAgent
                 title={t("instructions.sectionTools")}
-                descricao={t("instructions.sectionToolsDescription")}
+                description={t("instructions.sectionToolsDescription")}
             >
                 {errors.tools && (
                     <p role="alert" className="poph-section-error">
@@ -388,18 +388,18 @@ export function FormInstructions({
                 )}
                 <div className="poph-list-tools">
                     {TOOLS.map((tool) => {
-                        const index = toolByName.get(tool.nome);
+                        const index = toolByName.get(tool.name);
                         const current = index === undefined ? undefined : value.tools[index];
                         const linked = current?.enabled ?? false;
                         return (
-                            <div className="poph-tool" key={tool.nome}>
+                            <div className="poph-tool" key={tool.name}>
                                 <SofaSwitch
                                     label={t(tool.labelKey)}
-                                    description={`${t(tool.descriptionKey)} (${tool.nome})`}
+                                    description={`${t(tool.descriptionKey)} (${tool.name})`}
                                     checked={linked}
                                     disabled={disabled}
-                                    onChange={(evento) =>
-                                        toggleTool(tool.nome, evento.target.checked)
+                                    onChange={(event) =>
+                                        toggleTool(tool.name, event.target.checked)
                                     }
                                 />
                                 {linked && (
@@ -413,11 +413,11 @@ export function FormInstructions({
                                                 value={current?.when_to_use ?? ""}
                                                 autoComplete="off"
                                                 disabled={disabled}
-                                                onChange={(evento) =>
+                                                onChange={(event) =>
                                                     index === undefined
                                                         ? undefined
                                                         : changeTool(index, {
-                                                              when_to_use: evento.target.value,
+                                                              when_to_use: event.target.value,
                                                           })
                                                 }
                                             />
@@ -439,13 +439,13 @@ export function FormInstructions({
                                     description={t("instructions.keepToolDescription")}
                                     checked={tool.enabled}
                                     disabled={disabled}
-                                    onChange={(evento) => {
+                                    onChange={(event) => {
                                         const position = value.tools.findIndex(
                                             (item) => item.name === tool.name,
                                         );
                                         if (position >= 0) {
                                             changeTool(position, {
-                                                enabled: evento.target.checked,
+                                                enabled: event.target.checked,
                                             });
                                         }
                                     }}
@@ -458,7 +458,7 @@ export function FormInstructions({
 
             <SectionAgent
                 title={t("instructions.sectionExtra")}
-                descricao={t("instructions.sectionExtraDescription")}
+                description={t("instructions.sectionExtraDescription")}
             >
                 <SofaField label={t("instructions.extraLabel")}>
                     {(control) => (
@@ -467,8 +467,8 @@ export function FormInstructions({
                             value={value.extra_instructions}
                             rows={4}
                             disabled={disabled}
-                            onChange={(evento) =>
-                                onChange({ ...value, extra_instructions: evento.target.value })
+                            onChange={(event) =>
+                                onChange({ ...value, extra_instructions: event.target.value })
                             }
                         />
                     )}

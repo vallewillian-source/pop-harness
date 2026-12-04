@@ -3,13 +3,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsG9, MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, Usage};
-use poph_flows::{Limites, compile};
+use poph_flows::{Limits, compile};
 use poph_jev::{FakeJev, G9_NONE, IdGate, JevEngine, JevError};
 use poph_store::{
     AgentChange, Direction, NewAgent, NewConversation, NewFlow, NewMessage, NewOrg,
@@ -25,23 +25,23 @@ impl Pause for NoWait {
     }
 }
 
-const SCRIPT: &str = r#"fluxo(
-    id = "agendar_visita",
-    nome = "Agendar visita",
-    inicio = "coleta",
-    gatilho = gatilho(
-        quando = "O cliente quer marcar uma visita técnica.",
-        nao_quando = "O cliente só está perguntando o preço.",
-        exemplos = ["quero marcar uma visita", "tem horário para o técnico?"],
+const SCRIPT: &str = r#"flow(
+    id = "schedule_visit",
+    name = "Schedule visit",
+    start = "collect",
+    trigger = trigger(
+        when = "The client wants to schedule a technical visit.",
+        not_when = "The client is only asking about the price.",
+        examples = ["I want to schedule a visit", "do you have a time for the technician?"],
     ),
 )
 
-etapa(
-    id = "coleta",
-    nome = "Coleta",
-    instrucao = "Peça o nome e o endereço.",
-    campos = [campo("nome", "Nome", obrigatorio = True)],
-    acoes = [acao("seguir", "Seguir", exige = ["nome"], vai_para = fim("pronto", resultado = "Agendado"))],
+step(
+    id = "collect",
+    name = "Collection",
+    instruction = "Ask for the name and the address.",
+    fields = [field("name", "Name", required = True)],
+    actions = [action("seguir", "Follow", requires = ["name"], goes_to = end("pronto", result = "Scheduled"))],
 )
 "#;
 
@@ -54,7 +54,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
 }
 
 impl Scenario {
@@ -79,7 +79,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -96,78 +96,82 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 "{}",
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         Self {
             folder,
             store,
             org,
-            agente,
+            agent,
         }
     }
 
-    fn fluxo(&self, agente: AgentId) -> FlowTest {
-        let fluxo = self
+    fn flow(&self, agent: AgentId) -> FlowTest {
+        let flow = self
             .store
             .flows()
             .create(
                 self.org,
                 NewFlow {
-                    slug: "agendar_visita".to_owned(),
-                    name: "Agendar visita".to_owned(),
-                    description: "Visita técnica".to_owned(),
-                    rascunho_fonte: SCRIPT.to_owned(),
+                    slug: "schedule_visit".to_owned(),
+                    name: "Schedule a visit".to_owned(),
+                    description: "Technical visit".to_owned(),
+                    draft_source: SCRIPT.to_owned(),
                 },
             )
             .expect("cria o fluxo");
-        self.publicar(fluxo.id);
+        self.publish(flow.id);
         self.store
             .flows()
-            .release(self.org, agente, fluxo.id)
+            .release(self.org, agent, flow.id)
             .expect("libera o fluxo");
         FlowTest {
-            id: fluxo.id,
-            slug: "agendar_visita".to_owned(),
+            id: flow.id,
+            slug: "schedule_visit".to_owned(),
         }
     }
 
-    fn publicar(&self, fluxo: poph_types::FlowId) {
-        let compiled = compile(SCRIPT, &Limites::default());
+    fn publish(&self, flow: poph_types::FlowId) {
+        let compiled = compile(SCRIPT, &Limits::default());
         let ir = compiled.ir().expect("o script do teste compila");
-        let current = self.store.flows().get(self.org, fluxo).expect("lê o fluxo");
+        let current = self
+            .store
+            .flows()
+            .get(self.org, flow)
+            .expect("reads the flow");
         self.store
             .revisions()
             .publish_revision(
                 self.org,
-                fluxo,
+                flow,
                 RevisionPublication {
                     expected: current.version,
-                    fonte: SCRIPT.to_owned(),
-                    definicao_json: serde_json::to_string(ir).expect("IR em JSON"),
-                    schema_versao: Some(ir.schema_versao),
-                    resolucoes_json: "{}".to_owned(),
-                    ator_tipo: "system".to_owned(),
+                    source: SCRIPT.to_owned(),
+                    definition_json: serde_json::to_string(ir).expect("IR em JSON"),
+                    schema_version: Some(ir.schema_version),
+                    resolutions_json: "{}".to_owned(),
+                    actor_kind: "system".to_owned(),
                     actor_id: None,
                 },
             )
-            .expect("publica a revisão");
+            .expect("publishes the revision");
     }
 
-    fn conversa(&self, agente: AgentId) -> ConversationId {
+    fn conversation(&self, agent: AgentId) -> ConversationId {
         self.store
             .conversations()
             .create(
                 self.org,
                 NewConversation {
-                    agent_id: agente,
+                    agent_id: agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: Some("cliente-ficticio".to_owned()),
+                    channel: "cli".to_owned(),
+                    external_peer: Some("fictional-client".to_owned()),
                     target_department: None,
                 },
             )
@@ -175,20 +179,20 @@ impl Scenario {
             .id
     }
 
-    fn say(&self, conversa: ConversationId, texto: &str) -> MessageId {
+    fn say(&self, conversation: ConversationId, text: &str) -> MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: conversa,
+                    conversation_id: conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -196,17 +200,17 @@ impl Scenario {
             .id
     }
 
-    fn adjust_judge_agent(&self, agente: AgentId, jev_json: &str) {
+    fn adjust_judge_agent(&self, agent: AgentId, jev_json: &str) {
         let current = self
             .store
             .agents()
-            .get(self.org, agente)
-            .expect("lê o agente");
+            .get(self.org, agent)
+            .expect("reads the agent");
         self.store
             .agents()
             .update(
                 self.org,
-                agente,
+                agent,
                 current.version,
                 AgentChange {
                     jev_json: Some(jev_json.to_owned()),
@@ -218,19 +222,19 @@ impl Scenario {
 
     fn engine(
         &self,
-        agente: AgentId,
+        agent: AgentId,
         jev: Option<Arc<JevEngine>>,
-        fluxos: Option<FlowsConfig>,
+        flows: Option<FlowsConfig>,
         g9: MetricsG9,
     ) -> (TurnEngine, Arc<FakeProvider>) {
-        let _ = agente;
+        let _ = agent;
         let config = ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
             MetricsMemory::own(),
         );
         let limiter = Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own()));
-        let provedor = Arc::new(FakeProvider::with_scripts(vec![
+        let provider = Arc::new(FakeProvider::with_scripts(vec![
             script("Certo! Vou anotar."),
             script("Certo! Vou anotar."),
             script("Certo! Vou anotar."),
@@ -239,70 +243,70 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor.clone(),
+            provider.clone(),
             TurnOptions::default(),
             MetricsTurn::own(),
         )
         .with_pause(Arc::new(NoWait))
         .with_summary(poph_agent::summary::SummaryOptions {
-            ativo: false,
+            active: false,
             ..poph_agent::summary::SummaryOptions::default()
         })
         .with_g9_metrics(g9);
-        if let Some(adjustments) = fluxos {
+        if let Some(adjustments) = flows {
             engine = engine.with_flows(&adjustments);
         }
         if let Some(jev) = jev {
             engine = engine.with_jev(jev);
         }
-        (engine, provedor)
+        (engine, provider)
     }
 
-    async fn turno(
+    async fn turn(
         &self,
         engine: &TurnEngine,
-        conversa: ConversationId,
-        gatilho: MessageId,
+        conversation: ConversationId,
+        trigger: MessageId,
     ) -> TurnSummary {
         engine
             .run(
-                TurnInput::new(self.org, conversa, gatilho),
+                TurnInput::new(self.org, conversation, trigger),
                 &mut NoopObserver,
             )
             .await
             .expect("o turno roda")
     }
 
-    fn ficha(&self, conversa: ConversationId) -> poph_store::Ficha {
+    fn case(&self, conversation: ConversationId) -> poph_store::Case {
         self.store
             .cases()
-            .by_conversation(self.org, conversa)
-            .expect("lê a Ficha")
+            .by_conversation(self.org, conversation)
+            .expect("reads the case")
             .expect("a conversa tem Ficha")
     }
 
-    fn active(&self, conversa: ConversationId) -> Option<poph_store::Execution> {
+    fn active(&self, conversation: ConversationId) -> Option<poph_store::Execution> {
         self.store
             .executions()
-            .active_of_case(self.org, self.ficha(conversa).id)
-            .expect("lê a execução ativa")
+            .active_of_case(self.org, self.case(conversation).id)
+            .expect("reads the active execution")
     }
 
-    fn events(&self, conversa: ConversationId) -> Vec<poph_store::RecordEvent> {
+    fn events(&self, conversation: ConversationId) -> Vec<poph_store::RecordEvent> {
         self.store
             .cases()
-            .events(self.org, self.ficha(conversa).id, None, 50)
-            .expect("lê os eventos")
+            .events(self.org, self.case(conversation).id, None, 50)
+            .expect("reads the events")
     }
 
-    fn last_turn(&self, conversa: ConversationId) -> poph_store::Turno {
+    fn last_turn(&self, conversation: ConversationId) -> poph_store::Turn {
         self.store
             .turns()
-            .list(self.org, conversa, poph_store::Page::with_limit(5))
+            .list(self.org, conversation, poph_store::Page::with_limit(5))
             .expect("lista os turnos")
             .into_iter()
             .next()
-            .expect("há um turno gravado")
+            .expect("there is a recorded turn")
     }
 }
 
@@ -312,14 +316,14 @@ impl Drop for Scenario {
     }
 }
 
-fn script(texto: &str) -> Script {
+fn script(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
+        LlmEvent::Text(text.to_owned()),
         LlmEvent::Usage(Usage {
             input: 10,
-            saida: 5,
+            output: 5,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -338,110 +342,112 @@ fn systems(request: &poph_core::llm::Request) -> Vec<String> {
     request
         .messages
         .iter()
-        .filter_map(|mensagem| match mensagem {
-            poph_core::llm::Message::System(texto) => Some(texto.clone()),
+        .filter_map(|message| match message {
+            poph_core::llm::Message::System(text) => Some(text.clone()),
             _ => None,
         })
         .collect()
 }
 
 fn request(request: &poph_core::llm::Request, passage: &str) -> bool {
-    request.messages.iter().any(|mensagem| match mensagem {
-        poph_core::llm::Message::System(texto) => texto.contains(passage),
+    request.messages.iter().any(|message| match message {
+        poph_core::llm::Message::System(text) => text.contains(passage),
         _ => false,
     })
 }
 
 #[tokio::test]
 async fn beginning_happens_before_call_model() {
-    let scenario = Scenario::new("antes");
-    let fluxo = scenario.fluxo(scenario.agente);
-    let conversa = scenario.conversa(scenario.agente);
+    let scenario = Scenario::new("before");
+    let flow = scenario.flow(scenario.agent);
+    let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        &fluxo.slug,
+        &flow.slug,
     )])));
-    let (engine, provedor) = scenario.engine(
-        scenario.agente,
+    let (engine, provider) = scenario.engine(
+        scenario.agent,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
         MetricsG9::own(),
     );
 
-    let gatilho = scenario.say(conversa, "queria marcar uma visita técnica");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    let trigger = scenario.say(conversation, "I wanted to schedule a technical visit");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
 
-    let active = scenario.active(conversa).expect("a execução foi aberta");
-    assert_eq!(active.fluxo_id, fluxo.id);
-    assert_eq!(active.no_atual, "coleta");
+    let active = scenario
+        .active(conversation)
+        .expect("the execution was opened");
+    assert_eq!(active.flow_id, flow.id);
+    assert_eq!(active.current_node, "collect");
 
-    let requests = provedor.received();
-    assert_eq!(requests.len(), 1, "uma chamada ao modelo");
+    let requests = provider.received();
+    assert_eq!(requests.len(), 1, "one call to the model");
     assert!(
-        request(&requests[0], "Fluxo em andamento: Agendar visita."),
-        "o prompt do modelo já nasce com o bloco da etapa de entrada"
+        request(&requests[0], "Flow in progress: Schedule visit."),
+        "the model prompt is born with the entry step block"
     );
-    assert!(request(&requests[0], "Peça o nome e o endereço."));
+    assert!(request(&requests[0], "Ask for the name and the address."));
 
-    let events = scenario.events(conversa);
+    let events = scenario.events(conversation);
     let started = events
         .iter()
-        .find(|evento| evento.tipo == poph_types::RecordEventKind::FlowStarted)
-        .expect("há o evento fluxo_iniciado");
+        .find(|event| event.kind == poph_types::RecordEventKind::FlowStarted)
+        .expect("there is the fluxo_iniciado event");
     let detail: serde_json::Value =
-        serde_json::from_str(&started.payload_json).expect("payload é JSON");
-    assert_eq!(detail["fluxo"], "agendar_visita");
-    assert_eq!(detail["ator"], "jev");
-    assert_eq!(detail["jev"]["escolha"], "agendar_visita");
+        serde_json::from_str(&started.payload_json).expect("payload is JSON");
+    assert_eq!(detail["flow"], "schedule_visit");
+    assert_eq!(detail["actor"], "jev");
+    assert_eq!(detail["jev"]["choice"], "schedule_visit");
 }
 
 #[tokio::test]
 async fn prefix_stable_identical_with_without_flow() {
     let scenario = Scenario::new("prefixo");
-    let fluxo = scenario.fluxo(scenario.agente);
+    let flow = scenario.flow(scenario.agent);
 
-    let with_flow = scenario.conversa(scenario.agente);
+    let with_flow = scenario.conversation(scenario.agent);
     let judge_with = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        &fluxo.slug,
+        &flow.slug,
     )])));
     let (engine_with, provider_with) = scenario.engine(
-        scenario.agente,
+        scenario.agent,
         Some(engine_judge(Arc::clone(&judge_with))),
         Some(FlowsConfig::default()),
         MetricsG9::own(),
     );
-    let gatilho = scenario.say(with_flow, "quero marcar visita");
-    scenario.turno(&engine_with, with_flow, gatilho).await;
+    let trigger = scenario.say(with_flow, "I want to schedule a visit");
+    scenario.turn(&engine_with, with_flow, trigger).await;
 
-    let without_flow = scenario.conversa(scenario.agente);
+    let without_flow = scenario.conversation(scenario.agent);
     let judge_without = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
         G9_NONE,
     )])));
     let (engine_without, provider_without) = scenario.engine(
-        scenario.agente,
+        scenario.agent,
         Some(engine_judge(Arc::clone(&judge_without))),
         Some(FlowsConfig::default()),
         MetricsG9::own(),
     );
-    let gatilho = scenario.say(without_flow, "só queria saber o horário");
-    scenario.turno(&engine_without, without_flow, gatilho).await;
+    let trigger = scenario.say(without_flow, "I only wanted to know the time");
+    scenario.turn(&engine_without, without_flow, trigger).await;
 
     let prefix_with = systems(&provider_with.received()[0])[0].clone();
     let prefix_without = systems(&provider_without.received()[0])[0].clone();
     assert_eq!(
         prefix_with, prefix_without,
-        "o prefixo estável não pode mudar por causa do fluxo"
+        "the stable prefix cannot change because of the flow"
     );
-    assert!(!prefix_with.contains("Fluxo em andamento"));
+    assert!(!prefix_with.contains("Flow in progress"));
     assert!(
         request(
             &provider_with.received()[0],
-            "Fluxo em andamento: Agendar visita."
+            "Flow in progress: Schedule visit."
         ),
-        "o bloco do fluxo entra no bloco volátil, que é o segundo sistema"
+        "the flow block enters the volatile block, which is the second system"
     );
     assert_eq!(systems(&provider_with.received()[0]).len(), 2);
 }
@@ -449,42 +455,42 @@ async fn prefix_stable_identical_with_without_flow() {
 #[tokio::test]
 async fn none_threshold_low_not_start_not_offer_catalog() {
     let scenario = Scenario::new("nenhum");
-    let fluxo = scenario.fluxo(scenario.agente);
+    let flow = scenario.flow(scenario.agent);
 
-    let conversa = scenario.conversa(scenario.agente);
+    let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
         G9_NONE,
     )])));
     let g9 = MetricsG9::own();
-    let (engine, provedor) = scenario.engine(
-        scenario.agente,
+    let (engine, provider) = scenario.engine(
+        scenario.agent,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
         g9.clone(),
     );
-    let gatilho = scenario.say(conversa, "bom dia, tudo bem?");
-    scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "good morning, how are you?");
+    scenario.turn(&engine, conversation, trigger).await;
     assert!(
-        scenario.active(conversa).is_none(),
-        "nada inicia com `nenhum`"
+        scenario.active(conversation).is_none(),
+        "nothing starts with `nenhum`"
     );
     assert!(
-        !request(&provedor.received()[0], "<fluxos_de_atendimento>"),
-        "o catálogo não vai ao prompt com `nenhum`"
+        !request(&provider.received()[0], "<fluxos_de_atendimento>"),
+        "the catalog does not go to the prompt with `nenhum`"
     );
     assert_eq!(g9.none.value(), 1);
-    let turno = scenario.last_turn(conversa);
-    let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["resultado"], "nenhum");
+    let turn = scenario.last_turn(conversation);
+    let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
+    assert_eq!(stored["flow"]["result"], "none");
 
-    let conversa = scenario.conversa(scenario.agente);
+    let conversation = scenario.conversation(scenario.agent);
     let low = Arc::new(FakeJev::new(|_request| {
         let mut replies = std::collections::BTreeMap::new();
         replies.insert(
             "g9_iniciar_fluxo".to_owned(),
             poph_jev::JevResponse {
-                choice: Some("agendar_visita".to_owned()),
+                choice: Some("schedule_visit".to_owned()),
                 confidence: 0.3,
                 ..poph_jev::JevResponse::default()
             },
@@ -496,82 +502,82 @@ async fn none_threshold_low_not_start_not_offer_catalog() {
         })
     }));
     let g9 = MetricsG9::own();
-    let (engine, provedor) = scenario.engine(
-        scenario.agente,
+    let (engine, provider) = scenario.engine(
+        scenario.agent,
         Some(engine_judge(Arc::clone(&low))),
         Some(FlowsConfig::default()),
         g9.clone(),
     );
-    let gatilho = scenario.say(conversa, "acho que queria algo de visita");
-    scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I think I wanted something about a visit");
+    scenario.turn(&engine, conversation, trigger).await;
     assert!(
-        scenario.active(conversa).is_none(),
-        "confiança baixa não inicia nada, mesmo escolhendo o fluxo certo"
+        scenario.active(conversation).is_none(),
+        "low confidence starts nothing, even choosing the right flow"
     );
-    assert!(!request(&provedor.received()[0], "<fluxos_de_atendimento>"));
+    assert!(!request(&provider.received()[0], "<fluxos_de_atendimento>"));
     assert_eq!(g9.below_threshold.value(), 1);
-    let _ = fluxo;
+    let _ = flow;
 }
 
 #[tokio::test]
 async fn judge_out_delivers_reservation() {
     let scenario = Scenario::new("reserva");
-    let fluxo = scenario.fluxo(scenario.agente);
-    let conversa = scenario.conversa(scenario.agente);
+    let flow = scenario.flow(scenario.agent);
+    let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::failing(JevError::Network(
-        "sem rede no teste".to_owned(),
+        "no network in the test".to_owned(),
     )));
     let g9 = MetricsG9::own();
-    let (engine, provedor) = scenario.engine(
-        scenario.agente,
+    let (engine, provider) = scenario.engine(
+        scenario.agent,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
         g9.clone(),
     );
 
-    let gatilho = scenario.say(conversa, "quero marcar uma visita");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    let trigger = scenario.say(conversation, "I want to schedule a visit");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert!(
-        scenario.active(conversa).is_none(),
-        "Jev fora do ar não inicia nada: quem inicia é o código"
+        scenario.active(conversation).is_none(),
+        "Jev offline starts nothing: the code is what starts it"
     );
-    let requests = provedor.received();
+    let requests = provider.received();
     assert!(
         request(&requests[0], "<fluxos_de_atendimento>"),
-        "a reserva põe o catálogo no prompt"
+        "the reservation puts the catalog in the prompt"
     );
     assert!(
-        request(&requests[0], &fluxo.slug),
-        "o catálogo traz o id do fluxo"
+        request(&requests[0], &flow.slug),
+        "the catalog brings the flow id"
     );
     assert!(request(
         &requests[0],
-        "O cliente quer marcar uma visita técnica."
+        "The client wants to schedule a technical visit."
     ));
     assert!(!request(&requests[0], "chame fluxo_iniciar"));
 
-    let turno = scenario.last_turn(conversa);
-    let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["resultado"], "fallback");
+    let turn = scenario.last_turn(conversation);
+    let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
+    assert_eq!(stored["flow"]["result"], "fallback");
     assert_eq!(g9.fallback.value(), 1);
 }
 
 #[tokio::test]
 async fn flow_inactive_not_enters_options_nor_starts() {
     let scenario = Scenario::new("inativo");
-    let fluxo = scenario.fluxo(scenario.agente);
+    let flow = scenario.flow(scenario.agent);
     let current = scenario
         .store
         .flows()
-        .get(scenario.org, fluxo.id)
-        .expect("lê o fluxo");
+        .get(scenario.org, flow.id)
+        .expect("reads the flow");
     scenario
         .store
         .flows()
         .update(
             scenario.org,
-            fluxo.id,
+            flow.id,
             current.version,
             poph_store::FlowChange {
                 status: Some(poph_store::Status::Inactive),
@@ -580,25 +586,25 @@ async fn flow_inactive_not_enters_options_nor_starts() {
         )
         .expect("desativa o fluxo");
 
-    let conversa = scenario.conversa(scenario.agente);
+    let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        &fluxo.slug,
+        &flow.slug,
     )])));
-    let (engine, provedor) = scenario.engine(
-        scenario.agente,
+    let (engine, provider) = scenario.engine(
+        scenario.agent,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
         MetricsG9::own(),
     );
-    let gatilho = scenario.say(conversa, "quero marcar visita");
-    scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to schedule a visit");
+    scenario.turn(&engine, conversation, trigger).await;
     assert!(
-        scenario.active(conversa).is_none(),
-        "fluxo inativo não inicia execução nova (PRD §6.2)"
+        scenario.active(conversation).is_none(),
+        "an inactive flow does not start a new execution (PRD §6.2)"
     );
-    let requests = provedor.received();
-    assert!(!request(&requests[0], "agendar_visita"));
+    let requests = provider.received();
+    assert!(!request(&requests[0], "schedule_visit"));
     assert!(!request(&requests[0], "<fluxos_de_atendimento>"));
 }
 
@@ -611,39 +617,39 @@ async fn flow_not_released_not_enters_options_nor_starts() {
         .create(
             scenario.org,
             NewAgent {
-                name: "Outro".to_owned(),
-                slug: "outro".to_owned(),
+                name: "Other".to_owned(),
+                slug: "other".to_owned(),
                 ..NewAgent::default()
             },
         )
-        .expect("cria o outro agente")
+        .expect("creates the other agent")
         .id;
-    let fluxo = scenario.fluxo(other);
+    let flow = scenario.flow(other);
 
-    let conversa = scenario.conversa(scenario.agente);
+    let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        &fluxo.slug,
+        &flow.slug,
     )])));
-    let (engine, provedor) = scenario.engine(
-        scenario.agente,
+    let (engine, provider) = scenario.engine(
+        scenario.agent,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
         MetricsG9::own(),
     );
-    let gatilho = scenario.say(conversa, "quero marcar visita");
-    scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to schedule a visit");
+    scenario.turn(&engine, conversation, trigger).await;
     assert!(
-        scenario.active(conversa).is_none(),
-        "sem a permissão, o fluxo não é oferecido nem iniciado"
+        scenario.active(conversation).is_none(),
+        "without the permission, the flow is neither offered nor started"
     );
-    let requests = provedor.received();
-    assert!(!request(&requests[0], "agendar_visita"));
+    let requests = provider.received();
+    assert!(!request(&requests[0], "schedule_visit"));
 }
 
 #[tokio::test]
 async fn flow_other_org_never_starts() {
-    let scenario = Scenario::new("outra-org");
+    let scenario = Scenario::new("other-org");
     let other_org = scenario
         .store
         .orgs()
@@ -673,10 +679,10 @@ async fn flow_other_org_never_starts() {
         .create(
             other_org,
             NewFlow {
-                slug: "agendar_visita".to_owned(),
-                name: "Agendar visita (vizinha)".to_owned(),
+                slug: "schedule_visit".to_owned(),
+                name: "Schedule a visit (vizinha)".to_owned(),
                 description: String::new(),
-                rascunho_fonte: SCRIPT.to_owned(),
+                draft_source: SCRIPT.to_owned(),
             },
         )
         .expect("cria o fluxo da vizinha");
@@ -684,8 +690,8 @@ async fn flow_other_org_never_starts() {
         .store
         .flows()
         .get(other_org, flow_neighbor.id)
-        .expect("lê o fluxo da vizinha");
-    let compiled = compile(SCRIPT, &Limites::default());
+        .expect("reads the neighbouring flow");
+    let compiled = compile(SCRIPT, &Limits::default());
     let ir = compiled.ir().expect("compila");
     scenario
         .store
@@ -695,11 +701,11 @@ async fn flow_other_org_never_starts() {
             flow_neighbor.id,
             RevisionPublication {
                 expected: current.version,
-                fonte: SCRIPT.to_owned(),
-                definicao_json: serde_json::to_string(ir).expect("IR em JSON"),
-                schema_versao: Some(ir.schema_versao),
-                resolucoes_json: "{}".to_owned(),
-                ator_tipo: "system".to_owned(),
+                source: SCRIPT.to_owned(),
+                definition_json: serde_json::to_string(ir).expect("IR em JSON"),
+                schema_version: Some(ir.schema_version),
+                resolutions_json: "{}".to_owned(),
+                actor_kind: "system".to_owned(),
                 actor_id: None,
             },
         )
@@ -708,33 +714,33 @@ async fn flow_other_org_never_starts() {
         .store
         .flows()
         .release(other_org, agent_neighbor, flow_neighbor.id)
-        .expect("libera para o vizinho");
+        .expect("releases it for the neighbour");
 
-    let conversa = scenario.conversa(scenario.agente);
+    let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        "agendar_visita",
+        "schedule_visit",
     )])));
-    let (engine, provedor) = scenario.engine(
-        scenario.agente,
+    let (engine, provider) = scenario.engine(
+        scenario.agent,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
         MetricsG9::own(),
     );
-    let gatilho = scenario.say(conversa, "quero marcar visita");
-    scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to schedule a visit");
+    scenario.turn(&engine, conversation, trigger).await;
     assert!(
-        scenario.active(conversa).is_none(),
-        "fluxo de outra org não existe para esta organização"
+        scenario.active(conversation).is_none(),
+        "a flow from another org does not exist for this organisation"
     );
-    let requests = provedor.received();
-    assert!(!request(&requests[0], "agendar_visita"));
+    let requests = provider.received();
+    assert!(!request(&requests[0], "schedule_visit"));
     assert!(
         scenario
             .store
             .executions()
-            .from_case(scenario.org, scenario.ficha(conversa).id, 10)
-            .expect("lê as execuções")
+            .from_case(scenario.org, scenario.case(conversation).id, 10)
+            .expect("reads the executions")
             .is_empty()
     );
 }
@@ -742,23 +748,23 @@ async fn flow_other_org_never_starts() {
 #[tokio::test]
 async fn execution_active_not_question_judge() {
     let scenario = Scenario::new("ativa");
-    let fluxo = scenario.fluxo(scenario.agente);
-    let conversa = scenario.conversa(scenario.agente);
+    let flow = scenario.flow(scenario.agent);
+    let conversation = scenario.conversation(scenario.agent);
 
-    let ficha = scenario.ficha(conversa);
+    let case = scenario.case(conversation);
     let revision = scenario
         .store
         .revisions()
-        .current(scenario.org, fluxo.id)
-        .expect("lê a revisão")
-        .expect("há revisão publicada");
-    let compiled = compile(SCRIPT, &Limites::default());
+        .current(scenario.org, flow.id)
+        .expect("reads the revision")
+        .expect("there is a published revision");
+    let compiled = compile(SCRIPT, &Limits::default());
     let ir = compiled.ir().expect("compila");
-    let estado = poph_flows::engine::start(ir).expect("estado inicial");
+    let state = poph_flows::engine::start(ir).expect("estado inicial");
     let evaluator = poph_flows::RuleEvaluator::without_functions();
     let context = poph_flows::engine::Context::new(&evaluator);
     let effects =
-        poph_flows::engine::entry_effects(ir, estado.no_atual.id(), &estado.dados, &context)
+        poph_flows::engine::entry_effects(ir, state.current_node.id(), &state.data, &context)
             .expect("efeitos de entrada")
             .iter()
             .map(poph_agent::flows_transition::effect_of_transition)
@@ -769,48 +775,52 @@ async fn execution_active_not_question_judge() {
         .start_execution(
             scenario.org,
             poph_store::ExecutionStart {
-                case: ficha.id,
-                flow: fluxo.id,
+                case: case.id,
+                flow: flow.id,
                 revision: revision.id,
                 actor: poph_types::EventActor::Attendant,
-                ator_ref: Some("token-de-teste"),
+                actor_ref: Some("token-de-teste"),
                 jev_decision: None,
-                initial_state: poph_agent::flows_transition::state_for_database(&estado),
+                initial_state: poph_agent::flows_transition::state_for_database(&state),
                 inbound_effects: effects,
-                chave_idempotencia: Some("abertura-do-atendente"),
+                idempotency_key: Some("abertura-do-atendente"),
             },
         )
-        .expect("o atendente abre a execução");
+        .expect("the attendant opens the execution");
 
     let jev = Arc::new(FakeJev::with_choices(std::collections::BTreeMap::new()));
-    let (engine, provedor) = scenario.engine(
-        scenario.agente,
+    let (engine, provider) = scenario.engine(
+        scenario.agent,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
         MetricsG9::own(),
     );
-    let gatilho = scenario.say(conversa, "meu nome é Ana Teste");
-    scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "my name is Ana Teste");
+    scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(jev.calls(), 0, "com execução ativa não há pergunta ao Jev");
-    let requests = provedor.received();
-    assert!(request(&requests[0], "Fluxo em andamento: Agendar visita."));
-    let turno = scenario.last_turn(conversa);
-    let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["resultado"], "execucao_ativa");
+    assert_eq!(
+        jev.calls(),
+        0,
+        "with an active execution there is no question to the Jev"
+    );
+    let requests = provider.received();
+    assert!(request(&requests[0], "Flow in progress: Schedule visit."));
+    let turn = scenario.last_turn(conversation);
+    let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
+    assert_eq!(stored["flow"]["result"], "execution_active");
 }
 
 #[tokio::test]
 async fn flows_disabled_ignore_all_case_follows() {
     let scenario = Scenario::new("desligado");
-    let fluxo = scenario.fluxo(scenario.agente);
-    let conversa = scenario.conversa(scenario.agente);
+    let flow = scenario.flow(scenario.agent);
+    let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        &fluxo.slug,
+        &flow.slug,
     )])));
-    let (engine, provedor) = scenario.engine(
-        scenario.agente,
+    let (engine, provider) = scenario.engine(
+        scenario.agent,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig {
             enabled: false,
@@ -818,117 +828,120 @@ async fn flows_disabled_ignore_all_case_follows() {
         }),
         MetricsG9::own(),
     );
-    let gatilho = scenario.say(conversa, "quero marcar visita");
-    scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to schedule a visit");
+    scenario.turn(&engine, conversation, trigger).await;
 
     assert!(
-        scenario.active(conversa).is_none(),
-        "motor desligado não inicia"
+        scenario.active(conversation).is_none(),
+        "a disabled engine does not start"
     );
-    assert_eq!(jev.calls(), 0, "motor desligado não pergunta ao Jev");
-    assert!(!request(&provedor.received()[0], "<fluxos_de_atendimento>"));
+    assert_eq!(jev.calls(), 0, "a disabled engine does not ask the Jev");
+    assert!(!request(&provider.received()[0], "<fluxos_de_atendimento>"));
     assert!(
         scenario
             .store
             .cases()
-            .by_conversation(scenario.org, conversa)
-            .expect("lê")
+            .by_conversation(scenario.org, conversation)
+            .expect("reads")
             .is_some(),
-        "a Ficha continua sendo criada com o motor desligado"
+        "the case is still created with the engine disabled"
     );
 }
 
 #[tokio::test]
 async fn panel_by_shows_decision() {
     let scenario = Scenario::new("painel");
-    let fluxo = scenario.fluxo(scenario.agente);
-    let conversa = scenario.conversa(scenario.agente);
+    let flow = scenario.flow(scenario.agent);
+    let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        &fluxo.slug,
+        &flow.slug,
     )])));
     let g9 = MetricsG9::own();
     let (engine, _provider) = scenario.engine(
-        scenario.agente,
+        scenario.agent,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
         g9.clone(),
     );
-    let gatilho = scenario.say(conversa, "quero marcar uma visita");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to schedule a visit");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
     let registered = summary.jev.expect("o turno devolve o Jev");
-    assert_eq!(registered.choice(IdGate::G9), Some(fluxo.slug.as_str()));
-    let turno = scenario.last_turn(conversa);
-    let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
+    assert_eq!(registered.choice(IdGate::G9), Some(flow.slug.as_str()));
+    let turn = scenario.last_turn(conversation);
+    let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
     assert_eq!(stored["decisoes"][0]["gate"], "g9");
-    assert_eq!(stored["decisoes"][0]["escolha"], "agendar_visita");
-    assert_eq!(stored["fluxo"]["resultado"], "iniciou");
-    assert_eq!(stored["fluxo"]["fluxo"], "agendar_visita");
-    assert_eq!(stored["fluxo"]["etapa"], "coleta");
-    assert!(stored["fluxo"]["execucao"].as_str().is_some());
+    assert_eq!(stored["decisoes"][0]["escolha"], "schedule_visit");
+    assert_eq!(stored["flow"]["result"], "started");
+    assert_eq!(stored["flow"]["flow"], "schedule_visit");
+    assert_eq!(stored["flow"]["step"], "collect");
+    assert!(stored["flow"]["execution"].as_str().is_some());
     assert_eq!(g9.start.value(), 1);
 }
 
 #[tokio::test]
 async fn gate_disabled_agent_delivers_reservation_without_ask() {
     let scenario = Scenario::new("gate-off");
-    let fluxo = scenario.fluxo(scenario.agente);
-    scenario.adjust_judge_agent(scenario.agente, r#"{"g9": false}"#);
-    let conversa = scenario.conversa(scenario.agente);
+    let flow = scenario.flow(scenario.agent);
+    scenario.adjust_judge_agent(scenario.agent, r#"{"g9": false}"#);
+    let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        &fluxo.slug,
+        &flow.slug,
     )])));
-    let (engine, provedor) = scenario.engine(
-        scenario.agente,
+    let (engine, provider) = scenario.engine(
+        scenario.agent,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
         MetricsG9::own(),
     );
-    let gatilho = scenario.say(conversa, "quero marcar uma visita");
-    scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to schedule a visit");
+    scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(jev.calls(), 0, "gate desligado não é perguntado");
-    assert!(scenario.active(conversa).is_none(), "e nada inicia sozinho");
-    let requests = provedor.received();
+    assert_eq!(jev.calls(), 0, "a disabled gate is not asked");
+    assert!(
+        scenario.active(conversation).is_none(),
+        "e nada inicia sozinho"
+    );
+    let requests = provider.received();
     assert!(
         request(&requests[0], "<fluxos_de_atendimento>"),
-        "a reserva entrega o catálogo ao modelo"
+        "the reservation delivers the catalog to the model"
     );
-    let turno = scenario.last_turn(conversa);
-    let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["resultado"], "reserva");
+    let turn = scenario.last_turn(conversation);
+    let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
+    assert_eq!(stored["flow"]["result"], "reservation");
 }
 
 #[tokio::test]
 async fn state_g9_takes_flows_released() {
     let scenario = Scenario::new("estado");
-    let fluxo = scenario.fluxo(scenario.agente);
-    let conversa = scenario.conversa(scenario.agente);
+    let flow = scenario.flow(scenario.agent);
+    let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        &fluxo.slug,
+        &flow.slug,
     )])));
     let (engine, _provider) = scenario.engine(
-        scenario.agente,
+        scenario.agent,
         Some(engine_judge(Arc::clone(&jev))),
         Some(FlowsConfig::default()),
         MetricsG9::own(),
     );
-    let gatilho = scenario.say(conversa, "quero marcar uma visita");
-    scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to schedule a visit");
+    scenario.turn(&engine, conversation, trigger).await;
 
     let request = &jev.requests()[0];
     assert!(request.questions.contains_key("g9_iniciar_fluxo"));
-    let released = &request.estado["fluxos"]["liberados"];
-    assert_eq!(released[0]["id"], "agendar_visita");
-    assert_eq!(released[0]["nome"], "Agendar visita");
+    let released = &request.state["fluxos"]["liberados"];
+    assert_eq!(released[0]["id"], "schedule_visit");
+    assert_eq!(released[0]["nome"], "Schedule a visit");
     assert_eq!(
         released[0]["quando"],
-        "O cliente quer marcar uma visita técnica."
+        "The client wants to schedule a technical visit."
     );
-    assert_eq!(released[0]["exemplos"][0], "quero marcar uma visita");
+    assert_eq!(released[0]["exemplos"][0], "I want to schedule a visit");
 }
 
 fn choices(items: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {

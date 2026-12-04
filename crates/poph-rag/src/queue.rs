@@ -33,12 +33,12 @@ impl QueueConfig {
     pub fn validate(&self) -> Result<(), RagError> {
         if self.batch_size == 0 {
             return Err(RagError::Configuration(
-                "tamanho do lote deve ser maior que zero".to_owned(),
+                "the batch size must be greater than zero".to_owned(),
             ));
         }
         if self.per_org_concurrency == 0 || self.total_concurrency == 0 {
             return Err(RagError::Configuration(
-                "os limites de simultaneidade devem ser maiores que zero".to_owned(),
+                "the concurrency limits must be greater than zero".to_owned(),
             ));
         }
         Ok(())
@@ -465,7 +465,7 @@ mod tests {
                 },
                 None,
             )
-            .expect("fila"),
+            .expect("queue"),
         );
         let org = OrgId::generate();
         let adapter = Arc::new(QueuedEmbedder::new(
@@ -473,28 +473,32 @@ mod tests {
             org,
             identity.clone(),
         ));
-        assert_eq!(adapter.identity(), &identity, "identidade é a do modelo");
+        assert_eq!(
+            adapter.identity(),
+            &identity,
+            "the identity is the model one"
+        );
 
-        let a = vec!["primeiro".to_owned()];
-        let b = vec!["segundo".to_owned()];
-        let c = vec!["terceiro".to_owned()];
+        let a = vec!["first".to_owned()];
+        let b = vec!["second".to_owned()];
+        let c = vec!["third".to_owned()];
         let (ra, rb, rc) = tokio::join!(
             adapter.embed_batch(&a),
             adapter.embed_batch(&b),
             adapter.embed_batch(&c)
         );
-        let ra = ra.expect("vetores");
-        let rb = rb.expect("vetores");
-        let rc = rc.expect("vetores");
-        assert_eq!(ra[0], crate::fake::fake_vector("primeiro"));
-        assert_eq!(rb[0], crate::fake::fake_vector("segundo"));
-        assert_eq!(rc[0], crate::fake::fake_vector("terceiro"));
+        let ra = ra.expect("vectors");
+        let rb = rb.expect("vectors");
+        let rc = rc.expect("vectors");
+        assert_eq!(ra[0], crate::fake::fake_vector("first"));
+        assert_eq!(rb[0], crate::fake::fake_vector("second"));
+        assert_eq!(rc[0], crate::fake::fake_vector("third"));
         assert_eq!(
             queue.peak_org_requests(org),
             1,
-            "a vaga da org é respeitada: um pedido por vez"
+            "the org slot is respected: one request at a time"
         );
-        assert_eq!(queue.active_requests(), 0, "as vagas voltaram");
+        assert_eq!(queue.active_requests(), 0, "the slots came back");
     }
 
     #[test]
@@ -512,7 +516,7 @@ mod tests {
         assert_eq!(
             (from_a, from_b),
             (2, 2),
-            "rodízio dá metade do lote a cada org"
+            "the rotation gives half the batch to each org"
         );
         assert_eq!(pending.total, 4);
     }
@@ -522,10 +526,10 @@ mod tests {
         let (tx, rx) = mpsc::unbounded_channel();
         let org = OrgId::generate();
         let mut pending = Pending::default();
-        pending.add(org, vec![item("sai", 0, &tx), item("fica", 1, &tx)]);
+        pending.add(org, vec![item("leaves", 0, &tx), item("stays", 1, &tx)]);
         drop(rx);
         let batch = pending.take_batch(8);
-        assert!(batch.is_empty(), "itens de pedido fechado são descartados");
+        assert!(batch.is_empty(), "items of a closed request are discarded");
         assert_eq!(pending.total, 0);
     }
 }

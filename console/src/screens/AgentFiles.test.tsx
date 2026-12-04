@@ -1,20 +1,19 @@
 
-import { afterEach, describe, expect, it } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { GuardChangesProvider } from "../components/GuardChanges";
 import { waitForModalFocus } from "../testing/modal";
 import { FakeServer, apiError } from "../testing/server";
-import { setLocale } from "../i18n";
 import { AgentFiles } from "./AgentFiles";
 
 const ORG = "org_1";
-const AGENTE = "ag_1";
+const AGENT = "ag_1";
 const LIMIT = 16 * 1024 * 1024;
 
 const AGENT_JSON = {
-    id: AGENTE,
+    id: AGENT,
     org_id: ORG,
     name: "Beatriz",
     slug: "beatriz",
@@ -43,7 +42,7 @@ type StoredFile = {
 function file(partial: Partial<StoredFile> & { id: string; name: string }): StoredFile {
     return {
         org_id: ORG,
-        agent_id: AGENTE,
+        agent_id: AGENT,
         description: "",
         mime: "application/pdf",
         size_bytes: 2048,
@@ -55,11 +54,11 @@ function file(partial: Partial<StoredFile> & { id: string; name: string }): Stor
 
 function build() {
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENTE}/files`]}>
+        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/files`]}>
             <GuardChangesProvider>
                 <Routes>
                     <Route path="/orgs/:orgId/agents/:agentId/files" element={<AgentFiles />} />
-                    <Route path="/orgs/:orgId/agents" element={<div>Tela de agentes</div>} />
+                    <Route path="/orgs/:orgId/agents" element={<div>Agents screen</div>} />
                 </Routes>
             </GuardChangesProvider>
         </MemoryRouter>,
@@ -67,95 +66,95 @@ function build() {
 }
 
 function serverWith(library: StoredFile[], send?: () => { status: number; body?: unknown }) {
-    const estado = { library: [...library] };
-    const servidor = new FakeServer()
-        .respond("POST", `/agents/${AGENTE}/files`, (call) => {
+    const state = { library: [...library] };
+    const server = new FakeServer()
+        .respond("POST", `/agents/${AGENT}/files`, (call) => {
             if (send) return send();
-            const nome = new URL(call.url, "http://x").searchParams.get("name") ?? "";
+            const name = new URL(call.url, "http://x").searchParams.get("name") ?? "";
             const created = file({
                 id: "arq_novo",
-                name: nome || "sem nome",
+                name: name || "no name",
                 mime: "image/png",
                 size_bytes: 69,
             });
-            estado.library = [...estado.library, created];
+            state.library = [...state.library, created];
             return { status: 201, body: created };
         })
         .respond("DELETE", `/files/`, (call) => {
             const id = call.url.split("/files/")[1] ?? "";
-            estado.library = estado.library.filter((a) => a.id !== id);
+            state.library = state.library.filter((a) => a.id !== id);
             return { status: 200, body: { deleted: true } };
         })
-        .respond("GET", `/agents/${AGENTE}/files`, () => ({
+        .respond("GET", `/agents/${AGENT}/files`, () => ({
             status: 200,
-            body: { items: estado.library, next_cursor: null },
+            body: { items: state.library, next_cursor: null },
         }))
-        .respond("GET", `/agents/${AGENTE}`, { status: 200, body: AGENT_JSON })
+        .respond("GET", `/agents/${AGENT}`, { status: 200, body: AGENT_JSON })
         .respond("GET", `/admin/v1/orgs/${ORG}`, {
             status: 200,
-            body: { id: ORG, name: "Clínica Teste", status: "active", version: 1 },
+            body: { id: ORG, name: "Test Clinic", status: "active", version: 1 },
         });
-    return servidor.install();
+    return server.install();
 }
 
-describe("Aba Arquivos", () => {
-    it("lista a biblioteca do agente e pede até 200 itens", async () => {
-        const servidor = serverWith([
-            file({ id: "arq_1", name: "Tabela de preços", description: "Preços 2026", size_bytes: 3 * 1024 * 1024 }),
+describe("File tab", () => {
+    it("lists the agent library and asks for up to 200 items", async () => {
+        const server = serverWith([
+            file({ id: "arq_1", name: "Price table", description: "Prices 2026", size_bytes: 3 * 1024 * 1024 }),
             file({ id: "arq_2", name: "Folder", mime: "image/png", size_bytes: 4096 }),
         ]);
         build();
 
-        expect(await screen.findByText("Tabela de preços")).toBeInTheDocument();
+        expect(await screen.findByText("Price table")).toBeInTheDocument();
         expect(screen.getByText("Folder")).toBeInTheDocument();
-        expect(screen.getByText("Preços 2026")).toBeInTheDocument();
-        expect(screen.getByText("3,0 MB")).toBeInTheDocument();
+        expect(screen.getByText("Prices 2026")).toBeInTheDocument();
+        expect(screen.getByText("3.0 MB")).toBeInTheDocument();
         expect(screen.getByText("4 KB")).toBeInTheDocument();
-        expect(servidor.callsFor("GET", `/agents/${AGENTE}/files`)[0]?.url).toContain("limit=200");
+        expect(server.callsFor("GET", `/agents/${AGENT}/files`)[0]?.url).toContain("limit=200");
     });
 
-    it("mostra o estado vazio com o botão de enviar o primeiro arquivo", async () => {
+    it("shows the empty state with the upload first file button", async () => {
         serverWith([]);
         build();
 
-        expect(await screen.findByText("Nenhum arquivo na biblioteca")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Enviar primeiro arquivo" })).toBeEnabled();
+        expect(await screen.findByText("No file in the library")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Upload first file" })).toBeEnabled();
     });
 
-    it("envia o arquivo com nome e descrição na query e o corpo binário", async () => {
-        const servidor = serverWith([]);
+    it("sends the file with name and description in the query and the body as binary", async () => {
+        const server = serverWith([]);
         build();
-        await screen.findByText("Nenhum arquivo na biblioteca");
+        await screen.findByText("No file in the library");
         const user = userEvent.setup();
 
-        await user.click(screen.getByRole("button", { name: "Enviar arquivo" }));
+        await user.click(screen.getByRole("button", { name: "Upload file" }));
         await waitForModalFocus();
         const chosen = new File([new Uint8Array(69)], "pixel.png", { type: "image/png" });
         const input = document.querySelector('input[type="file"]') as HTMLInputElement;
         await user.upload(input, chosen);
-        await user.type(screen.getByLabelText(/Nome mostrado ao cliente/), "Mapa da clínica");
-        await user.type(screen.getByLabelText(/Descrição para o agente/), "Use quando perguntarem onde fica");
-        await user.click(within(document.querySelector('[role="dialog"]') as HTMLElement).getByRole("button", { name: "Enviar arquivo" }));
+        await user.type(screen.getByLabelText(/Name shown to the customer/), "Clinic map");
+        await user.type(screen.getByLabelText(/Description for the agent/), "Use when they ask where it is");
+        await user.click(within(document.querySelector('[role="dialog"]') as HTMLElement).getByRole("button", { name: "Upload file" }));
 
-        await waitFor(() => expect(servidor.callsFor("POST", "/files").length).toBe(1));
-        const send = servidor.callsFor("POST", "/files")[0];
+        await waitFor(() => expect(server.callsFor("POST", "/files").length).toBe(1));
+        const send = server.callsFor("POST", "/files")[0];
         const parameters = new URL(send!.url, "http://x").searchParams;
         expect(parameters.get("filename")).toBe("pixel.png");
-        expect(parameters.get("name")).toBe("Mapa da clínica");
-        expect(parameters.get("description")).toBe("Use quando perguntarem onde fica");
+        expect(parameters.get("name")).toBe("Clinic map");
+        expect(parameters.get("description")).toBe("Use when they ask where it is");
         expect(send!.headers["content-type"]).toBe("application/octet-stream");
         expect(send!.raw).toBe(chosen);
-        expect(await screen.findByText("Mapa da clínica")).toBeInTheDocument();
-        expect(screen.getByRole("status")).toHaveTextContent('Arquivo "Mapa da clínica" enviado');
+        expect(await screen.findByText("Clinic map")).toBeInTheDocument();
+        expect(screen.getByRole("status")).toHaveTextContent('File "Clinic map" uploaded');
     });
 
-    it("recusa arquivo acima de 16 MB antes de chamar a API e diz o tamanho e o limite", async () => {
-        const servidor = serverWith([]);
+    it("refuses a file above 16 MB before calling the API and states the size and the limit", async () => {
+        const server = serverWith([]);
         build();
-        await screen.findByText("Nenhum arquivo na biblioteca");
+        await screen.findByText("No file in the library");
         const user = userEvent.setup();
 
-        await user.click(screen.getByRole("button", { name: "Enviar arquivo" }));
+        await user.click(screen.getByRole("button", { name: "Upload file" }));
         await waitForModalFocus();
         const large = new File([new Uint8Array(LIMIT + 1024 * 1024)], "catalogo.pdf", {
             type: "application/pdf",
@@ -164,73 +163,69 @@ describe("Aba Arquivos", () => {
         await user.upload(input, large);
 
         const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
-        expect(await within(dialog).findByText(/passa do limite de 16 MB por arquivo em 1,0 MB/)).toBeInTheDocument();
-        await user.click(within(dialog).getByRole("button", { name: "Enviar arquivo" }));
-        expect(servidor.callsFor("POST", "/files")).toHaveLength(0);
+        expect(await within(dialog).findByText(/over the 16 MB per-file limit by 1\.0 MB/)).toBeInTheDocument();
+        await user.click(within(dialog).getByRole("button", { name: "Upload file" }));
+        expect(server.callsFor("POST", "/files")).toHaveLength(0);
     });
 
-    it("mostra o motivo que o servidor devolve quando recusa o arquivo", async () => {
+    it("shows the reason the server returns when it refuses the file", async () => {
         serverWith([], () =>
-            apiError(400, "validation_error", "campo `arquivo` inválido", {
-                field: "arquivo",
+            apiError(400, "validation_error", "field `file` is invalid", {
+                field: "file",
                 reason:
-                    "arquivo recusado: a extensão diz PDF, mas o conteúdo não é PDF. Envie o arquivo original.",
+                    "file refused: the extension says PDF, but the content is not a PDF. Send the original file.",
             }),
         );
         build();
-        await screen.findByText("Nenhum arquivo na biblioteca");
+        await screen.findByText("No file in the library");
         const user = userEvent.setup();
 
-        await user.click(screen.getByRole("button", { name: "Enviar arquivo" }));
+        await user.click(screen.getByRole("button", { name: "Upload file" }));
         await waitForModalFocus();
         const fake = new File(["oi"], "documento.pdf", { type: "application/pdf" });
         const input = document.querySelector('input[type="file"]') as HTMLInputElement;
         await user.upload(input, fake);
         const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
-        await user.click(within(dialog).getByRole("button", { name: "Enviar arquivo" }));
+        await user.click(within(dialog).getByRole("button", { name: "Upload file" }));
 
-        expect(await within(dialog).findByText(/a extensão diz PDF, mas o conteúdo não é PDF/)).toBeInTheDocument();
+        expect(await within(dialog).findByText(/the extension says PDF, but the content is not a PDF/)).toBeInTheDocument();
         expect(dialog).toBeInTheDocument();
     });
 
-    it("remove com confirmação pelo nome e tira o item da lista", async () => {
-        const servidor = serverWith([file({ id: "arq_1", name: "Tabela de preços" })]);
+    it("removes with confirmation by name and takes the item out of the list", async () => {
+        const server = serverWith([file({ id: "arq_1", name: "Price table" })]);
         build();
-        await screen.findByText("Tabela de preços");
+        await screen.findByText("Price table");
         const user = userEvent.setup();
 
-        await user.click(screen.getByRole("button", { name: "Excluir arquivo Tabela de preços" }));
+        await user.click(screen.getByRole("button", { name: "Delete file Price table" }));
         await waitForModalFocus();
         const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
-        const confirmAction = within(dialog).getByRole("button", { name: "Excluir arquivo" });
+        const confirmAction = within(dialog).getByRole("button", { name: "Delete file" });
         expect(confirmAction).toBeDisabled();
 
-        await user.type(within(dialog).getByLabelText(/para confirmar/), "Tabela de preços");
+        await user.type(within(dialog).getByLabelText(/to confirm/), "Price table");
         expect(confirmAction).toBeEnabled();
         await user.click(confirmAction);
 
-        await waitFor(() => expect(servidor.callsFor("DELETE", "/files/arq_1")).toHaveLength(1));
-        await waitFor(() => expect(screen.queryByText("Tabela de preços")).not.toBeInTheDocument());
+        await waitFor(() => expect(server.callsFor("DELETE", "/files/arq_1")).toHaveLength(1));
+        await waitFor(() => expect(screen.queryByText("Price table")).not.toBeInTheDocument());
     });
 
-    it("usa o cabeçalho comum do agente e a biblioteca como seção plana, sem cartão", async () => {
-        serverWith([file({ id: "arq_1", name: "Tabela de preços" })]);
+    it("uses the common agent header and the library as a flat section, with no card", async () => {
+        serverWith([file({ id: "arq_1", name: "Price table" })]);
         const { container } = build();
 
         expect(await screen.findByRole("heading", { level: 1, name: "Beatriz" })).toBeInTheDocument();
-        expect(await screen.findByText("Agente · Clínica Teste")).toBeInTheDocument();
-        expect(screen.getByRole("region", { name: "Biblioteca de arquivos" })).toBeInTheDocument();
-        expect(await screen.findByText("Tabela de preços")).toBeInTheDocument();
+        expect(await screen.findByText("Agent · Test Clinic")).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "File library" })).toBeInTheDocument();
+        expect(await screen.findByText("Price table")).toBeInTheDocument();
         expect(container.querySelector(".sofa-card")).toBeNull();
     });
 });
 
-describe("I18N-08: aba Arquivos em en-US", () => {
-    afterEach(() => {
-        act(() => setLocale("pt-BR"));
-    });
-
-    it("lista a biblioteca em inglês, com tamanho e contagem no formato do idioma", async () => {
+describe("File library", () => {
+    it("lists the library with the size and the count in the language format", async () => {
         serverWith([
             file({
                 id: "arq_1",
@@ -239,7 +234,6 @@ describe("I18N-08: aba Arquivos em en-US", () => {
                 size_bytes: 3 * 1024 * 1024,
             }),
         ]);
-        setLocale("en-US");
         build();
 
         expect(await screen.findByText("Price table")).toBeInTheDocument();
@@ -252,22 +246,20 @@ describe("I18N-08: aba Arquivos em en-US", () => {
         expect(
             screen.getByRole("button", { name: "Delete file Price table" }),
         ).toBeInTheDocument();
-        expect(screen.getByText("Agent · Clínica Teste")).toBeInTheDocument();
+        expect(screen.getByText("Agent · Test Clinic")).toBeInTheDocument();
         expect(screen.getByRole("region", { name: "File library" })).toBeInTheDocument();
     });
 
-    it("mostra o estado vazio em inglês com o botão de enviar o primeiro arquivo", async () => {
+    it("shows the empty state with the upload first file button", async () => {
         serverWith([]);
-        setLocale("en-US");
         build();
 
         expect(await screen.findByText("No file in the library")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Upload first file" })).toBeEnabled();
     });
 
-    it("recusa o arquivo acima de 16 MB e envia com os metadados em inglês", async () => {
-        const servidor = serverWith([]);
-        setLocale("en-US");
+    it("refuses the file above 16 MB and sends with the metadata", async () => {
+        const server = serverWith([]);
         build();
         await screen.findByText("No file in the library");
         const user = userEvent.setup();
@@ -286,7 +278,7 @@ describe("I18N-08: aba Arquivos em en-US", () => {
             await within(dialog).findByText(/over the 16 MB per-file limit by 1\.0 MB/),
         ).toBeInTheDocument();
         await user.click(within(dialog).getByRole("button", { name: "Upload file" }));
-        expect(servidor.callsFor("POST", "/files")).toHaveLength(0);
+        expect(server.callsFor("POST", "/files")).toHaveLength(0);
 
         const pequeno = new File([new Uint8Array(69)], "pixel.png", { type: "image/png" });
         await user.upload(input, pequeno);
@@ -299,14 +291,13 @@ describe("I18N-08: aba Arquivos em en-US", () => {
         ).toBeInTheDocument();
         await user.click(within(dialog).getByRole("button", { name: "Upload file" }));
 
-        await waitFor(() => expect(servidor.callsFor("POST", "/files").length).toBe(1));
+        await waitFor(() => expect(server.callsFor("POST", "/files").length).toBe(1));
         expect(await screen.findByText("Clinic map")).toBeInTheDocument();
         expect(screen.getByRole("status")).toHaveTextContent('File "Clinic map" uploaded');
     });
 
-    it("remove com confirmação pelo nome em inglês e avisa na lista", async () => {
-        const servidor = serverWith([file({ id: "arq_1", name: "Price table" })]);
-        setLocale("en-US");
+    it("removes with confirmation by name and warns in the list", async () => {
+        const server = serverWith([file({ id: "arq_1", name: "Price table" })]);
         build();
         await screen.findByText("Price table");
         const user = userEvent.setup();
@@ -321,7 +312,7 @@ describe("I18N-08: aba Arquivos em en-US", () => {
         await user.type(within(dialog).getByRole("textbox"), "Price table");
         await user.click(confirmAction);
 
-        await waitFor(() => expect(servidor.callsFor("DELETE", "/files/arq_1")).toHaveLength(1));
+        await waitFor(() => expect(server.callsFor("DELETE", "/files/arq_1")).toHaveLength(1));
         await waitFor(() => expect(screen.queryByText("Price table")).not.toBeInTheDocument());
         expect(screen.getByRole("status")).toHaveTextContent('File "Price table" removed');
     });

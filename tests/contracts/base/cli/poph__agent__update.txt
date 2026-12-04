@@ -1,0 +1,56 @@
+Updates an agent with `If-Match`; also sets the product categories
+
+Usage: poph agent update [OPTIONS] --if-match <IF_MATCH> <AGENT>
+
+Arguments:
+  <AGENT>  Agent id (UUID v7) or slug
+
+Options:
+      --config <FILE>
+          TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --if-match <IF_MATCH>
+          Version read (`If-Match`). Required
+      --name <NAME>
+          New name
+      --org <ORG>
+          Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --description <DESCRIPTION>
+          New description
+      --offline
+          Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --status <STATUS>
+          New status: `active`, `inactive` or `archived` (D-05: only `active` opens a turn)
+      --department <DEPARTMENT>
+          New default department (id)
+      --handoff <HANDOFF>
+          Enables/disables the G1 transfer gate (`--handoff true|false`) [possible values: true, false]
+      --handoff-department <HANDOFF_DEPARTMENT>
+          New human department of gate G4 (id)
+      --provider <PROVIDER>
+          New LLM provider
+      --model <MODEL>
+          New LLM model
+      --temperature <TEMPERATURE>
+          New temperature
+      --max-output-tokens <MAX_OUTPUT_TOKENS>
+          New output token cap
+      --max-context-tokens <MAX_CONTEXT_TOKENS>
+          New context budget in tokens
+      --grouping-window-ms <GROUPING_WINDOW_MS>
+          New grouping window in ms
+      --max-tool-rounds <MAX_TOOL_ROUNDS>
+          New maximum tool rounds
+      --max-tool-calls <MAX_TOOL_CALLS>
+          New maximum tool calls per message
+      --rag-top-k <RAG_TOP_K>
+          New RAG top-k
+      --rag-min-score <RAG_MIN_SCORE>
+          New RAG minimum cutoff
+      --jev-json <JEV_JSON>
+          Agent Jev flags (JSON)
+      --category-id <CATEGORIES>
+          Replaces the agent product categories (repeat the option; without it, nothing changes)
+      --json
+          JSON output (stable format)
+  -h, --help
+          Print help

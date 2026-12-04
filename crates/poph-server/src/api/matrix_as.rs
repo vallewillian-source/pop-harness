@@ -38,7 +38,7 @@ pub trait EventDelivery: Send + Sync {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("não consegui processar a transação do Application Service: {reason}")]
+#[error("could not process the Application Service transaction: {reason}")]
 pub struct DeliveryError {
     pub reason: String,
 }
@@ -120,7 +120,7 @@ impl AsReceiver {
         }
         let expected = self.hs_token.expose().as_bytes();
         if !constant_time_equal(expected, presented.trim().as_bytes()) {
-            return Err(ApiError::forbidden("token do Application Service inválido"));
+            return Err(ApiError::forbidden("invalid Application Service token"));
         }
         Ok(())
     }
@@ -177,7 +177,7 @@ fn constant_time_equal(a: &[u8], b: &[u8]) -> bool {
 impl fmt::Debug for AsReceiver {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AsReceiver")
-            .field("prefixo", &self.prefix)
+            .field("prefix", &self.prefix)
             .field("server_name", &self.server_name)
             .field("hs_token", &self.hs_token)
             .finish_non_exhaustive()
@@ -282,7 +282,7 @@ pub(crate) async fn handle_transaction(
         tracing::warn!(
             txn = %txn_id,
             byte_cap = CAP_BODY,
-            "transação do Application Service acima do limite: descartada sem processar"
+            "Application Service transaction above the limit: discarded without processing"
         );
         return accepted();
     };
@@ -290,14 +290,14 @@ pub(crate) async fn handle_transaction(
         tracing::warn!(
             txn = %txn_id,
             bytes = bytes.len(),
-            "transação do Application Service malformada: descartada sem processar"
+            "malformed Application Service transaction: discarded without processing"
         );
         return accepted();
     };
     if receiver.already_processed(txn_id) {
         tracing::debug!(
             txn = %txn_id,
-            "transação do Application Service repetida: respondendo sem reprocessar"
+            "repeated Application Service transaction: answering without reprocessing"
         );
         return accepted();
     }
@@ -309,7 +309,7 @@ pub(crate) async fn handle_transaction(
             tracing::debug!(
                 txn = %txn_id,
                 events = quantity,
-                "transação do Application Service processada"
+                "Application Service transaction processed"
             );
             accepted()
         }
@@ -317,12 +317,12 @@ pub(crate) async fn handle_transaction(
             tracing::warn!(
                 txn = %txn_id,
                 reason = %error.reason,
-                "transação do Application Service não foi processada: 5xx para o Synapse reenviar"
+                "Application Service transaction was not processed: 5xx so Synapse resends it"
             );
             ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
-                "matrix_indisponivel",
-                "não consegui processar a transação agora; o Synapse vai reenviar",
+                "matrix_unavailable",
+                "could not process the transaction now; Synapse will resend it",
             )
             .into_response()
         }
@@ -343,7 +343,7 @@ pub(crate) fn handle_user(
     if receiver.module_user(user) {
         accepted()
     } else {
-        not_mine("usuário")
+        not_mine("user")
     }
 }
 
@@ -361,7 +361,7 @@ pub(crate) fn handle_alias(
     if receiver.module_alias(alias) {
         accepted()
     } else {
-        not_mine("alias de sala")
+        not_mine("room alias")
     }
 }
 
@@ -383,7 +383,7 @@ fn module_disabled() -> Response {
     ApiError::new(
         StatusCode::NOT_FOUND,
         "not_found",
-        "o módulo Matrix está desligado nesta instância",
+        "the Matrix module is disabled in this instance",
     )
     .into_response()
 }
@@ -392,7 +392,7 @@ fn not_mine(that: &str) -> Response {
     ApiError::new(
         StatusCode::NOT_FOUND,
         "not_found",
-        format!("este {that} não pertence a esta instância"),
+        format!("this {that} does not belong to this instance"),
     )
     .with_details(json!({ "errcode": ERRCODE_NOT_FOUND }))
     .into_response()
@@ -439,18 +439,18 @@ mod tests {
 
     impl Annotator {
         fn call(&self) -> usize {
-            self.call.lock().expect("trava").len()
+            self.call.lock().expect("lock").len()
         }
     }
 
     impl EventDelivery for Annotator {
         fn deliver(&self, transaction: &str, events: Vec<Value>) -> DeliveryFuture<'_> {
             if self.fail.load(Ordering::SeqCst) {
-                return Box::pin(async { Err(DeliveryError::new("banco indisponível")) });
+                return Box::pin(async { Err(DeliveryError::new("database unavailable")) });
             }
             self.call
                 .lock()
-                .expect("trava")
+                .expect("lock")
                 .push((transaction.to_owned(), events));
             Box::pin(async { Ok(()) })
         }
@@ -470,7 +470,7 @@ mod tests {
         let mut header = HeaderMap::new();
         header.insert(
             header::AUTHORIZATION,
-            format!("Bearer {token}").parse().expect("cabeçalho"),
+            format!("Bearer {token}").parse().expect("header"),
         );
         header
     }
@@ -509,9 +509,9 @@ mod tests {
         memory.register("2");
         assert!(memory.contains("1") && memory.contains("2"));
         memory.register("3");
-        assert!(!memory.contains("1"), "a mais antiga devia ter saído");
+        assert!(!memory.contains("1"), "the oldest one should have gone out");
         assert!(memory.contains("2") && memory.contains("3"));
-        assert_eq!(memory.order.len(), 2, "a memória cresceu além do teto");
+        assert_eq!(memory.order.len(), 2, "the memory grew beyond the cap");
         memory.register("3");
         assert_eq!(memory.order.len(), 2);
     }
@@ -530,14 +530,14 @@ mod tests {
         assert!(receiver.module_alias("#ph_c_0123456789abcdef:matrix-dev.local"));
         for outside in [
             "@wa_5511999999999:matrix-dev.local",
-            "@ph_wa_1:outro.servidor",
+            "@ph_wa_1:other.server",
             "@ph_wa_1",
             "@ph_:matrix-dev.local",
             "ph_wa_1:matrix-dev.local",
         ] {
             assert!(
                 !receiver.module_user(outside),
-                "`{outside}` não podia ser do módulo"
+                "`{outside}` could not be from the module"
             );
         }
         assert!(!receiver.module_alias("@ph_c_1:matrix-dev.local"));
@@ -559,12 +559,12 @@ mod tests {
         assert_eq!(status(&without_header), StatusCode::UNAUTHORIZED);
 
         let mut bearer_only = HeaderMap::new();
-        bearer_only.insert(header::AUTHORIZATION, "Bearer ".parse().expect("cabeçalho"));
+        bearer_only.insert(header::AUTHORIZATION, "Bearer ".parse().expect("header"));
         let empty =
             handle_transaction(Some(&receiver), "1", &bearer_only, transaction_with("$a")).await;
         assert_eq!(status(&empty), StatusCode::UNAUTHORIZED);
 
-        for incorrect in [format!("{CANARIO}x"), "curto".to_owned()] {
+        for incorrect in [format!("{CANARIO}x"), "short".to_owned()] {
             let response = handle_transaction(
                 Some(&receiver),
                 "1",
@@ -578,7 +578,7 @@ mod tests {
                 "token `{incorrect}`"
             );
         }
-        assert_eq!(annotator.call(), 0, "nada podia ter sido processado");
+        assert_eq!(annotator.call(), 0, "nothing could have been processed");
     }
 
     #[tokio::test]
@@ -596,7 +596,7 @@ mod tests {
         let second =
             handle_transaction(Some(&receiver), "42", &header, transaction_with("$a")).await;
         assert_eq!(status(&second), StatusCode::OK);
-        assert_eq!(annotator.call(), 1, "a repetição não podia reprocessar");
+        assert_eq!(annotator.call(), 1, "the repetition could not reprocess");
 
         let other =
             handle_transaction(Some(&receiver), "43", &header, transaction_with("$a")).await;
@@ -630,19 +630,19 @@ mod tests {
         let header = bearer_header(CANARIO);
 
         for body in [
-            Body::from("isto não é json"),
-            Body::from("{ \"events\": \"não é lista\" }"),
+            Body::from("this is not json"),
+            Body::from("{ \"events\": \"is not a list\" }"),
             Body::from("{}"),
             Body::from(""),
         ] {
             let response = handle_transaction(Some(&receiver), "9", &header, body).await;
-            assert_eq!(status(&response), StatusCode::OK, "corpo malformado");
+            assert_eq!(status(&response), StatusCode::OK, "malformed body");
         }
 
         let large = Body::from(vec![b'x'; CAP_BODY + 1]);
         let response = handle_transaction(Some(&receiver), "10", &header, large).await;
-        assert_eq!(status(&response), StatusCode::OK, "corpo acima do teto");
-        assert_eq!(annotator.call(), 0, "nada podia ter sido processado");
+        assert_eq!(status(&response), StatusCode::OK, "body above the cap");
+        assert_eq!(annotator.call(), 0, "nothing could have been processed");
     }
 
     #[tokio::test]
@@ -670,21 +670,21 @@ mod tests {
         let mut bodies = Vec::new();
         for (header, body) in [
             (bearer_header(CANARIO), transaction_with("$a")),
-            (bearer_header("outro-token"), transaction_with("$a")),
+            (bearer_header("other-token"), transaction_with("$a")),
             (HeaderMap::new(), transaction_with("$a")),
-            (bearer_header(CANARIO), Body::from("lixo")),
+            (bearer_header(CANARIO), Body::from("garbage")),
         ] {
             let response = handle_transaction(Some(&receiver), "77", &header, body).await;
             let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
                 .await
-                .expect("corpo da resposta");
+                .expect("response body");
             bodies.push(String::from_utf8_lossy(&bytes).to_string());
         }
 
-        let log = String::from_utf8(captured.lock().expect("trava").clone()).expect("utf-8");
-        assert!(!log.trim().is_empty(), "o teste precisa de log para provar");
+        let log = String::from_utf8(captured.lock().expect("lock").clone()).expect("utf-8");
+        assert!(!log.trim().is_empty(), "the test needs log to prove it");
         for body in &bodies {
-            assert!(!body.contains(CANARIO), "vazou na resposta: {body}");
+            assert!(!body.contains(CANARIO), "leaked in the response: {body}");
         }
         assert!(!log.contains(CANARIO), "vazou no log: {log}");
         assert!(!format!("{receiver:?}").contains(CANARIO));
@@ -694,7 +694,7 @@ mod tests {
 
     impl Write for Writer {
         fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().expect("trava").extend_from_slice(data);
+            self.0.lock().expect("lock").extend_from_slice(data);
             Ok(data.len())
         }
 

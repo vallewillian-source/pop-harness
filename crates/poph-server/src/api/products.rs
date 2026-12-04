@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 #[derive(Deserialize)]
 pub struct ProductsQuery {
     #[serde(flatten)]
-    #[serde(rename = "pagina")]
+    #[serde(rename = "page")]
     page: PageQuery,
     all: Option<bool>,
 }
@@ -38,7 +38,7 @@ fn product_json(p: &poph_store::Product) -> Value {
         "status":p.status.as_text(), "version":p.version, "created_at":p.created_at, "updated_at":p.updated_at})
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/products", tag="products", operation_id="produtos_listar", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query), ("all"=Option<bool>, Query)), responses((status=200, description="Produtos", body=ListJson<Value>)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/products", tag="products", operation_id="products_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query), ("all"=Option<bool>, Query)), responses((status=200, description="Products", body=ListJson<Value>)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -47,7 +47,7 @@ pub async fn list(
 ) -> Result<Json<ListJson<Value>>, ApiError> {
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
-    let Query(q) = query.map_err(|_| ApiError::invalid("parâmetros de paginação inválidos"))?;
+    let Query(q) = query.map_err(|_| ApiError::invalid("invalid pagination parameters"))?;
     let page = q.page.page()?;
     let products = if q.all.unwrap_or(false) {
         e.store.products().list(org, page)?
@@ -61,7 +61,7 @@ pub async fn list(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/products/{product_id}", tag="products", operation_id="produtos_mostrar", security(("bearer"=[])), params(("org_id"=String, Path), ("product_id"=String, Path)), responses((status=200, description="Produto", body=Value), (status=404, description="Não encontrado", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/products/{product_id}", tag="products", operation_id="products_show", security(("bearer"=[])), params(("org_id"=String, Path), ("product_id"=String, Path)), responses((status=200, description="Product", body=Value), (status=404, description="Not found", body=crate::error::ErrorResponse)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
@@ -75,7 +75,7 @@ pub async fn show(
 
 #[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
-#[schema(as = DadosProduto)]
+#[schema(as = ProductData)]
 pub struct ProductData {
     category_id: Option<String>,
     name: Option<String>,
@@ -92,7 +92,7 @@ pub struct ProductData {
     status: Option<String>,
 }
 
-#[utoipa::path(operation_id = "criar", post,path="/admin/v1/orgs/{org_id}/products",tag="products",security(("bearer"=[])),params(("org_id"=String,Path)),request_body=ProductData,responses((status=201,description="Produto criado",body=Value)))]
+#[utoipa::path(operation_id = "products_create", post,path="/admin/v1/orgs/{org_id}/products",tag="products",security(("bearer"=[])),params(("org_id"=String,Path)),request_body=ProductData,responses((status=201,description="Product created",body=Value)))]
 pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
@@ -101,7 +101,7 @@ pub async fn create(
 ) -> Result<(axum::http::StatusCode, Json<Value>), ApiError> {
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON de produto inválido"))?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid product JSON body"))?;
     let new_product = poph_store::NewProduct {
         category_id: d
             .category_id
@@ -110,7 +110,7 @@ pub async fn create(
             .transpose()?,
         name: d
             .name
-            .ok_or_else(|| ApiError::validation("name", "campo obrigatório"))?,
+            .ok_or_else(|| ApiError::validation("name", "required field"))?,
         slug: d.slug,
         aliases: d.aliases.unwrap_or_default(),
         description: d.description.unwrap_or_default(),
@@ -123,7 +123,7 @@ pub async fn create(
         tags: d.tags.unwrap_or_default(),
     };
     if d.status.is_some() {
-        return Err(ApiError::validation("status", "não permitido na criação"));
+        return Err(ApiError::validation("status", "not allowed at creation"));
     }
     let p = e.store.products().create(org, new_product)?;
     super::audit::register(&e, &ident, Some(org), "create", "product", p.id.to_string())?;
@@ -132,7 +132,7 @@ pub async fn create(
     Ok((axum::http::StatusCode::CREATED, Json(response)))
 }
 
-#[utoipa::path(operation_id = "atualizar", patch,path="/admin/v1/orgs/{org_id}/products/{product_id}",tag="products",security(("bearer"=[])),params(("org_id"=String,Path),("product_id"=String,Path),("If-Match"=String,Header)),request_body=ProductData,responses((status=200,description="Produto alterado",body=Value),(status=412,description="Conflito",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "products_update", patch,path="/admin/v1/orgs/{org_id}/products/{product_id}",tag="products",security(("bearer"=[])),params(("org_id"=String,Path),("product_id"=String,Path),("If-Match"=String,Header)),request_body=ProductData,responses((status=200,description="Product changed",body=Value),(status=412,description="Conflict",body=crate::error::ErrorResponse)))]
 pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
@@ -143,8 +143,8 @@ pub async fn update(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ProductId>(&c.product_id)?;
-    let version = super::if_match_version(&headers, "produto")?;
-    let Json(d) = body.map_err(|_| ApiError::invalid("corpo JSON de produto inválido"))?;
+    let version = super::if_match_version(&headers, "product")?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid product JSON body"))?;
     let change = poph_store::ProductChange {
         category_id: d
             .category_id
@@ -171,35 +171,35 @@ pub async fn update(
     Ok(Json(response))
 }
 
-#[doc = " Parâmetros de exclusão de produto."]
+#[doc = " Product deletion parameters."]
 #[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
 #[schema(as = ProductDeletion)]
 pub struct ExclusionProduct {
-    #[doc = " Confirma a exclusão de um produto que está em itens de carrinho."]
+    #[doc = " Confirms the deletion of a product that is in cart items."]
     pub force: Option<bool>,
 }
 
 #[doc = " `DELETE /admin/v1/orgs/{org_id}/products/{product_id}`."]
 #[doc = ""]
-#[doc = " Sem vínculo com carrinho, apaga direto (como a categoria sem vínculo). Com itens de carrinho,"]
-#[doc = " sem `force=true` responde 409 com a contagem e nada é apagado. Com `force=true`, apaga: os itens"]
-#[doc = " de carrinho continuam, com o preço gravado, mas sem o produto (aparecem como \"produto removido"]
-#[doc = " do catálogo\")."]
+#[doc = " Without a cart link, it deletes straight away (like the category without a link). With cart items,"]
+#[doc = " without `force=true` it answers 409 with the count and nothing is deleted. With `force=true`, it deletes: the cart"]
+#[doc = " items stay, with the stored price, but without the product (they appear as \"product removed"]
+#[doc = " from the catalog\")."]
 #[utoipa::path(
     delete,
     path = "/admin/v1/orgs/{org_id}/products/{product_id}",
     tag = "products",
-    operation_id = "produtos_excluir",
+    operation_id = "products_delete",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("product_id" = String, Path, description = "Id do produto"),
-        ("force" = Option<bool>, Query, description = "Confirma a exclusão de produto que está em itens de carrinho")
+        ("org_id" = String, Path, description = "Org id"),
+        ("product_id" = String, Path, description = "Product id"),
+        ("force" = Option<bool>, Query, description = "Confirms the deletion of a product that is in cart items")
     ),
     responses(
-        (status = 200, description = "Produto excluído", body = Value),
-        (status = 404, description = "Produto não encontrado", body = crate::error::ErrorResponse),
-        (status = 409, description = "Produto está em itens de carrinho e faltou force", body = crate::error::ErrorResponse)
+        (status = 200, description = "Product deleted", body = Value),
+        (status = 404, description = "Product not found", body = crate::error::ErrorResponse),
+        (status = 409, description = "Product is in cart items and force was missing", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn delete(
@@ -216,14 +216,12 @@ pub async fn delete(
         let refs = e.store.products().references(org, id)?;
         if refs.cart_items > 0 {
             return Err(ApiError::conflict(format!(
-                "o produto está em {} item(ns) de {} carrinho(s); excluir faz esses itens ficarem \
-                 como \"produto removido do catálogo\" (o preço gravado continua). \
-                 Para confirmar, repita com force=true",
+                "the product is in {} cart item(s) of {} cart(s); deleting makes those items stay as \"product removed from the catalog\" (the stored price remains). To confirm, repeat with force=true",
                 refs.cart_items, refs.carts
             ))
             .with_details(json!({
-                "itens_de_carrinho": refs.cart_items,
-                "carrinhos": refs.carts
+                "cart_items": refs.cart_items,
+                "carts": refs.carts
             })));
         }
     }
@@ -246,22 +244,22 @@ async fn synchronise_catalog(e: &ServerState, org: OrgId) -> Option<&'static str
     static SINCRONIZACAO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = SINCRONIZACAO.lock().await;
     let config = ModelConfig {
-        diretorio: e.config.models(),
+        directory: e.config.models(),
         ..ModelConfig::default()
     };
     let model =
         match tokio::task::spawn_blocking(move || OrtEmbedder::open_model(&config, None)).await {
             Ok(Ok(model)) => model,
-            _ => return Some("índice de produtos não atualizado; execute product reindex"),
+            _ => return Some("product index not updated; run product reindex"),
         };
     let embedder: Arc<dyn Embedder> = Arc::new(model);
     let (index, _) = match Index::open(e.store.rag_path(), embedder, IndexConfig::default()) {
         Ok(index) => index,
-        Err(_) => return Some("índice de produtos não atualizado; execute product reindex"),
+        Err(_) => return Some("product index not updated; run product reindex"),
     };
     let catalog = poph_agent::ProductCatalog::new(Arc::clone(&e.store), Arc::new(index));
     if catalog.synchronise_org(org).await.is_err() {
-        return Some("índice de produtos não atualizado; execute product reindex");
+        return Some("product index not updated; run product reindex");
     }
     None
 }

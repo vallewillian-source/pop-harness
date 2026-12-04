@@ -12,7 +12,8 @@ question should go to get answered faster.
 | To report a security flaw | Privately, through [`SECURITY.md`](SECURITY.md). Do **not** use a public issue. |
 | To contribute code or documentation | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 
-Questions and issues are welcome in English or Portuguese.
+Questions and issues are welcome in English. The repository is English only, with one exception: the Console
+translation catalogue under `console/src/i18n/pt-BR/`. The policy is stated in [`AGENTS.md`](AGENTS.md).
 
 ## Before opening a bug issue
 
@@ -22,7 +23,7 @@ Questions and issues are welcome in English or Portuguese.
 4. Gather: the version (`poph --version`), the operating system, the **secret-free** part of `poph.toml`,
    the command and the full error output.
 
-**Never paste** keys, tokens, the contents of `POPH_CHAVE_CIFRA`, phone numbers or real customer
+**Never paste** keys, tokens, the contents of `POPH_CIPHER_KEY`, phone numbers or real customer
 conversations into an issue.
 
 ## What this project does not offer

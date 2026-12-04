@@ -1,0 +1,27 @@
+Measures a gate over a labelled set (JSON Lines with `estado` and `esperado`)
+
+Usage: poph jev eval [OPTIONS] <GATE> <FILE>
+
+Arguments:
+  <GATE>
+          Gate to measure: g1 to g9 or one of the following identifiers:
+          guard_2a_override, guard_2b_leak, guard_2c_indirect, guard_2d_authority, guard_2e_jailbreak, guard_3_invented_info, guard_4_commitment, guard_5_third_party_leak, guard_10_unexecuted_claim
+
+  <FILE>
+          Labelled set file (JSON Lines)
+
+Options:
+      --config <FILE>
+          TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+
+      --json
+          JSON output (stable format, with the per-case detail)
+
+      --org <ORG>
+          Context org (UUID v7 id or slug). Required by the commands that touch org data
+
+      --offline
+          Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+
+  -h, --help
+          Print help (see a summary with '-h')

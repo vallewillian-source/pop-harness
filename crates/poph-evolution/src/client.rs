@@ -30,9 +30,9 @@ enum RetryPolicy {
 #[derive(Clone, Debug)]
 pub struct ConfigEvolution {
     pub url_base: String,
-    pub instancia: String,
+    pub instance: String,
     pub timeout: Duration,
-    pub retentativas: u32,
+    pub retries: u32,
     pub origin: Option<String>,
     pub metrics: Option<BaseMetrics>,
     key: Secret,
@@ -41,31 +41,31 @@ pub struct ConfigEvolution {
 impl ConfigEvolution {
     pub fn new(
         url_base: impl Into<String>,
-        instancia: impl Into<String>,
+        instance: impl Into<String>,
         key: Secret,
     ) -> Result<Self, EvolutionError> {
         let url_base = url_base.into().trim().trim_end_matches('/').to_owned();
         if !(url_base.starts_with("http://") || url_base.starts_with("https://")) {
             return Err(EvolutionError::InvalidConfiguration(
-                "o endereço da Evolution deve começar com http:// ou https://".to_owned(),
+                "the Evolution address must start with http:// or https://".to_owned(),
             ));
         }
-        let instancia = instancia.into().trim().to_owned();
-        if instancia.is_empty() {
+        let instance = instance.into().trim().to_owned();
+        if instance.is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "a integração do WhatsApp precisa do nome da instância".to_owned(),
+                "the WhatsApp integration needs the instance name".to_owned(),
             ));
         }
         if key.expose().trim().is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "a integração do WhatsApp precisa da chave da Evolution (`apikey`)".to_owned(),
+                "the WhatsApp integration needs the Evolution key (`apikey`)".to_owned(),
             ));
         }
         Ok(Self {
             url_base,
-            instancia,
+            instance,
             timeout: Duration::from_secs(20),
-            retentativas: 1,
+            retries: 1,
             origin: None,
             metrics: None,
             key,
@@ -77,8 +77,8 @@ impl ConfigEvolution {
         self
     }
 
-    pub fn with_retries(mut self, retentativas: u32) -> Self {
-        self.retentativas = retentativas.min(1);
+    pub fn with_retries(mut self, retries: u32) -> Self {
+        self.retries = retries.min(1);
         self
     }
 
@@ -109,13 +109,13 @@ impl EvolutionClient {
             .timeout(config.timeout)
             .build()
             .map_err(|error| {
-                EvolutionError::InvalidConfiguration(format!("cliente HTTP: {error}"))
+                EvolutionError::InvalidConfiguration(format!("HTTP client: {error}"))
             })?;
         Ok(Self(Arc::new(Inner { http, config })))
     }
 
-    pub fn instancia(&self) -> &str {
-        &self.0.config.instancia
+    pub fn instance(&self) -> &str {
+        &self.0.config.instance
     }
 
     pub async fn create_instance(&self) -> Result<Value, EvolutionError> {
@@ -123,7 +123,7 @@ impl EvolutionClient {
             reqwest::Method::POST,
             "/instance/create",
             Some(json!({
-                "instanceName": self.0.config.instancia,
+                "instanceName": self.0.config.instance,
                 "integration": "WHATSAPP-BAILEYS",
                 "qrcode": true,
             })),
@@ -133,9 +133,9 @@ impl EvolutionClient {
         .await
     }
 
-    pub async fn connect(&self, numero: Option<&str>) -> Result<Pairing, EvolutionError> {
-        let mut path = format!("/instance/connect/{}", self.0.config.instancia);
-        let digits: String = numero
+    pub async fn connect(&self, number: Option<&str>) -> Result<Pairing, EvolutionError> {
+        let mut path = format!("/instance/connect/{}", self.0.config.instance);
+        let digits: String = number
             .unwrap_or_default()
             .chars()
             .filter(char::is_ascii_digit)
@@ -156,7 +156,7 @@ impl EvolutionClient {
     }
 
     pub async fn connection_state(&self) -> Result<String, EvolutionError> {
-        let path = format!("/instance/connectionState/{}", self.0.config.instancia);
+        let path = format!("/instance/connectionState/{}", self.0.config.instance);
         let body = self
             .request(
                 reqwest::Method::GET,
@@ -168,7 +168,7 @@ impl EvolutionClient {
             .await?;
         let state = body
             .get("instance")
-            .and_then(|instancia| instancia.get("state"))
+            .and_then(|instance| instance.get("state"))
             .or_else(|| body.get("state"))
             .and_then(Value::as_str)
             .unwrap_or_default()
@@ -176,7 +176,7 @@ impl EvolutionClient {
             .to_ascii_lowercase();
         if state.is_empty() {
             return Err(EvolutionError::InvalidResponse(
-                "a resposta do estado da instância não traz `state`".to_owned(),
+                "the instance state response does not carry `state`".to_owned(),
             ));
         }
         Ok(state)
@@ -193,8 +193,8 @@ impl EvolutionClient {
         .await
     }
 
-    pub async fn desconectar(&self) -> Result<Value, EvolutionError> {
-        let path = format!("/instance/logout/{}", self.0.config.instancia);
+    pub async fn disconnect(&self) -> Result<Value, EvolutionError> {
+        let path = format!("/instance/logout/{}", self.0.config.instance);
         self.request(
             reqwest::Method::DELETE,
             &path,
@@ -206,7 +206,7 @@ impl EvolutionClient {
     }
 
     pub async fn delete(&self) -> Result<Value, EvolutionError> {
-        let path = format!("/instance/delete/{}", self.0.config.instancia);
+        let path = format!("/instance/delete/{}", self.0.config.instance);
         self.request(
             reqwest::Method::DELETE,
             &path,
@@ -225,7 +225,7 @@ impl EvolutionClient {
     ) -> Result<Value, EvolutionError> {
         if url.trim().is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "o endereço do webhook está vazio".to_owned(),
+                "the webhook address is empty".to_owned(),
             ));
         }
         let events: Vec<Value> = events
@@ -236,7 +236,7 @@ impl EvolutionClient {
             .iter()
             .map(|(name, value)| (name.clone(), Value::String(value.clone())))
             .collect();
-        let path = format!("/webhook/set/{}", self.0.config.instancia);
+        let path = format!("/webhook/set/{}", self.0.config.instance);
         self.request(
             reqwest::Method::POST,
             &path,
@@ -258,27 +258,27 @@ impl EvolutionClient {
 
     pub async fn send_text(
         &self,
-        numero: &str,
+        number: &str,
         text: &str,
     ) -> Result<Option<String>, EvolutionError> {
-        let numero = numero.trim();
-        if numero.is_empty() {
+        let number = number.trim();
+        if number.is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "envio sem número de destino".to_owned(),
+                "send without a destination number".to_owned(),
             ));
         }
         let body = to_whatsapp(text);
         if body.trim().is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "envio de texto vazio".to_owned(),
+                "empty text send".to_owned(),
             ));
         }
-        let path = format!("/message/sendText/{}", self.0.config.instancia);
+        let path = format!("/message/sendText/{}", self.0.config.instance);
         let response = self
             .request(
                 reqwest::Method::POST,
                 &path,
-                Some(json!({"number": numero, "text": body})),
+                Some(json!({"number": number, "text": body})),
                 RetryPolicy::Never,
                 DEFAULT_BODY_CAP,
             )
@@ -288,16 +288,16 @@ impl EvolutionClient {
 
     pub async fn send_attachment(
         &self,
-        numero: &str,
+        number: &str,
         bytes: &[u8],
         mime: &str,
         name: &str,
         caption: Option<&str>,
     ) -> Result<Option<String>, EvolutionError> {
-        let numero = numero.trim();
-        if numero.is_empty() {
+        let number = number.trim();
+        if number.is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
-                "envio sem número de destino".to_owned(),
+                "send without a destination number".to_owned(),
             ));
         }
         let size = bytes.len() as u64;
@@ -309,7 +309,7 @@ impl EvolutionClient {
         }
         if size == 0 {
             return Err(EvolutionError::InvalidConfiguration(
-                "envio de arquivo vazio".to_owned(),
+                "empty file send".to_owned(),
             ));
         }
         let attachment_kind = if mime.trim().to_ascii_lowercase().starts_with("image/") {
@@ -318,7 +318,7 @@ impl EvolutionClient {
             "document"
         };
         let mut body = json!({
-            "number": numero,
+            "number": number,
             "mediatype": attachment_kind,
             "mimetype": mime,
             "fileName": name,
@@ -327,7 +327,7 @@ impl EvolutionClient {
         if let Some(caption) = caption.filter(|caption| !caption.trim().is_empty()) {
             body["caption"] = Value::String(truncate_caption(caption));
         }
-        let path = format!("/message/sendMedia/{}", self.0.config.instancia);
+        let path = format!("/message/sendMedia/{}", self.0.config.instance);
         let response = self
             .request(
                 reqwest::Method::POST,
@@ -340,17 +340,17 @@ impl EvolutionClient {
         Ok(sent_message_id(&response))
     }
 
-    pub async fn send_presence(&self, numero: &str, typing: bool) -> Result<(), EvolutionError> {
-        let numero = numero.trim();
-        if numero.is_empty() {
+    pub async fn send_presence(&self, number: &str, typing: bool) -> Result<(), EvolutionError> {
+        let number = number.trim();
+        if number.is_empty() {
             return Ok(());
         }
-        let path = format!("/chat/sendPresence/{}", self.0.config.instancia);
+        let path = format!("/chat/sendPresence/{}", self.0.config.instance);
         let presence = if typing { "composing" } else { "paused" };
         self.request(
             reqwest::Method::POST,
             &path,
-            Some(json!({"number": numero, "presence": presence})),
+            Some(json!({"number": number, "presence": presence})),
             RetryPolicy::Never,
             DEFAULT_BODY_CAP,
         )
@@ -371,13 +371,10 @@ impl EvolutionClient {
             .unwrap_or_default();
         if id_in_key != message_id {
             return Err(EvolutionError::InvalidResponse(
-                "o id pedido não é o da mensagem enviada no `data`".to_owned(),
+                "the requested id is not the one of the message sent in `data`".to_owned(),
             ));
         }
-        let path = format!(
-            "/chat/getBase64FromMediaMessage/{}",
-            self.0.config.instancia
-        );
+        let path = format!("/chat/getBase64FromMediaMessage/{}", self.0.config.instance);
         let response = match self
             .request(
                 reqwest::Method::POST,
@@ -400,7 +397,7 @@ impl EvolutionClient {
         let body = response.get("data").unwrap_or(&response);
         let Some(encoded) = body.get("base64").and_then(Value::as_str) else {
             return Err(EvolutionError::InvalidResponse(
-                "a resposta não traz a mídia em `base64`".to_owned(),
+                "the response does not carry the media in `base64`".to_owned(),
             ));
         };
         let without_spaces: String = encoded.chars().filter(|c| !c.is_whitespace()).collect();
@@ -419,7 +416,7 @@ impl EvolutionClient {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(image_body.as_bytes())
             .map_err(|error| {
-                EvolutionError::InvalidResponse(format!("base64 da mídia inválido: {error}"))
+                EvolutionError::InvalidResponse(format!("invalid media base64: {error}"))
             })?;
         if bytes.len() as u64 > cap {
             return Err(EvolutionError::AttachmentTooLarge {
@@ -451,7 +448,7 @@ impl EvolutionClient {
     ) -> Result<Value, EvolutionError> {
         let url = format!("{}{}", self.0.config.url_base, path);
         let retries = match retry {
-            RetryPolicy::Allowed => self.0.config.retentativas,
+            RetryPolicy::Allowed => self.0.config.retries,
             RetryPolicy::Never => 0,
         };
         let mut last: Option<EvolutionError> = None;
@@ -470,9 +467,7 @@ impl EvolutionClient {
                 }
             }
         }
-        Err(last.unwrap_or_else(|| {
-            EvolutionError::Network("a chamada não chegou a ser feita".to_owned())
-        }))
+        Err(last.unwrap_or_else(|| EvolutionError::Network("the call was never made".to_owned())))
     }
 
     async fn attempt(
@@ -486,11 +481,11 @@ impl EvolutionClient {
         if let Some(m) = &metrics {
             m.evolution_calls.increment(1);
         }
-        let resultado = self.attempt_uncounted(method, url, body, body_cap).await;
-        if let (Err(_), Some(m)) = (&resultado, &metrics) {
+        let result = self.attempt_uncounted(method, url, body, body_cap).await;
+        if let (Err(_), Some(m)) = (&result, &metrics) {
             m.evolution_errors.increment(1);
         }
-        resultado
+        result
     }
 
     async fn attempt_uncounted(
@@ -505,7 +500,8 @@ impl EvolutionClient {
             "apikey",
             HeaderValue::from_str(self.0.config.key.expose().trim()).map_err(|_| {
                 EvolutionError::InvalidConfiguration(
-                    "a chave da Evolution tem caractere que não cabe em cabeçalho HTTP".to_owned(),
+                    "the Evolution key has a character that does not fit in an HTTP header"
+                        .to_owned(),
                 )
             })?,
         );
@@ -524,9 +520,9 @@ impl EvolutionClient {
             Ok(response) => response,
             Err(error) => {
                 let detail = if error.is_timeout() {
-                    "tempo esgotado".to_owned()
+                    "timed out".to_owned()
                 } else if error.is_connect() {
-                    "não consegui conectar".to_owned()
+                    "could not connect".to_owned()
                 } else {
                     error.without_url().to_string()
                 };
@@ -542,7 +538,7 @@ impl EvolutionClient {
             } else {
                 EvolutionError::Response {
                     status: status.as_u16(),
-                    message: "a resposta de erro passou do tamanho aceito".to_owned(),
+                    message: "the error response exceeded the accepted size".to_owned(),
                 }
             });
         };
@@ -589,8 +585,8 @@ async fn read_body(
 
 fn provider_message(body: &Value, key: &str) -> String {
     let mut raw: Option<String> = None;
-    for campo in ["message", "error", "detail"] {
-        if let Some(value) = body.get(campo) {
+    for field in ["message", "error", "detail"] {
+        if let Some(value) = body.get(field) {
             if let Some(text) = value.as_str()
                 && !text.trim().is_empty()
             {
@@ -607,19 +603,19 @@ fn provider_message(body: &Value, key: &str) -> String {
         }
     }
     let Some(raw) = raw else {
-        return "sem detalhe".to_owned();
+        return "no detail".to_owned();
     };
     let clean = if key.is_empty() {
         raw
     } else {
-        raw.replace(key, "[chave ocultada]")
+        raw.replace(key, "[key hidden]")
     };
     let masked: Vec<String> = clean
         .split_whitespace()
         .map(|word| {
             let digits = word.chars().filter(char::is_ascii_digit).count();
             if word.contains('@') || digits >= 7 {
-                "[identificador ocultado]".to_owned()
+                "[identifier hidden]".to_owned()
             } else {
                 word.to_owned()
             }

@@ -84,7 +84,7 @@ export function DialogDeleteCategory({
                 </p>
             );
         }
-        const names = links.agents.map((agente) => agente.name).join(", ");
+        const names = links.agents.map((agent) => agent.name).join(", ");
         const productsText =
             links.products.length === 1
                 ? translate("structure.deleteCatProductOne")
@@ -133,7 +133,7 @@ export function DialogDeleteCategory({
             opened={isOpen}
             onClose={onClose}
             title={translate("structure.deleteCatTitle")}
-            descricao={translate("structure.deleteCatDescription", { name: category.name })}
+            description={translate("structure.deleteCatDescription", { name: category.name })}
             resource={category.name}
             labelResource={translate("structure.deleteCatResourceLabel")}
             labelConfirm={translate("structure.deleteCatConfirm")}
@@ -141,8 +141,8 @@ export function DialogDeleteCategory({
             allowForce={!withoutLink}
             labelForce={labelForce}
             descriptionForce={translate("structure.deleteCatForceDescription")}
-            onConfirm={async (forcar) => {
-                await deleteCategory(org, category.id, forcar);
+            onConfirm={async (force) => {
+                await deleteCategory(org, category.id, force);
             }}
             onDelete={onDelete}
         />

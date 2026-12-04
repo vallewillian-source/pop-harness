@@ -15,10 +15,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::entry_output::{Flow, FlowOptions};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
-use poph_agent::turno::{TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, Usage};
 use poph_evolution::webhook::SECRET_HEADER;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
@@ -41,13 +41,13 @@ use poph_types::{
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-const AS_TOKEN: &str = "CANARIO-AS-mx29-nao-pode-vazar";
-const HS_TOKEN: &str = "CANARIO-HS-mx29-nao-pode-vazar";
-const SERVIDOR: &str = "matrix-dev.local";
+const AS_TOKEN: &str = "CANARY-AS-mx29-cannot-leak";
+const HS_TOKEN: &str = "CANARY-HS-mx29-cannot-leak";
+const SERVER: &str = "matrix-dev.local";
 const PREFIX: &str = "ph";
 const WEBHOOK_SECRET: &str = "segredo-webhook-mx29";
 const EVO_KEY: &str = "chave-evo-mx29";
-const INSTANCIA: &str = "loja-mx29";
+const INSTANCE: &str = "loja-mx29";
 const PHONE: &str = "5511999990029";
 const JID: &str = "5511999990029@s.whatsapp.net";
 
@@ -57,17 +57,17 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn free_port() -> SocketAddr {
     let listener = StdListener::bind("127.0.0.1:0").expect("porta livre");
-    listener.local_addr().expect("endereço")
+    listener.local_addr().expect("address")
 }
 
-fn bind_port(endereco: SocketAddr) -> StdListener {
+fn bind_port(address: SocketAddr) -> StdListener {
     for _ in 0..80 {
-        if let Ok(listener) = StdListener::bind(endereco) {
+        if let Ok(listener) = StdListener::bind(address) {
             return listener;
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    panic!("não consegui religar a porta {endereco}");
+    panic!("could not rebind the port {address}");
 }
 
 async fn wait_until(label: &str, mut condition: impl FnMut() -> bool) {
@@ -107,13 +107,13 @@ fn check_order(texts: &[String], expected: &[String]) -> Result<(), String> {
     if positions.windows(2).all(|pair| pair[0] < pair[1]) {
         Ok(())
     } else {
-        Err("as mensagens da sala não estão na ordem do banco".to_owned())
+        Err("the room messages are not in the database order".to_owned())
     }
 }
 
 fn statistics(values: &[f64]) -> (f64, f64, f64, f64) {
     let mut ordenados = values.to_vec();
-    ordenados.sort_by(|a, b| a.partial_cmp(b).expect("números comparáveis"));
+    ordenados.sort_by(|a, b| a.partial_cmp(b).expect("comparable numbers"));
     let n = ordenados.len();
     let median = if n % 2 == 1 {
         ordenados[n / 2]
@@ -250,7 +250,7 @@ impl FakeState {
 
 fn respond(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -259,7 +259,7 @@ fn respond(status: u16, body: Value) -> Response {
 
 fn decode(segment: &str) -> String {
     let bytes = segment.as_bytes();
-    let mut saida = Vec::with_capacity(bytes.len());
+    let mut output = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%'
@@ -267,20 +267,20 @@ fn decode(segment: &str) -> String {
             && let Ok(byte) =
                 u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16)
         {
-            saida.push(byte);
+            output.push(byte);
             i += 3;
             continue;
         }
-        saida.push(bytes[i]);
+        output.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&saida).into_owned()
+    String::from_utf8_lossy(&output).into_owned()
 }
 
 fn query(raw: &str, name: &str) -> Option<String> {
     raw.split('&').find_map(|pair| {
-        let (chave, value) = pair.split_once('=')?;
-        (chave == name).then(|| decode(value))
+        let (key, value) = pair.split_once('=')?;
+        (key == name).then(|| decode(value))
     })
 }
 
@@ -303,7 +303,7 @@ fn execute(
     if authorization != format!("Bearer {AS_TOKEN}") {
         return Decision::Responds(respond(
             401,
-            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Token inválido" }),
+            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Invalid token" }),
         ));
     }
     if uri.path() == "/_matrix/client/versions" {
@@ -320,14 +320,14 @@ fn execute(
     let missing = || {
         respond(
             404,
-            json!({ "errcode": "M_NOT_FOUND", "error": "Não existe no Synapse falso" }),
+            json!({ "errcode": "M_NOT_FOUND", "error": "Does not exist in the fake Synapse" }),
         )
     };
 
     let reply = match (method.as_str(), parts.as_slice()) {
-        ("POST", [registro]) if registro == "register" => {
+        ("POST", [registration]) if registration == "register" => {
             let localpart = body["username"].as_str().unwrap_or_default();
-            let id = format!("@{localpart}:{SERVIDOR}");
+            let id = format!("@{localpart}:{SERVER}");
             if g.users.contains_key(&id) {
                 respond(
                     400,
@@ -353,7 +353,7 @@ fn execute(
                 None => missing(),
             }
         }
-        ("PUT", [profile, id, campo]) if profile == "profile" && campo == "displayname" => {
+        ("PUT", [profile, id, field]) if profile == "profile" && field == "displayname" => {
             g.users
                 .insert(id.clone(), body["displayname"].as_str().map(str::to_owned));
             respond(200, json!({}))
@@ -361,7 +361,7 @@ fn execute(
         ("POST", [creation]) if creation == "createRoom" => {
             let alias = body["room_alias_name"]
                 .as_str()
-                .map(|localpart| format!("#{localpart}:{SERVIDOR}"));
+                .map(|localpart| format!("#{localpart}:{SERVER}"));
             if let Some(alias) = &alias
                 && g.aliases.contains_key(alias)
             {
@@ -371,7 +371,7 @@ fn execute(
                 ));
             }
             g.next_room += 1;
-            let room = format!("!{}:{SERVIDOR}", g.next_room);
+            let room = format!("!{}:{SERVER}", g.next_room);
             let members = if who.is_empty() {
                 Vec::new()
             } else {
@@ -392,7 +392,7 @@ fn execute(
             }
             respond(200, json!({ "room_id": room }))
         }
-        ("GET", [diretorio, room, alias]) if diretorio == "directory" && room == "room" => {
+        ("GET", [directory, room, alias]) if directory == "directory" && room == "room" => {
             match g.aliases.get(alias) {
                 Some(room) => respond(200, json!({ "room_id": room })),
                 None => missing(),
@@ -404,7 +404,7 @@ fn execute(
                 g.fail_invite = None;
                 return Decision::Responds(respond(
                     503,
-                    json!({ "errcode": "M_UNKNOWN", "error": "indisponível" }),
+                    json!({ "errcode": "M_UNKNOWN", "error": "unavailable" }),
                 ));
             }
             match g.rooms.get_mut(room) {
@@ -450,11 +450,11 @@ fn execute(
                 None => missing(),
             }
         }
-        ("PUT", [rooms, room, state, tipo, chave @ ..]) if rooms == "rooms" && state == "state" => {
-            let chave = chave.join("/");
+        ("PUT", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
+            let key = key.join("/");
             match g.rooms.get_mut(room) {
                 Some(target) => {
-                    target.state.insert((tipo.clone(), chave), body.clone());
+                    target.state.insert((kind.clone(), key), body.clone());
                     respond(200, json!({ "event_id": "$estado" }))
                 }
                 None => missing(),
@@ -466,25 +466,25 @@ fn execute(
                     let events: Vec<Value> = target
                     .state
                     .iter()
-                    .map(|((tipo, chave), body)| json!({ "type": tipo, "state_key": chave, "content": body }))
+                    .map(|((kind, key), body)| json!({ "type": kind, "state_key": key, "content": body }))
                     .collect();
                     respond(200, Value::Array(events))
                 }
                 None => missing(),
             }
         }
-        ("GET", [rooms, room, state, tipo, chave @ ..]) if rooms == "rooms" && state == "state" => {
-            let chave = chave.join("/");
+        ("GET", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
+            let key = key.join("/");
             match g
                 .rooms
                 .get(room)
-                .and_then(|target| target.state.get(&(tipo.clone(), chave)))
+                .and_then(|target| target.state.get(&(kind.clone(), key)))
             {
                 Some(body) => respond(200, body.clone()),
                 None => missing(),
             }
         }
-        ("PUT", [rooms, room, send, tipo, txn]) if rooms == "rooms" && send == "send" => {
+        ("PUT", [rooms, room, send, kind, txn]) if rooms == "rooms" && send == "send" => {
             let text = body["body"]
                 .as_str()
                 .map_or_else(|| body.to_string(), str::to_owned);
@@ -500,10 +500,10 @@ fn execute(
             }
             match g.rooms.get_mut(room) {
                 Some(target) => {
-                    if !target.messages.iter().any(|(ja, _, _)| ja == txn) {
+                    if !target.messages.iter().any(|(already, _, _)| already == txn) {
                         target
                             .messages
-                            .push((txn.clone(), tipo.clone(), body.clone()));
+                            .push((txn.clone(), kind.clone(), body.clone()));
                     }
                     if g.hold_if(Target::Send, &text) {
                         return Decision::Holds;
@@ -515,7 +515,7 @@ fn execute(
         }
         _ => respond(
             404,
-            json!({ "errcode": "M_UNRECOGNIZED", "error": "Rota não existe no Synapse falso" }),
+            json!({ "errcode": "M_UNRECOGNIZED", "error": "Route does not exist in the fake Synapse" }),
         ),
     };
     Decision::Responds(reply)
@@ -540,11 +540,11 @@ async fn attend(
     if !delay.is_zero() && !probe {
         tokio::time::sleep(delay).await;
     }
-    let decisao = {
+    let decision = {
         let mut g = lock(&state);
         execute(&mut g, &method, &uri, &headers, &body)
     };
-    match decisao {
+    match decision {
         Decision::Holds => {
             std::future::pending::<()>().await;
             unreachable!("a chamada segurada nunca tem resposta")
@@ -563,7 +563,7 @@ async fn principal_synapse(
     state: Arc<Mutex<FakeState>>,
     recebe: oneshot::Receiver<()>,
 ) {
-    listener.set_nonblocking(true).expect("modo não bloqueante");
+    listener.set_nonblocking(true).expect("non-blocking mode");
     let listener = tokio::net::TcpListener::from_std(listener).expect("ouvinte do Synapse falso");
     let app = Router::new().fallback(attend).with_state(state);
     tokio::spawn(async move {
@@ -573,16 +573,16 @@ async fn principal_synapse(
 }
 
 struct Synapse {
-    endereco: String,
+    address: String,
     addr: SocketAddr,
     state: Arc<Mutex<FakeState>>,
     process: Option<Hospedeiro>,
 }
 
 impl Synapse {
-    fn em(addr: SocketAddr) -> Self {
+    fn r#in(addr: SocketAddr) -> Self {
         Self {
-            endereco: format!("http://{addr}"),
+            address: format!("http://{addr}"),
             addr,
             state: Arc::new(Mutex::new(FakeState::default())),
             process: None,
@@ -590,7 +590,7 @@ impl Synapse {
     }
 
     fn no_ar() -> Self {
-        let mut synapse = Self::em(free_port());
+        let mut synapse = Self::r#in(free_port());
         synapse.boot();
         synapse
     }
@@ -626,9 +626,8 @@ impl Synapse {
                 members: members.iter().map(|m| (*m).to_owned()).collect(),
                 ..FakeRoom::default()
             };
-            for ((tipo, chave), value) in state {
-                room.state
-                    .insert((tipo.to_owned(), chave.to_owned()), value);
+            for ((kind, key), value) in state {
+                room.state.insert((kind.to_owned(), key.to_owned()), value);
             }
             g.rooms.insert(id.to_owned(), room);
         });
@@ -683,7 +682,7 @@ impl Base {
         let dir =
             std::env::temp_dir().join(format!("poph-mx29-{label}-{}-{stamp}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("pasta do teste");
+        fs::create_dir_all(&dir).expect("test folder");
         let store =
             Arc::new(Store::open_at(&dir.join("harness.db"), &dir.join("rag.db")).expect("banco"));
         let org = store
@@ -693,7 +692,7 @@ impl Base {
                 slug: format!("org-{label}"),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agent = store
             .agents()
@@ -706,7 +705,7 @@ impl Base {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
         let conversation = store
             .conversations()
@@ -715,12 +714,12 @@ impl Base {
                 NewConversation {
                     agent_id: agent,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some(PHONE.to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(PHONE.to_owned()),
                     target_department: None,
                 },
             )
-            .expect("cria a conversa")
+            .expect("creates the conversation")
             .id;
         Self {
             dir,
@@ -739,8 +738,11 @@ impl Base {
         self.dir.join("rag.db")
     }
 
-    fn ligar(&self) {
-        self.store.matrix().enable(self.org).expect("liga o módulo");
+    fn enable(&self) {
+        self.store
+            .matrix()
+            .enable(self.org)
+            .expect("enables the module");
     }
 
     fn record(&self, direction: Direction, role: Role, text: &str) -> String {
@@ -752,15 +754,15 @@ impl Base {
                     conversation_id: self.conversation,
                     direction,
                     role,
-                    origin: Origin::Agente,
+                    origin: Origin::Agent,
                     author_name: None,
-                    texto: text.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
                 },
             )
-            .expect("grava a mensagem")
+            .expect("writes the message")
             .id
             .to_string()
     }
@@ -784,7 +786,7 @@ fn config_matrix(url: &str, interval_ms: u64) -> MatrixConfig {
     MatrixConfig {
         enabled: true,
         homeserver_url: url.to_owned(),
-        server_name: SERVIDOR.to_owned(),
+        server_name: SERVER.to_owned(),
         prefix: PREFIX.to_owned(),
         concurrency: 4,
         interval_ms,
@@ -812,8 +814,8 @@ fn test_settings() -> StartupSettings {
 
 fn matrix_customer(url: &str) -> MatrixClient {
     MatrixClient::new(
-        ClientConfig::new(url, SERVIDOR, Secret::new(AS_TOKEN.to_owned()))
-            .expect("config do cliente"),
+        ClientConfig::new(url, SERVER, Secret::new(AS_TOKEN.to_owned()))
+            .expect("client configuration"),
     )
     .expect("cliente Matrix")
 }
@@ -822,12 +824,12 @@ fn module_process(base: &Base, config: MatrixConfig) -> Hospedeiro {
     let db = base.db();
     let rag = base.rag();
     Hospedeiro::boot("harness-modulo", move |recebe| async move {
-        let store = Arc::new(Store::open_at(&db, &rag).expect("abre o banco no processo"));
+        let store = Arc::new(Store::open_at(&db, &rag).expect("opens the database in the process"));
         let harness = HarnessConfig {
             matrix: Some(config.clone()),
             ..HarnessConfig::default()
         };
-        let mut state = ServerState::new(store, harness).expect("estado do servidor");
+        let mut state = ServerState::new(store, harness).expect("server state");
         let _running =
             matrix_beginning::start_with_settings(&mut state, module_of(&config), test_settings());
         let _ = recebe.await;
@@ -838,14 +840,14 @@ fn receiver_process(base: &Base, config: MatrixConfig, listener: StdListener) ->
     let db = base.db();
     let rag = base.rag();
     Hospedeiro::boot("harness-receptor", move |recebe| async move {
-        listener.set_nonblocking(true).expect("modo não bloqueante");
+        listener.set_nonblocking(true).expect("non-blocking mode");
         let listener = tokio::net::TcpListener::from_std(listener).expect("ouvinte do Harness");
-        let store = Arc::new(Store::open_at(&db, &rag).expect("abre o banco no processo"));
+        let store = Arc::new(Store::open_at(&db, &rag).expect("opens the database in the process"));
         let harness = HarnessConfig {
             matrix: Some(config.clone()),
             ..HarnessConfig::default()
         };
-        let mut state = ServerState::new(store, harness).expect("estado do servidor");
+        let mut state = ServerState::new(store, harness).expect("server state");
         let _running =
             matrix_beginning::start_with_settings(&mut state, module_of(&config), test_settings());
         let app = poph_server::router(state);
@@ -881,52 +883,52 @@ async fn boot_evolution(evo: FakeEvolution) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("porta da Evolution falsa");
-    let endereco = listener.local_addr().expect("endereço");
+    let address = listener.local_addr().expect("address");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    format!("http://{endereco}")
+    format!("http://{address}")
 }
 
 fn agent_reply(i: usize) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(format!("resposta do agente {}", marker(i))),
+        LlmEvent::Text(format!("resposta do agente {}", marker(i))),
         LlmEvent::Usage(Usage {
             input: 120,
-            saida: 30,
+            output: 30,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
-struct Servidor {
+struct Server {
     llm: Arc<FakeProvider>,
     base_url: String,
     http: reqwest::Client,
     org: OrgId,
     evo: FakeEvolution,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
     module: Option<RunningMatrix>,
 }
 
-impl Servidor {
+impl Server {
     async fn webhook(&self, id: &str, text: &str) -> StatusCode {
         let body = json!({
             "event": "messages.upsert",
-            "instance": INSTANCIA,
+            "instance": INSTANCE,
             "apikey": EVO_KEY,
-            "destination": "http://harness.teste/webhook/evolution/x/loja",
+            "destination": "http://harness.test/webhook/evolution/x/store",
             "data": {
                 "key": {"id": id, "remoteJid": JID, "fromMe": false},
-                "pushName": "Cliente Teste",
+                "pushName": "Test Customer",
                 "messageType": "conversation",
                 "message": {"conversation": text},
                 "messageTimestamp": 1795177000
             }
         });
         let url = format!(
-            "{}/webhook/evolution/{}/{INSTANCIA}",
+            "{}/webhook/evolution/{}/{INSTANCE}",
             self.base_url, self.org
         );
         self.http
@@ -935,7 +937,7 @@ impl Servidor {
             .json(&body)
             .send()
             .await
-            .expect("entrega o webhook")
+            .expect("delivers the webhook")
             .status()
     }
 
@@ -948,8 +950,8 @@ impl Servidor {
     }
 
     async fn shutdown(mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
         for task in self.tasks.drain(..) {
             task.abort();
@@ -965,30 +967,30 @@ async fn boot_server(
     config: Option<MatrixConfig>,
     settings: StartupSettings,
     replies: usize,
-) -> Servidor {
+) -> Server {
     let store = Arc::new(Store::open_at(&base.db(), &base.rag()).expect("banco do servidor"));
     let evo = FakeEvolution::default();
     let url_evo = boot_evolution(evo.clone()).await;
-    let integracao: IntegrationId = store
+    let integration: IntegrationId = store
         .create_integration(
             base.org,
             base.agent,
             "whatsapp".to_owned(),
             "active".to_owned(),
         )
-        .expect("cria a integração")
+        .expect("creates the integration")
         .id
         .parse()
-        .expect("id da integração");
+        .expect("integration id");
     let evo_customer = EvolutionClient::new(
-        ConfigEvolution::new(url_evo, INSTANCIA, Secret::new(EVO_KEY.to_owned()))
-            .expect("config da Evolution falsa"),
+        ConfigEvolution::new(url_evo, INSTANCE, Secret::new(EVO_KEY.to_owned()))
+            .expect("fake Evolution configuration"),
     )
-    .expect("cliente da Evolution falsa");
+    .expect("fake Evolution client");
     let channel = EvolutionChannel {
         org: base.org,
-        instance: INSTANCIA.to_owned(),
-        integration: integracao,
+        instance: INSTANCE.to_owned(),
+        integration,
         secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
         client: Some(evo_customer),
         attachment_limit: ATTACHMENT_CAP,
@@ -1000,23 +1002,23 @@ async fn boot_server(
             base.agent,
             0,
             "{}",
-            "# Atendente\n\nVocê atende a loja.",
+            "# Attendant\n\nYou serve the store.",
             true,
         )
-        .expect("grava as instruções");
+        .expect("writes the instructions");
 
     let harness = HarnessConfig {
         matrix: config.clone(),
         ..HarnessConfig::default()
     };
     let state = ServerState::new(Arc::clone(&store), harness)
-        .expect("estado do servidor")
+        .expect("server state")
         .with_evolution_channels(vec![channel]);
 
     let scripts: Vec<Script> = (0..replies).map(agent_reply).collect();
     let fake = Arc::new(FakeProvider::with_scripts(scripts));
-    let provedor: Arc<dyn LlmProvider> = fake.clone();
-    let registro = &state.registry;
+    let provider: Arc<dyn LlmProvider> = fake.clone();
+    let registration = &state.registry;
     let hot_config = ConfigHot::new(
         Arc::clone(&store),
         HotConfigOptions::default(),
@@ -1027,12 +1029,12 @@ async fn boot_server(
         Arc::clone(&store),
         hot_config,
         limiter,
-        provedor,
+        provider,
         TurnOptions {
             default_window: Duration::from_millis(1),
             ..TurnOptions::default()
         },
-        MetricsTurn::register(registro).expect("métricas do turno"),
+        MetricsTurn::register(registration).expect("turn metrics"),
     );
     let processor = Arc::new(TurnProcessor::new(Arc::new(engine)));
     let actors = Actors::new(
@@ -1040,14 +1042,14 @@ async fn boot_server(
         ActorOptions::default(),
         MetricsMemory::own(),
     );
-    let fluxo = Fluxo::with_metrics(
+    let flow = Flow::with_metrics(
         Arc::clone(&store),
         actors,
         FlowOptions::default(),
-        MetricsFlow::register(registro).expect("métricas da fila"),
+        MetricsFlow::register(registration).expect("queue metrics"),
     );
-    processor.attach_io(fluxo.clone());
-    let mut state = state.with_turn(fluxo, Duration::from_millis(20));
+    processor.attach_io(flow.clone());
+    let mut state = state.with_turn(flow, Duration::from_millis(20));
 
     let module = match config {
         Some(config) => {
@@ -1056,18 +1058,18 @@ async fn boot_server(
         None => None,
     };
     let mut tasks = Vec::new();
-    if let Some(saida) = whatsapp_output::start(&state) {
-        tasks.push(saida);
+    if let Some(output) = whatsapp_output::start(&state) {
+        tasks.push(output);
     }
-    if let Some(turno) = turn_input::start(&state) {
-        tasks.push(turno);
+    if let Some(turn) = turn_input::start(&state) {
+        tasks.push(turn);
     }
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("porta do servidor");
-    let endereco = listener.local_addr().expect("endereço");
-    let (desligar, signal) = oneshot::channel::<()>();
+    let address = listener.local_addr().expect("address");
+    let (disable, signal) = oneshot::channel::<()>();
     let app = poph_server::router(state);
     tasks.push(tokio::spawn(async move {
         let _ = axum::serve(listener, app)
@@ -1077,29 +1079,29 @@ async fn boot_server(
             .await;
     }));
 
-    Servidor {
+    Server {
         llm: fake,
-        base_url: format!("http://{endereco}"),
+        base_url: format!("http://{address}"),
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .build()
-            .expect("cliente HTTP"),
+            .expect("HTTP client"),
         org: base.org,
         evo,
-        desligar: Some(desligar),
+        disable: Some(disable),
         tasks,
         module,
     }
 }
 
-async fn wait_send(servidor: &Servidor, i: usize) -> Instant {
+async fn wait_send(server: &Server, i: usize) -> Instant {
     let start = Instant::now();
     loop {
-        if let Some(arrival) = servidor.arrivals().get(i) {
+        if let Some(arrival) = server.arrivals().get(i) {
             return *arrival;
         }
         if start.elapsed() > Duration::from_secs(30) {
-            panic!("o envio {} não chegou à Evolution falsa", i + 1);
+            panic!("the sending {} did not arrive at the fake Evolution", i + 1);
         }
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
@@ -1108,24 +1110,24 @@ async fn wait_send(servidor: &Servidor, i: usize) -> Instant {
 #[tokio::test]
 async fn customer_gets_reply_with_synapse_down_and_module_on() {
     let base = Base::new("fora");
-    base.ligar();
+    base.enable();
     let closed_url = format!("http://{}", free_port());
     let config = config_matrix(&closed_url, 50);
-    let servidor = boot_server(&base, Some(config), test_settings(), 8).await;
+    let server = boot_server(&base, Some(config), test_settings(), 8).await;
 
     for i in 0..8 {
-        let status = servidor
+        let status = server
             .webhook(&format!("MSG-FORA-{i}"), &format!("pergunta {}", marker(i)))
             .await;
         assert_eq!(status, StatusCode::OK);
-        let _ = wait_send(&servidor, i).await;
+        let _ = wait_send(&server, i).await;
     }
     assert_eq!(
-        servidor.arrivals().len(),
+        server.arrivals().len(),
         8,
-        "com o Synapse fora, as 8 respostas saem para o cliente"
+        "with Synapse down, the 8 replies go out to the customer"
     );
-    servidor.shutdown().await;
+    server.shutdown().await;
 }
 
 #[tokio::test]
@@ -1133,39 +1135,36 @@ async fn reply_leaves_before_slow_synapse_answers() {
     let synapse = Synapse::no_ar();
     synapse.configure(|g| g.delay = Duration::from_secs(5));
     let base = Base::new("lento");
-    base.ligar();
-    let config = config_matrix(&synapse.endereco, 50);
-    let servidor = boot_server(&base, Some(config), test_settings(), 2).await;
+    base.enable();
+    let config = config_matrix(&synapse.address, 50);
+    let server = boot_server(&base, Some(config), test_settings(), 2).await;
 
-    assert_eq!(
-        servidor.webhook("MSG-LENTO-1", "primeira").await,
-        StatusCode::OK
-    );
-    let _ = wait_send(&servidor, 0).await;
-    wait_until("o módulo chamar o Synapse lento", || {
+    assert_eq!(server.webhook("MSG-LENTO-1", "first").await, StatusCode::OK);
+    let _ = wait_send(&server, 0).await;
+    wait_until("the module calls the slow Synapse", || {
         synapse.look(|g| g.requests >= 1)
     })
     .await;
 
     assert_eq!(
-        servidor.webhook("MSG-LENTO-2", "segunda").await,
+        server.webhook("MSG-LENTO-2", "second").await,
         StatusCode::OK
     );
-    let _ = wait_send(&servidor, 1).await;
+    let _ = wait_send(&server, 1).await;
     let respondidos = synapse.look(|g| g.respondidos);
     assert_eq!(
         respondidos, 0,
-        "a segunda resposta saiu antes de qualquer chamada lenta ao Synapse terminar"
+        "the second reply went out before any slow Synapse call finished"
     );
-    servidor.shutdown().await;
+    server.shutdown().await;
 }
 
 #[tokio::test]
 async fn synapse_return_drains_queue_in_order_without_duplicates() {
-    let mut synapse = Synapse::em(free_port());
+    let mut synapse = Synapse::r#in(free_port());
     let base = Base::new("volta");
-    base.ligar();
-    let process = module_process(&base, config_matrix(&synapse.endereco, 50));
+    base.enable();
+    let process = module_process(&base, config_matrix(&synapse.address, 50));
 
     let mut expected = Vec::new();
     for i in 0..5 {
@@ -1183,7 +1182,7 @@ async fn synapse_return_drains_queue_in_order_without_duplicates() {
             .expect("cursores")
             .messages,
         0,
-        "com o Synapse fora, o cursor não anda"
+        "with Synapse down, the cursor does not move"
     );
 
     synapse.boot();
@@ -1193,13 +1192,13 @@ async fn synapse_return_drains_queue_in_order_without_duplicates() {
     })
     .await;
 
-    let room = single_room(&synapse).expect("uma sala só");
+    let room = single_room(&synapse).expect("a single room");
     let texts = room_texts(&synapse, &room);
-    check_order(&texts, &expected).expect("ordem e uma vez só");
+    check_order(&texts, &expected).expect("order and only once");
     let raw = synapse.look(|g| g.raw_sends.len());
     assert!(
         raw >= expected.len(),
-        "cada mensagem foi tentada pelo menos uma vez"
+        "each message was attempted at least once"
     );
     process.crash();
     drop(synapse);
@@ -1208,22 +1207,22 @@ async fn synapse_return_drains_queue_in_order_without_duplicates() {
 #[tokio::test]
 async fn poison_message_is_isolated_and_queue_continues() {
     let synapse = Synapse::no_ar();
-    synapse.configure(|g| g.reject_text = Some("VENENO".to_owned()));
+    synapse.configure(|g| g.reject_text = Some("POISON".to_owned()));
     let base = Base::new("veneno");
-    base.ligar();
+    base.enable();
 
     let mut expected = Vec::new();
     base.client(&format!("primeira {}", marker(0)));
     expected.push(marker(0));
-    base.client(&format!("VENENO {}", marker(1)));
-    base.client(&format!("depois {}", marker(2)));
+    base.client(&format!("POISON {}", marker(1)));
+    base.client(&format!("after {}", marker(2)));
     expected.push(marker(2));
     base.agent_speaks(&format!("resposta {}", marker(3)));
     expected.push(marker(3));
 
-    let process = module_process(&base, config_matrix(&synapse.endereco, 50));
+    let process = module_process(&base, config_matrix(&synapse.address, 50));
     wait_until(
-        "as mensagens boas chegarem e a venenosa for isolada",
+        "the good messages arrive and the poisoned one is isolated",
         || {
             let failures = base.store.matrix().count_failures(base.org).unwrap_or(0);
             if failures != 1 {
@@ -1235,11 +1234,11 @@ async fn poison_message_is_isolated_and_queue_continues() {
     )
     .await;
 
-    let room = single_room(&synapse).expect("uma sala");
+    let room = single_room(&synapse).expect("one room");
     let texts = room_texts(&synapse, &room);
     assert!(
-        texts.iter().all(|text| !text.contains("VENENO")),
-        "a mensagem venenosa não entrou na sala"
+        texts.iter().all(|text| !text.contains("POISON")),
+        "the poisoned message did not enter the room"
     );
     check_order(&texts, &expected).expect("as boas saem na ordem");
 
@@ -1248,11 +1247,11 @@ async fn poison_message_is_isolated_and_queue_continues() {
         .matrix()
         .list_failures(base.org, 10)
         .expect("falhas");
-    assert_eq!(failures.len(), 1, "uma mensagem isolada");
-    let reason = failures[0].motivo.clone();
+    assert_eq!(failures.len(), 1, "one isolated message");
+    let reason = failures[0].reason.clone();
     assert!(
-        !reason.contains("VENENO") && !reason.contains("depois"),
-        "o motivo isolado é código curto, sem texto de cliente"
+        !reason.contains("POISON") && !reason.contains("after"),
+        "the isolated reason is a short code, without customer text"
     );
     process.crash();
     drop(synapse);
@@ -1262,8 +1261,8 @@ async fn poison_message_is_isolated_and_queue_continues() {
 async fn crash_during_room_creation_does_not_duplicate_room() {
     let synapse = Synapse::no_ar();
     let base = Base::new("c1");
-    base.ligar();
-    let config = config_matrix(&synapse.endereco, 50);
+    base.enable();
+    let config = config_matrix(&synapse.address, 50);
     let expected: Vec<String> = (0..3).map(marker).collect();
     base.client(&format!("primeira {}", marker(0)));
     base.agent_speaks(&format!("resposta {}", marker(1)));
@@ -1271,17 +1270,13 @@ async fn crash_during_room_creation_does_not_duplicate_room() {
 
     synapse.configure(|g| g.hold = Some(Hold::new(Target::CreateRoom, 1, None)));
     let first = module_process(&base, config.clone());
-    wait_until("o módulo pedir a criação da sala", || {
+    wait_until("the module requests the room creation", || {
         synapse.look(|g| g.chegou)
     })
     .await;
     first.crash();
 
-    assert_eq!(
-        synapse.look(|g| g.rooms.len()),
-        1,
-        "o Synapse criou uma sala"
-    );
+    assert_eq!(synapse.look(|g| g.rooms.len()), 1, "Synapse created a room");
     let line = base
         .store
         .matrix()
@@ -1289,12 +1284,12 @@ async fn crash_during_room_creation_does_not_duplicate_room() {
         .expect("linha");
     assert!(
         line.is_none_or(|room| !matches!(room.state, StateRoom::Ready)),
-        "a linha ainda não estava pronta na queda"
+        "the row was not ready yet on the crash"
     );
 
     synapse.configure(|g| g.hold = None);
     let second = module_process(&base, config);
-    wait_until("as três mensagens na sala", || {
+    wait_until("the three messages in the room", || {
         single_room(&synapse)
             .is_some_and(|room| check_order(&room_texts(&synapse, &room), &expected).is_ok())
     })
@@ -1302,9 +1297,9 @@ async fn crash_during_room_creation_does_not_duplicate_room() {
     second.crash();
 
     let rooms = synapse.look(|g| g.rooms.len());
-    assert_eq!(rooms, 1, "uma sala só depois da retomada");
+    assert_eq!(rooms, 1, "a single room after the resume");
     let aliases = synapse.look(|g| g.aliases.len());
-    assert_eq!(aliases, 1, "um alias só");
+    assert_eq!(aliases, 1, "a single alias");
     let room = single_room(&synapse).expect("sala");
     let recorded = base
         .store
@@ -1312,13 +1307,10 @@ async fn crash_during_room_creation_does_not_duplicate_room() {
         .room(base.org, base.conversation)
         .expect("linha")
         .expect("a conversa tem sala");
-    assert_eq!(
-        recorded.room_id, room,
-        "a linha aponta para a sala do Synapse"
-    );
+    assert_eq!(recorded.room_id, room, "the row points to the Synapse room");
     assert!(
         matches!(recorded.state, StateRoom::Ready),
-        "a linha termina pronta"
+        "the row ends ready"
     );
     drop(synapse);
 }
@@ -1327,8 +1319,8 @@ async fn crash_during_room_creation_does_not_duplicate_room() {
 async fn crash_during_mirror_send_does_not_duplicate() {
     let synapse = Synapse::no_ar();
     let base = Base::new("c3");
-    base.ligar();
-    let config = config_matrix(&synapse.endereco, 50);
+    base.enable();
+    let config = config_matrix(&synapse.address, 50);
     base.client(&format!("inicial {}", marker(0)));
     base.agent_speaks(&format!("resposta {}", marker(1)));
 
@@ -1342,7 +1334,7 @@ async fn crash_during_mirror_send_does_not_duplicate() {
     base.client(&format!("nova {}", marker(2)));
     synapse.configure(|g| g.hold = Some(Hold::new(Target::Send, 1, Some("[m02]"))));
     let second = module_process(&base, config.clone());
-    wait_until("o envio da mensagem nova chegar ao Synapse", || {
+    wait_until("the sending of the new message arrives at Synapse", || {
         synapse.look(|g| g.chegou)
     })
     .await;
@@ -1365,32 +1357,32 @@ async fn crash_during_mirror_send_does_not_duplicate() {
     .await;
     third.crash();
 
-    let tentativas = synapse.look(|g| {
+    let attempts = synapse.look(|g| {
         g.raw_sends
             .iter()
             .filter(|(_, text)| text.contains("[m02]"))
             .count()
     });
     assert!(
-        tentativas >= 2,
-        "a mensagem foi reenviada depois da queda ({tentativas} tentativas)"
+        attempts >= 2,
+        "the message was resent after the crash ({attempts} attempts)"
     );
     let room = single_room(&synapse).expect("sala");
     let texts = room_texts(&synapse, &room);
-    check_order(&texts, &expected).expect("uma vez só, na ordem");
+    check_order(&texts, &expected).expect("only once, in order");
     drop(synapse);
 }
 
 #[tokio::test]
 async fn crash_mid_invite_batch_finishes_without_loss() {
     let synapse = Synapse::no_ar();
-    let config = config_matrix(&synapse.endereco, 50);
+    let config = config_matrix(&synapse.address, 50);
     let base = Base::new("c2");
-    base.ligar();
-    let dados = build_space(&base, &synapse, &config);
+    base.enable();
+    let data = build_space(&base, &synapse, &config);
 
     synapse.configure(|g| g.hold = Some(Hold::new(Target::Invite, 3, None)));
-    let of_process = dados.clone();
+    let of_process = data.clone();
     let db = base.db();
     let rag = base.rag();
     let first = Hospedeiro::boot("posicionar", move |recebe| async move {
@@ -1400,31 +1392,31 @@ async fn crash_mid_invite_batch_finishes_without_loss() {
             _ = recebe => {}
         }
     });
-    wait_until("o terceiro convite chegar ao Synapse", || {
+    wait_until("the third invitation arrives at Synapse", || {
         synapse.look(|g| g.chegou)
     })
     .await;
     first.crash();
 
     synapse.configure(|g| g.hold = None);
-    let resultado = position_with(&dados, Arc::clone(&base.store), batch_limits())
+    let result = position_with(&data, Arc::clone(&base.store), batch_limits())
         .await
-        .expect("passagem seguinte");
+        .expect("next pass");
     assert!(
-        matches!(resultado, Position::Positioned { .. }),
-        "a passagem seguinte põe a sala no espaço: {resultado:?}"
+        matches!(result, Position::Positioned { .. }),
+        "the next pass puts the room in the space: {result:?}"
     );
-    let guests = room_invitees(&synapse, &dados.room);
-    for human in &dados.humans {
+    let guests = room_invitees(&synapse, &data.room);
+    for human in &data.humans {
         assert!(
             guests.contains(human),
-            "{human} ficou sem convite depois da queda"
+            "{human} was left without an invitation after the crash"
         );
     }
     assert_eq!(
         guests.len(),
-        dados.humans.len(),
-        "nenhum convite fora do espaço"
+        data.humans.len(),
+        "no invitation outside the space"
     );
     drop(synapse);
 }
@@ -1433,17 +1425,17 @@ async fn crash_mid_invite_batch_finishes_without_loss() {
 async fn crash_before_reply_record_writes_once() {
     let synapse = Synapse::no_ar();
     let base = Base::new("c4a");
-    base.ligar();
-    let config = config_matrix(&synapse.endereco, 50);
+    base.enable();
+    let config = config_matrix(&synapse.address, 50);
     let (_conversation, room) = room_ready_for_reply(&base);
-    let porta = free_port();
-    let listener = bind_port(porta);
-    let body = reply_transaction(&room, "$evento-c4a", "olá, o pedido saiu hoje");
+    let port = free_port();
+    let listener = bind_port(port);
+    let body = reply_transaction(&room, "$evento-c4a", "hello, the order went out today");
 
     synapse.configure(|g| g.hold = Some(Hold::new(Target::Profile, 1, None)));
     let first = receiver_process(&base, config.clone(), listener);
-    let send = tokio::spawn(send_transaction(porta, "TXN-C4A".to_owned(), body.clone()));
-    wait_until("o módulo ler o perfil do atendente", || {
+    let send = tokio::spawn(send_transaction(port, "TXN-C4A".to_owned(), body.clone()));
+    wait_until("the module reads the attendant profile", || {
         synapse.look(|g| g.chegou)
     })
     .await;
@@ -1453,17 +1445,17 @@ async fn crash_before_reply_record_writes_once() {
     assert_eq!(
         pending_queue(&base),
         0,
-        "antes do registro, nada entrou na fila"
+        "before the record, nothing entered the queue"
     );
 
     synapse.configure(|g| g.hold = None);
-    let second = receiver_process(&base, config, bind_port(porta));
-    let (status, _) = send_transaction(porta, "TXN-C4A".to_owned(), body).await;
-    assert_eq!(status, StatusCode::OK, "a retransmissão é aceita");
+    let second = receiver_process(&base, config, bind_port(port));
+    let (status, _) = send_transaction(port, "TXN-C4A".to_owned(), body).await;
+    assert_eq!(status, StatusCode::OK, "the retransmission is accepted");
     second.crash();
 
-    assert_eq!(pending_queue(&base), 1, "uma resposta na fila");
-    assert_eq!(human_replies(&base), 1, "uma mensagem do atendente gravada");
+    assert_eq!(pending_queue(&base), 1, "one reply in the queue");
+    assert_eq!(human_replies(&base), 1, "one attendant message written");
     drop(synapse);
 }
 
@@ -1471,47 +1463,47 @@ async fn crash_before_reply_record_writes_once() {
 async fn retransmission_after_crash_does_not_make_second_reply() {
     let synapse = Synapse::no_ar();
     let base = Base::new("c4b");
-    base.ligar();
-    let config = config_matrix(&synapse.endereco, 50);
+    base.enable();
+    let config = config_matrix(&synapse.address, 50);
     let (_conversation, room) = room_ready_for_reply(&base);
-    let porta = free_port();
+    let port = free_port();
     let body = reply_transaction(&room, "$evento-c4b", "pedido enviado");
 
-    let first = receiver_process(&base, config.clone(), bind_port(porta));
-    let (status, _) = send_transaction(porta, "TXN-C4B".to_owned(), body.clone()).await;
+    let first = receiver_process(&base, config.clone(), bind_port(port));
+    let (status, _) = send_transaction(port, "TXN-C4B".to_owned(), body.clone()).await;
     assert_eq!(status, StatusCode::OK);
     first.crash();
 
-    let second = receiver_process(&base, config, bind_port(porta));
-    let (status, _) = send_transaction(porta, "TXN-C4B".to_owned(), body).await;
+    let second = receiver_process(&base, config, bind_port(port));
+    let (status, _) = send_transaction(port, "TXN-C4B".to_owned(), body).await;
     assert_eq!(
         status,
         StatusCode::OK,
-        "a retransmissão é aceita depois da queda"
+        "the retransmission is accepted after the crash"
     );
     second.crash();
 
     assert_eq!(
         pending_queue(&base),
         1,
-        "a retransmissão não cria segunda entrada na fila"
+        "the retransmission does not create a second queue entry"
     );
-    assert_eq!(human_replies(&base), 1, "uma mensagem do atendente gravada");
+    assert_eq!(human_replies(&base), 1, "one attendant message written");
     drop(synapse);
 }
 
 #[tokio::test]
 async fn failed_invite_in_batch_is_redone_next_pass() {
     let synapse = Synapse::no_ar();
-    let config = config_matrix(&synapse.endereco, 50);
+    let config = config_matrix(&synapse.address, 50);
     let base = Base::new("convite-falho");
-    base.ligar();
-    let dados = build_space(&base, &synapse, &config);
+    base.enable();
+    let data = build_space(&base, &synapse, &config);
     synapse.configure(|g| g.fail_invite = Some(2));
 
-    let first = position_with(&dados, Arc::clone(&base.store), batch_limits())
+    let first = position_with(&data, Arc::clone(&base.store), batch_limits())
         .await
-        .expect("primeira passagem");
+        .expect("first pass");
     assert!(
         matches!(
             first,
@@ -1520,17 +1512,17 @@ async fn failed_invite_in_batch_is_redone_next_pass() {
                 ..
             }
         ),
-        "a primeira passagem registra um convite falho"
+        "the first pass records a failed invitation"
     );
-    let _ = position_with(&dados, Arc::clone(&base.store), batch_limits())
+    let _ = position_with(&data, Arc::clone(&base.store), batch_limits())
         .await
-        .expect("segunda passagem");
+        .expect("second pass");
 
-    let guests = room_invitees(&synapse, &dados.room);
-    for human in &dados.humans {
+    let guests = room_invitees(&synapse, &data.room);
+    for human in &data.humans {
         assert!(
             guests.contains(human),
-            "{human} não foi convidado: a passagem seguinte não refez o convite falho"
+            "{human} was not invited: the next pass did not redo the failed invitation"
         );
     }
     drop(synapse);
@@ -1554,7 +1546,7 @@ impl Mode {
 
     fn label(self) -> &'static str {
         match self {
-            Mode::NoModule => "sem_modulo",
+            Mode::NoModule => "without_module",
             Mode::SynapseDown => "modulo_synapse_fora",
             Mode::SynapseLento => "modulo_synapse_lento_5s",
             Mode::SynapseNoAr => "modulo_synapse_no_ar",
@@ -1563,10 +1555,10 @@ impl Mode {
 }
 
 fn recorded_replies(store: &Store, org: OrgId) -> usize {
-    let Ok(conversas) = store.conversations().list(org, None, Page::with_limit(50)) else {
+    let Ok(conversations) = store.conversations().list(org, None, Page::with_limit(50)) else {
         return 0;
     };
-    conversas
+    conversations
         .iter()
         .map(|conversation| {
             store
@@ -1594,8 +1586,8 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
     let config = match mode {
         Mode::NoModule => None,
         _ => {
-            base.ligar();
-            let mut sinapse = Synapse::em(free_port());
+            base.enable();
+            let mut sinapse = Synapse::r#in(free_port());
             match mode {
                 Mode::SynapseDown => {}
                 Mode::SynapseLento => {
@@ -1604,16 +1596,16 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
                 }
                 _ => sinapse.boot(),
             }
-            let config = config_matrix(&sinapse.endereco, 500);
+            let config = config_matrix(&sinapse.address, 500);
             synapse = Some(sinapse);
             Some(config)
         }
     };
-    let servidor = boot_server(&base, config, StartupSettings::defaults(), samples * 4).await;
-    let mut resultado = Vec::with_capacity(samples);
+    let server = boot_server(&base, config, StartupSettings::defaults(), samples * 4).await;
+    let mut result = Vec::with_capacity(samples);
     for i in 0..samples {
         let before = Instant::now();
-        let status = servidor
+        let status = server
             .webhook(&format!("MSG-MED-{round}-{i}"), &format!("pergunta {i}"))
             .await;
         assert_eq!(status, StatusCode::OK, "webhook aceito");
@@ -1621,30 +1613,30 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
         while recorded_replies(&base.store, base.org) < i + 1 {
             assert!(
                 wait_start.elapsed() < Duration::from_secs(30),
-                "a resposta {} não foi gravada",
+                "the reply {} was not written",
                 i + 1
             );
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
         let recorded = Instant::now();
-        let arrival = wait_send(&servidor, i).await;
-        resultado.push(Amostra {
+        let arrival = wait_send(&server, i).await;
+        result.push(Amostra {
             recorded_ms: recorded.duration_since(before).as_secs_f64() * 1000.0,
             send_ms: arrival.duration_since(before).as_secs_f64() * 1000.0,
         });
     }
-    let calls = servidor.llm_calls();
+    let calls = server.llm_calls();
     println!(
-        "{} rodada {round}: {calls} chamadas ao modelo falso para {samples} mensagens",
+        "{} round {round}: {calls} calls to the fake model for {samples} messages",
         mode.label()
     );
-    servidor.shutdown().await;
+    server.shutdown().await;
     drop(synapse);
-    resultado
+    result
 }
 
 #[tokio::test]
-#[ignore = "medição: rodar por scripts/measure-resilience.sh"]
+#[ignore = "measurement: run by scripts/measure-resilience.sh"]
 async fn measure_customer_first() {
     let rounds: usize = std::env::var("MX29_ROUNDS")
         .ok()
@@ -1654,7 +1646,7 @@ async fn measure_customer_first() {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(20);
-    let saida = std::env::var("MX29_CSV")
+    let output = std::env::var("MX29_CSV")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir().join("mx29-medicao.csv"));
 
@@ -1692,12 +1684,12 @@ async fn measure_customer_first() {
             recorded.len()
         ));
     }
-    fs::write(&saida, csv).expect("grava o CSV da medição");
+    fs::write(&output, csv).expect("writes the measurement CSV");
     println!("--- resumo ---");
     for line in &summary {
         println!("{line}");
     }
-    println!("CSV: {}", saida.display());
+    println!("CSV: {}", output.display());
 }
 
 #[derive(Clone)]
@@ -1731,11 +1723,11 @@ fn build_space(base: &Base, synapse: &Synapse, config: &MatrixConfig) -> SpaceDa
                 description: String::new(),
             },
         )
-        .expect("cria o departamento")
+        .expect("creates the department")
         .id;
-    let humans: Vec<String> = (0..5).map(|i| format!("@humano{i}:{SERVIDOR}")).collect();
-    let space = format!("!espaco-mx29:{SERVIDOR}");
-    let room = format!("!sala-mx29:{SERVIDOR}");
+    let humans: Vec<String> = (0..5).map(|i| format!("@humano{i}:{SERVER}")).collect();
+    let space = format!("!espaco-mx29:{SERVER}");
+    let room = format!("!sala-mx29:{SERVER}");
     let mut in_space: Vec<&str> = vec![bot.as_str()];
     in_space.extend(humans.iter().map(String::as_str));
     synapse.seed_room(
@@ -1750,11 +1742,11 @@ fn build_space(base: &Base, synapse: &Synapse, config: &MatrixConfig) -> SpaceDa
     base.store
         .matrix()
         .ensure_room(base.org, base.conversation, &room, None)
-        .expect("linha da sala");
+        .expect("room row");
     base.store
         .matrix()
         .mark_room_ready(base.org, base.conversation)
-        .expect("sala pronta");
+        .expect("room ready");
     SpaceData {
         org: base.org,
         conversation: base.conversation,
@@ -1764,32 +1756,30 @@ fn build_space(base: &Base, synapse: &Synapse, config: &MatrixConfig) -> SpaceDa
         department,
         department_name: "Vendas".to_owned(),
         humans,
-        url: synapse.endereco.clone(),
+        url: synapse.address.clone(),
         config: config.clone(),
     }
 }
 
 async fn position_with(
-    dados: &SpaceData,
+    data: &SpaceData,
     store: Arc<Store>,
-    limites: InviteLimits,
+    limits: InviteLimits,
 ) -> Result<Position, poph_matrix::spaces::SpaceError> {
-    let ids = GhostIds::of_config(&dados.config).expect("ids");
-    let agent: Ghost = ids
-        .agent(&dados.agent.to_string())
-        .expect("fantasma do agente");
+    let ids = GhostIds::of_config(&data.config).expect("ids");
+    let agent: Ghost = ids.agent(&data.agent.to_string()).expect("agent ghost");
     let spaces =
-        Spaces::with(matrix_customer(&dados.url), ids, SpaceStorePort(store)).with_limits(limites);
+        Spaces::with(matrix_customer(&data.url), ids, SpaceStorePort(store)).with_limits(limits);
     let room = RoomForSpace {
-        org: dados.org,
-        conversation: dados.conversation,
-        room: dados.room.clone(),
+        org: data.org,
+        conversation: data.conversation,
+        room: data.room.clone(),
         agent,
         department: Some(DepartmentSpace {
-            id: dados.department,
-            name: dados.department_name.clone(),
+            id: data.department,
+            name: data.department_name.clone(),
         }),
-        existing: Some(dados.space.clone()),
+        existing: Some(data.space.clone()),
     };
     spaces.place(&room).await
 }
@@ -1804,15 +1794,15 @@ fn room_invitees(synapse: &Synapse, room: &str) -> Vec<String> {
 }
 
 fn room_ready_for_reply(base: &Base) -> (ConversationId, String) {
-    let room = format!("!resposta-mx29:{SERVIDOR}");
+    let room = format!("!resposta-mx29:{SERVER}");
     base.store
         .matrix()
         .ensure_room(base.org, base.conversation, &room, None)
-        .expect("linha da sala");
+        .expect("room row");
     base.store
         .matrix()
         .mark_room_ready(base.org, base.conversation)
-        .expect("sala pronta");
+        .expect("room ready");
     (base.conversation, room)
 }
 
@@ -1822,18 +1812,18 @@ fn reply_transaction(room: &str, event: &str, text: &str) -> Value {
             "type": "m.room.message",
             "room_id": room,
             "event_id": event,
-            "sender": format!("@ana:{SERVIDOR}"),
+            "sender": format!("@ana:{SERVER}"),
             "content": { "msgtype": "m.text", "body": text }
         }]
     })
 }
 
-async fn send_transaction(endereco: SocketAddr, txn: String, body: Value) -> (StatusCode, Value) {
-    let url = format!("http://{endereco}/_matrix/app/v1/transactions/{txn}");
+async fn send_transaction(address: SocketAddr, txn: String, body: Value) -> (StatusCode, Value) {
+    let url = format!("http://{address}/_matrix/app/v1/transactions/{txn}");
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
-        .expect("cliente HTTP");
+        .expect("HTTP client");
     match http
         .put(url)
         .header(AUTHORIZATION, format!("Bearer {HS_TOKEN}"))

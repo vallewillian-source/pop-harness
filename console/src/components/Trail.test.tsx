@@ -2,78 +2,76 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { setLocale } from "../i18n";
 import { Trail, trail } from "../components/Trail";
 import { publishNameAgent } from "../components/nameAgent";
 
-const ORGS = [{ id: "org_1", name: "Clínica Aurora" }];
+const ORGS = [{ id: "org_1", name: "Aurora Clinic" }];
 
 afterEach(() => {
     cleanup();
     window.localStorage.removeItem("poph-console.locale");
-    setLocale("pt-BR");
 });
 
-describe("trilha (função)", () => {
-    it("em rota de agente tem três passos: organização, agente e aba", () => {
+describe("trail (function)", () => {
+    it("on an agent route there are three steps: organization, agent and tab", () => {
         const crumbs = trail("/orgs/org_1/agents/agt_1/instructions", ORGS, "Bia");
 
         expect(crumbs.map((crumb) => crumb.label)).toEqual([
-            "Clínica Aurora",
+            "Aurora Clinic",
             "Bia",
-            "Instruções",
+            "Instructions",
         ]);
-        expect(crumbs[0]?.para).toBe("/orgs/org_1");
-        expect(crumbs[1]?.para).toBe("/orgs/org_1/agents/agt_1");
-        expect(crumbs[2]?.para).toBeUndefined();
+        expect(crumbs[0]?.to).toBe("/orgs/org_1");
+        expect(crumbs[1]?.to).toBe("/orgs/org_1/agents/agt_1");
+        expect(crumbs[2]?.to).toBeUndefined();
     });
 
-    it("na raiz do agente o agente é a migalha atual, sem link", () => {
+    it("at the agent root the agent is the current crumb, with no link", () => {
         const crumbs = trail("/orgs/org_1/agents/agt_1", ORGS, "Bia");
 
-        expect(crumbs.map((crumb) => crumb.label)).toEqual(["Clínica Aurora", "Bia"]);
-        expect(crumbs[0]?.para).toBe("/orgs/org_1");
-        expect(crumbs[1]?.para).toBeUndefined();
+        expect(crumbs.map((crumb) => crumb.label)).toEqual(["Aurora Clinic", "Bia"]);
+        expect(crumbs[0]?.to).toBe("/orgs/org_1");
+        expect(crumbs[1]?.to).toBeUndefined();
     });
 
-    it("sem nome publicado, mostra Agente no lugar do nome", () => {
+    it("with no published name, shows Agent instead of the name", () => {
         const crumbs = trail("/orgs/org_1/agents/agt_1/model-jev", ORGS);
 
         expect(crumbs.map((crumb) => crumb.label)).toEqual([
-            "Clínica Aurora",
-            "Agente",
-            "Modelo e Jev",
+            "Aurora Clinic",
+            "Agent",
+            "Model and Jev",
         ]);
     });
 
-    it("a aba Chat de teste e as telas fora do agente mantêm os rótulos", () => {
-        expect(trail("/orgs/org_1/agents/agt_1/test-chat", ORGS, "Bia").map((m) => m.label)).toContain("Chat de teste");
+    it("the Test chat tab and the screens outside the agent keep their labels", () => {
+        expect(trail("/orgs/org_1/agents/agt_1/test-chat", ORGS, "Bia").map((m) => m.label)).toContain("Test chat");
         expect(trail("/orgs/org_1/structure", ORGS).map((m) => m.label)).toEqual([
-            "Organizações",
-            "Clínica Aurora",
-            "Estrutura",
+            "Organizations",
+            "Aurora Clinic",
+            "Structure",
         ]);
         expect(trail("/orgs/org_1/operacao", ORGS).map((m) => m.label)).toEqual([
-            "Organizações",
-            "Clínica Aurora",
-            "Saúde da instância",
+            "Organizations",
+            "Aurora Clinic",
+            "Instance health",
         ]);
     });
 
-    it("a lista de agentes da organização continua com Organizações e Agentes", () => {
+    it("the organization agent list keeps Organizations and Agents", () => {
         const crumbs = trail("/orgs/org_1/agents", ORGS);
 
         expect(crumbs.map((crumb) => crumb.label)).toEqual([
-            "Organizações",
-            "Clínica Aurora",
-            "Agentes",
+            "Organizations",
+            "Aurora Clinic",
+            "Agents",
         ]);
-        expect(crumbs[2]?.para).toBe("/orgs/org_1/agents");
+        expect(crumbs[2]?.to).toBe("/orgs/org_1/agents");
     });
 });
 
-describe("trilha (tela) com o nome publicado pela aba do agente", () => {
-    it("mostra o nome do agente da URL depois que a aba publica", () => {
+describe("trail (screen) with the name published by the agent tab", () => {
+    it("shows the agent name from the URL after the tab publishes it", () => {
         publishNameAgent("agt_1", "Bia");
         render(
             <MemoryRouter initialEntries={["/orgs/org_1/agents/agt_1/routing"]}>
@@ -82,24 +80,24 @@ describe("trilha (tela) com o nome publicado pela aba do agente", () => {
         );
 
         expect(screen.getByText("Bia")).toBeInTheDocument();
-        expect(screen.getByText("Roteamento")).toBeInTheDocument();
-        expect(screen.queryByText("Agente")).not.toBeInTheDocument();
+        expect(screen.getByText("Routing")).toBeInTheDocument();
+        expect(screen.queryByText("Agent")).not.toBeInTheDocument();
     });
 
-    it("não mostra o nome de outro agente: com a URL de outro id, cai no rótulo Agente", () => {
-        publishNameAgent("agt_9", "Outro agente");
+    it("does not show another agent name: with another id in the URL, falls back to the Agent label", () => {
+        publishNameAgent("agt_9", "Another agent");
         render(
             <MemoryRouter initialEntries={["/orgs/org_1/agents/agt_1/routing"]}>
                 <Trail orgs={ORGS} />
             </MemoryRouter>,
         );
 
-        expect(screen.getByText("Agente")).toBeInTheDocument();
-        expect(screen.queryByText("Outro agente")).not.toBeInTheDocument();
+        expect(screen.getByText("Agent")).toBeInTheDocument();
+        expect(screen.queryByText("Another agent")).not.toBeInTheDocument();
     });
 });
 
-describe("trilha curta (rota de agente) e prioridade de corte", () => {
+describe("short trail (agent route) and cut priority", () => {
     const ROUTE = "/orgs/org_1/agents/agt_1/instructions";
 
     function build() {
@@ -111,26 +109,26 @@ describe("trilha curta (rota de agente) e prioridade de corte", () => {
         );
     }
 
-    it("os três passos aparecem, na ordem do caminho", () => {
+    it("the three steps appear, in path order", () => {
         build();
         const steps = document.querySelectorAll(".poph-topbar__step");
         expect([...steps].map((step) => step.textContent?.replace("/", "").trim())).toEqual([
-            "Clínica Aurora",
+            "Aurora Clinic",
             "Bia",
-            "Instruções",
+            "Instructions",
         ]);
     });
 
-    it("organização e agente são links; a aba é a tela atual", () => {
+    it("organization and agent are links; the tab is the current screen", () => {
         build();
-        expect(screen.getByRole("link", { name: "Clínica Aurora" })).toHaveAttribute("href", "/orgs/org_1");
+        expect(screen.getByRole("link", { name: "Aurora Clinic" })).toHaveAttribute("href", "/orgs/org_1");
         expect(screen.getByRole("link", { name: "Bia" })).toHaveAttribute("href", "/orgs/org_1/agents/agt_1");
-        expect(screen.queryByRole("link", { name: "Instruções" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Instructions" })).not.toBeInTheDocument();
     });
 
-    it("a tela atual fica inteira: marcada como atual, sem title e sem encolher", () => {
+    it("the current screen stays whole: marked as current, with no title and no shrinking", () => {
         build();
-        const current = screen.getByText("Instruções");
+        const current = screen.getByText("Instructions");
         expect(current).toHaveClass("poph-topbar__current");
         expect(current).toHaveAttribute("aria-current", "page");
         expect(current).not.toHaveAttribute("title");
@@ -138,15 +136,15 @@ describe("trilha curta (rota de agente) e prioridade de corte", () => {
         expect((current.parentElement as HTMLElement).style.flexShrink).toBe("0");
     });
 
-    it("as migalhas anteriores levam o texto completo no title e encolhem por prioridade", () => {
+    it("the previous crumbs carry the full text in title and shrink by priority", () => {
         build();
         const steps = [...document.querySelectorAll<HTMLElement>(".poph-topbar__step")];
         expect(steps.map((step) => step.style.flexShrink)).toEqual(["2", "1", "0"]);
-        expect(screen.getByText("Clínica Aurora")).toHaveAttribute("title", "Clínica Aurora");
+        expect(screen.getByText("Aurora Clinic")).toHaveAttribute("title", "Aurora Clinic");
         expect(screen.getByText("Bia")).toHaveAttribute("title", "Bia");
     });
 
-    it("cada passo carrega o próprio separador, então esconder um passo não deixa '/' solto", () => {
+    it("each step carries its own separator, so hiding a step leaves no loose '/'", () => {
         build();
         const steps = [...document.querySelectorAll(".poph-topbar__step")];
         expect(steps[0]?.querySelector(".poph-topbar__separator")).toBeNull();
@@ -155,20 +153,20 @@ describe("trilha curta (rota de agente) e prioridade de corte", () => {
         }
     });
 
-    it("em caminho curto a última migalha também é a atual e não tem title", () => {
+    it("on a short path the last crumb is also the current one and has no title", () => {
         render(
             <MemoryRouter initialEntries={["/orgs/org_1/structure"]}>
                 <Trail orgs={ORGS} />
             </MemoryRouter>,
         );
-        const current = screen.getByText("Estrutura");
+        const current = screen.getByText("Structure");
         expect(current).toHaveAttribute("aria-current", "page");
         expect(current).not.toHaveAttribute("title");
     });
 });
 
-describe("marca da trilha do agente", () => {
-    it("em rota de agente a trilha leva a marca --agent", () => {
+describe("agent trail mark", () => {
+    it("on an agent route the trail carries the --agent mark", () => {
         render(
             <MemoryRouter initialEntries={["/orgs/org_1/agents/agt_1/instructions"]}>
                 <Trail orgs={ORGS} />
@@ -179,7 +177,7 @@ describe("marca da trilha do agente", () => {
         );
     });
 
-    it("na tela da organização e na lista de agentes a trilha fica sem a marca", () => {
+    it("on the organization screen and the agent list the trail has no mark", () => {
         for (const path of ["/orgs/org_1/structure", "/orgs/org_1/agents"]) {
             render(
                 <MemoryRouter initialEntries={[path]}>
@@ -194,18 +192,16 @@ describe("marca da trilha do agente", () => {
     });
 });
 
-describe("Trilha i18n", () => {
-    it("translates breadcrumbs and agent tabs to en-US", () => {
-        setLocale("en-US");
-
+describe("trail labels", () => {
+    it("translates the breadcrumbs and the agent tabs", () => {
         expect(trail("/orgs/org_1/agents/agt_1/model-jev", ORGS).map((m) => m.label)).toEqual([
-            "Clínica Aurora",
+            "Aurora Clinic",
             "Agent",
             "Model and Jev",
         ]);
         expect(trail("/orgs/org_1/operacao", ORGS).map((m) => m.label)).toEqual([
             "Organizations",
-            "Clínica Aurora",
+            "Aurora Clinic",
             "Instance health",
         ]);
 

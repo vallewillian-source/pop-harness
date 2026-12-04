@@ -1,0 +1,119 @@
+{
+  "harness": {
+    "aplicadas": [
+      {
+        "nome": "0001_schema_initial",
+        "versao": 1
+      },
+      {
+        "nome": "0002_inbox_next_attempt",
+        "versao": 2
+      },
+      {
+        "nome": "0003_message_origin_author",
+        "versao": 3
+      },
+      {
+        "nome": "0004_audit_log_matrix_user",
+        "versao": 4
+      },
+      {
+        "nome": "0005_tables_matrix",
+        "versao": 5
+      },
+      {
+        "nome": "0006_index_conversations_updated",
+        "versao": 6
+      },
+      {
+        "nome": "0007_matrix_cursor_message_id",
+        "versao": 7
+      },
+      {
+        "nome": "0008_conversation_client_name",
+        "versao": 8
+      },
+      {
+        "nome": "0009_matrix_failure_notices",
+        "versao": 9
+      },
+      {
+        "nome": "0010_matrix_rooms_client_name_mirrored",
+        "versao": 10
+      },
+      {
+        "nome": "0011_outbox_external_id",
+        "versao": 11
+      },
+      {
+        "nome": "0012_cases_and_events",
+        "versao": 12
+      },
+      {
+        "nome": "0013_flows_revisions_executions_and_effects",
+        "versao": 13
+      },
+      {
+        "nome": "0015_conversations_by_client",
+        "versao": 15
+      },
+      {
+        "nome": "0016_matrix_media_expiry",
+        "versao": 16
+      },
+      {
+        "nome": "0017_analytics_operational_summary",
+        "versao": 17
+      },
+      {
+        "nome": "0018_usage_tokens",
+        "versao": 18
+      },
+      {
+        "nome": "0019_site_conversations",
+        "versao": 19
+      },
+      {
+        "nome": "0020_flow_http_effects",
+        "versao": 20
+      },
+      {
+        "nome": "0021_adapter_conversations",
+        "versao": 21
+      },
+      {
+        "nome": "0022_adapter_turns",
+        "versao": 22
+      },
+      {
+        "nome": "0023_adapter_events",
+        "versao": 23
+      },
+      {
+        "nome": "0024_english_stored_values",
+        "versao": 24
+      },
+      {
+        "nome": "0025_org_external_tenant",
+        "versao": 25
+      },
+      {
+        "nome": "0026_english_columns",
+        "versao": 26
+      }
+    ],
+    "banco": "harness.db",
+    "caminho": "data/harness.db",
+    "version_after": 26,
+    "version_before": 0
+  },
+  "ja_estava_em_dia": false,
+  "rag": {
+    "aplicadas": [],
+    "banco": "rag.db",
+    "caminho": "data/rag.db",
+    "version_after": 0,
+    "version_before": 0
+  },
+  "report_version": 1
+}

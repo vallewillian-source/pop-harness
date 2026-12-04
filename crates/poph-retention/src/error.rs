@@ -1,11 +1,11 @@
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RetentionError {
-    #[error("retenção da org {org} inválida: {motivo}. Nada foi apagado nessa org.")]
-    InvalidConfig { org: String, motivo: String },
-    #[error("não existe org com o id {0}. Nada foi apagado.")]
+    #[error("invalid retention for org {org}: {reason}. Nothing was deleted in that org.")]
+    InvalidConfig { org: String, reason: String },
+    #[error("there is no org with the id {0}. Nothing was deleted.")]
     OrgNotFound(String),
-    #[error("falha no banco: {0}")]
+    #[error("database failure: {0}")]
     Database(String),
-    #[error("falha nos arquivos em {path}: {motivo}")]
-    Files { path: String, motivo: String },
+    #[error("file failure at {path}: {reason}")]
+    Files { path: String, reason: String },
 }

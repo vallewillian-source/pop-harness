@@ -1,0 +1,1049 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, SaltString};
+use poph_flows::engine::{Context, State as EngineState, execute_action};
+use poph_flows::ir::Destination;
+use poph_flows::{Ir, Limits, RuleEvaluator, compile};
+use poph_server::ServerState;
+use poph_server::flow_transition::transition_engine;
+use poph_store::{
+    Execution, NewConversation, NewFlow, NewRecord, RevisionPublication, Store, TransitionExtras,
+};
+use poph_types::config::GlobalTokenConfig;
+use poph_types::{
+    ActionActor, AgentId, ExecutionId, FlowId, HarnessConfig, OrgId, RecordId, RevisionId,
+};
+use rand_core::OsRng;
+use reqwest::{Client, Method, StatusCode};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+const TOKEN_GLOBAL: &str = "pophg_teste-global-fx30";
+
+const SCRIPT: &str = r#"flow(
+    id = "agendar",
+    name = "Schedule visit",
+    start = "collect",
+    trigger = trigger(
+        when = "The client wants to schedule a visit.",
+        not_when = "The client does not want to schedule.",
+        examples = ["I want to schedule"],
+    ),
+)
+
+step(
+    id = "collect",
+    name = "Collection",
+    actors = ["agent", "attendant"],
+    fields = [field("name", "Name", required = True)],
+    actions = [
+        action("registrar", "Record", actor = "agent", requires = ["name"], goes_to = "revisao"),
+        action("confirm", "Confirm", actor = "attendant", goes_to = "revisao"),
+    ],
+)
+
+step(
+    id = "revisao",
+    name = "Revision",
+    actors = ["attendant"],
+    actions = [
+        action("concluir", "Finish", actor = "attendant", goes_to = end("concluido", result = "Scheduled")),
+    ],
+)
+"#;
+
+fn hash_argon2(value: &str) -> String {
+    let sal = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(value.as_bytes(), &sal)
+        .expect("hash argon2")
+        .to_string()
+}
+
+fn parse_org(id: &str) -> OrgId {
+    id.parse().expect("id de org")
+}
+
+fn parse_agent(id: &str) -> AgentId {
+    id.parse().expect("agent id")
+}
+
+struct Scenario {
+    base: String,
+    client: Client,
+    directory: PathBuf,
+    store: Arc<Store>,
+    disable: Option<oneshot::Sender<()>>,
+}
+
+impl Scenario {
+    async fn new(label: &str) -> Self {
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let directory =
+            std::env::temp_dir().join(format!("poph-acoes-{label}-{}-{stamp}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(directory.join("dados")).expect("data folder");
+
+        let mut config = HarnessConfig::default();
+        config.data.directory = directory.join("dados");
+        config.server.port = 7483;
+        config.admin.global_tokens = vec![GlobalTokenConfig {
+            label: "teste".to_owned(),
+            hash: hash_argon2(TOKEN_GLOBAL),
+        }];
+        config.validate().expect("valid configuration");
+
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let state = ServerState::new(Arc::clone(&store), config).expect("server state");
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel();
+        tokio::spawn(async move {
+            let _ = poph_server::serve_at(listener, state, async {
+                let _ = signal.await;
+            })
+            .await;
+        });
+
+        let scenario = Self {
+            base: format!("http://{address}"),
+            client: Client::builder()
+                .timeout(Duration::from_secs(20))
+                .build()
+                .expect("HTTP client"),
+            directory,
+            store,
+            disable: Some(disable),
+        };
+        scenario.wait_until_up().await;
+        scenario
+    }
+
+    async fn wait_until_up(&self) {
+        let start = Instant::now();
+        loop {
+            match self
+                .client
+                .get(format!("{}/healthz", self.base))
+                .send()
+                .await
+            {
+                Ok(response) if response.status().is_success() => return,
+                _ if start.elapsed() < Duration::from_secs(10) => {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                other => panic!("server did not start: {other:?}"),
+            }
+        }
+    }
+
+    async fn send_request(
+        &self,
+        method: Method,
+        path: &str,
+        token: &str,
+        version: Option<u64>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = self
+            .client
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(token);
+        if let Some(version) = version {
+            request = request.header("If-Match", version.to_string());
+        }
+        if let Some(value) = body {
+            request = request.json(&value);
+        }
+        let response = request.send().await.expect("HTTP request");
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        let json = if text.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
+        };
+        (status, json)
+    }
+
+    async fn create_org(&self, slug: &str) -> String {
+        let (status, body) = self
+            .send_request(
+                Method::POST,
+                "/admin/v1/orgs",
+                TOKEN_GLOBAL,
+                None,
+                Some(json!({ "name": format!("Org {slug}"), "slug": slug })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
+        body["id"].as_str().expect("id da org").to_owned()
+    }
+
+    async fn create_token(&self, org: &str) -> String {
+        let (status, body) = self
+            .send_request(
+                Method::POST,
+                &format!("/admin/v1/orgs/{org}/tokens"),
+                TOKEN_GLOBAL,
+                None,
+                Some(json!({ "label": "token de teste" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "create token: {body}");
+        body["value"].as_str().expect("token value").to_owned()
+    }
+
+    async fn create_agent(&self, org: &str, token: &str, slug: &str) -> String {
+        let (status, body) = self
+            .send_request(
+                Method::POST,
+                &format!("/admin/v1/orgs/{org}/agents"),
+                token,
+                None,
+                Some(json!({ "name": format!("Agente {slug}"), "slug": slug })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "create agent: {body}");
+        body["id"].as_str().expect("agent id").to_owned()
+    }
+
+    fn released_flow(&self, org: &str, agent: &str, slug: &str) -> (FlowId, RevisionId) {
+        let (flow, revision) = self.published_flow(org, slug);
+        self.store
+            .flows()
+            .release(parse_org(org), parse_agent(agent), flow)
+            .expect("grants the flow to the agent");
+        (flow, revision)
+    }
+
+    fn published_flow(&self, org: &str, slug: &str) -> (FlowId, RevisionId) {
+        let org_id = parse_org(org);
+        let flow = self
+            .store
+            .flows()
+            .create(
+                org_id,
+                NewFlow {
+                    slug: slug.to_owned(),
+                    name: format!("Fluxo {slug}"),
+                    description: String::new(),
+                    draft_source: SCRIPT.to_owned(),
+                },
+            )
+            .expect("creates the flow");
+        let compiled = compile(SCRIPT, &Limits::default());
+        let ir = match compiled.ir() {
+            Ok(ir) => ir,
+            Err(errors) => panic!("invalid test script: {errors:?}"),
+        };
+        let revision = self
+            .store
+            .revisions()
+            .publish_revision(
+                org_id,
+                flow.id,
+                RevisionPublication {
+                    expected: flow.version,
+                    source: SCRIPT.to_owned(),
+                    definition_json: ir.to_json(),
+                    schema_version: Some(ir.schema_version),
+                    resolutions_json: "{}".to_owned(),
+                    actor_kind: "admin_token".to_owned(),
+                    actor_id: None,
+                },
+            )
+            .expect("publishes the revision");
+        (flow.id, revision.id)
+    }
+
+    fn standalone_case(&self, org: &str, agent: &str) -> RecordId {
+        self.store
+            .cases()
+            .create(
+                parse_org(org),
+                NewRecord {
+                    conversation_id: None,
+                    agent_id: parse_agent(agent),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(format!("cliente-ficticio-{}", uuid::Uuid::now_v7())),
+                },
+            )
+            .expect("creates the Case")
+            .id
+    }
+
+    fn case_with_conversation(
+        &self,
+        org: &str,
+        agent: &str,
+    ) -> (poph_store::Conversation, RecordId) {
+        let conversation = self
+            .store
+            .conversations()
+            .create(
+                parse_org(org),
+                NewConversation {
+                    agent_id: parse_agent(agent),
+                    integration_id: None,
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(format!("cliente-ficticio-{}", uuid::Uuid::now_v7())),
+                    target_department: None,
+                },
+            )
+            .expect("creates the conversation");
+        let case = self
+            .store
+            .cases()
+            .by_conversation(parse_org(org), conversation.id)
+            .expect("reads the Case")
+            .expect("the conversation has a Case")
+            .id;
+        (conversation, case)
+    }
+
+    fn case_version(&self, org: &str, case: RecordId) -> u64 {
+        self.store
+            .cases()
+            .get(parse_org(org), case)
+            .expect("reads the Case")
+            .version
+    }
+
+    fn execution(&self, org: &str, run: &str) -> Execution {
+        self.store
+            .executions()
+            .get(parse_org(org), run.parse().expect("execution id"))
+            .expect("reads the execution")
+    }
+
+    fn count_executions(&self, org: &str, case: RecordId) -> usize {
+        self.store
+            .executions()
+            .from_case(parse_org(org), case, 100)
+            .expect("lists the executions")
+            .len()
+    }
+
+    fn count_events(&self, org: &str, case: RecordId) -> usize {
+        self.store
+            .cases()
+            .events(parse_org(org), case, None, 500)
+            .expect("lista os eventos")
+            .len()
+    }
+
+    fn agent_acts(&self, org: &str, run: &str, action: &str, fields: Value, key: &str) {
+        let org_id = parse_org(org);
+        let run_id: ExecutionId = run.parse().expect("execution id");
+        let execution = self.execution(org, run);
+        let revision = self
+            .store
+            .revisions()
+            .get_by_id(org_id, execution.revision_id)
+            .expect("reads the revision");
+        let ir = Ir::from_json(&revision.definition_json).expect("revision IR");
+        let acting_actors = self
+            .store
+            .executions()
+            .stages(org_id, run_id)
+            .expect("reads the steps")
+            .iter()
+            .rev()
+            .find(|step| step.node_id == execution.current_node)
+            .map(|step| step.acting_actors.clone())
+            .unwrap_or_default();
+        let state = EngineState {
+            flow_id: ir.flow.id.clone(),
+            status: execution.status,
+            current_node: Destination::Step {
+                id: execution.current_node.clone(),
+            },
+            data: serde_json::from_str(&execution.data_json).expect("execution data"),
+            actors_who_acted: acting_actors,
+            result: None,
+            reason: None,
+            keys: BTreeMap::new(),
+        };
+        let evaluator = RuleEvaluator::without_functions();
+        let case_text = execution.case_id.to_string();
+        let context = Context::new(&evaluator)
+            .with_case(&case_text)
+            .with_client("cliente-ficticio");
+        let fields = fields.as_object().cloned().unwrap_or_default();
+        let result = execute_action(
+            &ir,
+            &state,
+            action,
+            &fields,
+            ActionActor::Agent,
+            Some(key),
+            &context,
+        )
+        .expect("o agente age na etapa");
+        self.store
+            .executions()
+            .apply_transition(
+                org_id,
+                run_id,
+                execution.version,
+                &transition_engine(&result),
+                key,
+                TransitionExtras {
+                    actor_ref: Some("agente-de-teste"),
+                    closed_by: None,
+                    close_reason: None,
+                },
+            )
+            .expect("writes the agent action");
+    }
+
+    async fn start_flow(
+        &self,
+        org: &str,
+        token: &str,
+        case: RecordId,
+        version: Option<u64>,
+        flow: FlowId,
+        key: &str,
+    ) -> (StatusCode, Value) {
+        self.send_request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{org}/cases/{case}/flow-runs"),
+            token,
+            version,
+            Some(json!({ "flow_id": flow.to_string(), "idempotency_key": key })),
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn action(
+        &self,
+        org: &str,
+        token: &str,
+        case: RecordId,
+        run: &str,
+        version: Option<u64>,
+        action: &str,
+        fields: Value,
+        key: &str,
+    ) -> (StatusCode, Value) {
+        self.send_request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{org}/cases/{case}/flow-runs/{run}/actions"),
+            token,
+            version,
+            Some(json!({ "action": action, "fields": fields, "idempotency_key": key })),
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn abandon(
+        &self,
+        org: &str,
+        token: &str,
+        case: RecordId,
+        run: &str,
+        version: Option<u64>,
+        reason: &str,
+        key: &str,
+    ) -> (StatusCode, Value) {
+        self.send_request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{org}/cases/{case}/flow-runs/{run}/abandon"),
+            token,
+            version,
+            Some(json!({ "reason": reason, "idempotency_key": key })),
+        )
+        .await
+    }
+
+    async fn close(
+        &self,
+        org: &str,
+        token: &str,
+        case: RecordId,
+        version: Option<u64>,
+    ) -> (StatusCode, Value) {
+        self.send_request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{org}/cases/{case}/close"),
+            token,
+            version,
+            None,
+        )
+        .await
+    }
+}
+
+impl Drop for Scenario {
+    fn drop(&mut self) {
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
+        }
+        let _ = fs::remove_dir_all(&self.directory);
+    }
+}
+
+fn code(body: &Value) -> &str {
+    body["code"].as_str().unwrap_or("")
+}
+
+struct Base {
+    org: String,
+    token: String,
+    agent: String,
+    flow: FlowId,
+}
+
+async fn base(c: &Scenario, slug: &str) -> Base {
+    let org = c.create_org(slug).await;
+    let token = c.create_token(&org).await;
+    let agent = c
+        .create_agent(&org, &token, &format!("agente-{slug}"))
+        .await;
+    let (flow, _revision) =
+        c.released_flow(&org, &agent, &format!("agendar_{}", slug.replace('-', "_")));
+    Base {
+        org,
+        token,
+        agent,
+        flow,
+    }
+}
+
+#[tokio::test]
+async fn start_requires_if_match_key_and_correct_version() {
+    let c = Scenario::new("inicio-exige").await;
+    let b = base(&c, "inicio-exige").await;
+    let case = c.standalone_case(&b.org, &b.agent);
+    let version = c.case_version(&b.org, case);
+
+    let (status, body) = c
+        .start_flow(&b.org, &b.token, case, None, b.flow, "chave-1")
+        .await;
+    assert_eq!(status, StatusCode::PRECONDITION_REQUIRED, "{body}");
+    assert_eq!(code(&body), "precondition_required");
+
+    let (status, body) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "   ")
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(code(&body), "validation_error");
+
+    let (status, body) = c
+        .start_flow(&b.org, &b.token, case, Some(version + 7), b.flow, "chave-1")
+        .await;
+    assert_eq!(status, StatusCode::PRECONDITION_FAILED, "{body}");
+    assert_eq!(code(&body), "version_conflict");
+    assert_eq!(c.count_executions(&b.org, case), 0, "nada foi aberto");
+}
+
+#[tokio::test]
+async fn start_on_closed_case_returns_409() {
+    let c = Scenario::new("ficha-fechada").await;
+    let b = base(&c, "ficha-fechada").await;
+    let case = c.standalone_case(&b.org, &b.agent);
+    c.store
+        .cases()
+        .close_without_conversation(parse_org(&b.org), case, 1, "encerrada no teste")
+        .expect("fecha a Ficha");
+    let version = c.case_version(&b.org, case);
+
+    let (status, body) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "chave-1")
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(code(&body), "case_closed");
+    assert_eq!(c.count_executions(&b.org, case), 0);
+}
+
+#[tokio::test]
+async fn unreleased_flow_returns_403_and_opens_no_execution() {
+    let c = Scenario::new("not-released").await;
+    let b = base(&c, "not-released").await;
+    let (other, _) = c.published_flow(&b.org, "no_permission");
+    let case = c.standalone_case(&b.org, &b.agent);
+    let version = c.case_version(&b.org, case);
+
+    let (status, body) = c
+        .start_flow(&b.org, &b.token, case, Some(version), other, "chave-1")
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(code(&body), "flow_not_allowed");
+    assert_eq!(c.count_executions(&b.org, case), 0);
+}
+
+#[tokio::test]
+async fn repeating_start_key_does_not_duplicate_even_after_finishing() {
+    let c = Scenario::new("inicio-repetido").await;
+    let b = base(&c, "inicio-repetido").await;
+    let case = c.standalone_case(&b.org, &b.agent);
+    let version = c.case_version(&b.org, case);
+
+    let (status, first) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "open-visit")
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let run = first["id"].as_str().expect("execution id").to_owned();
+    let events = c.count_events(&b.org, case);
+
+    let (status, repeated) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "open-visit")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{repeated}");
+    assert_eq!(repeated["id"], first["id"]);
+    assert_eq!(repeated["repeated"], json!(true));
+    assert_eq!(c.count_executions(&b.org, case), 1);
+    assert_eq!(c.count_events(&b.org, case), events, "no new event");
+
+    let (status, _) = c
+        .abandon(
+            &b.org,
+            &b.token,
+            case,
+            &run,
+            Some(c.execution(&b.org, &run).version),
+            "cliente desistiu",
+            "parar-visita",
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, after) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "open-visit")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert_eq!(after["id"], first["id"]);
+    assert_eq!(c.count_executions(&b.org, case), 1, "no new execution");
+}
+
+#[tokio::test]
+async fn attendant_confirms_agent_completes_and_attendant_concludes() {
+    let c = Scenario::new("criterio-auto").await;
+    let b = base(&c, "criterio-auto").await;
+    let case = c.standalone_case(&b.org, &b.agent);
+    let version = c.case_version(&b.org, case);
+    let (_, opened) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "abrir")
+        .await;
+    let run = opened["id"].as_str().expect("id").to_owned();
+
+    let (status, partial) = c
+        .action(
+            &b.org,
+            &b.token,
+            case,
+            &run,
+            Some(c.execution(&b.org, &run).version),
+            "confirm",
+            json!({}),
+            "atendente-confirma",
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{partial}");
+    assert_eq!(partial["current_node"], json!("collect"), "{partial}");
+    assert_eq!(partial["steps"][0]["status"], json!("partial"), "{partial}");
+
+    c.agent_acts(
+        &b.org,
+        &run,
+        "registrar",
+        json!({ "name": "Ana Test" }),
+        "agente-registra",
+    );
+    assert_eq!(c.execution(&b.org, &run).current_node, "revisao");
+
+    let (status, completed) = c
+        .action(
+            &b.org,
+            &b.token,
+            case,
+            &run,
+            Some(c.execution(&b.org, &run).version),
+            "concluir",
+            json!({}),
+            "atendente-conclui",
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{completed}");
+    assert_eq!(completed["status"], json!("completed"), "{completed}");
+    assert_eq!(completed["result"], json!("Scheduled"));
+}
+
+#[tokio::test]
+async fn attendant_agent_race_returns_412_and_writes_nothing() {
+    let c = Scenario::new("corrida").await;
+    let b = base(&c, "corrida").await;
+    let case = c.standalone_case(&b.org, &b.agent);
+    let version = c.case_version(&b.org, case);
+    let (_, opened) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "abrir")
+        .await;
+    let run = opened["id"].as_str().expect("id").to_owned();
+    let read_version = c.execution(&b.org, &run).version;
+
+    c.agent_acts(
+        &b.org,
+        &run,
+        "registrar",
+        json!({ "name": "Bia Teste" }),
+        "agente-primeiro",
+    );
+    let events = c.count_events(&b.org, case);
+
+    let (status, body) = c
+        .action(
+            &b.org,
+            &b.token,
+            case,
+            &run,
+            Some(read_version),
+            "confirm",
+            json!({}),
+            "atendente-atrasado",
+        )
+        .await;
+    assert_eq!(status, StatusCode::PRECONDITION_FAILED, "{body}");
+    assert_eq!(code(&body), "version_conflict");
+    assert_eq!(
+        c.count_events(&b.org, case),
+        events,
+        "the refusal did not write an event"
+    );
+    assert_eq!(c.execution(&b.org, &run).current_node, "collect");
+}
+
+#[tokio::test]
+async fn repeating_action_key_returns_same_without_new_event() {
+    let c = Scenario::new("acao-repetida").await;
+    let b = base(&c, "acao-repetida").await;
+    let case = c.standalone_case(&b.org, &b.agent);
+    let version = c.case_version(&b.org, case);
+    let (_, opened) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "abrir")
+        .await;
+    let run = opened["id"].as_str().expect("id").to_owned();
+    let read_version = c.execution(&b.org, &run).version;
+
+    let (status, first) = c
+        .action(
+            &b.org,
+            &b.token,
+            case,
+            &run,
+            Some(read_version),
+            "confirm",
+            json!({}),
+            "confirms-once",
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let events = c.count_events(&b.org, case);
+    let version_after = c.execution(&b.org, &run).version;
+
+    let (status, repeated) = c
+        .action(
+            &b.org,
+            &b.token,
+            case,
+            &run,
+            Some(read_version),
+            "confirm",
+            json!({}),
+            "confirms-once",
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{repeated}");
+    assert_eq!(repeated["repeated"], json!(true));
+    assert_eq!(c.count_events(&b.org, case), events, "no new event");
+    assert_eq!(
+        c.execution(&b.org, &run).version,
+        version_after,
+        "version did not move"
+    );
+}
+
+#[tokio::test]
+async fn repeating_open_after_closing_case_returns_same() {
+    let c = Scenario::new("start-then-close").await;
+    let b = base(&c, "start-then-close").await;
+    let case = c.standalone_case(&b.org, &b.agent);
+    let version = c.case_version(&b.org, case);
+
+    let (status, first) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "open-visit")
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+
+    let (status, body) = c.close(&b.org, &b.token, case, Some(version)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let events = c.count_events(&b.org, case);
+
+    let (status, repeated) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "open-visit")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{repeated}");
+    assert_eq!(repeated["id"], first["id"]);
+    assert_eq!(repeated["repeated"], json!(true));
+    assert_eq!(c.count_executions(&b.org, case), 1);
+    assert_eq!(c.count_events(&b.org, case), events, "no new event");
+
+    let (status, body) = c
+        .start_flow(
+            &b.org,
+            &b.token,
+            case,
+            Some(version),
+            b.flow,
+            "other-opening",
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
+#[tokio::test]
+async fn agent_only_action_called_by_attendant_returns_409() {
+    let c = Scenario::new("acao-restrita").await;
+    let b = base(&c, "acao-restrita").await;
+    let case = c.standalone_case(&b.org, &b.agent);
+    let version = c.case_version(&b.org, case);
+    let (_, opened) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "abrir")
+        .await;
+    let run = opened["id"].as_str().expect("id").to_owned();
+    let read_version = c.execution(&b.org, &run).version;
+
+    let (status, body) = c
+        .action(
+            &b.org,
+            &b.token,
+            case,
+            &run,
+            Some(read_version),
+            "registrar",
+            json!({ "name": "Carla Teste" }),
+            "atendente-tenta-agente",
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(code(&body), "invalid_action");
+    assert_eq!(
+        c.execution(&b.org, &run).version,
+        read_version,
+        "nothing changed"
+    );
+}
+
+#[tokio::test]
+async fn abandon_stores_reason_and_repeating_key_does_not_repeat_event() {
+    let c = Scenario::new("abandono").await;
+    let b = base(&c, "abandono").await;
+    let case = c.standalone_case(&b.org, &b.agent);
+    let version = c.case_version(&b.org, case);
+    let (_, opened) = c
+        .start_flow(&b.org, &b.token, case, Some(version), b.flow, "abrir")
+        .await;
+    let run = opened["id"].as_str().expect("id").to_owned();
+    let read_version = c.execution(&b.org, &run).version;
+
+    let (status, body) = c
+        .abandon(
+            &b.org,
+            &b.token,
+            case,
+            &run,
+            Some(read_version),
+            "",
+            "without-reason",
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let (status, body) = c
+        .abandon(
+            &b.org,
+            &b.token,
+            case,
+            &run,
+            Some(read_version),
+            "cliente desistiu",
+            "stop",
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], json!("abandoned"));
+    assert_eq!(body["end_reason"], json!("cliente desistiu"));
+    let events = c.count_events(&b.org, case);
+
+    let (status, repeated) = c
+        .abandon(
+            &b.org,
+            &b.token,
+            case,
+            &run,
+            Some(read_version),
+            "cliente desistiu",
+            "stop",
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{repeated}");
+    assert_eq!(repeated["repeated"], json!(true));
+    assert_eq!(c.count_events(&b.org, case), events, "no new event");
+}
+
+#[tokio::test]
+async fn close_closes_conversation_case_and_abandons_execution() {
+    let c = Scenario::new("close-conversa").await;
+    let org = c.create_org("close-conversa").await;
+    let token = c.create_token(&org).await;
+    let agent = c.create_agent(&org, &token, "agente-close").await;
+    let (flow, _) = c.released_flow(&org, &agent, "agendar_close");
+    let (conversation, case) = c.case_with_conversation(&org, &agent);
+    let version = c.case_version(&org, case);
+    let (status, opened) = c
+        .start_flow(&org, &token, case, Some(version), flow, "abrir")
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{opened}");
+    let run = opened["id"].as_str().expect("id").to_owned();
+
+    let (status, body) = c.close(&org, &token, case, Some(version + 3)).await;
+    assert_eq!(status, StatusCode::PRECONDITION_FAILED, "{body}");
+    assert_eq!(c.execution(&org, &run).status.as_text(), "active");
+
+    let (status, body) = c.close(&org, &token, case, Some(version)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], json!("closed"));
+
+    let conversation_after = c
+        .store
+        .conversations()
+        .get(parse_org(&org), conversation.id)
+        .expect("reads the conversation");
+    assert_eq!(conversation_after.status.as_text(), "closed");
+    let execution = c.execution(&org, &run);
+    assert_eq!(execution.status.as_text(), "abandoned");
+    assert_eq!(
+        execution.end_reason.as_deref(),
+        Some("atendimento_encerrado")
+    );
+
+    let events = c.count_events(&org, case);
+    let (status, body) = c.close(&org, &token, case, Some(version)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(c.count_events(&org, case), events);
+}
+
+#[tokio::test]
+async fn close_without_conversation_closes_only_case() {
+    let c = Scenario::new("close-avulsa").await;
+    let b = base(&c, "close-avulsa").await;
+    let case = c.standalone_case(&b.org, &b.agent);
+    let version = c.case_version(&b.org, case);
+
+    let (status, body) = c.close(&b.org, &b.token, case, Some(version + 3)).await;
+    assert_eq!(status, StatusCode::PRECONDITION_FAILED, "{body}");
+
+    let (status, body) = c.close(&b.org, &b.token, case, Some(version)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], json!("closed"));
+    assert_eq!(body["closed_reason"], json!("closed by the administrator"));
+
+    let (status, body) = c.close(&b.org, &b.token, case, Some(version)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
+#[tokio::test]
+async fn action_routes_isolated_by_org_and_case() {
+    let c = Scenario::new("isolamento").await;
+    let a = base(&c, "iso-a").await;
+    let b = base(&c, "iso-b").await;
+    let case_a = c.standalone_case(&a.org, &a.agent);
+    let case_a2 = c.standalone_case(&a.org, &a.agent);
+    let version_a = c.case_version(&a.org, case_a);
+    let (_, opened) = c
+        .start_flow(&a.org, &a.token, case_a, Some(version_a), a.flow, "abrir")
+        .await;
+    let run_a = opened["id"].as_str().expect("id").to_owned();
+    let run_version = c.execution(&a.org, &run_a).version;
+
+    let (status, body) = c
+        .start_flow(
+            &b.org,
+            &b.token,
+            case_a,
+            Some(version_a),
+            a.flow,
+            "other-org",
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, body) = c.close(&b.org, &b.token, case_a, Some(version_a)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, body) = c
+        .action(
+            &b.org,
+            &b.token,
+            case_a,
+            &run_a,
+            Some(run_version),
+            "confirm",
+            json!({}),
+            "other-org-action",
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, body) = c
+        .abandon(
+            &b.org,
+            &b.token,
+            case_a,
+            &run_a,
+            Some(run_version),
+            "x",
+            "other-org-ab",
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+
+    let (status, body) = c
+        .start_flow(
+            &a.org,
+            &b.token,
+            case_a,
+            Some(version_a),
+            a.flow,
+            "caminho-alheio",
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let version_a2 = c.case_version(&a.org, case_a2);
+    let (status, body) = c
+        .action(
+            &a.org,
+            &a.token,
+            case_a2,
+            &run_a,
+            Some(run_version),
+            "confirm",
+            json!({}),
+            "other-case",
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(c.execution(&a.org, &run_a).version, run_version);
+    let _ = version_a2;
+}

@@ -49,9 +49,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS rag_trechos_fts USING fts5(
     tokenize = 'unicode61 remove_diacritics 2'
 );
 
--- Produtos (HR-18): mesmas estruturas da base de conhecimento, em tabelas próprias para as duas
--- buscas não se misturarem. Só o que casa por texto entra aqui: preço e condições vêm do registro
--- no `harness.db` na hora da resposta, então mudar preço não pede reindexação.
 CREATE TABLE IF NOT EXISTS rag_produtos (
     org_id TEXT NOT NULL,
     agente_id TEXT NOT NULL,
@@ -94,7 +91,7 @@ pub fn database_error(error: rusqlite::Error) -> RagError {
 pub fn open_database(path: &Path) -> Result<Connection, RagError> {
     if let Some(directory) = path.parent() {
         std::fs::create_dir_all(directory).map_err(|error| {
-            RagError::File(format!("não consegui criar a pasta do rag.db: {error}"))
+            RagError::File(format!("could not create the rag.db folder: {error}"))
         })?;
     }
     let conn = Connection::open(path).map_err(database_error)?;
@@ -112,14 +109,14 @@ pub fn open_database(path: &Path) -> Result<Connection, RagError> {
 
 pub fn identity_metadata(identity: &ModelIdentity) -> BTreeMap<String, String> {
     [
-        ("esquema", SCHEMA_VERSION.to_owned()),
-        ("nome_modelo", identity.name.to_owned()),
-        ("quantizacao", identity.quantization.to_owned()),
-        ("dimensao", identity.dimension.to_string()),
-        ("janela_tokens", identity.token_window.to_string()),
-        ("sha256_modelo", identity.model_sha256.clone()),
-        ("sha256_tokenizador", identity.tokenizer_sha256.clone()),
-        ("versao_chunker", identity.chunker_version.to_owned()),
+        ("schema", SCHEMA_VERSION.to_owned()),
+        ("model_name", identity.name.to_owned()),
+        ("quantization", identity.quantization.to_owned()),
+        ("dimension", identity.dimension.to_string()),
+        ("token_window", identity.token_window.to_string()),
+        ("model_sha256", identity.model_sha256.clone()),
+        ("tokenizer_sha256", identity.tokenizer_sha256.clone()),
+        ("chunker_version", identity.chunker_version.to_owned()),
     ]
     .into_iter()
     .map(|(key, value)| (key.to_owned(), value))

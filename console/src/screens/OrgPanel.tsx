@@ -21,8 +21,8 @@ import type { TranslationKey } from "../i18n/catalog";
 import { formatDateTime } from "../i18n/format";
 import "../styles/org-panel.css";
 
-function labelStatus(situacao: string): string {
-    switch (situacao) {
+function labelStatus(situation: string): string {
+    switch (situation) {
         case "active":
             return translate("orgs.statusActive");
         case "inactive":
@@ -30,12 +30,12 @@ function labelStatus(situacao: string): string {
         case "archived":
             return translate("orgs.statusArchived");
         default:
-            return situacao;
+            return situation;
     }
 }
 
-function toneStatus(situacao: string): string {
-    return situacao === "active" ? "poph-status--active" : "poph-status--inactive";
+function toneStatus(situation: string): string {
+    return situation === "active" ? "poph-status--active" : "poph-status--inactive";
 }
 
 function longDate(ms: number): string {
@@ -54,10 +54,10 @@ function configRetention(org: Org): string {
     return translate("orgs.retentionInstanceDefault");
 }
 
-function Property({ chave, value, mono }: { chave: string; value: string; mono?: boolean }) {
+function Property({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
     return (
         <div className="poph-property">
-            <dt className="poph-property__key">{chave}</dt>
+            <dt className="poph-property__key">{label}</dt>
             <dd
                 className={
                     mono
@@ -127,9 +127,9 @@ export function OrgPanel() {
             );
             setOrg(response);
         } catch (failure) {
-            const mensagem =
+            const message =
                 failure instanceof Error ? failure.message : t("orgs.panelLoadFailed");
-            setError(mensagem);
+            setError(message);
             setErrorDetail(`GET /admin/v1/orgs/${orgId}`);
         } finally {
             setLoading(false);
@@ -184,25 +184,25 @@ export function OrgPanel() {
 
     const shortcuts = [
         {
-            chave: "estrutura",
+            key: "estrutura",
             title: t("orgs.structureShortcutTitle"),
-            descricao: t("orgs.structureShortcutDescription"),
+            description: t("orgs.structureShortcutDescription"),
             note: t("orgs.structureShortcutNote"),
             label: t("orgs.structureShortcutAction"),
             path: `/orgs/${org.id}/structure`,
         },
         {
-            chave: "produtos",
+            key: "products",
             title: t("orgs.productsShortcutTitle"),
-            descricao: t("orgs.productsShortcutDescription"),
+            description: t("orgs.productsShortcutDescription"),
             note: t("orgs.productsShortcutNote"),
             label: t("orgs.productsShortcutAction"),
             path: `/orgs/${org.id}/products`,
         },
         {
-            chave: "agentes",
+            key: "agents",
             title: t("orgs.agentsShortcutTitle"),
-            descricao: t("orgs.agentsShortcutDescription"),
+            description: t("orgs.agentsShortcutDescription"),
             note: t("orgs.agentsShortcutNote"),
             label: t("orgs.agentsShortcutAction"),
             path: `/orgs/${org.id}/agents`,
@@ -267,23 +267,19 @@ export function OrgPanel() {
                 <Section title={t("orgs.panelSummary")}>
                     <p className="poph-org-panel__help">{t("orgs.panelSummaryHelp")}</p>
                     <dl className="poph-properties">
-                        <Property chave={t("orgs.panelId")} value={org.id} mono />
-                        <Property chave={t("orgs.panelSlug")} value={org.slug} mono />
-                        <Property
-                            chave={t("orgs.panelStatus")}
+                        <Property label={t("orgs.panelId")} value={org.id} mono />
+                        <Property label={t("orgs.panelSlug")} value={org.slug} mono />
+                        <Property label={t("orgs.panelStatus")}
                             value={labelStatus(org.status)}
                         />
-                        <Property chave={t("orgs.panelVersion")} value={`v${org.version}`} mono />
-                        <Property
-                            chave={t("orgs.inspectorRetention")}
+                        <Property label={t("orgs.panelVersion")} value={`v${org.version}`} mono />
+                        <Property label={t("orgs.inspectorRetention")}
                             value={configRetention(org)}
                         />
-                        <Property
-                            chave={t("orgs.inspectorCreatedAt")}
+                        <Property label={t("orgs.inspectorCreatedAt")}
                             value={longDate(org.created_at)}
                         />
-                        <Property
-                            chave={t("orgs.panelLastChange")}
+                        <Property label={t("orgs.panelLastChange")}
                             value={longDate(org.updated_at)}
                         />
                     </dl>
@@ -292,12 +288,12 @@ export function OrgPanel() {
                 <Section title={t("orgs.panelShortcutsTitle")}>
                     <ul className="poph-org-panel__shortcuts">
                         {shortcuts.map((shortcut) => (
-                            <li key={shortcut.chave} className="poph-org-panel__shortcut">
+                            <li key={shortcut.key} className="poph-org-panel__shortcut">
                                 <div className="poph-org-panel__shortcut-text">
                                     <span className="poph-org-panel__shortcut-title">
                                         {shortcut.title}
                                     </span>
-                                    <span className="poph-org-panel__help">{shortcut.descricao}</span>
+                                    <span className="poph-org-panel__help">{shortcut.description}</span>
                                     <span className="poph-org-panel__note">{shortcut.note}</span>
                                 </div>
                                 <Link to={shortcut.path} className="poph-org-panel__shortcut-link">
@@ -350,7 +346,7 @@ export function OrgPanel() {
                 opened={deleting}
                 onClose={() => setDeleting(false)}
                 title={t("orgs.deleteOrgTitle")}
-                descricao={t("orgs.deleteOrgDescription", { name: org.name })}
+                description={t("orgs.deleteOrgDescription", { name: org.name })}
                 resource={org.slug}
                 labelResource={t("orgs.deleteOrgResourceLabel")}
                 labelConfirm={t("orgs.deleteOrgConfirm")}
@@ -361,7 +357,7 @@ export function OrgPanel() {
                         {t("orgs.deleteOrgConsequence")}
                     </p>
                 }
-                onConfirm={(forcar) => deleteOrg(org.id, forcar)}
+                onConfirm={(force) => deleteOrg(org.id, force)}
                 onDelete={() => navigate("/orgs")}
             />
         </>

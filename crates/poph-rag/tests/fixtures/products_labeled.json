@@ -1,0 +1,110 @@
+{
+  "products": [
+    {
+      "id": "cockroaches",
+      "name": "Cockroach pest control",
+      "aliases": ["cockroaches", "cockroach", "roach control"],
+      "description": "Gel and spraying treatment to eliminate cockroaches in apartments and houses, with warranty.",
+      "tags": ["pest control", "insect", "kitchen"]
+    },
+    {
+      "id": "termites",
+      "name": "Termite pest control",
+      "aliases": ["termites", "termite", "termite treatment"],
+      "description": "Insecticide application and chemical barrier against termites in furniture, ceilings and wooden structures.",
+      "tags": ["termite", "wood", "furniture"]
+    },
+    {
+      "id": "rats",
+      "name": "Rat control",
+      "aliases": ["rats", "rat", "rodents", "mice"],
+      "description": "Rodent control with safe bait in indoor and outdoor areas, with no risk to children and animals.",
+      "tags": ["rodent", "pest control"]
+    },
+    {
+      "id": "mosquitoes",
+      "name": "Mosquito control",
+      "aliases": ["mosquitoes", "mosquito", "aedes"],
+      "description": "Fogging against mosquitoes and elimination of dengue breeding sites in yards and common areas.",
+      "tags": ["mosquito", "dengue", "fogging"]
+    },
+    {
+      "id": "ants",
+      "name": "Ant pest control",
+      "aliases": ["ants", "ant", "ant nest"],
+      "description": "Treatment for ants in the kitchen, garden and ceilings, with bait and localized spraying.",
+      "tags": ["ant", "garden"]
+    },
+    {
+      "id": "scorpions",
+      "name": "Scorpion control",
+      "aliases": ["scorpions", "scorpion"],
+      "description": "Treatment for scorpions in lots and homes, with an active search for shelters.",
+      "tags": ["scorpion", "venomous"]
+    },
+    {
+      "id": "fleas",
+      "name": "Flea pest control",
+      "aliases": ["fleas", "flea"],
+      "description": "Treatment for fleas in homes with pets, on floors, rugs and sofas.",
+      "tags": ["flea", "pet"]
+    },
+    {
+      "id": "water-tank",
+      "name": "Water tank sanitization",
+      "aliases": ["water tank", "tank cleaning", "caixa dagua"],
+      "description": "Cleaning and disinfection of the residential water tank, with a potability report.",
+      "tags": ["water tank", "cleaning", "plumbing"]
+    },
+    {
+      "id": "drain-unclogging",
+      "name": "Sink unclogging",
+      "aliases": ["clogged sink", "drain", "clogged drain"],
+      "description": "Sink and drain unclogging with rotating equipment, without breaking the countertop.",
+      "tags": ["clog", "plumbing"]
+    },
+    {
+      "id": "pigeons",
+      "name": "Pigeon control",
+      "aliases": ["pigeons", "pigeon"],
+      "description": "Installation of nets and spikes to keep pigeons away from balconies, roofs and awnings.",
+      "tags": ["pigeon", "bird"]
+    },
+    {
+      "id": "bedbugs",
+      "name": "Bedbug pest control",
+      "aliases": ["bedbugs", "bedbug"],
+      "description": "Treatment for bedbugs in mattresses, beds and upholstery, in two applications.",
+      "tags": ["bedbug", "bed", "upholstery"]
+    },
+    {
+      "id": "spiders",
+      "name": "Spider pest control",
+      "aliases": ["spiders", "spider", "brown spider"],
+      "description": "Treatment for spiders in homes, with attention to the brown spider in clothes and shoes.",
+      "tags": ["spider", "venomous"]
+    }
+  ],
+  "queries": [
+    {"query": "cockroach", "expected": ["cockroaches"]},
+    {"query": "apartment cockroach treatment", "expected": ["cockroaches"]},
+    {"query": "wood termite in the wardrobe", "expected": ["termites"]},
+    {"query": "rats in the yard", "expected": ["rats"]},
+    {"query": "dengue", "expected": ["mosquitoes"]},
+    {"query": "ant nest in the kitchen", "expected": ["ants"]},
+    {"query": "scorpion in the lot", "expected": ["scorpions"]},
+    {"query": "flea on the sofa because of the dog", "expected": ["fleas"]},
+    {"query": "water tank cleaning", "expected": ["water-tank"]},
+    {"query": "clogged drain", "expected": ["drain-unclogging"]},
+    {"query": "pigeons on the balcony", "expected": ["pigeons"]},
+    {"query": "bedbug on the mattress", "expected": ["bedbugs"]},
+    {"query": "brown spider at home", "expected": ["spiders"]},
+    {"query": "cockroachs control", "expected": ["cockroaches"]},
+    {"query": "termits on the shelf", "expected": ["termites"]},
+    {"query": "dengue mosquitto", "expected": ["mosquitoes"]},
+    {"query": "rat in the bin", "expected": ["rats"]},
+    {"query": "scorpian in the backyard", "expected": ["scorpions"]},
+    {"query": "bedbugg on the upholstery", "expected": ["bedbugs"]},
+    {"query": "ant in the cabinet", "expected": ["ants"]}
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "scope": {"does": "Only schedules.", "does_not": ""},
+  "flow_steps": [{"name": "Step 1", "description": "It must not appear", "tools_used": ["x"], "auto_from_template": true}],
+  "extra_instructions": "  Extra text with spaces at the edges.  "
+}

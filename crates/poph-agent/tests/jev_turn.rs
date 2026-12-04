@@ -5,9 +5,9 @@ use std::time::{Duration, Instant};
 
 use poph_agent::base_knowledge::{KnowledgeSearcher, SearchFuture, SearchParameters};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{FakeProvider, Script};
@@ -33,7 +33,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
 }
 
 impl Scenario {
@@ -58,7 +58,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -74,18 +74,18 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 "{}",
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         store
             .agents()
             .update(
                 org,
-                agente,
+                agent,
                 1,
                 AgentChange {
                     handoff_active: Some(true),
@@ -97,20 +97,20 @@ impl Scenario {
             folder,
             store,
             org,
-            agente,
+            agent,
         }
     }
 
-    fn conversa(&self) -> ConversationId {
+    fn conversation(&self) -> ConversationId {
         self.store
             .conversations()
             .create(
                 self.org,
                 NewConversation {
-                    agent_id: self.agente,
+                    agent_id: self.agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -118,20 +118,20 @@ impl Scenario {
             .id
     }
 
-    fn say(&self, conversa: ConversationId, texto: &str) -> MessageId {
+    fn say(&self, conversation: ConversationId, text: &str) -> MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: conversa,
+                    conversation_id: conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -139,13 +139,13 @@ impl Scenario {
             .id
     }
 
-    fn departamento(&self, nome: &str) {
+    fn department(&self, name: &str) {
         self.store
             .departments()
             .create(
                 self.org,
                 NewDepartment {
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     description: String::new(),
                 },
             )
@@ -156,13 +156,13 @@ impl Scenario {
         let current = self
             .store
             .agents()
-            .get(self.org, self.agente)
-            .expect("lê o agente");
+            .get(self.org, self.agent)
+            .expect("reads the agent");
         self.store
             .agents()
             .update(
                 self.org,
-                self.agente,
+                self.agent,
                 current.version,
                 AgentChange {
                     jev_json: Some(jev_json.to_owned()),
@@ -179,15 +179,15 @@ impl Scenario {
             MetricsMemory::own(),
         );
         let limiter = Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own()));
-        let provedor = Arc::new(FakeProvider::with_scripts(vec![script(
-            "Olá! Como posso ajudar?",
+        let provider = Arc::new(FakeProvider::with_scripts(vec![script(
+            "Hello! How can I help?",
         )]));
         let _ = globals;
         let mut engine = TurnEngine::new(
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
@@ -198,29 +198,29 @@ impl Scenario {
         engine
     }
 
-    async fn turno(
+    async fn turn(
         &self,
         engine: &TurnEngine,
-        conversa: ConversationId,
-        gatilho: MessageId,
+        conversation: ConversationId,
+        trigger: MessageId,
     ) -> TurnSummary {
         engine
             .run(
-                TurnInput::new(self.org, conversa, gatilho),
+                TurnInput::new(self.org, conversation, trigger),
                 &mut NoopObserver,
             )
             .await
             .expect("o turno roda")
     }
 
-    fn last_turn(&self, conversa: ConversationId) -> poph_store::Turno {
+    fn last_turn(&self, conversation: ConversationId) -> poph_store::Turn {
         self.store
             .turns()
-            .list(self.org, conversa, poph_store::Page::with_limit(10))
+            .list(self.org, conversation, poph_store::Page::with_limit(10))
             .expect("lista os turnos")
             .into_iter()
             .next()
-            .expect("há um turno gravado")
+            .expect("there is a recorded turn")
     }
 }
 
@@ -230,14 +230,14 @@ impl Drop for Scenario {
     }
 }
 
-fn script(texto: &str) -> Script {
+fn script(text: &str) -> Script {
     Script::Events(vec![
-        poph_core::llm::LlmEvent::Texto(texto.to_owned()),
+        poph_core::llm::LlmEvent::Text(text.to_owned()),
         poph_core::llm::LlmEvent::Usage(poph_core::llm::Usage {
             input: 10,
-            saida: 5,
+            output: 5,
         }),
-        poph_core::llm::LlmEvent::Fim(poph_core::llm::FinishReason::Completed),
+        poph_core::llm::LlmEvent::End(poph_core::llm::FinishReason::Completed),
     ])
 }
 
@@ -262,25 +262,25 @@ fn engine_judge(jev: Arc<FakeJev>, globals: JevGates) -> Arc<JevEngine> {
 #[tokio::test]
 async fn turn_records_decision_judge_record() {
     let scenario = Scenario::new("registro");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g1_transferir",
         G1_CONTINUE,
     )])));
     let engine = scenario.engine(so_g1(), Some(engine_judge(Arc::clone(&jev), so_g1())));
 
-    let gatilho = scenario.say(conversa, "queria saber o prazo de entrega");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "queria saber o prazo de entrega");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, "Olá! Como posso ajudar?");
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, "Hello! How can I help?");
     let jev = summary.jev.expect("o turno registra o Jev");
     assert_eq!(jev.choice(IdGate::G1), Some(G1_CONTINUE));
     assert_eq!(jev.call.questions, 1);
     assert_eq!(jev.call.decided_by_cache, 0);
 
-    let turno = scenario.last_turn(conversa);
-    let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("jev_json é JSON");
+    let turn = scenario.last_turn(conversation);
+    let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("jev_json is JSON");
     assert_eq!(stored["decisoes"][0]["gate"], "g1");
     assert_eq!(stored["decisoes"][0]["escolha"], G1_CONTINUE);
     assert_eq!(stored["chamada"]["perguntas"], 1);
@@ -289,53 +289,53 @@ async fn turn_records_decision_judge_record() {
 #[tokio::test]
 async fn state_turn_takes_conversation_policy() {
     let scenario = Scenario::new("estado");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g1_transferir",
         G1_TRANSFER,
     )])));
     let engine = scenario.engine(so_g1(), Some(engine_judge(Arc::clone(&jev), so_g1())));
 
-    let gatilho = scenario.say(conversa, "quero falar com um atendente agora");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to speak to an attendant now");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
     assert_eq!(
         summary.jev.as_ref().and_then(|jev| jev.choice(IdGate::G1)),
         Some(G1_TRANSFER)
     );
 
     let request = &jev.requests()[0];
-    assert_eq!(request.estado["canal"], "cli");
+    assert_eq!(request.state["canal"], "cli");
     assert_eq!(
-        request.estado["conversa"]["mensagens"][0]["texto"],
-        "quero falar com um atendente agora"
+        request.state["conversa"]["mensagens"][0]["texto"],
+        "I want to speak to an attendant now"
     );
-    assert_eq!(request.estado["politica"]["transferencia_habilitada"], true);
+    assert_eq!(request.state["politica"]["transferencia_habilitada"], true);
     assert!(request.questions.contains_key("g1_transferir"));
 }
 
 #[tokio::test]
 async fn gates_disabled_not_generate_question() {
     let scenario = Scenario::new("desligado");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = Arc::new(FakeJev::with_choices(BTreeMap::new()));
     let engine = scenario.engine(
         JevGates::default(),
         Some(engine_judge(Arc::clone(&jev), JevGates::default())),
     );
 
-    let gatilho = scenario.say(conversa, "bom dia");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "bom dia");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert!(summary.jev.is_none());
     assert_eq!(jev.calls(), 0);
-    assert_eq!(scenario.last_turn(conversa).jev_json, "{}");
+    assert_eq!(scenario.last_turn(conversation).jev_json, "{}");
 }
 
 #[tokio::test]
 async fn adjustment_agent_disables_gate_turn() {
     let scenario = Scenario::new("ajuste");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     scenario.adjust_judge_agent(r#"{"gates": {"g1": false}}"#);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g1_transferir",
@@ -343,37 +343,37 @@ async fn adjustment_agent_disables_gate_turn() {
     )])));
     let engine = scenario.engine(so_g1(), Some(engine_judge(Arc::clone(&jev), so_g1())));
 
-    let gatilho = scenario.say(conversa, "quero falar com um atendente");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to speak to an attendant");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert_eq!(jev.calls(), 0, "o agente desligou o G1");
     assert!(summary.jev.is_none());
 }
 
 #[tokio::test]
 async fn failure_judge_not_crashes_turn() {
-    let scenario = Scenario::new("falha");
-    let conversa = scenario.conversa();
+    let scenario = Scenario::new("failure");
+    let conversation = scenario.conversation();
     let jev = Arc::new(FakeJev::failing(JevError::Status {
         code: 503,
-        motivo: "Service Unavailable".to_owned(),
+        reason: "Service Unavailable".to_owned(),
     }));
     let engine = scenario.engine(so_g1(), Some(engine_judge(Arc::clone(&jev), so_g1())));
 
-    let gatilho = scenario.say(conversa, "quero falar com um atendente");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I want to speak to an attendant");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, "Olá! Como posso ajudar?");
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, "Hello! How can I help?");
     let jev = summary.jev.expect("o turno registra a tentativa");
     assert!(jev.failed());
     assert_eq!(jev.choice(IdGate::G1), Some(G1_CONTINUE), "fallback do G1");
 
-    let turno = scenario.last_turn(conversa);
-    let stored: serde_json::Value = serde_json::from_str(&turno.jev_json).expect("JSON");
+    let turn = scenario.last_turn(conversation);
+    let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
     assert!(
-        stored["chamada"]["falha"]
+        stored["chamada"]["failure"]
             .as_str()
             .unwrap_or_default()
             .contains("503")
@@ -384,9 +384,9 @@ async fn failure_judge_not_crashes_turn() {
 #[tokio::test]
 async fn g4_takes_departments_active_org() {
     let scenario = Scenario::new("g4");
-    scenario.departamento("Comercial");
-    scenario.departamento("Suporte");
-    let conversa = scenario.conversa();
+    scenario.department("Comercial");
+    scenario.department("Suporte");
+    let conversation = scenario.conversation();
     let globals = JevGates {
         g4: true,
         ..JevGates::default()
@@ -397,20 +397,20 @@ async fn g4_takes_departments_active_org() {
     )])));
     let engine = scenario.engine(globals, Some(engine_judge(Arc::clone(&jev), globals)));
 
-    let gatilho = scenario.say(conversa, "meu pedido chegou quebrado");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "meu pedido chegou quebrado");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
     assert_eq!(
         summary.jev.as_ref().and_then(|jev| jev.choice(IdGate::G4)),
         Some("Suporte")
     );
     let request = &jev.requests()[0];
-    assert_eq!(request.questions.len(), 1, "só o G4 está ligado");
+    assert_eq!(request.questions.len(), 1, "only the G4 is enabled");
     let rules = &request.questions["g4_departamento"].rubric;
     assert!(rules.contains_key("Comercial"));
     assert!(rules.contains_key("Suporte"));
     assert_eq!(
-        request.estado["politica"]["departamentos"]
+        request.state["politica"]["departamentos"]
             .as_array()
             .map(Vec::len),
         Some(2)
@@ -419,33 +419,33 @@ async fn g4_takes_departments_active_org() {
 
 #[tokio::test]
 async fn state_has_maximum_ten_messages() {
-    let estado = JevState::new("cli")
+    let state = JevState::new("cli")
         .with_messages((0..15).map(|i| JevMessage::from_customer(format!("m{i}"))));
-    assert_eq!(estado.messages.len(), 10);
-    assert_eq!(estado.messages[0].texto, "m5");
-    assert_eq!(estado.last_message().map(|m| m.texto.as_str()), Some("m14"));
+    assert_eq!(state.messages.len(), 10);
+    assert_eq!(state.messages[0].text, "m5");
+    assert_eq!(state.last_message().map(|m| m.text.as_str()), Some("m14"));
 
     let long = JevState::new("cli").with_messages([JevMessage::from_customer("a".repeat(2000))]);
-    assert!(long.messages[0].texto.chars().count() <= 801);
+    assert!(long.messages[0].text.chars().count() <= 801);
 }
 
 #[tokio::test]
 async fn engine_without_judge_answers_equal() {
-    let scenario = Scenario::new("sem-jev");
-    let conversa = scenario.conversa();
+    let scenario = Scenario::new("without-jev");
+    let conversation = scenario.conversation();
     let engine = scenario.engine(JevGates::default(), None);
 
-    let gatilho = scenario.say(conversa, "bom dia");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "bom dia");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert!(summary.jev.is_none());
-    assert_eq!(scenario.last_turn(conversa).jev_json, "{}");
+    assert_eq!(scenario.last_turn(conversation).jev_json, "{}");
 }
 
 #[tokio::test]
 async fn g4_without_departments_not_question() {
-    let estado = JevState::new("cli").with_messages([JevMessage::from_customer("oi")]);
+    let state = JevState::new("cli").with_messages([JevMessage::from_customer("oi")]);
     let jev = Arc::new(FakeJev::with_choices(BTreeMap::new()));
     let engine = engine_judge(
         Arc::clone(&jev),
@@ -455,12 +455,12 @@ async fn g4_without_departments_not_question() {
         },
     );
 
-    let resultado = engine
-        .evaluate(estado, Some(poph_jev::eval::gate_override(IdGate::G4)))
+    let result = engine
+        .evaluate(state, Some(poph_jev::eval::gate_override(IdGate::G4)))
         .await;
 
     assert_eq!(jev.calls(), 0);
-    assert!(resultado.decisions.is_empty());
+    assert!(result.decisions.is_empty());
     let _ = G4;
 }
 
@@ -485,7 +485,7 @@ impl KnowledgeSearcher for SearchSlow {
 #[tokio::test]
 async fn judge_search_run_together() {
     let scenario = Scenario::new("paralelo");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let jev = Arc::new(
         FakeJev::with_choices(choices(&[("g1_transferir", G1_CONTINUE)]))
             .with_delay(Duration::from_millis(300)),
@@ -494,15 +494,15 @@ async fn judge_search_run_together() {
         .engine(so_g1(), Some(engine_judge(Arc::clone(&jev), so_g1())))
         .with_search(Arc::new(SearchSlow(Duration::from_millis(300))));
 
-    let gatilho = scenario.say(conversa, "queria saber o prazo de entrega");
+    let trigger = scenario.say(conversation, "queria saber o prazo de entrega");
     let beginning = Instant::now();
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let summary = scenario.turn(&engine, conversation, trigger).await;
     let elapsed = beginning.elapsed();
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert!(summary.jev.is_some());
     assert!(
         elapsed < Duration::from_millis(520),
-        "o turno levou {elapsed:?}: busca e Jev não correram juntos"
+        "the turn took {elapsed:?}: search and Jev did not run together"
     );
 }

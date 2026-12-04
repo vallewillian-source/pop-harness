@@ -11,15 +11,15 @@ use starlark::values::list::AllocList;
 use poph_types::DomainError;
 use poph_types::config::FlowsConfig;
 
-use crate::compilador::Limites;
+use crate::compiler::Limits;
 use crate::ir::Rule;
 use crate::language::{StarlarkLimits, load_module};
 
 pub type RuleError = DomainError;
 
-pub type Dados = Map<String, Json>;
+pub type Data = Map<String, Json>;
 
-pub const MAX_TICKS_REGRA: u64 = 10_000;
+pub const MAX_RULE_TICKS: u64 = 10_000;
 pub const MAX_HEAP_BYTES: usize = 1024 * 1024;
 pub const MAX_CALL_DEPTH: usize = 128;
 pub const RULE_DEADLINE: Duration = Duration::from_millis(200);
@@ -37,7 +37,7 @@ pub struct RuleLimits {
 impl Default for RuleLimits {
     fn default() -> Self {
         Self {
-            max_ticks: MAX_TICKS_REGRA,
+            max_ticks: MAX_RULE_TICKS,
             max_heap_bytes: MAX_HEAP_BYTES,
             max_callstack: MAX_CALL_DEPTH,
             deadline: RULE_DEADLINE,
@@ -46,10 +46,10 @@ impl Default for RuleLimits {
 }
 
 impl RuleLimits {
-    pub fn from_config(fluxos: &FlowsConfig) -> Self {
+    pub fn from_config(flows: &FlowsConfig) -> Self {
         Self {
-            max_ticks: fluxos.max_rule_ticks,
-            max_heap_bytes: usize::try_from(fluxos.max_rule_heap).unwrap_or(usize::MAX),
+            max_ticks: flows.max_rule_ticks,
+            max_heap_bytes: usize::try_from(flows.max_rule_heap).unwrap_or(usize::MAX),
             ..Self::default()
         }
     }
@@ -58,14 +58,14 @@ impl RuleLimits {
 #[derive(Clone)]
 pub struct RuleEvaluator {
     module: Option<Arc<FrozenModule>>,
-    limites: RuleLimits,
+    limits: RuleLimits,
 }
 
 impl std::fmt::Debug for RuleEvaluator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Avaliador")
-            .field("modulo", &self.module.is_some())
-            .field("limites", &self.limites)
+        f.debug_struct("RuleEvaluator")
+            .field("module", &self.module.is_some())
+            .field("limits", &self.limits)
             .finish()
     }
 }
@@ -74,204 +74,191 @@ impl RuleEvaluator {
     pub fn without_functions() -> Self {
         Self {
             module: None,
-            limites: RuleLimits::default(),
+            limits: RuleLimits::default(),
         }
     }
 
-    pub fn new(fonte: &str) -> Result<Self, RuleError> {
-        Self::new_with(fonte, &Limites::default(), RuleLimits::default())
+    pub fn new(source: &str) -> Result<Self, RuleError> {
+        Self::new_with(source, &Limits::default(), RuleLimits::default())
     }
 
-    pub fn new_with(fonte: &str, load: &Limites, limites: RuleLimits) -> Result<Self, RuleError> {
+    pub fn new_with(source: &str, load: &Limits, limits: RuleLimits) -> Result<Self, RuleError> {
         let starlark = StarlarkLimits {
             max_ticks: load.max_ticks,
             max_heap_bytes: load.max_heap_bytes,
             max_callstack: load.max_callstack,
             deadline: load.load_deadline,
         };
-        let module = load_with_deadline(fonte, starlark)?;
+        let module = load_with_deadline(source, starlark)?;
         Ok(Self {
             module: Some(Arc::new(module)),
-            limites,
+            limits,
         })
     }
 
-    pub fn limites(&self) -> &RuleLimits {
-        &self.limites
+    pub fn limits(&self) -> &RuleLimits {
+        &self.limits
     }
 
-    pub fn evaluate(&self, rule: &Rule, dados: &Dados) -> Result<bool, RuleError> {
-        self.evaluate_node(rule, dados, 0)
+    pub fn evaluate(&self, rule: &Rule, data: &Data) -> Result<bool, RuleError> {
+        self.evaluate_node(rule, data, 0)
     }
 
-    fn evaluate_node(&self, rule: &Rule, dados: &Dados, depth: usize) -> Result<bool, RuleError> {
+    fn evaluate_node(&self, rule: &Rule, data: &Data, depth: usize) -> Result<bool, RuleError> {
         if depth > MAX_NESTING {
             return Err(invalid(format!(
-                "a regra tem mais de {MAX_NESTING} níveis de aninhamento"
+                "the rule has more than {MAX_NESTING} nesting levels"
             )));
         }
         match rule {
-            Rule::Igual { campo, value } => Ok(igual(field_value(dados, campo)?, value)),
-            Rule::Diferente { campo, value } => Ok(!igual(field_value(dados, campo)?, value)),
-            Rule::Maior { campo, value } => compare(
-                field_value(dados, campo)?,
+            Rule::Equal { field, value } => Ok(equal(field_value(data, field)?, value)),
+            Rule::Different { field, value } => Ok(!equal(field_value(data, field)?, value)),
+            Rule::Greater { field, value } => compare(
+                field_value(data, field)?,
                 value,
-                campo,
+                field,
                 std::cmp::Ordering::Greater,
             ),
-            Rule::Menor { campo, value } => compare(
-                field_value(dados, campo)?,
+            Rule::Less { field, value } => compare(
+                field_value(data, field)?,
                 value,
-                campo,
+                field,
                 std::cmp::Ordering::Less,
             ),
-            Rule::Contem { campo, value } => Ok(contem(field_value(dados, campo)?, value)),
-            Rule::Vazio { campo } => Ok(vazio(field_value(dados, campo)?)),
-            Rule::E { args } => {
+            Rule::Contains { field, value } => Ok(contains(field_value(data, field)?, value)),
+            Rule::Empty { field } => Ok(empty(field_value(data, field)?)),
+            Rule::AllOf { args } => {
                 for arg in args {
-                    if !self.evaluate_node(arg, dados, depth + 1)? {
+                    if !self.evaluate_node(arg, data, depth + 1)? {
                         return Ok(false);
                     }
                 }
                 Ok(true)
             }
-            Rule::Ou { args } => {
+            Rule::AnyOf { args } => {
                 for arg in args {
-                    if self.evaluate_node(arg, dados, depth + 1)? {
+                    if self.evaluate_node(arg, data, depth + 1)? {
                         return Ok(true);
                     }
                 }
                 Ok(false)
             }
-            Rule::Nao { args } => match args.as_slice() {
-                [single] => Ok(!self.evaluate_node(single, dados, depth + 1)?),
+            Rule::Not { args } => match args.as_slice() {
+                [single] => Ok(!self.evaluate_node(single, data, depth + 1)?),
                 _ => Err(invalid(format!(
-                    "`nao` recebe exatamente 1 condição; a regra tem {}",
+                    "`not_` receives exactly 1 condition; the rule has {}",
                     args.len()
                 ))),
             },
-            Rule::Funcao { nome } => self.evaluate_function(nome, dados),
+            Rule::Function { name } => self.evaluate_function(name, data),
         }
     }
 
-    fn evaluate_function(&self, nome: &str, dados: &Dados) -> Result<bool, RuleError> {
+    fn evaluate_function(&self, name: &str, data: &Data) -> Result<bool, RuleError> {
         let module = self.module.clone().ok_or_else(|| {
             invalid(format!(
-                "a regra chama `funcao(\"{nome}\")`, mas este avaliador não carregou o script: \
-                 use `Avaliador::novo`"
+                "the rule calls `function(\"{name}\")`, but this evaluator did not load the script: use `RuleEvaluator::new`"
             ))
         })?;
-        let limites = self.limites.clone();
-        let deadline = limites.deadline;
+        let limits = self.limits.clone();
+        let deadline = limits.deadline;
         let cancelled = Arc::new(AtomicBool::new(false));
         let (output_tx, output_rx) = mpsc::channel::<FunctionOutput>();
 
-        let thread_name = nome.to_owned();
+        let thread_name = name.to_owned();
         let module_name = thread_name.clone();
-        let dados = dados.clone();
+        let data = data.clone();
         let flag = Arc::clone(&cancelled);
-        let thread_limits = limites.clone();
+        let thread_limits = limits.clone();
         let created = std::thread::Builder::new()
-            .name(format!("regra-{nome}"))
+            .name(format!("rule-{name}"))
             .spawn(move || {
-                let saida = run_function(
-                    &module,
-                    &module_name,
-                    &dados,
-                    &thread_limits,
-                    flag,
-                    deadline,
-                );
-                let _ = output_tx.send(saida);
+                let output =
+                    run_function(&module, &module_name, &data, &thread_limits, flag, deadline);
+                let _ = output_tx.send(output);
             });
         if created.is_err() {
             return Err(limit(format!(
-                "não foi possível abrir a thread da função `{nome}`"
+                "could not start the thread for function `{name}`"
             )));
         }
 
         match output_rx.recv_timeout(deadline + DEADLINE_TOLERANCE) {
             Ok(FunctionOutput::Boolean(value)) => Ok(value),
             Ok(FunctionOutput::NotBoolean) => Err(invalid(format!(
-                "a função `{nome}` devolveu algo que não é `True`/`False`; uma regra precisa \
-                 decidir sim ou não"
+                "function `{name}` returned something that is not `True`/`False`; a rule must decide yes or no"
             ))),
-            Ok(FunctionOutput::Failure(motivo)) => {
-                Err(invalid(format!("a função `{nome}` falhou: {motivo}")))
+            Ok(FunctionOutput::Failure(reason)) => {
+                Err(invalid(format!("function `{name}` failed: {reason}")))
             }
-            Ok(FunctionOutput::Limit(motivo)) => Err(limit(motivo)),
+            Ok(FunctionOutput::Limit(reason)) => Err(limit(reason)),
             Err(mpsc::RecvTimeoutError::Timeout) => Err(limit(format!(
-                "a função `{nome}` passou do prazo de {} ms",
+                "function `{name}` passed the {} ms deadline",
                 deadline.as_millis()
             ))),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(invalid(format!(
-                "a função `{nome}` terminou sem devolver resposta"
+                "function `{name}` finished without returning an answer"
             ))),
         }
     }
 }
 
-fn load_with_deadline(fonte: &str, limites: StarlarkLimits) -> Result<FrozenModule, RuleError> {
-    let deadline = limites.deadline;
+fn load_with_deadline(source: &str, limits: StarlarkLimits) -> Result<FrozenModule, RuleError> {
+    let deadline = limits.deadline;
     let (sent, recepcao) = mpsc::channel();
-    let fonte = fonte.to_owned();
+    let source = source.to_owned();
     std::thread::Builder::new()
-        .name("fluxo-carga".to_owned())
+        .name("flow-load".to_owned())
         .spawn(move || {
-            let _ = sent.send(load_module(&fonte, "fluxo", &limites));
+            let _ = sent.send(load_module(&source, "flow", &limits));
         })
-        .map_err(|error| limit(format!("não foi possível abrir a thread da carga: {error}")))?;
+        .map_err(|error| limit(format!("could not start the load thread: {error}")))?;
 
     match recepcao.recv_timeout(deadline + DEADLINE_TOLERANCE) {
         Ok(Ok(module)) => Ok(module),
         Ok(Err(error)) => Err(classify_load(&error)),
         Err(mpsc::RecvTimeoutError::Timeout) => Err(limit(format!(
-            "o script não carregou em {} ms e a carga foi abandonada; cálculo constante enorme \
-             escrito direto no script (por exemplo `\"x\" * 1000000000` dentro de uma `def`) é \
-             feito na carga e não pode ser interrompido",
+            "the script did not load within {} ms and the load was abandoned; huge constant calculation written directly in the script (for example `\"x\" * 1000000000` inside a `def`) is done at load time and cannot be interrupted",
             deadline.as_millis()
         ))),
         Err(mpsc::RecvTimeoutError::Disconnected) => Err(invalid(
-            "a carga do script terminou sem responder".to_owned(),
+            "the script load finished without answering".to_owned(),
         )),
     }
 }
 
 fn classify_load(error: &starlark::Error) -> RuleError {
-    let texto = first_line(&error.to_string());
-    if is_limit(&texto) || matches!(error.kind(), starlark::ErrorKind::StackOverflow(_)) {
-        return limit(format!(
-            "o script do fluxo passou dos limites da carga: {texto}"
-        ));
+    let text = first_line(&error.to_string());
+    if is_limit(&text) || matches!(error.kind(), starlark::ErrorKind::StackOverflow(_)) {
+        return limit(format!("the flow script passed the load limits: {text}"));
     }
-    invalid(format!("o script do fluxo não carregou: {texto}"))
+    invalid(format!("the flow script did not load: {text}"))
 }
 
-fn is_limit(texto: &str) -> bool {
-    texto.contains("Heap memory limit")
-        || texto.contains("ticks has been exceeded")
-        || texto.contains("Evaluation cancelled")
-        || texto.contains("call stack")
-        || texto.contains("Starlark call stack")
+fn is_limit(text: &str) -> bool {
+    text.contains("Heap memory limit")
+        || text.contains("ticks has been exceeded")
+        || text.contains("Evaluation cancelled")
+        || text.contains("call stack")
+        || text.contains("Starlark call stack")
 }
 
-pub fn evaluate(rule: &Rule, dados: &Dados) -> Result<bool, RuleError> {
-    RuleEvaluator::without_functions().evaluate(rule, dados)
+pub fn evaluate(rule: &Rule, data: &Data) -> Result<bool, RuleError> {
+    RuleEvaluator::without_functions().evaluate(rule, data)
 }
 
-pub fn snapshot_from_json(texto: &str) -> Result<Dados, RuleError> {
-    let raw: Json = serde_json::from_str(texto)
-        .map_err(|error| invalid(format!("os dados da execução não são JSON: {error}")))?;
+pub fn snapshot_from_json(text: &str) -> Result<Data, RuleError> {
+    let raw: Json = serde_json::from_str(text)
+        .map_err(|error| invalid(format!("the execution data is not JSON: {error}")))?;
     match raw {
         Json::Object(map) => Ok(map),
         _ => Err(invalid(
-            "os dados da execução precisam ser um objeto `{\"etapa\": {\"campo\": valor}}`"
-                .to_owned(),
+            "the execution data must be an object `{\"step\": {\"field\": value}}`".to_owned(),
         )),
     }
 }
 
-fn igual(value: Option<&Json>, literal: &str) -> bool {
+fn equal(value: Option<&Json>, literal: &str) -> bool {
     let Some(value) = value.filter(|v| !v.is_null()) else {
         return false;
     };
@@ -279,7 +266,7 @@ fn igual(value: Option<&Json>, literal: &str) -> bool {
         return normalize_boolean(literal) == Some(*b);
     }
     match canonical_text(value) {
-        Some(texto) => texto == literal.trim(),
+        Some(text) => text == literal.trim(),
         None => false,
     }
 }
@@ -287,49 +274,49 @@ fn igual(value: Option<&Json>, literal: &str) -> bool {
 fn compare(
     value: Option<&Json>,
     literal: &str,
-    campo: &str,
+    field: &str,
     expected: std::cmp::Ordering,
 ) -> Result<bool, RuleError> {
     let limit = literal.trim().parse::<f64>().map_err(|_| {
         invalid(format!(
-            "a regra compara `{campo}` com `{literal}`, que não é número"
+            "the rule compares `{field}` with `{literal}`, which is not a number"
         ))
     })?;
     if !limit.is_finite() {
         return Err(invalid(format!(
-            "a regra compara `{campo}` com `{literal}`, que não é número"
+            "the rule compares `{field}` with `{literal}`, which is not a number"
         )));
     }
     let Some(value) = value.filter(|v| !v.is_null()) else {
         return Ok(false);
     };
-    let Some(numero) = number_of(value) else {
+    let Some(number) = number_of(value) else {
         return Ok(false);
     };
-    Ok(numero.partial_cmp(&limit) == Some(expected))
+    Ok(number.partial_cmp(&limit) == Some(expected))
 }
 
-fn contem(value: Option<&Json>, excerpt: &str) -> bool {
+fn contains(value: Option<&Json>, excerpt: &str) -> bool {
     let Some(value) = value.filter(|v| !v.is_null()) else {
         return false;
     };
-    let target = dobra(excerpt.trim());
+    let target = fold_text(excerpt.trim());
     if let Json::Array(items) = value {
-        return items
-            .iter()
-            .any(|item| canonical_text(item).is_some_and(|texto| dobra(&texto).contains(&target)));
+        return items.iter().any(|item| {
+            canonical_text(item).is_some_and(|text| fold_text(&text).contains(&target))
+        });
     }
-    canonical_text(value).is_some_and(|texto| dobra(&texto).contains(&target))
+    canonical_text(value).is_some_and(|text| fold_text(&text).contains(&target))
 }
 
 pub fn preenchido(value: Option<&Json>) -> bool {
-    !vazio(value)
+    !empty(value)
 }
 
-fn vazio(value: Option<&Json>) -> bool {
+fn empty(value: Option<&Json>) -> bool {
     match value {
         None | Some(Json::Null) => true,
-        Some(Json::String(texto)) => texto.trim().is_empty(),
+        Some(Json::String(text)) => text.trim().is_empty(),
         Some(Json::Array(items)) => items.is_empty(),
         Some(_) => false,
     }
@@ -338,37 +325,37 @@ fn vazio(value: Option<&Json>) -> bool {
 pub(crate) fn canonical_text(value: &Json) -> Option<String> {
     match value {
         Json::Null => None,
-        Json::String(texto) => Some(texto.trim().to_owned()),
+        Json::String(text) => Some(text.trim().to_owned()),
         Json::Bool(b) => Some(if *b { "sim" } else { "nao" }.to_owned()),
-        Json::Number(numero) => Some(canonical_number(numero)),
+        Json::Number(number) => Some(canonical_number(number)),
         Json::Array(_) => None,
-        Json::Object(map) => match map.get("nome") {
-            Some(Json::String(nome)) => Some(nome.trim().to_owned()),
+        Json::Object(map) => match map.get("name") {
+            Some(Json::String(name)) => Some(name.trim().to_owned()),
             _ => Some(Json::Object(map.clone()).to_string()),
         },
     }
 }
 
-fn canonical_number(numero: &serde_json::Number) -> String {
-    if let Some(integer) = numero.as_i64() {
+fn canonical_number(number: &serde_json::Number) -> String {
+    if let Some(integer) = number.as_i64() {
         return integer.to_string();
     }
-    let real = numero.as_f64().unwrap_or_default();
+    let real = number.as_f64().unwrap_or_default();
     if real == real.trunc() && real.abs() < 1e15 {
         return format!("{}", real as i64);
     }
-    let texto = format!("{real}");
-    if texto.contains('.') {
-        texto.trim_end_matches('0').trim_end_matches('.').to_owned()
+    let text = format!("{real}");
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
     } else {
-        texto
+        text
     }
 }
 
 fn number_of(value: &Json) -> Option<f64> {
     match value {
-        Json::Number(numero) => numero.as_f64(),
-        Json::String(texto) => texto.trim().parse::<f64>().ok(),
+        Json::Number(number) => number.as_f64(),
+        Json::String(text) => text.trim().parse::<f64>().ok(),
         _ => None,
     }
 }
@@ -376,14 +363,13 @@ fn number_of(value: &Json) -> Option<f64> {
 fn normalize_boolean(literal: &str) -> Option<bool> {
     match literal.trim().to_lowercase().as_str() {
         "sim" | "true" | "1" => Some(true),
-        "nao" | "não" | "false" | "0" => Some(false),
+        "nao" | "false" | "0" => Some(false),
         _ => None,
     }
 }
 
-fn dobra(texto: &str) -> String {
-    texto
-        .chars()
+fn fold_text(text: &str) -> String {
+    text.chars()
         .flat_map(|c| {
             let base = match c {
                 'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' => 'a',
@@ -400,21 +386,21 @@ fn dobra(texto: &str) -> String {
         .collect()
 }
 
-fn field_value<'a>(dados: &'a Dados, campo: &str) -> Result<Option<&'a Json>, RuleError> {
-    let (etapa, nome) = campo.split_once('.').ok_or_else(|| {
+fn field_value<'a>(data: &'a Data, field: &str) -> Result<Option<&'a Json>, RuleError> {
+    let (step, name) = field.split_once('.').ok_or_else(|| {
         invalid(format!(
-            "a regra cita `{campo}`; o campo precisa ser escrito como `etapa.campo`"
+            "the rule mentions `{field}`; the field must be written as `step.field`"
         ))
     })?;
-    if etapa.trim().is_empty() || nome.trim().is_empty() {
+    if step.trim().is_empty() || name.trim().is_empty() {
         return Err(invalid(format!(
-            "a regra cita `{campo}`; o campo precisa ser escrito como `etapa.campo`"
+            "the rule mentions `{field}`; the field must be written as `step.field`"
         )));
     }
-    Ok(dados
-        .get(etapa)
+    Ok(data
+        .get(step)
         .and_then(|of_step| of_step.as_object())
-        .and_then(|of_step| of_step.get(nome)))
+        .and_then(|of_step| of_step.get(name)))
 }
 
 enum FunctionOutput {
@@ -426,37 +412,31 @@ enum FunctionOutput {
 
 fn run_function(
     module: &FrozenModule,
-    nome: &str,
-    dados: &Dados,
-    limites: &RuleLimits,
+    name: &str,
+    data: &Data,
+    limits: &RuleLimits,
     cancelled: Arc<AtomicBool>,
     deadline: Duration,
 ) -> FunctionOutput {
-    let funcao = match module.get(nome) {
-        Ok(funcao) => funcao,
+    let function = match module.get(name) {
+        Ok(function) => function,
         Err(_) => {
             return FunctionOutput::Failure(format!(
-                "não existe `def {nome}(dados)` no script do fluxo"
+                "there is no `def {name}(data)` in the flow script"
             ));
         }
     };
-    let resultado = Module::with_temp_heap(|module| -> Result<Option<bool>, FunctionOutput> {
+    let result = Module::with_temp_heap(|module| -> Result<Option<bool>, FunctionOutput> {
         let mut evaluator = starlark::eval::Evaluator::new(&module);
         evaluator
-            .set_max_tick_count(limites.max_ticks)
-            .map_err(|error| {
-                FunctionOutput::Failure(format!("limite de ticks inválido: {error}"))
-            })?;
+            .set_max_tick_count(limits.max_ticks)
+            .map_err(|error| FunctionOutput::Failure(format!("invalid tick limit: {error}")))?;
         evaluator
-            .set_max_heap_size(limites.max_heap_bytes)
-            .map_err(|error| {
-                FunctionOutput::Failure(format!("limite de heap inválido: {error}"))
-            })?;
+            .set_max_heap_size(limits.max_heap_bytes)
+            .map_err(|error| FunctionOutput::Failure(format!("invalid heap limit: {error}")))?;
         evaluator
-            .set_max_callstack_size(limites.max_callstack)
-            .map_err(|error| {
-                FunctionOutput::Failure(format!("limite de pilha inválido: {error}"))
-            })?;
+            .set_max_callstack_size(limits.max_callstack)
+            .map_err(|error| FunctionOutput::Failure(format!("invalid stack limit: {error}")))?;
 
         let start = Instant::now();
         let flag = Arc::clone(&cancelled);
@@ -471,33 +451,33 @@ fn run_function(
             elapsed
         }));
 
-        let value = module.heap().access_owned_frozen_value(&funcao);
-        let raw = Json::Object(dados.clone());
+        let value = module.heap().access_owned_frozen_value(&function);
+        let raw = Json::Object(data.clone());
         let argument = starlark_value(module.heap(), &raw, 0)?;
-        let saida = evaluator
+        let output = evaluator
             .eval_function(value, &[argument], &[])
             .map_err(classify)?;
-        Ok(saida.unpack_bool())
+        Ok(output.unpack_bool())
     });
 
-    match resultado {
+    match result {
         Ok(Some(value)) => FunctionOutput::Boolean(value),
         Ok(None) => FunctionOutput::NotBoolean,
-        Err(saida) => saida,
+        Err(output) => output,
     }
 }
 
 fn classify(error: starlark::Error) -> FunctionOutput {
-    let texto = first_line(&error.to_string());
+    let text = first_line(&error.to_string());
     if matches!(error.kind(), starlark::ErrorKind::StackOverflow(_)) {
         return FunctionOutput::Limit(format!(
-            "passou do limite de {MAX_CALL_DEPTH} chamadas aninhadas (recursão?)"
+            "passed the limit of {MAX_CALL_DEPTH} nested calls (recursion?)"
         ));
     }
-    if is_limit(&texto) {
-        return FunctionOutput::Limit(texto);
+    if is_limit(&text) {
+        return FunctionOutput::Limit(text);
     }
-    FunctionOutput::Failure(texto)
+    FunctionOutput::Failure(text)
 }
 
 fn starlark_value<'v>(
@@ -507,17 +487,17 @@ fn starlark_value<'v>(
 ) -> Result<StarValue<'v>, FunctionOutput> {
     if depth > MAX_NESTING {
         return Err(FunctionOutput::Failure(format!(
-            "os dados da execução têm mais de {MAX_NESTING} níveis de aninhamento"
+            "the execution data has more than {MAX_NESTING} nesting levels"
         )));
     }
     Ok(match value {
         Json::Null => StarValue::new_none(),
         Json::Bool(b) => heap.alloc(*b),
-        Json::Number(numero) => match numero.as_i64() {
+        Json::Number(number) => match number.as_i64() {
             Some(integer) => heap.alloc(integer),
-            None => heap.alloc(numero.as_f64().unwrap_or_default()),
+            None => heap.alloc(number.as_f64().unwrap_or_default()),
         },
-        Json::String(texto) => heap.alloc(texto.as_str()),
+        Json::String(text) => heap.alloc(text.as_str()),
         Json::Array(items) => {
             let mut values = Vec::with_capacity(items.len());
             for item in items {
@@ -527,9 +507,9 @@ fn starlark_value<'v>(
         }
         Json::Object(map) => {
             let mut pairs = Vec::with_capacity(map.len());
-            for (chave, item) in map {
+            for (key, item) in map {
                 pairs.push((
-                    heap.alloc(chave.as_str()),
+                    heap.alloc(key.as_str()),
                     starlark_value(heap, item, depth + 1)?,
                 ));
             }
@@ -538,24 +518,24 @@ fn starlark_value<'v>(
     })
 }
 
-fn invalid(motivo: String) -> RuleError {
-    DomainError::InvalidRule { reason: motivo }
+fn invalid(reason: String) -> RuleError {
+    DomainError::InvalidRule { reason }
 }
 
-fn limit(motivo: String) -> RuleError {
-    DomainError::RuleLimit { reason: motivo }
+fn limit(reason: String) -> RuleError {
+    DomainError::RuleLimit { reason }
 }
 
-fn first_line(texto: &str) -> String {
-    texto.lines().next().unwrap_or(texto).trim().to_owned()
+fn first_line(text: &str) -> String {
+    text.lines().next().unwrap_or(text).trim().to_owned()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn dados(json: &str) -> Dados {
-        snapshot_from_json(json).expect("dados de teste válidos")
+    fn data(json: &str) -> Data {
+        snapshot_from_json(json).expect("valid test data")
     }
 
     #[test]
@@ -581,7 +561,7 @@ mod tests {
         assert_eq!(canonical_text(&Json::Null), None);
         assert_eq!(canonical_text(&serde_json::json!([1, 2])), None);
         assert_eq!(
-            canonical_text(&serde_json::json!({"nome": "foto.jpg", "tipo": "image/jpeg"}))
+            canonical_text(&serde_json::json!({"name": "foto.jpg", "kind": "image/jpeg"}))
                 .as_deref(),
             Some("foto.jpg")
         );
@@ -589,8 +569,8 @@ mod tests {
 
     #[test]
     fn fold_strips_accents_and_case() {
-        assert_eq!(dobra("Não ÁBRe"), "nao abre");
-        assert_eq!(dobra("Logística"), "logistica");
+        assert_eq!(fold_text("MÄDCHEN"), "madchen");
+        assert_eq!(fold_text("Öffnen"), "offnen");
     }
 
     #[test]
@@ -607,26 +587,23 @@ mod tests {
 
     #[test]
     fn field_outside_format_is_invalid_rule() {
-        for campo in ["periodo", ".periodo", "relato."] {
+        for field in ["period", ".period", "relato."] {
             let error = evaluate(
-                &Rule::Vazio {
-                    campo: campo.into(),
+                &Rule::Empty {
+                    field: field.into(),
                 },
-                &dados("{}"),
+                &data("{}"),
             )
-            .expect_err("campo fora do formato `etapa.campo` tem de ser recusado");
-            assert_eq!(error.api_code(), "regra_invalida", "campo {campo}");
-            assert!(
-                error.to_string().contains("etapa.campo"),
-                "{campo}: {error}"
-            );
+            .expect_err("field fora do formato `step.field` tem de ser recusado");
+            assert_eq!(error.api_code(), "invalid_rule", "field {field}");
+            assert!(error.to_string().contains("step.field"), "{field}: {error}");
         }
     }
 
     #[test]
     fn snapshot_from_json_rejects_non_object() {
         assert!(snapshot_from_json("[]").is_err());
-        assert!(snapshot_from_json("nao é json").is_err());
-        assert!(snapshot_from_json("{\"etapa\": {\"campo\": \"x\"}}").is_ok());
+        assert!(snapshot_from_json("not json").is_err());
+        assert!(snapshot_from_json("{\"step\": {\"field\": \"x\"}}").is_ok());
     }
 }

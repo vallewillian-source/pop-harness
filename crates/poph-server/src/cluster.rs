@@ -14,11 +14,11 @@ pub const SECRET_ENV: &str = "POPH_CLUSTER_SECRET";
 
 #[derive(Debug, Error)]
 pub enum ClusterError {
-    #[error("não consegui ler o arquivo do cluster {}: {reason}", .file.display())]
+    #[error("could not read the cluster file {}: {reason}", .file.display())]
     Read { file: PathBuf, reason: String },
-    #[error("{}: erro de sintaxe no TOML: {reason}", .file.display())]
+    #[error("{}: TOML syntax error: {reason}", .file.display())]
     Syntax { file: PathBuf, reason: String },
-    #[error("{}: chave `{key}` inválida: {reason}", .file.display())]
+    #[error("{}: invalid `{key}` key: {reason}", .file.display())]
     InvalidKey {
         file: PathBuf,
         key: String,
@@ -30,8 +30,7 @@ pub enum ClusterError {
         problems: Vec<String>,
     },
     #[error(
-        "{}: o cluster declara instâncias, mas falta o segredo compartilhado; defina {SECRET_ENV} \
-         no ambiente (o segredo nunca vai no arquivo)",
+        "{}: the cluster declares instances, but the shared secret is missing; set {SECRET_ENV} in the environment (the secret never goes in the file)",
         .file.display()
     )]
     MissingSecret { file: PathBuf },
@@ -44,8 +43,7 @@ impl ClusterError {
             Self::InvalidKey { key, reason, .. } => vec![format!("{key}: {reason}")],
             Self::Validation { problems, .. } => problems.clone(),
             Self::MissingSecret { .. } => vec![format!(
-                "defina {SECRET_ENV} no ambiente: o cluster declara instâncias e o segredo não \
-                 vai no arquivo"
+                "set {SECRET_ENV} in the environment: the cluster declares instances and the secret does not go in the file"
             )],
         }
     }
@@ -75,7 +73,7 @@ impl LiveCluster {
         if self.declares_cluster() {
             "cluster"
         } else {
-            "instancia_unica"
+            "single_instance"
         }
     }
 
@@ -120,7 +118,7 @@ pub fn load(path: &Path, secret: Option<&Secret>) -> Result<ClusterConfig, Clust
         Vec::new()
     } else if config.empty() {
         vec![
-            "instance_id: obrigatório quando existe cluster.toml (é o nome desta instância no              mapa)"
+            "instance_id: required when cluster.toml exists (it is the name of this instance in the              map)"
                 .to_owned(),
         ]
     } else {
@@ -151,18 +149,18 @@ fn key_from_serde_error(message: &str) -> String {
     {
         return key.to_owned();
     }
-    "(arquivo)".to_owned()
+    "(file)".to_owned()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ClusterSummary {
-    #[serde(rename = "modo")]
+    #[serde(rename = "mode")]
     pub mode: &'static str,
     pub instance_id: String,
     pub default_instance: Option<String>,
-    #[serde(rename = "segredo_configurado")]
+    #[serde(rename = "secret_configured")]
     pub secret_configured: bool,
-    #[serde(rename = "instancias")]
+    #[serde(rename = "instances")]
     pub instances: Vec<InstanceSummary>,
     pub orgs: BTreeMap<String, String>,
 }
@@ -213,29 +211,29 @@ impl ClusterSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OrgMove {
     pub org: String,
-    #[serde(rename = "de")]
+    #[serde(rename = "from")]
     pub from: Option<String>,
-    #[serde(rename = "para")]
+    #[serde(rename = "to")]
     pub to: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReloadReport {
-    #[serde(rename = "mudou")]
+    #[serde(rename = "changed")]
     pub changed: bool,
-    #[serde(rename = "fingerprint_antes")]
+    #[serde(rename = "fingerprint_before")]
     pub previous_fingerprint: String,
-    #[serde(rename = "fingerprint_depois")]
+    #[serde(rename = "fingerprint_after")]
     pub new_fingerprint: String,
-    #[serde(rename = "antes")]
+    #[serde(rename = "before")]
     pub before: ClusterSummary,
-    #[serde(rename = "depois")]
+    #[serde(rename = "after")]
     pub after: ClusterSummary,
-    #[serde(rename = "orgs_que_trocaram")]
+    #[serde(rename = "orgs_that_swapped")]
     pub moved_orgs: Vec<OrgMove>,
-    #[serde(rename = "instancias_adicionadas")]
+    #[serde(rename = "instances_added")]
     pub added_instances: Vec<String>,
-    #[serde(rename = "instancias_removidas")]
+    #[serde(rename = "instances_removed")]
     pub removed_instances: Vec<String>,
 }
 
@@ -312,16 +310,16 @@ pub const REMOTE_CHECK_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RemoteDiagnostic {
-    #[serde(rename = "instancia")]
+    #[serde(rename = "instance")]
     pub instance: String,
     pub url: String,
-    #[serde(rename = "situacao")]
+    #[serde(rename = "situation")]
     pub status: &'static str,
-    #[serde(rename = "mensagem")]
+    #[serde(rename = "message")]
     pub message: Option<String>,
-    #[serde(rename = "fingerprint_mapa")]
+    #[serde(rename = "map_fingerprint")]
     pub map_fingerprint: Option<String>,
-    #[serde(rename = "instancia_declarada")]
+    #[serde(rename = "declared_instance")]
     pub declared_instance: Option<String>,
 }
 
@@ -333,20 +331,20 @@ impl RemoteDiagnostic {
     pub fn line(&self) -> String {
         let detail = match self.status {
             "ok" => format!(
-                "ok (mapa {})",
-                self.map_fingerprint.as_deref().unwrap_or("não informado")
+                "ok (map {})",
+                self.map_fingerprint.as_deref().unwrap_or("not provided")
             ),
-            "inacessivel" => format!(
-                "inacessível — {}",
-                self.message.as_deref().unwrap_or("sem resposta")
+            "unreachable" => format!(
+                "unreachable — {}",
+                self.message.as_deref().unwrap_or("no answer")
             ),
-            "mapa_divergente" => format!(
-                "mapa divergente — ela usa {}",
-                self.map_fingerprint.as_deref().unwrap_or("(não informado)")
+            "map_divergent" => format!(
+                "divergent map — it uses {}",
+                self.map_fingerprint.as_deref().unwrap_or("(not provided)")
             ),
             _ => format!(
-                "identidade divergente — declarou `{}`, o mapa diz `{}`",
-                self.declared_instance.as_deref().unwrap_or("(nada)"),
+                "divergent identity — declared `{}`, the map says `{}`",
+                self.declared_instance.as_deref().unwrap_or("(nothing)"),
                 self.instance
             ),
         };
@@ -371,8 +369,8 @@ pub async fn check_remote_instances(config: &ClusterConfig) -> Vec<RemoteDiagnos
                 .map(|instance| RemoteDiagnostic {
                     instance: instance.id.trim().to_owned(),
                     url: instance.url.trim().to_owned(),
-                    status: "inacessivel",
-                    message: Some(format!("não consegui montar o cliente HTTP: {error}")),
+                    status: "unreachable",
+                    message: Some(format!("could not build the HTTP client: {error}")),
                     map_fingerprint: None,
                     declared_instance: None,
                 })
@@ -403,7 +401,7 @@ pub async fn check_remote_instances(config: &ClusterConfig) -> Vec<RemoteDiagnos
                         return RemoteDiagnostic {
                             instance: id,
                             url,
-                            status: "inacessivel",
+                            status: "unreachable",
                             message: Some(format!(
                                 "o /healthz respondeu {}",
                                 response.status().as_u16()
@@ -416,7 +414,7 @@ pub async fn check_remote_instances(config: &ClusterConfig) -> Vec<RemoteDiagnos
                         return RemoteDiagnostic {
                             instance: id,
                             url,
-                            status: "inacessivel",
+                            status: "unreachable",
                             message: Some(error.to_string()),
                             map_fingerprint: None,
                             declared_instance: None,
@@ -437,9 +435,9 @@ pub async fn check_remote_instances(config: &ClusterConfig) -> Vec<RemoteDiagnos
                     return RemoteDiagnostic {
                         instance: id,
                         url,
-                        status: "inacessivel",
+                        status: "unreachable",
                         message: Some(
-                            "a instância respondeu sem dizer o mapa (versão anterior a HR-50b-2?)"
+                            "the instance answered without telling the map (version before HR-50b-2?)"
                                 .to_owned(),
                         ),
                         map_fingerprint: None,
@@ -447,21 +445,19 @@ pub async fn check_remote_instances(config: &ClusterConfig) -> Vec<RemoteDiagnos
                     };
                 };
                 let status = if remote_fingerprint != local_fingerprint {
-                    "mapa_divergente"
+                    "map_divergent"
                 } else if declared.as_deref() != Some(id.as_str()) {
                     "identidade_divergente"
                 } else {
                     "ok"
                 };
                 let message = match status {
-                    "mapa_divergente" => Some(format!(
-                        "o mapa desta instância é {local_fingerprint} e o dela é {remote_fingerprint}; atualize \
-                         o cluster.toml dos dois lados e recarregue"
+                    "map_divergent" => Some(format!(
+                        "the map of this instance is {local_fingerprint} and its is {remote_fingerprint}; update the cluster.toml on both sides and reload"
                     )),
                     "identidade_divergente" => Some(format!(
-                        "a instância declarou o nome `{}`, mas o mapa desta instância a chama de \
-                         `{id}`; corrija o `instance_id` dela",
-                        declared.as_deref().unwrap_or("(nada)")
+                        "the instance declared the name `{}`, but the map of this instance calls it `{id}`; fix its `instance_id`",
+                        declared.as_deref().unwrap_or("(nothing)")
                     )),
                     _ => None,
                 };
@@ -489,9 +485,9 @@ mod tests {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let folder =
-            std::env::temp_dir().join(format!("poph-cluster-teste-{}-{n}", std::process::id()));
+            std::env::temp_dir().join(format!("poph-cluster-test-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("pasta de teste");
+        fs::create_dir_all(&folder).expect("test folder");
         folder
     }
 
@@ -502,7 +498,7 @@ mod tests {
     }
 
     fn secret() -> Secret {
-        Secret::new("segredo-compartilhado-de-teste".to_owned())
+        Secret::new("test-shared-secret".to_owned())
     }
 
     const VALID_CONFIG: &str = r#"
@@ -524,8 +520,8 @@ org_02 = "b"
 
     #[test]
     fn missing_file_uses_single_instance_mode() {
-        let path = folder().join("nao-existe.toml");
-        let config = load(&path, None).expect("sem arquivo não é erro");
+        let path = folder().join("does-not-exist.toml");
+        let config = load(&path, None).expect("without a file is not an error");
         assert!(config.empty());
         assert!(!config.declares_cluster());
     }
@@ -550,7 +546,7 @@ org_02 = "b"
                 assert_eq!(file, path);
                 assert!(!reason.is_empty());
             }
-            other => panic!("esperado erro de sintaxe, veio {other:?}"),
+            other => panic!("expected a syntax error, got {other:?}"),
         }
     }
 
@@ -559,7 +555,7 @@ org_02 = "b"
         let path = file("instance_id = \"a\"\ninstancias = []\n");
         match load(&path, Some(&secret())) {
             Err(ClusterError::InvalidKey { key, .. }) => assert_eq!(key, "instancias"),
-            other => panic!("esperado erro de chave, veio {other:?}"),
+            other => panic!("expected a key error, got {other:?}"),
         }
     }
 
@@ -584,7 +580,7 @@ org_02 = "b"
             (
                 "instance_id = \"a\"\n[[instances]]\nid = \"b\"\nurl = \"http://y\"\n[[instances]]\nid = \"b\"\nurl = \"http://z\"\n"
                     .to_owned(),
-                "aparece duas vezes",
+                "appears twice",
             ),
         ];
         for (text, expected) in cases.drain(..) {
@@ -594,10 +590,10 @@ org_02 = "b"
                     let joined = problems.join("\n");
                     assert!(
                         joined.contains(expected),
-                        "esperado `{expected}` nos problemas: {joined}"
+                        "expected `{expected}` in the problems: {joined}"
                     );
                 }
-                other => panic!("esperado erro de validação para {expected}, veio {other:?}"),
+                other => panic!("expected a validation error for {expected}, got {other:?}"),
             }
         }
     }
@@ -607,7 +603,7 @@ org_02 = "b"
         let path = file(VALID_CONFIG);
         match load(&path, None) {
             Err(ClusterError::MissingSecret { .. }) => {}
-            other => panic!("esperado erro de segredo ausente, veio {other:?}"),
+            other => panic!("expected a missing secret error, got {other:?}"),
         }
         assert!(load(&path, Some(&secret())).is_ok());
     }
@@ -621,9 +617,9 @@ org_02 = "b"
             config,
             secret: Some(secret()),
         };
-        let text = serde_json::to_string(&running.summary()).expect("json do resumo");
-        assert!(text.contains("\"segredo_configurado\":true"));
-        assert!(!text.contains("segredo-compartilhado-de-teste"));
-        assert!(!format!("{running:?}").contains("segredo-compartilhado-de-teste"));
+        let text = serde_json::to_string(&running.summary()).expect("summary json");
+        assert!(text.contains("\"secret_configured\":true"));
+        assert!(!text.contains("test-shared-secret"));
+        assert!(!format!("{running:?}").contains("test-shared-secret"));
     }
 }

@@ -70,10 +70,10 @@ impl std::fmt::Debug for EvolutionChannel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CanalEvolution")
             .field("org", &self.org)
-            .field("instancia", &self.instance)
-            .field("integracao", &self.integration)
-            .field("segredo", &self.secret.is_some())
-            .field("cliente", &self.client.is_some())
+            .field("instance", &self.instance)
+            .field("integration", &self.integration)
+            .field("secret", &self.secret.is_some())
+            .field("client", &self.client.is_some())
             .finish()
     }
 }
@@ -92,12 +92,12 @@ pub fn channels_from_config(
             .org_id
             .trim()
             .parse()
-            .map_err(|_| format!("org inválida na instância `{}`", instance.instance))?;
+            .map_err(|_| format!("invalid org in instance `{}`", instance.instance))?;
         let integration: IntegrationId = instance
             .integration_id
             .trim()
             .parse()
-            .map_err(|_| format!("integração inválida na instância `{}`", instance.instance))?;
+            .map_err(|_| format!("invalid integration in instance `{}`", instance.instance))?;
         let name = instance.instance.trim().to_owned();
 
         let secret = read_env(&instance.secret_env)
@@ -109,7 +109,7 @@ pub fn channels_from_config(
                 target: "poph_server::evolution",
                 instance = %name,
                 variable = %instance.secret_env,
-                "variável do segredo do webhook não definida: a instância responde 401 até ela existir"
+                "webhook secret variable not defined: the instance answers 401 until it exists"
             );
         }
 
@@ -118,7 +118,7 @@ pub fn channels_from_config(
                 tracing::warn!(
                     target: "poph_server::evolution",
                     instance = %name,
-                    "EVOLUTION_API_KEY ausente: a instância recebe texto, mas não baixa mídia"
+                    "EVOLUTION_API_KEY missing: the instance receives text, but does not download media"
                 );
                 None
             }
@@ -129,7 +129,7 @@ pub fn channels_from_config(
                         target: "poph_server::evolution",
                         instance = %name,
                         reason = %config_error_category(&error),
-                        "cliente da Evolution não montado: a instância não baixa mídia"
+                        "Evolution client not built: the instance does not download media"
                     );
                 })
                 .ok(),
@@ -149,8 +149,8 @@ pub fn channels_from_config(
 
 fn config_error_category(error: &EvolutionError) -> &'static str {
     match error {
-        EvolutionError::InvalidConfiguration(_) => "configuração",
-        _ => "erro interno do cliente",
+        EvolutionError::InvalidConfiguration(_) => "configuration",
+        _ => "internal client error",
     }
 }
 
@@ -167,7 +167,7 @@ pub async fn receive(
             ApiError::new(
                 StatusCode::NOT_FOUND,
                 "not_found",
-                "instância do WhatsApp não configurada neste servidor",
+                "WhatsApp instance not configured in this server",
             )
         })?;
 
@@ -181,20 +181,17 @@ pub async fn receive(
     if !authorized {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
-            "webhook_nao_autorizado",
-            "webhook recusado: segredo ausente ou inválido",
+            "webhook_not_authorized",
+            "webhook refused: missing or invalid secret",
         ));
     }
 
-    let body = body.map_err(|_| {
-        ApiError::invalid("corpo do webhook inválido ou maior que o limite de 1 MB")
-    })?;
-    let value: Value = serde_json::from_slice(&body)
-        .map_err(|_| ApiError::invalid("corpo do webhook não é JSON"))?;
+    let body =
+        body.map_err(|_| ApiError::invalid("invalid webhook body or larger than the 1 MB limit"))?;
+    let value: Value =
+        serde_json::from_slice(&body).map_err(|_| ApiError::invalid("webhook body is not JSON"))?;
     if !value.is_object() {
-        return Err(ApiError::invalid(
-            "corpo do webhook deve ser um objeto JSON",
-        ));
+        return Err(ApiError::invalid("webhook body must be a JSON object"));
     }
 
     let policy = Policy {
@@ -202,7 +199,7 @@ pub async fn receive(
     };
     let decision = interpret(channel.integration, &value, &policy);
     match decision {
-        Decision::Ignored(_) => Ok(Json(json!({"recebido": true, "efeito": "nenhum"}))),
+        Decision::Ignored(_) => Ok(Json(json!({"received": true, "effect": "none"}))),
         Decision::State(event) => receive_state(&state, &channel, &event),
         Decision::Inbound(inbound) => receive_inbound(&state, &channel, inbound).await,
     }
@@ -214,20 +211,20 @@ fn receive_state(
     event: &StateEvent,
 ) -> Result<Json<Value>, ApiError> {
     let Some(text) = state_label(event) else {
-        return Ok(Json(json!({"recebido": true, "efeito": "nenhum"})));
+        return Ok(Json(json!({"received": true, "effect": "none"})));
     };
     let updated = state
         .store
         .set_integration_connection_state(channel.org, channel.integration, text)
-        .map_err(|error| store_failure("estado da integração", &error))?;
+        .map_err(|error| store_failure("integration state", &error))?;
     if !updated {
         tracing::warn!(
             target: "poph_server::evolution",
             instance = %channel.instance,
-            "estado recebido para uma integração que não existe nesta org; nada foi criado"
+            "state received for an integration that does not exist in this org; nothing was created"
         );
         return Ok(Json(
-            json!({"recebido": true, "efeito": "integracao_inexistente"}),
+            json!({"received": true, "effect": "integration_missing"}),
         ));
     }
     tracing::info!(
@@ -235,9 +232,9 @@ fn receive_state(
         org = %channel.org,
         instance = %channel.instance,
         state = text,
-        "estado de conexão do WhatsApp atualizado"
+        "WhatsApp connection state updated"
     );
-    Ok(Json(json!({"recebido": true, "efeito": "estado"})))
+    Ok(Json(json!({"received": true, "effect": "state"})))
 }
 
 fn state_label(event: &StateEvent) -> Option<&'static str> {
@@ -261,8 +258,8 @@ async fn receive_inbound(
     let already_received = state
         .store
         .inbox()
-        .delivery_received(channel.integration, &inbound.event.id_externo)
-        .map_err(|error| store_failure("consulta da entrada", &error))?;
+        .delivery_received(channel.integration, &inbound.event.external_id)
+        .map_err(|error| store_failure("input query", &error))?;
     if let Some(received) = already_received {
         return Ok(Json(inbound_response(&received)));
     }
@@ -281,11 +278,11 @@ async fn receive_inbound(
     let new = NewChannelInboxItem {
         integration_id: channel.integration,
         agent_id: integration.agent_id,
-        canal: "whatsapp".to_owned(),
-        external_id: event.id_externo,
+        channel: "whatsapp".to_owned(),
+        external_id: event.external_id,
         peer: event.peer,
         event_json,
-        texto: event.text,
+        text: event.text,
         attachments,
         customer_name,
     };
@@ -298,9 +295,9 @@ async fn receive_inbound(
     tracing::info!(
         target: "poph_server::evolution",
         instance = %channel.instance,
-        status = if matches!(received.situation, Received::New) { "nova" } else { "duplicada" },
+        status = if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
         attachment_count = received_attachment_count(&received),
-        "mensagem do WhatsApp registrada"
+        "WhatsApp message recorded"
     );
     Ok(Json(inbound_response(&received)))
 }
@@ -314,7 +311,7 @@ fn matrix_module_enabled(
         .matrix()
         .state(channel.org)
         .map(|state| state.linked)
-        .map_err(|error| store_failure("estado do módulo Matrix", &error))
+        .map_err(|error| store_failure("Matrix module state", &error))
 }
 
 fn typed_on_device(event: &InboundEvent) -> bool {
@@ -332,13 +329,13 @@ fn webhook_integration(
     state
         .store
         .channel_integration(channel.org, channel.integration)
-        .map_err(|error| store_failure("integração", &error))?
+        .map_err(|error| store_failure("integration", &error))?
         .filter(|integration| integration.kind == "whatsapp" && integration.status != "archived")
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::NOT_FOUND,
                 "not_found",
-                "integração do WhatsApp não encontrada nesta org",
+                "WhatsApp integration not found in this org",
             )
         })
 }
@@ -353,15 +350,15 @@ fn receive_from_device(
     let is_echo = state
         .store
         .outbox()
-        .sent_with_external_id(channel.org, &event.id_externo)
-        .map_err(|error| store_failure("consulta da fila de saída", &error))?;
+        .sent_with_external_id(channel.org, &event.external_id)
+        .map_err(|error| store_failure("outbox query", &error))?;
     if is_echo {
         tracing::debug!(
             target: "poph_server::evolution",
             instance = %channel.instance,
-            "eco do nosso envio descartado"
+            "echo of our own sending discarded"
         );
-        return Ok(Json(json!({"recebido": true, "efeito": "eco"})));
+        return Ok(Json(json!({"received": true, "effect": "echo"})));
     }
 
     let integration = webhook_integration(state, channel)?;
@@ -370,7 +367,7 @@ fn receive_from_device(
         tracing::warn!(
             target: "poph_server::evolution",
             instance = %channel.instance,
-            "mensagem do aparelho com mídia: só o texto é gravado nesta versão"
+            "device message with media: only the text is written in this version"
         );
     }
 
@@ -382,46 +379,46 @@ fn receive_from_device(
             NewDeviceMessage {
                 integration_id: channel.integration,
                 agent_id: integration.agent_id,
-                canal: "whatsapp".to_owned(),
+                channel: "whatsapp".to_owned(),
                 peer: event.peer,
-                external_id: event.id_externo,
-                texto: event.text,
+                external_id: event.external_id,
+                text: event.text,
             },
         )
-        .map_err(|error| store_failure("mensagem do aparelho", &error))?;
+        .map_err(|error| store_failure("device message", &error))?;
 
     tracing::info!(
         target: "poph_server::evolution",
         instance = %channel.instance,
-        status = if matches!(received.situation, Received::New) { "nova" } else { "duplicada" },
+        status = if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
         paused = received.just_transferred,
-        "mensagem digitada no aparelho registrada"
+        "message typed on the device recorded"
     );
     Ok(Json(device_response(&received)))
 }
 
 fn device_response(received: &ReceivedFromDevice) -> Value {
     json!({
-        "recebido": true,
-        "efeito": "aparelho",
-        "situacao": if matches!(received.situation, Received::New) { "nova" } else { "duplicada" },
-        "conversa_id": received.conversation.to_string(),
-        "mensagem_id": received.mensagem.id.to_string(),
+        "received": true,
+        "effect": "device",
+        "situation": if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
+        "conversation_id": received.conversation.to_string(),
+        "message_id": received.message.id.to_string(),
     })
 }
 
 fn received_attachment_count(received: &ReceivedWithMessage) -> usize {
-    serde_json::from_str::<Vec<String>>(&received.mensagem.attachments_json)
+    serde_json::from_str::<Vec<String>>(&received.message.attachments_json)
         .map(|ids| ids.len())
         .unwrap_or(0)
 }
 
 fn inbound_response(received: &ReceivedWithMessage) -> Value {
     json!({
-        "recebido": true,
-        "situacao": if matches!(received.situation, Received::New) { "nova" } else { "duplicada" },
-        "entrada_id": received.item.id.to_string(),
-        "mensagem_id": received.mensagem.id.to_string(),
+        "received": true,
+        "situation": if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
+        "entry_id": received.item.id.to_string(),
+        "message_id": received.message.id.to_string(),
     })
 }
 
@@ -434,14 +431,14 @@ async fn download_attachments(
     let mut attachments = Vec::new();
     for attachment in pending {
         let Some(client) = channel.client.as_ref() else {
-            tracing::warn!(target: "poph_server::evolution", "mídia sem cliente da Evolution; segue sem anexo");
+            tracing::warn!(target: "poph_server::evolution", "media without an Evolution client; it goes on without the attachment");
             continue;
         };
         if attachment
             .declared_size
             .is_some_and(|declared| declared > channel.attachment_limit)
         {
-            tracing::warn!(target: "poph_server::evolution", "mídia acima do teto; segue sem anexo");
+            tracing::warn!(target: "poph_server::evolution", "media above the cap; it goes on without the attachment");
             continue;
         }
         let downloaded = match client
@@ -457,7 +454,7 @@ async fn download_attachments(
                 tracing::warn!(
                     target: "poph_server::evolution",
                     reason = %download_error_category(&error),
-                    "mídia do WhatsApp não baixada; a mensagem segue sem o anexo"
+                    "WhatsApp media not downloaded; the message goes on without the attachment"
                 );
                 continue;
             }
@@ -475,20 +472,20 @@ async fn download_attachments(
         let file = match stored {
             Ok(file) => file,
             Err(FileError::WriteOutcome(detail)) => {
-                tracing::error!(target: "poph_server::evolution", reason = %detail, "blob da mídia não gravado");
+                tracing::error!(target: "poph_server::evolution", reason = %detail, "media blob not written");
                 return Err(unavailable());
             }
             Err(error) => {
                 tracing::warn!(
                     target: "poph_server::evolution",
                     reason = %file_error_category(&error),
-                    "arquivo recebido recusado ou ilegível; a mensagem segue sem o anexo"
+                    "received file refused or unreadable; the message goes on without the attachment"
                 );
                 continue;
             }
         };
 
-        let metadata = file.metadados;
+        let metadata = file.metadata;
         let blob_path = metadata
             .blob_path
             .strip_prefix(&config.blob_folder)
@@ -496,7 +493,7 @@ async fn download_attachments(
             .map_err(|_| ApiError::internal())?;
         let (extracted_text, extraction_status) = match file.content {
             Content::Image { .. } => (None, "skipped"),
-            Content::Texto { envelopado, .. } => (Some(envelopado), "ok"),
+            Content::Text { envelopado, .. } => (Some(envelopado), "ok"),
             Content::NoText => (None, "failed"),
         };
         attachments.push(NewChannelAttachment {
@@ -514,19 +511,21 @@ async fn download_attachments(
 
 fn download_error_category(error: &EvolutionError) -> &'static str {
     match error {
-        EvolutionError::AttachmentExpired(_) => "mídia expirada na Evolution",
-        EvolutionError::AttachmentTooLarge { .. } => "mídia acima do teto",
-        _ => "falha no download da mídia",
+        EvolutionError::AttachmentExpired(_) => "media expired in Evolution",
+        EvolutionError::AttachmentTooLarge { .. } => "media above the cap",
+        _ => "failed to download the media",
     }
 }
 
 fn file_error_category(error: &FileError) -> &'static str {
     match error {
-        FileError::Vazio => "arquivo vazio",
-        FileError::Large { .. } => "arquivo acima do limite",
-        FileError::UnsupportedType(_) | FileError::MisleadingExtension { .. } => "tipo não aceito",
-        FileError::Reading(_) | FileError::Time { .. } => "arquivo ilegível",
-        _ => "falha na leitura do arquivo",
+        FileError::Empty => "empty file",
+        FileError::Large { .. } => "file above the limit",
+        FileError::UnsupportedType(_) | FileError::MisleadingExtension { .. } => {
+            "type not accepted"
+        }
+        FileError::Reading(_) | FileError::Time { .. } => "unreadable file",
+        _ => "failure reading the file",
     }
 }
 
@@ -535,7 +534,7 @@ fn store_failure(operation: &'static str, error: &poph_store::StoreError) -> Api
         target: "poph_server::evolution",
         operation = operation,
         reason = %error,
-        "não consegui gravar a entrada do WhatsApp"
+        "could not write the WhatsApp input"
     );
     unavailable()
 }
@@ -543,7 +542,7 @@ fn store_failure(operation: &'static str, error: &poph_store::StoreError) -> Api
 fn unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
-        "indisponivel",
-        "não consegui gravar agora; a Evolution deve reenviar a entrega",
+        "unavailable",
+        "could not write now; Evolution must resend the delivery",
     )
 }

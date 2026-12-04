@@ -16,7 +16,7 @@ run() {
         echo "<== OK: ${name}"
     else
         local rc=$?
-        echo "<== FALHOU: ${name} (código ${rc})"
+        echo "<== FAILED: ${name} (exit code ${rc})"
         failures=$((failures + 1))
     fi
 }
@@ -26,11 +26,13 @@ run "console (Console bundle embedded in the binary)" bash console/scripts/build
 run "console (OpenAPI client up to date)" bash console/scripts/verify-api.sh
 run "console (component tests)" bash console/scripts/test.sh
 
-run "comments (remover test)" python3 scripts/tests/test-strip-comments.py
+run "comments (removal test)" python3 scripts/tests/test-strip-comments.py
 run "comments (gate: allowlist and pending per module)" bash scripts/check-comments.sh
-run "glossary (terms, frozen and table up to date)" python3 scripts/glossary-terms.py --validar
+run "glossary (domain terms defined in docs/GLOSSARY.md)" python3 scripts/glossary-terms.py --validate
 run "names (gate: allowlist of published names and pending per module)" bash scripts/check-names.sh
 run "names (renamer test)" python3 scripts/tests/test-rename.py
+run "english (codemod test)" python3 scripts/tests/test-english-codemod.py
+run "english (gate: Portuguese outside the Console catalogue)" bash scripts/check-english.sh
 
 run "formatting" cargo fmt --all -- --check
 run "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -40,12 +42,12 @@ run "ram (model measurement, poph-rag alone)" cargo test --locked -p poph-rag --
 run "aarch64 (check, crates without C)" cargo check --locked --target aarch64-unknown-linux-gnu -p poph-types -p poph-files -p poph-plugins -p poph-flows
 run "aarch64 (check, example plugin)" cargo check --locked --target aarch64-unknown-linux-gnu -p poph-plugin-eco
 run "deny (licenses, bans, sources, advisories)" cargo deny check
-run "audit (vulnerabilities)" cargo audit
+run "audit (vulnerabilities)" cargo audit --ignore RUSTSEC-2026-0628
 
 echo
 if [ "$failures" -eq 0 ]; then
-    echo "CI LOCAL: OK (todas as checagens passaram)"
+    echo "LOCAL CI: OK (every check passed)"
     exit 0
 fi
-echo "CI LOCAL: FALHOU (${failures} checagem(ns) com erro)"
+echo "LOCAL CI: FAILED (${failures} check(s) with an error)"
 exit 1

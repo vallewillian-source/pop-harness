@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Agente } from "../../api/agents";
-import type { Departamento } from "../../api/structure";
+import type { Agent } from "../../api/agents";
+import type { Department } from "../../api/structure";
 import {
     buildDepartmentRows,
     departmentAgents,
@@ -16,7 +16,7 @@ import {
     visibleDepartments,
 } from "./teamData";
 
-function department(partial: Partial<Departamento> & { id: string; name: string }): Departamento {
+function department(partial: Partial<Department> & { id: string; name: string }): Department {
     return {
         org_id: "org_1",
         description: "",
@@ -28,7 +28,7 @@ function department(partial: Partial<Departamento> & { id: string; name: string 
     };
 }
 
-function agent(partial: Partial<Agente> & { id: string; name: string }): Agente {
+function agent(partial: Partial<Agent> & { id: string; name: string }): Agent {
     return {
         org_id: "org_1",
         slug: partial.name.toLowerCase().replace(/\s+/g, "-"),
@@ -40,30 +40,30 @@ function agent(partial: Partial<Agente> & { id: string; name: string }): Agente 
         created_at: 0,
         updated_at: 0,
         ...partial,
-    } as Agente;
+    } as Agent;
 }
 
-const RECEPTION = department({ id: "dep_rec", name: "Recepção", description: "Primeiro contato" });
-const SALES = department({ id: "dep_sales", name: "Comercial", description: "Orçamentos" });
-const BILLING = department({ id: "dep_bill", name: "Financeiro", status: "inactive" });
-const OLD = department({ id: "dep_old", name: "Antigo", status: "archived" });
+const RECEPTION = department({ id: "dep_rec", name: "Front desk", description: "First contact" });
+const SALES = department({ id: "dep_sales", name: "Sales", description: "Carts" });
+const BILLING = department({ id: "dep_bill", name: "Finance", status: "inactive" });
+const OLD = department({ id: "dep_old", name: "Legacy", status: "archived" });
 
 const BIA = agent({
     id: "agt_bia",
-    name: "Bia Atendente",
+    name: "Bia Attendant",
     default_department_id: "dep_rec",
     human_handoff_department_id: "dep_rec",
 });
 const LEO = agent({
     id: "agt_leo",
-    name: "Léo Orçamentos",
+    name: "Leo Quotations",
     default_department_id: "dep_sales",
     human_handoff_department_id: "dep_rec",
 });
 
 describe("team helpers", () => {
     it("normalizes accents and case for search", () => {
-        expect(normalize("Recepção")).toBe("recepcao");
+        expect(normalize("Cafe\u0301")).toBe("cafe");
     });
 
     it("shortens long ids only", () => {
@@ -105,23 +105,23 @@ describe("department relationships", () => {
 
     it("lists agents using a department in either role", () => {
         expect(departmentAgents([BIA, LEO], RECEPTION.id).map((item) => item.name)).toEqual(
-            ["Bia Atendente", "Léo Orçamentos"],
+            ["Bia Attendant", "Leo Quotations"],
         );
         expect(departmentAgents([BIA, LEO], SALES.id).map((item) => item.name)).toEqual([
-            "Léo Orçamentos",
+            "Leo Quotations",
         ]);
     });
 
     it("builds rows with both role lists", () => {
         const rows = buildDepartmentRows([RECEPTION, SALES], [BIA, LEO]);
         expect(rows[0]?.agents).toHaveLength(2);
-        expect(rows[0]?.defaultAgents.map((item) => item.name)).toEqual(["Bia Atendente"]);
+        expect(rows[0]?.defaultAgents.map((item) => item.name)).toEqual(["Bia Attendant"]);
         expect(rows[0]?.handoffAgents.map((item) => item.name)).toEqual([
-            "Bia Atendente",
-            "Léo Orçamentos",
+            "Bia Attendant",
+            "Leo Quotations",
         ]);
         expect(rows[1]?.defaultAgents.map((item) => item.name)).toEqual([
-            "Léo Orçamentos",
+            "Leo Quotations",
         ]);
     });
 
@@ -134,8 +134,8 @@ describe("department relationships", () => {
 
 describe("search and filtering", () => {
     it("matches name, description and the assistants using the department", () => {
-        expect(departmentMatchesSearch(RECEPTION, [], "recepcao")).toBe(true);
-        expect(departmentMatchesSearch(RECEPTION, [], "primeiro")).toBe(true);
+        expect(departmentMatchesSearch(RECEPTION, [], "front")).toBe(true);
+        expect(departmentMatchesSearch(RECEPTION, [], "first")).toBe(true);
         expect(departmentMatchesSearch(SALES, [LEO], "leo")).toBe(true);
         expect(departmentMatchesSearch(SALES, [], "leo")).toBe(false);
     });
@@ -149,9 +149,9 @@ describe("search and filtering", () => {
             false,
         );
         expect(essential.map((item) => item.name)).toEqual([
-            "Comercial",
-            "Recepção",
-            "Financeiro",
+            "Front desk",
+            "Sales",
+            "Finance",
         ]);
 
         const advanced = visibleDepartments(
@@ -161,10 +161,10 @@ describe("search and filtering", () => {
             true,
         );
         expect(advanced.map((item) => item.name)).toEqual([
-            "Comercial",
-            "Recepção",
-            "Financeiro",
-            "Antigo",
+            "Front desk",
+            "Sales",
+            "Finance",
+            "Legacy",
         ]);
     });
 
@@ -175,12 +175,12 @@ describe("search and filtering", () => {
             { search: "", status: "active" },
             true,
         );
-        expect(active.map((item) => item.name)).toEqual(["Recepção"]);
+        expect(active.map((item) => item.name)).toEqual(["Front desk"]);
     });
 
     it("sorts active first and then by name", () => {
         expect(sortDepartments([OLD, BILLING, SALES, RECEPTION]).map((item) => item.name)).toEqual(
-            ["Comercial", "Recepção", "Financeiro", "Antigo"],
+            ["Front desk", "Sales", "Finance", "Legacy"],
         );
     });
 

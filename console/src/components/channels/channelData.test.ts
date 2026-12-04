@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Integracao } from "../../api/integrations";
+import type { Integration } from "../../api/integrations";
 import {
     isConnected,
     isSiteKind,
@@ -10,15 +10,15 @@ import {
 } from "./channelData";
 import { siteHref, snippetFor } from "./EssentialChannels";
 
-function integration(overrides: Partial<Integracao> = {}): Integracao {
+function integration(overrides: Partial<Integration> = {}): Integration {
     return {
         id: "int-1",
         kind: "whatsapp",
         status: "active",
         connection_state: "disconnected",
         version: 1,
-        tem_segredo: false,
-        ["configuracao"]: {},
+        has_secret: false,
+        ["configuration"]: {},
         ...overrides,
     };
 }
@@ -34,20 +34,20 @@ describe("channelData", () => {
 
     it("reads phone, instance and site URL from the integration configuration", () => {
         const channel = integration({
-            ["configuracao"]: {
+            ["configuration"]: {
                 phone: "(11) 99999-8888",
                 instance: "clinica_aurora_bia",
-                public_url: "chat.clinicaaurora.com.br",
+                public_url: "chat.auroraclinic.example",
             },
         });
         expect(whatsappPhone(channel)).toBe("(11) 99999-8888");
         expect(whatsappInstance(channel)).toBe("clinica_aurora_bia");
-        expect(siteUrl(channel)).toBe("chat.clinicaaurora.com.br");
+        expect(siteUrl(channel)).toBe("chat.auroraclinic.example");
     });
 
     it("prefers the first configured phone and ignores empty values", () => {
         const channel = integration({
-            ["configuracao"]: { phone: "", ["telefone"]: "(11) 98888-7777", ["numero"]: "11999998888" },
+            ["configuration"]: { phone: "", ["telefone"]: "(11) 98888-7777", ["numero"]: "11999998888" },
         });
         expect(whatsappPhone(channel)).toBe("(11) 98888-7777");
     });
@@ -60,17 +60,17 @@ describe("channelData", () => {
 
 describe("site embed", () => {
     it("normalizes the public URL before opening or embedding", () => {
-        expect(siteHref("chat.clinicaaurora.com.br")).toBe(
-            "https://chat.clinicaaurora.com.br",
+        expect(siteHref("chat.auroraclinic.example")).toBe(
+            "https://chat.auroraclinic.example",
         );
-        expect(siteHref("https://chat.clinicaaurora.com.br/")).toBe(
-            "https://chat.clinicaaurora.com.br/",
+        expect(siteHref("https://chat.auroraclinic.example/")).toBe(
+            "https://chat.auroraclinic.example/",
         );
     });
 
     it("builds the snippet without duplicating the protocol", () => {
-        expect(snippetFor("https://chat.clinicaaurora.com.br/", "bia-atendente")).toBe(
-            '<script src="https://chat.clinicaaurora.com.br/widget.js"\n  data-assistant="bia-atendente" async></script>',
+        expect(snippetFor("https://chat.auroraclinic.example/", "bia-attendant")).toBe(
+            '<script src="https://chat.auroraclinic.example/widget.js"\n  data-assistant="bia-attendant" async></script>',
         );
     });
 });

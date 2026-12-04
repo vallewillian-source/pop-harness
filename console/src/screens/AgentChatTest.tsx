@@ -23,7 +23,7 @@ import {
     SofaErrorState,
     SofaSkeleton,
 } from "@sofacoding/sofa-ui";
-import { getAgent, type Agente } from "../api/agents";
+import { getAgent, type Agent } from "../api/agents";
 import { ApiError } from "../api/client";
 import { getOrg } from "../api/orgs";
 import {
@@ -61,9 +61,9 @@ import "../styles/chat-test.css";
 const ACCEPTED = ".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx";
 
 type Notice = {
-    tom: "info" | "warn" | "danger";
+    tone: "info" | "warn" | "danger";
     title: string;
-    texto: string;
+    text: string;
 } | null;
 
 type TurnInProgress = {
@@ -77,13 +77,13 @@ type TurnInProgress = {
 };
 
 type Closing = {
-    estado: string;
+    state: string;
     tokensInput: number | null;
     tokensOutput: number | null;
     totalMs: number | null;
 } | null;
 
-type ErrorField = { campo: "text" | "file"; mensagem: string } | null;
+type ErrorField = { field: "text" | "file"; message: string } | null;
 
 function message(failure: unknown): string {
     return failure instanceof Error ? failure.message : translate("testChat.fallbackUnknown");
@@ -110,8 +110,8 @@ function readableSize(bytes: number): string {
     return `${formatNumber(Math.max(1, Math.round(bytes / 1024)))} KB`;
 }
 
-function isTransferred(conversa: TestConversation | undefined | null): boolean {
-    return conversa?.status === "transferred";
+function isTransferred(conversation: TestConversation | undefined | null): boolean {
+    return conversation?.status === "transferred";
 }
 
 function labelStatus(status: string): string {
@@ -126,17 +126,17 @@ function classStatus(status: string): string {
     return status === "transferred" ? "poph-status--attention" : "poph-status--active";
 }
 
-function texto(value: unknown): string | null {
+function text(value: unknown): string | null {
     return typeof value === "string" && value ? value : null;
 }
 
-function numero(value: unknown): number | null {
+function number(value: unknown): number | null {
     return typeof value === "number" ? value : null;
 }
 
-function campos(evento: TurnEvent): Record<string, unknown> {
-    return evento.dados && typeof evento.dados === "object"
-        ? (evento.dados as Record<string, unknown>)
+function fields(event: TurnEvent): Record<string, unknown> {
+    return event.data && typeof event.data === "object"
+        ? (event.data as Record<string, unknown>)
         : {};
 }
 
@@ -145,11 +145,11 @@ export function AgentChatTest() {
     const navigate = useNavigate();
     const { translate: t } = useI18n();
 
-    const [agente, setAgent] = useState<Agente | null>(null);
+    const [agent, setAgent] = useState<Agent | null>(null);
     const [nameOrg, setOrgName] = useState<string | null>(null);
     const [errorLoad, setLoadError] = useState<string | null>(null);
 
-    const [conversas, setConversations] = useState<TestConversation[]>([]);
+    const [conversations, setConversations] = useState<TestConversation[]>([]);
     const [nextCursor, setNextCursor] = useState<string | null>(null);
     const [loadingList, setLoadingList] = useState(true);
     const [errorList, setListError] = useState<string | null>(null);
@@ -164,14 +164,14 @@ export function AgentChatTest() {
     const [files, setFiles] = useState<File[]>([]);
     const [errorField, setFieldError] = useState<ErrorField>(null);
     const [sending, setSending] = useState(false);
-    const [turno, setTurn] = useState<TurnInProgress | null>(null);
+    const [turn, setTurn] = useState<TurnInProgress | null>(null);
     const [closing, setClosing] = useState<Closing>(null);
     const [notice, setNotice] = useState<Notice>(null);
     const [reopening, setReopening] = useState(false);
     const [turnOpened, setTurnOpened] = useState<string | null>(null);
     const [preview, setPreview] = useState<PreviewImage | null>(null);
     const [downloadingAttachment, setDownloadingAttachment] = useState<string | null>(null);
-    const [downloadError, setDownloadError] = useState<{ chave: string; texto: string } | null>(
+    const [downloadError, setDownloadError] = useState<{ key: string; text: string } | null>(
         null,
     );
 
@@ -204,20 +204,20 @@ export function AgentChatTest() {
     }, [orgId, agentId]);
 
     const loadHistory = useCallback(
-        async (conversa: string) => {
+        async (conversation: string) => {
             setLoadingHistory(true);
             setHistoryError(null);
             try {
-                const read = await getTestHistory(orgId, agentId, conversa);
-                if (activeRef.current !== conversa) return;
+                const read = await getTestHistory(orgId, agentId, conversation);
+                if (activeRef.current !== conversation) return;
                 setHistory(read);
                 setConversations((current) =>
                     current.map((item) => (item.id === read.conversation.id ? read.conversation : item)),
                 );
             } catch (failure) {
-                if (activeRef.current === conversa) setHistoryError(message(failure));
+                if (activeRef.current === conversation) setHistoryError(message(failure));
             } finally {
-                if (activeRef.current === conversa) setLoadingHistory(false);
+                if (activeRef.current === conversation) setLoadingHistory(false);
             }
         },
         [orgId, agentId],
@@ -296,9 +296,9 @@ export function AgentChatTest() {
     }, [orgId, agentId, openConversation]);
 
     useEffect(() => {
-        const registro = recordRef.current;
-        if (registro) registro.scrollTop = registro.scrollHeight;
-    }, [transcript, turno]);
+        const registration = recordRef.current;
+        if (registration) registration.scrollTop = registration.scrollHeight;
+    }, [transcript, turn]);
 
     async function loadMore() {
         if (!nextCursor) return;
@@ -321,32 +321,32 @@ export function AgentChatTest() {
             openConversation(fresh.id);
         } catch (failure) {
             setNotice({
-                tom: "danger",
+                tone: "danger",
                 title: t("testChat.newConversationError"),
-                texto: message(failure),
+                text: message(failure),
             });
         } finally {
             setCreating(false);
         }
     }
 
-    function handleEvent(evento: TurnEvent) {
-        const dados = campos(evento);
-        switch (evento.tipo) {
+    function handleEvent(event: TurnEvent) {
+        const data = fields(event);
+        switch (event.kind) {
             case "texto": {
-                const delta = texto(dados.delta) ?? "";
+                const delta = text(data.delta) ?? "";
                 setTurn((current) => (current ? { ...current, response: current.response + delta } : current));
                 break;
             }
             case "base": {
-                const sources = Array.isArray(dados.sources) ? dados.sources.length : 0;
+                const sources = Array.isArray(data.sources) ? data.sources.length : 0;
                 setTurn((current) => (current ? { ...current, sources: sources } : current));
                 break;
             }
             case "ferramenta": {
-                const nome = texto(dados.name) ?? t("testChat.toolFallback");
+                const name = text(data.name) ?? t("testChat.toolFallback");
                 setTurn((current) =>
-                    current ? { ...current, tools: [...current.tools, nome] } : current,
+                    current ? { ...current, tools: [...current.tools, name] } : current,
                 );
                 break;
             }
@@ -354,29 +354,29 @@ export function AgentChatTest() {
                 setTurn((current) => (current ? { ...current, transferred: true } : current));
                 break;
             case "fim": {
-                const timings = (dados.timings ?? {}) as Record<string, unknown>;
-                const estado = texto(dados.state) ?? "desconhecido";
+                const timings = (data.timings ?? {}) as Record<string, unknown>;
+                const state = text(data.state) ?? "desconhecido";
                 setClosing({
-                    estado,
-                    tokensInput: numero(dados.input_tokens),
-                    tokensOutput: numero(dados.output_tokens),
-                    totalMs: numero(timings.total_ms),
+                    state,
+                    tokensInput: number(data.input_tokens),
+                    tokensOutput: number(data.output_tokens),
+                    totalMs: number(timings.total_ms),
                 });
-                const final = texto(dados.text);
+                const final = text(data.text);
                 if (final) {
                     setTurn((current) => (current ? { ...current, response: final } : current));
                 }
-                if (estado === "failed") {
+                if (state === "failed") {
                     setNotice({
-                        tom: "danger",
+                        tone: "danger",
                         title: t("testChat.turnFailedTitle"),
-                        texto: texto(dados.error) ?? t("testChat.turnFailedText"),
+                        text: text(data.error) ?? t("testChat.turnFailedText"),
                     });
-                } else if (estado === "skipped") {
+                } else if (state === "skipped") {
                     setNotice({
-                        tom: "info",
+                        tone: "info",
                         title: t("testChat.skippedTitle"),
-                        texto: t("testChat.skippedText"),
+                        text: t("testChat.skippedText"),
                     });
                 }
                 break;
@@ -386,7 +386,7 @@ export function AgentChatTest() {
                     current
                         ? {
                               ...current,
-                              error: texto(dados.message) ?? t("testChat.turnStartError"),
+                              error: text(data.message) ?? t("testChat.turnStartError"),
                           }
                         : current,
                 );
@@ -400,43 +400,43 @@ export function AgentChatTest() {
         if (failure instanceof ApiError) {
             if (failure.status === 409) {
                 return {
-                    tom: "warn",
+                    tone: "warn",
                     title: t("testChat.busyTitle"),
-                    texto: t("testChat.busyText"),
+                    text: t("testChat.busyText"),
                 };
             }
             if (failure.status === 503) {
                 return {
-                    tom: "danger",
+                    tone: "danger",
                     title: t("testChat.noTurnTitle"),
-                    texto: t("testChat.noTurnText"),
+                    text: t("testChat.noTurnText"),
                 };
             }
             if (failure.status === 400) {
                 const details = (failure.details ?? {}) as Record<string, unknown>;
-                const campo = details.field === "file" ? "file" : "text";
-                setFieldError({ campo, mensagem: failure.message });
+                const field = details.field === "file" ? "file" : "text";
+                setFieldError({ field, message: failure.message });
                 return null;
             }
         }
         return {
-            tom: "danger",
+            tone: "danger",
             title: t("testChat.sendErrorTitle"),
-            texto: message(failure),
+            text: message(failure),
         };
     }
 
-    async function send(evento?: FormEvent<HTMLFormElement>) {
-        evento?.preventDefault();
+    async function send(event?: FormEvent<HTMLFormElement>) {
+        event?.preventDefault();
         if (bloqueada || sending || !transcript) return;
 
         const textClient = draft.trim();
         if (!textClient && files.length === 0) {
-            setFieldError({ campo: "text", mensagem: t("testChat.invalidMessage") });
+            setFieldError({ field: "text", message: t("testChat.invalidMessage") });
             return;
         }
 
-        const conversa = transcript.conversation.id;
+        const conversation = transcript.conversation.id;
         const sent = files;
         setFieldError(null);
         setNotice(null);
@@ -462,24 +462,24 @@ export function AgentChatTest() {
             await sendTestMessage(
                 orgId,
                 agentId,
-                conversa,
-                { texto: textClient, files: sent },
+                conversation,
+                { text: textClient, files: sent },
                 {
                     signal: control.signal,
-                    onEvent: (evento) => {
-                        if (activeRef.current !== conversa) return;
+                    onEvent: (event) => {
+                        if (activeRef.current !== conversation) return;
                         started = true;
-                        handleEvent(evento);
+                        handleEvent(event);
                     },
                 },
             );
         } catch (failure) {
-            if (activeRef.current === conversa) {
+            if (activeRef.current === conversation) {
                 if (ehAbortado(failure)) {
                     setNotice({
-                        tom: "info",
+                        tone: "info",
                         title: t("testChat.cancelTitle"),
-                        texto: t("testChat.cancelText"),
+                        text: t("testChat.cancelText"),
                     });
                 } else {
                     const noticeFailure = handleFailureSend(failure);
@@ -491,8 +491,8 @@ export function AgentChatTest() {
                 }
             }
         } finally {
-            if (activeRef.current === conversa) {
-                await loadHistory(conversa);
+            if (activeRef.current === conversation) {
+                await loadHistory(conversation);
                 void updateList().catch(() => undefined);
             }
             if (controlRef.current === control) {
@@ -506,15 +506,15 @@ export function AgentChatTest() {
     async function openPreview(source: FileOrigin) {
         if (!activeRef.current) return;
         const order = ++orderPreviewRef.current;
-        setPreview({ origin: source, estado: "carregando", src: null, error: null });
+        setPreview({ origin: source, state: "carregando", src: null, error: null });
         try {
             const file = await downloadContent(source.path);
             const src = await readAsDataUrl(file.blob, source.mime);
             if (order !== orderPreviewRef.current) return;
-            setPreview({ origin: source, estado: "pronta", src, error: null });
+            setPreview({ origin: source, state: "pronta", src, error: null });
         } catch (failure) {
             if (order !== orderPreviewRef.current) return;
-            setPreview({ origin: source, estado: "erro", src: null, error: message(failure) });
+            setPreview({ origin: source, state: "erro", src: null, error: message(failure) });
         }
     }
 
@@ -524,27 +524,27 @@ export function AgentChatTest() {
     }
 
     async function downloadFile(source: FileOrigin) {
-        const conversa = activeRef.current;
-        if (!conversa) return;
-        setDownloadingAttachment(source.chave);
+        const conversation = activeRef.current;
+        if (!conversation) return;
+        setDownloadingAttachment(source.key);
         setDownloadError(null);
         try {
             const file = await downloadContent(source.path);
-            if (activeRef.current !== conversa) return;
+            if (activeRef.current !== conversation) return;
             const url = URL.createObjectURL(file.blob);
             downloadUrlsRef.current.add(url);
             const link = document.createElement("a");
             link.href = url;
-            link.download = file.nome ?? source.nome;
+            link.download = file.name ?? source.name;
             document.body.appendChild(link);
             link.click();
             link.remove();
             window.setTimeout(() => releaseUrl(url), 60_000);
         } catch (failure) {
-            if (activeRef.current !== conversa) return;
-            setDownloadError({ chave: source.chave, texto: message(failure) });
+            if (activeRef.current !== conversation) return;
+            setDownloadError({ key: source.key, text: message(failure) });
         } finally {
-            if (activeRef.current === conversa) setDownloadingAttachment(null);
+            if (activeRef.current === conversation) setDownloadingAttachment(null);
         }
     }
 
@@ -567,15 +567,15 @@ export function AgentChatTest() {
         if (activeRef.current) void loadHistory(activeRef.current);
     }
 
-    function chooseFiles(evento: ChangeEvent<HTMLInputElement>) {
-        const chosen = Array.from(evento.target.files ?? []);
-        evento.target.value = "";
+    function chooseFiles(event: ChangeEvent<HTMLInputElement>) {
+        const chosen = Array.from(event.target.files ?? []);
+        event.target.value = "";
         const accepted: File[] = [];
         for (const file of chosen) {
             if (file.size > LIMIT_FILE_BYTES) {
                 setFieldError({
-                    campo: "file",
-                    mensagem: t("testChat.fileTooLarge", {
+                    field: "file",
+                    message: t("testChat.fileTooLarge", {
                         name: file.name,
                         size: readableSize(file.size),
                     }),
@@ -594,53 +594,53 @@ export function AgentChatTest() {
         setFiles((current) => current.filter((_, position) => position !== index));
     }
 
-    function keyText(evento: KeyboardEvent<HTMLTextAreaElement>) {
-        if (evento.key === "Enter" && !evento.shiftKey && !evento.nativeEvent.isComposing) {
-            evento.preventDefault();
+    function keyText(event: KeyboardEvent<HTMLTextAreaElement>) {
+        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
             void send();
         }
     }
 
     async function reopen() {
         if (!transcript || reopening || sending) return;
-        const conversa = transcript.conversation.id;
+        const conversation = transcript.conversation.id;
         setReopening(true);
         setNotice(null);
         try {
-            await reopenTestConversation(orgId, agentId, conversa, transcript.conversation.version);
-            if (activeRef.current === conversa) {
+            await reopenTestConversation(orgId, agentId, conversation, transcript.conversation.version);
+            if (activeRef.current === conversation) {
                 setNotice({
-                    tom: "info",
+                    tone: "info",
                     title: t("testChat.reopenedTitle"),
-                    texto: t("testChat.reopenedText"),
+                    text: t("testChat.reopenedText"),
                 });
             }
         } catch (failure) {
-            if (activeRef.current === conversa) {
+            if (activeRef.current === conversation) {
                 if (failure instanceof ApiError && failure.status === 412) {
                     setNotice({
-                        tom: "warn",
+                        tone: "warn",
                         title: t("testChat.conflictTitle"),
-                        texto: t("testChat.conflictText"),
+                        text: t("testChat.conflictText"),
                     });
                 } else {
                     setNotice({
-                        tom: "danger",
+                        tone: "danger",
                         title: t("testChat.reopenErrorTitle"),
-                        texto: message(failure),
+                        text: message(failure),
                     });
                 }
             }
         } finally {
             setReopening(false);
-            if (activeRef.current === conversa) {
-                await loadHistory(conversa);
+            if (activeRef.current === conversation) {
+                await loadHistory(conversation);
                 void updateList().catch(() => undefined);
             }
         }
     }
 
-    if (!agente && errorLoad) {
+    if (!agent && errorLoad) {
         return (
             <div className="poph-page">
                 <SofaErrorState
@@ -662,7 +662,7 @@ export function AgentChatTest() {
         );
     }
 
-    if (!agente) {
+    if (!agent) {
         return (
             <div className="poph-page" aria-busy="true">
                 <SofaSkeleton width={260} height={26} />
@@ -679,7 +679,7 @@ export function AgentChatTest() {
         (transcript?.turns ?? []).map((turnList): [string, TestTurn] => [turnList.id, turnList]),
     );
     const turnsNoResponse = (transcript?.turns ?? []).filter(
-        (turnList) => !messages.some((mensagem) => mensagem.turn_id === turnList.id),
+        (turnList) => !messages.some((message) => message.turn_id === turnList.id),
     );
     const recordItems = interleaveTurns(messages, turnsNoResponse);
     const turnPanel = turnOpened
@@ -690,13 +690,13 @@ export function AgentChatTest() {
         <div className="poph-page poph-chat-test">
             <HeaderAgent
                 org={orgId}
-                nome={agente.name}
-                slug={agente.slug}
-                situacao={agente.status}
+                name={agent.name}
+                slug={agent.slug}
+                situation={agent.status}
                 organization={nameOrg}
-                descricao={t("testChat.chatDescription")}
+                description={t("testChat.chatDescription")}
             />
-            <TabsAgent org={orgId} agente={agentId} active="test-chat" nome={agente.name} model={agente.model ?? null} />
+            <TabsAgent org={orgId} agent={agentId} active="test-chat" name={agent.name} model={agent.model ?? null} />
 
             <div className="poph-chat-test__body">
                 <aside className="poph-chat-test__list" aria-label={t("testChat.conversationsLabel")}>
@@ -725,9 +725,9 @@ export function AgentChatTest() {
                         </SofaButton>
                     </div>
 
-                    {loadingList && conversas.length === 0 ? (
+                    {loadingList && conversations.length === 0 ? (
                         <SofaSkeleton lines={4} />
-                    ) : errorList && conversas.length === 0 ? (
+                    ) : errorList && conversations.length === 0 ? (
                         <SofaErrorState
                             title={t("testChat.listErrorTitle")}
                             description={t("testChat.listErrorDescription")}
@@ -742,14 +742,14 @@ export function AgentChatTest() {
                                 },
                             }}
                         />
-                    ) : conversas.length === 0 ? (
+                    ) : conversations.length === 0 ? (
                         <p className="poph-chat-test__empty">{t("testChat.listEmpty")}</p>
                     ) : (
                         <ul className="poph-chat-test__items" aria-label={t("testChat.conversationsListLabel")}>
-                            {conversas.map((conversa) => {
-                                const selected = conversa.id === active;
+                            {conversations.map((conversation) => {
+                                const selected = conversation.id === active;
                                 return (
-                                    <li key={conversa.id}>
+                                    <li key={conversation.id}>
                                         <button
                                             type="button"
                                             className={
@@ -758,24 +758,24 @@ export function AgentChatTest() {
                                                     : "poph-chat-test__item"
                                             }
                                             aria-current={selected ? "true" : undefined}
-                                            title={conversa.id}
-                                            onClick={() => openConversation(conversa.id)}
+                                            title={conversation.id}
+                                            onClick={() => openConversation(conversation.id)}
                                         >
                                             <span className="poph-chat-test__item-line">
                                                 <span className="poph-mono-muted">
-                                                    {shortId(conversa.id)}
+                                                    {shortId(conversation.id)}
                                                 </span>
                                                 <span
-                                                    className={`poph-status ${classStatus(conversa.status)}`}
+                                                    className={`poph-status ${classStatus(conversation.status)}`}
                                                 >
                                                     <span className="poph-status__point" aria-hidden="true" />
-                                                    {labelStatus(conversa.status)}
+                                                    {labelStatus(conversation.status)}
                                                 </span>
                                             </span>
                                             <span className="poph-chat-test__item-meta">
                                                 {t("testChat.conversationMeta", {
-                                                    date: shortDate(conversa.created_at),
-                                                    count: formatNumber(conversa.message_count),
+                                                    date: shortDate(conversation.created_at),
+                                                    count: formatNumber(conversation.message_count),
                                                 })}
                                             </span>
                                         </button>
@@ -858,22 +858,22 @@ export function AgentChatTest() {
                                 aria-live="polite"
                                 aria-label={t("testChat.logLabel")}
                             >
-                                {messages.length === 0 && turnsNoResponse.length === 0 && !turno && (
+                                {messages.length === 0 && turnsNoResponse.length === 0 && !turn && (
                                     <p className="poph-chat-test__empty">{t("testChat.noMessages")}</p>
                                 )}
                                 {recordItems.map((item) =>
-                                    item.tipo === "mensagem" ? (
+                                    item.kind === "message" ? (
                                         <Balao
-                                            key={item.mensagem.id}
-                                            mensagem={item.mensagem}
+                                            key={item.message.id}
+                                            message={item.message}
                                             numberTurn={
-                                                item.mensagem.turn_id
-                                                    ? (numberTurn.get(item.mensagem.turn_id) ?? null)
+                                                item.message.turn_id
+                                                    ? (numberTurn.get(item.message.turn_id) ?? null)
                                                     : null
                                             }
                                             filesAgent={
-                                                item.mensagem.turn_id
-                                                    ? (turnsById.get(item.mensagem.turn_id)?.files_out ?? [])
+                                                item.message.turn_id
+                                                    ? (turnsById.get(item.message.turn_id)?.files_out ?? [])
                                                     : []
                                             }
                                             onView={openWhy}
@@ -881,53 +881,53 @@ export function AgentChatTest() {
                                         />
                                     ) : (
                                         <TurnNoResponse
-                                            key={`turno-${item.turno.id}`}
-                                            turno={item.turno}
-                                            numero={numberTurn.get(item.turno.id) ?? null}
+                                            key={`turno-${item.turn.id}`}
+                                            turn={item.turn}
+                                            number={numberTurn.get(item.turn.id) ?? null}
                                             onView={openWhy}
                                             actionsFile={actionsFile}
                                         />
                                     ),
                                 )}
 
-                                {turno && (
+                                {turn && (
                                     <>
                                         <div className="poph-chat-test__bubble poph-chat-test__bubble--client">
                                             <span className="poph-chat-test__author">{t("testChat.client")}</span>
-                                            {turno.textClient && <p>{turno.textClient}</p>}
-                                            {turno.attachmentsClient.length > 0 && (
+                                            {turn.textClient && <p>{turn.textClient}</p>}
+                                            {turn.attachmentsClient.length > 0 && (
                                                 <ul className="poph-chat-test__attachments">
-                                                    {turno.attachmentsClient.map((nome, index) => (
-                                                        <li key={`${nome}-${index}`}>{nome}</li>
+                                                    {turn.attachmentsClient.map((name, index) => (
+                                                        <li key={`${name}-${index}`}>{name}</li>
                                                     ))}
                                                 </ul>
                                             )}
                                         </div>
                                         <div
                                             className="poph-chat-test__bubble poph-chat-test__bubble--agent"
-                                            aria-busy={turno.response === "" && !turno.error}
+                                            aria-busy={turn.response === "" && !turn.error}
                                         >
                                             <span className="poph-chat-test__author">{t("testChat.agent")}</span>
-                                            {turno.tools.map((nome, index) => (
-                                                <p key={`${nome}-${index}`} className="poph-chat-test__event">
-                                                    {t("testChat.toolRunning", { name: nome })}
+                                            {turn.tools.map((name, index) => (
+                                                <p key={`${name}-${index}`} className="poph-chat-test__event">
+                                                    {t("testChat.toolRunning", { name: name })}
                                                 </p>
                                             ))}
-                                            {turno.sources !== null && (
+                                            {turn.sources !== null && (
                                                 <p className="poph-chat-test__event">
-                                                    {turno.sources === 1
+                                                    {turn.sources === 1
                                                         ? t("testChat.sourcesOne")
-                                                        : t("testChat.sourcesMany", { count: formatNumber(turno.sources) })}
+                                                        : t("testChat.sourcesMany", { count: formatNumber(turn.sources) })}
                                                 </p>
                                             )}
-                                            {turno.transferred && (
+                                            {turn.transferred && (
                                                 <p className="poph-chat-test__event">
                                                     {t("testChat.conversationTransferred")}
                                                 </p>
                                             )}
-                                            {turno.response ? (
+                                            {turn.response ? (
                                                 <p className="poph-chat-test__text-agent">
-                                                    {turno.response}
+                                                    {turn.response}
                                                     {sending && !closing && (
                                                         <span aria-hidden="true" className="poph-chat-test__cursor">
                                                             ▌
@@ -935,19 +935,19 @@ export function AgentChatTest() {
                                                     )}
                                                 </p>
                                             ) : (
-                                                !turno.error && (
+                                                !turn.error && (
                                                     <p className="poph-chat-test__event">{t("testChat.thinking")}</p>
                                                 )
                                             )}
-                                            {turno.error && (
-                                                <p className="poph-chat-test__error">{turno.error}</p>
+                                            {turn.error && (
+                                                <p className="poph-chat-test__error">{turn.error}</p>
                                             )}
                                         </div>
                                     </>
                                 )}
                             </div>
 
-                            {closing?.estado === "done" && !turno && (
+                            {closing?.state === "done" && !turn && (
                                 <p className="poph-chat-test__end">
                                     {t("testChat.turnDone")}
                                     {closing.tokensInput !== null &&
@@ -967,8 +967,8 @@ export function AgentChatTest() {
 
                             {notice && (
                                 <div className="poph-chat-test__notice" role="status">
-                                    <SofaBanner tone={notice.tom} title={notice.title}>
-                                        {notice.texto}
+                                    <SofaBanner tone={notice.tone} title={notice.title}>
+                                        {notice.text}
                                     </SofaBanner>
                                 </div>
                             )}
@@ -983,8 +983,8 @@ export function AgentChatTest() {
 
                             <PanelWhy
                                 opened={turnOpened !== null}
-                                numero={turnPanel ? (numberTurn.get(turnPanel.id) ?? null) : null}
-                                turno={turnPanel}
+                                number={turnPanel ? (numberTurn.get(turnPanel.id) ?? null) : null}
+                                turn={turnPanel}
                                 updating={loadingHistory}
                                 errorRead={turnOpened !== null ? errorHistory : null}
                                 onClose={() => setTurnOpened(null)}
@@ -995,7 +995,7 @@ export function AgentChatTest() {
 
                             <form
                                 className="poph-chat-test__form"
-                                onSubmit={(evento) => void send(evento)}
+                                onSubmit={(event) => void send(event)}
                                 aria-label={t("testChat.formLabel")}
                             >
                                 <div className="poph-chat-test__field">
@@ -1013,16 +1013,16 @@ export function AgentChatTest() {
                                                 ? t("testChat.placeholderTransferred")
                                                 : t("testChat.placeholder")
                                         }
-                                        aria-invalid={errorField?.campo === "text" || undefined}
+                                        aria-invalid={errorField?.field === "text" || undefined}
                                         aria-describedby={
-                                            errorField?.campo === "text" ? "chat-teste-erro-texto" : undefined
+                                            errorField?.field === "text" ? "chat-teste-erro-texto" : undefined
                                         }
-                                        onChange={(evento) => setDraft(evento.target.value)}
+                                        onChange={(event) => setDraft(event.target.value)}
                                         onKeyDown={keyText}
                                     />
-                                    {errorField?.campo === "text" && (
+                                    {errorField?.field === "text" && (
                                         <p id="chat-teste-erro-texto" className="poph-chat-test__error">
-                                            {errorField.mensagem}
+                                            {errorField.message}
                                         </p>
                                     )}
                                 </div>
@@ -1071,9 +1071,9 @@ export function AgentChatTest() {
                                     </ul>
                                 )}
 
-                                {errorField?.campo === "file" && (
+                                {errorField?.field === "file" && (
                                     <p className="poph-chat-test__error" role="alert">
-                                        {errorField.mensagem}
+                                        {errorField.message}
                                     </p>
                                 )}
 
@@ -1104,7 +1104,7 @@ export function AgentChatTest() {
 
 type ActionsFile = {
     downloading: string | null;
-    error: { chave: string; texto: string } | null;
+    error: { key: string; text: string } | null;
     view: (source: FileOrigin) => void;
     download: (source: FileOrigin) => void;
     attachment: (messageId: string, attachment: TestAttachment) => FileOrigin;
@@ -1112,21 +1112,21 @@ type ActionsFile = {
 };
 
 function Balao({
-    mensagem,
+    message,
     numberTurn,
     filesAgent,
     onView,
     actionsFile,
 }: {
-    mensagem: TestMessage;
+    message: TestMessage;
     numberTurn: number | null;
     filesAgent: TestSentFile[];
     onView: (turnId: string) => void;
     actionsFile: ActionsFile;
 }) {
     const { translate: t } = useI18n();
-    const client = mensagem.direction === "in";
-    const turnResponse = mensagem.turn_id;
+    const client = message.direction === "in";
+    const turnResponse = message.turn_id;
     return (
         <div
             className={
@@ -1136,17 +1136,17 @@ function Balao({
             }
         >
             <span className="poph-chat-test__author">{client ? t("testChat.client") : t("testChat.agent")}</span>
-            {mensagem.text && <p className="poph-chat-test__text-agent">{mensagem.text}</p>}
-            {mensagem.attachments.length > 0 && (
+            {message.text && <p className="poph-chat-test__text-agent">{message.text}</p>}
+            {message.attachments.length > 0 && (
                 <ul className="poph-chat-test__attachments">
-                    {mensagem.attachments.map((attachment) => (
+                    {message.attachments.map((attachment) => (
                         <li key={attachment.id}>
                             {attachment.name} · {readableSize(attachment.size_bytes)}
                             {attachment.has_text ? t("testChat.extractedText") : ""}
                             {}
                             {client && (
                                 <FileActions
-                                    origin={actionsFile.attachment(mensagem.id, attachment)}
+                                    origin={actionsFile.attachment(message.id, attachment)}
                                     actions={actionsFile}
                                 />
                             )}
@@ -1170,14 +1170,14 @@ function Balao({
 
 function FileActions({ origin: source, actions }: { origin: FileOrigin; actions: ActionsFile }) {
     const { translate: t } = useI18n();
-    const downloadingThis = actions.downloading === source.chave;
-    const failed = actions.error?.chave === source.chave ? actions.error.texto : null;
+    const downloadingThis = actions.downloading === source.key;
+    const failed = actions.error?.key === source.key ? actions.error.text : null;
     return (
         <span className="poph-chat-test__attachment-actions">
             {canSeeOnScreen(source.mime) && (
                 <SofaButton
                     variant="subtle"
-                    aria-label={t("testChat.viewFileLabel", { name: source.nome })}
+                    aria-label={t("testChat.viewFileLabel", { name: source.name })}
                     onClick={() => actions.view(source)}
                 >
                     {t("testChat.view")}
@@ -1185,7 +1185,7 @@ function FileActions({ origin: source, actions }: { origin: FileOrigin; actions:
             )}
             <SofaButton
                 variant="subtle"
-                aria-label={t("testChat.downloadFileLabel", { name: source.nome })}
+                aria-label={t("testChat.downloadFileLabel", { name: source.name })}
                 loading={downloadingThis}
                 disabled={actions.downloading !== null && !downloadingThis}
                 onClick={() => actions.download(source)}
@@ -1197,7 +1197,7 @@ function FileActions({ origin: source, actions }: { origin: FileOrigin; actions:
                     <span className="poph-chat-test__error">{failed}</span>
                     <SofaButton
                         variant="secondary"
-                        aria-label={t("testChat.retryDownloadLabel", { name: source.nome })}
+                        aria-label={t("testChat.retryDownloadLabel", { name: source.name })}
                         onClick={() => actions.download(source)}
                     >
                         {t("testChat.retry")}
@@ -1232,13 +1232,13 @@ function FilesAgent({
 }
 
 function TurnNoResponse({
-    turno,
-    numero,
+    turn,
+    number,
     onView,
     actionsFile,
 }: {
-    turno: TestTurn;
-    numero: number | null;
+    turn: TestTurn;
+    number: number | null;
     onView: (turnId: string) => void;
     actionsFile: ActionsFile;
 }) {
@@ -1246,19 +1246,19 @@ function TurnNoResponse({
     return (
         <div className="poph-chat-test__bubble poph-chat-test__bubble--agent poph-chat-test__no-response">
             <span className="poph-chat-test__author">
-                {numero !== null
-                    ? t("testChat.turnHeading", { number: numero, state: turnStateLabel(turno.state) })
-                    : t("testChat.turnHeadingNoNumber", { state: turnStateLabel(turno.state) })}
+                {number !== null
+                    ? t("testChat.turnHeading", { number: number, state: turnStateLabel(turn.state) })
+                    : t("testChat.turnHeadingNoNumber", { state: turnStateLabel(turn.state) })}
             </span>
-            <p className="poph-chat-test__event">{phraseForStateWithoutResponse(turno.state)}</p>
-            {turno.error && <p className="poph-chat-test__error">{turno.error}</p>}
-            {(turno.files_out ?? []).length > 0 && (
-                <FilesAgent files={turno.files_out ?? []} actions={actionsFile} />
+            <p className="poph-chat-test__event">{phraseForStateWithoutResponse(turn.state)}</p>
+            {turn.error && <p className="poph-chat-test__error">{turn.error}</p>}
+            {(turn.files_out ?? []).length > 0 && (
+                <FilesAgent files={turn.files_out ?? []} actions={actionsFile} />
             )}
-            {numero !== null && (
+            {number !== null && (
                 <div>
-                    <SofaButton variant="subtle" onClick={() => onView(turno.id)}>
-                        {t("testChat.viewWhy", { number: numero })}
+                    <SofaButton variant="subtle" onClick={() => onView(turn.id)}>
+                        {t("testChat.viewWhy", { number: number })}
                     </SofaButton>
                 </div>
             )}

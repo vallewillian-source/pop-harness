@@ -4,11 +4,11 @@ use std::sync::Arc;
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::base_knowledge::KnowledgeBase;
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::entry_output::{Flow, FlowOptions};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::providers::{Providers, ResolvedProvider};
-use poph_agent::turno::{AdjustmentsFlow, DefaultRegistry, TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{AdjustmentsFlow, DefaultRegistry, TurnEngine, TurnOptions, TurnProcessor};
 use poph_agent::{KnowledgeSearcher, ProductCatalog, ProductSearcher, QueryKnowledge, record_with};
 use poph_core::llm::{LlmLimiter, LlmProvider, OpenAiCompatibleClient, OpenAiCompatibleConfig};
 use poph_flows::cache::RevisionCache;
@@ -43,11 +43,11 @@ impl Metrics {
         Ok(Self {
             base,
             turn: MetricsTurn::register(registry)
-                .map_err(|error| format!("métricas do turno: {error}"))?,
+                .map_err(|error| format!("turn metrics: {error}"))?,
             flow: MetricsFlow::register(registry)
-                .map_err(|error| format!("métricas da fila: {error}"))?,
+                .map_err(|error| format!("queue metrics: {error}"))?,
             memory: MetricsMemory::register(registry)
-                .map_err(|error| format!("métricas de memória: {error}"))?,
+                .map_err(|error| format!("memory metrics: {error}"))?,
         })
     }
 }
@@ -59,8 +59,8 @@ pub struct ProcessFlows {
 }
 
 impl ProcessFlows {
-    pub fn from_server(estado: &poph_server::ServerState) -> Self {
-        let g9 = estado
+    pub fn from_server(state: &poph_server::ServerState) -> Self {
+        let g9 = state
             .flow_metrics()
             .map(|metrics| poph_agent::metrics::MetricsG9 {
                 start: metrics.g9_started.clone(),
@@ -69,7 +69,7 @@ impl ProcessFlows {
                 fallback: metrics.g9_fallback.clone(),
             });
         Self {
-            cache: Some(Arc::clone(&estado.flow_cache)),
+            cache: Some(Arc::clone(&state.flow_cache)),
             g9,
         }
     }
@@ -77,7 +77,7 @@ impl ProcessFlows {
 
 pub struct Assembly {
     pub engine: Arc<TurnEngine>,
-    pub flow: Fluxo,
+    pub flow: Flow,
     pub base: Option<Arc<KnowledgeBase>>,
     pub catalog: Option<Arc<ProductCatalog>>,
 }
@@ -102,7 +102,7 @@ fn turn_registry(
     };
     let search: Arc<dyn KnowledgeSearcher> = Arc::clone(base) as Arc<dyn KnowledgeSearcher>;
     let products: Arc<dyn ProductSearcher> = Arc::clone(catalog) as Arc<dyn ProductSearcher>;
-    let registry = QueryKnowledge::registro(Arc::clone(&hot), search);
+    let registry = QueryKnowledge::registration(Arc::clone(&hot), search);
     record_with(registry, hot, products)
 }
 
@@ -113,11 +113,11 @@ fn llm_client(
     label: &str,
 ) -> Result<Arc<dyn LlmProvider>, String> {
     let client = OpenAiCompatibleConfig::from_config(llm, key)
-        .map_err(|error| format!("configuração do provedor {label}: {error}"))?;
+        .map_err(|error| format!("provider configuration {label}: {error}"))?;
     let llm_limits = LlmLimiter::new(llm.concurrent_calls as usize, llm.concurrent_calls as usize)
-        .map_err(|error| format!("limites do provedor {label}: {error}"))?;
+        .map_err(|error| format!("provider limits {label}: {error}"))?;
     let client = OpenAiCompatibleClient::new(client, llm_limits, metrics)
-        .map_err(|error| format!("cliente do provedor {label}: {error}"))?;
+        .map_err(|error| format!("provider client {label}: {error}"))?;
     Ok(Arc::new(client))
 }
 
@@ -138,7 +138,7 @@ fn provider_registry(
         let effective = override_config.effective(&configuration.llm);
         let Some(key) = config::llm_key(environment, &effective.api_key_env) else {
             eprintln!(
-                "[aviso] provedor `{name}` sem a variável {} no ambiente: agentes que apontam para ele não atendem",
+                "[warning] provider `{name}` without the variable {} in the environment: agents that point to it do not answer",
                 effective.api_key_env
             );
             continue;
@@ -162,19 +162,24 @@ pub fn assemble(
     environment: &config::Environment,
 ) -> Result<Assembly, String> {
     let jev_metrics = metrics.base.clone();
-    let provider = llm_client(&configuration.llm, keys.llm, metrics.base.clone(), "padrão")?;
+    let provider = llm_client(
+        &configuration.llm,
+        keys.llm,
+        metrics.base.clone(),
+        "default",
+    )?;
     let (providers, caps) = provider_registry(configuration, environment, metrics.base, &provider)?;
 
     let base = match crate::rag::open_knowledge_base(configuration, Arc::clone(&store)) {
         Ok(base) => Some(base),
         Err(error) => {
-            eprintln!("[aviso] busca na base desligada: {error}");
+            eprintln!("[warning] base search disabled: {error}");
             None
         }
     };
 
     let http_tools =
-        poph_agent::turno::HttpToolRegistry::from_config(&configuration.http_tools, |name| {
+        poph_agent::turn::HttpToolRegistry::from_config(&configuration.http_tools, |name| {
             config::llm_key(environment, name)
         })?;
     let mut engine = TurnEngine::new(
@@ -210,7 +215,7 @@ pub fn assemble(
     if configuration.jev.enabled {
         match keys.jev {
             None => eprintln!(
-                "[aviso] Jev ligado na configuração, mas sem TYPESAFE_API_KEY: seguindo sem Jev"
+                "[warning] Jev enabled in the configuration, but without TYPESAFE_API_KEY: continuing without Jev"
             ),
             Some(key) => match poph_jev::JevClientConfig::from_config(&configuration.jev, key)
                 .and_then(|client| poph_jev::JevClient::new(client, jev_metrics))
@@ -223,7 +228,7 @@ pub fn assemble(
                     );
                     engine = engine.with_jev(Arc::new(evaluator));
                 }
-                Err(error) => eprintln!("[aviso] Jev desligado: {error}"),
+                Err(error) => eprintln!("[warning] Jev disabled: {error}"),
             },
         }
     }
@@ -240,8 +245,8 @@ pub fn assemble(
         None => AdjustmentsFlow::of_config(&configuration.flows),
     };
     let registry =
-        poph_agent::turno::register_flow_tools_with(registry, Arc::clone(&store), flow_adjustments);
-    let registry = poph_agent::turno::register_closing_tool(registry, Arc::clone(&store));
+        poph_agent::turn::register_flow_tools_with(registry, Arc::clone(&store), flow_adjustments);
+    let registry = poph_agent::turn::register_closing_tool(registry, Arc::clone(&store));
     match (&base, &catalog) {
         (Some(base), Some(catalog)) => {
             let search: Arc<dyn KnowledgeSearcher> = Arc::clone(base) as Arc<dyn KnowledgeSearcher>;
@@ -251,7 +256,7 @@ pub fn assemble(
         }
         _ => {
             eprintln!(
-                "[aviso] {} ferramentas dependem da base de conhecimento e não serão oferecidas sem ela: {}",
+                "[warning] {} tools depend on the knowledge base and will not be offered without it: {}",
                 BASE_TOOLS.len(),
                 BASE_TOOLS.join(", ")
             );
@@ -265,7 +270,7 @@ pub fn assemble(
         configuration.turn.model_failure_attempts,
         std::time::Duration::from_millis(configuration.turn.model_failure_delay_ms),
     );
-    let flow = Fluxo::with_metrics(Arc::clone(&store), actors, flow_options, metrics.flow);
+    let flow = Flow::with_metrics(Arc::clone(&store), actors, flow_options, metrics.flow);
     processor.attach_io(flow.clone());
 
     Ok(Assembly {
@@ -288,19 +293,19 @@ mod tests {
 
     fn dir(label: &str) -> PathBuf {
         let path =
-            std::env::temp_dir().join(format!("poph-montagem-{label}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("poph-assembly-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("cria a pasta de teste");
+        std::fs::create_dir_all(&path).expect("creates the test folder");
         path
     }
 
     fn store(dir: &std::path::Path) -> Arc<Store> {
         Arc::new(
             Store::open_at(
-                &dir.join("dados").join("harness.db"),
-                &dir.join("dados").join("rag.db"),
+                &dir.join("data").join("harness.db"),
+                &dir.join("data").join("rag.db"),
             )
-            .expect("abre o banco de teste"),
+            .expect("opens the test database"),
         )
     }
 
@@ -319,11 +324,11 @@ mod tests {
         let open_index = || {
             let embedder: Arc<dyn Embedder> = Arc::new(poph_rag::FakeEmbedder::new());
             Index::open(
-                &dir.join("dados").join("rag.db"),
+                &dir.join("data").join("rag.db"),
                 embedder,
                 IndexConfig::default(),
             )
-            .expect("abre o índice de teste")
+            .expect("opens the test index")
             .0
         };
         let base = KnowledgeBase::new(Arc::clone(store), Arc::new(open_index()));
@@ -333,12 +338,12 @@ mod tests {
 
     #[test]
     fn without_base_send_file_and_cart_stay_without_knowledge_or_product() {
-        let folder = dir("sem-base");
+        let folder = dir("no-base");
         let store = store(&folder);
         let names = database_tools(Arc::clone(&store)).names();
         assert!(
             names.contains(&poph_agent::NAME_SEND_FILE.to_owned()),
-            "enviar_arquivo fora da lista: {names:?}"
+            "enviar_arquivo outside the list: {names:?}"
         );
         for cart in [
             "cart_add_item",
@@ -354,14 +359,14 @@ mod tests {
         for dependent in BASE_TOOLS {
             assert!(
                 !names.contains(&dependent.to_owned()),
-                "{dependent} não deveria existir sem base: {names:?}"
+                "{dependent} should not exist without base: {names:?}"
             );
         }
     }
 
     #[test]
     fn without_base_engine_gets_no_duplicate_file_tool() {
-        let folder = dir("sem-base-contagem");
+        let folder = dir("no-base-count");
         let store = store(&folder);
         let names = database_tools(Arc::clone(&store)).names();
         assert_eq!(
@@ -378,7 +383,7 @@ mod tests {
 
     #[test]
     fn with_base_list_stays_as_before_hr_46f() {
-        let folder = dir("com-base");
+        let folder = dir("with-base");
         let store = store(&folder);
         let (base, catalog) = base_and_catalog(&store, &folder);
         let registry = turn_registry(Arc::clone(&store), hot(&store), Some((&base, &catalog)));
@@ -394,16 +399,16 @@ mod tests {
                 "consultar_base".to_owned(),
                 poph_agent::NAME_SEND_FILE.to_owned(),
             ],
-            "a lista com base ligada mudou; era a de antes da HR-46f"
+            "the list with the base enabled changed; it was the one from before HR-46f"
         );
     }
 
     #[test]
     fn turn_registry_without_base_does_not_touch_index() {
-        let folder = dir("sem-base-helper");
+        let folder = dir("no-base-helper");
         let store = store(&folder);
         let names = turn_registry(Arc::clone(&store), hot(&store), None).names();
-        assert_eq!(names.len(), 5, "lista sem base: {names:?}");
+        assert_eq!(names.len(), 5, "list without base: {names:?}");
         assert!(names.contains(&poph_agent::NAME_SEND_FILE.to_owned()));
         assert!(!names.contains(&"consultar_base".to_owned()));
     }

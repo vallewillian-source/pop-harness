@@ -8,11 +8,11 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures::stream;
-use poph_agent::turno::{TransportConsole, TurnEvent, TurnInput, TurnObserver, TurnSummary};
+use poph_agent::turn::{TransportConsole, TurnEvent, TurnInput, TurnObserver, TurnSummary};
 use poph_files::{Content, FileError};
 use poph_store::{
-    AttachmentRecord, Conversa, Direction, Mensagem, NewChannelAttachment, NewConversation,
-    NewMessage, OutboxItem, Page, Role, Turno,
+    AttachmentRecord, Conversation, Direction, Message, NewChannelAttachment, NewConversation,
+    NewMessage, OutboxItem, Page, Role, Turn,
 };
 use poph_types::{AgentId, AttachmentId, ConversationId, MessageId, OrgId};
 use serde::Deserialize;
@@ -61,8 +61,8 @@ struct SseObserver {
 }
 
 impl TurnObserver for SseObserver {
-    fn evento(&mut self, event: TurnEvent) {
-        if matches!(event, TurnEvent::Fim { .. }) {
+    fn event(&mut self, event: TurnEvent) {
+        if matches!(event, TurnEvent::End { .. }) {
             return;
         }
         let _ = self.tx.send(StreamOutput::Event(event));
@@ -94,12 +94,12 @@ impl Drop for SseGuard {
     }
 }
 
-fn conversation_json(c: &Conversa, messages: u64) -> Value {
+fn conversation_json(c: &Conversation, messages: u64) -> Value {
     json!({
         "id": c.id.to_string(),
         "org_id": c.org_id.to_string(),
         "agent_id": c.agent_id.to_string(),
-        "channel": c.canal,
+        "channel": c.channel,
         "status": c.status.as_text(),
         "summary": c.summary,
         "version": c.version,
@@ -122,20 +122,20 @@ fn attachment_json(a: &AttachmentRecord) -> Value {
     })
 }
 
-fn message_json(m: &Mensagem, attachments: &[AttachmentRecord]) -> Value {
+fn message_json(m: &Message, attachments: &[AttachmentRecord]) -> Value {
     json!({
         "id": m.id.to_string(),
         "conversation_id": m.conversation_id.to_string(),
         "direction": m.direction.as_text(),
         "role": m.role.as_text(),
-        "text": m.texto,
+        "text": m.text,
         "attachments": attachments.iter().map(attachment_json).collect::<Vec<_>>(),
         "turn_id": m.turn_id.map(|v| v.to_string()),
         "created_at": m.created_at,
     })
 }
 
-fn turn_json(t: &Turno, file: &[Value]) -> Value {
+fn turn_json(t: &Turn, file: &[Value]) -> Value {
     let (names, call) = super::tool_parts(&t.tools_json);
     json!({
         "id": t.id.to_string(),
@@ -162,10 +162,10 @@ fn sent_file_json(item: &OutboxItem) -> Value {
         "id": item.id.to_string(),
         "turn_id": item.turn_id.to_string(),
         "seq": item.seq,
-        "arquivo_id": field("arquivo_id"),
-        "name": field("nome"),
+        "file_id": field("file_id"),
+        "name": field("name"),
         "mime": field("mime"),
-        "size_bytes": field("tamanho_bytes"),
+        "size_bytes": field("size_bytes"),
         "sha256": field("sha256"),
         "state": item.state.as_text(),
         "created_at": item.created_at,
@@ -177,19 +177,19 @@ fn agent_and_conversation(
     org: OrgId,
     agent_id: AgentId,
     conversation: ConversationId,
-) -> Result<Conversa, ApiError> {
+) -> Result<Conversation, ApiError> {
     state.store.agents().get(org, agent_id)?;
     let conversation = state.store.conversations().get(org, conversation)?;
-    if conversation.agent_id != agent_id || conversation.canal != CHANNEL_OF_TEST {
+    if conversation.agent_id != agent_id || conversation.channel != CHANNEL_OF_TEST {
         return Err(ApiError::not_found(
-            "conversa de teste",
+            "test conversation",
             &conversation.id.to_string(),
         ));
     }
     Ok(conversation)
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat", tag="test-chat", operation_id="teste_chat_criar", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path)), responses((status=201, description="Conversa de teste criada", body=Value), (status=404, description="Agente não encontrado", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat", tag="test-chat", operation_id="test_chat_create", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path)), responses((status=201, description="Test conversation created", body=Value), (status=404, description="Agent not found", body=crate::error::ErrorResponse)))]
 pub async fn create(
     State(state): State<ServerState>,
     ident: Identity,
@@ -205,8 +205,8 @@ pub async fn create(
         NewConversation {
             agent_id,
             integration_id: None,
-            canal: CHANNEL_OF_TEST.to_owned(),
-            peer_externo: None,
+            channel: CHANNEL_OF_TEST.to_owned(),
+            external_peer: None,
             target_department: None,
         },
     )?;
@@ -224,7 +224,7 @@ pub async fn create(
     ))
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat", tag="test-chat", operation_id="teste_chat_listar", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query)), responses((status=200, description="Conversas de teste do agente, mais recentes primeiro", body=ListJson<Value>)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat", tag="test-chat", operation_id="test_chat_list", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query)), responses((status=200, description="Test conversations of the agent, newest first", body=ListJson<Value>)))]
 pub async fn list(
     State(state): State<ServerState>,
     ident: Identity,
@@ -241,7 +241,7 @@ pub async fn list(
         .after
         .map(|id| id.to_string().parse::<ConversationId>())
         .transpose()
-        .map_err(|_| ApiError::invalid("cursor não é um id de conversa"))?;
+        .map_err(|_| ApiError::invalid("cursor is not a conversation id"))?;
     let conversations = state.store.conversations().list_by_agent_channel(
         org,
         agent_id,
@@ -266,7 +266,7 @@ pub async fn list(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}", tag="test-chat", operation_id="teste_chat_historico", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversa, mensagens e turnos (com o que o painel do porquê lê)", body=Value), (status=404, description="Não encontrado", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}", tag="test-chat", operation_id="test_chat_history", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversation, messages and turns (with what the why panel reads)", body=Value), (status=404, description="Not found", body=crate::error::ErrorResponse)))]
 pub async fn history(
     State(state): State<ServerState>,
     ident: Identity,
@@ -341,13 +341,13 @@ pub struct AttachmentPath {
     attachment_id: String,
 }
 
-#[doc = " Conteúdo de um anexo do histórico (HR-46b): os bytes do blob, para o Console baixar o arquivo"]
-#[doc = " que o cliente mandou ou que o agente enviou no turno."]
+#[doc = " Content of a history attachment (HR-46b): the blob bytes, so the Console can download the file"]
+#[doc = " the customer sent or the agent sent in the turn."]
 #[doc = ""]
-#[doc = " O escopo é o caminho inteiro — org, agente, conversa, mensagem e anexo: qualquer id de outra"]
-#[doc = " org (ou de outra conversa/agente da mesma org) dá `404`, e o conteúdo nunca é servido fora do"]
-#[doc = " escopo. Blob ausente no disco também dá `404` com a mesma mensagem genérica."]
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content", tag="test-chat", operation_id="teste_chat_anexo_conteudo", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path), ("message_id"=String, Path), ("attachment_id"=String, Path)), responses((status=200, description="Conteúdo do anexo (bytes com o MIME gravado e o sha256 no cabeçalho `x-content-sha256`)", body=Vec<u8>, content_type="application/octet-stream"), (status=403, description="Org de outro token", body=crate::error::ErrorResponse), (status=404, description="Anexo ou conteúdo não encontrado", body=crate::error::ErrorResponse)))]
+#[doc = " The scope is the whole path — org, agent, conversation, message and attachment: any id from another"]
+#[doc = " org (or from another conversation/agent of the same org) answers `404`, and the content is never served outside the"]
+#[doc = " scope. A blob missing from disk also answers `404` with the same generic message."]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content", tag="test-chat", operation_id="test_chat_attachment_content", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path), ("message_id"=String, Path), ("attachment_id"=String, Path)), responses((status=200, description="Attachment content (bytes with the stored MIME and the sha256 in the `x-content-sha256` header)", body=Vec<u8>, content_type="application/octet-stream"), (status=403, description="Org of another token", body=crate::error::ErrorResponse), (status=404, description="Attachment or content not found", body=crate::error::ErrorResponse)))]
 pub async fn attachment_content(
     State(state): State<ServerState>,
     ident: Identity,
@@ -365,7 +365,7 @@ pub async fn attachment_content(
     let attachment = attachments
         .into_iter()
         .find(|a| a.id == attachment)
-        .ok_or_else(|| ApiError::not_found("anexo", &c.attachment_id))?;
+        .ok_or_else(|| ApiError::not_found("attachment", &c.attachment_id))?;
     let folder = state.config.blobs();
     let sha256 = attachment.sha256.clone();
     let bytes =
@@ -380,7 +380,7 @@ pub async fn attachment_content(
     ))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/reopen", tag="test-chat", operation_id="teste_chat_reabrir", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversa reaberta", body=Value), (status=412, description="Versão desatualizada", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/reopen", tag="test-chat", operation_id="test_chat_reopen", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversation reopened", body=Value), (status=412, description="Outdated version", body=crate::error::ErrorResponse)))]
 pub async fn reopen(
     State(state): State<ServerState>,
     ident: Identity,
@@ -392,7 +392,7 @@ pub async fn reopen(
     let agent_id = parse_path_id::<AgentId>(&c.agent_id)?;
     let conversation_id = parse_path_id::<ConversationId>(&c.conversation_id)?;
     agent_and_conversation(&state, org, agent_id, conversation_id)?;
-    let version = if_match_version(&headers, "conversa")?;
+    let version = if_match_version(&headers, "conversation")?;
     let conversation = state.store.conversations().reopen_audited(
         org,
         conversation_id,
@@ -407,7 +407,7 @@ pub async fn reopen(
     Ok(Json(conversation_json(&conversation, count)))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages", tag="test-chat", operation_id="teste_chat_mensagem", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path)), request_body(content = inline(TestMessageData), content_type = "multipart/form-data"), responses((status=200, description="Turno em `text/event-stream`: `mensagem`, `inicio`, `texto`, `base`, `ferramenta`, `transferencia`, `fim` ou `erro`", body=String, content_type="text/event-stream"), (status=409, description="Já existe turno em voo nesta conversa", body=crate::error::ErrorResponse), (status=503, description="Turno indisponível (sem chave do modelo)", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages", tag="test-chat", operation_id="test_chat_message", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path)), request_body(content = inline(TestMessageData), content_type = "multipart/form-data"), responses((status=200, description="Turn in `text/event-stream`: `mensagem`, `inicio`, `texto`, `base`, `ferramenta`, `transferencia`, `fim` or `erro`", body=String, content_type="text/event-stream"), (status=409, description="There is already a turn in flight in this conversation", body=crate::error::ErrorResponse), (status=503, description="Turn unavailable (no model key)", body=crate::error::ErrorResponse)))]
 pub async fn send_message(
     State(state): State<ServerState>,
     ident: Identity,
@@ -422,25 +422,24 @@ pub async fn send_message(
     let engine = state.engine.clone().ok_or_else(|| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "turno_indisponivel",
-            "o turno não está ligado neste servidor: defina a chave do modelo para conversar no \
-             chat de teste",
+            "turn_unavailable",
+            "the turn is not enabled in this server: set the model key to talk in the test chat",
         )
     })?;
 
     let multipart = multipart.map_err(|_| {
         ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "corpo_invalido",
-            "envie o corpo em `multipart/form-data` com o texto em `text` e os arquivos em `file`",
+            "invalid_body",
+            "send the body as `multipart/form-data` with the text in `text` and the files in `file`",
         )
     })?;
 
     if !state.reserve_test_turn(conversation_id) {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "turno_em_andamento",
-            "esta conversa já tem um turno em andamento: feche a outra aba ou espere a resposta",
+            "turn_in_progress",
+            "this conversation already has a turn in progress: close the other tab or wait for the answer",
         ));
     }
     let mut guard = SseGuard::new(state.clone(), conversation_id);
@@ -449,7 +448,7 @@ pub async fn send_message(
     if text.is_empty() && file.is_empty() {
         return Err(ApiError::validation(
             "text",
-            "envie um texto ou ao menos um arquivo",
+            "send a text or at least one file",
         ));
     }
     let (attachments, received) = receive_files(&state, org, file).await?;
@@ -460,11 +459,11 @@ pub async fn send_message(
             conversation_id,
             direction: Direction::Inbound,
             role: Role::User,
-            texto: text.clone(),
+            text: text.clone(),
             attachments_json: "[]".to_owned(),
             external_id: None,
             turn_id: None,
-            origin: poph_store::Origin::Agente,
+            origin: poph_store::Origin::Agent,
             author_name: None,
         },
         &attachments,
@@ -500,9 +499,9 @@ pub async fn send_message(
                 let _ = tx.send(StreamOutput::Summary(Box::new(summary)));
             }
             Err(error) => {
-                tracing::warn!(error = %error, "o turno do chat de teste não pôde começar");
+                tracing::warn!(error = %error, "the test chat turn could not start");
                 let _ = tx.send(StreamOutput::Error(
-                    "não consegui abrir o turno desta mensagem".to_owned(),
+                    "could not open the turn of this message".to_owned(),
                 ));
             }
         }
@@ -523,7 +522,7 @@ pub async fn send_message(
                             .event("erro")
                             .json_data(json!({
                                 "code": "turno_falhou",
-                                "message": format!("o turno terminou sem resposta: {error}"),
+                                "message": format!("the turn finished without an answer: {error}"),
                             }))
                             .unwrap_or_else(|_| Event::default().event("erro").data("{}")),
                     }
@@ -547,16 +546,16 @@ pub async fn send_message(
         .into_response())
 }
 
-#[doc = " Corpo documentado do `POST …/messages` (multipart). O campo `file` pode repetir."]
+#[doc = " Documented body of `POST …/messages` (multipart). The `file` field may repeat."]
 #[doc = ""]
-#[doc = " A rota lê o multipart pelos nomes dos campos; o tipo existe para o contrato publicado."]
+#[doc = " The route reads the multipart by the field names; the type exists for the published contract."]
 #[allow(dead_code)]
 #[derive(Debug, ToSchema)]
-#[schema(as = DadosMensagemTeste)]
+#[schema(as = TestMessageData)]
 pub struct TestMessageData {
-    #[doc = " Texto do cliente. Opcional quando há arquivo."]
+    #[doc = " Customer text. Optional when there is a file."]
     pub text: Option<String>,
-    #[doc = " Arquivo do cliente (imagem, PDF ou Office). Pode haver mais de um."]
+    #[doc = " Customer file (image, PDF or Office). There may be more than one."]
     #[schema(value_type = String, format = Binary)]
     pub file: Option<String>,
 }
@@ -569,7 +568,7 @@ async fn read_multipart(
     while let Some(field) = multipart
         .next_field()
         .await
-        .map_err(|_| ApiError::invalid("corpo multipart inválido ou maior que o limite"))?
+        .map_err(|_| ApiError::invalid("invalid multipart body or larger than the limit"))?
     {
         read_field(&mut text, &mut file, field).await?;
     }
@@ -586,17 +585,17 @@ async fn read_field(
             *text = field
                 .text()
                 .await
-                .map_err(|_| ApiError::invalid("o campo `text` não é texto"))?;
+                .map_err(|_| ApiError::invalid("the `text` field is not text"))?;
         }
         Some("file") => {
             let name = field
                 .file_name()
                 .map(str::to_owned)
-                .unwrap_or_else(|| "arquivo".to_owned());
+                .unwrap_or_else(|| "file".to_owned());
             let bytes = field
                 .bytes()
                 .await
-                .map_err(|_| ApiError::invalid("não consegui ler o arquivo enviado"))?
+                .map_err(|_| ApiError::invalid("could not read the uploaded file"))?
                 .to_vec();
             file.push((name, bytes));
         }
@@ -629,7 +628,7 @@ async fn receive_files(
     let mut summary = Vec::with_capacity(processed.len());
     for item in processed {
         let (received, submitted_name) = item.map_err(file_error)?;
-        let metadata = received.metadados;
+        let metadata = received.metadata;
         let blob_path = metadata
             .blob_path
             .strip_prefix(&folder_blobs)
@@ -637,7 +636,7 @@ async fn receive_files(
             .map_err(|_| ApiError::internal())?;
         let (extracted_text, extraction_status) = match received.content {
             Content::Image { .. } => (None, "skipped"),
-            Content::Texto { envelopado, .. } => (Some(envelopado), "ok"),
+            Content::Text { envelopado, .. } => (Some(envelopado), "ok"),
             Content::NoText => (None, "failed"),
         };
         summary.push(json!({
@@ -669,39 +668,39 @@ fn file_error(error: FileError) -> ApiError {
         } => ApiError::validation(
             "file",
             format!(
-                "o arquivo tem {upload_size_mb:.1} MB e o limite por arquivo é {upload_limit_mb:.0} MB"
+                "the file is {upload_size_mb:.1} MB and the per-file limit is {upload_limit_mb:.0} MB"
             ),
         ),
-        FileError::Vazio => ApiError::validation("file", "o arquivo está vazio"),
+        FileError::Empty => ApiError::validation("file", "the file is empty"),
         FileError::UnsupportedType(reason) => {
-            ApiError::validation("file", format!("arquivo recusado: {reason}"))
+            ApiError::validation("file", format!("file refused: {reason}"))
         }
         FileError::MisleadingExtension { declared, real } => ApiError::validation(
             "file",
-            format!("arquivo recusado: o nome termina em .{declared}, mas o conteúdo é {real}"),
+            format!("file refused: the name ends in .{declared}, but the content is {real}"),
         ),
         FileError::Reading(reason) => {
-            ApiError::validation("file", format!("não consegui ler o arquivo: {reason}"))
+            ApiError::validation("file", format!("could not read the file: {reason}"))
         }
         FileError::Time {
             limit_seconds: time_limit_seconds,
         } => ApiError::validation(
             "file",
-            format!("a leitura do arquivo passou de {time_limit_seconds} s e foi interrompida"),
+            format!("the file read passed {time_limit_seconds} s and was interrupted"),
         ),
-        FileError::Extrator(detail) => {
-            tracing::error!(detail = %detail, "leitor de arquivos indisponível");
+        FileError::Extractor(detail) => {
+            tracing::error!(detail = %detail, "file reader unavailable");
             ApiError::internal()
         }
         FileError::WriteOutcome(detail) => {
-            tracing::error!(detail = %detail, "não consegui gravar o blob do anexo");
+            tracing::error!(detail = %detail, "could not write the attachment blob");
             ApiError::internal()
         }
-        FileError::Configuracao(detail) => {
-            tracing::error!(detail = %detail, "configuração de arquivos inválida");
+        FileError::Configuration(detail) => {
+            tracing::error!(detail = %detail, "invalid file configuration");
             ApiError::internal()
         }
-        other => ApiError::validation("file", format!("arquivo recusado: {other}")),
+        other => ApiError::validation("file", format!("file refused: {other}")),
     }
 }
 
@@ -725,9 +724,9 @@ fn message_event(
 fn sse_event(event: TurnEvent) -> Event {
     match event {
         TurnEvent::Started {
-            turno: turn,
-            agente: agent_id,
-            conversa: conversation,
+            turn,
+            agent: agent_id,
+            conversation,
         } => Event::default()
             .event("inicio")
             .json_data(json!({
@@ -736,7 +735,7 @@ fn sse_event(event: TurnEvent) -> Event {
                 "conversation_id": conversation.to_string(),
             }))
             .unwrap_or_else(|_| Event::default().event("inicio").data("{}")),
-        TurnEvent::Texto(delta) => Event::default()
+        TurnEvent::Text(delta) => Event::default()
             .event("texto")
             .json_data(json!({ "delta": delta }))
             .unwrap_or_else(|_| Event::default().event("texto").data("{}")),
@@ -744,12 +743,12 @@ fn sse_event(event: TurnEvent) -> Event {
             .event("base")
             .json_data(json!({ "sources": sources }))
             .unwrap_or_else(|_| Event::default().event("base").data("{}")),
-        TurnEvent::Tool { nome: name, round } => Event::default()
+        TurnEvent::Tool { name, round } => Event::default()
             .event("ferramenta")
             .json_data(json!({ "name": name, "round": round }))
             .unwrap_or_else(|_| Event::default().event("ferramenta").data("{}")),
         TurnEvent::Handoff {
-            departamento: department,
+            department,
             risk_kind: risk_type,
             guidance,
         } => Event::default()
@@ -760,10 +759,7 @@ fn sse_event(event: TurnEvent) -> Event {
                 "guidance": guidance,
             }))
             .unwrap_or_else(|_| Event::default().event("transferencia").data("{}")),
-        TurnEvent::Fim {
-            estado: state,
-            motivo: reason,
-        } => Event::default()
+        TurnEvent::End { state, reason } => Event::default()
             .event("fim")
             .json_data(json!({ "state": state, "reason": reason }))
             .unwrap_or_else(|_| Event::default().event("fim").data("{}")),
@@ -774,16 +770,16 @@ fn end_event(summary: &TurnSummary) -> Event {
     Event::default()
         .event("fim")
         .json_data(json!({
-            "turn_id": summary.turno.to_string(),
-            "state": summary.estado.as_text(),
-            "reason": summary.motivo_fim,
-            "text": summary.texto,
+            "turn_id": summary.turn.to_string(),
+            "state": summary.state.as_text(),
+            "reason": summary.end_reason,
+            "text": summary.text,
             "error": summary.error,
             "model_call_failed": summary.model_failure,
             "messages": summary.messages.iter().map(|m| m.to_string()).collect::<Vec<_>>(),
             "input_tokens": summary.input_tokens,
             "output_tokens": summary.output_tokens,
-            "model": summary.modelo,
+            "model": summary.model,
             "timings": {
                 "queue_ms": summary.timings.queue_ms,
                 "assembly_ms": summary.timings.assembly_ms,

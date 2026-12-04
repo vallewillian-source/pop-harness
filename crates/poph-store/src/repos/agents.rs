@@ -5,20 +5,20 @@ use poph_types::{AgentId, OrgId, ProductCategoryId};
 use rusqlite::{OptionalExtension, Row, named_params, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
-use crate::model::{AgentChange, Agente, NewAgent, Page, Status};
+use crate::error::{StoreError, TransitionOutcome};
+use crate::model::{Agent, AgentChange, NewAgent, Page, Status};
 use crate::repos::{
     belongs, column_id, column_status, column_u32, column_u64, conflict_or_missing, id_optional,
 };
 
-pub fn agents_by_provider_at(path: &Path) -> Resultado<Vec<(String, u64)>> {
+pub fn agents_by_provider_at(path: &Path) -> TransitionOutcome<Vec<(String, u64)>> {
     let conn = crate::connection::open_for_read(path)?;
     let mut statement =
         conn.prepare("SELECT provider, COUNT(*) FROM agents GROUP BY provider ORDER BY provider")?;
     let rows = statement.query_map([], |row| {
-        let nome: String = row.get(0)?;
+        let name: String = row.get(0)?;
         let total: i64 = row.get(1)?;
-        Ok((nome, total.max(0) as u64))
+        Ok((name, total.max(0) as u64))
     })?;
     let mut count = Vec::new();
     for row in rows {
@@ -55,19 +55,19 @@ const COLUMNS: &str = "id, org_id, name, slug, description, status, agent_type, 
 pub struct Agents<'a>(pub(crate) &'a Store);
 
 impl Agents<'_> {
-    pub fn create(&self, org: OrgId, new: NewAgent) -> Resultado<Agente> {
+    pub fn create(&self, org: OrgId, new: NewAgent) -> TransitionOutcome<Agent> {
         let id = AgentId::generate();
         let now = self.0.now();
         let text_id = id.to_string();
         let text_org = org.to_string();
         self.0.write(move |conn| {
-            if let Some(departamento) = new.default_department {
+            if let Some(department) = new.default_department {
                 belongs(
                     conn,
                     "departments",
-                    "departamento",
+                    "department",
                     &text_org,
-                    &departamento.to_string(),
+                    &department.to_string(),
                 )?;
             }
             conn.execute(
@@ -95,10 +95,10 @@ impl Agents<'_> {
                     new.agent_type,
                     new.category,
                     new.default_department.map(|dep| dep.to_string()),
-                    new.provedor,
-                    new.modelo,
-                    new.temperatura,
-                    new.max_tokens_saida,
+                    new.provider,
+                    new.model,
+                    new.temperature,
+                    new.max_output_tokens,
                     new.max_context_tokens,
                     new.grouping_window_ms,
                     new.max_tool_rounds,
@@ -114,7 +114,7 @@ impl Agents<'_> {
         self.get(org, id)
     }
 
-    pub fn get(&self, org: OrgId, id: AgentId) -> Resultado<Agente> {
+    pub fn get(&self, org: OrgId, id: AgentId) -> TransitionOutcome<Agent> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -126,10 +126,10 @@ impl Agents<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "agente", &id.to_string())
+        super::require(located, "agent", &id.to_string())
     }
 
-    pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Agente> {
+    pub fn by_slug(&self, org: OrgId, slug: &str) -> TransitionOutcome<Agent> {
         let text_org = org.to_string();
         let procurado = slug.to_owned();
         let label = slug.to_owned();
@@ -142,10 +142,10 @@ impl Agents<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "agente", &format!("slug `{label}`"))
+        super::require(located, "agent", &format!("slug `{label}`"))
     }
 
-    pub fn version(&self, org: OrgId, id: AgentId) -> Resultado<u64> {
+    pub fn version(&self, org: OrgId, id: AgentId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let found = self.0.read(move |conn| {
@@ -157,10 +157,10 @@ impl Agents<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(found, "agente", &id.to_string())
+        super::require(found, "agent", &id.to_string())
     }
 
-    pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<Agente>> {
+    pub fn list(&self, org: OrgId, page: Page) -> TransitionOutcome<Vec<Agent>> {
         let text_org = org.to_string();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
@@ -183,7 +183,7 @@ impl Agents<'_> {
         &self,
         org: OrgId,
         ids: &[AgentId],
-    ) -> Resultado<std::collections::HashMap<AgentId, String>> {
+    ) -> TransitionOutcome<std::collections::HashMap<AgentId, String>> {
         if ids.is_empty() {
             return Ok(std::collections::HashMap::new());
         }
@@ -200,14 +200,14 @@ impl Agents<'_> {
             })?;
             let mut names = std::collections::HashMap::new();
             for row in rows {
-                let (id, nome) = row?;
-                names.insert(id, nome);
+                let (id, name) = row?;
+                names.insert(id, name);
             }
             Ok(names)
         })
     }
 
-    pub fn count_active_by_org(&self, orgs: &[OrgId]) -> Resultado<HashMap<OrgId, u32>> {
+    pub fn count_active_by_org(&self, orgs: &[OrgId]) -> TransitionOutcome<HashMap<OrgId, u32>> {
         if orgs.is_empty() {
             return Ok(HashMap::new());
         }
@@ -231,7 +231,7 @@ impl Agents<'_> {
         })
     }
 
-    pub fn get_for_turn(&self, org: OrgId, id: AgentId) -> Resultado<Agente> {
+    pub fn get_for_turn(&self, org: OrgId, id: AgentId) -> TransitionOutcome<Agent> {
         let agent = self.get(org, id)?;
         if !agent.can_open_turn() {
             return Err(StoreError::Domain(poph_types::DomainError::AgentInactive {
@@ -242,7 +242,7 @@ impl Agents<'_> {
         Ok(agent)
     }
 
-    pub fn list_active(&self, org: OrgId) -> Resultado<Vec<Agente>> {
+    pub fn list_active(&self, org: OrgId) -> TransitionOutcome<Vec<Agent>> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
@@ -263,7 +263,7 @@ impl Agents<'_> {
         id: AgentId,
         expected: u64,
         change: AgentChange,
-    ) -> Resultado<Agente> {
+    ) -> TransitionOutcome<Agent> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -271,62 +271,62 @@ impl Agents<'_> {
         let handoff_active = change.handoff_active.map(i64::from);
         let expected_i64 = expected as i64;
         let effect = self.0.write(move |conn| {
-            for departamento in [change.default_department, change.handoff_department]
+            for department in [change.default_department, change.handoff_department]
                 .into_iter()
                 .flatten()
             {
                 belongs(
                     conn,
                     "departments",
-                    "departamento",
+                    "department",
                     &text_org,
-                    &departamento.to_string(),
+                    &department.to_string(),
                 )?;
             }
             conn.execute(
                 "UPDATE agents SET
-                    name = COALESCE(:nome, name),
-                    description = COALESCE(:descricao, description),
+                    name = COALESCE(:name, name),
+                    description = COALESCE(:description, description),
                     status = COALESCE(:status, status),
-                    default_department_id = COALESCE(:departamento_padrao, default_department_id),
-                    human_handoff_enabled = COALESCE(:handoff_ativo, human_handoff_enabled),
-                    human_handoff_department_id = COALESCE(:handoff_departamento, human_handoff_department_id),
-                    provider = COALESCE(:provedor, provider),
-                    model = COALESCE(:modelo, model),
-                    temperature = COALESCE(:temperatura, temperature),
-                    max_output_tokens = COALESCE(:max_tokens_saida, max_output_tokens),
+                    default_department_id = COALESCE(:default_department, default_department_id),
+                    human_handoff_enabled = COALESCE(:handoff_active, human_handoff_enabled),
+                    human_handoff_department_id = COALESCE(:handoff_department, human_handoff_department_id),
+                    provider = COALESCE(:provider, provider),
+                    model = COALESCE(:model, model),
+                    temperature = COALESCE(:temperature, temperature),
+                    max_output_tokens = COALESCE(:max_output_tokens, max_output_tokens),
                     max_context_tokens = COALESCE(:max_context_tokens, max_context_tokens),
-                    grouping_window_ms = COALESCE(:janela, grouping_window_ms),
-                    max_tool_rounds = COALESCE(:rodadas, max_tool_rounds),
+                    grouping_window_ms = COALESCE(:window, grouping_window_ms),
+                    max_tool_rounds = COALESCE(:rounds, max_tool_rounds),
                     max_tool_calls_per_message = COALESCE(:calls, max_tool_calls_per_message),
                     rag_top_k = COALESCE(:top_k, rag_top_k),
-                    rag_min_score = COALESCE(:corte, rag_min_score),
+                    rag_min_score = COALESCE(:cutoff, rag_min_score),
                     jev_json = COALESCE(:jev, jev_json),
                     version = version + 1,
-                    updated_at = :agora
-                  WHERE id = :id AND org_id = :org AND version = :esperada",
+                    updated_at = :now
+                  WHERE id = :id AND org_id = :org AND version = :expected",
                 named_params! {
-                    ":nome": change.name,
-                    ":descricao": change.description,
+                    ":name": change.name,
+                    ":description": change.description,
                     ":status": status,
-                    ":departamento_padrao": change.default_department.map(|dep| dep.to_string()),
-                    ":handoff_ativo": handoff_active,
-                    ":handoff_departamento": change.handoff_department.map(|dep| dep.to_string()),
-                    ":provedor": change.provedor,
-                    ":modelo": change.modelo,
-                    ":temperatura": change.temperatura,
-                    ":max_tokens_saida": change.max_tokens_saida,
+                    ":default_department": change.default_department.map(|dep| dep.to_string()),
+                    ":handoff_active": handoff_active,
+                    ":handoff_department": change.handoff_department.map(|dep| dep.to_string()),
+                    ":provider": change.provider,
+                    ":model": change.model,
+                    ":temperature": change.temperature,
+                    ":max_output_tokens": change.max_output_tokens,
                     ":max_context_tokens": change.max_context_tokens.map(i64::from),
-                    ":janela": change.grouping_window_ms.map(i64::from),
-                    ":rodadas": change.max_tool_rounds.map(i64::from),
+                    ":window": change.grouping_window_ms.map(i64::from),
+                    ":rounds": change.max_tool_rounds.map(i64::from),
                     ":calls": change.max_tools_per_message.map(i64::from),
                     ":top_k": change.rag_top_k.map(i64::from),
-                    ":corte": change.rag_cutoff,
+                    ":cutoff": change.rag_cutoff,
                     ":jev": change.jev_json,
-                    ":agora": now,
+                    ":now": now,
                     ":id": text_id,
                     ":org": text_org,
-                    ":esperada": expected_i64,
+                    ":expected": expected_i64,
                 },
             )
             .map_err(|error| StoreError::from_write_with("slug", FIELDS_AGENT, error))
@@ -337,7 +337,7 @@ impl Agents<'_> {
         self.get(org, id)
     }
 
-    pub fn delete(&self, org: OrgId, id: AgentId) -> Resultado<()> {
+    pub fn delete(&self, org: OrgId, id: AgentId) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let deleted = self.0.write(move |conn| {
@@ -359,7 +359,7 @@ impl Agents<'_> {
         id: AgentId,
         expected: u64,
         categories: &[ProductCategoryId],
-    ) -> Resultado<Agente> {
+    ) -> TransitionOutcome<Agent> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -370,7 +370,7 @@ impl Agents<'_> {
                 belongs(
                     conn,
                     "product_categories",
-                    "categoria de produto",
+                    "product category",
                     &text_org,
                     category,
                 )?;
@@ -384,7 +384,7 @@ impl Agents<'_> {
                 .map_err(StoreError::from)?;
             if effect == 0 {
                 return Err(conflict_or_missing(
-                    conn, "agents", "agente", &text_id, &text_org, expected,
+                    conn, "agents", "agent", &text_id, &text_org, expected,
                 ));
             }
             conn.execute(
@@ -405,7 +405,7 @@ impl Agents<'_> {
         self.get(org, id)
     }
 
-    pub fn categories(&self, org: OrgId, id: AgentId) -> Resultado<Vec<ProductCategoryId>> {
+    pub fn categories(&self, org: OrgId, id: AgentId) -> TransitionOutcome<Vec<ProductCategoryId>> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0.read(move |conn| {
@@ -430,7 +430,7 @@ impl Agents<'_> {
         self.0
             .read(move |conn| {
                 Ok(conflict_or_missing(
-                    conn, "agents", "agente", &text_id, &text_org, expected,
+                    conn, "agents", "agent", &text_id, &text_org, expected,
                 ))
             })
             .unwrap_or_else(|error| error)
@@ -439,13 +439,13 @@ impl Agents<'_> {
 
 fn not_found(id: AgentId) -> StoreError {
     StoreError::Domain(poph_types::DomainError::NotFound {
-        entity: "agente",
+        entity: "agent",
         id: id.to_string(),
     })
 }
 
-fn row(row: &Row<'_>) -> rusqlite::Result<Agente> {
-    Ok(Agente {
+fn row(row: &Row<'_>) -> rusqlite::Result<Agent> {
+    Ok(Agent {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
         name: row.get(2)?,
@@ -457,10 +457,10 @@ fn row(row: &Row<'_>) -> rusqlite::Result<Agente> {
         default_department: id_optional(row, 8)?,
         handoff_active: row.get::<_, i64>(9)? != 0,
         handoff_department: id_optional(row, 10)?,
-        provedor: row.get(11)?,
-        modelo: row.get(12)?,
-        temperatura: row.get(13)?,
-        max_tokens_saida: row.get(14)?,
+        provider: row.get(11)?,
+        model: row.get(12)?,
+        temperature: row.get(13)?,
+        max_output_tokens: row.get(14)?,
         max_context_messages: column_u32(row, 15)?,
         max_context_tokens: column_u32(row, 16)?,
         grouping_window_ms: column_u32(row, 17)?,

@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { I18nProvider, setLocale } from "../i18n";
 
 afterEach(() => {
-    setLocale("pt-BR");
+    setLocale("en-US");
 });
 import {
     FormSchema,
@@ -20,11 +20,11 @@ import {
 const SCHEMA_ECO: SchemaObject = {
     type: "object",
     properties: {
-        modo: {
+        mode: {
             type: "string",
             enum: ["inverter"],
             default: "inverter",
-            description: "O eco só tem o modo que inverte o texto.",
+            description: "The echo only has the mode that reverses the text.",
         },
     },
 };
@@ -32,8 +32,8 @@ const SCHEMA_ECO: SchemaObject = {
 const SCHEMA_PLUGIN: SchemaObject = {
     type: "object",
     properties: {
-        endpoint: { type: "string", description: "URL do serviço do plugin." },
-        tentativas: { type: "integer", minimum: 1, maximum: 5, default: 3 },
+        endpoint: { type: "string", description: "URL of the plugin service." },
+        attempts: { type: "integer", minimum: 1, maximum: 5, default: 3 },
         notify: { type: "boolean", default: false },
     },
     required: ["endpoint"],
@@ -41,157 +41,155 @@ const SCHEMA_PLUGIN: SchemaObject = {
 const SECRETS_PLUGIN: SchemaObject = {
     type: "object",
     properties: {
-        api_key: { type: "string", title: "Chave da API", description: "Credencial do plugin." },
+        api_key: { type: "string", title: "API key", description: "Plugin credential." },
     },
     required: ["api_key"],
 };
 
 function FormTest({
-    configuracao,
-    segredos = null,
+    configuration,
+    secrets = null,
     iniciais,
 }: {
-    configuracao: SchemaObject;
-    segredos?: SchemaObject | null;
+    configuration: SchemaObject;
+    secrets?: SchemaObject | null;
     iniciais?: ValuesSchema;
 }) {
     const [values, setValues] = useState<ValuesSchema>(
-        iniciais ?? valuesInitials(configuracao, segredos),
+        iniciais ?? valuesInitials(configuration, secrets),
     );
     return (
         <FormSchema
-            configuracao={configuracao}
-            segredos={segredos}
+            configuration={configuration}
+            secrets={secrets}
             values={values}
             idPrefix="teste"
-            onChange={(nome, value) => setValues((current) => ({ ...current, [nome]: value }))}
+            onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
         />
     );
 }
 
-describe("FormularioEsquema", () => {
-    it("desenha o esquema do plugin de exemplo sem código por integração", () => {
-        render(<FormTest configuracao={SCHEMA_ECO} />);
+describe("FormSchema", () => {
+    it("draws the example plugin schema with no per-integration code", () => {
+        render(<FormTest configuration={SCHEMA_ECO} />);
 
-        expect(screen.getByLabelText(/Modo/)).toHaveValue("inverter");
-        expect(screen.getByText("O eco só tem o modo que inverte o texto.")).toBeInTheDocument();
-        expect(valuesInitials(SCHEMA_ECO, null)).toEqual({ modo: "inverter" });
+        expect(screen.getByLabelText(/Mode/)).toHaveValue("inverter");
+        expect(screen.getByText("The echo only has the mode that reverses the text.")).toBeInTheDocument();
+        expect(valuesInitials(SCHEMA_ECO, null)).toEqual({ mode: "inverter" });
     });
 
-    it("separa configuração pública de segredo, e o segredo é campo de senha", async () => {
+    it("separates public configuration from secret, and the secret is a password field", async () => {
         const user = userEvent.setup();
-        render(<FormTest configuracao={SCHEMA_PLUGIN} segredos={SECRETS_PLUGIN} />);
+        render(<FormTest configuration={SCHEMA_PLUGIN} secrets={SECRETS_PLUGIN} />);
 
-        const chave = screen.getByLabelText(/Chave da API/);
-        expect(chave).toHaveAttribute("type", "password");
-        expect(chave).toHaveValue("");
+        const key = screen.getByLabelText(/API key/);
+        expect(key).toHaveAttribute("type", "password");
+        expect(key).toHaveValue("");
 
-        await user.type(chave, "segredo-do-teste");
-        expect(screen.queryByText("segredo-do-teste")).not.toBeInTheDocument();
+        await user.type(key, "test-secret");
+        expect(screen.queryByText("test-secret")).not.toBeInTheDocument();
 
-        const campos = fieldsSchema(SCHEMA_PLUGIN, SECRETS_PLUGIN);
-        expect(campos.map((campo) => [campo.nome, campo.secret])).toEqual([
+        const fields = fieldsSchema(SCHEMA_PLUGIN, SECRETS_PLUGIN);
+        expect(fields.map((field) => [field.name, field.secret])).toEqual([
             ["endpoint", false],
-            ["tentativas", false],
+            ["attempts", false],
             ["notify", false],
             ["api_key", true],
         ]);
     });
 
-    it("exige o campo obrigatório e o segredo obrigatório antes de enviar", () => {
+    it("requires the required field and the required secret before sending", () => {
         const errors = validateValuesSchema(SCHEMA_PLUGIN, SECRETS_PLUGIN, {
             endpoint: "",
-            tentativas: 3,
+            attempts: 3,
             notify: false,
             api_key: "",
         });
 
-        expect(errors["endpoint"]).toBe("campo obrigatório");
-        expect(errors["api_key"]).toBe("informe o segredo");
+        expect(errors["endpoint"]).toBe("required field");
+        expect(errors["api_key"]).toBe("enter the secret");
 
         const completos = validateValuesSchema(SCHEMA_PLUGIN, SECRETS_PLUGIN, {
-            endpoint: "https://plugin.exemplo",
-            tentativas: 3,
+            endpoint: "https://plugin.example",
+            attempts: 3,
             notify: false,
-            api_key: "chave",
+            api_key: "key",
         });
         expect(completos).toEqual({});
     });
 
-    it("um esquema novo gera o formulário sem tocar no Console", async () => {
+    it("a new schema generates the form without touching the Console", async () => {
         const user = userEvent.setup();
         const schemaSms: SchemaObject = {
             type: "object",
             properties: {
-                remetente: { type: "string", title: "Remetente", description: "Número que envia." },
-                prioridade: { type: "string", enum: ["normal", "alta"], default: "normal" },
-                copy: { type: "boolean", title: "Enviar cópia ao operador" },
+                sender: { type: "string", title: "Sender", description: "Number that sends." },
+                priority: { type: "string", enum: ["normal", "high"], default: "normal" },
+                copy: { type: "boolean", title: "Send a copy to the operator" },
             },
-            required: ["remetente"],
+            required: ["sender"],
         };
-        render(<FormTest configuracao={schemaSms} />);
+        render(<FormTest configuration={schemaSms} />);
 
-        await user.type(screen.getByLabelText(/Remetente/), "5511999999999");
-        await user.selectOptions(screen.getByLabelText("Prioridade"), "alta");
-        await user.click(screen.getByLabelText("Enviar cópia ao operador"));
+        await user.type(screen.getByLabelText(/Sender/), "5511999999999");
+        await user.selectOptions(screen.getByLabelText("Priority"), "high");
+        await user.click(screen.getByLabelText("Send a copy to the operator"));
 
-        expect(screen.getByLabelText(/Remetente/)).toHaveValue("5511999999999");
-        expect(screen.getByLabelText("Prioridade")).toHaveValue("alta");
-        expect(screen.getByLabelText("Enviar cópia ao operador")).toBeChecked();
+        expect(screen.getByLabelText(/Sender/)).toHaveValue("5511999999999");
+        expect(screen.getByLabelText("Priority")).toHaveValue("high");
+        expect(screen.getByLabelText("Send a copy to the operator")).toBeChecked();
     });
 
-    it("recusa valor fora do enum e número fora da faixa", () => {
-        const outsideEnum = validateValuesSchema(SCHEMA_ECO, null, { modo: "outro" });
-        expect(outsideEnum["modo"]).toContain("use um destes valores: inverter");
+    it("refuses a value outside the enum and a number outside the range", () => {
+        const outsideEnum = validateValuesSchema(SCHEMA_ECO, null, { mode: "other" });
+        expect(outsideEnum["mode"]).toContain("use one of these values: inverter");
 
         const outsideRange = validateValuesSchema(SCHEMA_PLUGIN, null, {
-            endpoint: "https://plugin.exemplo",
-            tentativas: 9,
+            endpoint: "https://plugin.example",
+            attempts: 9,
         });
-        expect(outsideRange["tentativas"]).toBe("o máximo é 5");
+        expect(outsideRange["attempts"]).toBe("maximum is 5");
 
         const fracionado = validateValuesSchema(SCHEMA_PLUGIN, null, {
-            endpoint: "https://plugin.exemplo",
-            tentativas: 2.5,
+            endpoint: "https://plugin.example",
+            attempts: 2.5,
         });
-        expect(fracionado["tentativas"]).toBe("informe um número inteiro");
+        expect(fracionado["attempts"]).toBe("enter an integer");
     });
 
-    it("desenha booleano como caixa e avisa quando o esquema não tem campo", async () => {
+    it("draws a boolean as a checkbox and warns when the schema has no field", async () => {
         const user = userEvent.setup();
-        render(<FormTest configuracao={SCHEMA_PLUGIN} iniciais={{ endpoint: "", notify: false }} />);
+        render(<FormTest configuration={SCHEMA_PLUGIN} iniciais={{ endpoint: "", notify: false }} />);
 
         const notify = screen.getByLabelText("Notify");
         expect(notify).not.toBeChecked();
         await user.click(notify);
         expect(notify).toBeChecked();
 
-        render(<FormTest configuracao={{ type: "object", properties: {} }} />);
+        render(<FormTest configuration={{ type: "object", properties: {} }} />);
         expect(
-            screen.getByText("Esta integração não tem configuração nem segredo no manifesto."),
+            screen.getByText("This integration has no configuration or secrets in the manifest."),
         ).toBeInTheDocument();
     });
 
-    it("valida e renderiza textos em inglês quando en-US está ativo", () => {
-        setLocale("en-US");
+    it("validates and renders the error texts in en-US", () => {
         const errors = validateValuesSchema(SCHEMA_PLUGIN, SECRETS_PLUGIN, {
             endpoint: "",
-            tentativas: 9,
+            attempts: 9,
             notify: false,
             api_key: "",
         });
         expect(errors["endpoint"]).toBe("required field");
         expect(errors["api_key"]).toBe("enter the secret");
-        expect(errors["tentativas"]).toBe("maximum is 5");
+        expect(errors["attempts"]).toBe("maximum is 5");
 
         render(
             <I18nProvider>
-                <FormTest configuracao={{ type: "object", properties: {} }} />
+                <FormTest configuration={{ type: "object", properties: {} }} />
             </I18nProvider>,
         );
         expect(
             screen.getByText("This integration has no configuration or secrets in the manifest."),
         ).toBeInTheDocument();
-        setLocale("pt-BR");
     });
 });

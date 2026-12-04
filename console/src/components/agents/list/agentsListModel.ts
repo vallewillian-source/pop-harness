@@ -1,6 +1,6 @@
-import type { Agente } from "../../../api/agents";
-import type { Integracao } from "../../../api/integrations";
-import type { Departamento } from "../../../api/structure";
+import type { Agent } from "../../../api/agents";
+import type { Integration } from "../../../api/integrations";
+import type { Department } from "../../../api/structure";
 import { getLocale, translate } from "../../../i18n";
 import type { TranslationKey } from "../../../i18n/catalog";
 
@@ -18,7 +18,7 @@ export type AgentsFilter = {
 };
 
 export type AgentRow = {
-    agent: Agente;
+    agent: Agent;
     channelKey: AgentChannelKey | null;
     channelLabel: string | null;
     department: string;
@@ -53,7 +53,7 @@ export function normalizeText(text: string): string {
         .toLowerCase();
 }
 
-export function channelKeyOf(integrations: Integracao[]): AgentChannelKey | null {
+export function channelKeyOf(integrations: Integration[]): AgentChannelKey | null {
     const integration =
         integrations.find((item) => item.kind === "whatsapp") ?? integrations[0] ?? null;
     if (integration === null) return null;
@@ -63,7 +63,7 @@ export function channelKeyOf(integrations: Integracao[]): AgentChannelKey | null
     return null;
 }
 
-export function channelLabelOf(integrations: Integracao[]): string | null {
+export function channelLabelOf(integrations: Integration[]): string | null {
     const key = channelKeyOf(integrations);
     if (key === "whatsapp") return translate("assistantsScreen.filterChannelWhatsapp");
     if (key === "site") return translate("assistantsScreen.filterChannelSite");
@@ -88,13 +88,13 @@ export function matchesFilter(row: AgentRow, filter: AgentsFilter): boolean {
     return normalizeText(row.agent.name).includes(search);
 }
 
-export function departmentName(departments: Departamento[], id: string | null): string {
+export function departmentName(departments: Department[], id: string | null): string {
     if (id === null) return translate("assistantsScreen.emptyValue");
     const found = departments.find((item) => item.id === id);
     return found?.name ?? translate("assistantsScreen.emptyValue");
 }
 
-export function roleText(agent: Agente): string {
+export function roleText(agent: Agent): string {
     const role = agent.description.trim();
     return role === "" ? translate("assistantsScreen.roleFallback") : role;
 }

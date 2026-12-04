@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { SofaBanner, SofaButton, SofaField, SofaInput, SofaModal } from "@sofacoding/sofa-ui";
-import { createStructure, type Departamento } from "../../../api/structure";
+import { createStructure, type Department } from "../../../api/structure";
 import { useI18n } from "../../../i18n";
 import { useAgentWorkspace } from "../agentData";
 
 export type DepartmentDialogProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    onCreated: (department: Departamento) => void;
+    onCreated: (department: Department) => void;
 };
 
 export function DepartmentDialog({ open, onOpenChange, onCreated }: DepartmentDialogProps) {
@@ -41,8 +41,8 @@ export function DepartmentDialog({ open, onOpenChange, onCreated }: DepartmentDi
         setNameError("");
         setFailure("");
         try {
-            const created = await createStructure("departamento", orgId, { name: trimmed });
-            onCreated(created as Departamento);
+            const created = await createStructure("department", orgId, { name: trimmed });
+            onCreated(created as Department);
             reset();
             onOpenChange(false);
         } catch (error) {

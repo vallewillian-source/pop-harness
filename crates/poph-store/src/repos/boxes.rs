@@ -2,9 +2,9 @@ use poph_types::{AuditId, ConversationId, InboxId, IntegrationId, OrgId, OutboxI
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
-    AttachmentRecord, InboxItem, Mensagem, NewChannelInboxItem, NewDeviceMessage, NewInboxItem,
+    AttachmentRecord, InboxItem, Message, NewChannelInboxItem, NewDeviceMessage, NewInboxItem,
     NewInboxItemWithMessage, NewOutboxItem, Origin, OutboxItem, OutboxState, Received,
     ReceivedFromDevice, ReceivedWithMessage, Role,
 };
@@ -32,20 +32,24 @@ pub(crate) fn new_output_item(
         conversation_id: fresh.conversation_id,
         turn_id: fresh.turn_id,
         seq: fresh.seq,
-        tipo: fresh.tipo,
+        kind: fresh.kind,
         content_json: fresh.content_json,
         state: OutboxState::Pending,
         attempts: 0,
-        ultimo_erro: None,
+        last_error: None,
         created_at,
-        enviado_em: None,
+        sent_at: None,
     }
 }
 
 pub struct Inbox<'a>(pub(crate) &'a Store);
 
 impl Inbox<'_> {
-    pub fn receive(&self, org: OrgId, fresh: NewInboxItem) -> Resultado<(Received, InboxItem)> {
+    pub fn receive(
+        &self,
+        org: OrgId,
+        fresh: NewInboxItem,
+    ) -> TransitionOutcome<(Received, InboxItem)> {
         let id = InboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -88,8 +92,7 @@ impl Inbox<'_> {
                 return match existing {
                     Some(item) => Ok((Received::Duplicate, item)),
                     None => Err(StoreError::Internal(
-                        "inserção da entrada ignorada, mas a original não foi encontrada"
-                            .to_owned(),
+                        "inbox insert ignored, but the original was not found".to_owned(),
                     )),
                 };
             }
@@ -105,13 +108,18 @@ impl Inbox<'_> {
                     received_at: now,
                     processed_at: None,
                     attempts: 0,
-                    ultimo_erro: None,
+                    last_error: None,
                 },
             ))
         })
     }
 
-    pub fn mark_processed(&self, org: OrgId, id: InboxId, error: Option<&str>) -> Resultado<()> {
+    pub fn mark_processed(
+        &self,
+        org: OrgId,
+        id: InboxId,
+        error: Option<&str>,
+    ) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -132,7 +140,7 @@ impl Inbox<'_> {
         &self,
         org: OrgId,
         fresh: NewInboxItemWithMessage,
-    ) -> Resultado<ReceivedWithMessage> {
+    ) -> TransitionOutcome<ReceivedWithMessage> {
         let id = InboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -142,7 +150,7 @@ impl Inbox<'_> {
             event_json,
             conversation_id,
             message_id,
-            texto,
+            text,
             attachments_json,
         } = fresh;
         let text_integration = integration_id.to_string();
@@ -175,7 +183,7 @@ impl Inbox<'_> {
                     &text_org,
                     &text_conversation,
                     Role::User.as_text(),
-                    &texto,
+                    &text,
                     &attachments_json,
                     &external_id,
                     now
@@ -183,7 +191,7 @@ impl Inbox<'_> {
             )
             .map_err(StoreError::from)?;
 
-            let mensagem = conn
+            let message = conn
                 .query_row(
                     "SELECT id, org_id, conversation_id, direction, role, text, attachments_json,
                             external_id, turn_id, created_at, origin, author_name
@@ -196,7 +204,7 @@ impl Inbox<'_> {
                 .map_err(StoreError::from)?
                 .ok_or_else(|| {
                     StoreError::Internal(
-                        "mensagem recém-gravada não encontrada na mesma transação".to_owned(),
+                        "newly written message not found in the same transaction".to_owned(),
                     )
                 })?;
 
@@ -214,14 +222,13 @@ impl Inbox<'_> {
                     .map_err(StoreError::from)?
                     .ok_or_else(|| {
                         StoreError::Internal(
-                            "inserção da entrada ignorada, mas a original não foi encontrada"
-                                .to_owned(),
+                            "inbox insert ignored, but the original was not found".to_owned(),
                         )
                     })?;
                 return Ok(ReceivedWithMessage {
                     situation: Received::Duplicate,
                     item: existing,
-                    mensagem,
+                    message,
                 });
             }
 
@@ -236,14 +243,14 @@ impl Inbox<'_> {
                     received_at: now,
                     processed_at: None,
                     attempts: 0,
-                    ultimo_erro: None,
+                    last_error: None,
                 },
-                mensagem,
+                message,
             })
         })
     }
 
-    pub fn count_pending(&self, org: OrgId) -> Resultado<u64> {
+    pub fn count_pending(&self, org: OrgId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             conn.query_row(
@@ -256,15 +263,15 @@ impl Inbox<'_> {
         })
     }
 
-    pub fn list_pending(&self, org: OrgId, limit: u32) -> Resultado<Vec<InboxItem>> {
+    pub fn list_pending(&self, org: OrgId, limit: u32) -> TransitionOutcome<Vec<InboxItem>> {
         self.list(org, limit, true)
     }
 
-    pub fn list_opens(&self, org: OrgId, limit: u32) -> Resultado<Vec<InboxItem>> {
+    pub fn list_opens(&self, org: OrgId, limit: u32) -> TransitionOutcome<Vec<InboxItem>> {
         self.list(org, limit, false)
     }
 
-    fn list(&self, org: OrgId, limit: u32, so_vencidos: bool) -> Resultado<Vec<InboxItem>> {
+    fn list(&self, org: OrgId, limit: u32, so_vencidos: bool) -> TransitionOutcome<Vec<InboxItem>> {
         let text_org = org.to_string();
         let limit = i64::from(limit.clamp(1, 1000));
         let now = self.0.now();
@@ -285,7 +292,13 @@ impl Inbox<'_> {
         })
     }
 
-    pub fn adiar(&self, org: OrgId, ids: &[InboxId], next_at: i64, error: &str) -> Resultado<()> {
+    pub fn adiar(
+        &self,
+        org: OrgId,
+        ids: &[InboxId],
+        next_at: i64,
+        error: &str,
+    ) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let texts: Vec<String> = ids.iter().map(ToString::to_string).collect();
         let error = error.to_owned();
@@ -303,7 +316,7 @@ impl Inbox<'_> {
         })
     }
 
-    pub fn attempts(&self, org: OrgId, ids: &[InboxId]) -> Resultado<Vec<u32>> {
+    pub fn attempts(&self, org: OrgId, ids: &[InboxId]) -> TransitionOutcome<Vec<u32>> {
         let mut total = Vec::with_capacity(ids.len());
         for id in ids {
             total.push(self.get(org, *id)?.attempts);
@@ -311,7 +324,7 @@ impl Inbox<'_> {
         Ok(total)
     }
 
-    pub fn get(&self, org: OrgId, id: InboxId) -> Resultado<InboxItem> {
+    pub fn get(&self, org: OrgId, id: InboxId) -> TransitionOutcome<InboxItem> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -323,16 +336,16 @@ impl Inbox<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "item de entrada", &id.to_string())
+        super::require(located, "inbox item", &id.to_string())
     }
 }
 
 pub struct Outbox<'a>(pub(crate) &'a Store);
 
 impl Outbox<'_> {
-    pub fn count_turn(&self, org: OrgId, turno: TurnId) -> Resultado<u64> {
+    pub fn count_turn(&self, org: OrgId, turn: TurnId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
-        let text_turn = turno.to_string();
+        let text_turn = turn.to_string();
         self.0.read(move |conn| {
             conn.query_row(
                 "SELECT COUNT(*) FROM outbox WHERE org_id = ?1 AND turn_id = ?2",
@@ -344,7 +357,11 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn enqueue(&self, org: OrgId, fresh: NewOutboxItem) -> Resultado<(bool, OutboxItem)> {
+    pub fn enqueue(
+        &self,
+        org: OrgId,
+        fresh: NewOutboxItem,
+    ) -> TransitionOutcome<(bool, OutboxItem)> {
         let id = OutboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -352,7 +369,7 @@ impl Outbox<'_> {
             conversation_id,
             turn_id,
             seq,
-            tipo,
+            kind,
             content_json,
         } = fresh;
         let text_turn = turn_id.to_string();
@@ -369,7 +386,7 @@ impl Outbox<'_> {
                         conversation_id.to_string(),
                         &text_turn,
                         i64::from(seq),
-                        tipo,
+                        kind,
                         &content_json,
                         now
                     ],
@@ -390,7 +407,7 @@ impl Outbox<'_> {
                 return match existing {
                     Some(item) => Ok((false, item)),
                     None => Err(StoreError::Internal(
-                        "inserção da saída ignorada, mas a original não foi encontrada".to_owned(),
+                        "outbox insert ignored, but the original was not found".to_owned(),
                     )),
                 };
             }
@@ -404,7 +421,7 @@ impl Outbox<'_> {
                         conversation_id,
                         turn_id,
                         seq,
-                        tipo,
+                        kind,
                         content_json,
                     },
                     now,
@@ -419,7 +436,7 @@ impl Outbox<'_> {
         id: OutboxId,
         state: OutboxState,
         error: Option<&str>,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -438,7 +455,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn start_send(&self, org: OrgId, id: OutboxId) -> Resultado<u32> {
+    pub fn start_send(&self, org: OrgId, id: OutboxId) -> TransitionOutcome<u32> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0.write(move |conn| {
@@ -455,14 +472,14 @@ impl Outbox<'_> {
                 .map_err(StoreError::from)?
                 .ok_or_else(|| {
                     StoreError::Internal(format!(
-                        "item de saída `{text_id}` não estava aguardando envio"
+                        "outbox item `{text_id}` was not waiting to be sent"
                     ))
                 })?;
             Ok(attempts.max(0) as u32)
         })
     }
 
-    pub fn confirm_send(&self, org: OrgId, id: OutboxId) -> Resultado<()> {
+    pub fn confirm_send(&self, org: OrgId, id: OutboxId) -> TransitionOutcome<()> {
         self.confirm_send_with_id(org, id, None)
     }
 
@@ -471,7 +488,7 @@ impl Outbox<'_> {
         org: OrgId,
         id: OutboxId,
         external_id: Option<&str>,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -496,9 +513,9 @@ impl Outbox<'_> {
         &self,
         org: OrgId,
         id: OutboxId,
-        motivo: &str,
+        reason: &str,
         definitivo: bool,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         let state = if definitivo {
             OutboxState::Failed
         } else {
@@ -506,18 +523,18 @@ impl Outbox<'_> {
         };
         let text_org = org.to_string();
         let text_id = id.to_string();
-        let motivo = motivo.to_owned();
+        let reason = reason.to_owned();
         self.0.write(move |conn| {
             conn.execute(
                 "UPDATE outbox SET state = ?3, last_error = ?4 WHERE org_id = ?1 AND id = ?2",
-                params![text_org, text_id, state.as_text(), motivo],
+                params![text_org, text_id, state.as_text(), reason],
             )
             .map(|_| ())
             .map_err(StoreError::from)
         })
     }
 
-    pub fn count_by_state(&self, org: OrgId, state: OutboxState) -> Resultado<u64> {
+    pub fn count_by_state(&self, org: OrgId, state: OutboxState) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             conn.query_row(
@@ -530,7 +547,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn list_pending(&self, org: OrgId, limit: u32) -> Resultado<Vec<OutboxItem>> {
+    pub fn list_pending(&self, org: OrgId, limit: u32) -> TransitionOutcome<Vec<OutboxItem>> {
         let text_org = org.to_string();
         let limit = i64::from(limit.clamp(1, 1000));
         self.0.read(move |conn| {
@@ -548,7 +565,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn external_id(&self, org: OrgId, id: OutboxId) -> Resultado<Option<String>> {
+    pub fn external_id(&self, org: OrgId, id: OutboxId) -> TransitionOutcome<Option<String>> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0.read(move |conn| {
@@ -563,7 +580,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn sent_with_external_id(&self, org: OrgId, external_id: &str) -> Resultado<bool> {
+    pub fn sent_with_external_id(&self, org: OrgId, external_id: &str) -> TransitionOutcome<bool> {
         let text_org = org.to_string();
         let external_id = external_id.trim().to_owned();
         self.0.read(move |conn| {
@@ -586,7 +603,7 @@ impl Outbox<'_> {
         org: OrgId,
         conversation: ConversationId,
         limit: u32,
-    ) -> Resultado<Vec<OutboxItem>> {
+    ) -> TransitionOutcome<Vec<OutboxItem>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let limit = i64::from(limit.clamp(1, 1000));
@@ -606,7 +623,7 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn get(&self, org: OrgId, id: OutboxId) -> Resultado<OutboxItem> {
+    pub fn get(&self, org: OrgId, id: OutboxId) -> TransitionOutcome<OutboxItem> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -618,7 +635,7 @@ impl Outbox<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "item de saída", &id.to_string())
+        super::require(located, "outbox item", &id.to_string())
     }
 }
 
@@ -632,7 +649,7 @@ fn entry_row(row: &Row<'_>) -> rusqlite::Result<InboxItem> {
         received_at: row.get(5)?,
         processed_at: row.get(6)?,
         attempts: row.get::<_, u32>(7)?,
-        ultimo_erro: row.get(8)?,
+        last_error: row.get(8)?,
     })
 }
 
@@ -643,7 +660,7 @@ pub(crate) fn output_row(row: &Row<'_>) -> rusqlite::Result<OutboxItem> {
         conversation_id: column_id::<ConversationId>(row, 2)?,
         turn_id: column_id::<TurnId>(row, 3)?,
         seq: row.get::<_, u32>(4)?,
-        tipo: row.get(5)?,
+        kind: row.get(5)?,
         content_json: row.get(6)?,
         state: OutboxState::from_text(&row.get::<_, String>(7)?).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(
@@ -653,9 +670,9 @@ pub(crate) fn output_row(row: &Row<'_>) -> rusqlite::Result<OutboxItem> {
             )
         })?,
         attempts: row.get(8)?,
-        ultimo_erro: row.get(9)?,
+        last_error: row.get(9)?,
         created_at: row.get(10)?,
-        enviado_em: row.get(11)?,
+        sent_at: row.get(11)?,
     })
 }
 
@@ -664,7 +681,7 @@ impl Inbox<'_> {
         &self,
         integration: poph_types::IntegrationId,
         external_id: &str,
-    ) -> Resultado<Option<ReceivedWithMessage>> {
+    ) -> TransitionOutcome<Option<ReceivedWithMessage>> {
         let text_integration = integration.to_string();
         let external_id = external_id.to_owned();
         self.0.read(move |conn| {
@@ -682,13 +699,13 @@ impl Inbox<'_> {
             let Some(item) = item else {
                 return Ok(None);
             };
-            let Some(mensagem) = delivery_message(conn, &text_integration, &external_id)? else {
+            let Some(message) = delivery_message(conn, &text_integration, &external_id)? else {
                 return Ok(None);
             };
             Ok(Some(ReceivedWithMessage {
                 situation: Received::Duplicate,
                 item,
-                mensagem,
+                message,
             }))
         })
     }
@@ -697,18 +714,18 @@ impl Inbox<'_> {
         &self,
         org: OrgId,
         fresh: NewChannelInboxItem,
-    ) -> Resultado<ReceivedWithMessage> {
+    ) -> TransitionOutcome<ReceivedWithMessage> {
         let id_entry = InboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
         let NewChannelInboxItem {
             integration_id,
             agent_id,
-            canal,
+            channel,
             external_id,
             peer,
             event_json,
-            texto,
+            text,
             attachments,
             customer_name: name_client,
         } = fresh;
@@ -742,16 +759,16 @@ impl Inbox<'_> {
                         entry_row,
                     )
                     .map_err(StoreError::from)?;
-                let mensagem = delivery_message(conn, &text_integration, &external_id)?
-                    .ok_or_else(|| {
+                let message =
+                    delivery_message(conn, &text_integration, &external_id)?.ok_or_else(|| {
                         StoreError::Internal(
-                            "entrada já gravada sem a mensagem correspondente".to_owned(),
+                            "inbox already recorded without the matching message".to_owned(),
                         )
                     })?;
                 return Ok(ReceivedWithMessage {
                     situation: Received::Duplicate,
                     item,
-                    mensagem,
+                    message,
                 });
             }
 
@@ -760,13 +777,13 @@ impl Inbox<'_> {
                 &text_org,
                 &text_integration,
                 &agent_id.to_string(),
-                &canal,
+                &channel,
                 &peer,
                 now,
             )?;
 
-            if let Some(nome) = name_client.as_deref() {
-                write_name_without_dropping(conn, &text_org, &conversation_id, nome, now);
+            if let Some(name) = name_client.as_deref() {
+                write_name_without_dropping(conn, &text_org, &conversation_id, name, now);
             }
 
             let message_id = poph_types::MessageId::generate().to_string();
@@ -780,7 +797,7 @@ impl Inbox<'_> {
                     &text_org,
                     &conversation_id,
                     Role::User.as_text(),
-                    &texto,
+                    &text,
                     &external_id,
                     now
                 ],
@@ -821,7 +838,7 @@ impl Inbox<'_> {
                 attachment_ids.push(attachment_id);
             }
             let attachments_json = serde_json::to_string(&attachment_ids).map_err(|error| {
-                StoreError::Internal(format!("lista de anexos não serializa: {error}"))
+                StoreError::Internal(format!("attachment list does not serialize: {error}"))
             })?;
             conn.execute(
                 "UPDATE messages SET attachments_json = ?2 WHERE id = ?1",
@@ -834,7 +851,7 @@ impl Inbox<'_> {
             )
             .map_err(StoreError::from)?;
 
-            let mensagem = conn
+            let message = conn
                 .query_row(
                     "SELECT id, org_id, conversation_id, direction, role, text, attachments_json,
                             external_id, turn_id, created_at, origin, author_name
@@ -855,9 +872,9 @@ impl Inbox<'_> {
                     received_at: now,
                     processed_at: None,
                     attempts: 0,
-                    ultimo_erro: None,
+                    last_error: None,
                 },
-                mensagem,
+                message,
             })
         })
     }
@@ -866,15 +883,15 @@ impl Inbox<'_> {
         &self,
         org: OrgId,
         fresh: NewDeviceMessage,
-    ) -> Resultado<ReceivedFromDevice> {
+    ) -> TransitionOutcome<ReceivedFromDevice> {
         let now = self.0.now();
         let NewDeviceMessage {
             integration_id,
             agent_id,
-            canal,
+            channel,
             peer,
             external_id,
-            texto,
+            text,
         } = fresh;
         let text_org = org.to_string();
         let text_integration = integration_id.to_string();
@@ -893,7 +910,7 @@ impl Inbox<'_> {
                 .optional()
                 .map_err(StoreError::from)?;
             if let Some((message_id, conversation_id)) = already_stored {
-                let mensagem = conn
+                let message = conn
                     .query_row(
                         "SELECT id, org_id, conversation_id, direction, role, text,
                                 attachments_json, external_id, turn_id, created_at, origin,
@@ -906,7 +923,7 @@ impl Inbox<'_> {
                 return Ok(ReceivedFromDevice {
                     situation: Received::Duplicate,
                     conversation: conversation_of_text(&conversation_id)?,
-                    mensagem,
+                    message,
                     just_transferred: false,
                 });
             }
@@ -916,7 +933,7 @@ impl Inbox<'_> {
                 &text_org,
                 &text_integration,
                 &text_agent,
-                &canal,
+                &channel,
                 &peer,
                 now,
             )?;
@@ -932,7 +949,7 @@ impl Inbox<'_> {
                     &text_org,
                     &conversation,
                     Role::Assistant.as_text(),
-                    &texto,
+                    &text,
                     &external_id,
                     now,
                     Origin::Device.as_text()
@@ -978,7 +995,7 @@ impl Inbox<'_> {
             )
             .map_err(StoreError::from)?;
 
-            let mensagem = conn
+            let message = conn
                 .query_row(
                     "SELECT id, org_id, conversation_id, direction, role, text, attachments_json,
                             external_id, turn_id, created_at, origin, author_name
@@ -991,7 +1008,7 @@ impl Inbox<'_> {
             Ok(ReceivedFromDevice {
                 situation: Received::New,
                 conversation: conversation_of_text(&conversation)?,
-                mensagem,
+                message,
                 just_transferred,
             })
         })
@@ -1003,10 +1020,10 @@ fn conversation_from_contact(
     org: &str,
     integration: &str,
     agent: &str,
-    canal: &str,
+    channel: &str,
     peer: &str,
     now: i64,
-) -> Resultado<String> {
+) -> TransitionOutcome<String> {
     let existing: Option<String> = conn
         .query_row(
             "SELECT id FROM conversations
@@ -1031,76 +1048,76 @@ fn conversation_from_contact(
              (SELECT default_department_id FROM agents
                WHERE org_id = ?2 AND id = ?3),
              NULL, 1, ?7, ?7, NULL)",
-        params![&id, org, agent, integration, canal, peer, now],
+        params![&id, org, agent, integration, channel, peer, now],
     )
     .map_err(StoreError::from)?;
-    super::cases::create_case_for_conversation(conn, org, &id, agent, canal, Some(peer), now)?;
+    super::cases::create_case_for_conversation(conn, org, &id, agent, channel, Some(peer), now)?;
     Ok(id)
 }
 
-fn conversation_of_text(value: &str) -> Resultado<ConversationId> {
+fn conversation_of_text(value: &str) -> TransitionOutcome<ConversationId> {
     value
         .parse()
-        .map_err(|_| StoreError::Internal("conversa gravada sem id válido".to_owned()))
+        .map_err(|_| StoreError::Internal("conversation recorded without a valid id".to_owned()))
 }
 
 fn write_name_without_dropping(
     conn: &rusqlite::Connection,
     org: &str,
     conversation: &str,
-    nome: &str,
+    name: &str,
     now: i64,
 ) {
-    if let Err(error) = conn.execute_batch("SAVEPOINT nome_cliente") {
+    if let Err(error) = conn.execute_batch("SAVEPOINT client_name") {
         let code = error_code_name(&StoreError::Sqlite(error));
-        tracing::warn!(target: "poph_store", org, conversation, code, "não consegui abrir o savepoint do nome do cliente; a mensagem segue");
+        tracing::warn!(target: "poph_store", org, conversation, code, "could not open the client name savepoint; the message continues");
         return;
     }
-    match write_name_client(conn, org, conversation, nome, now) {
+    match write_name_client(conn, org, conversation, name, now) {
         Ok(_) => {
-            if let Err(error) = conn.execute_batch("RELEASE nome_cliente") {
+            if let Err(error) = conn.execute_batch("RELEASE client_name") {
                 let code = error_code_name(&StoreError::Sqlite(error));
-                tracing::warn!(target: "poph_store", org, conversation, code, "não consegui fechar o savepoint do nome do cliente; a mensagem segue");
+                tracing::warn!(target: "poph_store", org, conversation, code, "could not release the client name savepoint; the message continues");
             }
         }
         Err(error) => {
             let code = error_code_name(&error);
-            let _ = conn.execute_batch("ROLLBACK TO nome_cliente; RELEASE nome_cliente");
-            tracing::warn!(target: "poph_store", org, conversation, code, "não consegui gravar o nome do cliente; a mensagem segue");
+            let _ = conn.execute_batch("ROLLBACK TO client_name; RELEASE client_name");
+            tracing::warn!(target: "poph_store", org, conversation, code, "could not record the client name; the message continues");
         }
     }
 }
 
 fn error_code_name(error: &StoreError) -> &'static str {
     match error {
-        StoreError::Domain(_) => "dominio",
-        StoreError::Sqlite(_) => "banco",
-        StoreError::WriterClosed => "escritor_encerrado",
+        StoreError::Domain(_) => "domain",
+        StoreError::Sqlite(_) => "database",
+        StoreError::WriterClosed => "writer_closed",
         _ => "armazenamento",
     }
 }
 
 fn payload_of_channel_entry(
     conversation: &str,
-    mensagem: &str,
+    message: &str,
     event_json: &str,
-) -> Resultado<String> {
-    let canal: serde_json::Value = serde_json::from_str(event_json).map_err(|error| {
-        StoreError::Internal(format!("evento do canal não lê como JSON: {error}"))
+) -> TransitionOutcome<String> {
+    let channel: serde_json::Value = serde_json::from_str(event_json).map_err(|error| {
+        StoreError::Internal(format!("channel event does not read as JSON: {error}"))
     })?;
     serde_json::to_string(&serde_json::json!({
-        "conversa": conversation,
-        "mensagem": mensagem,
-        "canal": canal,
+        "conversation": conversation,
+        "message": message,
+        "channel": channel,
     }))
-    .map_err(|error| StoreError::Internal(format!("payload da entrada não serializa: {error}")))
+    .map_err(|error| StoreError::Internal(format!("inbox payload does not serialize: {error}")))
 }
 
 fn delivery_message(
     conn: &rusqlite::Connection,
     integration: &str,
     external_id: &str,
-) -> Resultado<Option<Mensagem>> {
+) -> TransitionOutcome<Option<Message>> {
     conn.query_row(
         "SELECT m.id, m.org_id, m.conversation_id, m.direction, m.role, m.text, m.attachments_json,
                 m.external_id, m.turn_id, m.created_at, m.origin, m.author_name
@@ -1116,9 +1133,13 @@ fn delivery_message(
 }
 
 impl Messages<'_> {
-    pub fn attachments(&self, org: OrgId, mensagem: MessageId) -> Resultado<Vec<AttachmentRecord>> {
+    pub fn attachments(
+        &self,
+        org: OrgId,
+        message: MessageId,
+    ) -> TransitionOutcome<Vec<AttachmentRecord>> {
         let text_org = org.to_string();
-        let text_message = mensagem.to_string();
+        let text_message = message.to_string();
         self.0.read(move |conn| {
             let mut statement = conn.prepare(
                 "SELECT id, message_id, name, mime, size_bytes, sha256, blob_path,

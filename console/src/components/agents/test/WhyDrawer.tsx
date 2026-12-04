@@ -131,7 +131,7 @@ function Content({ turn }: { turn: TestTurn }) {
                 <div className="poph-tst__why-cards">
                     {retrieved.excerpts.map((excerpt, index) => (
                         <SofaCard
-                            key={`${excerpt.item ?? "trecho"}-${index}`}
+                            key={`${excerpt.item ?? "passage"}-${index}`}
                             className="poph-tst__why-card"
                         >
                             <span className="poph-tst__why-card-title">{excerpt.title}</span>
@@ -152,11 +152,11 @@ function Content({ turn }: { turn: TestTurn }) {
                             null;
                         return (
                             <SofaCard
-                                key={`${product.product ?? "produto"}-${index}`}
+                                key={`${product.product ?? "product"}-${index}`}
                                 className="poph-tst__why-card"
                             >
                                 <span className="poph-tst__why-card-title">
-                                    {price !== null ? `${product.nome} · ${price}` : product.nome}
+                                    {price !== null ? `${product.name} · ${price}` : product.name}
                                 </span>
                                 <span className="poph-tst__why-card-meta">
                                     {translate("agentTestTab.catalogLine")}
@@ -174,11 +174,11 @@ function Content({ turn }: { turn: TestTurn }) {
                 <SofaCard className="poph-tst__why-card">
                     <ul className="poph-tst__why-tools">
                         {tools.map((tool) => (
-                            <li key={tool.nome}>
+                            <li key={tool.name}>
                                 {tool.times === 1
-                                    ? translate("agentTestTab.toolLine", { name: tool.nome })
+                                    ? translate("agentTestTab.toolLine", { name: tool.name })
                                     : translate("agentTestTab.toolLineMany", {
-                                          name: tool.nome,
+                                          name: tool.name,
                                           count: fmt(tool.times),
                                       })}
                             </li>

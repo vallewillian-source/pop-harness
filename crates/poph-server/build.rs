@@ -21,8 +21,7 @@ fn main() {
 
     if files.is_empty() {
         let notice_path = output_path.with_file_name("console_ausente.html");
-        std::fs::write(&notice_path, MISSING_BUNDLE_PAGE)
-            .expect("gravar a página de aviso do Console");
+        std::fs::write(&notice_path, MISSING_BUNDLE_PAGE).expect("write the Console notice page");
         let _ = writeln!(
             source,
             "pub const HAS_BUNDLE: bool = false;\n\
@@ -47,11 +46,11 @@ fn main() {
 }
 
 const MISSING_BUNDLE_PAGE: &str = r#"<!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>POP Harness — Console não compilado</title>
+<title>POP Harness — Console not compiled</title>
 <style>
   body { margin: 0; padding: 48px; background: #151719; color: #eef1f4;
          font-family: "IBM Plex Sans", system-ui, sans-serif; line-height: 1.6; }
@@ -62,10 +61,10 @@ const MISSING_BUNDLE_PAGE: &str = r#"<!doctype html>
 </style>
 </head>
 <body>
-<h1>Console não compilado neste binário</h1>
-<p>O servidor está no ar e a API administrativa responde normalmente em
-<code>/admin/v1</code>. O bundle do Console não estava presente quando este binário foi gerado.</p>
-<p>Para incluir o Console, gere o bundle e recompile:</p>
+<h1>Console not compiled in this binary</h1>
+<p>The server is up and the admin API answers normally at
+<code>/admin/v1</code>. The Console bundle was not present when this binary was generated.</p>
+<p>To include the Console, generate the bundle and rebuild:</p>
 <p><code>cd apps/pop-harness/console &amp;&amp; pnpm install &amp;&amp; pnpm build</code><br>
 <code>cargo build -p poph --release</code></p>
 </body>

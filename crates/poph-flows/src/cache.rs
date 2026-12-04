@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
-use crate::compilador::{Limites, LoadFailure, load as load_revision};
+use crate::compiler::{Limits, LoadFailure, load as load_revision};
 use crate::ir::Ir;
 
 pub const DEFAULT_CAP_MB: usize = 16;
@@ -15,41 +15,41 @@ pub const WEIGHT_FACTOR: usize = 2;
 
 pub const MAX_BATCH_WAIT: Duration = Duration::from_secs(30);
 
-pub fn sha256_of_source(fonte: &str) -> String {
-    let digest = Sha256::digest(fonte.as_bytes());
+pub fn sha256_of_source(source: &str) -> String {
+    let digest = Sha256::digest(source.as_bytes());
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RevisionKey {
-    fluxo_id: String,
-    numero: u32,
+    flow_id: String,
+    number: u32,
     hash: String,
 }
 
 impl RevisionKey {
-    pub fn new(fluxo_id: impl Into<String>, numero: u32, fonte: &str) -> Self {
+    pub fn new(flow_id: impl Into<String>, number: u32, source: &str) -> Self {
         Self {
-            fluxo_id: fluxo_id.into(),
-            numero,
-            hash: sha256_of_source(fonte),
+            flow_id: flow_id.into(),
+            number,
+            hash: sha256_of_source(source),
         }
     }
 
-    pub fn with_hash(fluxo_id: impl Into<String>, numero: u32, hash: impl Into<String>) -> Self {
+    pub fn with_hash(flow_id: impl Into<String>, number: u32, hash: impl Into<String>) -> Self {
         Self {
-            fluxo_id: fluxo_id.into(),
-            numero,
+            flow_id: flow_id.into(),
+            number,
             hash: hash.into(),
         }
     }
 
-    pub fn fluxo_id(&self) -> &str {
-        &self.fluxo_id
+    pub fn flow_id(&self) -> &str {
+        &self.flow_id
     }
 
-    pub fn numero(&self) -> u32 {
-        self.numero
+    pub fn number(&self) -> u32 {
+        self.number
     }
 
     pub fn hash(&self) -> &str {
@@ -79,21 +79,21 @@ pub struct Metrics {
 }
 
 struct InFlight {
-    resultado: Mutex<Option<Result<Arc<Ir>, LoadFailure>>>,
+    result: Mutex<Option<Result<Arc<Ir>, LoadFailure>>>,
     signal: Condvar,
 }
 
 impl InFlight {
     fn new() -> Self {
         Self {
-            resultado: Mutex::new(None),
+            result: Mutex::new(None),
             signal: Condvar::new(),
         }
     }
 
-    fn publicar(&self, resultado: Result<Arc<Ir>, LoadFailure>) {
+    fn publish(&self, result: Result<Arc<Ir>, LoadFailure>) {
         let mut guard = self.lock();
-        *guard = Some(resultado);
+        *guard = Some(result);
         drop(guard);
         self.signal.notify_all();
     }
@@ -102,8 +102,8 @@ impl InFlight {
         let start = Instant::now();
         let mut guard = self.lock();
         loop {
-            if let Some(resultado) = guard.as_ref() {
-                return Some(resultado.clone());
+            if let Some(result) = guard.as_ref() {
+                return Some(result.clone());
             }
             let restante = MAX_BATCH_WAIT.checked_sub(start.elapsed())?;
             guard = match self.signal.wait_timeout(guard, restante) {
@@ -114,7 +114,7 @@ impl InFlight {
     }
 
     fn lock(&self) -> MutexGuard<'_, Option<Result<Arc<Ir>, LoadFailure>>> {
-        self.resultado
+        self.result
             .lock()
             .unwrap_or_else(|envenenado| envenenado.into_inner())
     }
@@ -146,16 +146,16 @@ struct Inner {
 }
 
 impl Inner {
-    fn touch(&mut self, chave: &RevisionKey) -> Option<Arc<Ir>> {
+    fn touch(&mut self, key: &RevisionKey) -> Option<Arc<Ir>> {
         self.clock += 1;
         let stamp = self.clock;
-        let entry = self.entries.get_mut(chave)?;
+        let entry = self.entries.get_mut(key)?;
         entry.used_at = stamp;
         Some(Arc::clone(&entry.ir))
     }
 
-    fn store(&mut self, chave: &RevisionKey, ir: Arc<Ir>, cap: usize) {
-        if self.entries.contains_key(chave) {
+    fn store(&mut self, key: &RevisionKey, ir: Arc<Ir>, cap: usize) {
+        if self.entries.contains_key(key) {
             return;
         }
         let bytes = entry_weight(&ir);
@@ -167,7 +167,7 @@ impl Inner {
         self.clock += 1;
         let used_at = self.clock;
         self.entries
-            .insert(chave.clone(), Entry { ir, bytes, used_at });
+            .insert(key.clone(), Entry { ir, bytes, used_at });
         self.bytes += bytes;
     }
 
@@ -202,7 +202,7 @@ impl Inner {
     fn victim(&mut self) -> Option<RevisionKey> {
         let mut chosen: Option<(RevisionKey, u64)> = None;
         let mut spared = 0u64;
-        for (chave, entry) in &self.entries {
+        for (key, entry) in &self.entries {
             if Arc::strong_count(&entry.ir) > 1 {
                 spared += 1;
                 continue;
@@ -211,11 +211,11 @@ impl Inner {
                 .as_ref()
                 .is_none_or(|(_, used)| entry.used_at < *used);
             if melhor {
-                chosen = Some((chave.clone(), entry.used_at));
+                chosen = Some((key.clone(), entry.used_at));
             }
         }
         self.counters.in_use_spared += spared;
-        chosen.map(|(chave, _)| chave)
+        chosen.map(|(key, _)| key)
     }
 
     fn metrics(&self) -> Metrics {
@@ -270,12 +270,12 @@ impl RevisionCache {
         self.lock().metrics()
     }
 
-    pub fn contem(&self, chave: &RevisionKey) -> bool {
-        self.lock().entries.contains_key(chave)
+    pub fn contains(&self, key: &RevisionKey) -> bool {
+        self.lock().entries.contains_key(key)
     }
 
-    pub fn get(&self, chave: &RevisionKey) -> Option<Arc<Ir>> {
-        self.lock().touch(chave)
+    pub fn get(&self, key: &RevisionKey) -> Option<Arc<Ir>> {
+        self.lock().touch(key)
     }
 
     pub fn clear(&self) -> usize {
@@ -288,19 +288,19 @@ impl RevisionCache {
 
     pub fn load(
         &self,
-        chave: &RevisionKey,
+        key: &RevisionKey,
         stored_ir: &Ir,
-        fonte: &str,
-        limites: &Limites,
+        source: &str,
+        limits: &Limits,
     ) -> Result<Arc<Ir>, LoadFailure> {
         let wait = {
             let mut inner = self.lock();
-            if let Some(ir) = inner.touch(chave) {
+            if let Some(ir) = inner.touch(key) {
                 inner.counters.hits += 1;
                 return Ok(ir);
             }
             inner.counters.misses += 1;
-            let in_flight = inner.in_flight.get(chave).map(Arc::clone);
+            let in_flight = inner.in_flight.get(key).map(Arc::clone);
             match in_flight {
                 Some(in_flight) => {
                     inner.counters.waits += 1;
@@ -309,49 +309,49 @@ impl RevisionCache {
                 None => {
                     inner
                         .in_flight
-                        .insert(chave.clone(), Arc::new(InFlight::new()));
+                        .insert(key.clone(), Arc::new(InFlight::new()));
                     None
                 }
             }
         };
 
         if let Some(in_flight) = wait {
-            if let Some(resultado) = in_flight.wait_result() {
-                return resultado;
+            if let Some(result) = in_flight.wait_result() {
+                return result;
             }
-            let resultado = self.load_alone(stored_ir, fonte, limites);
-            self.concluir(chave, &resultado);
-            return resultado;
+            let result = self.load_alone(stored_ir, source, limits);
+            self.concluir(key, &result);
+            return result;
         }
 
-        let resultado = self.load_alone(stored_ir, fonte, limites);
-        self.concluir(chave, &resultado);
-        resultado
+        let result = self.load_alone(stored_ir, source, limits);
+        self.concluir(key, &result);
+        result
     }
 
     fn load_alone(
         &self,
         stored_ir: &Ir,
-        fonte: &str,
-        limites: &Limites,
+        source: &str,
+        limits: &Limits,
     ) -> Result<Arc<Ir>, LoadFailure> {
         {
             let mut inner = self.lock();
             inner.counters.loads += 1;
         }
-        load_revision(stored_ir, fonte, limites).map(Arc::new)
+        load_revision(stored_ir, source, limits).map(Arc::new)
     }
 
-    fn concluir(&self, chave: &RevisionKey, resultado: &Result<Arc<Ir>, LoadFailure>) {
+    fn concluir(&self, key: &RevisionKey, result: &Result<Arc<Ir>, LoadFailure>) {
         let in_flight = {
             let mut inner = self.lock();
-            if let Ok(ir) = resultado {
-                inner.store(chave, Arc::clone(ir), self.byte_cap);
+            if let Ok(ir) = result {
+                inner.store(key, Arc::clone(ir), self.byte_cap);
             }
-            inner.in_flight.remove(chave)
+            inner.in_flight.remove(key)
         };
         if let Some(in_flight) = in_flight {
-            in_flight.publicar(resultado.clone());
+            in_flight.publish(result.clone());
         }
     }
 
@@ -363,16 +363,16 @@ impl RevisionCache {
 }
 
 impl std::fmt::Debug for RevisionCache {
-    fn fmt(&self, saida: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let metrics = self.metrics();
-        saida
-            .debug_struct("CacheRevisoes")
-            .field("teto_bytes", &self.byte_cap)
-            .field("entradas", &metrics.entries)
+        output
+            .debug_struct("RevisionCache")
+            .field("byte_cap", &self.byte_cap)
+            .field("entries", &metrics.entries)
             .field("bytes", &metrics.bytes)
-            .field("acertos", &metrics.hits)
-            .field("erros", &metrics.misses)
-            .field("expulsoes", &metrics.evictions)
+            .field("hits", &metrics.hits)
+            .field("misses", &metrics.misses)
+            .field("evictions", &metrics.evictions)
             .finish()
     }
 }
@@ -391,16 +391,16 @@ mod tests {
 
     #[test]
     fn new_key_loads_the_hash_of_the_text() {
-        let chave = RevisionKey::new("agendar_visita", 3, "abc");
-        assert_eq!(chave.fluxo_id(), "agendar_visita");
-        assert_eq!(chave.numero(), 3);
-        assert_eq!(chave.hash(), sha256_of_source("abc"));
-        assert_ne!(chave, RevisionKey::new("agendar_visita", 3, "abd"));
+        let key = RevisionKey::new("schedule_visit", 3, "abc");
+        assert_eq!(key.flow_id(), "schedule_visit");
+        assert_eq!(key.number(), 3);
+        assert_eq!(key.hash(), sha256_of_source("abc"));
+        assert_ne!(key, RevisionKey::new("schedule_visit", 3, "abd"));
     }
 
     #[test]
     fn key_with_hash_uses_the_value_stored_on_publish() {
-        let chave = RevisionKey::with_hash("triagem", 1, "abc123");
-        assert_eq!(chave.hash(), "abc123");
+        let key = RevisionKey::with_hash("triagem", 1, "abc123");
+        assert_eq!(key.hash(), "abc123");
     }
 }

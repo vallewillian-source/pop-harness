@@ -1,6 +1,6 @@
 [package]
 name = "poph-plugin-eco"
-description = "Plugin de exemplo (eco) do POP Harness: implementa o protocolo JSON-lines sobre stdio e devolve o texto invertido como evento de entrada. Serve de modelo para novos plugins (HR-27)."
+description = "POP Harness example plugin (echo): implements the JSON-lines protocol over stdio and returns the reversed text as an inbound event. It serves as a template for new plugins (HR-27)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

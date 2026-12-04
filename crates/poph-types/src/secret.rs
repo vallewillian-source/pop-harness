@@ -17,13 +17,13 @@ impl<T> Sensitive<T> {
 
 impl<T> fmt::Debug for Sensitive<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("[oculto]")
+        f.write_str("[hidden]")
     }
 }
 
 impl<T> fmt::Display for Sensitive<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("[oculto]")
+        f.write_str("[hidden]")
     }
 }
 
@@ -33,10 +33,10 @@ mod tests {
 
     #[test]
     fn debug_and_display_hide_the_value() {
-        let s = Secret::new("valor-muito-secreto-123".to_owned());
-        assert_eq!(format!("{s:?}"), "[oculto]");
-        assert_eq!(format!("{s}"), "[oculto]");
-        assert!(!format!("{s:?} {s} {s:#?}").contains("muito-secreto"));
+        let s = Secret::new("very-secret-value-123".to_owned());
+        assert_eq!(format!("{s:?}"), "[hidden]");
+        assert_eq!(format!("{s}"), "[hidden]");
+        assert!(!format!("{s:?} {s} {s:#?}").contains("very-secret"));
     }
 
     #[test]

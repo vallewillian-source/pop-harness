@@ -22,7 +22,7 @@ pub const ASSET_TXN_PREFIX: &str = "poph-midia-";
 
 pub const NOTICE_TXN_PREFIX: &str = "poph-midia-aviso-";
 
-pub const PREFIX_NOTICE: &str = "Não consegui mostrar na sala o arquivo que o cliente enviou: ";
+pub const PREFIX_NOTICE: &str = "I could not show the file the customer sent in the room: ";
 
 #[derive(Debug, Clone, Copy)]
 pub struct AttachmentForAsset<'a> {
@@ -44,19 +44,19 @@ pub enum RefusalReason {
 impl RefusalReason {
     pub fn code(self) -> &'static str {
         match self {
-            Self::Large => "arquivo_grande",
-            Self::Empty => "arquivo_vazio",
-            Self::Unreadable => "arquivo_ilegivel",
-            Self::Rejeitada => "midia_rejeitada",
+            Self::Large => "large_file",
+            Self::Empty => "empty_file",
+            Self::Unreadable => "unreadable_file",
+            Self::Rejeitada => "media_refused",
         }
     }
 
     pub fn text(self) -> &'static str {
         match self {
-            Self::Large => "o arquivo passa de 16 MB",
-            Self::Empty => "o arquivo está vazio",
-            Self::Unreadable => "o arquivo não pôde ser lido",
-            Self::Rejeitada => "o serviço de atendimento recusou o arquivo",
+            Self::Large => "the file exceeds 16 MB",
+            Self::Empty => "the file is empty",
+            Self::Unreadable => "the file could not be read",
+            Self::Rejeitada => "the attendance service refused the file",
         }
     }
 }
@@ -103,9 +103,9 @@ fn visible_name(name: &str, image: bool) -> String {
         return clean.to_owned();
     }
     if image {
-        "imagem".to_owned()
+        "image".to_owned()
     } else {
-        "arquivo".to_owned()
+        "file".to_owned()
     }
     .to_owned()
 }
@@ -196,7 +196,7 @@ mod tests {
             ),
             ("application/octet-stream", MSGTYPE_FILE),
         ] {
-            let asset = decide(&attachment("a1", "arquivo.bin", mime, 10)).expect("decide");
+            let asset = decide(&attachment("a1", "file.bin", mime, 10)).expect("decide");
             assert_eq!(asset.msgtype, expected, "mime {mime}");
         }
     }
@@ -205,23 +205,23 @@ mod tests {
     fn sixteen_megabyte_limit_is_of_attachment_not_event() {
         let at_limit = decide(&attachment(
             "a1",
-            "foto.jpg",
+            "photo.jpg",
             "image/jpeg",
             ASSET_BYTES_LIMIT,
         ))
-        .expect("no limite entra");
+        .expect("at the limit it goes in");
         assert_eq!(at_limit.size_bytes, ASSET_BYTES_LIMIT);
 
         let above = decide(&attachment(
             "a2",
-            "foto.jpg",
+            "photo.jpg",
             "image/jpeg",
             ASSET_BYTES_LIMIT + 1,
         ));
         assert_eq!(above, Err(RefusalReason::Large));
 
         assert_eq!(
-            decide(&attachment("a3", "vazio.pdf", "application/pdf", 0)),
+            decide(&attachment("a3", "empty.pdf", "application/pdf", 0)),
             Err(RefusalReason::Empty)
         );
     }
@@ -229,12 +229,12 @@ mod tests {
     #[test]
     fn empty_name_gets_kind_default() {
         let image = decide(&attachment("a1", "  ", "image/png", 5)).expect("decide");
-        assert_eq!(image.name, "imagem");
+        assert_eq!(image.name, "image");
         let file = decide(&attachment("a2", "", "application/pdf", 5)).expect("decide");
-        assert_eq!(file.name, "arquivo");
+        assert_eq!(file.name, "file");
         let with_space =
-            decide(&attachment("a3", "  laudo.pdf ", "application/pdf", 5)).expect("decide");
-        assert_eq!(with_space.name, "laudo.pdf");
+            decide(&attachment("a3", "  report.pdf ", "application/pdf", 5)).expect("decide");
+        assert_eq!(with_space.name, "report.pdf");
     }
 
     #[test]
@@ -252,7 +252,7 @@ mod tests {
             assert!(
                 txn.chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~')),
-                "txnId precisa ser seguro em URL: {txn}"
+                "txnId must be URL safe: {txn}"
             );
         }
     }
@@ -260,12 +260,12 @@ mod tests {
     #[test]
     fn event_carries_frontend_block_with_id_and_source() {
         let asset =
-            decide(&attachment("anx-9", "laudo.pdf", "application/pdf", 2_048)).expect("decide");
+            decide(&attachment("anx-9", "report.pdf", "application/pdf", 2_048)).expect("decide");
         let event = event_content("mxc://matrix-dev.local/abc123", &asset);
 
         assert_eq!(event["msgtype"], json!("m.file"));
-        assert_eq!(event["body"], json!("laudo.pdf"));
-        assert_eq!(event["filename"], json!("laudo.pdf"));
+        assert_eq!(event["body"], json!("report.pdf"));
+        assert_eq!(event["filename"], json!("report.pdf"));
         assert_eq!(event["url"], json!("mxc://matrix-dev.local/abc123"));
         assert_eq!(event["info"]["mimetype"], json!("application/pdf"));
         assert_eq!(event["info"]["size"], json!(2_048));
@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn image_also_carries_block() {
-        let asset = decide(&attachment("anx-1", "foto.jpg", "image/jpeg", 10)).expect("decide");
+        let asset = decide(&attachment("anx-1", "photo.jpg", "image/jpeg", 10)).expect("decide");
         let event = event_content("mxc://s/x", &asset);
         assert_eq!(event["msgtype"], json!("m.image"));
         assert_eq!(event[ATTACHMENT_BLOCK]["id"], json!("anx-1"));
@@ -293,10 +293,10 @@ mod tests {
         ] {
             let notice = notice_content(reason);
             assert_eq!(notice["msgtype"], json!("m.notice"));
-            let body = notice["body"].as_str().expect("corpo é texto");
-            assert!(body.starts_with(PREFIX_NOTICE), "corpo: {body}");
-            assert!(body.ends_with(reason.text()), "corpo: {body}");
-            assert!(!body.contains("laudo"), "o aviso não leva nome de arquivo");
+            let body = notice["body"].as_str().expect("body is text");
+            assert!(body.starts_with(PREFIX_NOTICE), "body: {body}");
+            assert!(body.ends_with(reason.text()), "body: {body}");
+            assert!(!body.contains("report"), "the notice carries no file name");
         }
     }
 }

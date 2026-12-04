@@ -7,7 +7,7 @@ use futures::future::BoxFuture;
 use futures::stream;
 
 use super::error::LlmError;
-use super::provedor::{LlmProvider, LlmStream, validate_request};
+use super::provider::{LlmProvider, LlmStream, validate_request};
 use super::types::{LlmEvent, Request};
 
 #[derive(Debug, Clone)]
@@ -60,13 +60,13 @@ impl LlmProvider for FakeProvider {
                 Err(poisoned) => poisoned.into_inner().push(request),
             }
             let script = self.next_script().ok_or_else(|| {
-                LlmError::Configuracao("provedor falso sem roteiro para esta chamada".to_owned())
+                LlmError::Configuration("fake provider without a script for this call".to_owned())
             })?;
             match script {
                 Script::Failure(error) => Err(error),
                 Script::Events(events) => {
-                    let fluxo = stream::iter(events.into_iter().map(Ok));
-                    Ok(Box::pin(fluxo) as LlmStream)
+                    let events = stream::iter(events.into_iter().map(Ok));
+                    Ok(Box::pin(events) as LlmStream)
                 }
                 Script::Pending {
                     events,
@@ -80,8 +80,8 @@ impl LlmProvider for FakeProvider {
                             _ = tokio::time::sleep(after) => Err(error),
                         }
                     };
-                    let fluxo = stream::iter(events.into_iter().map(Ok)).chain(stream::once(wait));
-                    Ok(Box::pin(fluxo) as LlmStream)
+                    let events = stream::iter(events.into_iter().map(Ok)).chain(stream::once(wait));
+                    Ok(Box::pin(events) as LlmStream)
                 }
             }
         })
@@ -98,28 +98,28 @@ mod tests {
     #[tokio::test]
     async fn delivers_script_and_records_request() {
         let fake = FakeProvider::with_scripts(vec![Script::Events(vec![
-            LlmEvent::Texto("oi".into()),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::Text("hi".into()),
+            LlmEvent::End(FinishReason::Completed),
         ])]);
         let request = Request::new(
             OrgId::generate(),
-            vec![Message::User(vec![Part::Texto("olá".into())])],
+            vec![Message::User(vec![Part::Text("hello".into())])],
         );
-        let mut fluxo = fake.stream(request).await.expect("abre");
-        let events: Vec<_> = fluxo.by_ref().collect().await;
-        assert_eq!(events.len(), 2);
+        let mut events = fake.stream(request).await.expect("opens");
+        let received: Vec<_> = events.by_ref().collect().await;
+        assert_eq!(received.len(), 2);
         assert_eq!(fake.received().len(), 1);
     }
 
     #[tokio::test]
     async fn script_failure_is_open_error() {
         let fake = FakeProvider::with_scripts(vec![Script::Failure(LlmError::Unavailable {
-            tentativas: 3,
+            attempts: 3,
             last_error: "HTTP 503".into(),
         })]);
         let request = Request::new(
             OrgId::generate(),
-            vec![Message::User(vec![Part::Texto("x".into())])],
+            vec![Message::User(vec![Part::Text("x".into())])],
         );
         assert!(matches!(
             fake.stream(request).await,
@@ -130,18 +130,18 @@ mod tests {
     #[tokio::test]
     async fn pending_respects_cancellation() {
         let fake = FakeProvider::with_scripts(vec![Script::Pending {
-            events: vec![LlmEvent::Texto("parcial".into())],
+            events: vec![LlmEvent::Text("partial".into())],
             after: Duration::from_secs(30),
             error: LlmError::TimedOut { seconds: 30 },
         }]);
         let request = Request::new(
             OrgId::generate(),
-            vec![Message::User(vec![Part::Texto("x".into())])],
+            vec![Message::User(vec![Part::Text("x".into())])],
         );
         let cancellation = request.cancellation.clone();
-        let mut fluxo = fake.stream(request).await.expect("abre");
-        assert!(matches!(fluxo.next().await, Some(Ok(LlmEvent::Texto(_)))));
+        let mut events = fake.stream(request).await.expect("opens");
+        assert!(matches!(events.next().await, Some(Ok(LlmEvent::Text(_)))));
         cancellation.cancel();
-        assert_eq!(fluxo.next().await, Some(Err(LlmError::Cancelled)));
+        assert_eq!(events.next().await, Some(Err(LlmError::Cancelled)));
     }
 }

@@ -55,7 +55,7 @@ no exploit path) can go in a normal public issue.
 
 ## Good practices for whoever runs an instance
 
-- Keep `POPH_CHAVE_CIFRA` in a secrets manager. Whoever loses it loses access to the encrypted secrets.
+- Keep `POPH_CIPHER_KEY` in a secrets manager. Whoever loses it loses access to the encrypted secrets.
 - The Console and the admin API are not designed for the open internet: put a reverse proxy with TLS in
   front and restrict who can reach `/admin/v1`.
 - Use an org token, not the global one, for everything that is not administering the server.

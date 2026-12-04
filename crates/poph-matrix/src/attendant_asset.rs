@@ -4,7 +4,7 @@ use crate::events::MSGTYPE_NOTICE;
 
 pub use crate::asset::ASSET_BYTES_LIMIT;
 
-pub const PREFIX_NOTICE: &str = "Não consegui enviar o arquivo ao cliente: ";
+pub const PREFIX_NOTICE: &str = "I could not send the file to the customer: ";
 
 pub const NOTICE_TXN_PREFIX: &str = "poph-midia-atendente-";
 
@@ -21,25 +21,25 @@ pub enum NotSendReason {
 impl NotSendReason {
     pub fn code(self) -> &'static str {
         match self {
-            Self::Large => "arquivo_grande",
-            Self::Empty => "arquivo_vazio",
-            Self::RefusedKind => "tipo_recusado",
-            Self::WithoutFile => "sem_arquivo_no_evento",
-            Self::Unavailable => "arquivo_indisponivel",
-            Self::NotStored => "arquivo_nao_gravado",
+            Self::Large => "large_file",
+            Self::Empty => "empty_file",
+            Self::RefusedKind => "refused_type",
+            Self::WithoutFile => "without_file_in_event",
+            Self::Unavailable => "file_unavailable",
+            Self::NotStored => "file_not_stored",
         }
     }
 
     pub fn text(self) -> &'static str {
         match self {
-            Self::Large => "o arquivo passa de 16 MB",
-            Self::Empty => "o arquivo está vazio",
+            Self::Large => "the file exceeds 16 MB",
+            Self::Empty => "the file is empty",
             Self::RefusedKind => {
-                "o tipo deste arquivo não é aceito (o cliente recebe imagem, PDF, Office, áudio e vídeo)"
+                "this file type is not accepted (the customer receives image, PDF, Office, audio and video)"
             }
-            Self::WithoutFile => "o evento não trouxe o arquivo",
-            Self::Unavailable => "não consegui baixar o arquivo da sala",
-            Self::NotStored => "não consegui guardar o arquivo para envio",
+            Self::WithoutFile => "the event did not bring the file",
+            Self::Unavailable => "I could not download the file from the room",
+            Self::NotStored => "I could not store the file for sending",
         }
     }
 }
@@ -101,23 +101,23 @@ mod tests {
         for reason in ALL {
             let notice = notice_content(reason);
             assert_eq!(notice["msgtype"], json!(MSGTYPE_NOTICE));
-            let body = notice["body"].as_str().expect("corpo é texto");
-            assert!(body.starts_with(PREFIX_NOTICE), "corpo: {body}");
-            assert!(body.ends_with(reason.text()), "corpo: {body}");
-            assert!(!body.contains("laudo"), "o aviso não leva nome de arquivo");
+            let body = notice["body"].as_str().expect("body is text");
+            assert!(body.starts_with(PREFIX_NOTICE), "body: {body}");
+            assert!(body.ends_with(reason.text()), "body: {body}");
+            assert!(!body.contains("report"), "the notice carries no file name");
         }
     }
 
     #[test]
     fn notice_txn_is_stable_per_event_and_differs_per_reason() {
-        let event = "$evento-mx44:matrix-dev.local";
+        let event = "$event-mx44:matrix-dev.local";
         assert_eq!(
             notice_txn(event, NotSendReason::Large),
             notice_txn(event, NotSendReason::Large)
         );
         assert_ne!(
             notice_txn(event, NotSendReason::Large),
-            notice_txn("$outro:matrix-dev.local", NotSendReason::Large)
+            notice_txn("$other:matrix-dev.local", NotSendReason::Large)
         );
         assert_ne!(
             notice_txn(event, NotSendReason::Large),
@@ -128,16 +128,16 @@ mod tests {
             assert!(
                 txn.chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~')),
-                "txnId precisa ser seguro em URL: {txn}"
+                "txnId must be URL safe: {txn}"
             );
         }
     }
 
     #[test]
     fn empty_name_gets_caller_default() {
-        assert_eq!(file_name("  laudo.pdf ", "arquivo"), "laudo.pdf");
-        assert_eq!(file_name("", "imagem"), "imagem");
-        assert_eq!(file_name("   ", "arquivo"), "arquivo");
+        assert_eq!(file_name("  report.pdf ", "file"), "report.pdf");
+        assert_eq!(file_name("", "image"), "image");
+        assert_eq!(file_name("   ", "file"), "file");
         assert_eq!(file_name("", "audio"), "audio");
         assert_eq!(file_name("", "video"), "video");
     }

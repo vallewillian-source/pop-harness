@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Store,
-    error::{Resultado, StoreError},
+    error::{StoreError, TransitionOutcome},
 };
 use poph_types::OrgId;
 use rusqlite::params;
@@ -29,7 +29,7 @@ impl ConversationCounts {
 pub struct ConversationSummary {
     pub counts: ConversationCounts,
     pub avg_messages_per_conversation: Option<f64>,
-    pub conversation_to_ficha_rate: Option<f64>,
+    pub conversation_to_case_rate: Option<f64>,
 }
 #[derive(Debug, Clone)]
 pub struct ConversationDay {
@@ -64,7 +64,7 @@ impl ConversationAnalytics<'_> {
         agent: Option<String>,
         channel: Option<String>,
         offset: i64,
-    ) -> Resultado<ConversationReport> {
+    ) -> TransitionOutcome<ConversationReport> {
         let org = org.to_string();
         self.0.read(move |conn| {
             let tx = conn.unchecked_transaction().map_err(StoreError::from)?;
@@ -76,7 +76,7 @@ impl ConversationAnalytics<'_> {
             let mut with_messages = 0i64;
             let mut with_case = 0i64;
             {
-                let mut statement = tx.prepare("WITH selected AS MATERIALIZED (SELECT c.id,c.agent_id,c.channel,c.status, COALESCE((SELECT MIN(m.created_at) FROM messages m WHERE m.org_id=c.org_id AND m.conversation_id=c.id),c.created_at) AS first_at FROM conversations c WHERE c.org_id=?1 AND (?4 IS NULL OR c.agent_id=?4) AND (?5 IS NULL OR c.channel=?5)) SELECT s.agent_id,COALESCE(a.name,s.agent_id),s.channel,s.status,date((s.first_at + ?6 * 60000)/1000,'unixepoch'),(SELECT COUNT(*) FROM messages m WHERE m.org_id=?1 AND m.conversation_id=s.id),EXISTS(SELECT 1 FROM fichas f WHERE f.org_id=?1 AND f.conversation_id=s.id) FROM selected s LEFT JOIN agents a ON a.org_id=?1 AND a.id=s.agent_id WHERE s.first_at>=?2 AND s.first_at<?3").map_err(StoreError::from)?;
+                let mut statement = tx.prepare("WITH selected AS MATERIALIZED (SELECT c.id,c.agent_id,c.channel,c.status, COALESCE((SELECT MIN(m.created_at) FROM messages m WHERE m.org_id=c.org_id AND m.conversation_id=c.id),c.created_at) AS first_at FROM conversations c WHERE c.org_id=?1 AND (?4 IS NULL OR c.agent_id=?4) AND (?5 IS NULL OR c.channel=?5)) SELECT s.agent_id,COALESCE(a.name,s.agent_id),s.channel,s.status,date((s.first_at + ?6 * 60000)/1000,'unixepoch'),(SELECT COUNT(*) FROM messages m WHERE m.org_id=?1 AND m.conversation_id=s.id),EXISTS(SELECT 1 FROM cases f WHERE f.org_id=?1 AND f.conversation_id=s.id) FROM selected s LEFT JOIN agents a ON a.org_id=?1 AND a.id=s.agent_id WHERE s.first_at>=?2 AND s.first_at<?3").map_err(StoreError::from)?;
                 let mut rows = statement.query(params![org,from,to,agent,channel,offset]).map_err(StoreError::from)?;
                 while let Some(row) = rows.next().map_err(StoreError::from)? {
                     let id: String = row.get(0).map_err(StoreError::from)?;
@@ -102,7 +102,7 @@ impl ConversationAnalytics<'_> {
             by_agent.sort_by(|a,b| b.counts.total.cmp(&a.counts.total).then(a.agent_name.cmp(&b.agent_name)).then(a.agent_id.cmp(&b.agent_id)));
             let mut by_channel: Vec<_> = channels.into_iter().map(|(channel,total)| ConversationChannel {channel,total}).collect();
             by_channel.sort_by(|a,b| b.total.cmp(&a.total).then(a.channel.cmp(&b.channel)));
-            Ok(ConversationReport {summary: ConversationSummary {counts:summary,avg_messages_per_conversation:avg,conversation_to_ficha_rate:rate},by_day,by_agent,by_channel})
+            Ok(ConversationReport {summary: ConversationSummary {counts:summary,avg_messages_per_conversation:avg,conversation_to_case_rate:rate},by_day,by_agent,by_channel})
         })
     }
 }

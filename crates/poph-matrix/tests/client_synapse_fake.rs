@@ -13,7 +13,7 @@ use poph_matrix::error::{CallError, Classification};
 use poph_types::Secret;
 use serde_json::{Value, json};
 
-const CANARIO: &str = "CANARIO-MATRIX-MX09-nao-pode-vazar";
+const CANARIO: &str = "CANARY-MATRIX-MX09-cannot-leak";
 
 #[derive(Clone, Debug)]
 struct FakeResponse {
@@ -79,7 +79,7 @@ async fn attend(
     body: String,
 ) -> Response {
     let response = {
-        let mut guard = state.lock().expect("trava do Synapse falso");
+        let mut guard = state.lock().expect("fake Synapse lock");
         let authorization = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok());
         let record = Record {
             method: method.to_string(),
@@ -102,7 +102,7 @@ async fn attend(
     if !response.delay.is_zero() {
         tokio::time::sleep(response.delay).await;
     }
-    let status = StatusCode::from_u16(response.status).expect("status válido");
+    let status = StatusCode::from_u16(response.status).expect("valid status");
     (
         status,
         [("content-type", "application/json")],
@@ -118,18 +118,18 @@ struct Scenario {
 
 impl Scenario {
     fn enqueue(&self, response: FakeResponse) {
-        self.state.lock().expect("trava").script.push_back(response);
+        self.state.lock().expect("lock").script.push_back(response);
     }
 
     fn records(&self) -> Vec<Record> {
-        self.state.lock().expect("trava").records.clone()
+        self.state.lock().expect("lock").records.clone()
     }
 
     fn record(&self, index: usize) -> Record {
         self.records()
             .get(index)
             .cloned()
-            .unwrap_or_else(|| panic!("não houve a requisição {index}"))
+            .unwrap_or_else(|| panic!("there was no request {index}"))
     }
 }
 
@@ -143,18 +143,16 @@ async fn scenario_with(token: &str, timeout: Duration) -> Scenario {
         .with_state(Arc::clone(&state));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = listener.local_addr().expect("endereço local");
+        .expect("ephemeral port");
+    let address = listener.local_addr().expect("local address");
     tokio::spawn(async move {
-        axum::serve(listener, app)
-            .await
-            .expect("Synapse falso no ar");
+        axum::serve(listener, app).await.expect("fake Synapse up");
     });
     let base = format!("http://{address}");
     let config = ClientConfig::new(base, "matrix-dev.local", Secret::new(token.to_owned()))
-        .expect("configuração do cliente")
+        .expect("client configuration")
         .with_timeout(timeout);
-    let client = MatrixClient::new(config).expect("cliente");
+    let client = MatrixClient::new(config).expect("client");
     Scenario { state, client }
 }
 
@@ -170,7 +168,7 @@ fn query(record: &Record) -> String {
 async fn create_room_masks_user_and_sends_token_only_in_header() {
     let c = scenario().await;
     c.enqueue(FakeResponse::ok(
-        json!({"room_id": "!sala1:matrix-dev.local"}),
+        json!({"room_id": "!room1:matrix-dev.local"}),
     ));
 
     let room = c
@@ -179,32 +177,32 @@ async fn create_room_masks_user_and_sends_token_only_in_header() {
             "@ph_as_bot:matrix-dev.local",
             &CreateRoom {
                 room_alias_name: Some("ph_c_1".to_owned()),
-                name: Some("Cliente Teste".to_owned()),
+                name: Some("Test Customer".to_owned()),
                 ..Default::default()
             },
         )
         .await
-        .expect("sala criada");
-    assert_eq!(room, "!sala1:matrix-dev.local");
+        .expect("room created");
+    assert_eq!(room, "!room1:matrix-dev.local");
 
     let r = c.record(0);
     assert_eq!(r.method, "POST");
     assert_eq!(r.path, "/_matrix/client/v3/createRoom");
-    assert!(query(&r).contains("user_id="), "sem disfarce: {r:?}");
-    assert!(query(&r).contains("ph_as_bot"), "usuário errado: {r:?}");
+    assert!(query(&r).contains("user_id="), "without a disguise: {r:?}");
+    assert!(query(&r).contains("ph_as_bot"), "wrong user: {r:?}");
     assert!(
         r.authorization_present && r.authorization_matches,
-        "token não foi no cabeçalho"
+        "the token did not go in the header"
     );
     for field in [&r.path, &query(&r), &r.body] {
         assert!(
             !field.contains(CANARIO),
-            "token vazou na requisição: {field}"
+            "token leaked in the request: {field}"
         );
     }
-    let body: Value = serde_json::from_str(&r.body).expect("corpo JSON");
+    let body: Value = serde_json::from_str(&r.body).expect("JSON body");
     assert_eq!(body["room_alias_name"], "ph_c_1");
-    assert_eq!(body["name"], "Cliente Teste");
+    assert_eq!(body["name"], "Test Customer");
 }
 
 #[tokio::test]
@@ -219,7 +217,7 @@ async fn invite_enter_and_list_members() {
             "@ph_wa_1:matrix-dev.local",
         )
         .await
-        .expect("convite");
+        .expect("invite");
     let invitation = c.record(0);
     assert_eq!(invitation.method, "POST");
     assert_eq!(
@@ -227,7 +225,7 @@ async fn invite_enter_and_list_members() {
         "/_matrix/client/v3/rooms/!s:matrix-dev.local/invite"
     );
     assert!(query(&invitation).contains("user_id="));
-    let body: Value = serde_json::from_str(&invitation.body).expect("corpo JSON");
+    let body: Value = serde_json::from_str(&invitation.body).expect("JSON body");
     assert_eq!(body["user_id"], "@ph_wa_1:matrix-dev.local");
 
     c.enqueue(FakeResponse::ok(json!({"room_id": "!s:matrix-dev.local"})));
@@ -235,30 +233,30 @@ async fn invite_enter_and_list_members() {
         .client
         .enter("@ph_wa_1:matrix-dev.local", "!s:matrix-dev.local")
         .await
-        .expect("entrada");
+        .expect("join");
     assert_eq!(entered, "!s:matrix-dev.local");
     let entry = c.record(1);
     assert_eq!(entry.path, "/_matrix/client/v3/join/!s:matrix-dev.local");
     assert!(
         query(&entry).contains("ph_wa_1"),
-        "entrou como quem? {entry:?}"
+        "it joined as whom? {entry:?}"
     );
 
     c.enqueue(FakeResponse::ok(json!({
         "joined": {
             "@ph_as_bot:matrix-dev.local": {"display_name": "Bot"},
-            "@ph_wa_1:matrix-dev.local": {"display_name": "Cliente (WhatsApp)"}
+            "@ph_wa_1:matrix-dev.local": {"display_name": "Customer (WhatsApp)"}
         }
     })));
     let members = c
         .client
         .members("@ph_as_bot:matrix-dev.local", "!s:matrix-dev.local")
         .await
-        .expect("membros");
+        .expect("members");
     assert_eq!(members.len(), 2);
     assert_eq!(
         members["@ph_wa_1:matrix-dev.local"].display_name.as_deref(),
-        Some("Cliente (WhatsApp)")
+        Some("Customer (WhatsApp)")
     );
     assert_eq!(
         c.record(2).path,
@@ -269,7 +267,7 @@ async fn invite_enter_and_list_members() {
 #[tokio::test]
 async fn event_carries_txn_id_in_path_and_returns_event_id() {
     let c = scenario().await;
-    c.enqueue(FakeResponse::ok(json!({"event_id": "$evento1"})));
+    c.enqueue(FakeResponse::ok(json!({"event_id": "$event1"})));
 
     let event = c
         .client
@@ -278,41 +276,41 @@ async fn event_carries_txn_id_in_path_and_returns_event_id() {
             "!s:matrix-dev.local",
             "m.room.message",
             "txn-1",
-            &json!({"msgtype": "m.text", "body": "olá"}),
+            &json!({"msgtype": "m.text", "body": "hello"}),
         )
         .await
-        .expect("envio");
-    assert_eq!(event, "$evento1");
+        .expect("send");
+    assert_eq!(event, "$event1");
     let r = c.record(0);
     assert_eq!(r.method, "PUT");
     assert_eq!(
         r.path,
         "/_matrix/client/v3/rooms/!s:matrix-dev.local/send/m.room.message/txn-1"
     );
-    let body: Value = serde_json::from_str(&r.body).expect("corpo JSON");
-    assert_eq!(body["body"], "olá");
+    let body: Value = serde_json::from_str(&r.body).expect("JSON body");
+    assert_eq!(body["body"], "hello");
 }
 
 #[tokio::test]
 async fn state_writes_with_key_and_reads_back() {
     let c = scenario().await;
 
-    c.enqueue(FakeResponse::ok(json!({"event_id": "$estado1"})));
+    c.enqueue(FakeResponse::ok(json!({"event_id": "$state1"})));
     let event = c
         .client
         .send_state(
             "@ph_as_bot:matrix-dev.local",
             "!s:matrix-dev.local",
-            "ph.atendimento.metadata",
+            "ph.attendance.metadata",
             None,
             &json!({"status": "active"}),
         )
         .await
-        .expect("estado escrito");
-    assert_eq!(event, "$estado1");
+        .expect("state written");
+    assert_eq!(event, "$state1");
     assert_eq!(
         c.record(0).path,
-        "/_matrix/client/v3/rooms/!s:matrix-dev.local/state/ph.atendimento.metadata"
+        "/_matrix/client/v3/rooms/!s:matrix-dev.local/state/ph.attendance.metadata"
     );
 
     c.enqueue(FakeResponse::ok(json!({"status": "active"})));
@@ -321,11 +319,11 @@ async fn state_writes_with_key_and_reads_back() {
         .read_state(
             "@ph_as_bot:matrix-dev.local",
             "!s:matrix-dev.local",
-            "ph.atendimento.metadata",
+            "ph.attendance.metadata",
             Some(""),
         )
         .await
-        .expect("estado lido");
+        .expect("state read");
     assert_eq!(value["status"], "active");
     assert_eq!(c.record(1).method, "GET");
 }
@@ -333,13 +331,13 @@ async fn state_writes_with_key_and_reads_back() {
 #[tokio::test]
 async fn child_space_uses_room_as_key_and_server_name_as_via() {
     let c = scenario().await;
-    c.enqueue(FakeResponse::ok(json!({"event_id": "$filho"})));
+    c.enqueue(FakeResponse::ok(json!({"event_id": "$child"})));
 
     c.client
         .space_child(
             "@ph_as_bot:matrix-dev.local",
-            "!espaco:matrix-dev.local",
-            "!sala:matrix-dev.local",
+            "!space:matrix-dev.local",
+            "!room:matrix-dev.local",
             Some("10"),
         )
         .await
@@ -348,9 +346,9 @@ async fn child_space_uses_room_as_key_and_server_name_as_via() {
     let r = c.record(0);
     assert_eq!(
         r.path,
-        "/_matrix/client/v3/rooms/!espaco:matrix-dev.local/state/m.space.child/!sala:matrix-dev.local"
+        "/_matrix/client/v3/rooms/!space:matrix-dev.local/state/m.space.child/!room:matrix-dev.local"
     );
-    let body: Value = serde_json::from_str(&r.body).expect("corpo JSON");
+    let body: Value = serde_json::from_str(&r.body).expect("JSON body");
     assert_eq!(body["via"], json!(["matrix-dev.local"]));
     assert_eq!(body["order"], "10");
 }
@@ -360,31 +358,31 @@ async fn profile_and_display_name() {
     let c = scenario().await;
 
     c.enqueue(FakeResponse::ok(
-        json!({"displayname": "Cliente (WhatsApp)"}),
+        json!({"displayname": "Customer (WhatsApp)"}),
     ));
     let profile = c
         .client
         .profile("@ph_wa_1:matrix-dev.local")
         .await
-        .expect("perfil");
-    assert_eq!(profile.displayname.as_deref(), Some("Cliente (WhatsApp)"));
+        .expect("profile");
+    assert_eq!(profile.displayname.as_deref(), Some("Customer (WhatsApp)"));
     let read = c.record(0);
     assert_eq!(read.method, "GET");
     assert_eq!(
         read.path,
         "/_matrix/client/v3/profile/@ph_wa_1:matrix-dev.local"
     );
-    assert!(read.query.is_none(), "leitura não precisa de disfarce");
+    assert!(read.query.is_none(), "a read needs no disguise");
 
     c.enqueue(FakeResponse::ok(json!({})));
     c.client
         .set_display_name(
             "@ph_wa_1:matrix-dev.local",
             "@ph_wa_1:matrix-dev.local",
-            "Cliente (WhatsApp)",
+            "Customer (WhatsApp)",
         )
         .await
-        .expect("nome definido");
+        .expect("name set");
     let writing = c.record(1);
     assert_eq!(writing.method, "PUT");
     assert_eq!(
@@ -392,8 +390,8 @@ async fn profile_and_display_name() {
         "/_matrix/client/v3/profile/@ph_wa_1:matrix-dev.local/displayname"
     );
     assert!(query(&writing).contains("ph_wa_1"));
-    let body: Value = serde_json::from_str(&writing.body).expect("corpo JSON");
-    assert_eq!(body["displayname"], "Cliente (WhatsApp)");
+    let body: Value = serde_json::from_str(&writing.body).expect("JSON body");
+    assert_eq!(body["displayname"], "Customer (WhatsApp)");
 }
 
 #[tokio::test]
@@ -403,15 +401,19 @@ async fn virtual_user_registration_uses_m_login_application_service() {
         json!({"user_id": "@ph_wa_1:matrix-dev.local"}),
     ));
 
-    let user = c.client.register_user("ph_wa_1").await.expect("registro");
+    let user = c
+        .client
+        .register_user("ph_wa_1")
+        .await
+        .expect("registration");
     assert_eq!(user, "@ph_wa_1:matrix-dev.local");
 
     let r = c.record(0);
     assert_eq!(r.method, "POST");
     assert_eq!(r.path, "/_matrix/client/v3/register");
-    assert!(query(&r).contains("kind=user"), "sem kind=user: {r:?}");
+    assert!(query(&r).contains("kind=user"), "without kind=user: {r:?}");
     assert!(r.query.as_deref().unwrap_or_default().contains("kind=user"));
-    let body: Value = serde_json::from_str(&r.body).expect("corpo JSON");
+    let body: Value = serde_json::from_str(&r.body).expect("JSON body");
     assert_eq!(body["type"], "m.login.application_service");
     assert_eq!(body["username"], "ph_wa_1");
     assert_eq!(body["inhibit_login"], true);
@@ -429,7 +431,7 @@ async fn respects_limit_429_once_and_measures_wait() {
         }),
     ));
     c.enqueue(FakeResponse::ok(
-        json!({"room_id": "!sala:matrix-dev.local"}),
+        json!({"room_id": "!room:matrix-dev.local"}),
     ));
 
     let beginning = Instant::now();
@@ -437,15 +439,15 @@ async fn respects_limit_429_once_and_measures_wait() {
         .client
         .create_room("@ph_as_bot:matrix-dev.local", &CreateRoom::default())
         .await
-        .expect("segunda tentativa deu certo");
+        .expect("the second attempt worked");
     let elapsed = beginning.elapsed();
 
-    assert_eq!(room, "!sala:matrix-dev.local");
+    assert_eq!(room, "!room:matrix-dev.local");
     assert!(
         elapsed >= Duration::from_millis(140),
-        "não esperou o retry_after_ms: {elapsed:?}"
+        "it did not wait for retry_after_ms: {elapsed:?}"
     );
-    assert_eq!(c.records().len(), 2, "deveria ter repetido uma vez");
+    assert_eq!(c.records().len(), 2, "it should have repeated once");
 }
 
 #[tokio::test]
@@ -460,7 +462,7 @@ async fn limit_429_without_declared_wait_does_not_retry() {
         .client
         .create_room("@ph_as_bot:matrix-dev.local", &CreateRoom::default())
         .await
-        .expect_err("429 sem espera volta para o laço");
+        .expect_err("429 without a wait goes back to the loop");
     assert!(error.transient());
     assert_eq!(error.retry_after_ms(), None);
     assert_eq!(c.records().len(), 1);
@@ -483,10 +485,10 @@ async fn limit_429_with_long_wait_does_not_block_client() {
         .client
         .create_room("@ph_as_bot:matrix-dev.local", &CreateRoom::default())
         .await
-        .expect_err("espera longa fica para o laço");
+        .expect_err("a long wait is left to the loop");
     assert!(
         beginning.elapsed() < Duration::from_secs(2),
-        "o cliente esperou demais"
+        "the client waited too long"
     );
     assert_eq!(error.retry_after_ms(), Some(120_000));
     assert_eq!(c.records().len(), 1);
@@ -497,20 +499,24 @@ async fn error_5xx_is_transient() {
     let c = scenario().await;
     c.enqueue(FakeResponse::error(
         503,
-        json!({"errcode": "M_UNKNOWN", "error": "indisponível"}),
+        json!({"errcode": "M_UNKNOWN", "error": "unavailable"}),
     ));
 
     let error = c
         .client
         .create_room("@ph_as_bot:matrix-dev.local", &CreateRoom::default())
         .await
-        .expect_err("503 é falha");
+        .expect_err("503 is a failure");
     match &error {
         CallError::Response { status, .. } => assert_eq!(*status, 503),
-        other => panic!("esperado erro de resposta, veio {other:?}"),
+        other => panic!("expected a response error, got {other:?}"),
     }
     assert!(error.transient());
-    assert_eq!(c.records().len(), 1, "5xx não repete dentro do cliente");
+    assert_eq!(
+        c.records().len(),
+        1,
+        "5xx does not repeat inside the client"
+    );
 }
 
 #[tokio::test]
@@ -530,7 +536,7 @@ async fn error_4xx_is_definitive_and_leaks_neither_token_nor_whole_body() {
             "@x:dev",
         )
         .await
-        .expect_err("403 é definitivo");
+        .expect_err("403 is definitive");
     assert_eq!(error.classification(), Classification::Definitive);
     match &error {
         CallError::Response {
@@ -543,10 +549,10 @@ async fn error_4xx_is_definitive_and_leaks_neither_token_nor_whole_body() {
             assert_eq!(errcode.as_deref(), Some("M_FORBIDDEN"));
             assert!(
                 message.chars().count() <= 161,
-                "mensagem sem recorte: {message}"
+                "message without a trim: {message}"
             );
         }
-        other => panic!("esperado erro de resposta, veio {other:?}"),
+        other => panic!("expected a response error, got {other:?}"),
     }
     assert!(!error.to_string().contains(CANARIO));
 }
@@ -562,10 +568,10 @@ async fn deadline_returns_transient_error() {
         .client
         .create_room("@ph_as_bot:matrix-dev.local", &CreateRoom::default())
         .await
-        .expect_err("deveria estourar o prazo");
+        .expect_err("it should time out");
     match error {
         CallError::Deadline { ms, .. } => assert_eq!(ms, 100),
-        other => panic!("esperado prazo, veio {other:?}"),
+        other => panic!("expected a deadline, got {other:?}"),
     }
     assert!(error.transient());
 }
@@ -574,8 +580,8 @@ async fn deadline_returns_transient_error() {
 async fn network_failure_is_transient() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = listener.local_addr().expect("endereço");
+        .expect("ephemeral port");
+    let address = listener.local_addr().expect("address");
     drop(listener);
 
     let config = ClientConfig::new(
@@ -583,13 +589,13 @@ async fn network_failure_is_transient() {
         "matrix-dev.local",
         Secret::new(CANARIO.to_owned()),
     )
-    .expect("configuração")
+    .expect("configuration")
     .with_timeout(Duration::from_secs(2));
-    let client = MatrixClient::new(config).expect("cliente");
+    let client = MatrixClient::new(config).expect("client");
     let error = client
         .create_room("@ph_as_bot:matrix-dev.local", &CreateRoom::default())
         .await
-        .expect_err("sem servidor não há resposta");
+        .expect_err("without a server there is no response");
     assert!(matches!(error, CallError::Network { .. }), "{error:?}");
     assert!(error.transient());
     assert!(!error.to_string().contains(CANARIO));
@@ -598,30 +604,30 @@ async fn network_failure_is_transient() {
 #[tokio::test]
 async fn malformed_response_is_definitive() {
     let c = scenario().await;
-    c.enqueue(FakeResponse::raw(200, "isto não é JSON"));
+    c.enqueue(FakeResponse::raw(200, "this is not JSON"));
     let error = c
         .client
         .create_room("@ph_as_bot:matrix-dev.local", &CreateRoom::default())
         .await
-        .expect_err("corpo que não é JSON");
+        .expect_err("a body that is not JSON");
     match error {
         CallError::InvalidResponse { reason, .. } => {
             assert!(reason.contains("JSON"), "{reason}")
         }
-        other => panic!("esperado resposta inválida, veio {other:?}"),
+        other => panic!("expected an invalid response, got {other:?}"),
     }
 
-    c.enqueue(FakeResponse::ok(json!({"nada": true})));
+    c.enqueue(FakeResponse::ok(json!({"nothing": true})));
     let error = c
         .client
         .create_room("@ph_as_bot:matrix-dev.local", &CreateRoom::default())
         .await
-        .expect_err("sem room_id");
+        .expect_err("without room_id");
     match error {
         CallError::InvalidResponse { reason, .. } => {
             assert!(reason.contains("room_id"), "{reason}")
         }
-        other => panic!("esperado resposta inválida, veio {other:?}"),
+        other => panic!("expected an invalid response, got {other:?}"),
     }
 }
 
@@ -631,12 +637,12 @@ async fn canary_token_never_appears_in_debug_display_log_or_error() {
 
     let debug_client = format!("{:?}", c.client);
     assert!(
-        debug_client.contains("[oculto]"),
-        "Debug sem máscara: {debug_client}"
+        debug_client.contains("[hidden]"),
+        "Debug without a mask: {debug_client}"
     );
     assert!(
         !debug_client.contains(CANARIO),
-        "vazou no Debug: {debug_client}"
+        "leaked in Debug: {debug_client}"
     );
 
     c.enqueue(FakeResponse::error(
@@ -647,18 +653,18 @@ async fn canary_token_never_appears_in_debug_display_log_or_error() {
         .client
         .create_room("@ph_as_bot:matrix-dev.local", &CreateRoom::default())
         .await
-        .expect_err("401 é erro");
+        .expect_err("401 is an error");
     assert!(
         !format!("{error:?}").contains(CANARIO),
-        "vazou no Debug do erro"
+        "leaked in the error Debug"
     );
     assert!(
         !error.to_string().contains(CANARIO),
-        "vazou no Display do erro"
+        "leaked in the error Display"
     );
 
     let captured = Arc::new(Mutex::new(Vec::<u8>::new()));
-    let assinante = tracing_subscriber::fmt()
+    let subscriber = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::TRACE)
         .with_ansi(false)
         .with_writer({
@@ -666,23 +672,23 @@ async fn canary_token_never_appears_in_debug_display_log_or_error() {
             move || Writer(Arc::clone(&captured))
         })
         .finish();
-    tracing::subscriber::with_default(assinante, || {
-        tracing::info!(client = ?c.client, error = %error, "chamada ao Synapse falhou");
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::info!(client = ?c.client, error = %error, "call to Synapse failed");
     });
-    let log = String::from_utf8(captured.lock().expect("trava").clone()).expect("utf-8");
+    let log = String::from_utf8(captured.lock().expect("lock").clone()).expect("utf-8");
     assert!(
-        log.contains("chamada ao Synapse falhou"),
-        "log não saiu: {log}"
+        log.contains("call to Synapse failed"),
+        "the log did not come out: {log}"
     );
-    assert!(!log.contains(CANARIO), "vazou no log: {log}");
+    assert!(!log.contains(CANARIO), "leaked in the log: {log}");
 }
 
 struct Writer(Arc<Mutex<Vec<u8>>>);
 
 impl Write for Writer {
-    fn write(&mut self, givens: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().expect("trava").extend_from_slice(givens);
-        Ok(givens.len())
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("lock").extend_from_slice(data);
+        Ok(data.len())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {

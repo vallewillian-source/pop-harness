@@ -6,23 +6,23 @@ use poph_store::Store;
 use poph_types::HarnessConfig;
 
 pub fn open_index(config: &HarnessConfig, store: &Arc<Store>) -> Result<Index, String> {
-    let modelo = ModelConfig {
-        diretorio: config.models(),
+    let model = ModelConfig {
+        directory: config.models(),
         ..ModelConfig::default()
     };
-    let embedder = OrtEmbedder::open_model(&modelo, None).map_err(|error| {
+    let embedder = OrtEmbedder::open_model(&model, None).map_err(|error| {
         format!(
-            "modelo de embedding indisponível em {} ({error}); rode `poph model install`",
-            modelo.diretorio.display()
+            "embedding model unavailable at {} ({error}); run `poph model install`",
+            model.directory.display()
         )
     })?;
     let embedder: Arc<dyn Embedder> = Arc::new(embedder);
     let (index, opening) = Index::open(store.rag_path(), embedder, IndexConfig::default())
-        .map_err(|error| format!("não consegui abrir o índice: {error}"))?;
+        .map_err(|error| format!("could not open the index: {error}"))?;
     if opening.cleaned_by_divergence {
         eprintln!(
-            "[aviso] o índice foi limpo: os vetores eram de outro modelo ou de outro divisor de \
-             trechos. Rode `poph kb reindex` para reindexar."
+            "[warning] the index was cleared: the vectors came from another model or another chunk \
+             divider. Run `poph kb reindex` to reindex."
         );
     }
     Ok(index)
@@ -47,7 +47,7 @@ pub fn open_catalog(
 #[derive(Debug, clap::Subcommand)]
 pub enum RagAction {
     #[command(
-        about = "Deixa o índice igual à base ativa do(s) agente(s). Mesmo comando do `poph kb reindex`"
+        about = "Makes the index match the active base of the agent(s). Same command as `poph kb reindex`"
     )]
     Reindex(crate::kb::ReindexArgs),
 }
@@ -57,9 +57,9 @@ pub fn run(
     environment: &crate::config::Environment,
     offline: bool,
     org: Option<&str>,
-    acao: RagAction,
+    action: RagAction,
 ) -> std::process::ExitCode {
-    match acao {
+    match action {
         RagAction::Reindex(args) => crate::kb::run(
             flag,
             environment,
@@ -75,14 +75,14 @@ pub fn open_queued_knowledge_base(
     store: Arc<Store>,
     org: poph_types::OrgId,
 ) -> Result<Arc<KnowledgeBase>, String> {
-    let modelo = ModelConfig {
-        diretorio: config.models(),
+    let model = ModelConfig {
+        directory: config.models(),
         ..ModelConfig::default()
     };
-    let base = OrtEmbedder::open_model(&modelo, None).map_err(|error| {
+    let base = OrtEmbedder::open_model(&model, None).map_err(|error| {
         format!(
-            "modelo de embedding indisponível em {} ({error}); rode `poph model install`",
-            modelo.diretorio.display()
+            "embedding model unavailable at {} ({error}); run `poph model install`",
+            model.directory.display()
         )
     })?;
     let identity = base.identity().clone();
@@ -92,13 +92,13 @@ pub fn open_queued_knowledge_base(
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
-            .map_err(|error| format!("não consegui iniciar o runtime da fila: {error}"))?,
+            .map_err(|error| format!("could not start the queue runtime: {error}"))?,
     );
     let queue = {
         let _guard = runtime.enter();
         Arc::new(
             poph_rag::EmbeddingQueue::start(Arc::clone(&embedder), QueueConfig::default(), None)
-                .map_err(|error| format!("não consegui iniciar a fila de embedding: {error}"))?,
+                .map_err(|error| format!("could not start the embedding queue: {error}"))?,
         )
     };
     let org_embedder = poph_rag::QueuedEmbedder::with_runtime(queue, org, identity, runtime);
@@ -107,11 +107,11 @@ pub fn open_queued_knowledge_base(
         Arc::new(org_embedder),
         IndexConfig::default(),
     )
-    .map_err(|error| format!("não consegui abrir o índice: {error}"))?;
+    .map_err(|error| format!("could not open the index: {error}"))?;
     if opening.cleaned_by_divergence {
         eprintln!(
-            "[aviso] o índice foi limpo: os vetores eram de outro modelo ou de outro divisor de \
-             trechos. Rode `poph kb reindex` para reindexar."
+            "[warning] the index was cleared: the vectors came from another model or another chunk \
+             divider. Run `poph kb reindex` to reindex."
         );
     }
     Ok(KnowledgeBase::new(store, Arc::new(index)))

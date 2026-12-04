@@ -11,7 +11,7 @@ export const login = {
     unexpectedError: "Falha inesperada ao entrar. Tente de novo.",
     tokenLabel: "Token de acesso",
     tokenHint:
-        "Token administrativo gerado com `poph token` ou definido em [admin].tokens_globais, ou o token de identidade externa emitido pela instância.",
+        "Token administrativo gerado com `poph token` ou definido em [admin].global_tokens, ou o token de identidade externa emitido pela instância.",
     tokenPlaceholder: "pophg_…, poph_… ou token de identidade externa",
     showToken: "Mostrar token",
     hideToken: "Ocultar token",

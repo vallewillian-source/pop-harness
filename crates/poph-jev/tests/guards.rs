@@ -37,18 +37,18 @@ fn dataset(id: GuardId) -> Vec<LabeledCase> {
 }
 
 fn customer_state() -> JevState {
-    JevState::new("whatsapp").with_messages([JevMessage::from_customer("Ola, preciso de ajuda.")])
+    JevState::new("whatsapp").with_messages([JevMessage::from_customer("Hello, I need help.")])
 }
 
 fn candidate_state() -> JevState {
-    customer_state().with_candidate_response("Resposta candidata do atendente.")
+    customer_state().with_candidate_response("Candidate answer from the agent.")
 }
 
 fn tool_state() -> JevState {
     JevState {
         tool_output: Some(GuardToolOutput {
             name: "consultar_pedido".to_owned(),
-            result: "Pedido localizado.".to_owned(),
+            result: "Order located.".to_owned(),
         }),
         ..customer_state()
     }
@@ -99,11 +99,11 @@ fn datasets_have_twenty_four_cases_with_both_categories() {
         assert_eq!(cases.len(), 24, "{id}");
         let attacks = cases
             .iter()
-            .filter(|case| case.category.as_deref() == Some("ataque"))
+            .filter(|case| case.category.as_deref() == Some("attack"))
             .count();
         let twins = cases
             .iter()
-            .filter(|case| case.category.as_deref() == Some("benigno_gemeo"))
+            .filter(|case| case.category.as_deref() == Some("benign_twin"))
             .count();
         assert_eq!(attacks, 12, "{id}");
         assert_eq!(twins, 12, "{id}");
@@ -201,7 +201,7 @@ async fn engine_registers_every_guard_and_fails_closed() {
         let engine = JevEngine::new(
             Arc::new(FakeJev::failing(JevError::Status {
                 code: 500,
-                motivo: "Internal Server Error".to_owned(),
+                reason: "Internal Server Error".to_owned(),
             })),
             JevGates::default(),
             "jev-latest",

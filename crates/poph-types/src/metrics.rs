@@ -13,7 +13,7 @@ pub struct Registry {
 struct Item {
     name: &'static str,
     help: &'static str,
-    tipo: Kind,
+    kind: Kind,
 }
 
 #[derive(Debug)]
@@ -105,7 +105,7 @@ impl Registry {
         if limits.is_empty() || limits.windows(2).any(|pair| pair[0] >= pair[1]) {
             return Err(invalid_metric(
                 name,
-                "limites devem ser não vazios e crescentes",
+                "limits must be non-empty and increasing",
             ));
         }
         let state = Arc::new(Mutex::new(State {
@@ -129,20 +129,20 @@ impl Registry {
             Ok(guard) => guard,
             Err(poison) => poison.into_inner(),
         };
-        let mut saida = String::new();
+        let mut output = String::new();
         for item in items.iter() {
-            let _ = writeln!(saida, "# HELP {} {}", item.name, item.help);
-            match &item.tipo {
+            let _ = writeln!(output, "# HELP {} {}", item.name, item.help);
+            match &item.kind {
                 Kind::Counter(value) => {
-                    let _ = writeln!(saida, "# TYPE {} counter", item.name);
-                    let _ = writeln!(saida, "{} {}", item.name, value.load(Ordering::Relaxed));
+                    let _ = writeln!(output, "# TYPE {} counter", item.name);
+                    let _ = writeln!(output, "{} {}", item.name, value.load(Ordering::Relaxed));
                 }
                 Kind::Gauge(value) => {
-                    let _ = writeln!(saida, "# TYPE {} gauge", item.name);
-                    let _ = writeln!(saida, "{} {}", item.name, value.load(Ordering::Relaxed));
+                    let _ = writeln!(output, "# TYPE {} gauge", item.name);
+                    let _ = writeln!(output, "{} {}", item.name, value.load(Ordering::Relaxed));
                 }
                 Kind::Histogram(state, limits) => {
-                    let _ = writeln!(saida, "# TYPE {} histogram", item.name);
+                    let _ = writeln!(output, "# TYPE {} histogram", item.name);
                     let state = match state.lock() {
                         Ok(guard) => guard,
                         Err(poison) => poison.into_inner(),
@@ -151,26 +151,30 @@ impl Registry {
                     for (position, limit) in limits.iter().enumerate() {
                         accumulated += state.counts[position];
                         let _ = writeln!(
-                            saida,
+                            output,
                             "{}_bucket{{le=\"{}\"}} {}",
                             item.name, limit, accumulated
                         );
                     }
                     accumulated += state.counts[limits.len()];
-                    let _ = writeln!(saida, "{}_bucket{{le=\"+Inf\"}} {}", item.name, accumulated);
-                    let _ = writeln!(saida, "{}_sum {}", item.name, state.sum);
-                    let _ = writeln!(saida, "{}_count {}", item.name, state.total);
+                    let _ = writeln!(
+                        output,
+                        "{}_bucket{{le=\"+Inf\"}} {}",
+                        item.name, accumulated
+                    );
+                    let _ = writeln!(output, "{}_sum {}", item.name, state.sum);
+                    let _ = writeln!(output, "{}_count {}", item.name, state.total);
                 }
             }
         }
-        saida
+        output
     }
 
-    fn insert(&self, name: &'static str, help: &'static str, tipo: Kind) -> DomainResult<()> {
+    fn insert(&self, name: &'static str, help: &'static str, kind: Kind) -> DomainResult<()> {
         if !valid_name(name) {
             return Err(invalid_metric(
                 name,
-                "use o prefixo poph_ e só letras minúsculas, números e _",
+                "use the poph_ prefix and only lowercase letters, digits and _",
             ));
         }
         let mut items = match self.items.lock() {
@@ -178,9 +182,9 @@ impl Registry {
             Err(poison) => poison.into_inner(),
         };
         if items.iter().any(|item| item.name == name) {
-            return Err(invalid_metric(name, "métrica já registrada"));
+            return Err(invalid_metric(name, "metric already registered"));
         }
-        items.push(Item { name, help, tipo });
+        items.push(Item { name, help, kind });
         Ok(())
     }
 }
@@ -205,40 +209,45 @@ pub struct BaseMetrics {
 }
 
 impl BaseMetrics {
-    pub fn register(registro: &Registry) -> DomainResult<Self> {
+    pub fn register(registration: &Registry) -> DomainResult<Self> {
         Ok(Self {
-            process_memory_bytes: registro.gauge(
-                "poph_memoria_processo_bytes",
-                "Memória residente do processo, em bytes.",
+            process_memory_bytes: registration.gauge(
+                "poph_process_memory_bytes",
+                "Resident memory of the process, in bytes.",
             )?,
-            loaded_agents: registro.gauge(
-                "poph_agentes_carregados",
-                "Agentes com configuração carregada na memória.",
+            loaded_agents: registration.gauge(
+                "poph_agents_loaded",
+                "Agents with configuration loaded in memory.",
             )?,
-            active_conversations: registro
-                .gauge("poph_conversas_ativas", "Conversas com ator ativo.")?,
-            turn_queue: registro.gauge("poph_fila_turnos", "Turnos esperando na fila.")?,
-            outbox_queue: registro.gauge("poph_fila_saida", "Mensagens esperando envio.")?,
-            step_latency_seconds: registro.histogram(
-                "poph_latencia_etapa_segundos",
-                "Latência de cada etapa do turno, em segundos.",
+            active_conversations: registration.gauge(
+                "poph_conversations_active",
+                "Conversations with an active actor.",
+            )?,
+            turn_queue: registration.gauge("poph_turn_queue", "Turns waiting in the queue.")?,
+            outbox_queue: registration
+                .gauge("poph_output_queue", "Messages waiting to be sent.")?,
+            step_latency_seconds: registration.histogram(
+                "poph_latency_step_seconds",
+                "Latency of each turn step, in seconds.",
                 &[0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0, 30.0],
             )?,
-            llm_calls: registro.counter("poph_chamadas_llm_total", "Chamadas ao LLM.")?,
-            llm_errors: registro.counter("poph_erros_llm_total", "Erros nas chamadas ao LLM.")?,
-            jev_calls: registro.counter("poph_chamadas_jev_total", "Chamadas ao Jev.")?,
-            jev_errors: registro.counter("poph_erros_jev_total", "Erros nas chamadas ao Jev.")?,
-            evolution_calls: registro
-                .counter("poph_chamadas_evolution_total", "Chamadas à Evolution.")?,
-            evolution_errors: registro.counter(
-                "poph_erros_evolution_total",
-                "Erros nas chamadas à Evolution.",
+            llm_calls: registration.counter("poph_calls_llm_total", "Calls to the LLM.")?,
+            llm_errors: registration
+                .counter("poph_errors_llm_total", "Errors in the calls to the LLM.")?,
+            jev_calls: registration.counter("poph_calls_jev_total", "Calls to Jev.")?,
+            jev_errors: registration
+                .counter("poph_errors_jev_total", "Errors in the calls to Jev.")?,
+            evolution_calls: registration
+                .counter("poph_calls_evolution_total", "Calls to Evolution.")?,
+            evolution_errors: registration.counter(
+                "poph_errors_evolution_total",
+                "Errors in the calls to Evolution.",
             )?,
-            tokens_total: registro
-                .counter("poph_tokens_total", "Tokens consumidos (entrada e saída).")?,
-            harness_db_bytes: registro
-                .gauge("poph_harness_db_bytes", "Tamanho do harness.db, em bytes.")?,
-            rag_db_bytes: registro.gauge("poph_rag_db_bytes", "Tamanho do rag.db, em bytes.")?,
+            tokens_total: registration
+                .counter("poph_tokens_total", "Tokens consumed (input and output).")?,
+            harness_db_bytes: registration
+                .gauge("poph_harness_db_bytes", "Size of harness.db, in bytes.")?,
+            rag_db_bytes: registration.gauge("poph_rag_db_bytes", "Size of rag.db, in bytes.")?,
         })
     }
 }
@@ -252,7 +261,7 @@ fn valid_name(name: &str) -> bool {
 
 fn invalid_metric(name: &'static str, reason: &str) -> DomainError {
     DomainError::Validation {
-        field: "metrica",
+        field: "metric",
         reason: format!("{name}: {reason}"),
     }
 }
@@ -263,59 +272,63 @@ mod tests {
 
     #[test]
     fn counter_and_gauge_show_in_text() {
-        let registro = Registry::new();
-        let calls = registro
-            .counter("poph_chamadas_llm_total", "Chamadas ao LLM.")
-            .expect("registra");
-        let conversas = registro
-            .gauge("poph_conversas_ativas", "Conversas ativas.")
-            .expect("registra");
+        let registration = Registry::new();
+        let calls = registration
+            .counter("poph_calls_llm_total", "Calls to the LLM.")
+            .expect("registers");
+        let conversations = registration
+            .gauge("poph_conversations_active", "Active conversations.")
+            .expect("registers");
         calls.increment(2);
         calls.increment(1);
-        conversas.set(7);
-        conversas.set(5);
-        let text = registro.render();
+        conversations.set(7);
+        conversations.set(5);
+        let text = registration.render();
+        assert!(text.contains("# TYPE poph_calls_llm_total counter\npoph_calls_llm_total 3\n"));
         assert!(
-            text.contains("# TYPE poph_chamadas_llm_total counter\npoph_chamadas_llm_total 3\n")
+            text.contains("# TYPE poph_conversations_active gauge\npoph_conversations_active 5\n")
         );
-        assert!(text.contains("# TYPE poph_conversas_ativas gauge\npoph_conversas_ativas 5\n"));
     }
 
     #[test]
     fn histogram_accumulates_buckets_in_prometheus() {
-        let registro = Registry::new();
-        let latency = registro
-            .histogram("poph_latencia_teste_segundos", "Teste.", &[0.1, 1.0])
-            .expect("registra");
+        let registration = Registry::new();
+        let latency = registration
+            .histogram("poph_test_latency_seconds", "Test.", &[0.1, 1.0])
+            .expect("registers");
         latency.observe(0.05);
         latency.observe(0.5);
         latency.observe(3.0);
-        let text = registro.render();
-        assert!(text.contains("poph_latencia_teste_segundos_bucket{le=\"0.1\"} 1\n"));
-        assert!(text.contains("poph_latencia_teste_segundos_bucket{le=\"1\"} 2\n"));
-        assert!(text.contains("poph_latencia_teste_segundos_bucket{le=\"+Inf\"} 3\n"));
-        assert!(text.contains("poph_latencia_teste_segundos_count 3\n"));
+        let text = registration.render();
+        assert!(text.contains("poph_test_latency_seconds_bucket{le=\"0.1\"} 1\n"));
+        assert!(text.contains("poph_test_latency_seconds_bucket{le=\"1\"} 2\n"));
+        assert!(text.contains("poph_test_latency_seconds_bucket{le=\"+Inf\"} 3\n"));
+        assert!(text.contains("poph_test_latency_seconds_count 3\n"));
     }
 
     #[test]
     fn repeated_or_odd_metric_name_is_rejected() {
-        let registro = Registry::new();
-        registro
-            .counter("poph_x_total", "Teste.")
-            .expect("primeiro registro");
-        assert!(registro.counter("poph_x_total", "Outro.").is_err());
-        assert!(registro.counter("chamadas", "Sem prefixo.").is_err());
-        assert!(registro.counter("poph_Maiuscula", "Não pode.").is_err());
+        let registration = Registry::new();
+        registration
+            .counter("poph_x_total", "Test.")
+            .expect("first registration");
+        assert!(registration.counter("poph_x_total", "Other.").is_err());
+        assert!(registration.counter("calls", "No prefix.").is_err());
+        assert!(
+            registration
+                .counter("poph_Uppercase", "Not allowed.")
+                .is_err()
+        );
     }
 
     #[test]
     fn base_catalog_registers_without_conflict() {
-        let registro = Registry::new();
-        let base = BaseMetrics::register(&registro).expect("catálogo registra");
+        let registration = Registry::new();
+        let base = BaseMetrics::register(&registration).expect("catalogue registers");
         base.llm_calls.increment(1);
         base.step_latency_seconds.observe(0.002);
-        let text = registro.render();
-        assert!(text.contains("poph_chamadas_llm_total 1"));
-        assert!(text.contains("poph_latencia_etapa_segundos_count 1"));
+        let text = registration.render();
+        assert!(text.contains("poph_calls_llm_total 1"));
+        assert!(text.contains("poph_latency_step_seconds_count 1"));
     }
 }

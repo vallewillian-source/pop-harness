@@ -19,16 +19,16 @@ struct Scenario {
 impl Scenario {
     fn new(label: &str) -> Self {
         let folder =
-            std::env::temp_dir().join(format!("poph-transicao-{label}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("poph-transition-{label}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco");
+            .expect("opens the database");
         Self { folder, store }
     }
 
     fn connection(&self) -> Connection {
-        let conn = Connection::open(self.folder.join("harness.db")).expect("abre para conferir");
+        let conn = Connection::open(self.folder.join("harness.db")).expect("opens to check");
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")
             .expect("pragmas");
         conn
@@ -42,27 +42,27 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
     }
 
-    fn agent(&self, org: &Org) -> poph_store::Agente {
+    fn agent(&self, org: &Org) -> poph_store::Agent {
         self.store
             .agents()
             .create(
                 org.id,
                 NewAgent {
-                    name: "Agente de medição".to_owned(),
-                    slug: "medicao".to_owned(),
+                    name: "Measurement agent".to_owned(),
+                    slug: "measurement".to_owned(),
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
     }
 
     fn case(
         &self,
         org: &Org,
-        agent: &poph_store::Agente,
+        agent: &poph_store::Agent,
         peer: &str,
     ) -> (RecordId, poph_types::ConversationId) {
         let conversation = self
@@ -73,77 +73,77 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "console".to_owned(),
-                    peer_externo: Some(peer.to_owned()),
+                    channel: "console".to_owned(),
+                    external_peer: Some(peer.to_owned()),
                     target_department: None,
                 },
             )
-            .expect("abre a conversa");
+            .expect("opens the conversation");
         let case = self
             .store
             .cases()
             .by_conversation(org.id, conversation.id)
-            .expect("consulta")
-            .expect("a conversa tem Ficha")
+            .expect("query")
+            .expect("the conversation has a case")
             .id;
         (case, conversation.id)
     }
 
     fn flow(&self, org: &Org, slug: &str) -> (FlowId, RevisionId) {
         let conn = self.connection();
-        let flow: FlowId = uuid::Uuid::now_v7().to_string().parse().expect("fluxo");
-        let revision: RevisionId = uuid::Uuid::now_v7().to_string().parse().expect("revisão");
+        let flow: FlowId = uuid::Uuid::now_v7().to_string().parse().expect("flow");
+        let revision: RevisionId = uuid::Uuid::now_v7().to_string().parse().expect("revision");
         conn.execute(
-            "INSERT INTO fluxos (id, org_id, slug, nome, descricao, status, rascunho_fonte,
-                                 revisao_atual, version)
+            "INSERT INTO flows (id, org_id, slug, name, description, status, draft_source,
+                                 current_revision, version)
              VALUES (?1, ?2, ?3, ?4, '', 'active', '', 1, 1)",
             rusqlite::params![
                 flow.to_string(),
                 org.id.to_string(),
                 slug,
-                format!("Fluxo {slug}")
+                format!("Flow {slug}")
             ],
         )
-        .expect("fluxo");
+        .expect("flow");
         conn.execute(
-            "INSERT INTO fluxo_revisoes (id, org_id, fluxo_id, numero, fonte, fonte_sha256,
-                                        definicao_json, schema_versao, publicada_em, publicada_por,
-                                        resolucoes_json)
-             VALUES (?1, ?2, ?3, 1, 'fluxo()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
+            "INSERT INTO flow_revisions (id, org_id, flow_id, number, source, source_sha256,
+                                        definition_json, schema_version, published_at, published_by,
+                                        resolutions_json)
+             VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
             rusqlite::params![revision.to_string(), org.id.to_string(), flow.to_string()],
         )
-        .expect("revisão");
+        .expect("revision");
         (flow, revision)
     }
 
     fn open(
         &self,
         org: &Org,
-        agent: &poph_store::Agente,
+        agent: &poph_store::Agent,
         case: RecordId,
         (flow, revision): (FlowId, RevisionId),
     ) -> StoredExecution {
         self.store
             .flows()
             .release(org.id, agent.id, flow)
-            .expect("libera o fluxo");
+            .expect("releases the flow");
         self.store
             .executions()
             .start_execution(
                 org.id,
                 ExecutionStart {
-                    chave_idempotencia: None,
+                    idempotency_key: None,
                     case,
                     flow,
                     revision,
                     actor: EventActor::Agent,
-                    ator_ref: Some("agente-de-teste"),
+                    actor_ref: Some("test-agent"),
                     jev_decision: None,
-                    initial_state: state_initial("coleta"),
+                    initial_state: state_initial("collection"),
                     inbound_effects: Vec::new(),
                 },
             )
-            .expect("abre a execução")
+            .expect("opens the execution")
     }
 }
 
@@ -153,47 +153,45 @@ impl Drop for Scenario {
     }
 }
 
-fn state_initial(etapa: &str) -> ExecutionState {
+fn state_initial(step: &str) -> ExecutionState {
     ExecutionState {
         status: ExecutionStatus::Active,
-        no_atual: etapa.to_owned(),
-        dados_json: "{}".to_owned(),
+        current_node: step.to_owned(),
+        data_json: "{}".to_owned(),
         acting_actors: Vec::new(),
         result: None,
         reason: None,
     }
 }
 
-fn transition_partial(etapa: &str) -> FlowTransition {
+fn transition_partial(step: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
-            no_atual: etapa.to_owned(),
-            dados_json: format!("{{\"{etapa}\":{{\"endereco\":\"Rua das Flores, 10\"}}}}"),
+            current_node: step.to_owned(),
+            data_json: format!("{{\"{step}\":{{\"address\":\"10 Flower Street\"}}}}"),
             acting_actors: vec![ActionActor::Agent],
             result: None,
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::FieldsFilled,
-                ator_tipo: EventActor::Agent,
-                payload_json: format!(
-                    "{{\"etapa\":\"{etapa}\",\"campos\":{{\"endereco\":\"x\"}}}}"
-                ),
+                kind: RecordEventKind::FieldsFilled,
+                actor_kind: EventActor::Agent,
+                payload_json: format!("{{\"step\":\"{step}\",\"fields\":{{\"address\":\"x\"}}}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::ActionExecuted,
-                ator_tipo: EventActor::Agent,
+                kind: RecordEventKind::ActionExecuted,
+                actor_kind: EventActor::Agent,
                 payload_json: format!(
-                    "{{\"etapa\":\"{etapa}\",\"acao\":\"registrar\",\"parcial\":true}}"
+                    "{{\"step\":\"{step}\",\"action\":\"register\",\"parcial\":true}}"
                 ),
             },
         ],
         effects: vec![TransitionEffect {
-            key: format!("acao:{etapa}.registrar/0"),
-            tipo: "mensagem_ao_cliente".to_owned(),
-            payload_json: "{\"texto\":\"Recebi seu endereço\"}".to_owned(),
+            key: format!("action:{step}.register/0"),
+            kind: "message_to_customer".to_owned(),
+            payload_json: "{\"text\":\"I received your address\"}".to_owned(),
         }],
         closes_service: false,
         repeated: false,
@@ -201,33 +199,31 @@ fn transition_partial(etapa: &str) -> FlowTransition {
     }
 }
 
-fn transition_advance(de: &str, para: &str) -> FlowTransition {
+fn transition_advance(of: &str, to: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
-            no_atual: para.to_owned(),
-            dados_json: format!(
-                "{{\"{de}\":{{\"endereco\":\"Rua das Flores, 10\"}},\"{para}\":{{}}}}"
-            ),
+            current_node: to.to_owned(),
+            data_json: format!("{{\"{of}\":{{\"address\":\"10 Flower Street\"}},\"{to}\":{{}}}}"),
             acting_actors: Vec::new(),
             result: None,
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::ActionExecuted,
-                ator_tipo: EventActor::Attendant,
-                payload_json: format!("{{\"etapa\":\"{de}\",\"acao\":\"confirmar\"}}"),
+                kind: RecordEventKind::ActionExecuted,
+                actor_kind: EventActor::Attendant,
+                payload_json: format!("{{\"step\":\"{of}\",\"action\":\"confirm\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::StepCompleted,
-                ator_tipo: EventActor::System,
-                payload_json: format!("{{\"etapa\":\"{de}\",\"acao\":\"confirmar\"}}"),
+                kind: RecordEventKind::StepCompleted,
+                actor_kind: EventActor::System,
+                payload_json: format!("{{\"step\":\"{of}\",\"action\":\"confirm\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::StepEntered,
-                ator_tipo: EventActor::System,
-                payload_json: format!("{{\"etapa\":\"{para}\"}}"),
+                kind: RecordEventKind::StepEntered,
+                actor_kind: EventActor::System,
+                payload_json: format!("{{\"step\":\"{to}\"}}"),
             },
         ],
         effects: Vec::new(),
@@ -237,26 +233,26 @@ fn transition_advance(de: &str, para: &str) -> FlowTransition {
     }
 }
 
-fn transition_closes(de: &str) -> FlowTransition {
+fn transition_closes(of: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Completed,
-            no_atual: "concluida".to_owned(),
-            dados_json: format!("{{\"{de}\":{{\"endereco\":\"Rua das Flores, 10\"}}}}"),
+            current_node: "completed".to_owned(),
+            data_json: format!("{{\"{of}\":{{\"address\":\"10 Flower Street\"}}}}"),
             acting_actors: Vec::new(),
-            result: Some("Visita agendada".to_owned()),
+            result: Some("Visit scheduled".to_owned()),
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::StepCompleted,
-                ator_tipo: EventActor::System,
-                payload_json: format!("{{\"etapa\":\"{de}\"}}"),
+                kind: RecordEventKind::StepCompleted,
+                actor_kind: EventActor::System,
+                payload_json: format!("{{\"step\":\"{of}\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::ExecutionCompleted,
-                ator_tipo: EventActor::System,
-                payload_json: "{\"resultado\":\"Visita agendada\"}".to_owned(),
+                kind: RecordEventKind::ExecutionCompleted,
+                actor_kind: EventActor::System,
+                payload_json: "{\"result\":\"Visit scheduled\"}".to_owned(),
             },
         ],
         effects: Vec::new(),
@@ -285,7 +281,7 @@ fn relatar(label: &str, mut micros: Vec<u128>) {
         samples as f64 * 1_000_000.0 / total as f64
     };
     println!(
-        "{label}: {samples} amostras, p50 {} µs, p95 {} µs, p99 {} µs, média {average:.0} µs ({by_second:.0}/s)",
+        "{label}: {samples} samples, p50 {} µs, p95 {} µs, p99 {} µs, mean {average:.0} µs ({by_second:.0}/s)",
         percentile(&micros, 0.50),
         percentile(&micros, 0.95),
         percentile(&micros, 0.99),
@@ -293,15 +289,15 @@ fn relatar(label: &str, mut micros: Vec<u128>) {
 }
 
 #[test]
-#[ignore = "medição de latência: rodar à mão com --ignored --nocapture"]
+#[ignore = "latency measurement: run by hand with --ignored --nocapture"]
 fn transition_and_conversation_latency_with_case() {
-    let scenario = Scenario::new("medicao");
-    let org = scenario.org("medicao");
+    let scenario = Scenario::new("measurement");
+    let org = scenario.org("measurement");
     let agent = scenario.agent(&org);
-    let flow = scenario.flow(&org, "medicao");
+    let flow = scenario.flow(&org, "measurement");
 
     {
-        let (case, _) = scenario.case(&org, &agent, "cliente-parcial");
+        let (case, _) = scenario.case(&org, &agent, "partial-client");
         let opened = scenario.open(&org, &agent, case, flow);
         let mut version = opened.execution.version;
         let mut samples = Vec::with_capacity(500);
@@ -314,30 +310,30 @@ fn transition_and_conversation_latency_with_case() {
                     org.id,
                     opened.execution.id,
                     version,
-                    &transition_partial("coleta"),
-                    &format!("medicao-parcial-{index}"),
+                    &transition_partial("collection"),
+                    &format!("measurement-partial-{index}"),
                     TransitionExtras::default(),
                 )
-                .expect("aplica a parcial");
+                .expect("applies the partial");
             samples.push(beginning.elapsed().as_micros());
             version = stored.execution.version;
         }
         relatar(
-            "transição na etapa (estado + 2 eventos + 1 efeito)",
+            "transition in the stage (state + 2 events + 1 effect)",
             samples,
         );
     }
 
     {
-        let (case, _) = scenario.case(&org, &agent, "cliente-avanca");
+        let (case, _) = scenario.case(&org, &agent, "advance-client");
         let opened = scenario.open(&org, &agent, case, flow);
         let mut version = opened.execution.version;
         let mut samples = Vec::with_capacity(300);
         for index in 0..300u32 {
-            let (de, para) = if index % 2 == 0 {
-                ("coleta", "confirmacao")
+            let (of, to) = if index % 2 == 0 {
+                ("collection", "confirmation")
             } else {
-                ("confirmacao", "coleta")
+                ("confirmation", "collection")
             };
             let beginning = Instant::now();
             let stored = scenario
@@ -347,16 +343,16 @@ fn transition_and_conversation_latency_with_case() {
                     org.id,
                     opened.execution.id,
                     version,
-                    &transition_advance(de, para),
-                    &format!("medicao-avanca-{index}"),
+                    &transition_advance(of, to),
+                    &format!("measurement-advance-{index}"),
                     TransitionExtras::default(),
                 )
-                .expect("aplica o avanço");
+                .expect("applies the advance");
             samples.push(beginning.elapsed().as_micros());
             version = stored.execution.version;
         }
         relatar(
-            "transição avançando de etapa (estado + 3 eventos + etapa nova)",
+            "transition advancing a stage (state + 3 events + a new stage)",
             samples,
         );
     }
@@ -364,7 +360,7 @@ fn transition_and_conversation_latency_with_case() {
     {
         let mut samples = Vec::with_capacity(100);
         for index in 0..100u32 {
-            let (case, _) = scenario.case(&org, &agent, &format!("cliente-fim-{index}"));
+            let (case, _) = scenario.case(&org, &agent, &format!("end-client-{index}"));
             let opened = scenario.open(&org, &agent, case, flow);
             let beginning = Instant::now();
             let stored = scenario
@@ -374,19 +370,16 @@ fn transition_and_conversation_latency_with_case() {
                     org.id,
                     opened.execution.id,
                     opened.execution.version,
-                    &transition_closes("coleta"),
-                    &format!("medicao-fim-{index}"),
+                    &transition_closes("collection"),
+                    &format!("measurement-end-{index}"),
                     TransitionExtras::default(),
                 )
-                .expect("aplica o fim");
+                .expect("applies the end");
             samples.push(beginning.elapsed().as_micros());
-            assert!(
-                stored.closed_service,
-                "o fim de teste encerra o atendimento"
-            );
+            assert!(stored.closed_service, "the test end closes the interaction");
         }
         relatar(
-            "transição do fim que encerra o atendimento (fecha conversa e Ficha)",
+            "end transition that closes the interaction (closes conversation and case)",
             samples,
         );
     }
@@ -403,14 +396,17 @@ fn transition_and_conversation_latency_with_case() {
                     NewConversation {
                         agent_id: agent.id,
                         integration_id: None,
-                        canal: "console".to_owned(),
-                        peer_externo: Some(format!("cliente-criacao-{index}")),
+                        channel: "console".to_owned(),
+                        external_peer: Some(format!("creation-client-{index}")),
                         target_department: None,
                     },
                 )
-                .expect("cria a conversa");
+                .expect("creates the conversation");
             samples.push(beginning.elapsed().as_micros());
         }
-        relatar("Conversas::criar com a Ficha na mesma escrita", samples);
+        relatar(
+            "Conversations::create with the case in the same write",
+            samples,
+        );
     }
 }

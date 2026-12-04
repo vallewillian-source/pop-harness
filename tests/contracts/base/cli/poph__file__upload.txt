@@ -1,0 +1,16 @@
+Puts a file in the agent library (16 MB limit, type checked by the content)
+
+Usage: poph file upload [OPTIONS] --agent <AGENT> <PATH>
+
+Arguments:
+  <PATH>  File path on disk
+
+Options:
+      --agent <AGENT>              Agent that owns the file: id (UUID v7) or slug
+      --config <FILE>              TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --name <NAME>                Name shown to the customer (default: the file name on disk) [default: ""]
+      --org <ORG>                  Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --description <DESCRIPTION>  Description the model reads to decide when to send it [default: ""]
+      --offline                    Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --json                       JSON output (stable format, without secrets)
+  -h, --help                       Print help

@@ -1,4 +1,4 @@
-#[path = "apoio/mod.rs"]
+#[path = "support/mod.rs"]
 mod support;
 
 use std::time::Duration;
@@ -12,42 +12,42 @@ use poph_types::OrgId;
 use serde_json::json;
 use support::*;
 
-const HELLO_CHUNK: &str = r#"{"choices":[{"index":0,"delta":{"role":"assistant","content":"Olá"},"finish_reason":null}]}"#;
+const HELLO_CHUNK: &str = r#"{"choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}"#;
 const CONTINUATION_CHUNK: &str =
-    r#"{"choices":[{"index":0,"delta":{"content":", tudo bem?"},"finish_reason":null}]}"#;
+    r#"{"choices":[{"index":0,"delta":{"content":", how are you?"},"finish_reason":null}]}"#;
 const END_WITH_USAGE: &str = r#"{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":110,"completion_tokens":7,"total_tokens":117}}"#;
 
 #[tokio::test]
 async fn text_arrives_in_stream_with_usage_and_end() {
-    let servidor = Server::start(vec![Reply::ok(sse(&[
+    let server = Server::start(vec![Reply::ok(sse(&[
         HELLO_CHUNK,
         CONTINUATION_CHUNK,
         END_WITH_USAGE,
         "[DONE]",
     ]))])
     .await;
-    let m = assemble(&servidor.url_base, 2, Duration::from_secs(5));
+    let m = assemble(&server.url_base, 2, Duration::from_secs(5));
 
-    let event_stream = m.client.stream(question("oi")).await.expect("abre");
+    let event_stream = m.client.stream(question("hi")).await.expect("abre");
     let events = only_events(collect_stream(event_stream).await);
 
     assert_eq!(
         events,
         vec![
-            LlmEvent::Texto("Olá".into()),
-            LlmEvent::Texto(", tudo bem?".into()),
+            LlmEvent::Text("Hello".into()),
+            LlmEvent::Text(", how are you?".into()),
             LlmEvent::Usage(Usage {
                 input: 110,
-                saida: 7
+                output: 7
             }),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::End(FinishReason::Completed),
         ]
     );
-    let body = &servidor.requests()[0];
+    let body = &server.requests()[0];
     assert_eq!(body["stream"], json!(true));
     assert_eq!(body["model"], "gemini-3.8-flash-tiered");
-    let messages = body["messages"].as_array().expect("lista");
-    assert_eq!(messages.last().expect("última")["role"], "user");
+    let messages = body["messages"].as_array().expect("list");
+    assert_eq!(messages.last().expect("last")["role"], "user");
     assert_eq!(m.metrics.tokens_total.value(), 117);
     assert_eq!(m.metrics.llm_calls.value(), 1);
 }
@@ -56,25 +56,25 @@ async fn text_arrives_in_stream_with_usage_and_end() {
 async fn tool_call_round_trip_sends_full_arguments_and_gets_result() {
     let tool_call_stream = sse(&[
         r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"buscar_produto","arguments":"{\"termo\":"}}]}}]}"#,
-        r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"dedetização\"}"}}]}}]}"#,
+        r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"pest control\"}"}}]}}]}"#,
         r#"{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}"#,
         "[DONE]",
     ]);
     let answer_stream = sse(&[
-        r#"{"choices":[{"index":0,"delta":{"content":"O preço é R$ 350."},"finish_reason":"stop"}]}"#,
+        r#"{"choices":[{"index":0,"delta":{"content":"The price is R$ 350."},"finish_reason":"stop"}]}"#,
         "[DONE]",
     ]);
-    let servidor = Server::start(vec![Reply::ok(tool_call_stream), Reply::ok(answer_stream)]).await;
-    let m = assemble(&servidor.url_base, 2, Duration::from_secs(5));
+    let server = Server::start(vec![Reply::ok(tool_call_stream), Reply::ok(answer_stream)]).await;
+    let m = assemble(&server.url_base, 2, Duration::from_secs(5));
     let org = OrgId::generate();
 
     let mut first = Request::new(
         org,
-        vec![Message::User(vec![Part::Texto("quanto custa?".into())])],
+        vec![Message::User(vec![Part::Text("quanto custa?".into())])],
     );
     first.tools = vec![Tool {
-        nome: "buscar_produto".into(),
-        descricao: "Busca um produto e devolve o preço".into(),
+        name: "buscar_produto".into(),
+        description: "Searches a product and returns the price".into(),
         parameters: json!({"type": "object", "properties": {"termo": {"type": "string"}}}),
     }];
     let event_stream = m.client.stream(first).await.expect("abre");
@@ -84,28 +84,28 @@ async fn tool_call_round_trip_sends_full_arguments_and_gets_result() {
         vec![
             LlmEvent::Tool(ToolCall {
                 id: "call_1".into(),
-                nome: "buscar_produto".into(),
-                arguments: json!({"termo": "dedetização"}),
+                name: "buscar_produto".into(),
+                arguments: json!({"termo": "pest control"}),
             }),
-            LlmEvent::Fim(FinishReason::ToolCalls),
+            LlmEvent::End(FinishReason::ToolCalls),
         ]
     );
-    let first_body = &servidor.requests()[0];
+    let first_body = &server.requests()[0];
     assert_eq!(first_body["tools"][0]["function"]["name"], "buscar_produto");
 
     let second = request_with(vec![
-        Message::User(vec![Part::Texto("quanto custa?".into())]),
+        Message::User(vec![Part::Text("how much is it?".into())]),
         Message::Assistant {
-            texto: String::new(),
+            text: String::new(),
             calls: vec![ToolCall {
                 id: "call_1".into(),
-                nome: "buscar_produto".into(),
-                arguments: json!({"termo": "dedetização"}),
+                name: "buscar_produto".into(),
+                arguments: json!({"termo": "pest control"}),
             }],
         },
-        Message::Resultado {
+        Message::TransitionOutcome {
             id: "call_1".into(),
-            content: "R$ 350,00".into(),
+            content: "R$ 350.00".into(),
         },
     ]);
     let event_stream = m.client.stream(second).await.expect("abre");
@@ -113,34 +113,34 @@ async fn tool_call_round_trip_sends_full_arguments_and_gets_result() {
     assert_eq!(
         events,
         vec![
-            LlmEvent::Texto("O preço é R$ 350.".into()),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::Text("The price is R$ 350.".into()),
+            LlmEvent::End(FinishReason::Completed),
         ]
     );
-    let second_body = &servidor.requests()[1];
-    let messages = second_body["messages"].as_array().expect("lista");
+    let second_body = &server.requests()[1];
+    let messages = second_body["messages"].as_array().expect("list");
     assert_eq!(messages[1]["role"], "assistant");
     assert_eq!(messages[1]["tool_calls"][0]["id"], "call_1");
     assert_eq!(
         messages[1]["tool_calls"][0]["function"]["arguments"],
-        "{\"termo\":\"dedetização\"}"
+        "{\"termo\":\"pest control\"}"
     );
     assert_eq!(messages[2]["role"], "tool");
     assert_eq!(messages[2]["tool_call_id"], "call_1");
-    assert_eq!(messages[2]["content"], "R$ 350,00");
+    assert_eq!(messages[2]["content"], "R$ 350.00");
 }
 
 #[tokio::test]
 async fn image_goes_as_data_url_with_text() {
-    let servidor = Server::start(vec![Reply::ok(sse(&[
-        r#"{"choices":[{"index":0,"delta":{"content":"ARARA AZUL 42"},"finish_reason":"stop"}]}"#,
+    let server = Server::start(vec![Reply::ok(sse(&[
+        r#"{"choices":[{"index":0,"delta":{"content":"BLUE MACAW 42"},"finish_reason":"stop"}]}"#,
         "[DONE]",
     ]))])
     .await;
-    let m = assemble(&servidor.url_base, 0, Duration::from_secs(5));
-    let bytes = b"\x89PNG\r\n\x1a\nconteudo".to_vec();
+    let m = assemble(&server.url_base, 0, Duration::from_secs(5));
+    let bytes = b"\x89PNG\r\n\x1a\ncontent".to_vec();
     let request = request_with(vec![Message::User(vec![
-        Part::Texto("o que está escrito?".into()),
+        Part::Text("what is written?".into()),
         Part::Image {
             mime: "image/png".into(),
             bytes: bytes.clone(),
@@ -149,10 +149,10 @@ async fn image_goes_as_data_url_with_text() {
 
     let event_stream = m.client.stream(request).await.expect("abre");
     let events = only_events(collect_stream(event_stream).await);
-    assert_eq!(events[0], LlmEvent::Texto("ARARA AZUL 42".into()));
+    assert_eq!(events[0], LlmEvent::Text("BLUE MACAW 42".into()));
 
-    let body = &servidor.requests()[0];
-    let parts = body["messages"][0]["content"].as_array().expect("partes");
+    let body = &server.requests()[0];
+    let parts = body["messages"][0]["content"].as_array().expect("parts");
     assert_eq!(parts[0]["type"], "text");
     assert_eq!(parts[1]["type"], "image_url");
     assert_eq!(
@@ -163,26 +163,26 @@ async fn image_goes_as_data_url_with_text() {
 
 #[tokio::test]
 async fn retries_429_and_5xx_without_changing_request() {
-    let servidor = Server::start(vec![
-        Reply::error(429, r#"{"error":{"message":"muitas requisições"}}"#),
-        Reply::error(503, "indisponível"),
+    let server = Server::start(vec![
+        Reply::error(429, r#"{"error":{"message":"too many requests"}}"#),
+        Reply::error(503, "unavailable"),
         Reply::ok(sse(&[
             r#"{"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}"#,
             "[DONE]",
         ])),
     ])
     .await;
-    let m = assemble(&servidor.url_base, 2, Duration::from_secs(5));
+    let m = assemble(&server.url_base, 2, Duration::from_secs(5));
 
     let event_stream = m
         .client
-        .stream(question("oi"))
+        .stream(question("hi"))
         .await
-        .expect("3ª tentativa dá certo");
+        .expect("the 3rd attempt works");
     let events = only_events(collect_stream(event_stream).await);
-    assert_eq!(events[0], LlmEvent::Texto("ok".into()));
+    assert_eq!(events[0], LlmEvent::Text("ok".into()));
 
-    let requests = servidor.requests();
+    let requests = server.requests();
     assert_eq!(requests.len(), 3);
     assert_eq!(requests[0], requests[1]);
     assert_eq!(requests[1], requests[2]);
@@ -190,73 +190,74 @@ async fn retries_429_and_5xx_without_changing_request() {
 
 #[tokio::test]
 async fn definitive_error_is_not_retried_and_does_not_echo_key() {
-    let body = format!(r#"{{"error":{{"message":"chave recusada: {TEST_KEY}"}}}}"#);
-    let servidor = Server::start(vec![Reply::error(401, &body)]).await;
-    let m = assemble(&servidor.url_base, 2, Duration::from_secs(5));
+    let body = format!(r#"{{"error":{{"message":"key refused: {TEST_KEY}"}}}}"#);
+    let server = Server::start(vec![Reply::error(401, &body)]).await;
+    let m = assemble(&server.url_base, 2, Duration::from_secs(5));
 
     let error = m
         .client
-        .stream(question("oi"))
+        .stream(question("hi"))
         .await
         .err()
-        .expect("recusado");
+        .expect("refused");
     match &error {
-        LlmError::Rejected { status, mensagem } => {
+        LlmError::Rejected { status, message } => {
             assert_eq!(*status, 401);
-            assert!(!mensagem.contains(TEST_KEY));
+            assert!(!message.contains(TEST_KEY));
         }
-        other => panic!("esperava Recusado, veio {other:?}"),
+        other => panic!("expected Rejected, got {other:?}"),
     }
     assert!(!format!("{error} {error:?}").contains(TEST_KEY));
-    assert_eq!(servidor.requests().len(), 1, "401 não pode ser retentado");
+    assert_eq!(server.requests().len(), 1, "401 cannot be retried");
     assert_eq!(m.metrics.llm_errors.value(), 1);
 }
 
 #[tokio::test]
 async fn exhausted_retries_return_unavailable() {
-    let servidor = Server::start(vec![Reply::error(500, "falhou")]).await;
-    let m = assemble(&servidor.url_base, 2, Duration::from_secs(5));
+    let server = Server::start(vec![Reply::error(500, "failed")]).await;
+    let m = assemble(&server.url_base, 2, Duration::from_secs(5));
 
-    let error = m.client.stream(question("oi")).await.err().expect("falha");
+    let error = m.client.stream(question("hi")).await.err().expect("fails");
     assert_eq!(
         error,
         LlmError::Unavailable {
-            tentativas: 3,
+            attempts: 3,
             last_error: "HTTP 500".into()
         }
     );
-    assert_eq!(servidor.requests().len(), 3);
+    assert_eq!(server.requests().len(), 3);
 }
 
 #[tokio::test]
 async fn timeout_returns_timed_out_without_retry() {
-    let servidor = Server::start(vec![
+    let server = Server::start(vec![
         Reply::ok(sse(&["[DONE]"])).with_delay(Duration::from_secs(3)),
         Reply::ok(sse(&["[DONE]"])),
     ])
     .await;
-    let m = assemble(&servidor.url_base, 2, Duration::from_secs(1));
+    let m = assemble(&server.url_base, 2, Duration::from_secs(1));
 
-    let error = m.client.stream(question("oi")).await.err().expect("expira");
+    let error = m
+        .client
+        .stream(question("hi"))
+        .await
+        .err()
+        .expect("expires");
     assert_eq!(error, LlmError::TimedOut { seconds: 1 });
-    assert_eq!(
-        servidor.requests().len(),
-        1,
-        "timeout não pode ser retentado"
-    );
+    assert_eq!(server.requests().len(), 1, "timeout cannot be retried");
 }
 
 #[tokio::test]
 async fn cancel_mid_stream_closes_and_releases_slots() {
-    let servidor = Server::start(vec![
+    let server = Server::start(vec![
         Reply::ok(sse(&[
-            r#"{"choices":[{"index":0,"delta":{"content":"Começando"},"finish_reason":null}]}"#,
+            r#"{"choices":[{"index":0,"delta":{"content":"Starting"},"finish_reason":null}]}"#,
         ]))
         .keep_open(),
     ])
     .await;
-    let m = assemble(&servidor.url_base, 0, Duration::from_secs(30));
-    let request = question("conta uma história longa");
+    let m = assemble(&server.url_base, 0, Duration::from_secs(30));
+    let request = question("tell me a long story");
     let cancellation = request.cancellation.clone();
 
     let mut event_stream = m.client.stream(request).await.expect("abre");
@@ -264,99 +265,99 @@ async fn cancel_mid_stream_closes_and_releases_slots() {
         event_stream
             .next()
             .await
-            .expect("há evento")
-            .expect("sem erro"),
-        LlmEvent::Texto("Começando".into())
+            .expect("there is an event")
+            .expect("no error"),
+        LlmEvent::Text("Starting".into())
     );
     assert_eq!(
         m.limiter.available_globally(),
         3,
-        "a chamada segura uma vaga global"
+        "the call holds a global slot"
     );
 
     cancellation.cancel();
     let next_item = tokio::time::timeout(Duration::from_secs(2), event_stream.next())
         .await
-        .expect("cancelamento não pode ficar pendurado");
+        .expect("cancellation cannot hang");
     assert_eq!(next_item, Some(Err(LlmError::Cancelled)));
     assert!(
         event_stream.next().await.is_none(),
-        "depois do cancelamento o stream acaba"
+        "after the cancellation the stream ends"
     );
     assert_eq!(
         m.limiter.available_globally(),
         4,
-        "as vagas voltam depois do cancelamento"
+        "the slots come back after the cancellation"
     );
     assert_eq!(
         m.metrics.llm_errors.value(),
         0,
-        "cancelamento não conta como erro"
+        "cancellation does not count as an error"
     );
 }
 
 #[tokio::test]
 async fn truncated_response_becomes_error_and_is_not_repeated() {
-    let servidor = Server::start(vec![Reply::ok(sse(&[
-        r#"{"choices":[{"index":0,"delta":{"content":"Oi"},"finish_reason":null}]}"#,
+    let server = Server::start(vec![Reply::ok(sse(&[
+        r#"{"choices":[{"index":0,"delta":{"content":"Hi"},"finish_reason":null}]}"#,
     ]))])
     .await;
-    let m = assemble(&servidor.url_base, 2, Duration::from_secs(5));
+    let m = assemble(&server.url_base, 2, Duration::from_secs(5));
 
-    let event_stream = m.client.stream(question("oi")).await.expect("abre");
+    let event_stream = m.client.stream(question("hi")).await.expect("abre");
     let items = collect_stream(event_stream).await;
     assert_eq!(items.len(), 2);
-    assert_eq!(items[0], Ok(LlmEvent::Texto("Oi".into())));
+    assert_eq!(items[0], Ok(LlmEvent::Text("Hi".into())));
     assert!(matches!(items[1], Err(LlmError::InvalidResponse(_))));
     assert_eq!(
-        servidor.requests().len(),
+        server.requests().len(),
         1,
-        "depois de texto já enviado não pode repetir"
+        "after text already sent it cannot repeat"
     );
 }
 
 #[tokio::test]
 async fn request_ending_in_model_turn_leaves_when_rule_is_off() {
-    let servidor = Server::start(vec![Reply::ok(sse(&[
-        r#"{"choices":[{"index":0,"delta":{"content":"Oi"}}]}"#,
+    let server = Server::start(vec![Reply::ok(sse(&[
+        r#"{"choices":[{"index":0,"delta":{"content":"Hi"}}]}"#,
         r#"{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#,
         "[DONE]",
     ]))])
     .await;
-    let m = assemble_with_rule(&servidor.url_base, 0, Duration::from_secs(5), false);
+    let m = assemble_with_rule(&server.url_base, 0, Duration::from_secs(5), false);
     let request = request_with(vec![
-        Message::User(vec![Part::Texto("oi".into())]),
+        Message::User(vec![Part::Text("hi".into())]),
         Message::Assistant {
-            texto: "olá".into(),
+            text: "hello".into(),
             calls: vec![],
         },
     ]);
 
-    let event_stream = m.client.stream(request).await.expect("pedido aceito");
+    let event_stream = m.client.stream(request).await.expect("request accepted");
     let events = only_events(collect_stream(event_stream).await);
-    assert!(events.contains(&LlmEvent::Texto("Oi".into())), "{events:?}");
-    let sent = servidor.requests();
-    assert_eq!(sent.len(), 1, "o pedido tem de chegar ao servidor");
-    let messages = sent[0]["messages"].as_array().expect("lista");
-    assert_eq!(messages.last().expect("última")["role"], "assistant");
+    assert!(events.contains(&LlmEvent::Text("Hi".into())), "{events:?}");
+    let sent = server.requests();
+    assert_eq!(sent.len(), 1, "the request has to reach the server");
+    let messages = sent[0]["messages"].as_array().expect("list");
+    assert_eq!(messages.last().expect("last")["role"], "assistant");
 }
 
 #[tokio::test]
 async fn request_ending_in_model_turn_does_not_leave_process() {
-    let servidor = Server::start(vec![Reply::ok(sse(&["[DONE]"]))]).await;
-    let m = assemble(&servidor.url_base, 2, Duration::from_secs(5));
+    let server = Server::start(vec![Reply::ok(sse(&["[DONE]"]))]).await;
+    let m = assemble(&server.url_base, 2, Duration::from_secs(5));
     let request = request_with(vec![
-        Message::User(vec![Part::Texto("oi".into())]),
+        Message::User(vec![Part::Text("hi".into())]),
         Message::Assistant {
-            texto: "olá".into(),
+            text: "hello".into(),
             calls: vec![],
         },
     ]);
 
-    let error = m.client.stream(request).await.err().expect("recusado");
+    let error = m.client.stream(request).await.err().expect("refused");
     assert!(matches!(error, LlmError::InvalidRequest(_)));
     assert!(
-        servidor.requests().is_empty(),
-        "nada pode ser enviado ao gateway"
+        server.requests().is_empty(),
+        "nothing can be sent to the gateway"
     );
 }

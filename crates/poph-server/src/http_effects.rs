@@ -10,11 +10,11 @@ use serde_json::{Map, Value, json};
 
 use crate::flow_effects::DeliveryFailure;
 
-pub const CALENDAR_KIND: &str = "sincronizar_agenda";
+pub const CALENDAR_KIND: &str = "sync_calendar";
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
 const MAX_ERROR_BODY_BYTES: usize = 4 * 1024;
 const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
-const NOT_CONFIGURED: &str = "credencial do efeito HTTP ausente no ambiente";
+const NOT_CONFIGURED: &str = "HTTP effect credential missing in the environment";
 
 #[derive(Default)]
 pub struct HttpEffectRegistry {
@@ -30,7 +30,7 @@ pub struct HttpEffect {
 
 pub struct CalendarContext<'a> {
     pub org: OrgId,
-    pub ficha: RecordId,
+    pub case: RecordId,
     pub execution: ExecutionId,
     pub effect: EffectId,
     pub key: &'a str,
@@ -60,14 +60,14 @@ impl HttpEffectRegistry {
             .retry(reqwest::retry::never())
             .no_proxy()
             .build()
-            .map_err(|_| "não foi possível iniciar o cliente dos efeitos HTTP".to_owned())?;
+            .map_err(|_| "could not start the HTTP effects client".to_owned())?;
 
         let mut endpoints = HashMap::new();
         for (&org, definitions) in config {
             let mut org_endpoints = HashMap::new();
             for (kind, definition) in definitions {
                 if !HTTP_EFFECT_KINDS.contains(&kind.as_str()) {
-                    return Err(format!("tipo de efeito sem entrega HTTP: {kind}"));
+                    return Err(format!("effect type without HTTP delivery: {kind}"));
                 }
                 let url = Url::parse(&definition.url)
                     .ok()
@@ -79,11 +79,11 @@ impl HttpEffectRegistry {
                             && url.query().is_none()
                             && url.fragment().is_none()
                     })
-                    .ok_or_else(|| format!("endereço inválido para o efeito HTTP `{kind}`"))?;
+                    .ok_or_else(|| format!("invalid address for the HTTP effect `{kind}`"))?;
                 let authorization = match secret(&definition.authorization_env) {
                     Some(value) => {
                         let mut header = HeaderValue::from_str(value.expose()).map_err(|_| {
-                            format!("credencial inválida para o efeito HTTP `{kind}`")
+                            format!("invalid credential for the HTTP effect `{kind}`")
                         })?;
                         header.set_sensitive(true);
                         Some(header)
@@ -93,7 +93,7 @@ impl HttpEffectRegistry {
                             target: "poph_server::http_effects",
                             kind = %kind,
                             variable = %definition.authorization_env,
-                            "variável da credencial do efeito HTTP não definida: o efeito fica pendente até ela existir"
+                            "HTTP effect credential variable not defined: the effect stays pending until it exists"
                         );
                         None
                     }
@@ -148,7 +148,7 @@ impl HttpEffect {
             408 | 425 | 429 | 500..=599 => {
                 let code = error_code(response).await;
                 Err(DeliveryFailure::Transient(describe(
-                    "agenda: serviço indisponível",
+                    "schedule: service unavailable",
                     status,
                     code.as_deref(),
                 )))
@@ -156,13 +156,13 @@ impl HttpEffect {
             400..=499 => {
                 let code = error_code(response).await;
                 Err(DeliveryFailure::Permanent(describe(
-                    "agenda: serviço recusou o evento",
+                    "schedule: service refused the event",
                     status,
                     code.as_deref(),
                 )))
             }
             _ => Err(DeliveryFailure::Permanent(describe(
-                "agenda: resposta inesperada do serviço",
+                "schedule: unexpected service response",
                 status,
                 None,
             ))),
@@ -172,9 +172,9 @@ impl HttpEffect {
 
 fn transport_failure(error: &reqwest::Error) -> DeliveryFailure {
     if error.is_timeout() {
-        DeliveryFailure::Transient("agenda: tempo esgotado aguardando o serviço".to_owned())
+        DeliveryFailure::Transient("schedule: timed out waiting for the service".to_owned())
     } else {
-        DeliveryFailure::Transient("agenda: serviço indisponível (conexão)".to_owned())
+        DeliveryFailure::Transient("schedule: service unavailable (connection)".to_owned())
     }
 }
 
@@ -204,11 +204,11 @@ async fn error_code(mut response: reqwest::Response) -> Option<String> {
 
 pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<Vec<u8>, String> {
     let operation = payload
-        .get("operacao")
+        .get("operation")
         .and_then(Value::as_str)
-        .ok_or("sincronizar_agenda sem `operacao` no efeito")?;
+        .ok_or("sync_calendar without `operation` in the effect")?;
     if !matches!(operation, "create" | "update" | "remove") {
-        return Err(format!("operação de agenda desconhecida: `{operation}`"));
+        return Err(format!("unknown schedule operation: `{operation}`"));
     }
     let optional = |field: &str| {
         payload
@@ -223,7 +223,7 @@ pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<V
         "context".to_owned(),
         json!({
             "org_id": context.org.to_string(),
-            "ficha_id": context.ficha.to_string(),
+            "case_id": context.case.to_string(),
             "execution_id": context.execution.to_string(),
             "effect_id": context.effect.to_string(),
             "effect_key": context.key,
@@ -232,13 +232,13 @@ pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<V
     );
     body.insert("operation".to_owned(), json!(operation));
     if operation != "remove" {
-        let start = optional("inicio").ok_or("sincronizar_agenda sem `inicio` no efeito")?;
+        let start = optional("start").ok_or("sync_calendar without `start` in the effect")?;
         let mut event = Map::new();
         event.insert("start".to_owned(), json!(start));
         for (member, field) in [
-            ("end", "fim"),
-            ("title", "titulo"),
-            ("location", "local"),
+            ("end", "end"),
+            ("title", "title"),
+            ("location", "location"),
             ("executor_id", "executor"),
         ] {
             if let Some(value) = optional(field) {
@@ -248,9 +248,9 @@ pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<V
         body.insert("event".to_owned(), Value::Object(event));
     }
     let bytes = serde_json::to_vec(&Value::Object(body))
-        .map_err(|_| "não consegui montar o corpo da agenda".to_owned())?;
+        .map_err(|_| "could not build the schedule body".to_owned())?;
     if bytes.len() > MAX_BODY_BYTES {
-        return Err("corpo do efeito de agenda acima de 16 KiB".to_owned());
+        return Err("schedule effect body above 16 KiB".to_owned());
     }
     Ok(bytes)
 }

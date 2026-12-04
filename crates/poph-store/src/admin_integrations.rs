@@ -1,6 +1,6 @@
 use crate::{
     Store,
-    error::{Resultado, StoreError},
+    error::{StoreError, TransitionOutcome},
     model::Page,
 };
 use poph_types::{AgentId, DomainError, IntegrationId, OrgId};
@@ -12,8 +12,8 @@ pub struct IntegrationChange<'a> {
     pub version: u64,
     pub status: Option<&'a str>,
     pub state: Option<&'a str>,
-    pub configuracao: Option<&'a Value>,
-    pub segredos: Option<Option<&'a [u8]>>,
+    pub configuration: Option<&'a Value>,
+    pub secrets: Option<Option<&'a [u8]>>,
 }
 
 pub struct AdminIntegration {
@@ -23,7 +23,7 @@ pub struct AdminIntegration {
     pub connection_state: String,
     pub version: u64,
     pub has_secret: bool,
-    pub configuracao: Value,
+    pub configuration: Value,
     pub encrypted_secrets: Option<Vec<u8>>,
 }
 
@@ -35,10 +35,10 @@ impl std::fmt::Debug for AdminIntegration {
             .field("status", &self.status)
             .field("connection_state", &self.connection_state)
             .field("version", &self.version)
-            .field("tem_segredo", &self.has_secret)
-            .field("configuracao", &self.configuracao)
+            .field("has_secret", &self.has_secret)
+            .field("configuration", &self.configuration)
             .field(
-                "segredos_cifrados",
+                "encrypted_secrets",
                 &self.encrypted_secrets.as_ref().map(|_| "…"),
             )
             .finish()
@@ -46,7 +46,7 @@ impl std::fmt::Debug for AdminIntegration {
 }
 
 fn row(r: &Row<'_>) -> rusqlite::Result<AdminIntegration> {
-    let configuracao: String = r.get(6)?;
+    let configuration: String = r.get(6)?;
     Ok(AdminIntegration {
         id: r.get(0)?,
         kind: r.get(1)?,
@@ -54,7 +54,7 @@ fn row(r: &Row<'_>) -> rusqlite::Result<AdminIntegration> {
         connection_state: r.get(3)?,
         version: r.get::<_, i64>(4)? as u64,
         has_secret: r.get(5)?,
-        configuracao: serde_json::from_str(&configuracao)
+        configuration: serde_json::from_str(&configuration)
             .unwrap_or_else(|_| Value::Object(Default::default())),
         encrypted_secrets: r.get(7)?,
     })
@@ -66,7 +66,7 @@ impl Store {
         org: OrgId,
         agent: AgentId,
         page: Page,
-    ) -> Resultado<Vec<AdminIntegration>> {
+    ) -> TransitionOutcome<Vec<AdminIntegration>> {
         self.agents().get(org, agent)?;
         self.read(|conn| {
             let mut q = conn.prepare(&format!("SELECT {COLUMNS} FROM integrations WHERE org_id=?1 AND agent_id=?2 AND (?3 IS NULL OR id>?3) ORDER BY id LIMIT ?4"))?;
@@ -79,9 +79,9 @@ impl Store {
         org: OrgId,
         agent: AgentId,
         id: IntegrationId,
-    ) -> Resultado<AdminIntegration> {
+    ) -> TransitionOutcome<AdminIntegration> {
         let item = self.read(|conn| Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM integrations WHERE org_id=?1 AND agent_id=?2 AND id=?3"),params![org.to_string(),agent.to_string(),id.to_string()],row).optional()?))?;
-        crate::readers::require(item, "integração", &id.to_string())
+        crate::readers::require(item, "integration", &id.to_string())
     }
     pub fn create_integration(
         &self,
@@ -89,7 +89,7 @@ impl Store {
         agent: AgentId,
         kind: String,
         status: String,
-    ) -> Resultado<AdminIntegration> {
+    ) -> TransitionOutcome<AdminIntegration> {
         self.create_integration_with_config(
             org,
             agent,
@@ -106,14 +106,14 @@ impl Store {
         agent: AgentId,
         kind: String,
         status: String,
-        configuracao: Value,
-        segredos: Option<Vec<u8>>,
-    ) -> Resultado<AdminIntegration> {
+        configuration: Value,
+        secrets: Option<Vec<u8>>,
+    ) -> TransitionOutcome<AdminIntegration> {
         self.agents().get(org, agent)?;
         let id = IntegrationId::generate();
         let now = self.now();
-        let configuracao = configuracao.to_string();
-        self.write(move |conn| { conn.execute("INSERT INTO integrations (id,org_id,agent_id,kind,status,config_json,secrets_enc,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8)",params![id.to_string(),org.to_string(),agent.to_string(),kind,status,configuracao,segredos,now])?; Ok(()) })?;
+        let configuration = configuration.to_string();
+        self.write(move |conn| { conn.execute("INSERT INTO integrations (id,org_id,agent_id,kind,status,config_json,secrets_enc,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8)",params![id.to_string(),org.to_string(),agent.to_string(),kind,status,configuration,secrets,now])?; Ok(()) })?;
         self.get_integration(org, agent, id)
     }
     pub fn update_integration(
@@ -122,19 +122,19 @@ impl Store {
         agent: AgentId,
         id: IntegrationId,
         change: IntegrationChange<'_>,
-    ) -> Resultado<AdminIntegration> {
+    ) -> TransitionOutcome<AdminIntegration> {
         let now = self.now();
         let IntegrationChange {
             version,
             status,
             state,
-            configuracao,
-            segredos,
+            configuration,
+            secrets,
         } = change;
         let status = status.map(str::to_owned);
         let state = state.map(str::to_owned);
-        let configuracao = configuracao.map(|value| value.to_string());
-        let (clear_secrets, segredos) = match segredos {
+        let configuration = configuration.map(|value| value.to_string());
+        let (clear_secrets, secrets) = match secrets {
             None => (false, None),
             Some(None) => (true, None),
             Some(Some(blob)) => (false, Some(blob.to_vec())),
@@ -142,11 +142,11 @@ impl Store {
         self.write(move |conn| {
             let n=conn.execute(
                 "UPDATE integrations SET status=COALESCE(?4,status), connection_state=COALESCE(?5,connection_state), config_json=COALESCE(?6,config_json), secrets_enc=CASE WHEN ?7 THEN NULL ELSE COALESCE(?8,secrets_enc) END, version=version+1, updated_at=?9 WHERE org_id=?1 AND agent_id=?2 AND id=?3 AND version=?10",
-                params![org.to_string(),agent.to_string(),id.to_string(),status,state,configuracao,clear_secrets,segredos,now,version as i64],
+                params![org.to_string(),agent.to_string(),id.to_string(),status,state,configuration,clear_secrets,secrets,now,version as i64],
             )?;
             if n==0 {
                 let current: Option<i64>=conn.query_row("SELECT version FROM integrations WHERE org_id=?1 AND agent_id=?2 AND id=?3",params![org.to_string(),agent.to_string(),id.to_string()],|r|r.get(0)).optional()?;
-                return Err(StoreError::Domain(match current {Some(current)=>DomainError::VersionConflict{entity:"integração",id:id.to_string(),expected:version,current:current as u64},None=>DomainError::NotFound{entity:"integração",id:id.to_string()}}));
+                return Err(StoreError::Domain(match current {Some(current)=>DomainError::VersionConflict{entity:"integration",id:id.to_string(),expected:version,current:current as u64},None=>DomainError::NotFound{entity:"integration",id:id.to_string()}}));
             }
             Ok(())
         })?;
@@ -157,7 +157,7 @@ impl Store {
         org: OrgId,
         agent: AgentId,
         id: IntegrationId,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         self.write(move |conn| {
             let n = conn.execute(
                 "DELETE FROM integrations WHERE org_id=?1 AND agent_id=?2 AND id=?3",
@@ -165,7 +165,7 @@ impl Store {
             )?;
             if n == 0 {
                 return Err(StoreError::Domain(DomainError::NotFound {
-                    entity: "integração",
+                    entity: "integration",
                     id: id.to_string(),
                 }));
             }
@@ -179,7 +179,7 @@ impl Store {
         &self,
         org: OrgId,
         integration: IntegrationId,
-    ) -> Resultado<Option<crate::model::ChannelIntegration>> {
+    ) -> TransitionOutcome<Option<crate::model::ChannelIntegration>> {
         let org_text = org.to_string();
         let integration_text = integration.to_string();
         let found = self.read(move |conn| {
@@ -213,7 +213,7 @@ impl Store {
         org: OrgId,
         integration: IntegrationId,
         state: &str,
-    ) -> Resultado<bool> {
+    ) -> TransitionOutcome<bool> {
         let now = self.now();
         let org_text = org.to_string();
         let integration_text = integration.to_string();

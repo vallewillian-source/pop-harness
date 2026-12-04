@@ -6,7 +6,7 @@ import "../styles/chat-test.css";
 
 export type PreviewImage = {
     origin: FileOrigin;
-    estado: "carregando" | "pronta" | "erro";
+    state: "carregando" | "pronta" | "erro";
     src: string | null;
     error: string | null;
 };
@@ -27,23 +27,23 @@ export function PreviewFileTest({ preview, onClose, onTryNew }: Props) {
             }}
             title={
                 preview
-                    ? t("testChat.previewTitle", { name: preview.origin.nome })
+                    ? t("testChat.previewTitle", { name: preview.origin.name })
                     : t("testChat.previewTitlePlain")
             }
             description={
-                preview?.origin.de === "agente"
+                preview?.origin.from === "agent"
                     ? t("testChat.previewFromAgent")
                     : t("testChat.previewFromClient")
             }
             closeLabel={t("testChat.previewClose")}
             size="lg"
         >
-            {preview?.estado === "carregando" && (
+            {preview?.state === "carregando" && (
                 <p className="poph-preview-file__state" role="status">
                     {t("testChat.previewLoading")}
                 </p>
             )}
-            {preview?.estado === "erro" && (
+            {preview?.state === "erro" && (
                 <SofaBanner tone="danger" title={t("testChat.previewErrorTitle")}>
                     <p>{preview.error}</p>
                     <SofaButton variant="secondary" onClick={onTryNew}>
@@ -51,14 +51,14 @@ export function PreviewFileTest({ preview, onClose, onTryNew }: Props) {
                     </SofaButton>
                 </SofaBanner>
             )}
-            {preview?.estado === "pronta" && preview.src && (
+            {preview?.state === "pronta" && preview.src && (
                 <img
                     className="poph-preview-file__image"
                     src={preview.src}
                     alt={
-                        preview.origin.de === "agente"
-                            ? t("testChat.imageFromAgent", { name: preview.origin.nome })
-                            : t("testChat.imageFromClient", { name: preview.origin.nome })
+                        preview.origin.from === "agent"
+                            ? t("testChat.imageFromAgent", { name: preview.origin.name })
+                            : t("testChat.imageFromClient", { name: preview.origin.name })
                     }
                 />
             )}

@@ -1,6 +1,6 @@
 [package]
 name = "poph-evolution"
-description = "Cliente HTTP da EvolutionAPI (WhatsApp) no POP Harness: as operações da instância, envio de texto e de arquivo, download de mídia recebida e o manifesto do canal (HR-26a)."
+description = "EvolutionAPI (WhatsApp) HTTP client in POP Harness: the instance operations, text and file sending, download of received media and the channel manifest (HR-26a)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

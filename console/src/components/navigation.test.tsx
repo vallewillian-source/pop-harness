@@ -1,11 +1,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { useEffect } from "react";
 import { NavItemEntry, Rail } from "../components/Rail";
-import type { Agente } from "../api/agents";
+import type { Agent } from "../api/agents";
 import {
     ITEMS_NAVIGATION,
     ITEMS_COCKPIT_AGENT,
@@ -13,7 +13,6 @@ import {
     type ItemNavigation,
 } from "../components/navigation";
 import { GuardChangesProvider, useGuardChanges } from "../components/GuardChanges";
-import { setLocale } from "../i18n";
 import { SessionProvider } from "../session/Session";
 import { FakeServer, apiError } from "../testing/server";
 import AppSource from "../App.tsx?raw";
@@ -32,7 +31,7 @@ const CONTEXT_EMPTY: ContextNavigation = { orgId: null, agentId: null, totalOrgs
 
 function item(label: string): ItemNavigation {
     const finding = ITEMS_NAVIGATION.find((candidate) => candidate.caption === label);
-    if (!finding) throw new Error(`item de navegação ausente: ${label}`);
+    if (!finding) throw new Error(`missing navigation item: ${label}`);
     return finding;
 }
 
@@ -69,7 +68,7 @@ function buildRail(
     options: {
         dirty?: boolean;
         onOpenShortcuts?: () => void;
-        agents?: Agente[];
+        agents?: Agent[];
         compact?: boolean;
     } = {},
 ) {
@@ -91,8 +90,8 @@ function buildRail(
 }
 
 const TWO_ORGS = [
-    { id: "org_1", name: "Loja Antiga", slug: "loja-antiga", status: "active" },
-    { id: "org_2", name: "Clínica Nova", slug: "clinica-nova", status: "inactive" },
+    { id: "org_1", name: "Old Market", slug: "old-market", status: "active" },
+    { id: "org_2", name: "New Clinic", slug: "new-clinic", status: "inactive" },
 ];
 
 beforeEach(() => {
@@ -104,24 +103,24 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe("lista de navegação", () => {
-    it("tem os grupos e itens do PRD, na ordem do desenho", () => {
+describe("navigation list", () => {
+    it("has the PRD groups and items, in the drawing order", () => {
         expect(ITEMS_NAVIGATION.map((entry) => entry.caption)).toEqual([
-            "Organizações",
-            "Estrutura",
-            "Produtos e catálogo",
-            "Agentes",
-            "Modelo e Jev",
-            "Inspeção de turnos",
-            "Chat de teste",
-            "WhatsApp e canais",
+            "Organizations",
+            "Structure",
+            "Products and catalog",
+            "Agents",
+            "Model and Jev",
+            "Turn inspection",
+            "Test chat",
+            "WhatsApp and channels",
             "Matrix (Element)",
-            "Plugins e extensões",
-            "Saúde da instância",
+            "Plugins and extensions",
+            "Instance health",
         ]);
     });
 
-    it("não tem mais Cluster nem Importar / exportar", () => {
+    it("no longer has Cluster or Import / export", () => {
         const labels = ITEMS_NAVIGATION.map((entry) => entry.caption);
         expect(labels).not.toContain("Cluster");
         expect(labels).not.toContain("Importar / exportar");
@@ -131,33 +130,33 @@ describe("lista de navegação", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs");
 
-        expect(screen.getByText("TENANTS E RECURSOS")).toBeInTheDocument();
-        expect(screen.getByText("RUNTIME E MOTOR")).toBeInTheDocument();
-        expect(screen.getByText("SISTEMA")).toBeInTheDocument();
+        expect(screen.getByText("TENANTS AND RESOURCES")).toBeInTheDocument();
+        expect(screen.getByText("RUNTIME AND ENGINE")).toBeInTheDocument();
+        expect(screen.getByText("SYSTEM")).toBeInTheDocument();
         expect(screen.queryByText("Cluster")).toBeNull();
         expect(screen.queryByText("Importar / exportar")).toBeNull();
     });
 });
 
 describe("itens do menu", () => {
-    it("desabilita item que exige organização quando não há organização na URL", () => {
+    it("disables an item that requires an organization when there is none in the URL", () => {
         render(
             <MemoryRouter>
-                <NavItemEntry item={item("Estrutura")} context={CONTEXT_EMPTY} />
+                <NavItemEntry item={item("Structure")} context={CONTEXT_EMPTY} />
             </MemoryRouter>,
         );
 
-        expect(screen.queryByRole("link", { name: /Estrutura/ })).toBeNull();
-        const button = screen.getByRole("button", { name: /Estrutura/ });
+        expect(screen.queryByRole("link", { name: /Structure/ })).toBeNull();
+        const button = screen.getByRole("button", { name: /Structure/ });
         expect(button).toBeDisabled();
-        expect(button).not.toHaveTextContent("em breve");
+        expect(button).not.toHaveTextContent("coming soon");
     });
 
-    it("vira link para a rota da organização quando ela está na URL", () => {
+    it("becomes a link to the organization route when it is in the URL", () => {
         const cases: [string, string][] = [
-            ["Estrutura", "/orgs/org_1/structure"],
-            ["Produtos e catálogo", "/orgs/org_1/products"],
-            ["Agentes", "/orgs/org_1/agents"],
+            ["Structure", "/orgs/org_1/structure"],
+            ["Products and catalog", "/orgs/org_1/products"],
+            ["Agents", "/orgs/org_1/agents"],
         ];
         for (const [label, route] of cases) {
             const rendered = render(
@@ -173,83 +172,83 @@ describe("itens do menu", () => {
         }
     });
 
-    it("Modelo e Jev fica desabilitado sem agente na URL", () => {
+    it("Model and Jev stays disabled with no agent in the URL", () => {
         render(
             <MemoryRouter>
                 <NavItemEntry
-                    item={item("Modelo e Jev")}
+                    item={item("Model and Jev")}
                     context={{ orgId: "org_1", agentId: null, totalOrgs: null }}
                 />
             </MemoryRouter>,
         );
 
-        expect(screen.queryByRole("link", { name: /Modelo e Jev/ })).toBeNull();
-        expect(screen.getByRole("button", { name: /Modelo e Jev/ })).toBeDisabled();
+        expect(screen.queryByRole("link", { name: /Model and Jev/ })).toBeNull();
+        expect(screen.getByRole("button", { name: /Model and Jev/ })).toBeDisabled();
     });
 
-    it("Modelo e Jev com agente na URL é link para a aba real do agente", () => {
+    it("Model and Jev with an agent in the URL is a link to the real agent tab", () => {
         render(
             <MemoryRouter>
                 <NavItemEntry
-                    item={item("Modelo e Jev")}
+                    item={item("Model and Jev")}
                     context={{ orgId: "org_1", agentId: "agt_1", totalOrgs: null }}
                 />
             </MemoryRouter>,
         );
 
-        expect(screen.getByRole("link", { name: "Modelo e Jev" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Model and Jev" })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents/agt_1/model-jev",
         );
     });
 
-    it("item sem exigência continua link sem organização aberta", () => {
+    it("an item with no requirement stays a link with no organization open", () => {
         render(
             <MemoryRouter>
-                <NavItemEntry item={item("Organizações")} context={CONTEXT_EMPTY} />
+                <NavItemEntry item={item("Organizations")} context={CONTEXT_EMPTY} />
             </MemoryRouter>,
         );
 
-        expect(screen.getByRole("link", { name: /Organizações/ })).toHaveAttribute("href", "/orgs");
+        expect(screen.getByRole("link", { name: /Organizations/ })).toHaveAttribute("href", "/orgs");
     });
 
-    it("item em breve não navega mesmo com organização aberta", async () => {
+    it("a coming-soon item does not navigate even with an organization open", async () => {
         const user = userEvent.setup();
         render(
             <MemoryRouter initialEntries={["/orgs/org_1"]}>
                 <NavItemEntry
-                    item={item("Plugins e extensões")}
+                    item={item("Plugins and extensions")}
                     context={{ orgId: "org_1", agentId: null, totalOrgs: null }}
                 />
                 <Probe />
             </MemoryRouter>,
         );
 
-        expect(screen.queryByRole("link", { name: /Plugins e extensões/ })).toBeNull();
-        const button = screen.getByRole("button", { name: /Plugins e extensões/ });
+        expect(screen.queryByRole("link", { name: /Plugins and extensions/ })).toBeNull();
+        const button = screen.getByRole("button", { name: /Plugins and extensions/ });
         expect(button).toBeDisabled();
-        expect(button).toHaveTextContent("em breve");
+        expect(button).toHaveTextContent("coming soon");
 
         await user.click(button);
         expect(screen.getByTestId("path")).toHaveTextContent("/orgs/org_1");
     });
 
-    it("contador de Organizações mostra o total da sessão", () => {
+    it("the Organizations counter shows the session total", () => {
         render(
             <MemoryRouter>
                 <NavItemEntry
-                    item={item("Organizações")}
+                    item={item("Organizations")}
                     context={{ orgId: null, agentId: null, totalOrgs: 7 }}
                 />
             </MemoryRouter>,
         );
 
-        expect(screen.getByRole("link", { name: /Organizações/ })).toHaveTextContent("7");
+        expect(screen.getByRole("link", { name: /Organizations/ })).toHaveTextContent("7");
     });
 });
 
 describe("CN-02: agentes sob o item Agentes", () => {
-    function agent(partial: Partial<Agente> & Pick<Agente, "id" | "name">): Agente {
+    function agent(partial: Partial<Agent> & Pick<Agent, "id" | "name">): Agent {
         return {
             org_id: "org_1",
             slug: partial.id,
@@ -265,16 +264,16 @@ describe("CN-02: agentes sob o item Agentes", () => {
     }
 
     const AGENTS = [
-        agent({ id: "agt_1", name: "Atendente", slug: "atendente", status: "active" }),
+        agent({ id: "agt_1", name: "Attendant", slug: "atendente", status: "active" }),
         agent({ id: "agt_2", name: "Patinhas", slug: "patinhas", status: "inactive" }),
-        agent({ id: "agt_3", name: "Arquivado", slug: "arquivado", status: "archived" }),
+        agent({ id: "agt_3", name: "Archived", slug: "arquivado", status: "archived" }),
     ];
 
-    it("lista os agentes da organização logo abaixo de Agentes, com a bolinha do status", () => {
+    it("lists the organization agents right below Agents, with the status dot", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { agents: AGENTS });
 
-        expect(screen.getByRole("link", { name: /Atendente/ })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: /Attendant/ })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents/agt_1/instructions",
         );
@@ -282,23 +281,23 @@ describe("CN-02: agentes sob o item Agentes", () => {
             "href",
             "/orgs/org_1/agents/agt_2/instructions",
         );
-        expect(screen.getByRole("link", { name: /Arquivado/ })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: /Archived/ })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents/agt_3/instructions",
         );
     });
 
-    it("a bolinha é verde no agente ativo e cinza nos demais, com o status no title", () => {
+    it("the dot is green on the active agent and grey on the others, with the status in the title", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { agents: AGENTS });
 
-        expect(screen.getByTitle("Ativo")).toHaveClass("poph-rail__agent-dot--active");
-        expect(screen.getByTitle("Inativo")).toHaveClass("poph-rail__agent-dot--idle");
-        expect(screen.getByTitle("Arquivado")).toHaveClass("poph-rail__agent-dot--idle");
-        expect(screen.getByLabelText("Ativo")).toBe(screen.getByTitle("Ativo"));
+        expect(screen.getByTitle("Active")).toHaveClass("poph-rail__agent-dot--active");
+        expect(screen.getByTitle("Inactive")).toHaveClass("poph-rail__agent-dot--idle");
+        expect(screen.getByTitle("Archived")).toHaveClass("poph-rail__agent-dot--idle");
+        expect(screen.getByLabelText("Active")).toBe(screen.getByTitle("Active"));
     });
 
-    it("status desconhecido cai no cinza com o próprio texto", () => {
+    it("an unknown status falls back to grey with its own text", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", {
             agents: [agent({ id: "agt_4", name: "Novo", status: "paused" })],
@@ -307,7 +306,7 @@ describe("CN-02: agentes sob o item Agentes", () => {
         expect(screen.getByTitle("paused")).toHaveClass("poph-rail__agent-dot--idle");
     });
 
-    it("clicar no agente leva direto para as Instruções dele", async () => {
+    it("clicking the agent goes straight to its Instructions", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { agents: AGENTS });
@@ -319,130 +318,130 @@ describe("CN-02: agentes sob o item Agentes", () => {
         );
     });
 
-    it("no modo foco o menu não lista os agentes", () => {
+    it("in focus mode the menu does not list the agents", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { agents: AGENTS, compact: true });
 
-        expect(screen.queryByRole("link", { name: /Atendente/ })).toBeNull();
-        expect(screen.queryByTitle("Ativo")).toBeNull();
+        expect(screen.queryByRole("link", { name: /Attendant/ })).toBeNull();
+        expect(screen.queryByTitle("Active")).toBeNull();
     });
 
-    it("organização sem agentes mantém o item Agentes e não cria subitem", () => {
+    it("an organization with no agents keeps the Agents item and creates no subitem", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { agents: [] });
 
-        expect(screen.getByRole("link", { name: "Agentes" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents",
         );
-        expect(screen.queryByTitle("Ativo")).toBeNull();
+        expect(screen.queryByTitle("Active")).toBeNull();
     });
 
-    it("sem organização aberta, o menu não lista agentes", () => {
+    it("with no organization open, the menu lists no agents", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs", { agents: AGENTS });
 
-        expect(screen.queryByRole("link", { name: /Atendente/ })).toBeNull();
+        expect(screen.queryByRole("link", { name: /Attendant/ })).toBeNull();
     });
 });
 
-describe("Saúde da instância (HR-48a)", () => {
-    it("com organização na URL, é link para a tela de operação, sem 'em breve'", () => {
+describe("Instance health (HR-48a)", () => {
+    it("with an organization in the URL, it is a link to the operation screen, with no 'coming soon'", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
-        const link = screen.getByRole("link", { name: /Saúde da instância/ });
+        const link = screen.getByRole("link", { name: /Instance health/ });
         expect(link).toHaveAttribute("href", "/orgs/org_1/operacao");
-        expect(link).not.toHaveTextContent("em breve");
+        expect(link).not.toHaveTextContent("coming soon");
     });
 
-    it("sem organização na URL, fica desabilitada com o motivo, sem 'em breve'", () => {
+    it("with no organization in the URL, it stays disabled with the reason, with no 'coming soon'", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs");
 
-        const button = screen.getByRole("button", { name: /Saúde da instância/ });
+        const button = screen.getByRole("button", { name: /Instance health/ });
         expect(button).toBeDisabled();
-        expect(button).not.toHaveTextContent("em breve");
+        expect(button).not.toHaveTextContent("coming soon");
     });
 });
 
-describe('"em breve" aparece só nos itens que ainda não têm tela', () => {
-    it("com organização na URL, Estrutura, Produtos e Agentes são links sem 'em breve'", () => {
+describe("items with no screen yet show 'coming soon'", () => {
+    it("with an organization in the URL, Structure, Products and Agents are links with no 'coming soon'", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
-        for (const label of ["Estrutura", "Produtos e catálogo", "Agentes"]) {
+        for (const label of ["Structure", "Products and catalog", "Agents"]) {
             const link = screen.getByRole("link", { name: label });
-            expect(link).not.toHaveTextContent("em breve");
+            expect(link).not.toHaveTextContent("coming soon");
         }
     });
 
-    it("com agente na URL, Chat de teste é link para a aba do agente, sem 'em breve'", () => {
+    it("with an agent in the URL, Test chat is a link to the agent tab, with no 'coming soon'", () => {
         render(
             <MemoryRouter>
                 <NavItemEntry
-                    item={item("Chat de teste")}
+                    item={item("Test chat")}
                     context={{ orgId: "org_1", agentId: "agt_1", totalOrgs: null }}
                 />
             </MemoryRouter>,
         );
 
-        const link = screen.getByRole("link", { name: "Chat de teste" });
+        const link = screen.getByRole("link", { name: "Test chat" });
         expect(link).toHaveAttribute("href", "/orgs/org_1/agents/agt_1/test-chat");
-        expect(link).not.toHaveTextContent("em breve");
+        expect(link).not.toHaveTextContent("coming soon");
     });
 
-    it("com agente na URL, Modelo e Jev é link sem 'em breve'", () => {
+    it("with an agent in the URL, Model and Jev is a link with no 'coming soon'", () => {
         render(
             <MemoryRouter>
                 <NavItemEntry
-                    item={item("Modelo e Jev")}
+                    item={item("Model and Jev")}
                     context={{ orgId: "org_1", agentId: "agt_1", totalOrgs: null }}
                 />
             </MemoryRouter>,
         );
 
-        const link = screen.getByRole("link", { name: "Modelo e Jev" });
+        const link = screen.getByRole("link", { name: "Model and Jev" });
         expect(link).toHaveAttribute("href", "/orgs/org_1/agents/agt_1/model-jev");
-        expect(link).not.toHaveTextContent("em breve");
+        expect(link).not.toHaveTextContent("coming soon");
     });
 
-    it("sem organização na URL, os itens que dependem dela ficam desabilitados sem 'em breve' e com o motivo", () => {
+    it("with no organization in the URL, the items that depend on it stay disabled, with no 'coming soon' and with the reason", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs");
 
         for (const label of [
-            "Estrutura",
-            "Produtos e catálogo",
-            "Agentes",
-            "Modelo e Jev",
-            "Chat de teste",
-            "Saúde da instância",
+            "Structure",
+            "Products and catalog",
+            "Agents",
+            "Model and Jev",
+            "Test chat",
+            "Instance health",
             "Matrix (Element)",
         ]) {
             const button = screen.getByRole("button", { name: new RegExp(label.replace(/[()]/g, "\\$&")) });
             expect(button).toBeDisabled();
-            expect(button).not.toHaveTextContent("em breve");
+            expect(button).not.toHaveTextContent("coming soon");
         }
-        expect(screen.getAllByTitle("Requer uma organização aberta")).toHaveLength(7);
+        expect(screen.getAllByTitle("Requires an open organization")).toHaveLength(7);
     });
 
-    it("com organização mas sem agente, Modelo e Jev fica desabilitado com o motivo do agente", () => {
+    it("with an organization but no agent, Model and Jev stays disabled with the agent reason", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
-        const button = screen.getByRole("button", { name: /Modelo e Jev/ });
+        const button = screen.getByRole("button", { name: /Model and Jev/ });
         expect(button).toBeDisabled();
-        expect(button).not.toHaveTextContent("em breve");
-        const reasons = screen.getAllByTitle("Requer um agente aberto");
-        expect(reasons.some((motivo) => motivo.contains(button))).toBe(true);
+        expect(button).not.toHaveTextContent("coming soon");
+        const reasons = screen.getAllByTitle("Requires an open agent");
+        expect(reasons.some((reason) => reason.contains(button))).toBe(true);
     });
 
-    it("itens de estado emBreve continuam desabilitados e com 'em breve', mesmo com organização aberta", () => {
+    it("coming-soon items stay disabled and with 'coming soon', even with an organization open", () => {
         for (const label of [
-            "Inspeção de turnos",
-            "WhatsApp e canais",
-            "Plugins e extensões",
+            "Turn inspection",
+            "WhatsApp and channels",
+            "Plugins and extensions",
         ]) {
             const rendered = render(
                 <MemoryRouter>
@@ -456,102 +455,102 @@ describe('"em breve" aparece só nos itens que ainda não têm tela', () => {
                 name: new RegExp(label.replace(/[()]/g, "\\$&")),
             });
             expect(button).toBeDisabled();
-            expect(button).toHaveTextContent("em breve");
+            expect(button).toHaveTextContent("coming soon");
             rendered.unmount();
         }
     });
 });
 
-describe("menu montado com a sessão", () => {
-    it("sem org na URL, Estrutura, Produtos e catálogo, Agentes e Modelo e Jev ficam desabilitados", () => {
+describe("menu mounted with the session", () => {
+    it("with no org in the URL, Structure, Products and catalog, Agents and Model and Jev stay disabled", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs");
 
-        for (const label of ["Estrutura", "Produtos e catálogo", "Agentes", "Modelo e Jev", "Chat de teste"]) {
+        for (const label of ["Structure", "Products and catalog", "Agents", "Model and Jev", "Test chat"]) {
             expect(screen.getByRole("button", { name: new RegExp(label.replace(/[()]/g, "\\$&")) })).toBeDisabled();
         }
     });
 
-    it("com org na URL, os links de organização apontam para a rota certa", () => {
+    it("with an org in the URL, the organization links point to the right route", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
-        expect(screen.getByRole("link", { name: "Estrutura" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Structure" })).toHaveAttribute(
             "href",
             "/orgs/org_1/structure",
         );
-        expect(screen.getByRole("link", { name: "Produtos e catálogo" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Products and catalog" })).toHaveAttribute(
             "href",
             "/orgs/org_1/products",
         );
-        expect(screen.getByRole("link", { name: "Agentes" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents",
         );
     });
 
-    it("com agente na URL, o rail é o cockpit do agente, e não os grupos de organização", () => {
+    it("with an agent in the URL, the rail is the agent cockpit, not the organization groups", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/agents/agt_1/instructions");
 
-        expect(screen.getByRole("link", { name: "Modelo & Parâmetros (Jev)" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Model & Parameters (Jev)" })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents/agt_1/model-jev",
         );
-        expect(screen.queryByText("TENANTS E RECURSOS")).toBeNull();
+        expect(screen.queryByText("TENANTS AND RESOURCES")).toBeNull();
     });
 
-    it("com organização aberta o menu não tem Organizações e o item ativo é o da tela", () => {
+    it("with an organization open the menu has no Organizations and the active item is the screen one", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
-        expect(screen.getByRole("link", { name: "Estrutura" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Structure" })).toHaveAttribute(
             "aria-current",
             "page",
         );
         expect(screen.queryByRole("link", { name: /^Organizações/ })).toBeNull();
     });
 
-    it("marca Organizações quando a tela é a lista", () => {
+    it("marks Organizations when the screen is the list", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs");
 
-        expect(screen.getByRole("link", { name: /Organizações/ })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: /Organizations/ })).toHaveAttribute(
             "aria-current",
             "page",
         );
     });
 
-    it("mostra o total de organizações da sessão no contador", () => {
+    it("shows the session organization total in the counter", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs");
 
-        expect(screen.getByRole("link", { name: /Organizações/ })).toHaveTextContent("2");
+        expect(screen.getByRole("link", { name: /Organizations/ })).toHaveTextContent("2");
     });
 
-    it("o seletor mostra a organização aberta e lista as que o token vê, com Administrar Organizações", async () => {
+    it("the selector shows the open organization and lists the ones the token sees, with Manage Organizations", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
-        const selector = screen.getByRole("combobox", { name: "Organização: Loja Antiga" });
-        expect(selector).toHaveTextContent("Loja Antiga");
+        const selector = screen.getByRole("combobox", { name: "Organization: Old Market" });
+        expect(selector).toHaveTextContent("Old Market");
         expect(screen.queryByRole("listbox")).toBeNull();
 
         await user.click(selector);
 
-        expect(screen.getByRole("listbox", { name: "Organizações disponíveis" })).toBeInTheDocument();
+        expect(screen.getByRole("listbox", { name: "Available organizations" })).toBeInTheDocument();
         expect(
             screen.getAllByRole("option")[0],
-        ).toHaveAccessibleName(/Administrar Organizações/);
-        expect(screen.getByRole("option", { name: /Loja Antiga/ })).toHaveAttribute(
+        ).toHaveAccessibleName(/Manage Organizations/);
+        expect(screen.getByRole("option", { name: /Old Market/ })).toHaveAttribute(
             "aria-current",
             "true",
         );
-        expect(screen.getByRole("option", { name: /Clínica Nova/ })).toBeInTheDocument();
+        expect(screen.getByRole("option", { name: /New Clinic/ })).toBeInTheDocument();
     });
 
-    it("na lista de organizações, o topo é o chip do cluster — e não o combobox", () => {
+    it("on the organization list, the top is the cluster chip — not the combobox", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs");
 
@@ -559,20 +558,20 @@ describe("menu montado com a sessão", () => {
         expect(chip).toBeInTheDocument();
         expect(chip.closest(".poph-rail__cluster")).toHaveAttribute(
             "title",
-            "POP Harness Cluster · instância respondendo",
+            "POP Harness Cluster · instance responding",
         );
         expect(screen.queryByRole("combobox")).toBeNull();
     });
 
-    it("com organização aberta, o topo volta a ser o combobox do seletor", () => {
+    it("with an organization open, the top is the selector combobox again", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
-        expect(screen.getByRole("combobox", { name: "Organização: Loja Antiga" })).toBeInTheDocument();
+        expect(screen.getByRole("combobox", { name: "Organization: Old Market" })).toBeInTheDocument();
         expect(screen.queryByText("POP Harness Cluster")).toBeNull();
     });
 
-    it("o ponto do chip acompanha a saúde: verde respondendo, vermelho degradada ou sem conexão", () => {
+    it("the chip dot follows the health: green responding, red degraded or offline", () => {
         prepareSession("global", TWO_ORGS);
 
         const point = () => {
@@ -586,77 +585,77 @@ describe("menu montado com a sessão", () => {
         stateHealth.current = { health: { version: "0.9.1" }, disconnected: false, degraded: false };
         expect(point()).toEqual({
             cssClass: "poph-rail__cluster-point",
-            title: "POP Harness Cluster · instância respondendo",
+            title: "POP Harness Cluster · instance responding",
         });
 
         stateHealth.current = { health: null, disconnected: false, degraded: true };
-        expect(point().title).toBe("POP Harness Cluster · instância degradada");
+        expect(point().title).toBe("POP Harness Cluster · instance degraded");
         expect(point().cssClass).toContain("poph-rail__cluster-point--alert");
 
         stateHealth.current = { health: null, disconnected: true, degraded: false };
-        expect(point().title).toBe("POP Harness Cluster · sem conexão com a instância");
+        expect(point().title).toBe("POP Harness Cluster · no connection to the instance");
         expect(point().cssClass).toContain("poph-rail__cluster-point--alert");
 
         stateHealth.current = { health: null, disconnected: false, degraded: false };
-        expect(point().title).toBe("POP Harness Cluster · verificando a instância");
+        expect(point().title).toBe("POP Harness Cluster · checking the instance");
         expect(point().cssClass).toContain("poph-rail__cluster-point--neutral");
 
         stateHealth.current = { health: { version: "0.9.1" }, disconnected: false, degraded: false };
     });
 
-    it("fora das telas de organização, sem organização aberta, diz Selecionar organização", () => {
+    it("outside the organization screens, with no organization open, says Select organization", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/");
 
-        expect(screen.getByRole("combobox")).toHaveTextContent("Selecionar organização");
+        expect(screen.getByRole("combobox")).toHaveTextContent("Select organization");
     });
 
-    it("sem nenhuma organização, o gatilho diz Nenhuma organização e o popover explica", async () => {
+    it("with no organization at all, the trigger says No organization and the popover explains", async () => {
         const user = userEvent.setup();
         prepareSession("global", []);
         buildRail("/orgs/org_1/structure");
 
         const selector = screen.getByRole("combobox");
-        expect(selector).toHaveTextContent("Nenhuma organização");
+        expect(selector).toHaveTextContent("No organization");
 
         await user.click(selector);
 
         expect(screen.queryByRole("option")).toBeNull();
-        expect(screen.getByRole("status")).toHaveTextContent("Nenhuma organização");
+        expect(screen.getByRole("status")).toHaveTextContent("No organization");
     });
 
-    it("com token de org, o gatilho mostra a própria organização e não abre a lista", async () => {
+    it("with an org token, the trigger shows its own organization and does not open the list", async () => {
         const user = userEvent.setup();
-        prepareSession("org", [{ id: "org_1", name: "Loja Antiga", slug: "loja-antiga" }]);
+        prepareSession("org", [{ id: "org_1", name: "Old Market", slug: "old-market" }]);
         buildRail("/orgs/org_1/structure");
 
         const selector = screen.getByRole("combobox");
         expect(selector).toBeDisabled();
-        expect(selector).toHaveTextContent("Loja Antiga");
+        expect(selector).toHaveTextContent("Old Market");
 
         await user.click(selector);
         expect(screen.queryByRole("listbox")).toBeNull();
     });
 
-    it("escolher outra organização sem alterações pendentes navega para ela", async () => {
+    it("choosing another organization with no pending changes navigates to it", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
         await user.click(screen.getByRole("combobox"));
-        await user.click(screen.getByRole("option", { name: /Clínica Nova/ }));
+        await user.click(screen.getByRole("option", { name: /New Clinic/ }));
 
         expect(screen.getByTestId("path")).toHaveTextContent("/orgs/org_2");
         expect(screen.queryByRole("listbox")).toBeNull();
     });
 
-    it("o primeiro item do combobox é Administrar Organizações e leva para a lista", async () => {
+    it("the first combobox item is Manage Organizations and goes to the list", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
         await user.click(screen.getByRole("combobox"));
-        const administrar = screen.getByRole("option", { name: /Administrar Organizações/ });
+        const administrar = screen.getByRole("option", { name: /Manage Organizations/ });
         expect(screen.getAllByRole("option")[0]).toBe(administrar);
 
         await user.click(administrar);
@@ -665,53 +664,53 @@ describe("menu montado com a sessão", () => {
         expect(screen.queryByRole("listbox")).toBeNull();
     });
 
-    it("Administrar Organizações com alterações pendentes pede confirmação antes de sair", async () => {
+    it("Manage Organizations with pending changes asks for confirmation before leaving", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { dirty: true });
 
         await user.click(screen.getByRole("combobox"));
-        await user.click(screen.getByRole("option", { name: /Administrar Organizações/ }));
+        await user.click(screen.getByRole("option", { name: /Manage Organizations/ }));
 
-        expect(await screen.findByText("Alterações não salvas")).toBeInTheDocument();
+        expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
         expect(screen.getByTestId("path")).toHaveTextContent("/orgs/org_1/structure");
     });
 
-    it("escolher a organização que já está aberta não navega", async () => {
+    it("choosing the organization already open does not navigate", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
         await user.click(screen.getByRole("combobox"));
-        await user.click(screen.getByRole("option", { name: /Loja Antiga/ }));
+        await user.click(screen.getByRole("option", { name: /Old Market/ }));
 
         expect(screen.getByTestId("path")).toHaveTextContent("/orgs/org_1/structure");
         expect(screen.queryByRole("listbox")).toBeNull();
     });
 
-    it("escolher outra organização com alterações pendentes pede confirmação antes de sair", async () => {
+    it("choosing another organization with pending changes asks for confirmation before leaving", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { dirty: true });
 
         await user.click(screen.getByRole("combobox"));
-        await user.click(screen.getByRole("option", { name: /Clínica Nova/ }));
+        await user.click(screen.getByRole("option", { name: /New Clinic/ }));
 
-        expect(await screen.findByText("Alterações não salvas")).toBeInTheDocument();
+        expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
         expect(screen.getByTestId("path")).toHaveTextContent("/orgs/org_1/structure");
     });
 
-    it("ao abrir, o foco vai para o campo de busca", async () => {
+    it("on open, the focus goes to the search field", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
         await user.click(screen.getByRole("combobox"));
 
-        expect(screen.getByRole("textbox", { name: /Filtrar organizações/ })).toHaveFocus();
+        expect(screen.getByRole("textbox", { name: /Filter organizations/ })).toHaveFocus();
     });
 
-    it("Esc fecha sem navegar e devolve o foco ao gatilho", async () => {
+    it("Esc closes without navigating and returns the focus to the trigger", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
@@ -724,7 +723,7 @@ describe("menu montado com a sessão", () => {
         expect(screen.getByTestId("path")).toHaveTextContent("/orgs/org_1/structure");
     });
 
-    it("clicar fora fecha o seletor sem devolver o foco", async () => {
+    it("clicking outside closes the selector without returning the focus", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
@@ -737,49 +736,49 @@ describe("menu montado com a sessão", () => {
         expect(screen.queryByRole("listbox")).toBeNull();
     });
 
-    it("digitar filtra por nome ou slug, sem diferenciar acento nem caixa", async () => {
+    it("typing filters by name or slug, ignoring accent and case", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
         await user.click(screen.getByRole("combobox"));
-        await user.type(screen.getByRole("textbox", { name: /Filtrar organizações/ }), "CLINICA");
+        await user.type(screen.getByRole("textbox", { name: /Filter organizations/ }), "CLINIC");
 
-        expect(screen.getByRole("option", { name: /Clínica Nova/ })).toBeInTheDocument();
-        expect(screen.queryByRole("option", { name: /Loja Antiga/ })).toBeNull();
-        expect(screen.queryByRole("option", { name: /Administrar Organizações/ })).toBeNull();
+        expect(screen.getByRole("option", { name: /New Clinic/ })).toBeInTheDocument();
+        expect(screen.queryByRole("option", { name: /Old Market/ })).toBeNull();
+        expect(screen.queryByRole("option", { name: /Manage Organizations/ })).toBeNull();
 
-        await user.clear(screen.getByRole("textbox", { name: /Filtrar organizações/ }));
-        await user.type(screen.getByRole("textbox", { name: /Filtrar organizações/ }), "loja-antiga");
-        expect(screen.getByRole("option", { name: /Loja Antiga/ })).toBeInTheDocument();
-        expect(screen.queryByRole("option", { name: /Clínica Nova/ })).toBeNull();
+        await user.clear(screen.getByRole("textbox", { name: /Filter organizations/ }));
+        await user.type(screen.getByRole("textbox", { name: /Filter organizations/ }), "old-market");
+        expect(screen.getByRole("option", { name: /Old Market/ })).toBeInTheDocument();
+        expect(screen.queryByRole("option", { name: /New Clinic/ })).toBeNull();
     });
 
-    it("busca sem resultado mostra a mensagem com o termo", async () => {
+    it("a search with no result shows the message with the term", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
         await user.click(screen.getByRole("combobox"));
-        await user.type(screen.getByRole("textbox", { name: /Filtrar organizações/ }), "xyz");
+        await user.type(screen.getByRole("textbox", { name: /Filter organizations/ }), "xyz");
 
         expect(screen.queryByRole("option")).toBeNull();
-        expect(screen.getByRole("status")).toHaveTextContent("Nenhuma organização encontrada para “xyz”");
+        expect(screen.getByRole("status")).toHaveTextContent("No organization found for “xyz”");
     });
 
-    it("setas e Enter percorrem a lista e abrem a organização escolhida, devolvendo o foco", async () => {
+    it("arrows and Enter walk the list and open the chosen organization, returning the focus", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
         await user.click(screen.getByRole("combobox"));
-        const campo = screen.getByRole("textbox", { name: /Filtrar organizações/ });
-        const administrar = screen.getByRole("option", { name: /Administrar Organizações/ });
-        const clinica = screen.getByRole("option", { name: /Clínica Nova/ });
+        const field = screen.getByRole("textbox", { name: /Filter organizations/ });
+        const administrar = screen.getByRole("option", { name: /Manage Organizations/ });
+        const clinica = screen.getByRole("option", { name: /New Clinic/ });
 
-        expect(campo).toHaveAttribute("aria-activedescendant", administrar.id);
+        expect(field).toHaveAttribute("aria-activedescendant", administrar.id);
         await user.keyboard("{ArrowDown}{ArrowDown}");
-        expect(campo).toHaveAttribute("aria-activedescendant", clinica.id);
+        expect(field).toHaveAttribute("aria-activedescendant", clinica.id);
         expect(clinica).toHaveAttribute("aria-selected", "true");
 
         await user.keyboard("{Enter}");
@@ -788,36 +787,36 @@ describe("menu montado com a sessão", () => {
         expect(screen.getByRole("combobox")).toHaveFocus();
     });
 
-    it("End e Home levam à última e à primeira opção, e a seta para baixo não passa do fim", async () => {
+    it("End and Home go to the last and the first option, and the down arrow does not go past the end", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
         await user.click(screen.getByRole("combobox"));
-        const campo = screen.getByRole("textbox", { name: /Filtrar organizações/ });
-        const administrar = screen.getByRole("option", { name: /Administrar Organizações/ });
-        const clinica = screen.getByRole("option", { name: /Clínica Nova/ });
+        const field = screen.getByRole("textbox", { name: /Filter organizations/ });
+        const administrar = screen.getByRole("option", { name: /Manage Organizations/ });
+        const clinica = screen.getByRole("option", { name: /New Clinic/ });
 
         await user.keyboard("{End}");
-        expect(campo).toHaveAttribute("aria-activedescendant", clinica.id);
+        expect(field).toHaveAttribute("aria-activedescendant", clinica.id);
         await user.keyboard("{ArrowDown}");
-        expect(campo).toHaveAttribute("aria-activedescendant", clinica.id);
+        expect(field).toHaveAttribute("aria-activedescendant", clinica.id);
         await user.keyboard("{Home}");
-        expect(campo).toHaveAttribute("aria-activedescendant", administrar.id);
+        expect(field).toHaveAttribute("aria-activedescendant", administrar.id);
     });
 
-    it("a situação de cada organização fica no nome acessível da opção", async () => {
+    it("each organization status stays in the accessible name of the option", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
         await user.click(screen.getByRole("combobox"));
 
-        expect(screen.getByRole("option", { name: /Loja Antiga/ })).toHaveAccessibleName(/Ativa/);
-        expect(screen.getByRole("option", { name: /Clínica Nova/ })).toHaveAccessibleName(/Inativa/);
+        expect(screen.getByRole("option", { name: /Old Market/ })).toHaveAccessibleName(/Active/);
+        expect(screen.getByRole("option", { name: /New Clinic/ })).toHaveAccessibleName(/Inactive/);
     });
 
-    it("o rodapé mostra a versão da instância e o botão de atalhos abre a lista", async () => {
+    it("the footer shows the instance version and the shortcuts button opens the list", async () => {
         const user = userEvent.setup();
         const onOpenShortcuts = vi.fn();
         prepareSession("global", TWO_ORGS);
@@ -826,7 +825,7 @@ describe("menu montado com a sessão", () => {
         expect(screen.getByText("POP Harness v0.9.1 · Rust")).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Atalhos" })).toBeNull();
 
-        await user.click(screen.getByRole("button", { name: "? atalhos" }));
+        await user.click(screen.getByRole("button", { name: "? shortcuts" }));
         expect(onOpenShortcuts).toHaveBeenCalledTimes(1);
     });
 
@@ -855,50 +854,50 @@ describe("menu montado com a sessão", () => {
             };
         }
 
-        it("expandido: mostra o chip do cluster na lista e o botão de recolher", async () => {
+        it("expanded: shows the cluster chip in the list and the collapse button", async () => {
             const user = userEvent.setup();
             const { onToggleCompact } = buildState(false);
 
             expect(screen.getByText("POP Harness Cluster")).toBeInTheDocument();
             expect(screen.getByText("POP Harness v0.9.1 · Rust")).toBeInTheDocument();
-            expect(screen.queryByRole("button", { name: "Expandir menu lateral" })).toBeNull();
+            expect(screen.queryByRole("button", { name: "Expand sidebar" })).toBeNull();
 
-            await user.click(screen.getByRole("button", { name: "Recolher menu lateral" }));
+            await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
             expect(onToggleCompact).toHaveBeenCalledTimes(1);
         });
 
-        it("em foco: o chip do cluster vira um tile de 32×32 com o nome no title", () => {
+        it("in focus: the cluster chip becomes a 32×32 tile with the name in the title", () => {
             buildState(true);
 
             const chip = screen.getByText("POP Harness Cluster").closest(".poph-rail__cluster");
             expect(chip).toHaveClass("poph-rail__cluster--compact");
-            expect(chip).toHaveAttribute("title", "POP Harness Cluster · instância respondendo");
+            expect(chip).toHaveAttribute("title", "POP Harness Cluster · instance responding");
             expect(screen.queryByText("POP Harness v0.9.1 · Rust")).toBeNull();
-            expect(screen.getByRole("button", { name: "Expandir menu lateral" })).toBeInTheDocument();
-            expect(screen.getByRole("link", { name: /Organizações/ })).toHaveAttribute(
+            expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+            expect(screen.getByRole("link", { name: /Organizations/ })).toHaveAttribute(
                 "title",
-                "Organizações",
+                "Organizations",
             );
         });
 
-        it("em foco: com organização aberta, o seletor vira um tile e o popover abre ao lado", async () => {
+        it("in focus: with an organization open, the selector becomes a tile and the popover opens beside it", async () => {
             const user = userEvent.setup();
             buildState(true, vi.fn(), "/orgs/org_1/structure");
 
             expect(screen.queryByText("POP Harness Cluster")).toBeNull();
             const selector = screen.getByRole("combobox");
-            expect(selector).toHaveAttribute("title", "Loja Antiga");
+            expect(selector).toHaveAttribute("title", "Old Market");
             expect(selector.closest(".poph-org-select")).toHaveClass("poph-org-select--compact");
 
             await user.click(selector);
             expect(screen.getByRole("listbox")).toBeInTheDocument();
         });
 
-        it("o botão que alterna continua alcançável por teclado nos dois estados", async () => {
+        it("the toggle button stays reachable by keyboard in both states", async () => {
             const user = userEvent.setup();
             const { onToggleCompact } = buildState(true);
 
-            const expandir = screen.getByRole("button", { name: "Expandir menu lateral" });
+            const expandir = screen.getByRole("button", { name: "Expand sidebar" });
             expandir.focus();
             expect(expandir).toHaveFocus();
             await user.keyboard("{Enter}");
@@ -907,8 +906,8 @@ describe("menu montado com a sessão", () => {
     });
 });
 
-describe("CF-07: seletor de agente no topo do rail", () => {
-    function agente(partial: Partial<Agente> & Pick<Agente, "id" | "name" | "slug">): Agente {
+describe("CF-07: agent selector at the top of the rail", () => {
+    function agent(partial: Partial<Agent> & Pick<Agent, "id" | "name" | "slug">): Agent {
         return {
             org_id: "org_1",
             description: "",
@@ -922,62 +921,62 @@ describe("CF-07: seletor de agente no topo do rail", () => {
         };
     }
 
-    const MATRIX = agente({
+    const MATRIX = agent({
         id: "agt_1",
-        name: "Atendente Matrix",
+        name: "Matrix Attendant",
         slug: "atendente-matrix",
         model: "gemini-3.8-flash",
         status: "active",
     });
-    const PATINHAS = agente({
+    const PATINHAS = agent({
         id: "agt_2",
         name: "Patinhas",
         slug: "patinhas",
         status: "inactive",
     });
-    const TRIAGEM = agente({
+    const TRIAGEM = agent({
         id: "agt_3",
         name: "Triagem",
         slug: "triagem",
         model: "gpt-6-sol",
         status: "active",
     });
-    const OUTSIDE_LIST = agente({
+    const OUTSIDE_LIST = agent({
         id: "agt_9",
-        name: "Agente Arquivado",
+        name: "Archived Agent",
         slug: "agente-arquivado",
         status: "archived",
     });
 
     function prepareServer(
         options: {
-            agents?: Agente[];
-            standalone?: { agente: Agente } | { failure: true };
+            agents?: Agent[];
+            standalone?: { agent: Agent } | { failure: true };
             failureList?: boolean;
         } = {},
     ) {
-        const servidor = new FakeServer();
+        const server = new FakeServer();
         const standalone = options.standalone;
-        if (standalone && "agente" in standalone) {
-            servidor.respond("GET", `/agents/${standalone.agente.id}`, {
+        if (standalone && "agent" in standalone) {
+            server.respond("GET", `/agents/${standalone.agent.id}`, {
                 status: 200,
-                body: standalone.agente,
+                body: standalone.agent,
             });
         } else if (standalone) {
-            servidor.respond("GET", "/agents/", () =>
-                apiError(404, "not_found", "agente não encontrado"),
+            server.respond("GET", "/agents/", () =>
+                apiError(404, "not_found", "agent not found"),
             );
         }
-        servidor.respond("GET", "/agents", () =>
+        server.respond("GET", "/agents", () =>
             options.failureList
-                ? apiError(500, "interno", "falha ao ler os agentes")
+                ? apiError(500, "internal", "could not read the agents")
                 : {
                       status: 200,
                       body: { items: options.agents ?? [MATRIX, PATINHAS, TRIAGEM], next_cursor: null },
                   },
         );
-        servidor.install();
-        return servidor;
+        server.install();
+        return server;
     }
 
     function build(path: string, compact = false) {
@@ -998,63 +997,63 @@ describe("CF-07: seletor de agente no topo do rail", () => {
         vi.unstubAllGlobals();
     });
 
-    it("mostra o link de volta para os agentes da organização", () => {
+    it("shows the link back to the organization agents", () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        expect(screen.getByRole("link", { name: "Agentes da Org" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Org Agents" })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents",
         );
     });
 
-    it("no lugar do seletor de organização, mostra o agente da URL com modelo e situação", async () => {
+    it("instead of the organization selector, shows the agent from the URL with model and status", async () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        const gatilho = await screen.findByRole("combobox", { name: "Agente: Atendente Matrix" });
-        expect(gatilho).toHaveTextContent("Atendente Matrix");
-        expect(gatilho).toHaveTextContent("gemini-3.8-flash · Ativo");
+        const trigger = await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" });
+        expect(trigger).toHaveTextContent("Matrix Attendant");
+        expect(trigger).toHaveTextContent("gemini-3.8-flash · Active");
         expect(screen.queryByText("POP Harness Cluster")).toBeNull();
-        expect(screen.queryByRole("combobox", { name: /^Organização:/ })).toBeNull();
+        expect(screen.queryByRole("combobox", { name: /^Organization:/ })).toBeNull();
     });
 
-    it("agente sem modelo próprio mostra o padrão do servidor e a situação", async () => {
+    it("an agent with no model of its own shows the server default and the status", async () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_2/files");
 
-        const gatilho = await screen.findByRole("combobox", { name: "Agente: Patinhas" });
-        expect(gatilho).toHaveTextContent("modelo padrão do servidor · Inativo");
+        const trigger = await screen.findByRole("combobox", { name: "Agent: Patinhas" });
+        expect(trigger).toHaveTextContent("server default model · Inactive");
     });
 
-    it("abre a lista dos agentes da organização com busca por nome", async () => {
+    it("opens the organization agent list with search by name", async () => {
         const user = userEvent.setup();
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        await user.click(await screen.findByRole("combobox", { name: "Agente: Atendente Matrix" }));
+        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
 
-        const campo = screen.getByRole("textbox", { name: /Filtrar agentes/ });
-        expect(campo).toHaveFocus();
+        const field = screen.getByRole("textbox", { name: /Filter agents/ });
+        expect(field).toHaveFocus();
         expect(screen.getAllByRole("option")).toHaveLength(3);
 
-        await user.type(campo, "TRIAGE");
-        expect(screen.getByRole("option", { name: /Triagem/ })).toBeInTheDocument();
+        await user.type(field, "TRIAGE");
+        expect(screen.getByRole("option", { name: /Triage/ })).toBeInTheDocument();
         expect(screen.queryByRole("option", { name: /Patinhas/ })).toBeNull();
 
-        await user.clear(campo);
-        await user.type(campo, "patinhas");
+        await user.clear(field);
+        await user.type(field, "patinhas");
         expect(screen.getByRole("option", { name: /Patinhas/ })).toBeInTheDocument();
-        expect(screen.queryByRole("option", { name: /Triagem/ })).toBeNull();
+        expect(screen.queryByRole("option", { name: /Triage/ })).toBeNull();
     });
 
-    it("marca o agente aberto com o check e não navega ao escolhê-lo", async () => {
+    it("marks the open agent with the check and does not navigate when choosing it", async () => {
         const user = userEvent.setup();
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        await user.click(await screen.findByRole("combobox", { name: "Agente: Atendente Matrix" }));
-        const current = screen.getByRole("option", { name: /Atendente Matrix/ });
+        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
+        const current = screen.getByRole("option", { name: /Matrix Attendant/ });
         expect(current).toHaveAttribute("aria-current", "true");
 
         await user.click(current);
@@ -1065,7 +1064,7 @@ describe("CF-07: seletor de agente no topo do rail", () => {
         );
     });
 
-    it("trocar de agente com alterações pendentes pede confirmação antes de sair", async () => {
+    it("switching agent with pending changes asks for confirmation before leaving", async () => {
         const user = userEvent.setup();
         prepareServer();
         prepareSession("global", TWO_ORGS);
@@ -1081,27 +1080,27 @@ describe("CF-07: seletor de agente no topo do rail", () => {
             </MemoryRouter>,
         );
 
-        await user.click(await screen.findByRole("combobox", { name: "Agente: Atendente Matrix" }));
-        await user.click(screen.getByRole("option", { name: /Triagem/ }));
+        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
+        await user.click(screen.getByRole("option", { name: /Triage/ }));
 
-        expect(await screen.findByText("Alterações não salvas")).toBeInTheDocument();
+        expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
         expect(screen.getByTestId("path")).toHaveTextContent(
             "/orgs/org_1/agents/agt_1/instructions",
         );
     });
 
-    it("setas e Enter trocam de agente, indo para as Instruções dele", async () => {
+    it("arrows and Enter switch agent, going to its Instructions", async () => {
         const user = userEvent.setup();
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        await user.click(await screen.findByRole("combobox", { name: "Agente: Atendente Matrix" }));
-        const campo = screen.getByRole("textbox", { name: /Filtrar agentes/ });
-        const triagem = screen.getByRole("option", { name: /Triagem/ });
+        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
+        const field = screen.getByRole("textbox", { name: /Filter agents/ });
+        const triagem = screen.getByRole("option", { name: /Triage/ });
 
-        expect(campo).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: /Atendente Matrix/ }).id);
+        expect(field).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: /Matrix Attendant/ }).id);
         await user.keyboard("{ArrowDown}{ArrowDown}");
-        expect(campo).toHaveAttribute("aria-activedescendant", triagem.id);
+        expect(field).toHaveAttribute("aria-activedescendant", triagem.id);
 
         await user.keyboard("{Enter}");
 
@@ -1109,12 +1108,12 @@ describe("CF-07: seletor de agente no topo do rail", () => {
         expect(screen.getByRole("combobox")).toHaveFocus();
     });
 
-    it("Esc fecha sem navegar e devolve o foco ao gatilho", async () => {
+    it("Esc closes without navigating and returns the focus to the trigger", async () => {
         const user = userEvent.setup();
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        await user.click(await screen.findByRole("combobox", { name: "Agente: Atendente Matrix" }));
+        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
         await user.keyboard("{Escape}");
 
         expect(screen.queryByRole("listbox")).toBeNull();
@@ -1124,12 +1123,12 @@ describe("CF-07: seletor de agente no topo do rail", () => {
         );
     });
 
-    it("clicar fora fecha o seletor", async () => {
+    it("clicking outside closes the selector", async () => {
         const user = userEvent.setup();
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        await user.click(await screen.findByRole("combobox", { name: "Agente: Atendente Matrix" }));
+        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
         expect(screen.getByRole("listbox")).toBeInTheDocument();
 
         await user.click(screen.getByTestId("path"));
@@ -1137,79 +1136,79 @@ describe("CF-07: seletor de agente no topo do rail", () => {
         expect(screen.queryByRole("listbox")).toBeNull();
     });
 
-    it("organização sem agentes mostra o estado vazio no popover", async () => {
+    it("an organization with no agents shows the empty state in the popover", async () => {
         const user = userEvent.setup();
         prepareServer({ agents: [] });
         build("/orgs/org_1/agents/agt_1/instructions");
 
         await user.click(await screen.findByRole("combobox"));
-        expect(screen.getByRole("status")).toHaveTextContent("Nenhum agente nesta organização");
+        expect(screen.getByRole("status")).toHaveTextContent("No agent in this organization");
     });
 
-    it("falha ao ler os agentes aparece no popover e não derruba a navegação", async () => {
+    it("an agent read failure appears in the popover and does not take the navigation down", async () => {
         const user = userEvent.setup();
         prepareServer({ failureList: true });
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        const gatilho = await screen.findByRole("combobox");
-        expect(gatilho).toHaveAccessibleName("Agente: Agentes indisponíveis");
-        await user.click(gatilho);
+        const trigger = await screen.findByRole("combobox");
+        expect(trigger).toHaveAccessibleName("Agent: Agents unavailable");
+        await user.click(trigger);
         expect(await screen.findByRole("status")).toHaveTextContent(
-            "Não foi possível ler os agentes",
+            "Could not read the agents",
         );
-        expect(screen.getByRole("link", { name: "Chat de Teste" })).toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "Agentes da Org" })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Test Chat" })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Org Agents" })).toBeInTheDocument();
     });
 
-    it("agente da URL fora da lista é lido sozinho e mostra o nome dele", async () => {
-        prepareServer({ standalone: { agente: OUTSIDE_LIST } });
+    it("an agent from the URL outside the list is read alone and shows its name", async () => {
+        prepareServer({ standalone: { agent: OUTSIDE_LIST } });
         build("/orgs/org_1/agents/agt_9/instructions");
 
-        const gatilho = await screen.findByRole("combobox", { name: "Agente: Agente Arquivado" });
-        expect(gatilho).toHaveTextContent("Agente Arquivado");
-        expect(gatilho).toHaveTextContent("Arquivado");
+        const trigger = await screen.findByRole("combobox", { name: "Agent: Archived Agent" });
+        expect(trigger).toHaveTextContent("Archived Agent");
+        expect(trigger).toHaveTextContent("Archived");
     });
 
-    it("agente da URL que não existe mais aparece como não encontrado, sem quebrar a tela", async () => {
+    it("an agent from the URL that no longer exists appears as not found, without breaking the screen", async () => {
         prepareServer({ standalone: { failure: true } });
         build("/orgs/org_1/agents/agt_9/instructions");
 
-        const gatilho = await screen.findByRole("combobox", { name: "Agente: Agente não encontrado" });
-        expect(gatilho).toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "Agentes da Org" })).toBeInTheDocument();
+        const trigger = await screen.findByRole("combobox", { name: "Agent: Agent not found" });
+        expect(trigger).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Org Agents" })).toBeInTheDocument();
     });
 
-    it("uma consulta por organização: abrir a lista duas vezes não relê os agentes", async () => {
+    it("one request per organization: opening the list twice does not re-read the agents", async () => {
         const user = userEvent.setup();
-        const servidor = prepareServer();
+        const server = prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        const gatilho = await screen.findByRole("combobox", { name: "Agente: Atendente Matrix" });
-        await user.click(gatilho);
+        const trigger = await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" });
+        await user.click(trigger);
         await user.keyboard("{Escape}");
-        await user.click(gatilho);
+        await user.click(trigger);
 
-        expect(servidor.callsFor("GET", "/agents")).toHaveLength(1);
+        expect(server.callsFor("GET", "/agents")).toHaveLength(1);
     });
 
-    it("em modo foco, o link e o gatilho viram tiles e o popover abre ao lado", async () => {
+    it("in focus mode, the link and the trigger become tiles and the popover opens beside them", async () => {
         const user = userEvent.setup();
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions", true);
 
-        const gatilho = await screen.findByRole("combobox", { name: "Agente: Atendente Matrix" });
-        expect(gatilho).toHaveAttribute("title", "Atendente Matrix");
-        expect(gatilho.closest(".poph-agent-select")).toHaveClass("poph-agent-select--compact");
+        const trigger = await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" });
+        expect(trigger).toHaveAttribute("title", "Matrix Attendant");
+        expect(trigger.closest(".poph-agent-select")).toHaveClass("poph-agent-select--compact");
 
-        const goBack = screen.getByRole("link", { name: "Agentes da Org" });
+        const goBack = screen.getByRole("link", { name: "Org Agents" });
         expect(goBack).toHaveClass("poph-agent-select__return--compact");
 
-        await user.click(gatilho);
+        await user.click(trigger);
         expect(screen.getByRole("listbox")).toBeInTheDocument();
     });
 
-    it("com token de organização, o seletor do agente continua funcionando", async () => {
-        prepareSession("org", [{ id: "org_1", name: "Loja Antiga", slug: "loja-antiga" }]);
+    it("with an organization token, the agent selector keeps working", async () => {
+        prepareSession("org", [{ id: "org_1", name: "Old Market", slug: "old-market" }]);
         prepareServer();
         render(
             <MemoryRouter initialEntries={["/orgs/org_1/agents/agt_1/instructions"]}>
@@ -1223,24 +1222,24 @@ describe("CF-07: seletor de agente no topo do rail", () => {
         );
 
         expect(
-            await screen.findByRole("combobox", { name: "Agente: Atendente Matrix" }),
+            await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }),
         ).toBeEnabled();
     });
 
-    it("fora das rotas de agente, o topo continua sendo o seletor de organização", () => {
+    it("outside the agent routes, the top stays the organization selector", () => {
         prepareServer();
         build("/orgs/org_1/structure");
 
-        expect(screen.getByRole("combobox", { name: "Organização: Loja Antiga" })).toBeInTheDocument();
-        expect(screen.queryByRole("link", { name: "Agentes da Org" })).toBeNull();
+        expect(screen.getByRole("combobox", { name: "Organization: Old Market" })).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Org Agents" })).toBeNull();
     });
 });
 
-describe("CF-09: cockpit do agente no rail", () => {
-    const AGENTE: Agente = {
+describe("CF-09: agent cockpit in the rail", () => {
+    const AGENT: Agent = {
         id: "agt_1",
         org_id: "org_1",
-        name: "Atendente Matrix",
+        name: "Matrix Attendant",
         slug: "atendente-matrix",
         description: "",
         status: "active",
@@ -1253,13 +1252,13 @@ describe("CF-09: cockpit do agente no rail", () => {
     };
 
     function prepareServer() {
-        const servidor = new FakeServer();
-        servidor.respond("GET", "/agents", {
+        const server = new FakeServer();
+        server.respond("GET", "/agents", {
             status: 200,
-            body: { items: [AGENTE], next_cursor: null },
+            body: { items: [AGENT], next_cursor: null },
         });
-        servidor.install();
-        return servidor;
+        server.install();
+        return server;
     }
 
     function build(path: string, options: { compact?: boolean; dirty?: boolean } = {}) {
@@ -1279,40 +1278,40 @@ describe("CF-09: cockpit do agente no rail", () => {
 
     const ROUTE = "/orgs/org_1/agents/agt_1/instructions";
 
-    it("nas rotas de agente, o rail tem os itens da prancha 03 na ordem do desenho", () => {
+    it("on the agent routes, the rail has the board 03 items in the drawing order", () => {
         prepareServer();
         build(ROUTE);
 
         const labels = [
-            "Instruções & Prompts",
-            "Base de Conhecimento",
-            "Arquivos do Agente",
-            "Roteamento & Habilidades",
-            "Modelo & Parâmetros (Jev)",
-            "Chat de Teste",
-            "Inspeção de Turnos",
+            "Instructions & Prompts",
+            "Knowledge Base",
+            "Agent Files",
+            "Routing & Skills",
+            "Model & Parameters (Jev)",
+            "Test Chat",
+            "Turn Inspection",
         ];
         const list = screen.getByRole("navigation").querySelector(".sofa-sidebar-rail__list");
-        const ordem = Array.from(list?.querySelectorAll(".sofa-rail-item__label") ?? []).map(
+        const order = Array.from(list?.querySelectorAll(".sofa-rail-item__label") ?? []).map(
             (no) => no.textContent,
         );
-        expect(ordem).toEqual(labels);
-        expect(screen.getByText("Diagnóstico & Teste")).toBeInTheDocument();
-        expect(screen.queryByText("TENANTS E RECURSOS")).toBeNull();
-        expect(screen.queryByText("SISTEMA")).toBeNull();
+        expect(order).toEqual(labels);
+        expect(screen.getByText("Diagnostics & Testing")).toBeInTheDocument();
+        expect(screen.queryByText("TENANTS AND RESOURCES")).toBeNull();
+        expect(screen.queryByText("SYSTEM")).toBeNull();
     });
 
-    it("cada item ativo leva para a tela real do agente", () => {
+    it("each active item goes to the real agent screen", () => {
         prepareServer();
         build(ROUTE);
 
         const routes: [string, string][] = [
-            ["Instruções & Prompts", "instructions"],
-            ["Base de Conhecimento", "knowledge-base"],
-            ["Arquivos do Agente", "files"],
-            ["Roteamento & Habilidades", "routing"],
-            ["Modelo & Parâmetros (Jev)", "model-jev"],
-            ["Chat de Teste", "test-chat"],
+            ["Instructions & Prompts", "instructions"],
+            ["Knowledge Base", "knowledge-base"],
+            ["Agent Files", "files"],
+            ["Routing & Skills", "routing"],
+            ["Model & Parameters (Jev)", "model-jev"],
+            ["Test Chat", "test-chat"],
         ];
         for (const [label, tab] of routes) {
             expect(screen.getByRole("link", { name: label })).toHaveAttribute(
@@ -1322,28 +1321,28 @@ describe("CF-09: cockpit do agente no rail", () => {
         }
     });
 
-    it("o item da rota atual fica destacado, e só ele", () => {
+    it("the current route item is highlighted, and only it", () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_1/routing");
 
-        expect(screen.getByRole("link", { name: "Roteamento & Habilidades" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Routing & Skills" })).toHaveAttribute(
             "aria-current",
             "page",
         );
-        expect(screen.getByRole("link", { name: "Instruções & Prompts" })).not.toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Instructions & Prompts" })).not.toHaveAttribute(
             "aria-current",
         );
     });
 
-    it("na raiz do agente, Instruções & Prompts já aparece ativa", () => {
+    it("at the agent root, Instructions & Prompts already appears active", () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_1");
 
-        const link = screen.getByRole("link", { name: "Instruções & Prompts" });
+        const link = screen.getByRole("link", { name: "Instructions & Prompts" });
         expect(link.querySelector(".sofa-rail-item")).toHaveAttribute("aria-current", "true");
     });
 
-    it("toda rota do cockpit existe no App.tsx", () => {
+    it("every cockpit route exists in App.tsx", () => {
         const declared = Array.from(AppSource.matchAll(/path="([^"]+)"/g), (finding) => finding[1] ?? "");
         const agentParent = "/orgs/:orgId/agents/:agentId";
         const nested = AppSource.includes(`path="${agentParent}"`);
@@ -1360,220 +1359,63 @@ describe("CF-09: cockpit do agente no rail", () => {
         }
     });
 
-    it("Inspeção de Turnos continua 'em breve', desabilitada e sem navegar", async () => {
+    it("Turn Inspection stays 'coming soon', disabled and not navigating", async () => {
         const user = userEvent.setup();
         prepareServer();
         build(ROUTE);
 
-        expect(screen.queryByRole("link", { name: "Inspeção de Turnos" })).toBeNull();
-        const button = screen.getByRole("button", { name: /Inspeção de Turnos/ });
+        expect(screen.queryByRole("link", { name: "Turn Inspection" })).toBeNull();
+        const button = screen.getByRole("button", { name: /Turn Inspection/ });
         expect(button).toBeDisabled();
-        expect(button).toHaveTextContent("em breve");
+        expect(button).toHaveTextContent("coming soon");
 
         await user.click(button);
         expect(screen.getByTestId("path")).toHaveTextContent(ROUTE);
     });
 
-    it("o rodapé mostra 'Agente: <nome>' no lugar da versão", async () => {
+    it("the footer shows 'Agent: <name>' instead of the version", async () => {
         prepareServer();
         build(ROUTE);
 
-        expect(await screen.findByText("Agente: Atendente Matrix")).toBeInTheDocument();
+        expect(await screen.findByText("Agent: Matrix Attendant")).toBeInTheDocument();
         expect(screen.queryByText("POP Harness v0.9.1 · Rust")).toBeNull();
     });
 
-    it("no modo foco os itens viram tiles com title e o título de seção sai de cena", () => {
+    it("in focus mode the items become tiles with title and the section title leaves the scene", () => {
         prepareServer();
         build(ROUTE, { compact: true });
 
-        expect(screen.queryByText("Diagnóstico & Teste")).toBeNull();
-        expect(screen.queryByText(/^Agente: /)).toBeNull();
-        expect(screen.getByRole("link", { name: "Instruções & Prompts" })).toHaveAttribute(
+        expect(screen.queryByText("Diagnostics & Testing")).toBeNull();
+        expect(screen.queryByText(/^Agent: /)).toBeNull();
+        expect(screen.getByRole("link", { name: "Instructions & Prompts" })).toHaveAttribute(
             "title",
-            "Instruções & Prompts",
+            "Instructions & Prompts",
         );
-        const emBreve = screen.getByRole("button", { name: /Inspeção de Turnos/ });
-        expect(emBreve.closest(".poph-rail__blocked")).toHaveAttribute(
+        const soonItem = screen.getByRole("button", { name: /Turn Inspection/ });
+        expect(soonItem.closest(".poph-rail__blocked")).toHaveAttribute(
             "title",
-            "Inspeção de Turnos",
+            "Turn Inspection",
         );
     });
 
-    it("trocar de tela pelo cockpit com alterações pendentes pede confirmação", async () => {
+    it("switching screen from the cockpit with pending changes asks for confirmation", async () => {
         const user = userEvent.setup();
         prepareServer();
         build(ROUTE, { dirty: true });
 
-        await user.click(screen.getByRole("link", { name: "Arquivos do Agente" }));
+        await user.click(screen.getByRole("link", { name: "Agent Files" }));
 
-        expect(await screen.findByText("Alterações não salvas")).toBeInTheDocument();
+        expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
         expect(screen.getByTestId("path")).toHaveTextContent(ROUTE);
     });
 
-    it("fora das rotas de agente, o rail continua com os grupos e itens de sempre", () => {
+    it("outside the agent routes, the rail keeps the usual groups and items", () => {
         prepareServer();
         build("/orgs/org_1/structure");
 
-        expect(screen.getByText("TENANTS E RECURSOS")).toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "Agentes" })).toBeInTheDocument();
-        expect(screen.queryByText("Instruções & Prompts")).toBeNull();
-        expect(screen.queryByText("Diagnóstico & Teste")).toBeNull();
-    });
-});
-
-describe("I18N-04: rail e seletores em en-US", () => {
-    const AGENT_EN: Agente = {
-        id: "agt_1",
-        org_id: "org_1",
-        name: "Atendente Matrix",
-        slug: "atendente-matrix",
-        description: "",
-        status: "active",
-        model: "gemini-3.8-flash",
-        default_department_id: null,
-        human_handoff_department_id: null,
-        version: 1,
-        created_at: 1_700_000_000_000,
-        updated_at: 1_700_000_000_000,
-    };
-
-    function serveAgents(agents: Agente[] = [AGENT_EN]) {
-        return new FakeServer()
-            .respond("GET", "/agents", {
-                status: 200,
-                body: { items: agents, next_cursor: null },
-            })
-            .install();
-    }
-
-    afterEach(() => {
-        act(() => setLocale("pt-BR"));
-    });
-
-    it("a lista de navegação tem os mesmos itens em inglês", () => {
-        setLocale("en-US");
-
-        expect(ITEMS_NAVIGATION.map((entry) => entry.caption)).toEqual([
-            "Organizations",
-            "Structure",
-            "Products and catalog",
-            "Agents",
-            "Model and Jev",
-            "Turn inspection",
-            "Test chat",
-            "WhatsApp and channels",
-            "Matrix (Element)",
-            "Plugins and extensions",
-            "Instance health",
-        ]);
-        expect(ITEMS_COCKPIT_AGENT.map((entry) => entry.caption)).toContain(
-            "Instructions & Prompts",
-        );
-    });
-
-    it("os grupos e o item 'em breve' aparecem em inglês no rail", () => {
-        prepareSession("global", TWO_ORGS);
-        setLocale("en-US");
-        buildRail("/orgs");
-
         expect(screen.getByText("TENANTS AND RESOURCES")).toBeInTheDocument();
-        expect(screen.getByText("RUNTIME AND ENGINE")).toBeInTheDocument();
-        expect(screen.getByText("SYSTEM")).toBeInTheDocument();
-        expect(screen.getByRole("link", { name: /^Organizations/ })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /Turn inspection/ })).toHaveTextContent(
-            "coming soon",
-        );
-    });
-
-    it("o rail reage à troca de idioma sem recarregar", () => {
-        prepareSession("global", TWO_ORGS);
-        buildRail("/orgs");
-
-        expect(screen.getByRole("link", { name: /^Organizações/ })).toBeInTheDocument();
-
-        act(() => setLocale("en-US"));
-
-        expect(screen.getByRole("link", { name: /^Organizations/ })).toBeInTheDocument();
-        expect(screen.queryByRole("link", { name: /^Organizações/ })).toBeNull();
-    });
-
-    it("o seletor de organização fala inglês no gatilho, na busca e nas opções", async () => {
-        const user = userEvent.setup();
-        prepareSession("global", TWO_ORGS);
-        setLocale("en-US");
-        buildRail("/orgs/org_1/structure");
-
-        const gatilho = screen.getByRole("combobox", {
-            name: "Organization: Loja Antiga",
-        });
-        await user.click(gatilho);
-
-        expect(screen.getByPlaceholderText("Filter organizations…")).toHaveAccessibleName(
-            "Filter organizations by name or slug",
-        );
-        expect(screen.getByRole("listbox", { name: "Available organizations" })).toBeInTheDocument();
-        expect(screen.getByRole("option", { name: /Manage Organizations/ })).toBeInTheDocument();
-    });
-
-    it("o seletor de agente e o link de volta falam inglês", async () => {
-        serveAgents();
-        prepareSession("global", TWO_ORGS);
-        setLocale("en-US");
-        buildRail("/orgs/org_1/agents/agt_1/instructions");
-
-        expect(screen.getByRole("link", { name: "Org Agents" })).toHaveAttribute(
-            "href",
-            "/orgs/org_1/agents",
-        );
-        const gatilho = await screen.findByRole("combobox", { name: "Agent: Atendente Matrix" });
-        expect(gatilho).toHaveTextContent("gemini-3.8-flash · Active");
-    });
-
-    it("agente sem modelo próprio mostra o padrão do servidor em inglês", async () => {
-        serveAgents([{ ...AGENT_EN, model: undefined, status: "inactive" }]);
-        prepareSession("global", TWO_ORGS);
-        setLocale("en-US");
-        buildRail("/orgs/org_1/agents/agt_1/files");
-
-        const gatilho = await screen.findByRole("combobox", { name: "Agent: Atendente Matrix" });
-        expect(gatilho).toHaveTextContent("server default model · Inactive");
-    });
-
-    it("organização sem agentes mostra o estado vazio em inglês", async () => {
-        const user = userEvent.setup();
-        serveAgents([]);
-        prepareSession("global", TWO_ORGS);
-        setLocale("en-US");
-        buildRail("/orgs/org_1/agents/agt_1/instructions");
-
-        await user.click(await screen.findByRole("combobox"));
-        expect(screen.getByRole("status")).toHaveTextContent("No agent in this organization");
-    });
-
-    it("o rodapé do cockpit, os atalhos e o botão de recolher falam inglês", async () => {
-        serveAgents();
-        prepareSession("global", TWO_ORGS);
-        setLocale("en-US");
-        buildRail("/orgs/org_1/agents/agt_1/instructions");
-
-        expect(await screen.findByText("Agent: Atendente Matrix")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "? shortcuts" })).toHaveAttribute(
-            "title",
-            "Keyboard shortcuts (?)",
-        );
-        expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
-    });
-
-    it("o cockpit do agente tem as abas e o grupo de diagnóstico em inglês", () => {
-        serveAgents();
-        prepareSession("global", TWO_ORGS);
-        setLocale("en-US");
-        buildRail("/orgs/org_1/agents/agt_1/instructions");
-
-        expect(screen.getByRole("link", { name: "Knowledge Base" })).toHaveAttribute(
-            "href",
-            "/orgs/org_1/agents/agt_1/knowledge-base",
-        );
-        expect(screen.getByText("Diagnostics & Testing")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Agents" })).toBeInTheDocument();
+        expect(screen.queryByText("Instructions & Prompts")).toBeNull();
+        expect(screen.queryByText("Diagnostics & Testing")).toBeNull();
     });
 });

@@ -9,55 +9,55 @@ use poph_types::{BaseMetrics, OrgId, Registry, Secret};
 use serde_json::json;
 
 #[tokio::test]
-#[ignore = "chamada real ao gateway; roda só com ANTIGRAVITY_API_KEY definida"]
+#[ignore = "real gateway call; only runs with ANTIGRAVITY_API_KEY set"]
 async fn real_call_with_stream_and_tool() {
-    let chave =
-        std::env::var("ANTIGRAVITY_API_KEY").expect("defina ANTIGRAVITY_API_KEY no ambiente");
+    let key =
+        std::env::var("ANTIGRAVITY_API_KEY").expect("set ANTIGRAVITY_API_KEY in the environment");
     let url_base = std::env::var("ANTIGRAVITY_BASE_URL")
         .unwrap_or_else(|_| "http://127.0.0.1:8045/v1".to_owned());
-    let modelo =
+    let model =
         std::env::var("ANTIGRAVITY_MODEL").unwrap_or_else(|_| "gemini-3.8-flash-tiered".to_owned());
 
     let config = OpenAiCompatibleConfig {
         url_base,
-        chave: Secret::new(chave),
-        modelo: modelo.clone(),
+        key: Secret::new(key),
+        model: model.clone(),
         timeout: Duration::from_secs(120),
-        retentativas: 0,
+        retries: 0,
         base_wait: Duration::from_secs(1),
-        temperatura: 0.0,
-        max_tokens_saida: 512,
-        recusa_turno_modelo: true,
+        temperature: 0.0,
+        max_output_tokens: 512,
+        model_turn_refusal: true,
     };
-    let metrics = BaseMetrics::register(&Registry::new()).expect("catálogo");
+    let metrics = BaseMetrics::register(&Registry::new()).expect("catalogue");
     let client = OpenAiCompatibleClient::new(
         config,
-        LlmLimiter::new(1, 1).expect("limites"),
+        LlmLimiter::new(1, 1).expect("limits"),
         metrics.clone(),
     )
-    .expect("cliente");
+    .expect("client");
 
     let mut request = Request::new(
         OrgId::generate(),
         vec![
-            Message::System("Você é um atendente objetivo. Responda em português do Brasil.".to_owned()),
-            Message::User(vec![Part::Texto(
-                "Use a ferramenta buscar_produto com o termo 'dedetização de baratas' antes de responder.".to_owned(),
+            Message::System("You are a direct assistant. Answer in Brazilian Portuguese.".to_owned()),
+            Message::User(vec![Part::Text(
+                "Use the buscar_produto tool with the term 'cockroach pest control' before answering.".to_owned(),
             )]),
         ],
     );
     request.tools = vec![Tool {
-        nome: "buscar_produto".to_owned(),
-        descricao: "Busca um produto no catálogo e devolve preço e condições".to_owned(),
+        name: "buscar_produto".to_owned(),
+        description: "Searches a product in the catalogue and returns price and terms".to_owned(),
         parameters: json!({
             "type": "object",
-            "properties": {"termo": {"type": "string", "description": "nome do produto"}},
+            "properties": {"termo": {"type": "string", "description": "product name"}},
             "required": ["termo"]
         }),
     }];
 
     let started = Instant::now();
-    let mut event_stream = client.stream(request).await.expect("abre o stream");
+    let mut event_stream = client.stream(request).await.expect("opens the stream");
     let first_item = event_stream.next().await;
     let first_event_ms = started.elapsed().as_millis();
 
@@ -73,36 +73,36 @@ async fn real_call_with_stream_and_tool() {
     let mut text_chunks = 0usize;
     let mut tool_calls = Vec::new();
     let mut usage = None;
-    let mut fim = None;
+    let mut finish = None;
     for item in events {
-        match item.expect("evento sem erro") {
-            LlmEvent::Texto(_) => text_chunks += 1,
+        match item.expect("event without error") {
+            LlmEvent::Text(_) => text_chunks += 1,
             LlmEvent::Tool(call) => tool_calls.push(call),
             LlmEvent::Usage(u) => usage = Some(u),
-            LlmEvent::Fim(motivo) => fim = Some(motivo),
+            LlmEvent::End(reason) => finish = Some(reason),
         }
     }
 
-    println!("modelo: {modelo}");
-    println!("primeiro evento: {first_event_ms} ms; fim do stream: {total_ms} ms");
-    println!("trechos de texto: {text_chunks}");
+    println!("model: {model}");
+    println!("first event: {first_event_ms} ms; end of stream: {total_ms} ms");
+    println!("text chunks: {text_chunks}");
     println!(
-        "chamadas de ferramenta: {} {:?}",
+        "tool calls: {} {:?}",
         tool_calls.len(),
         tool_calls
             .iter()
-            .map(|c| c.nome.as_str())
+            .map(|c| c.name.as_str())
             .collect::<Vec<_>>()
     );
     for call in &tool_calls {
-        println!("argumentos da ferramenta {}: {}", call.nome, call.arguments);
+        println!("tool arguments {}: {}", call.name, call.arguments);
     }
-    println!("uso: {usage:?}");
-    println!("motivo do fim: {fim:?}");
+    println!("usage: {usage:?}");
+    println!("finish reason: {finish:?}");
 
-    assert!(fim.is_some(), "o stream precisa terminar com Fim");
+    assert!(finish.is_some(), "the stream has to end with Fim");
     assert!(
         !tool_calls.is_empty() || text_chunks > 0,
-        "a resposta precisa trazer texto ou chamada de ferramenta"
+        "the response has to bring text or a tool call"
     );
 }

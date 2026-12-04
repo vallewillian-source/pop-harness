@@ -33,8 +33,8 @@ impl Default for IndexConfig {
 pub struct ItemRag {
     pub id: KnowledgeItemId,
     pub title: String,
-    pub texto: String,
-    pub versao: u64,
+    pub text: String,
+    pub version: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,9 +55,9 @@ pub struct IndexReport {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chunk {
     pub item: KnowledgeItemId,
-    pub ordem: usize,
+    pub order: usize,
     pub title: String,
-    pub texto: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -93,15 +93,15 @@ pub struct Hit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProductRag {
     pub id: ProductId,
-    pub nome: String,
-    pub texto: String,
-    pub versao: u64,
+    pub name: String,
+    pub text: String,
+    pub version: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProductHit {
     pub product: ProductId,
-    pub nome: String,
+    pub name: String,
     pub chunk: String,
     pub similarity: f32,
     pub relevance: f32,
@@ -109,7 +109,7 @@ pub struct ProductHit {
 
 const RRF_K: f32 = 60.0;
 
-type Chave = (OrgId, AgentId);
+type Key = (OrgId, AgentId);
 
 struct PreparedItem {
     position: usize,
@@ -140,26 +140,26 @@ struct Entry {
 
 #[derive(Default)]
 struct Cache {
-    entries: HashMap<Chave, Entry>,
+    entries: HashMap<Key, Entry>,
     bytes: usize,
     clock: u64,
-    generations: HashMap<Chave, u64>,
+    generations: HashMap<Key, u64>,
 }
 
 impl Cache {
-    fn generation(&self, chave: &Chave) -> u64 {
-        self.generations.get(chave).copied().unwrap_or(0)
+    fn generation(&self, key: &Key) -> u64 {
+        self.generations.get(key).copied().unwrap_or(0)
     }
 
-    fn remove(&mut self, chave: &Chave) {
-        if let Some(entry) = self.entries.remove(chave) {
+    fn remove(&mut self, key: &Key) {
+        if let Some(entry) = self.entries.remove(key) {
             self.bytes -= entry.index.bytes();
         }
     }
 
-    fn invalidate(&mut self, chave: Chave) {
-        self.remove(&chave);
-        *self.generations.entry(chave).or_insert(0) += 1;
+    fn invalidate(&mut self, key: Key) {
+        self.remove(&key);
+        *self.generations.entry(key).or_insert(0) += 1;
     }
 }
 
@@ -206,7 +206,7 @@ impl Index {
     pub async fn index_agent(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         items: &[ItemRag],
     ) -> Result<IndexReport, RagError> {
         let _turn = self.write_lock.lock().await;
@@ -215,7 +215,7 @@ impl Index {
         for item in items {
             if !seen.insert(item.id) {
                 return Err(RagError::Item(format!(
-                    "item repetido na lista: {}",
+                    "repeated item in the list: {}",
                     item.id
                 )));
             }
@@ -224,14 +224,14 @@ impl Index {
         let identity = self.embedder.identity().clone();
         let current = {
             let conn = lock(&self.conn);
-            read_hashes(&conn, org, agente)?
+            read_hashes(&conn, org, agent)?
         };
 
         let mut report = IndexReport::default();
         let mut to_write: Vec<PreparedItem> = Vec::new();
         let mut to_delete: Vec<String> = Vec::new();
         for (position, item) in items.iter().enumerate() {
-            let hash = source_hash(&identity, &item.title, &item.texto);
+            let hash = source_hash(&identity, &item.title, &item.text);
             let id = item.id.to_string();
             match current.get(&id) {
                 Some(previous) if *previous == hash => {
@@ -247,7 +247,7 @@ impl Index {
             to_write.push(PreparedItem {
                 position,
                 hash,
-                chunks: split(&item.texto),
+                chunks: split(&item.text),
                 vectors: Vec::new(),
             });
         }
@@ -278,7 +278,7 @@ impl Index {
             let generated = self.embedder.embed_batch(block).await?;
             if generated.len() != block.len() {
                 return Err(RagError::Inference(format!(
-                    "o modelo devolveu {} vetores para {} textos",
+                    "the model returned {} vectors for {} texts",
                     generated.len(),
                     block.len()
                 )));
@@ -290,11 +290,11 @@ impl Index {
         for prepared in to_write.iter_mut() {
             for _ in 0..prepared.chunks.len() {
                 let vector = remaining.next().ok_or_else(|| {
-                    RagError::Inference("faltam vetores para os trechos do item".to_owned())
+                    RagError::Inference("missing vectors for the item chunks".to_owned())
                 })?;
                 if vector.len() != DIMENSION {
                     return Err(RagError::Inference(format!(
-                        "vetor com {} posições; o esperado é {DIMENSION}",
+                        "vector with {} positions; the expected is {DIMENSION}",
                         vector.len()
                     )));
                 }
@@ -308,7 +308,7 @@ impl Index {
             let mut conn = lock(&self.conn);
             let tx = conn.transaction().map_err(database_error)?;
             for id in &to_delete {
-                delete_item(&tx, org, agente, id)?;
+                delete_item(&tx, org, agent, id)?;
             }
             for prepared in &to_write {
                 let item = &items[prepared.position];
@@ -317,16 +317,16 @@ impl Index {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![
                         org.to_string(),
-                        agente.to_string(),
+                        agent.to_string(),
                         item.id.to_string(),
                         item.title,
-                        item.versao as i64,
+                        item.version as i64,
                         prepared.hash,
                         prepared.chunks.len() as i64,
                     ],
                 )
                 .map_err(database_error)?;
-                for (ordem, (texto, (vector, n))) in
+                for (order, (text, (vector, n))) in
                     prepared.chunks.iter().zip(&prepared.vectors).enumerate()
                 {
                     let bytes: Vec<u8> = vector.iter().map(|x| *x as u8).collect();
@@ -335,10 +335,10 @@ impl Index {
                          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                         params![
                             org.to_string(),
-                            agente.to_string(),
+                            agent.to_string(),
                             item.id.to_string(),
-                            ordem as i64,
-                            texto,
+                            order as i64,
+                            text,
                             bytes,
                             f64::from(*n),
                         ],
@@ -350,9 +350,9 @@ impl Index {
                          VALUES (?1, ?2, ?3, ?4)",
                         params![
                             rowid,
-                            embedding_text(&item.title, texto),
+                            embedding_text(&item.title, text),
                             org.to_string(),
-                            agente.to_string(),
+                            agent.to_string(),
                         ],
                     )
                     .map_err(database_error)?;
@@ -362,14 +362,14 @@ impl Index {
             tx.commit().map_err(database_error)?;
         }
 
-        lock(&self.cache).invalidate((org, agente));
+        lock(&self.cache).invalidate((org, agent));
         tracing::info!(
             new = report.new_items,
             changed = report.changed_items,
             unchanged = report.unchanged_items,
             removed = report.removed_items,
             chunks = report.stored_chunks,
-            "índice do agente atualizado"
+            "agent index updated"
         );
         Ok(report)
     }
@@ -377,13 +377,13 @@ impl Index {
     pub async fn search_vector(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         query: &str,
         limit: usize,
     ) -> Result<Vec<Found>, RagError> {
         if limit == 0 {
             return Err(RagError::Configuration(
-                "o limite de resultados deve ser maior que zero".to_owned(),
+                "the result limit must be greater than zero".to_owned(),
             ));
         }
         if query.trim().is_empty() {
@@ -391,58 +391,59 @@ impl Index {
         }
         let texts = vec![query.to_owned()];
         let generated = self.embedder.embed_batch(&texts).await?;
-        let vector = generated.into_iter().next().ok_or_else(|| {
-            RagError::Inference("o modelo não devolveu vetor da consulta".to_owned())
-        })?;
+        let vector = generated
+            .into_iter()
+            .next()
+            .ok_or_else(|| RagError::Inference("the model returned no query vector".to_owned()))?;
         if vector.len() != DIMENSION {
             return Err(RagError::Inference(format!(
-                "vetor da consulta com {} posições; o esperado é {DIMENSION}",
+                "query vector with {} positions; the expected is {DIMENSION}",
                 vector.len()
             )));
         }
         let q = quantize(&vector);
         let nq = norm(&q);
 
-        let index = self.load(org, agente)?;
+        let index = self.load(org, agent)?;
         let best = scan(&index, &q, nq, limit);
 
         let conn = lock(&self.conn);
-        let mut saida = Vec::with_capacity(best.len());
+        let mut output = Vec::with_capacity(best.len());
         for (score, rowid) in best {
-            if let Some(chunk) = detail(&conn, org, agente, rowid)? {
-                saida.push(Found { chunk, score });
+            if let Some(chunk) = detail(&conn, org, agent, rowid)? {
+                output.push(Found { chunk, score });
             }
         }
-        Ok(saida)
+        Ok(output)
     }
 
     pub fn search_words(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         query: &str,
         limit: usize,
     ) -> Result<Vec<Found>, RagError> {
         if limit == 0 {
             return Err(RagError::Configuration(
-                "o limite de resultados deve ser maior que zero".to_owned(),
+                "the result limit must be greater than zero".to_owned(),
             ));
         }
-        let matches = self.words_with_rowid(org, agente, query, limit)?;
+        let matches = self.words_with_rowid(org, agent, query, limit)?;
         let conn = lock(&self.conn);
-        let mut saida = Vec::with_capacity(matches.len());
+        let mut output = Vec::with_capacity(matches.len());
         for (rowid, relevance) in matches {
-            if let Some(chunk) = detail(&conn, org, agente, rowid)? {
-                saida.push(Found {
+            if let Some(chunk) = detail(&conn, org, agent, rowid)? {
+                output.push(Found {
                     chunk,
                     score: -(relevance as f32),
                 });
             }
         }
-        Ok(saida)
+        Ok(output)
     }
 
-    pub fn list_chunks(&self, org: OrgId, agente: AgentId) -> Result<Vec<Chunk>, RagError> {
+    pub fn list_chunks(&self, org: OrgId, agent: AgentId) -> Result<Vec<Chunk>, RagError> {
         let conn = lock(&self.conn);
         let mut stmt = conn
             .prepare(
@@ -455,7 +456,7 @@ impl Index {
             )
             .map_err(database_error)?;
         let rows = stmt
-            .query_map(params![org.to_string(), agente.to_string()], |row| {
+            .query_map(params![org.to_string(), agent.to_string()], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, i64>(1)?,
@@ -464,29 +465,29 @@ impl Index {
                 ))
             })
             .map_err(database_error)?;
-        let mut saida = Vec::new();
+        let mut output = Vec::new();
         for row in rows {
-            let (item, ordem, title, texto) = row.map_err(database_error)?;
-            saida.push(Chunk {
+            let (item, order, title, text) = row.map_err(database_error)?;
+            output.push(Chunk {
                 item: item_id(&item)?,
-                ordem: ordem as usize,
+                order: order as usize,
                 title,
-                texto,
+                text,
             });
         }
-        Ok(saida)
+        Ok(output)
     }
 
     pub async fn search_hybrid(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         query: &str,
         config: &SearchConfig,
     ) -> Result<Vec<Hit>, RagError> {
         if config.top_k == 0 {
             return Err(RagError::Configuration(
-                "o top-k da busca deve ser maior que zero".to_owned(),
+                "the search top-k must be greater than zero".to_owned(),
             ));
         }
         if query.trim().is_empty() {
@@ -495,20 +496,21 @@ impl Index {
         let depth = config.depth.max(config.top_k);
         let texts = vec![query.to_owned()];
         let generated = self.embedder.embed_batch(&texts).await?;
-        let vector = generated.into_iter().next().ok_or_else(|| {
-            RagError::Inference("o modelo não devolveu vetor da consulta".to_owned())
-        })?;
+        let vector = generated
+            .into_iter()
+            .next()
+            .ok_or_else(|| RagError::Inference("the model returned no query vector".to_owned()))?;
         if vector.len() != DIMENSION {
             return Err(RagError::Inference(format!(
-                "vetor da consulta com {} posições; o esperado é {DIMENSION}",
+                "query vector with {} positions; the expected is {DIMENSION}",
                 vector.len()
             )));
         }
         let q = quantize(&vector);
         let nq = norm(&q);
 
-        let index = self.load(org, agente)?;
-        let words = self.words_with_rowid(org, agente, query, depth)?;
+        let index = self.load(org, agent)?;
+        let words = self.words_with_rowid(org, agent, query, depth)?;
         let targets: HashSet<i64> = words.iter().map(|(rowid, _)| *rowid).collect();
         let (top_vectors, target_cosines) = scan_with_targets(&index, &q, nq, depth, &targets);
 
@@ -547,23 +549,23 @@ impl Index {
         ordered.truncate(config.top_k);
 
         let conn = lock(&self.conn);
-        let mut saida = Vec::with_capacity(ordered.len());
+        let mut output = Vec::with_capacity(ordered.len());
         for (rowid, similarity, relevance) in ordered {
-            if let Some(chunk) = detail(&conn, org, agente, rowid)? {
-                saida.push(Hit {
+            if let Some(chunk) = detail(&conn, org, agent, rowid)? {
+                output.push(Hit {
                     chunk,
                     similarity,
                     relevance,
                 });
             }
         }
-        Ok(saida)
+        Ok(output)
     }
 
     pub fn indexed_items(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
     ) -> Result<HashMap<KnowledgeItemId, String>, RagError> {
         let conn = lock(&self.conn);
         let mut stmt = conn
@@ -572,7 +574,7 @@ impl Index {
             )
             .map_err(database_error)?;
         let rows = stmt
-            .query_map(params![org.to_string(), agente.to_string()], |row| {
+            .query_map(params![org.to_string(), agent.to_string()], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })
             .map_err(database_error)?;
@@ -587,7 +589,7 @@ impl Index {
     fn words_with_rowid(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         query: &str,
         limit: usize,
     ) -> Result<Vec<(i64, f64)>, RagError> {
@@ -605,12 +607,7 @@ impl Index {
             .map_err(database_error)?;
         let matches: Vec<(i64, f64)> = stmt
             .query_map(
-                params![
-                    expression,
-                    org.to_string(),
-                    agente.to_string(),
-                    limit as i64
-                ],
+                params![expression, org.to_string(), agent.to_string(), limit as i64],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(database_error)?
@@ -622,7 +619,7 @@ impl Index {
     pub async fn index_products(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         products: &[ProductRag],
     ) -> Result<IndexReport, RagError> {
         let _turn = self.write_lock.lock().await;
@@ -631,7 +628,7 @@ impl Index {
         for product in products {
             if !seen.insert(product.id) {
                 return Err(RagError::Item(format!(
-                    "produto repetido na lista: {}",
+                    "repeated product in the list: {}",
                     product.id
                 )));
             }
@@ -640,14 +637,14 @@ impl Index {
         let identity = self.embedder.identity().clone();
         let current = {
             let conn = lock(&self.conn);
-            read_product_hashes(&conn, org, agente)?
+            read_product_hashes(&conn, org, agent)?
         };
 
         let mut report = IndexReport::default();
         let mut to_write: Vec<PreparedProduct> = Vec::new();
         let mut to_delete: Vec<String> = Vec::new();
         for (position, product) in products.iter().enumerate() {
-            let hash = source_hash(&identity, &product.nome, &product.texto);
+            let hash = source_hash(&identity, &product.name, &product.text);
             let id = product.id.to_string();
             match current.get(&id) {
                 Some(previous) if *previous == hash => {
@@ -660,7 +657,7 @@ impl Index {
                 }
                 None => report.new_items += 1,
             }
-            to_write.push((position, hash, split(&product.texto), Vec::new()));
+            to_write.push((position, hash, split(&product.text), Vec::new()));
         }
         for id in current.keys() {
             if !products.iter().any(|product| product.id.to_string() == *id) {
@@ -678,7 +675,7 @@ impl Index {
             texts.extend(
                 chunks
                     .iter()
-                    .map(|chunk| embedding_text(&product.nome, chunk)),
+                    .map(|chunk| embedding_text(&product.name, chunk)),
             );
         }
         report.generated_embeddings = texts.len();
@@ -687,7 +684,7 @@ impl Index {
             target.clear();
             for _ in 0..chunks.len() {
                 let vector = vectors.next().ok_or_else(|| {
-                    RagError::Inference("faltam vetores para os trechos do produto".to_owned())
+                    RagError::Inference("missing vectors for the product chunks".to_owned())
                 })?;
                 target.push(vector);
             }
@@ -697,7 +694,7 @@ impl Index {
             let mut conn = lock(&self.conn);
             let tx = conn.transaction().map_err(database_error)?;
             for id in &to_delete {
-                delete_product(&tx, org, agente, id)?;
+                delete_product(&tx, org, agent, id)?;
             }
             for (position, hash, chunks, vectors) in &to_write {
                 let product = &products[*position];
@@ -707,16 +704,16 @@ impl Index {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![
                         org.to_string(),
-                        agente.to_string(),
+                        agent.to_string(),
                         product.id.to_string(),
-                        product.nome,
-                        product.versao as i64,
+                        product.name,
+                        product.version as i64,
                         hash,
                         chunks.len() as i64,
                     ],
                 )
                 .map_err(database_error)?;
-                for (ordem, (texto, (vector, n))) in chunks.iter().zip(vectors).enumerate() {
+                for (order, (text, (vector, n))) in chunks.iter().zip(vectors).enumerate() {
                     let bytes: Vec<u8> = vector.iter().map(|x| *x as u8).collect();
                     tx.execute(
                         "INSERT INTO rag_produtos_trechos
@@ -724,10 +721,10 @@ impl Index {
                          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                         params![
                             org.to_string(),
-                            agente.to_string(),
+                            agent.to_string(),
                             product.id.to_string(),
-                            ordem as i64,
-                            texto,
+                            order as i64,
+                            text,
                             bytes,
                             f64::from(*n),
                         ],
@@ -739,9 +736,9 @@ impl Index {
                          VALUES (?1, ?2, ?3, ?4)",
                         params![
                             rowid,
-                            embedding_text(&product.nome, texto),
+                            embedding_text(&product.name, text),
                             org.to_string(),
-                            agente.to_string(),
+                            agent.to_string(),
                         ],
                     )
                     .map_err(database_error)?;
@@ -757,7 +754,7 @@ impl Index {
             unchanged = report.unchanged_items,
             removed = report.removed_items,
             chunks = report.stored_chunks,
-            "índice de produtos do agente atualizado"
+            "agent product index updated"
         );
         Ok(report)
     }
@@ -765,13 +762,13 @@ impl Index {
     pub async fn search_products(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         query: &str,
         config: &SearchConfig,
     ) -> Result<Vec<ProductHit>, RagError> {
         if config.top_k == 0 {
             return Err(RagError::Configuration(
-                "o top-k da busca deve ser maior que zero".to_owned(),
+                "the search top-k must be greater than zero".to_owned(),
             ));
         }
         if query.trim().is_empty() {
@@ -782,11 +779,11 @@ impl Index {
 
         let index = {
             let conn = lock(&self.conn);
-            read_product_index(&conn, org, agente)?
+            read_product_index(&conn, org, agent)?
         };
         let words = {
             let conn = lock(&self.conn);
-            product_words_with_rowid(&conn, org, agente, query, depth)?
+            product_words_with_rowid(&conn, org, agent, query, depth)?
         };
         let targets: HashSet<i64> = words.iter().map(|(rowid, _)| *rowid).collect();
         let (top_vectors, target_cosines) = scan_with_targets(&index, &q, nq, depth, &targets);
@@ -825,38 +822,38 @@ impl Index {
         });
 
         let conn = lock(&self.conn);
-        let mut saida: Vec<ProductHit> = Vec::new();
+        let mut output: Vec<ProductHit> = Vec::new();
         for (rowid, similarity, relevance) in ordered {
-            let Some((product, nome, chunk)) = product_detail(&conn, org, agente, rowid)? else {
+            let Some((product, name, chunk)) = product_detail(&conn, org, agent, rowid)? else {
                 continue;
             };
-            if saida.iter().any(|hit| hit.product == product) {
+            if output.iter().any(|hit| hit.product == product) {
                 continue;
             }
-            saida.push(ProductHit {
+            output.push(ProductHit {
                 product,
-                nome,
+                name,
                 chunk,
                 similarity,
                 relevance,
             });
-            if saida.len() == config.top_k {
+            if output.len() == config.top_k {
                 break;
             }
         }
-        Ok(saida)
+        Ok(output)
     }
 
     pub async fn search_products_vector(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         query: &str,
         limit: usize,
     ) -> Result<Vec<ProductHit>, RagError> {
         if limit == 0 {
             return Err(RagError::Configuration(
-                "o limite de resultados deve ser maior que zero".to_owned(),
+                "the result limit must be greater than zero".to_owned(),
             ));
         }
         if query.trim().is_empty() {
@@ -865,36 +862,36 @@ impl Index {
         let (q, nq) = self.query_vector(query).await?;
         let index = {
             let conn = lock(&self.conn);
-            read_product_index(&conn, org, agente)?
+            read_product_index(&conn, org, agent)?
         };
         let best = scan(&index, &q, nq, limit * 4);
         let conn = lock(&self.conn);
-        let mut saida: Vec<ProductHit> = Vec::new();
+        let mut output: Vec<ProductHit> = Vec::new();
         for (similarity, rowid) in best {
-            let Some((product, nome, chunk)) = product_detail(&conn, org, agente, rowid)? else {
+            let Some((product, name, chunk)) = product_detail(&conn, org, agent, rowid)? else {
                 continue;
             };
-            if saida.iter().any(|hit| hit.product == product) {
+            if output.iter().any(|hit| hit.product == product) {
                 continue;
             }
-            saida.push(ProductHit {
+            output.push(ProductHit {
                 product,
-                nome,
+                name,
                 chunk,
                 similarity,
                 relevance: similarity,
             });
-            if saida.len() == limit {
+            if output.len() == limit {
                 break;
             }
         }
-        Ok(saida)
+        Ok(output)
     }
 
     pub fn indexed_products(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
     ) -> Result<HashMap<ProductId, String>, RagError> {
         let conn = lock(&self.conn);
         let mut stmt = conn
@@ -904,7 +901,7 @@ impl Index {
             )
             .map_err(database_error)?;
         let rows = stmt
-            .query_map(params![org.to_string(), agente.to_string()], |row| {
+            .query_map(params![org.to_string(), agent.to_string()], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })
             .map_err(database_error)?;
@@ -912,9 +909,8 @@ impl Index {
         for row in rows {
             let (id, hash) = row.map_err(database_error)?;
             map.insert(
-                ProductId::from_str(&id).map_err(|_| {
-                    RagError::Database("id de produto inválido no rag.db".to_owned())
-                })?,
+                ProductId::from_str(&id)
+                    .map_err(|_| RagError::Database("invalid product id in rag.db".to_owned()))?,
                 hash,
             );
         }
@@ -924,12 +920,13 @@ impl Index {
     async fn query_vector(&self, query: &str) -> Result<(Vec<i8>, f32), RagError> {
         let texts = vec![query.to_owned()];
         let generated = self.embedder.embed_batch(&texts).await?;
-        let vector = generated.into_iter().next().ok_or_else(|| {
-            RagError::Inference("o modelo não devolveu vetor da consulta".to_owned())
-        })?;
+        let vector = generated
+            .into_iter()
+            .next()
+            .ok_or_else(|| RagError::Inference("the model returned no query vector".to_owned()))?;
         if vector.len() != DIMENSION {
             return Err(RagError::Inference(format!(
-                "vetor da consulta com {} posições; o esperado é {DIMENSION}",
+                "query vector with {} positions; the expected is {DIMENSION}",
                 vector.len()
             )));
         }
@@ -944,26 +941,26 @@ impl Index {
             let generated = self.embedder.embed_batch(block).await?;
             if generated.len() != block.len() {
                 return Err(RagError::Inference(format!(
-                    "o modelo devolveu {} vetores para {} textos",
+                    "the model returned {} vectors for {} texts",
                     generated.len(),
                     block.len()
                 )));
             }
             vectors.extend(generated);
         }
-        let mut saida = Vec::with_capacity(vectors.len());
+        let mut output = Vec::with_capacity(vectors.len());
         for vector in vectors {
             if vector.len() != DIMENSION {
                 return Err(RagError::Inference(format!(
-                    "vetor com {} posições; o esperado é {DIMENSION}",
+                    "vector with {} positions; the expected is {DIMENSION}",
                     vector.len()
                 )));
             }
             let q = quantize(&vector);
             let n = norm(&q);
-            saida.push((q, n));
+            output.push((q, n));
         }
-        Ok(saida)
+        Ok(output)
     }
 
     pub fn identity(&self) -> &ModelIdentity {
@@ -982,27 +979,27 @@ impl Index {
         self.budget
     }
 
-    fn load(&self, org: OrgId, agente: AgentId) -> Result<Arc<AgentIndex>, RagError> {
-        let chave = (org, agente);
+    fn load(&self, org: OrgId, agent: AgentId) -> Result<Arc<AgentIndex>, RagError> {
+        let key = (org, agent);
         let generation = {
             let mut cache = lock(&self.cache);
             cache.clock += 1;
             let now = cache.clock;
-            if let Some(entry) = cache.entries.get_mut(&chave) {
+            if let Some(entry) = cache.entries.get_mut(&key) {
                 entry.last_used = now;
                 return Ok(Arc::clone(&entry.index));
             }
-            cache.generation(&chave)
+            cache.generation(&key)
         };
 
-        let loaded = Arc::new(self.read_index(org, agente)?);
+        let loaded = Arc::new(self.read_index(org, agent)?);
         let bytes = loaded.bytes();
 
         let mut cache = lock(&self.cache);
-        if cache.generation(&chave) != generation {
+        if cache.generation(&key) != generation {
             return Ok(loaded);
         }
-        if let Some(entry) = cache.entries.get(&chave) {
+        if let Some(entry) = cache.entries.get(&key) {
             return Ok(Arc::clone(&entry.index));
         }
         if bytes > self.budget {
@@ -1013,7 +1010,7 @@ impl Index {
                 .entries
                 .iter()
                 .min_by_key(|(_, entry)| entry.last_used)
-                .map(|(chave, _)| *chave);
+                .map(|(key, _)| *key);
             match idle {
                 Some(idle_key) => cache.remove(&idle_key),
                 None => break,
@@ -1023,7 +1020,7 @@ impl Index {
         let now = cache.clock;
         cache.bytes += bytes;
         cache.entries.insert(
-            chave,
+            key,
             Entry {
                 index: Arc::clone(&loaded),
                 last_used: now,
@@ -1032,7 +1029,7 @@ impl Index {
         Ok(loaded)
     }
 
-    fn read_index(&self, org: OrgId, agente: AgentId) -> Result<AgentIndex, RagError> {
+    fn read_index(&self, org: OrgId, agent: AgentId) -> Result<AgentIndex, RagError> {
         let conn = lock(&self.conn);
         let mut stmt = conn
             .prepare(
@@ -1042,7 +1039,7 @@ impl Index {
             )
             .map_err(database_error)?;
         let rows = stmt
-            .query_map(params![org.to_string(), agente.to_string()], |row| {
+            .query_map(params![org.to_string(), agent.to_string()], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, Vec<u8>>(1)?,
@@ -1055,7 +1052,7 @@ impl Index {
             let (id, bytes, n) = row.map_err(database_error)?;
             if bytes.len() != DIMENSION {
                 return Err(RagError::Database(format!(
-                    "vetor gravado com {} posições; o esperado é {DIMENSION}. Reindexe o agente",
+                    "stored vector with {} positions; the expected is {DIMENSION}. Reindex the agent",
                     bytes.len()
                 )));
             }
@@ -1117,13 +1114,14 @@ fn scan_with_targets(
 }
 
 const STOPWORDS: &[&str] = &[
-    "aos", "aquela", "aquele", "as", "ate", "com", "como", "da", "das", "de", "dela", "dele",
-    "depois", "do", "dos", "e", "ela", "elas", "ele", "eles", "em", "entre", "era", "essa", "esse",
-    "esta", "este", "eu", "foi", "for", "ha", "isso", "isto", "ja", "mais", "mas", "me", "mesmo",
-    "meu", "minha", "muito", "na", "nas", "nem", "no", "nos", "nossa", "nosso", "num", "o", "os",
-    "ou", "para", "pela", "pelo", "por", "pra", "qual", "que", "quem", "se", "sem", "ser", "seu",
-    "sua", "suas", "seus", "so", "sou", "sua", "ta", "tem", "tenho", "ter", "teu", "tu", "tua",
-    "um", "uma", "voce", "voces", "vos",
+    "about", "after", "again", "all", "also", "and", "any", "are", "because", "been", "before",
+    "being", "between", "both", "but", "can", "could", "did", "does", "doing", "down", "each",
+    "for", "from", "further", "had", "has", "have", "having", "her", "here", "hers", "him", "his",
+    "how", "into", "its", "just", "more", "most", "not", "now", "off", "once", "only", "other",
+    "our", "ours", "out", "over", "own", "same", "she", "should", "some", "such", "than", "that",
+    "the", "their", "theirs", "them", "then", "there", "these", "they", "this", "those", "through",
+    "too", "under", "until", "very", "was", "were", "what", "when", "where", "which", "while",
+    "who", "whom", "why", "will", "with", "would", "you", "your", "yours",
 ];
 
 fn fts_expression(query: &str) -> Option<String> {
@@ -1164,21 +1162,21 @@ fn fts_expression(query: &str) -> Option<String> {
     }
 }
 
-fn item_id(texto: &str) -> Result<KnowledgeItemId, RagError> {
-    KnowledgeItemId::from_str(texto)
-        .map_err(|_| RagError::Database("id de item inválido no rag.db".to_owned()))
+fn item_id(text: &str) -> Result<KnowledgeItemId, RagError> {
+    KnowledgeItemId::from_str(text)
+        .map_err(|_| RagError::Database("invalid item id in rag.db".to_owned()))
 }
 
 fn read_hashes(
     conn: &Connection,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
 ) -> Result<HashMap<String, String>, RagError> {
     let mut stmt = conn
         .prepare("SELECT item_id, hash_origem FROM rag_itens WHERE org_id = ?1 AND agente_id = ?2")
         .map_err(database_error)?;
     let rows = stmt
-        .query_map(params![org.to_string(), agente.to_string()], |row| {
+        .query_map(params![org.to_string(), agent.to_string()], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })
         .map_err(database_error)?;
@@ -1193,10 +1191,10 @@ fn read_hashes(
 fn delete_item(
     tx: &rusqlite::Transaction<'_>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
     id: &str,
 ) -> Result<(), RagError> {
-    let (org, agente) = (org.to_string(), agente.to_string());
+    let (org, agent) = (org.to_string(), agent.to_string());
     let rowids: Vec<i64> = {
         let mut stmt = tx
             .prepare(
@@ -1204,7 +1202,7 @@ fn delete_item(
             )
             .map_err(database_error)?;
         let rows = stmt
-            .query_map(params![org, agente, id], |row| row.get(0))
+            .query_map(params![org, agent, id], |row| row.get(0))
             .map_err(database_error)?;
         rows.collect::<Result<_, _>>().map_err(database_error)?
     };
@@ -1217,12 +1215,12 @@ fn delete_item(
     }
     tx.execute(
         "DELETE FROM rag_trechos WHERE org_id = ?1 AND agente_id = ?2 AND item_id = ?3",
-        params![org, agente, id],
+        params![org, agent, id],
     )
     .map_err(database_error)?;
     tx.execute(
         "DELETE FROM rag_itens WHERE org_id = ?1 AND agente_id = ?2 AND item_id = ?3",
-        params![org, agente, id],
+        params![org, agent, id],
     )
     .map_err(database_error)?;
     Ok(())
@@ -1231,7 +1229,7 @@ fn delete_item(
 fn detail(
     conn: &Connection,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
     rowid: i64,
 ) -> Result<Option<Chunk>, RagError> {
     let row = conn
@@ -1241,7 +1239,7 @@ fn detail(
              JOIN rag_itens i
                ON i.org_id = t.org_id AND i.agente_id = t.agente_id AND i.item_id = t.item_id
              WHERE t.id = ?1 AND t.org_id = ?2 AND t.agente_id = ?3",
-            params![rowid, org.to_string(), agente.to_string()],
+            params![rowid, org.to_string(), agent.to_string()],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -1254,11 +1252,11 @@ fn detail(
         .optional()
         .map_err(database_error)?;
     match row {
-        Some((item, ordem, title, texto)) => Ok(Some(Chunk {
+        Some((item, order, title, text)) => Ok(Some(Chunk {
             item: item_id(&item)?,
-            ordem: ordem as usize,
+            order: order as usize,
             title,
-            texto,
+            text,
         })),
         None => Ok(None),
     }
@@ -1267,7 +1265,7 @@ fn detail(
 fn read_product_hashes(
     conn: &Connection,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
 ) -> Result<HashMap<String, String>, RagError> {
     let mut stmt = conn
         .prepare(
@@ -1276,7 +1274,7 @@ fn read_product_hashes(
         )
         .map_err(database_error)?;
     let rows = stmt
-        .query_map(params![org.to_string(), agente.to_string()], |row| {
+        .query_map(params![org.to_string(), agent.to_string()], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })
         .map_err(database_error)?;
@@ -1291,10 +1289,10 @@ fn read_product_hashes(
 fn delete_product(
     tx: &rusqlite::Transaction<'_>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
     id: &str,
 ) -> Result<(), RagError> {
-    let (org, agente) = (org.to_string(), agente.to_string());
+    let (org, agent) = (org.to_string(), agent.to_string());
     let rowids: Vec<i64> = {
         let mut stmt = tx
             .prepare(
@@ -1303,7 +1301,7 @@ fn delete_product(
             )
             .map_err(database_error)?;
         let rows = stmt
-            .query_map(params![org, agente, id], |row| row.get(0))
+            .query_map(params![org, agent, id], |row| row.get(0))
             .map_err(database_error)?;
         rows.collect::<Result<_, _>>().map_err(database_error)?
     };
@@ -1316,12 +1314,12 @@ fn delete_product(
     }
     tx.execute(
         "DELETE FROM rag_produtos_trechos WHERE org_id = ?1 AND agente_id = ?2 AND produto_id = ?3",
-        params![org, agente, id],
+        params![org, agent, id],
     )
     .map_err(database_error)?;
     tx.execute(
         "DELETE FROM rag_produtos WHERE org_id = ?1 AND agente_id = ?2 AND produto_id = ?3",
-        params![org, agente, id],
+        params![org, agent, id],
     )
     .map_err(database_error)?;
     Ok(())
@@ -1330,7 +1328,7 @@ fn delete_product(
 fn read_product_index(
     conn: &Connection,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
 ) -> Result<AgentIndex, RagError> {
     let mut stmt = conn
         .prepare(
@@ -1340,7 +1338,7 @@ fn read_product_index(
         )
         .map_err(database_error)?;
     let rows = stmt
-        .query_map(params![org.to_string(), agente.to_string()], |row| {
+        .query_map(params![org.to_string(), agent.to_string()], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, Vec<u8>>(1)?,
@@ -1353,7 +1351,7 @@ fn read_product_index(
         let (id, bytes, n) = row.map_err(database_error)?;
         if bytes.len() != DIMENSION {
             return Err(RagError::Database(format!(
-                "vetor de produto gravado com {} posições; o esperado é {DIMENSION}. Reindexe o agente",
+                "stored product vector with {} positions; the expected is {DIMENSION}. Reindex the agent",
                 bytes.len()
             )));
         }
@@ -1367,7 +1365,7 @@ fn read_product_index(
 fn product_words_with_rowid(
     conn: &Connection,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
     query: &str,
     limit: usize,
 ) -> Result<Vec<(i64, f64)>, RagError> {
@@ -1384,12 +1382,7 @@ fn product_words_with_rowid(
         .map_err(database_error)?;
     let matches: Vec<(i64, f64)> = stmt
         .query_map(
-            params![
-                expression,
-                org.to_string(),
-                agente.to_string(),
-                limit as i64
-            ],
+            params![expression, org.to_string(), agent.to_string(), limit as i64],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map_err(database_error)?
@@ -1401,7 +1394,7 @@ fn product_words_with_rowid(
 fn product_detail(
     conn: &Connection,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
     rowid: i64,
 ) -> Result<Option<(ProductId, String, String)>, RagError> {
     let row = conn
@@ -1411,7 +1404,7 @@ fn product_detail(
              JOIN rag_produtos p
                ON p.org_id = t.org_id AND p.agente_id = t.agente_id AND p.produto_id = t.produto_id
              WHERE t.id = ?1 AND t.org_id = ?2 AND t.agente_id = ?3",
-            params![rowid, org.to_string(), agente.to_string()],
+            params![rowid, org.to_string(), agent.to_string()],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -1423,10 +1416,10 @@ fn product_detail(
         .optional()
         .map_err(database_error)?;
     match row {
-        Some((product, nome, texto)) => {
+        Some((product, name, text)) => {
             let id = ProductId::from_str(&product)
-                .map_err(|_| RagError::Database("id de produto inválido no rag.db".to_owned()))?;
-            Ok(Some((id, nome, texto)))
+                .map_err(|_| RagError::Database("invalid product id in rag.db".to_owned()))?;
+            Ok(Some((id, name, text)))
         }
         None => Ok(None),
     }

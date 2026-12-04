@@ -15,7 +15,7 @@ pub const METADATA_KIND: &str = "com.sofacoding.atendimento.metadata";
 
 pub const NAME_KIND: &str = "m.room.name";
 
-pub const NOTICE_WITHOUT_HISTORY: &str = "histórico anterior não foi espelhado";
+pub const NOTICE_WITHOUT_HISTORY: &str = "previous history was not mirrored";
 
 pub const MARK_ROOM: &str = "c";
 
@@ -125,7 +125,7 @@ pub struct RoomStored {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("armazenamento do módulo Matrix falhou: {reason}")]
+#[error("Matrix module storage failed: {reason}")]
 pub struct PortError {
     pub reason: String,
 }
@@ -175,9 +175,11 @@ pub enum RoomError {
     Call(#[from] CallError),
     #[error(transparent)]
     Armazenamento(#[from] PortError),
-    #[error("o alias `{alias}` apareceu em uso e sumiu do diretório em {attempts} tentativas")]
+    #[error(
+        "the alias `{alias}` showed as in use and disappeared from the directory in {attempts} attempts"
+    )]
     AliasEmDisputa { alias: String, attempts: u8 },
-    #[error("falha interna do módulo Matrix: {reason}")]
+    #[error("internal failure of the Matrix module: {reason}")]
     Internal { reason: String },
 }
 
@@ -215,9 +217,9 @@ pub fn conversation_alias(prefix: &str, server_name: &str, conversation: Convers
 fn room_topic(channel: &str) -> String {
     let channel = channel.trim();
     if channel.is_empty() {
-        "Atendimento".to_owned()
+        "Attendance".to_owned()
     } else {
-        format!("Atendimento · {channel}")
+        format!("Attendance · {channel}")
     }
 }
 
@@ -326,7 +328,7 @@ impl<P: RoomsPort> Provisioner<P> {
         let room_metadata = RoomMetadata::of_conversation(givens);
         let metadata =
             serde_json::to_value(&room_metadata).map_err(|error| RoomError::Internal {
-                reason: format!("o metadata da sala não serializou: {error}"),
+                reason: format!("the room metadata did not serialize: {error}"),
             })?;
         self.client
             .send_state(agent.user_id(), room_id, METADATA_KIND, None, &metadata)
@@ -424,8 +426,8 @@ impl<P: RoomsPort> Provisioner<P> {
             Err(_) => {
                 tracing::warn!(
                     target: "poph_matrix::rooms",
-                    reason = "poderes_da_sala_ilegiveis",
-                    "não consegui ler os poderes da sala; o agente continua com o poder da criação"
+                    reason = "room_powers_unreadable",
+                    "could not read the room powers; the agent keeps the creation power"
                 );
                 return;
             }
@@ -440,8 +442,8 @@ impl<P: RoomsPort> Provisioner<P> {
         let Some(users) = powers.get_mut("users").and_then(Value::as_object_mut) else {
             tracing::warn!(
                 target: "poph_matrix::rooms",
-                reason = "poderes_da_sala_sem_usuarios",
-                "os poderes da sala não têm `users`; o agente continua com o poder da criação"
+                reason = "room_powers_without_users",
+                "the room powers have no `users`; the agent keeps the creation power"
             );
             return;
         };
@@ -454,8 +456,8 @@ impl<P: RoomsPort> Provisioner<P> {
         {
             tracing::warn!(
                 target: "poph_matrix::rooms",
-                reason = "rebaixamento_de_poder_falhou",
-                "não consegui rebaixar o poder do agente; a sala segue com o poder da criação"
+                reason = "power_demotion_failed",
+                "could not lower the agent power; the room keeps the creation power"
             );
         }
     }
@@ -504,12 +506,12 @@ impl<P: RoomsPort> Provisioner<P> {
 
 impl<P: RoomsPort> fmt::Debug for Provisioner<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Provisionador")
-            .field("cliente", &self.client)
-            .field("fantasmas", &format_args!("{:?}", self.users.cache()))
-            .field("prefixo", &self.prefix)
+        f.debug_struct("Provisioner")
+            .field("client", &self.client)
+            .field("ghosts", &format_args!("{:?}", self.users.cache()))
+            .field("prefix", &self.prefix)
             .field("server_name", &self.server_name)
-            .field("poder_agente", &self.agent_power)
+            .field("agent_power", &self.agent_power)
             .finish()
     }
 }
@@ -562,7 +564,10 @@ mod tests {
         for _ in 0..64 {
             let id = ConversationId::generate();
             let alias = localpart_do_alias("p", id);
-            assert!(seen.insert(alias), "alias repetido para conversa diferente");
+            assert!(
+                seen.insert(alias),
+                "repeated alias for a different conversation"
+            );
         }
     }
 
@@ -615,7 +620,7 @@ mod tests {
             client: "+55 11 99999-9999".to_owned(),
             client_name: Some("Maria".to_owned()),
             agent: AgentId::generate(),
-            agent_name: Some("Agente".to_owned()),
+            agent_name: Some("Agent".to_owned()),
             channel: "whatsapp".to_owned(),
             department: None,
             closed: false,

@@ -21,7 +21,7 @@ export const modelJev: Record<keyof typeof ptBR_modelJev, string> = {
         "Reviews the reply before sending. If rejected, the model rewrites it once; if rejected again, the agent's safe reply is sent.",
     gateG7Title: "G7 · Is it prompt injection or abuse?",
     gateG7Description:
-        "Detects attempts to give orders to the assistant or abuse in the message or file text. What to do is configured in g7_acao.",
+        "Detects attempts to give orders to the assistant or abuse in the message or file text. What to do is configured in g7_action.",
     gateG8Title: "G8 · Did the customer end the conversation?",
     gateG8Description:
         "When the customer says goodbye, sends the farewell without calling the text model.",
@@ -34,7 +34,7 @@ export const modelJev: Record<keyof typeof ptBR_modelJev, string> = {
     preservedG7ActionDescription:
         "What to do on injection or abuse: registrar (default), responder_padrao, or transferir.",
     preservedG7ReplyDescription:
-        "Text used when g7_acao is responder_padrao. Without this key, the default text applies.",
+        "Text used when g7_action is responder_padrao. Without this key, the default text applies.",
     validationProviderRequired: "enter the provider",
     validationModelRequired: "enter the model",
     validationTemperatureLocked:

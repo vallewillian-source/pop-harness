@@ -1,0 +1,17 @@
+Updates a group with `--if-match`
+
+Usage: poph kb group update [OPTIONS] --if-match <IF_MATCH> <GROUP>
+
+Arguments:
+  <GROUP>  Group id (UUID v7)
+
+Options:
+      --config <FILE>              TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --if-match <IF_MATCH>        Version read with `show` (`If-Match`). Required
+      --name <NAME>                New name
+      --org <ORG>                  Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --description <DESCRIPTION>  New description
+      --offline                    Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --status <STATUS>            New status: `active`, `inactive` or `archived` (inactive leaves the index, D-05)
+      --json                       JSON output
+  -h, --help                       Print help

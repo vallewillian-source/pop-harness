@@ -31,14 +31,14 @@ export const MODEL_PRESETS: Record<NamedPresetId, Partial<TextModel>> = {
 };
 
 const FACTORY_GATES: Record<IdGate, GateState> = {
-    g1: "herdar",
-    g2: "herdar",
-    g3: "herdar",
-    g4: "herdar",
-    g5: "herdar",
-    g6: "herdar",
-    g7: "herdar",
-    g8: "herdar",
+    g1: "inherit",
+    g2: "inherit",
+    g3: "inherit",
+    g4: "inherit",
+    g5: "inherit",
+    g6: "inherit",
+    g7: "inherit",
+    g8: "inherit",
 };
 
 function sameNumber(a: string, b: string): boolean {

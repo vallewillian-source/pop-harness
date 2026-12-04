@@ -1,0 +1,20 @@
+Org flows: validate, publish, list, show, diff, format and release to agents
+
+Usage: poph flow [OPTIONS] <COMMAND>
+
+Commands:
+  validate  Compiles and validates a script without writing anything. Exits with 1 on error
+  publish   Publishes the script as a new revision. If the flow does not exist yet, creates it and publishes revision 1
+  list      Lists the org flows (first page, in id order)
+  show      Shows a flow: the draft and the revision in force today. Accepts id or slug
+  diff      Compares two revisions: what changed and how many conversations are in each one
+  format    Shows the script in canonical form. With `--write`, writes it to the file itself
+  release   Releases the flow to an agent (the agent only uses flows released to it)
+  withdraw  Withdraws the flow permission from an agent
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

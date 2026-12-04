@@ -51,23 +51,23 @@ impl ClientConfig {
         let url_base = url_base.into().trim().trim_end_matches('/').to_owned();
         if url_base.is_empty() {
             return Err(CallError::Configuration(
-                "`matrix.homeserver_url` está vazio".to_owned(),
+                "`matrix.homeserver_url` is empty".to_owned(),
             ));
         }
         if !(url_base.starts_with("http://") || url_base.starts_with("https://")) {
             return Err(CallError::Configuration(
-                "`matrix.homeserver_url` deve começar com http:// ou https://".to_owned(),
+                "`matrix.homeserver_url` must start with http:// or https://".to_owned(),
             ));
         }
         let server_name = server_name.into().trim().to_owned();
         if server_name.is_empty() {
             return Err(CallError::Configuration(
-                "`matrix.server_name` está vazio".to_owned(),
+                "`matrix.server_name` is empty".to_owned(),
             ));
         }
         if as_token.expose().trim().is_empty() {
             return Err(CallError::Configuration(
-                "o token do Application Service (`POPH_MATRIX_AS_TOKEN`) está vazio".to_owned(),
+                "the Application Service token (`POPH_MATRIX_AS_TOKEN`) is empty".to_owned(),
             ));
         }
         Ok(Self {
@@ -174,16 +174,14 @@ impl MatrixClient {
             .timeout(config.timeout)
             .user_agent(format!("poph-harness/{}", env!("CARGO_PKG_VERSION")))
             .build()
-            .map_err(|error| {
-                CallError::Configuration(format!("cliente HTTP do Matrix: {error}"))
-            })?;
+            .map_err(|error| CallError::Configuration(format!("Matrix HTTP client: {error}")))?;
         let http_without_redirect = reqwest::Client::builder()
             .timeout(config.timeout)
             .user_agent(format!("poph-harness/{}", env!("CARGO_PKG_VERSION")))
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| {
-                CallError::Configuration(format!("cliente HTTP de mídia do Matrix: {error}"))
+                CallError::Configuration(format!("Matrix media HTTP client: {error}"))
             })?;
         Ok(Self(Arc::new(Internal {
             http,
@@ -212,7 +210,7 @@ impl MatrixClient {
 
     pub async fn create_room(&self, user: &str, room: &CreateRoom) -> Result<String, CallError> {
         let body = serde_json::to_value(room).map_err(|error| {
-            CallError::Configuration(format!("corpo do createRoom não serializou: {error}"))
+            CallError::Configuration(format!("the createRoom body did not serialize: {error}"))
         })?;
         let value = self
             .call(
@@ -282,7 +280,7 @@ impl MatrixClient {
             .map(|junta| junta.joined)
             .map_err(|error| CallError::InvalidResponse {
                 operation: "joined_members",
-                reason: format!("corpo fora do contrato: {error}"),
+                reason: format!("body outside the contract: {error}"),
             })
     }
 
@@ -343,7 +341,7 @@ impl MatrixClient {
             state_path(room, kind, key),
             Some(user),
             Body::None,
-            "state (leitura)",
+            "state (read)",
         )
         .await
     }
@@ -355,14 +353,14 @@ impl MatrixClient {
                 format!("{API}/rooms/{}/state", encode(room)),
                 Some(user),
                 Body::None,
-                "state (sala inteira)",
+                "state (whole room)",
             )
             .await?;
         match value {
             Value::Array(events) => Ok(events),
             _ => Err(CallError::InvalidResponse {
-                operation: "state (sala inteira)",
-                reason: "a resposta não é uma lista de eventos".to_owned(),
+                operation: "state (whole room)",
+                reason: "the response is not a list of events".to_owned(),
             }),
         }
     }
@@ -398,7 +396,7 @@ impl MatrixClient {
             .and_then(Value::as_array)
             .ok_or_else(|| CallError::InvalidResponse {
                 operation: "hierarchy",
-                reason: "campo `rooms` ausente".to_owned(),
+                reason: "missing `rooms` field".to_owned(),
             })?;
         Ok(rooms
             .iter()
@@ -419,7 +417,7 @@ impl MatrixClient {
             .await?;
         serde_json::from_value::<Profile>(value).map_err(|error| CallError::InvalidResponse {
             operation: "profile",
-            reason: format!("corpo fora do contrato: {error}"),
+            reason: format!("body outside the contract: {error}"),
         })
     }
 
@@ -434,7 +432,7 @@ impl MatrixClient {
             format!("{API}/profile/{}/displayname", encode(user_id)),
             Some(user),
             Body::Json(&json!({ "displayname": name })),
-            "profile (nome)",
+            "profile (name)",
         )
         .await
         .map(|_| ())
@@ -544,7 +542,7 @@ impl MatrixClient {
         if status.is_redirection() {
             return Err(AssetError::Call(CallError::InvalidResponse {
                 operation,
-                reason: "o Synapse respondeu com redirecionamento, que não é seguido".to_owned(),
+                reason: "Synapse answered with a redirect, which is not followed".to_owned(),
             }));
         }
         if !status.is_success() {
@@ -632,7 +630,7 @@ impl MatrixClient {
     pub async fn delete_asset(&self, token_admin: &Secret, mxc: &str) -> Result<bool, AssetError> {
         let (server, id) = mxc_parts(mxc)?;
         let path = format!("{ADMIN_ASSET}/{}/{}", encode(&server), encode(&id));
-        let authorization = authorization_of(token_admin, "de administrador do Synapse")
+        let authorization = authorization_of(token_admin, "of the Synapse administrator")
             .map_err(AssetError::Call)?;
         let request = Request {
             method: &Method::DELETE,
@@ -640,7 +638,7 @@ impl MatrixClient {
             fixed_query: &[],
             user: None,
             body: Body::None,
-            operation: "media (administração)",
+            operation: "media (administration)",
         };
         match self.try_with(request, authorization).await {
             Ok(_) => Ok(true),
@@ -750,7 +748,7 @@ impl MatrixClient {
                         CONTENT_TYPE,
                         HeaderValue::from_str(mime).map_err(|_| {
                             CallError::Configuration(
-                                "o tipo do arquivo não cabe num cabeçalho HTTP".to_owned(),
+                                "the file type does not fit in an HTTP header".to_owned(),
                             )
                         })?,
                     )
@@ -774,7 +772,7 @@ impl MatrixClient {
                 Err(_) if status.is_success() => {
                     return Err(CallError::InvalidResponse {
                         operation,
-                        reason: "o corpo da resposta não é JSON".to_owned(),
+                        reason: "the response body is not JSON".to_owned(),
                     });
                 }
                 Err(_) => Value::Null,
@@ -797,13 +795,13 @@ impl MatrixClient {
 }
 
 fn token_authorization(config: &ClientConfig) -> Result<HeaderValue, CallError> {
-    authorization_of(&config.as_token, "do Application Service")
+    authorization_of(&config.as_token, "of the Application Service")
 }
 
 fn authorization_of(token: &Secret, label: &'static str) -> Result<HeaderValue, CallError> {
     HeaderValue::from_str(&format!("Bearer {}", token.expose().trim())).map_err(|_| {
         CallError::Configuration(format!(
-            "o token {label} tem caractere que não cabe em cabeçalho HTTP"
+            "the {label} token has a character that does not fit in an HTTP header"
         ))
     })
 }
@@ -821,7 +819,7 @@ fn transport_failure(
     } else if error.is_connect() {
         CallError::Network {
             operation,
-            reason: "não consegui conectar".to_owned(),
+            reason: "could not connect".to_owned(),
         }
     } else {
         CallError::Network {
@@ -832,21 +830,20 @@ fn transport_failure(
 }
 
 fn mxc_parts(mxc: &str) -> Result<(String, String), AssetError> {
-    let rest = mxc
-        .trim()
-        .strip_prefix("mxc://")
-        .ok_or_else(|| AssetError::Address("o endereço não começa com `mxc://`".to_owned()))?;
+    let rest = mxc.trim().strip_prefix("mxc://").ok_or_else(|| {
+        AssetError::Address("the address does not start with `mxc://`".to_owned())
+    })?;
     let (server, id) = rest.split_once('/').ok_or_else(|| {
-        AssetError::Address("o endereço não tem servidor e identificador".to_owned())
+        AssetError::Address("the address has no server and identifier".to_owned())
     })?;
     if server.is_empty() || id.is_empty() {
         return Err(AssetError::Address(
-            "o endereço tem servidor ou identificador vazio".to_owned(),
+            "the address has an empty server or identifier".to_owned(),
         ));
     }
     if id.contains('/') {
         return Err(AssetError::Address(
-            "o identificador da mídia tem barra".to_owned(),
+            "the media identifier has a slash".to_owned(),
         ));
     }
     Ok((server.to_owned(), id.to_owned()))
@@ -864,7 +861,7 @@ async fn read_body(
         if accumulated.len() as u64 + piece.len() as u64 > BODY_CAP {
             return Err(CallError::InvalidResponse {
                 operation,
-                reason: format!("a resposta passou de {BODY_CAP} bytes"),
+                reason: format!("the response exceeded {BODY_CAP} bytes"),
             });
         }
         accumulated.extend_from_slice(&piece);
@@ -878,7 +875,7 @@ fn error_detail(value: &Value) -> (Option<String>, String, Option<u64>) {
         .get("error")
         .and_then(Value::as_str)
         .map(recortar)
-        .unwrap_or_else(|| "sem mensagem do Synapse".to_owned());
+        .unwrap_or_else(|| "no message from Synapse".to_owned());
     let retry_after_ms = value.get("retry_after_ms").and_then(Value::as_u64);
     (errcode, message, retry_after_ms)
 }
@@ -901,7 +898,7 @@ fn required_text(value: &Value, field: &str, operation: &'static str) -> Result<
         .map(str::to_owned)
         .ok_or_else(|| CallError::InvalidResponse {
             operation,
-            reason: format!("campo `{field}` ausente ou vazio"),
+            reason: format!("field `{field}` missing or empty"),
         })
 }
 
@@ -954,9 +951,9 @@ mod tests {
             state_path(
                 "!abc:matrix-dev.local",
                 "m.space.child",
-                Some("!filha:matrix-dev.local")
+                Some("!child:matrix-dev.local")
             ),
-            "/_matrix/client/v3/rooms/!abc:matrix-dev.local/state/m.space.child/!filha:matrix-dev.local"
+            "/_matrix/client/v3/rooms/!abc:matrix-dev.local/state/m.space.child/!child:matrix-dev.local"
         );
     }
 
@@ -976,13 +973,13 @@ mod tests {
             encode("#ph_c_1:matrix-dev.local"),
             "%23ph_c_1:matrix-dev.local"
         );
-        assert_eq!(encode("!sala:a/b"), "!sala:a%2Fb");
+        assert_eq!(encode("!room:a/b"), "!room:a%2Fb");
         assert_eq!(encode("a b"), "a%20b");
     }
 
     #[test]
     fn trim_keeps_one_line_and_limits_size() {
-        let long = "erro\ncom   quebras ".repeat(30);
+        let long = "error\nwith   breaks ".repeat(30);
         let recorte = recortar(&long);
         assert!(!recorte.contains('\n'), "{recorte}");
         assert!(recorte.chars().count() <= MESSAGE_SIZE + 1, "{recorte}");
@@ -991,25 +988,25 @@ mod tests {
     #[test]
     fn mxc_parts_accept_contract_and_refuse_rest() {
         assert_eq!(
-            mxc_parts("mxc://matrix-dev.local/abc123").expect("endereço válido"),
+            mxc_parts("mxc://matrix-dev.local/abc123").expect("valid address"),
             ("matrix-dev.local".to_owned(), "abc123".to_owned())
         );
         assert_eq!(
-            mxc_parts("  mxc://s/id  ").expect("endereço válido"),
+            mxc_parts("  mxc://s/id  ").expect("valid address"),
             ("s".to_owned(), "id".to_owned())
         );
         for invalid in [
             "",
-            "https://exemplo/mxc",
+            "https://example/mxc",
             "mxc://",
-            "mxc://servidor",
+            "mxc://server",
             "mxc:///id",
-            "mxc://servidor/",
-            "mxc://servidor/a/b",
+            "mxc://server/",
+            "mxc://server/a/b",
         ] {
             assert!(
                 matches!(mxc_parts(invalid), Err(AssetError::Address(_))),
-                "deveria recusar: {invalid}"
+                "it should refuse: {invalid}"
             );
         }
     }
@@ -1020,7 +1017,7 @@ mod tests {
             "errcode": "M_FORBIDDEN",
             "error": "You are not allowed",
             "retry_after_ms": 700,
-            "extra": "ignorado",
+            "extra": "ignored",
         });
         let (errcode, message, retry) = error_detail(&body);
         assert_eq!(errcode.as_deref(), Some("M_FORBIDDEN"));

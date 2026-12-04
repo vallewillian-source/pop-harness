@@ -47,7 +47,7 @@ const PHONE: &str = "5511999990028";
 const JID: &str = "5511999990028@s.whatsapp.net";
 
 const ATTENDANT: &str = "@ana:matrix-dev.local";
-const ATTENDANT_NAME: &str = "Ana Atendente";
+const ATTENDANT_NAME: &str = "Ana Attendant";
 
 const ROOM_A: &str = "!sala-mx28-a:matrix-dev.local";
 const ROOM_B: &str = "!sala-mx28-b:matrix-dev.local";
@@ -116,7 +116,7 @@ struct FakeSynapseState {
 
 fn respond(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -157,7 +157,7 @@ async fn handle_request(
     body: String,
 ) -> Response {
     let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-    let mut guard = state.lock().expect("trava do Synapse falso");
+    let mut guard = state.lock().expect("fake Synapse lock");
     let url = uri.to_string();
     if url.contains(AS_TOKEN) || url.contains(HS_TOKEN) {
         guard.urls_with_token.push(url);
@@ -171,7 +171,7 @@ async fn handle_request(
     if authorization != format!("Bearer {AS_TOKEN}") {
         return respond(
             401,
-            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Token inválido" }),
+            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Invalid token" }),
         );
     }
 
@@ -212,7 +212,7 @@ async fn handle_request(
             }
             None => respond(
                 404,
-                json!({ "errcode": "M_NOT_FOUND", "error": "Usuário não existe" }),
+                json!({ "errcode": "M_NOT_FOUND", "error": "User does not exist" }),
             ),
         },
         ("PUT", [profile, id, field]) if profile == "profile" && field == "displayname" => {
@@ -260,7 +260,7 @@ async fn handle_request(
                 Some(room) => respond(200, json!({ "room_id": room })),
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias não encontrado" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias not found" }),
                 ),
             }
         }
@@ -275,7 +275,7 @@ async fn handle_request(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -294,7 +294,7 @@ async fn handle_request(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -310,7 +310,7 @@ async fn handle_request(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -323,7 +323,7 @@ async fn handle_request(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -334,12 +334,12 @@ async fn handle_request(
                     Some(body) => respond(200, body.clone()),
                     None => respond(
                         404,
-                        json!({ "errcode": "M_NOT_FOUND", "error": "Evento não existe" }),
+                        json!({ "errcode": "M_NOT_FOUND", "error": "Event does not exist" }),
                     ),
                 },
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -353,13 +353,13 @@ async fn handle_request(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
         _ => respond(
             404,
-            json!({ "errcode": "M_UNRECOGNIZED", "error": "Rota não existe no Synapse falso" }),
+            json!({ "errcode": "M_UNRECOGNIZED", "error": "Route does not exist in the fake Synapse" }),
         ),
     }
 }
@@ -374,7 +374,7 @@ impl Synapse {
     async fn start(attendant_name: &str) -> Self {
         let state = Arc::new(Mutex::new(FakeSynapseState::default()));
         {
-            let mut guard = state.lock().expect("trava");
+            let mut guard = state.lock().expect("lock");
             guard
                 .users
                 .insert(ATTENDANT.to_owned(), Some(attendant_name.to_owned()));
@@ -384,8 +384,8 @@ impl Synapse {
             .with_state(Arc::clone(&state));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let address = format!("http://{}", listener.local_addr().expect("endereço"));
+            .expect("ephemeral port");
+        let address = format!("http://{}", listener.local_addr().expect("address"));
         let (shutdown, signal) = oneshot::channel();
         tokio::spawn(async move {
             let _ = axum::serve(listener, app)
@@ -402,7 +402,7 @@ impl Synapse {
     }
 
     fn register_room(&self, room: &str, inside: &[&str]) {
-        let mut guard = self.state.lock().expect("trava");
+        let mut guard = self.state.lock().expect("lock");
         guard.rooms.insert(
             room.to_owned(),
             FakeRoom {
@@ -415,7 +415,7 @@ impl Synapse {
     fn spaces(&self) -> Vec<(String, FakeRoom)> {
         self.state
             .lock()
-            .expect("trava")
+            .expect("lock")
             .rooms
             .iter()
             .filter(|(_, room)| room.kind.as_deref() == Some("m.space"))
@@ -426,7 +426,7 @@ impl Synapse {
     fn room_state(&self, room: &str, kind: &str, key: &str) -> Option<Value> {
         self.state
             .lock()
-            .expect("trava")
+            .expect("lock")
             .rooms
             .get(room)
             .and_then(|room| room.state.get(&(kind.to_owned(), key.to_owned())).cloned())
@@ -476,13 +476,13 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(directory.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(directory.join("dados")).expect("data folder");
 
         let synapse = Synapse::start(ATTENDANT_NAME).await;
 
         let mut config = HarnessConfig::default();
         config.data.directory = directory.join("dados");
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
@@ -495,9 +495,9 @@ impl Scenario {
             interval_ms: 50,
             ..MatrixConfig::default()
         });
-        config.validar().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
 
         let a = Self::seed_org_with_conversation(&store, "org-a", "Sala A", "bia-a", ROOM_A);
         let b = Self::seed_org_with_conversation(&store, "org-b", "Sala B", "bia-b", ROOM_B);
@@ -540,7 +540,7 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         let agent = store
             .agents()
@@ -552,14 +552,14 @@ impl Scenario {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
         let integration: IntegrationId = store
             .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
-            .expect("cria a integração")
+            .expect("creates the integration")
             .id
             .parse()
-            .expect("id da integração");
+            .expect("integration id");
         let conversation = store
             .conversations()
             .create(
@@ -567,22 +567,25 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent,
                     integration_id: Some(integration),
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some(PHONE.to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(PHONE.to_owned()),
                     target_department: None,
                 },
             )
-            .expect("cria a conversa")
+            .expect("creates the conversation")
             .id;
-        store.matrix().enable(org).expect("liga o módulo na org");
+        store
+            .matrix()
+            .enable(org)
+            .expect("enables the module in the org");
         store
             .matrix()
             .ensure_room(org, conversation, room, None)
-            .expect("grava a sala");
+            .expect("writes the room");
         store
             .matrix()
             .mark_room_ready(org, conversation)
-            .expect("sala pronta");
+            .expect("room ready");
         (org, conversation, agent)
     }
 
@@ -596,7 +599,7 @@ impl Scenario {
                     description: String::new(),
                 },
             )
-            .expect("cria o departamento")
+            .expect("creates the department")
             .id
     }
 
@@ -605,29 +608,29 @@ impl Scenario {
         let created = store
             .tokens()
             .create(Some(org), label, &hash_argon2(&secret))
-            .expect("cria o token");
+            .expect("creates the token");
         format!("poph_{}_{secret}", created.id)
     }
 
     fn state(&self) -> ServerState {
-        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("estado do servidor")
+        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
     }
 
     fn matrix_client(&self) -> MatrixClient {
-        let config = self.config.matrix.clone().expect("seção [matrix]");
+        let config = self.config.matrix.clone().expect("[matrix] section");
         MatrixClient::new(
             ClientConfig::new(
                 config.homeserver_url.clone(),
                 config.server_name.clone(),
                 Secret::new(AS_TOKEN.to_owned()),
             )
-            .expect("config do cliente"),
+            .expect("client configuration"),
         )
-        .expect("cliente do Matrix")
+        .expect("Matrix client")
     }
 
     fn ids(&self) -> GhostIds {
-        GhostIds::new(PREFIX, SERVER).expect("ids dos fantasmas")
+        GhostIds::new(PREFIX, SERVER).expect("ghost ids")
     }
 
     fn delivery(&self) -> Arc<AttendantResponse> {
@@ -643,9 +646,9 @@ impl Scenario {
             .store
             .conversations()
             .get(org, conversation)
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .integration_id
-            .expect("a conversa tem integração");
+            .expect("the conversation has an integration");
         EvolutionChannel {
             org,
             instance: INSTANCE.to_owned(),
@@ -664,18 +667,18 @@ impl Scenario {
         }
     }
 
-    fn messages(&self, org: OrgId) -> Vec<poph_store::Mensagem> {
+    fn messages(&self, org: OrgId) -> Vec<poph_store::Message> {
         self.store
             .messages()
             .list(org, self.conversation(org), Page::with_limit(50))
-            .expect("lista as mensagens")
+            .expect("lists the messages")
     }
 
     fn status(&self, org: OrgId) -> ConversationStatus {
         self.store
             .conversations()
             .get(org, self.conversation(org))
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .status
     }
 
@@ -683,7 +686,7 @@ impl Scenario {
         self.store
             .conversations()
             .get(org, self.conversation(org))
-            .expect("lê a conversa")
+            .expect("reads the conversation")
             .customer_name
     }
 
@@ -691,7 +694,7 @@ impl Scenario {
         self.store
             .matrix()
             .room(org, self.conversation(org))
-            .expect("lê a sala")
+            .expect("reads the room")
             .expect("a sala existe")
             .name_client_mirrored
     }
@@ -700,19 +703,19 @@ impl Scenario {
         self.store
             .outbox()
             .count_by_state(org, poph_store::OutboxState::Pending)
-            .expect("conta a fila de saída")
+            .expect("counts the outbox")
     }
 
     fn stored_spaces(&self, org: OrgId) -> usize {
         self.store
             .matrix()
             .list_spaces(org)
-            .expect("lista os espaços")
+            .expect("lists the spaces")
             .len()
     }
 
     async fn run_state_pass(&self) {
-        let config = self.config.matrix.clone().expect("seção [matrix]");
+        let config = self.config.matrix.clone().expect("[matrix] section");
         let client = self.matrix_client();
         let ids = self.ids();
         let users = Arc::new(VirtualUsers::new(
@@ -725,14 +728,14 @@ impl Scenario {
             SpaceStorePort(Arc::clone(&self.store)),
             &config,
         )
-        .expect("espaços");
+        .expect("spaces");
         let destination = SynapseTarget::new(client, users, spaces);
         let loop_task = ConversationStates::new(
             StateStorePort::fresh(Arc::clone(&self.store)),
             destination,
             &config,
         )
-        .expect("laço de estado");
+        .expect("state loop");
         loop_task.cycle().await.expect("passagem do estado");
     }
 }
@@ -747,8 +750,8 @@ async fn serve(state: ServerState) -> (String, oneshot::Sender<()>) {
     let app = poph_server::router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = format!("http://{}", listener.local_addr().expect("endereço"));
+        .expect("ephemeral port");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
     let (shutdown, signal) = oneshot::channel();
     tokio::spawn(async move {
         let _ = axum::serve(listener, app)
@@ -777,7 +780,7 @@ async fn request(
     let client = Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .expect("cliente HTTP");
+        .expect("HTTP client");
     let mut request = client.request(method, format!("{base}{path}"));
     if let Some(token) = token {
         request = request.bearer_auth(token);
@@ -788,7 +791,7 @@ async fn request(
     if let Some(body) = body {
         request = request.json(&body);
     }
-    let response = request.send().await.expect("pedido HTTP");
+    let response = request.send().await.expect("HTTP request");
     let status = response.status();
     let text = response.text().await.unwrap_or_default();
     let json = serde_json::from_str(&text).unwrap_or(Value::Null);
@@ -816,7 +819,7 @@ async fn request_with_header(
     let client = Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .expect("cliente HTTP");
+        .expect("HTTP client");
     let mut request = client.request(method, format!("{base}{path}"));
     if let Some((name, value)) = header {
         request = request.header(name, value);
@@ -824,7 +827,7 @@ async fn request_with_header(
     if let Some(body) = body {
         request = request.json(&body);
     }
-    let response = request.send().await.expect("pedido HTTP");
+    let response = request.send().await.expect("HTTP request");
     let status = response.status();
     let text = response.text().await.unwrap_or_default();
     let json = serde_json::from_str(&text).unwrap_or(Value::Null);
@@ -879,7 +882,7 @@ async fn room_event_with_foreign_ids_leaves_other_org_conversation_untouched() {
     assert_eq!(
         response.status,
         StatusCode::OK,
-        "erro de conteúdo nunca vira 4xx: {}",
+        "a content error never becomes 4xx: {}",
         response.text
     );
     assert_eq!(response.json, json!({}));
@@ -887,7 +890,7 @@ async fn room_event_with_foreign_ids_leaves_other_org_conversation_untouched() {
     let messages_a = scenario.messages(scenario.org_a);
     assert_eq!(messages_a.len(), 1, "a sala de A grava a resposta em A");
     assert_eq!(messages_a[0].origin, Origin::Human);
-    assert_eq!(messages_a[0].texto, ATTENDANT_TEXT);
+    assert_eq!(messages_a[0].text, ATTENDANT_TEXT);
     assert_eq!(
         messages_a[0].external_id.as_deref(),
         Some("$evento-cruzado:matrix-dev.local")
@@ -895,7 +898,7 @@ async fn room_event_with_foreign_ids_leaves_other_org_conversation_untouched() {
     assert_eq!(
         scenario.pending(scenario.org_a),
         1,
-        "a fila de A tem o item"
+        "the queue of A has the item"
     );
     assert_eq!(
         scenario.status(scenario.org_a),
@@ -904,12 +907,12 @@ async fn room_event_with_foreign_ids_leaves_other_org_conversation_untouched() {
 
     assert!(
         scenario.messages(scenario.org_b).is_empty(),
-        "o id da conversa de B no corpo não pode gravar em B"
+        "the conversation id of B in the body may not write in B"
     );
     assert_eq!(
         scenario.pending(scenario.org_b),
         0,
-        "a fila de B segue vazia"
+        "the queue of B stays empty"
     );
     assert_eq!(scenario.status(scenario.org_b), ConversationStatus::Open);
 
@@ -929,11 +932,11 @@ async fn room_event_with_foreign_ids_leaves_other_org_conversation_untouched() {
     );
     assert!(
         matches!(cruzada, Ok(HumanResponse::ConversationMissing)),
-        "conversa de outra org é inexistente para esta org: {cruzada:?}"
+        "a conversation from another org does not exist for this org: {cruzada:?}"
     );
     assert!(
         scenario.messages(scenario.org_b).is_empty(),
-        "a tentativa cruzada não grava em B"
+        "the crossed attempt does not write in B"
     );
 
     let _ = shutdown.send(());
@@ -956,7 +959,7 @@ async fn unknown_room_with_foreign_id_records_metric_without_write() {
         "txn-desconhecida",
         json!([{
             "type": "m.room.message",
-            "room_id": "!sala-que-ninguem-conhece:matrix-dev.local",
+            "room_id": "!room-that-nobody-knows:matrix-dev.local",
             "sender": ATTENDANT,
             "event_id": "$evento-orfao:matrix-dev.local",
             "origin_server_ts": 1_795_300_000_000i64,
@@ -972,7 +975,7 @@ async fn unknown_room_with_foreign_id_records_metric_without_write() {
     assert_eq!(
         response.status,
         StatusCode::OK,
-        "sala desconhecida é 200 sem processar: {}",
+        "unknown room is 200 without processing: {}",
         response.text
     );
     assert!(scenario.messages(scenario.org_a).is_empty());
@@ -985,12 +988,12 @@ async fn unknown_room_with_foreign_id_records_metric_without_write() {
             .unknown_rooms
             .load(std::sync::atomic::Ordering::Relaxed),
         1,
-        "o caso fica contado"
+        "the case stays counted"
     );
     let logs = logs_as_text();
     assert!(
-        logs.contains("nenhuma org ligada conhece"),
-        "o caso fica no log; capturado até agora: {logs}"
+        logs.contains("no enabled org knows"),
+        "the case stays in the log; captured so far: {logs}"
     );
 
     let _ = shutdown.send(());
@@ -1003,16 +1006,16 @@ async fn org_token_cannot_use_other_org_matrix_routes() {
         .store
         .matrix()
         .disable(scenario.org_b)
-        .expect("desliga o módulo na org B");
+        .expect("disables the module in org B");
     let mut state = scenario.state();
-    let config = scenario.config.matrix.clone().expect("seção [matrix]");
+    let config = scenario.config.matrix.clone().expect("[matrix] section");
     state.set_matrix_spaces(Arc::new(
         Spaces::of_config(
             scenario.matrix_client(),
             SpaceStorePort(Arc::clone(&scenario.store)),
             &config,
         )
-        .expect("espaços"),
+        .expect("spaces"),
     ));
     let (base, shutdown) = serve(state).await;
 
@@ -1077,7 +1080,7 @@ async fn org_token_cannot_use_other_org_matrix_routes() {
         assert!(
             !response.text.contains(&scenario.token_a)
                 && !response.text.contains(&scenario.token_b),
-            "token não aparece na negativa"
+            "the token does not appear in the negative"
         );
     }
 
@@ -1088,7 +1091,7 @@ async fn org_token_cannot_use_other_org_matrix_routes() {
             .state(scenario.org_b)
             .expect("estado")
             .linked,
-        "o ataque não liga o módulo na outra org"
+        "the attack does not enable the module in the other org"
     );
     assert_eq!(scenario.stored_spaces(scenario.org_b), 0);
     assert_eq!(scenario.stored_spaces(scenario.org_a), 0);
@@ -1126,14 +1129,14 @@ async fn org_token_cannot_use_other_org_matrix_routes() {
 async fn space_rejects_department_from_other_org() {
     let scenario = Scenario::new("espaco-cruzado").await;
     let mut state = scenario.state();
-    let config = scenario.config.matrix.clone().expect("seção [matrix]");
+    let config = scenario.config.matrix.clone().expect("[matrix] section");
     state.set_matrix_spaces(Arc::new(
         Spaces::of_config(
             scenario.matrix_client(),
             SpaceStorePort(Arc::clone(&scenario.store)),
             &config,
         )
-        .expect("espaços"),
+        .expect("spaces"),
     ));
     let (base, shutdown) = serve(state).await;
 
@@ -1151,22 +1154,22 @@ async fn space_rejects_department_from_other_org() {
     assert_eq!(
         cruzado.status,
         StatusCode::NOT_FOUND,
-        "departamento de outra org não existe nesta: {}",
+        "department of another org does not exist in this one: {}",
         cruzado.text
     );
     assert_eq!(
         scenario.stored_spaces(scenario.org_a),
         0,
-        "nada gravado na org do token"
+        "nothing written in the token org"
     );
     assert_eq!(
         scenario.stored_spaces(scenario.org_b),
         0,
-        "nada gravado na org dona do departamento"
+        "nothing written in the org that owns the department"
     );
     assert!(
         scenario.synapse.spaces().is_empty(),
-        "nenhum espaço criado no Synapse"
+        "no space created in Synapse"
     );
 
     let enabled = request(
@@ -1199,7 +1202,7 @@ async fn space_rejects_department_from_other_org() {
             .departments()
             .get(scenario.org_b, scenario.dept_b)
             .is_ok(),
-        "o departamento da org B continua existindo"
+        "the department of org B keeps existing"
     );
 
     let own = request(
@@ -1220,14 +1223,14 @@ async fn space_rejects_department_from_other_org() {
     assert_eq!(
         scenario.stored_spaces(scenario.org_b),
         0,
-        "o espaço criado é de A, não de B"
+        "the created space is from A, not from B"
     );
     let spaces = scenario.synapse.spaces();
-    assert_eq!(spaces.len(), 1, "um espaço no Synapse, o da org A");
+    assert_eq!(spaces.len(), 1, "one space in Synapse, the one of org A");
     assert_eq!(
         spaces[0].1.name.as_deref(),
         Some("Comercial"),
-        "o espaço criado leva o nome do departamento da org A"
+        "the created space carries the department name of org A"
     );
 
     let _ = shutdown.send(());
@@ -1264,49 +1267,49 @@ async fn webhook_customer_name_stays_in_its_org() {
     assert_eq!(
         scenario.client_name(scenario.org_a).as_deref(),
         Some(CUSTOMER_A_NAME),
-        "o nome do cliente entra na conversa da org A"
+        "the customer name enters the conversation of org A"
     );
     assert_eq!(
         scenario.client_name(scenario.org_b),
         None,
-        "a conversa da org B não recebe o nome da org A"
+        "the conversation of org B does not receive the name of org A"
     );
     assert_eq!(
         scenario.mirrored_name(scenario.org_b),
         None,
-        "a sala da org B não recebe o nome da org A"
+        "the room of org B does not receive the name of org A"
     );
     assert_eq!(
         scenario
             .store
             .conversations()
             .get(scenario.org_b, scenario.conversation_b)
-            .expect("lê a conversa de B")
+            .expect("reads the conversation of B")
             .status,
         ConversationStatus::Open,
-        "a mensagem do cliente de A não muda o estado da conversa de B"
+        "the customer message of A does not change the state of the conversation of B"
     );
 
     scenario.run_state_pass().await;
     assert_eq!(
         scenario.synapse.room_state(ROOM_A, "m.room.name", ""),
         Some(json!({ "name": CUSTOMER_A_NAME })),
-        "a sala de A recebe o nome do cliente dela"
+        "the room of A receives its customer name"
     );
     assert_eq!(
         scenario.synapse.room_state(ROOM_B, "m.room.name", ""),
         None,
-        "a sala de B não é renomeada pela mudança de A"
+        "the room of B is not renamed by the change of A"
     );
     assert_eq!(
         scenario.mirrored_name(scenario.org_a).as_deref(),
         Some(CUSTOMER_A_NAME),
-        "o nome espelhado fica na org A"
+        "the mirrored name stays in org A"
     );
     assert_eq!(
         scenario.mirrored_name(scenario.org_b),
         None,
-        "o nome espelhado da org B continua vazio"
+        "the mirrored name of org B stays empty"
     );
 
     let _ = shutdown.send(());
@@ -1338,14 +1341,14 @@ async fn canary_tokens_are_absent_from_responses_logs_files_and_queue() {
         scenario.channel(scenario.org_a, scenario.conversation_a),
         scenario.channel(scenario.org_b, scenario.conversation_b),
     ]);
-    let config = scenario.config.matrix.clone().expect("seção [matrix]");
+    let config = scenario.config.matrix.clone().expect("[matrix] section");
     state.set_matrix_spaces(Arc::new(
         Spaces::of_config(
             scenario.matrix_client(),
             SpaceStorePort(Arc::clone(&scenario.store)),
             &config,
         )
-        .expect("espaços"),
+        .expect("spaces"),
     ));
     let state = state.with_matrix_as(Arc::new(AsReceiver::new(
         PREFIX,
@@ -1411,7 +1414,7 @@ async fn canary_tokens_are_absent_from_responses_logs_files_and_queue() {
         request_with_header(
             &base,
             HttpMethod::PUT,
-            "/_matrix/app/v1/transactions/txn-sem-token",
+            "/_matrix/app/v1/transactions/txn-without-token",
             Some(("authorization", "Bearer token-errado-de-proposito")),
             Some(json!({"events": []})),
         )
@@ -1447,7 +1450,7 @@ async fn canary_tokens_are_absent_from_responses_logs_files_and_queue() {
                 "apikey": EVOLUTION_KEY,
                 "data": {
                     "key": { "id": "MSG-MX28-CANARIO", "remoteJid": JID, "fromMe": false },
-                    "pushName": "Cliente Canário",
+                    "pushName": "Canary customer",
                     "messageType": "conversation",
                     "message": { "conversation": "oi" },
                     "messageTimestamp": 1_795_300_000i64
@@ -1479,7 +1482,7 @@ async fn canary_tokens_are_absent_from_responses_logs_files_and_queue() {
     for (label, value) in forbidden_values {
         assert!(
             !responses_together.contains(value),
-            "o {label} apareceu numa resposta HTTP"
+            "the {label} appeared in an HTTP response"
         );
     }
 
@@ -1492,17 +1495,17 @@ async fn canary_tokens_are_absent_from_responses_logs_files_and_queue() {
         .clone();
     assert!(
         urls.is_empty(),
-        "token na URL de uma chamada ao Synapse: {urls:?}"
+        "token in the URL of a Synapse call: {urls:?}"
     );
     assert!(
         scenario.synapse.state.lock().unwrap().versions > 0
             || !scenario.synapse.state.lock().unwrap().rooms.is_empty(),
-        "o Synapse falso recebeu chamadas (senão a varredura de URL não prova nada)"
+        "the fake Synapse received calls (otherwise the URL scan proves nothing)"
     );
 
     assert!(
         scenario.pending(scenario.org_a) >= 1,
-        "a resposta do atendente entrou na fila de A"
+        "the attendant reply entered the queue of A"
     );
 
     for org in [scenario.org_a, scenario.org_b] {
@@ -1514,14 +1517,14 @@ async fn canary_tokens_are_absent_from_responses_logs_files_and_queue() {
         {
             let text = format!(
                 "{} {} {}",
-                item.tipo,
+                item.kind,
                 item.content_json,
-                item.ultimo_erro.as_deref().unwrap_or("")
+                item.last_error.as_deref().unwrap_or("")
             );
             for (label, value) in forbidden_values {
                 assert!(
                     !text.contains(value),
-                    "o {label} apareceu num item da fila de saída"
+                    "the {label} appeared in an outbox item"
                 );
             }
         }
@@ -1529,24 +1532,24 @@ async fn canary_tokens_are_absent_from_responses_logs_files_and_queue() {
 
     let logs = logs_as_text();
     for (label, value) in forbidden_values {
-        assert!(!logs.contains(value), "o {label} apareceu no log do módulo");
+        assert!(
+            !logs.contains(value),
+            "the {label} appeared in the module log"
+        );
     }
     assert!(
         logs.contains("matrix_as") || logs.contains("matrix_resposta"),
-        "o log tem linha do módulo (senão a varredura não prova nada)"
+        "the log has a module line (otherwise the scan proves nothing)"
     );
 
     let files = files_of_directory(&scenario.directory);
-    assert!(
-        !files.is_empty(),
-        "a varredura de arquivo precisa ter arquivos para ler"
-    );
+    assert!(!files.is_empty(), "the file scan needs files to read");
     for (path, bytes) in files {
         let text = String::from_utf8_lossy(&bytes);
         for (label, value) in forbidden_values {
             assert!(
                 !text.contains(value),
-                "o {label} apareceu no arquivo {path}"
+                "the {label} appeared in the file {path}"
             );
         }
     }

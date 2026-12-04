@@ -8,13 +8,13 @@ import {
     type ReactNode,
 } from "react";
 import { getOrg } from "../../api/orgs";
-import { getAgent, listAgents, type Agente } from "../../api/agents";
+import { getAgent, listAgents, type Agent } from "../../api/agents";
 import { readInstructions, type Instructions } from "../../api/instructions";
-import { listIntegrations, type Integracao } from "../../api/integrations";
+import { listIntegrations, type Integration } from "../../api/integrations";
 import { getGroup, listGroups, type KnowledgeGroup } from "../../api/knowledge";
 import { listFiles, type LibraryFile } from "../../api/files";
 import { listTestConversations, type TestConversation } from "../../api/testChat";
-import { listStructure, type Departamento } from "../../api/structure";
+import { listStructure, type Department } from "../../api/structure";
 import type { Org } from "../../api/client";
 
 
@@ -37,20 +37,20 @@ export type AgentWorkspaceValue = {
     orgId: string;
     agentId: string;
     org: Org | null;
-    agent: Agente | null;
-    agents: Agente[];
+    agent: Agent | null;
+    agents: Agent[];
     instructions: Instructions | null;
-    integrations: Integracao[];
+    integrations: Integration[];
     groups: KnowledgeGroup[];
     files: LibraryFile[];
     tests: TestConversation[];
-    departments: Departamento[];
+    departments: Department[];
     loading: boolean;
     error: unknown;
     reload: () => void;
-    replaceAgent: (agent: Agente) => void;
+    replaceAgent: (agent: Agent) => void;
     replaceInstructions: (instructions: Instructions) => void;
-    replaceIntegrations: (integrations: Integracao[]) => void;
+    replaceIntegrations: (integrations: Integration[]) => void;
     replaceGroups: (groups: KnowledgeGroup[]) => void;
     replaceFiles: (files: LibraryFile[]) => void;
     replaceTests: (tests: TestConversation[]) => void;
@@ -83,14 +83,14 @@ export function useAgentWorkspace(): AgentWorkspaceValue {
 
 export function useAgentWorkspaceData(orgId: string, agentId: string): AgentWorkspaceValue {
     const [org, setOrg] = useState<Org | null>(null);
-    const [agent, setAgent] = useState<Agente | null>(null);
-    const [agents, setAgents] = useState<Agente[]>([]);
+    const [agent, setAgent] = useState<Agent | null>(null);
+    const [agents, setAgents] = useState<Agent[]>([]);
     const [instructions, setInstructions] = useState<Instructions | null>(null);
-    const [integrations, setIntegrations] = useState<Integracao[]>([]);
+    const [integrations, setIntegrations] = useState<Integration[]>([]);
     const [groups, setGroups] = useState<KnowledgeGroup[]>([]);
     const [files, setFiles] = useState<LibraryFile[]>([]);
     const [tests, setTests] = useState<TestConversation[]>([]);
-    const [departments, setDepartments] = useState<Departamento[]>([]);
+    const [departments, setDepartments] = useState<Department[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<unknown>(null);
     const [tick, setTick] = useState(0);
@@ -104,7 +104,7 @@ export function useAgentWorkspaceData(orgId: string, agentId: string): AgentWork
             getAgent(orgId, agentId),
             listAgents(orgId),
             readInstructions(orgId, agentId).catch(() => null),
-            listIntegrations(orgId, agentId).catch(() => [] as Integracao[]),
+            listIntegrations(orgId, agentId).catch(() => [] as Integration[]),
             listGroups(orgId)
                 .then((items) => withLinkedAgents(orgId, items))
                 .catch(() => [] as KnowledgeGroup[]),
@@ -113,7 +113,7 @@ export function useAgentWorkspaceData(orgId: string, agentId: string): AgentWork
                 (result) => result.items,
                 () => [] as TestConversation[],
             ),
-            listStructure("departamento", orgId).catch(() => [] as Departamento[]),
+            listStructure("department", orgId).catch(() => [] as Department[]),
         ])
             .then(
                 ([
@@ -219,20 +219,20 @@ export function useAgentWorkspaceData(orgId: string, agentId: string): AgentWork
 }
 
 export type AgentsOverview = {
-    agents: Agente[];
+    agents: Agent[];
     groups: KnowledgeGroup[];
-    departments: Departamento[];
-    integrations: Record<string, Integracao[]>;
+    departments: Department[];
+    integrations: Record<string, Integration[]>;
     loading: boolean;
     error: unknown;
     reload: () => void;
 };
 
 export function useAgentsOverview(orgId: string): AgentsOverview {
-    const [agents, setAgents] = useState<Agente[]>([]);
+    const [agents, setAgents] = useState<Agent[]>([]);
     const [groups, setGroups] = useState<KnowledgeGroup[]>([]);
-    const [departments, setDepartments] = useState<Departamento[]>([]);
-    const [integrations, setIntegrations] = useState<Record<string, Integracao[]>>({});
+    const [departments, setDepartments] = useState<Department[]>([]);
+    const [integrations, setIntegrations] = useState<Record<string, Integration[]>>({});
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<unknown>(null);
     const [tick, setTick] = useState(0);
@@ -246,13 +246,13 @@ export function useAgentsOverview(orgId: string): AgentsOverview {
             listGroups(orgId)
                 .then((items) => withLinkedAgents(orgId, items))
                 .catch(() => [] as KnowledgeGroup[]),
-            listStructure("departamento", orgId).catch(() => [] as Departamento[]),
+            listStructure("department", orgId).catch(() => [] as Department[]),
         ])
             .then(async ([nextAgents, nextGroups, nextDepartments]) => {
                 const pairs = await Promise.all(
                     nextAgents.map(async (agent) => {
                         const list = await listIntegrations(orgId, agent.id).catch(
-                            () => [] as Integracao[],
+                            () => [] as Integration[],
                         );
                         return [agent.id, list] as const;
                     }),
@@ -278,11 +278,11 @@ export function useAgentsOverview(orgId: string): AgentsOverview {
     return { agents, groups, departments, integrations, loading, error, reload };
 }
 
-export function agentChannel(integrations: Integracao[]): Integracao | null {
+export function agentChannel(integrations: Integration[]): Integration | null {
     return integrations.find((item) => item.kind === "whatsapp") ?? integrations[0] ?? null;
 }
 
-export function channelLabel(integration: Integracao | null): string | null {
+export function channelLabel(integration: Integration | null): string | null {
     if (!integration) return null;
     if (integration.kind === "whatsapp") return "WhatsApp";
     if (["site", "website", "web", "chat"].includes(integration.kind)) return "Site";

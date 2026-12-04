@@ -12,12 +12,12 @@ import {
     type SofaFieldControlProps,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import {
     createStructure,
     getStructure,
     updateStructure,
-    type Departamento,
+    type Department,
 } from "../../api/structure";
 import { useI18n } from "../../i18n";
 import { departmentAgents, departmentRoles } from "./teamData";
@@ -30,7 +30,6 @@ type Errors = {
 
 const FIELDS_API: Record<string, keyof Errors> = {
     name: "name",
-    nome: "name",
 };
 
 function withoutDescribedBy(control: SofaFieldControlProps) {
@@ -41,12 +40,12 @@ function withoutDescribedBy(control: SofaFieldControlProps) {
 export type DepartmentDrawerProps = {
     orgId: string;
     open: boolean;
-    department: Departamento | null;
-    agents: Agente[] | null;
+    department: Department | null;
+    agents: Agent[] | null;
     advanced: boolean;
     onClose: () => void;
-    onSaved: (department: Departamento) => void;
-    onOpenAgent: (agent: Agente) => void;
+    onSaved: (department: Department) => void;
+    onOpenAgent: (agent: Agent) => void;
 };
 
 export function DepartmentDrawer({
@@ -60,7 +59,7 @@ export function DepartmentDrawer({
     onOpenAgent,
 }: DepartmentDrawerProps) {
     const { translate: t, formatDateTime } = useI18n();
-    const [current, setCurrent] = useState<Departamento | null>(null);
+    const [current, setCurrent] = useState<Department | null>(null);
     const [name, setName] = useState("");
     const [description, setDescription] = useState("");
     const [active, setActive] = useState(true);
@@ -112,8 +111,8 @@ export function DepartmentDrawer({
     async function reload() {
         if (current === null) return;
         try {
-            const fresh = await getStructure("departamento", orgId, current.id);
-            setCurrent(fresh as Departamento);
+            const fresh = await getStructure("department", orgId, current.id);
+            setCurrent(fresh as Department);
             setVersion(fresh.version);
             setConflict(null);
         } catch {
@@ -131,16 +130,16 @@ export function DepartmentDrawer({
 
         try {
             if (current === null) {
-                const created = await createStructure("departamento", orgId, {
+                const created = await createStructure("department", orgId, {
                     name: name.trim(),
                     description: description.trim(),
                 });
-                onSaved(created as Departamento);
+                onSaved(created as Department);
                 onClose();
                 return;
             }
             const saved = await updateStructure(
-                "departamento",
+                "department",
                 orgId,
                 current.id,
                 version,
@@ -150,12 +149,12 @@ export function DepartmentDrawer({
                     status: active ? "active" : "inactive",
                 },
             );
-            onSaved(saved as Departamento);
+            onSaved(saved as Department);
             onClose();
         } catch (failure) {
             if (failure instanceof ApiError && failure.status === 412) {
                 const fresh = await getStructure(
-                    "departamento",
+                    "department",
                     orgId,
                     current?.id ?? "",
                 ).catch(() => null);

@@ -12,28 +12,28 @@ use crate::config;
 #[derive(Debug, Subcommand)]
 pub enum ClusterAction {
     #[command(
-        about = "Mostra o mapa efetivo (instância local, orgs por instância e impressão digital)"
+        about = "Shows the effective map (local instance, orgs per instance and fingerprint)"
     )]
     Show(ShowCluster),
     #[command(
-        about = "Valida o `cluster.toml` e lista os problemas. Código de saída 1 quando há algum"
+        about = "Validates `cluster.toml` and lists the problems. Exit code 1 when there is any"
     )]
     Check(CheckCluster),
 }
 
 #[derive(Debug, Args)]
 pub struct ShowCluster {
-    #[arg(long, help = "Saída em JSON (formato estável, sem segredo)")]
+    #[arg(long, help = "JSON output (stable format, without secrets)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct CheckCluster {
-    #[arg(long, help = "Saída em JSON (formato estável, sem segredo)")]
+    #[arg(long, help = "JSON output (stable format, without secrets)")]
     pub json: bool,
     #[arg(
-        long = "remoto",
-        help = "Consulta o `/healthz` de cada instância declarada e compara o mapa entre elas: aponta mapa divergente, instância inacessível e instância que se diz outra (HR-50b-2)"
+        long = "remote",
+        help = "Queries the `/healthz` of each declared instance and compares the map between them: points out a divergent map, an unreachable instance and an instance that claims to be another (HR-50b-2)"
     )]
     pub remote: bool,
 }
@@ -85,7 +85,7 @@ fn show(path: &Path, secret: Option<&Secret>, args: ShowCluster) -> ExitCode {
 fn check(path: &Path, secret: Option<&Secret>, args: CheckCluster) -> ExitCode {
     match load_live(path, secret) {
         Ok(live) => {
-            let remoto = if args.remote {
+            let remote = if args.remote {
                 match query_remote(&live) {
                     Ok(diagnostics) => diagnostics,
                     Err(reason) => {
@@ -96,7 +96,7 @@ fn check(path: &Path, secret: Option<&Secret>, args: CheckCluster) -> ExitCode {
             } else {
                 Vec::new()
             };
-            let remote_problems = collect_remote_problems(&remoto);
+            let remote_problems = collect_remote_problems(&remote);
             if args.json {
                 println!(
                     "{}",
@@ -104,31 +104,31 @@ fn check(path: &Path, secret: Option<&Secret>, args: CheckCluster) -> ExitCode {
                         path,
                         Some(&live),
                         &[],
-                        args.remote.then_some(remoto.as_slice()),
+                        args.remote.then_some(remote.as_slice()),
                     )
                 );
             } else if live.declares_cluster() {
-                println!("Mapa do cluster válido: {}", path.display());
-                println!("  {} instância(s)", live.config.instances.len());
+                println!("Valid cluster map: {}", path.display());
+                println!("  {} instance(s)", live.config.instances.len());
                 println!("  fingerprint: {}", live.fingerprint());
                 println!(
-                    "  segredo compartilhado: {}",
+                    "  shared secret: {}",
                     if live.secret.is_some() {
-                        format!("definido ({})", config::VAR_CLUSTER_SECRET)
+                        format!("set ({})", config::VAR_CLUSTER_SECRET)
                     } else {
-                        "não definido".to_owned()
+                        "not set".to_owned()
                     }
                 );
                 if args.remote {
-                    print!("{}", remote_text(&live, &remoto));
+                    print!("{}", remote_text(&live, &remote));
                 }
             } else {
                 println!(
-                    "Sem cluster.toml em {}: modo instância única (todas as orgs vivem nesta \
-                     instância).",
+                    "No cluster.toml at {}: single-instance mode (every org lives in this \
+                     instance).",
                     path.display()
                 );
-                println!("Nada a corrigir.");
+                println!("Nothing to fix.");
             }
             if remote_problems.is_empty() {
                 ExitCode::SUCCESS
@@ -140,7 +140,7 @@ fn check(path: &Path, secret: Option<&Secret>, args: CheckCluster) -> ExitCode {
             if args.json {
                 println!("{}", check_json(path, None, &error.problems(), None));
             } else {
-                println!("Mapa do cluster com problema em {}:", path.display());
+                println!("Cluster map with a problem at {}:", path.display());
                 for problem in error.problems() {
                     println!("  - {problem}");
                 }
@@ -172,32 +172,32 @@ fn orgs_per_instance(summary: &ClusterSummary) -> BTreeMap<String, Vec<String>> 
 fn show_text(live: &LiveCluster) -> String {
     let summary = live.summary();
     let mut output = String::from("POP Harness: cluster\n");
-    if summary.mode == "instancia_unica" {
+    if summary.mode == "single_instance" {
         output.push_str(
-            "modo: instância única (sem cluster.toml: todas as orgs vivem nesta instância)\n",
+            "mode: single instance (no cluster.toml: every org lives in this instance)\n",
         );
-        output.push_str(&format!("arquivo: {} (não existe)\n", live.path.display()));
+        output.push_str(&format!("file: {} (does not exist)\n", live.path.display()));
     } else {
         output.push_str(&format!(
-            "modo: cluster ({} instância(s))\n",
+            "mode: cluster ({} instance(s))\n",
             summary.instances.len()
         ));
-        output.push_str(&format!("arquivo: {}\n", live.path.display()));
+        output.push_str(&format!("file: {}\n", live.path.display()));
         output.push_str(&format!(
-            "instância local: {}\n",
+            "local instance: {}\n",
             if summary.instance_id.is_empty() {
-                "(não definida)"
+                "(not set)"
             } else {
                 &summary.instance_id
             }
         ));
         match summary.default_instance.as_deref() {
-            Some(default) => output.push_str(&format!("instância padrão: {default}\n")),
+            Some(default) => output.push_str(&format!("default instance: {default}\n")),
             None => output.push_str(
-                "instância padrão: a única instância declarada (não há default_instance)\n",
+                "default instance: the only declared instance (there is no default_instance)\n",
             ),
         }
-        output.push_str("instâncias:\n");
+        output.push_str("instances:\n");
         for instance in &summary.instances {
             output.push_str(&format!(
                 "  {}{}  {}\n",
@@ -206,29 +206,29 @@ fn show_text(live: &LiveCluster) -> String {
                 instance.url
             ));
         }
-        output.push_str("orgs por instância:\n");
+        output.push_str("orgs per instance:\n");
         for (instance, orgs) in orgs_per_instance(&summary) {
             if orgs.is_empty() {
-                output.push_str(&format!("  {instance}: (nenhuma org no mapa)\n"));
+                output.push_str(&format!("  {instance}: (no org in the map)\n"));
             } else {
                 output.push_str(&format!("  {instance}: {}\n", orgs.join(", ")));
             }
         }
         if !summary.orgs.is_empty() && summary.default_instance.is_some() {
-            output.push_str("  (orgs fora do mapa vão para a instância padrão)\n");
+            output.push_str("  (orgs outside the map go to the default instance)\n");
         }
     }
     output.push_str(&format!(
-        "segredo compartilhado: {}\n",
+        "shared secret: {}\n",
         if summary.secret_configured {
-            format!("definido ({})", config::VAR_CLUSTER_SECRET)
+            format!("set ({})", config::VAR_CLUSTER_SECRET)
         } else {
-            "não definido".to_owned()
+            "not set".to_owned()
         }
     ));
     output.push_str(&format!("fingerprint: {}\n", live.fingerprint()));
     output.push_str(&format!(
-        "fingerprint do mapa (sem a instância local): {}\n",
+        "map fingerprint (without the local instance): {}\n",
         live.map_fingerprint()
     ));
     output
@@ -236,11 +236,11 @@ fn show_text(live: &LiveCluster) -> String {
 
 fn show_json(live: &LiveCluster) -> String {
     let value = json!({
-        "versao_relatorio": 1,
-        "arquivo": live.path.display().to_string(),
+        "report_version": 1,
+        "file": live.path.display().to_string(),
         "fingerprint": live.fingerprint(),
-        "fingerprint_mapa": live.map_fingerprint(),
-        "mapa": live.summary(),
+        "map_fingerprint": live.map_fingerprint(),
+        "map": live.summary(),
     });
     serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string())
 }
@@ -249,9 +249,9 @@ fn check_json(
     path: &Path,
     live: Option<&LiveCluster>,
     problems: &[String],
-    remoto: Option<&[poph_server::cluster::RemoteDiagnostic]>,
+    remote: Option<&[poph_server::cluster::RemoteDiagnostic]>,
 ) -> String {
-    let remote_problems = remoto.map(collect_remote_problems).unwrap_or_default();
+    let remote_problems = remote.map(collect_remote_problems).unwrap_or_default();
     let (ok, fingerprint, instances, orgs) = match live {
         Some(current) if problems.is_empty() => (
             remote_problems.is_empty(),
@@ -262,16 +262,16 @@ fn check_json(
         _ => (false, None, 0, 0),
     };
     let value = json!({
-        "versao_relatorio": 1,
+        "report_version": 1,
         "ok": ok,
-        "arquivo": path.display().to_string(),
+        "file": path.display().to_string(),
         "fingerprint": fingerprint,
-        "fingerprint_mapa": live.map(|current| current.map_fingerprint()),
-        "instancias": instances,
-        "orgs_no_mapa": orgs,
-        "problemas": problems,
-        "problemas_remotos": remote_problems,
-        "remoto": remoto,
+        "map_fingerprint": live.map(|current| current.map_fingerprint()),
+        "instances": instances,
+        "orgs_in_map": orgs,
+        "problems": problems,
+        "remote_problems": remote_problems,
+        "remote": remote,
     });
     serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string())
 }
@@ -283,7 +283,7 @@ fn query_remote(live: &LiveCluster) -> Result<Vec<poph_server::cluster::RemoteDi
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("não consegui iniciar a consulta remota: {error}"))?;
+        .map_err(|error| format!("could not start the remote query: {error}"))?;
     Ok(runtime.block_on(poph_server::cluster::check_remote_instances(&live.config)))
 }
 
@@ -302,12 +302,9 @@ fn collect_remote_problems(remote: &[poph_server::cluster::RemoteDiagnostic]) ->
 }
 
 fn remote_text(live: &LiveCluster, remote: &[poph_server::cluster::RemoteDiagnostic]) -> String {
-    let mut output = format!(
-        "consulta remota (mapa local: {}):\n",
-        live.map_fingerprint()
-    );
+    let mut output = format!("remote query (local map: {}):\n", live.map_fingerprint());
     if remote.is_empty() {
-        output.push_str("  (nenhuma instância vizinha declarada)\n");
+        output.push_str("  (no neighbouring instance declared)\n");
         return output;
     }
     for diagnostic in remote {
@@ -316,9 +313,9 @@ fn remote_text(live: &LiveCluster, remote: &[poph_server::cluster::RemoteDiagnos
     }
     let problems = remote.iter().filter(|d| !d.ok()).count();
     if problems == 0 {
-        output.push_str("  todas as instâncias respondem com o mesmo mapa\n");
+        output.push_str("  every instance answers with the same map\n");
     } else {
-        output.push_str(&format!("  {problems} instância(s) com problema\n"));
+        output.push_str(&format!("  {problems} instance(s) with a problem\n"));
     }
     output
 }

@@ -7,7 +7,7 @@ use crate::error::RetentionError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Orphan {
-    pub nome: String,
+    pub name: String,
     pub path: PathBuf,
 }
 
@@ -25,32 +25,32 @@ pub fn find_orphans(
     for entry in entries {
         let entry = entry.map_err(|error| file_error(folder, error))?;
         let path = entry.path();
-        let Ok(metadados) = fs::symlink_metadata(&path) else {
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
             continue;
         };
-        if !metadados.file_type().is_file() {
+        if !metadata.file_type().is_file() {
             continue;
         }
-        let Some(nome) = entry.file_name().to_str().map(str::to_owned) else {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        let is_temporary = nome.ends_with(".tmp");
-        let is_blob = is_sha256(&nome);
+        let is_temporary = name.ends_with(".tmp");
+        let is_blob = is_sha256(&name);
         if !is_temporary && !is_blob {
             continue;
         }
-        if is_blob && referenced.contains(&nome) {
+        if is_blob && referenced.contains(&name) {
             continue;
         }
-        let Some(modified) = modified_at_ms(&metadados) else {
+        let Some(modified) = modified_at_ms(&metadata) else {
             continue;
         };
         if modified >= cutoff_age_ms {
             continue;
         }
-        orphans.push(Orphan { nome, path });
+        orphans.push(Orphan { name, path });
     }
-    orphans.sort_by(|a, b| a.nome.cmp(&b.nome));
+    orphans.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(orphans)
 }
 
@@ -58,15 +58,15 @@ pub fn remove(orphan: &Orphan) -> Result<(), RetentionError> {
     fs::remove_file(&orphan.path).map_err(|error| file_error(&orphan.path, error))
 }
 
-pub fn is_sha256(nome: &str) -> bool {
-    nome.len() == 64
-        && nome
+pub fn is_sha256(name: &str) -> bool {
+    name.len() == 64
+        && name
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn modified_at_ms(metadados: &fs::Metadata) -> Option<i64> {
-    let instant = metadados.modified().ok()?;
+fn modified_at_ms(metadata: &fs::Metadata) -> Option<i64> {
+    let instant = metadata.modified().ok()?;
     let since_epoch = instant.duration_since(UNIX_EPOCH).ok()?;
     i64::try_from(since_epoch.as_millis()).ok()
 }
@@ -74,7 +74,7 @@ fn modified_at_ms(metadados: &fs::Metadata) -> Option<i64> {
 fn file_error(path: &Path, error: std::io::Error) -> RetentionError {
     RetentionError::Files {
         path: path.display().to_string(),
-        motivo: error.to_string(),
+        reason: error.to_string(),
     }
 }
 
@@ -93,16 +93,16 @@ mod tests {
     const OLD: i64 = NOW - 40 * 86_400_000;
     const RECENT: i64 = NOW - 60_000;
 
-    fn write_blob(folder: &Path, nome: &str, modified_ms: i64) -> PathBuf {
-        let path = folder.join(nome);
-        fs::write(&path, b"conteudo").unwrap();
+    fn write_blob(folder: &Path, name: &str, modified_ms: i64) -> PathBuf {
+        let path = folder.join(name);
+        fs::write(&path, b"content").unwrap();
         let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.set_modified(system_time_of(modified_ms)).unwrap();
         path
     }
 
     fn names_of(orphans: &[Orphan]) -> Vec<&str> {
-        orphans.iter().map(|o| o.nome.as_str()).collect()
+        orphans.iter().map(|o| o.name.as_str()).collect()
     }
 
     #[test]
@@ -121,10 +121,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         write_blob(folder.path(), SHA_A, RECENT);
         let orphans = find_orphans(folder.path(), &HashSet::new(), NOW - 3_600_000).unwrap();
-        assert!(
-            orphans.is_empty(),
-            "blob recente não pode sair: {orphans:?}"
-        );
+        assert!(orphans.is_empty(), "a recent blob cannot go: {orphans:?}");
     }
 
     #[test]
@@ -139,8 +136,8 @@ mod tests {
     #[test]
     fn non_blob_name_never_enters() {
         let folder = tempfile::tempdir().unwrap();
-        write_blob(folder.path(), "anotacoes.txt", OLD);
-        write_blob(folder.path(), "SHA_MAIUSCULO_NAO_E_BLOB", OLD);
+        write_blob(folder.path(), "notes.txt", OLD);
+        write_blob(folder.path(), "UPPERCASE_SHA_NOT_A_BLOB", OLD);
         fs::create_dir(folder.path().join(SHA_A)).unwrap();
         let orphans = find_orphans(folder.path(), &HashSet::new(), NOW).unwrap();
         assert!(orphans.is_empty(), "{orphans:?}");
@@ -150,18 +147,18 @@ mod tests {
     #[test]
     fn symlink_is_never_deleted() {
         let outside = tempfile::tempdir().unwrap();
-        let target = write_blob(outside.path(), "alvo.bin", OLD);
+        let target = write_blob(outside.path(), "target.bin", OLD);
         let folder = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(&target, folder.path().join(SHA_A)).unwrap();
         let orphans = find_orphans(folder.path(), &HashSet::new(), NOW).unwrap();
-        assert!(orphans.is_empty(), "link não é blob: {orphans:?}");
+        assert!(orphans.is_empty(), "a link is not a blob: {orphans:?}");
         assert!(target.exists());
     }
 
     #[test]
     fn missing_folder_has_no_orphans() {
         let folder = tempfile::tempdir().unwrap();
-        let absent = folder.path().join("nao-existe");
+        let absent = folder.path().join("does-not-exist");
         assert!(
             find_orphans(&absent, &HashSet::new(), NOW)
                 .unwrap()
@@ -175,7 +172,7 @@ mod tests {
         let path = write_blob(folder.path(), SHA_A, OLD);
         let other = write_blob(folder.path(), SHA_B, OLD);
         let orphan = Orphan {
-            nome: SHA_A.to_owned(),
+            name: SHA_A.to_owned(),
             path: path.clone(),
         };
         remove(&orphan).unwrap();

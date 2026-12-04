@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use poph_agent::entry_output::Fluxo;
-use poph_agent::turno::TransportConsole;
+use poph_agent::entry_output::Flow;
+use poph_agent::turn::TransportConsole;
 use tokio::task::JoinHandle;
 
 use crate::state::ServerState;
 
 pub const INTERRUPTED_REASON: &str =
-    "interrompido: o processo caiu no meio do atendimento; a mensagem foi mantida";
+    "interrupted: the process crashed in the middle of the interaction; the message was kept";
 
 pub fn start(state: &ServerState) -> Option<JoinHandle<()>> {
     let flow = state.turn.clone()?;
@@ -15,7 +15,7 @@ pub fn start(state: &ServerState) -> Option<JoinHandle<()>> {
     tracing::info!(
         target: "poph_server::turno",
         interval_ms = u64::try_from(interval.as_millis()).unwrap_or(u64::MAX),
-        "turno ligado: as mensagens recebidas são lidas e respondidas"
+        "turn enabled: the received messages are read and answered"
     );
     Some(tokio::spawn(async move {
         acknowledge_console_output(&flow).await;
@@ -46,7 +46,7 @@ pub fn recover_interrupted_turns(state: &ServerState) -> u64 {
                 target: "poph_server::turno",
                 org = %org,
                 reason = %error,
-                "não consegui fechar os turnos interrompidos desta org; tenta na próxima subida"
+                "could not close the interrupted turns of this org; it tries on the next start"
             ),
         }
     }
@@ -54,26 +54,26 @@ pub fn recover_interrupted_turns(state: &ServerState) -> u64 {
         tracing::warn!(
             target: "poph_server::turno",
             closed_turns = closed,
-            "turnos interrompidos por queda anterior fechados como falha"
+            "turns interrupted by a previous crash closed as failure"
         );
     } else {
         tracing::debug!(
             target: "poph_server::turno",
             orgs,
-            "nenhum turno interrompido por queda anterior"
+            "no turn interrupted by a previous crash"
         );
     }
     closed
 }
 
-async fn acknowledge_console_output(flow: &Fluxo) {
+async fn acknowledge_console_output(flow: &Flow) {
     let orgs = match flow.orgs() {
         Ok(orgs) => orgs,
         Err(error) => {
             tracing::warn!(
                 target: "poph_server::turno",
                 reason = %error,
-                "não consegui listar as orgs para confirmar a saída do console; segue o laço"
+                "could not list the orgs to confirm the console exit; the loop goes on"
             );
             return;
         }
@@ -85,14 +85,14 @@ async fn acknowledge_console_output(flow: &Fluxo) {
                 target: "poph_server::turno",
                 org = %org,
                 items = report.sent,
-                "saída do console confirmada na subida"
+                "console exit confirmed at start"
             ),
             Ok(_) => {}
             Err(error) => tracing::warn!(
                 target: "poph_server::turno",
                 org = %org,
                 reason = %error,
-                "não consegui confirmar a saída do console na subida; tenta no próximo turno"
+                "could not confirm the console exit at start; it tries on the next turn"
             ),
         }
     }
@@ -119,7 +119,7 @@ fn known_orgs(state: &ServerState) -> Vec<poph_types::OrgId> {
                 tracing::warn!(
                     target: "poph_server::turno",
                     reason = %error,
-                    "não consegui listar as orgs para a recuperação de turnos"
+                    "could not list the orgs for the turn recovery"
                 );
                 break;
             }
@@ -128,14 +128,14 @@ fn known_orgs(state: &ServerState) -> Vec<poph_types::OrgId> {
     orgs
 }
 
-fn dispatch_once(flow: &Fluxo) {
+fn dispatch_once(flow: &Flow) {
     let orgs = match flow.orgs() {
         Ok(orgs) => orgs,
         Err(error) => {
             tracing::warn!(
                 target: "poph_server::turno",
                 reason = %error,
-                "não consegui listar as orgs para ler a fila; tenta no próximo ciclo"
+                "could not list the orgs to read the queue; it tries on the next cycle"
             );
             return;
         }
@@ -146,7 +146,7 @@ fn dispatch_once(flow: &Fluxo) {
                 target: "poph_server::turno",
                 org = %org,
                 reason = %error,
-                "não consegui ler a fila de mensagens recebidas; tenta no próximo ciclo"
+                "could not read the incoming message queue; it tries on the next cycle"
             );
         }
     }
@@ -154,7 +154,7 @@ fn dispatch_once(flow: &Fluxo) {
         tracing::warn!(
             target: "poph_server::turno",
             reason = %error,
-            "não consegui atualizar as medidas das filas"
+            "could not update the queue measurements"
         );
     }
 }

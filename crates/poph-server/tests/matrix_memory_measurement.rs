@@ -15,7 +15,7 @@ fn number(name: &str, default: u64) -> u64 {
         Some(value) => value
             .trim()
             .parse()
-            .unwrap_or_else(|_| panic!("{name} precisa ser um número inteiro")),
+            .unwrap_or_else(|_| panic!("{name} must be an integer")),
         None => default,
     }
 }
@@ -24,32 +24,35 @@ fn create_org(store: &Store) -> OrgId {
     store
         .orgs()
         .create(NewOrg {
-            name: "Loja da medição".to_owned(),
+            name: "Measurement store".to_owned(),
             slug: "loja".to_owned(),
             config_json: String::new(),
         })
-        .expect("cria a org")
+        .expect("creates the org")
         .id
 }
 
 #[test]
-#[ignore = "semeadura da medição MX-30; roda por scripts/measure-memory.sh"]
+#[ignore = "seeding of the MX-30 measurement; run by scripts/measure-memory.sh"]
 fn seeds_conversations_for_memory_measurement() {
-    let dir = PathBuf::from(variable("MX30_DIR").expect("MX30_DIR é obrigatória"));
+    let dir = PathBuf::from(variable("MX30_DIR").expect("MX30_DIR is required"));
     let rooms = number("MX30_ROOMS", 100);
     let messages_per_room = number("MX30_MESSAGES_PER_ROOM", 1);
     let enabled = number("MX30_ENABLED", 1) == 1;
 
     let data = dir.join("dados");
-    fs::create_dir_all(&data).expect("pasta de dados");
+    fs::create_dir_all(&data).expect("data folder");
 
     let mut config = HarnessConfig::default();
     config.data.directory = data;
-    let store = Store::open(&config).expect("abre o banco da medição");
+    let store = Store::open(&config).expect("opens the measurement database");
 
     let org = create_org(&store);
     if enabled {
-        store.matrix().enable(org).expect("liga a org no módulo");
+        store
+            .matrix()
+            .enable(org)
+            .expect("enables the org in the module");
     }
     let agent = store
         .agents()
@@ -61,7 +64,7 @@ fn seeds_conversations_for_memory_measurement() {
                 ..NewAgent::default()
             },
         )
-        .expect("cria o agente")
+        .expect("creates the agent")
         .id;
 
     for index in 0..rooms {
@@ -72,12 +75,12 @@ fn seeds_conversations_for_memory_measurement() {
                 NewConversation {
                     agent_id: agent,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some(format!("5511{:09}", index)),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(format!("5511{:09}", index)),
                     target_department: None,
                 },
             )
-            .expect("cria a conversa")
+            .expect("creates the conversation")
             .id;
         for n in 0..messages_per_room {
             store
@@ -88,9 +91,9 @@ fn seeds_conversations_for_memory_measurement() {
                         conversation_id: conversation,
                         direction: Direction::Inbound,
                         role: Role::User,
-                        origin: Origin::Agente,
+                        origin: Origin::Agent,
                         author_name: None,
-                        texto: format!("mensagem {n} do cliente {index}"),
+                        text: format!("mensagem {n} do cliente {index}"),
                         attachments_json: "[]".to_owned(),
                         external_id: None,
                         turn_id: None,
@@ -100,6 +103,6 @@ fn seeds_conversations_for_memory_measurement() {
         }
     }
     eprintln!(
-        "semeadas {rooms} conversas com {messages_per_room} mensagem(ns) cada (ligado={enabled})"
+        "seeded {rooms} conversations with {messages_per_room} message(s) each (enabled={enabled})"
     );
 }

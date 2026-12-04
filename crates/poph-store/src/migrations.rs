@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Migration {
@@ -14,18 +14,18 @@ pub struct Migration {
 pub const HARNESS_MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
-        name: "0001_esquema_inicial",
-        sql: include_str!("../migrations/harness/0001_esquema_inicial.sql"),
+        name: "0001_schema_initial",
+        sql: include_str!("../migrations/harness/0001_schema_initial.sql"),
     },
     Migration {
         version: 2,
-        name: "0002_entrada_proxima_tentativa",
-        sql: include_str!("../migrations/harness/0002_entrada_proxima_tentativa.sql"),
+        name: "0002_inbox_next_attempt",
+        sql: include_str!("../migrations/harness/0002_inbox_next_attempt.sql"),
     },
     Migration {
         version: 3,
-        name: "0003_origem_autor_mensagens",
-        sql: include_str!("../migrations/harness/0003_origem_autor_mensagens.sql"),
+        name: "0003_message_origin_author",
+        sql: include_str!("../migrations/harness/0003_message_origin_author.sql"),
     },
     Migration {
         version: 4,
@@ -34,58 +34,58 @@ pub const HARNESS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 5,
-        name: "0005_tabelas_matrix",
-        sql: include_str!("../migrations/harness/0005_tabelas_matrix.sql"),
+        name: "0005_tables_matrix",
+        sql: include_str!("../migrations/harness/0005_tables_matrix.sql"),
     },
     Migration {
         version: 6,
-        name: "0006_indice_conversations_atualizada",
-        sql: include_str!("../migrations/harness/0006_indice_conversations_atualizada.sql"),
+        name: "0006_index_conversations_updated",
+        sql: include_str!("../migrations/harness/0006_index_conversations_updated.sql"),
     },
     Migration {
         version: 7,
-        name: "0007_matrix_cursor_mensagem_id",
-        sql: include_str!("../migrations/harness/0007_matrix_cursor_mensagem_id.sql"),
+        name: "0007_matrix_cursor_message_id",
+        sql: include_str!("../migrations/harness/0007_matrix_cursor_message_id.sql"),
     },
     Migration {
         version: 8,
-        name: "0008_conversa_nome_cliente",
-        sql: include_str!("../migrations/harness/0008_conversa_nome_cliente.sql"),
+        name: "0008_conversation_client_name",
+        sql: include_str!("../migrations/harness/0008_conversation_client_name.sql"),
     },
     Migration {
         version: 9,
-        name: "0009_matrix_avisos_falha",
-        sql: include_str!("../migrations/harness/0009_matrix_avisos_falha.sql"),
+        name: "0009_matrix_failure_notices",
+        sql: include_str!("../migrations/harness/0009_matrix_failure_notices.sql"),
     },
     Migration {
         version: 10,
-        name: "0010_matrix_rooms_nome_cliente_espelhado",
-        sql: include_str!("../migrations/harness/0010_matrix_rooms_nome_cliente_espelhado.sql"),
+        name: "0010_matrix_rooms_client_name_mirrored",
+        sql: include_str!("../migrations/harness/0010_matrix_rooms_client_name_mirrored.sql"),
     },
     Migration {
         version: 11,
-        name: "0011_outbox_id_externo",
-        sql: include_str!("../migrations/harness/0011_outbox_id_externo.sql"),
+        name: "0011_outbox_external_id",
+        sql: include_str!("../migrations/harness/0011_outbox_external_id.sql"),
     },
     Migration {
         version: 12,
-        name: "0012_fichas_e_eventos",
-        sql: include_str!("../migrations/harness/0012_fichas_e_eventos.sql"),
+        name: "0012_cases_and_events",
+        sql: include_str!("../migrations/harness/0012_cases_and_events.sql"),
     },
     Migration {
         version: 13,
-        name: "0013_fluxos_revisoes_execucoes_e_efeitos",
-        sql: include_str!("../migrations/harness/0013_fluxos_revisoes_execucoes_e_efeitos.sql"),
+        name: "0013_flows_revisions_executions_and_effects",
+        sql: include_str!("../migrations/harness/0013_flows_revisions_executions_and_effects.sql"),
     },
     Migration {
         version: 15,
-        name: "0015_conversas_por_cliente",
-        sql: include_str!("../migrations/harness/0015_conversas_por_cliente.sql"),
+        name: "0015_conversations_by_client",
+        sql: include_str!("../migrations/harness/0015_conversations_by_client.sql"),
     },
     Migration {
         version: 16,
-        name: "0016_matrix_midia_expiracao",
-        sql: include_str!("../migrations/harness/0016_matrix_midia_expiracao.sql"),
+        name: "0016_matrix_media_expiry",
+        sql: include_str!("../migrations/harness/0016_matrix_media_expiry.sql"),
     },
     Migration {
         version: 17,
@@ -124,8 +124,18 @@ pub const HARNESS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 24,
-        name: "0024_org_external_tenant",
-        sql: include_str!("../migrations/harness/0024_org_external_tenant.sql"),
+        name: "0024_english_stored_values",
+        sql: include_str!("../migrations/harness/0024_english_stored_values.sql"),
+    },
+    Migration {
+        version: 25,
+        name: "0025_org_external_tenant",
+        sql: include_str!("../migrations/harness/0025_org_external_tenant.sql"),
+    },
+    Migration {
+        version: 26,
+        name: "0026_english_columns",
+        sql: include_str!("../migrations/harness/0026_english_columns.sql"),
     },
 ];
 
@@ -165,7 +175,7 @@ impl MigrationReport {
     pub fn summary(&self) -> String {
         if self.already_up_to_date() {
             format!(
-                "{}: já estava na versão {} ({})",
+                "{}: already at version {} ({})",
                 self.database,
                 self.version_after,
                 self.path.display()
@@ -178,7 +188,7 @@ impl MigrationReport {
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(
-                "{}: versão {} → {}; aplicadas: {} ({})",
+                "{}: version {} → {}; applied: {} ({})",
                 self.database,
                 self.version_before,
                 self.version_after,
@@ -201,7 +211,7 @@ pub fn migrate(
     path: &Path,
     migrations: &[Migration],
     now: i64,
-) -> Resultado<MigrationReport> {
+) -> TransitionOutcome<MigrationReport> {
     conn.execute_batch(BOOTSTRAP)?;
     let version_before = current_version(conn)?;
     let mut applied = Vec::new();
@@ -239,7 +249,7 @@ pub fn migrate(
     })
 }
 
-pub fn current_version(conn: &Connection) -> Resultado<u32> {
+pub fn current_version(conn: &Connection) -> TransitionOutcome<u32> {
     let exists: Option<String> = conn
         .query_row(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
@@ -257,7 +267,7 @@ pub fn current_version(conn: &Connection) -> Resultado<u32> {
     Ok(version.unwrap_or(0))
 }
 
-pub fn file_version(path: &Path) -> Resultado<Option<u32>> {
+pub fn file_version(path: &Path) -> TransitionOutcome<Option<u32>> {
     use rusqlite::OpenFlags;
 
     let conn = Connection::open_with_flags(

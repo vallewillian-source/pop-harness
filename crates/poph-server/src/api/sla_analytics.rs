@@ -33,7 +33,7 @@ pub struct AgeBucket {
 }
 #[derive(Serialize, ToSchema)]
 pub struct StaleItem {
-    ficha_id: String,
+    case_id: String,
     conversation_id: Option<String>,
     channel: String,
     peer: Option<String>,
@@ -117,7 +117,7 @@ pub async fn report(
         .stale_items
         .into_iter()
         .map(|i| StaleItem {
-            ficha_id: i.ficha_id,
+            case_id: i.case_id,
             conversation_id: i.conversation_id,
             channel: i.channel,
             peer: i.peer,
@@ -143,7 +143,7 @@ fn invalid(field: &'static str, reason: &str) -> ApiError {
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "validation_error",
-        format!("campo `{field}` inválido"),
+        format!("field `{field}` is invalid"),
     )
     .with_details(json!({"field":field,"reason":reason}))
 }

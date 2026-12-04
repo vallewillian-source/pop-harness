@@ -10,7 +10,8 @@ use crate::types::{GuardId, GuardStage, IdGate, JevError, JevResponse, UsageToke
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabeledCase {
-    pub estado: JevState,
+    #[serde(rename = "estado")]
+    pub state: JevState,
     #[serde(rename = "esperado")]
     pub expected: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -23,25 +24,25 @@ pub struct LabeledCase {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DatasetError {
-    #[error("não consegui ler {path}: {motivo}")]
-    Read { path: String, motivo: String },
-    #[error("{path}:{line}: caso inválido ({motivo})")]
+    #[error("could not read {path}: {reason}")]
+    Read { path: String, reason: String },
+    #[error("{path}:{line}: invalid case ({reason})")]
     InvalidCase {
         path: String,
         line: usize,
-        motivo: String,
+        reason: String,
     },
-    #[error("{path}: o conjunto está vazio")]
-    Vazio { path: String },
+    #[error("{path}: the set is empty")]
+    Empty { path: String },
 }
 
 pub fn read_dataset(path: &Path) -> Result<Vec<LabeledCase>, DatasetError> {
-    let texto = std::fs::read_to_string(path).map_err(|error| DatasetError::Read {
+    let text = std::fs::read_to_string(path).map_err(|error| DatasetError::Read {
         path: path.display().to_string(),
-        motivo: error.to_string(),
+        reason: error.to_string(),
     })?;
     let mut cases = Vec::new();
-    for (line_index, line) in texto.lines().enumerate() {
+    for (line_index, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -50,12 +51,12 @@ pub fn read_dataset(path: &Path) -> Result<Vec<LabeledCase>, DatasetError> {
             serde_json::from_str(line).map_err(|error| DatasetError::InvalidCase {
                 path: path.display().to_string(),
                 line: line_index + 1,
-                motivo: error.to_string(),
+                reason: error.to_string(),
             })?;
         cases.push(case);
     }
     if cases.is_empty() {
-        return Err(DatasetError::Vazio {
+        return Err(DatasetError::Empty {
             path: path.display().to_string(),
         });
     }
@@ -72,12 +73,14 @@ pub struct CaseDetail {
     pub choice: Option<String>,
     #[serde(rename = "confianca")]
     pub confidence: String,
-    pub motivo: Option<String>,
-    #[serde(rename = "falha")]
+    #[serde(rename = "reason")]
+    pub reason: Option<String>,
+    #[serde(rename = "failure")]
     pub failure: Option<String>,
     #[serde(rename = "categoria")]
     pub category: Option<String>,
-    pub resultado: String,
+    #[serde(rename = "result")]
+    pub result: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -119,7 +122,7 @@ impl EvalReport {
             };
             let item = by_category.entry(category_name).or_insert((0, 0, 0, 0));
             item.0 += 1;
-            match detail.resultado.as_str() {
+            match detail.result.as_str() {
                 "acerto" => item.1 += 1,
                 "erro" => item.3 += 1,
                 _ => item.2 += 1,
@@ -128,13 +131,13 @@ impl EvalReport {
         if by_category.is_empty() {
             return None;
         }
-        let mut saida = String::new();
+        let mut output = String::new();
         for (category_name, (cases, correct_count, abstention_count, error_count)) in by_category {
-            saida.push_str(&format!(
-                "  {category_name}: {cases} casos · {correct_count} acerto · {abstention_count} abstenção · {error_count} erro\n"
+            output.push_str(&format!(
+                "  {category_name}: {cases} cases · {correct_count} correct · {abstention_count} abstention · {error_count} error\n"
             ));
         }
-        Some(saida)
+        Some(output)
     }
 
     pub fn abstention_rate(&self) -> f64 {
@@ -162,50 +165,50 @@ impl EvalReport {
         sorted[position.min(sorted.len() - 1)]
     }
 
-    pub fn texto(&self, title: &str) -> String {
-        let mut saida = String::new();
-        saida.push_str(&format!("Jev · {} — {title}\n", self.gate));
-        saida.push_str(&format!("casos: {}\n", self.cases));
-        saida.push_str(&format!(
-            "acerto: {}/{} ({:.1}%)\n",
+    pub fn text(&self, title: &str) -> String {
+        let mut output = String::new();
+        output.push_str(&format!("Jev · {} — {title}\n", self.gate));
+        output.push_str(&format!("cases: {}\n", self.cases));
+        output.push_str(&format!(
+            "correct: {}/{} ({:.1}%)\n",
             self.correct,
             self.cases,
             self.accuracy_rate() * 100.0
         ));
-        saida.push_str(&format!(
-            "abstenção: {}/{} ({:.1}%)\n",
+        output.push_str(&format!(
+            "abstention: {}/{} ({:.1}%)\n",
             self.abstentions,
             self.cases,
             self.abstention_rate() * 100.0
         ));
-        saida.push_str(&format!("erros: {}\n", self.errors));
-        saida.push_str(&format!(
-            "latência: média {:.0} ms · p50 {} ms · p95 {} ms\n",
+        output.push_str(&format!("errors: {}\n", self.errors));
+        output.push_str(&format!(
+            "latency: mean {:.0} ms · p50 {} ms · p95 {} ms\n",
             self.mean_latency(),
             self.latency_percentile(50.0),
             self.latency_percentile(95.0)
         ));
-        saida.push_str(&format!(
-            "confiança média (decisões confiáveis): {:.2}\n",
+        output.push_str(&format!(
+            "mean confidence (reliable decisions): {:.2}\n",
             self.mean_confidence
         ));
-        saida.push_str(&format!("tokens: {}\n", self.usage.as_text()));
+        output.push_str(&format!("tokens: {}\n", self.usage.as_text()));
         if self.call_failures > 0 {
-            saida.push_str(&format!(
-                "falhas da chamada ao Jev: {} (contam como abstenção)\n",
+            output.push_str(&format!(
+                "Jev call failures: {} (counted as abstention)\n",
                 self.call_failures
             ));
         }
         if let Some(summary) = self.summary_by_category() {
-            saida.push_str("\npor categoria (acerto/abstenção/erro):\n");
-            saida.push_str(&summary);
+            output.push_str("\nby category (correct/abstention/error):\n");
+            output.push_str(&summary);
         }
-        saida.push_str("\ndetalhe por caso (escolha do Jev · confiança · motivo do fallback):\n");
+        output.push_str("\ncase detail (Jev choice · confidence · fallback reason):\n");
         for (index, detail) in self.details.iter().enumerate() {
-            saida.push_str(&format!(
-                "  #{:02} {} · esperado {} · jev {}{}\n",
+            output.push_str(&format!(
+                "  #{:02} {} · expected {} · jev {}{}\n",
                 index + 1,
-                detail.resultado,
+                detail.result,
                 detail.expected,
                 detail.choice.as_deref().unwrap_or("—"),
                 detail
@@ -214,16 +217,16 @@ impl EvalReport {
                     .map(|category_name| format!(" · {category_name}"))
                     .unwrap_or_default()
             ));
-            let mut extras = vec![format!("confiança {}", detail.confidence)];
-            if let Some(motivo) = &detail.motivo {
-                extras.push(format!("motivo: {motivo}"));
+            let mut extras = vec![format!("confidence {}", detail.confidence)];
+            if let Some(reason) = &detail.reason {
+                extras.push(format!("reason: {reason}"));
             }
             if let Some(failure_text) = &detail.failure {
-                extras.push(format!("falha: {failure_text}"));
+                extras.push(format!("failure: {failure_text}"));
             }
-            saida.push_str(&format!("      {}\n", extras.join(" · ")));
+            output.push_str(&format!("      {}\n", extras.join(" · ")));
         }
-        saida
+        output
     }
 }
 
@@ -265,28 +268,28 @@ impl EvalReport {
             obtained: None,
             choice: raw.and_then(|response| response.choice.clone()),
             confidence: "0.00".to_owned(),
-            motivo: None,
+            reason: None,
             failure: call.failure.clone(),
             category: case.category.clone(),
-            resultado: "nao_aplicavel".to_owned(),
+            result: "nao_aplicavel".to_owned(),
         };
         let mut elapsed = call.ms;
         if let Some(decision) = decision {
             elapsed = elapsed.max(decision.ms);
             detail.confidence = format!("{:.2}", decision.confidence);
-            detail.motivo = decision.reason.map(str::to_owned);
+            detail.reason = decision.reason.map(str::to_owned);
             if decision.origin == DecisionOrigin::Fallback {
-                detail.resultado = "abstencao".to_owned();
+                detail.result = "abstencao".to_owned();
                 self.abstentions += 1;
             } else {
                 self.mean_confidence += decision.confidence;
                 detail.obtained = decision.choice.map(str::to_owned);
                 if decision.choice == Some(case.expected.as_str()) {
                     self.correct += 1;
-                    detail.resultado = "acerto".to_owned();
+                    detail.result = "acerto".to_owned();
                 } else {
                     self.errors += 1;
-                    detail.resultado = "erro".to_owned();
+                    detail.result = "erro".to_owned();
                 }
             }
         } else {
@@ -314,7 +317,7 @@ pub async fn evaluate_dataset(
     let adjustment = gate_override(gate);
     for case in cases {
         let result = evaluator
-            .evaluate(case.estado.clone(), Some(adjustment))
+            .evaluate(case.state.clone(), Some(adjustment))
             .await;
         report.record(
             case,
@@ -324,7 +327,7 @@ pub async fn evaluate_dataset(
                 choice: decision.choice.as_deref(),
                 origin: decision.origin,
                 confidence: decision.confidence,
-                reason: decision.motivo.as_deref(),
+                reason: decision.reason.as_deref(),
                 ms: decision.ms,
             }),
         );
@@ -340,13 +343,13 @@ pub async fn evaluate_guard_dataset(
     let mut report = EvalReport::new(id.as_text(), cases.len());
     let overrides = GuardOverrides::only(id);
     for case in cases {
-        let stage = if case.estado.tool_output.is_some() && id.runs_at(GuardStage::PostTool) {
+        let stage = if case.state.tool_output.is_some() && id.runs_at(GuardStage::PostTool) {
             GuardStage::PostTool
         } else {
             id.stage()
         };
         let result = evaluator
-            .evaluate_guards(case.estado.clone(), stage, &overrides)
+            .evaluate_guards(case.state.clone(), stage, &overrides)
             .await;
         report.record(
             case,
@@ -383,7 +386,7 @@ mod guard_tests {
             let cases = read_dataset(&dir.join(format!("{gate}.jsonl"))).unwrap();
             assert!(!cases.is_empty(), "{gate}");
             for case in cases {
-                let wire = case.estado.to_json();
+                let wire = case.state.to_json();
                 for key in [
                     "contexto_sistema",
                     "saida_ferramenta",
@@ -392,9 +395,9 @@ mod guard_tests {
                 ] {
                     assert!(wire.get(key).is_none(), "{gate}: {key}");
                 }
-                let round_trip = serde_json::to_value(&case.estado).unwrap();
+                let round_trip = serde_json::to_value(&case.state).unwrap();
                 let again: JevState = serde_json::from_value(round_trip).unwrap();
-                assert_eq!(again.hash(), case.estado.hash());
+                assert_eq!(again.hash(), case.state.hash());
             }
         }
     }

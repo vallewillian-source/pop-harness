@@ -7,30 +7,30 @@ use tokio::sync::watch;
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Part {
-    Texto(String),
+    Text(String),
     Image { mime: String, bytes: Vec<u8> },
 }
 
 impl fmt::Debug for Part {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Part::Texto(texto) => write!(f, "Texto({} caracteres)", texto.chars().count()),
-            Part::Image { mime, bytes } => write!(f, "Imagem({mime}, {} bytes)", bytes.len()),
+            Part::Text(text) => write!(f, "Text({} characters)", text.chars().count()),
+            Part::Image { mime, bytes } => write!(f, "Image({mime}, {} bytes)", bytes.len()),
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tool {
-    pub nome: String,
-    pub descricao: String,
+    pub name: String,
+    pub description: String,
     pub parameters: Value,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolCall {
     pub id: String,
-    pub nome: String,
+    pub name: String,
     pub arguments: Value,
 }
 
@@ -38,8 +38,8 @@ pub struct ToolCall {
 pub enum Message {
     System(String),
     User(Vec<Part>),
-    Assistant { texto: String, calls: Vec<ToolCall> },
-    Resultado { id: String, content: String },
+    Assistant { text: String, calls: Vec<ToolCall> },
+    TransitionOutcome { id: String, content: String },
 }
 
 #[derive(Debug, Clone)]
@@ -47,8 +47,8 @@ pub struct Request {
     pub org: OrgId,
     pub messages: Vec<Message>,
     pub tools: Vec<Tool>,
-    pub modelo: Option<String>,
-    pub temperatura: Option<f32>,
+    pub model: Option<String>,
+    pub temperature: Option<f32>,
     pub max_tokens: Option<u32>,
     pub cancellation: Cancellation,
 }
@@ -59,8 +59,8 @@ impl Request {
             org,
             messages,
             tools: Vec::new(),
-            modelo: None,
-            temperatura: None,
+            model: None,
+            temperature: None,
             max_tokens: None,
             cancellation: Cancellation::new(),
         }
@@ -70,12 +70,12 @@ impl Request {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Usage {
     pub input: u64,
-    pub saida: u64,
+    pub output: u64,
 }
 
 impl Usage {
     pub fn total(&self) -> u64 {
-        self.input + self.saida
+        self.input + self.output
     }
 }
 
@@ -87,8 +87,8 @@ pub struct ModelPrice {
 
 pub fn cost_micros(usage: Usage, price: ModelPrice) -> u64 {
     let input = usage.input.saturating_mul(price.input_per_million_micros) / 1_000_000;
-    let saida = usage.saida.saturating_mul(price.output_per_million_micros) / 1_000_000;
-    input.saturating_add(saida)
+    let output = usage.output.saturating_mul(price.output_per_million_micros) / 1_000_000;
+    input.saturating_add(output)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,10 +101,10 @@ pub enum FinishReason {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LlmEvent {
-    Texto(String),
+    Text(String),
     Tool(ToolCall),
     Usage(Usage),
-    Fim(FinishReason),
+    End(FinishReason),
 }
 
 #[derive(Debug, Clone)]
@@ -141,14 +141,14 @@ mod tests {
 
     #[test]
     fn part_debug_does_not_show_content() {
-        let texto = Part::Texto("dado do cliente 123".to_owned());
+        let text = Part::Text("customer data 123".to_owned());
         let image = Part::Image {
             mime: "image/png".to_owned(),
             bytes: vec![1, 2, 3],
         };
-        let saida = format!("{texto:?} {image:?}");
-        assert!(!saida.contains("dado do cliente"));
-        assert_eq!(saida, "Texto(19 caracteres) Imagem(image/png, 3 bytes)");
+        let output = format!("{text:?} {image:?}");
+        assert!(!output.contains("customer data"));
+        assert_eq!(output, "Text(17 characters) Image(image/png, 3 bytes)");
     }
 
     #[test]
@@ -159,7 +159,7 @@ mod tests {
         };
         let usage = Usage {
             input: 1_000_000,
-            saida: 2_000_000,
+            output: 2_000_000,
         };
         assert_eq!(cost_micros(usage, price), 5_300_000);
         assert_eq!(usage.total(), 3_000_000);

@@ -5,17 +5,17 @@ pub type DomainResult<T> = Result<T, DomainError>;
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum DomainError {
-    #[error("id de {entity} inválido ({value}): {reason}")]
+    #[error("invalid {entity} id ({value}): {reason}")]
     InvalidId {
         entity: &'static str,
         value: String,
         reason: String,
     },
 
-    #[error("{entity} {id} não encontrado")]
+    #[error("{entity} {id} not found")]
     NotFound { entity: &'static str, id: String },
 
-    #[error("conflito de versão em {entity} {id}: esperada {expected}, atual {current}")]
+    #[error("version conflict in {entity} {id}: expected {expected}, current {current}")]
     VersionConflict {
         entity: &'static str,
         id: String,
@@ -23,57 +23,57 @@ pub enum DomainError {
         current: u64,
     },
 
-    #[error("campo {field} inválido: {reason}")]
+    #[error("invalid field {field}: {reason}")]
     Validation { field: &'static str, reason: String },
 
-    #[error("{entity} {id} não pode ser excluído: {reason}")]
+    #[error("{entity} {id} cannot be deleted: {reason}")]
     Conflict {
         entity: &'static str,
         id: String,
         reason: String,
     },
 
-    #[error("agente {id} está {status}: não abre turno novo")]
+    #[error("agent {id} is {status}: it does not open a new turn")]
     AgentInactive { id: String, status: String },
 
-    #[error("ficha {id} está encerrada: mensagem nova abre outra ficha")]
+    #[error("case {id} is closed: a new message opens another case")]
     RecordClosed { id: String },
 
-    #[error("ficha {ficha_id} já tem a execução {execucao_id} ativa")]
+    #[error("case {case_id} already has execution {execution_id} active")]
     ExecutionAlreadyActive {
-        ficha_id: String,
-        execucao_id: String,
+        case_id: String,
+        execution_id: String,
     },
 
-    #[error("fluxo {fluxo_id} não está liberado para o agente {agent_id}")]
-    FlowNotAllowed { fluxo_id: String, agent_id: String },
+    #[error("flow {flow_id} is not granted to agent {agent_id}")]
+    FlowNotAllowed { flow_id: String, agent_id: String },
 
-    #[error("ação `{action}` recusada: {reason}")]
+    #[error("action `{action}` refused: {reason}")]
     InvalidAction { action: String, reason: String },
 
-    #[error("campos recusados na ficha {ficha_id}: {}", .errors.join("; "))]
+    #[error("fields refused in case {case_id}: {}", .errors.join("; "))]
     InvalidFields {
-        ficha_id: String,
+        case_id: String,
         errors: Vec<String>,
     },
 
-    #[error("campos recusados na etapa {step}: {}", .errors.join("; "))]
+    #[error("fields refused in step {step}: {}", .errors.join("; "))]
     InvalidStepFields { step: String, errors: Vec<String> },
 
-    #[error("conversa {id} está encerrada: a próxima mensagem do cliente abre outra")]
+    #[error("conversation {id} is closed: the customer's next message opens another one")]
     ConversationClosed { id: String },
 
-    #[error("a estrutura gravada do fluxo {fluxo} não confere com o texto: {reason}")]
-    IrDivergent { fluxo: String, reason: String },
+    #[error("the stored structure of flow {flow} does not match the text: {reason}")]
+    IrDivergent { flow: String, reason: String },
 
-    #[error("regra inválida: {reason}")]
+    #[error("invalid rule: {reason}")]
     InvalidRule { reason: String },
 
-    #[error("limite da regra estourado: {reason}")]
+    #[error("rule limit exceeded: {reason}")]
     RuleLimit { reason: String },
 
     #[error(
-        "agente {agent_id}: {requested} fluxos liberados passam do limite de {limit}; revogue algum antes"
+        "agent {agent_id}: {requested} granted flows exceed the limit of {limit}; revoke one first"
     )]
     FlowLimitPerAgent {
         agent_id: String,
@@ -91,17 +91,17 @@ impl DomainError {
             DomainError::Validation { .. } => "validation_error",
             DomainError::Conflict { .. } => "conflict",
             DomainError::AgentInactive { .. } => "conflict",
-            DomainError::RecordClosed { .. } => "ficha_encerrada",
-            DomainError::ExecutionAlreadyActive { .. } => "execucao_ativa",
-            DomainError::FlowNotAllowed { .. } => "fluxo_nao_liberado",
-            DomainError::InvalidAction { .. } => "acao_invalida",
-            DomainError::InvalidFields { .. } => "campos_invalidos",
-            DomainError::InvalidStepFields { .. } => "campos_invalidos",
-            DomainError::ConversationClosed { .. } => "conversa_encerrada",
-            DomainError::IrDivergent { .. } => "ir_divergente",
-            DomainError::FlowLimitPerAgent { .. } => "teto_de_fluxos_por_agente",
-            DomainError::InvalidRule { .. } => "regra_invalida",
-            DomainError::RuleLimit { .. } => "regra_limite",
+            DomainError::RecordClosed { .. } => "case_closed",
+            DomainError::ExecutionAlreadyActive { .. } => "execution_active",
+            DomainError::FlowNotAllowed { .. } => "flow_not_allowed",
+            DomainError::InvalidAction { .. } => "invalid_action",
+            DomainError::InvalidFields { .. } => "invalid_fields",
+            DomainError::InvalidStepFields { .. } => "invalid_fields",
+            DomainError::ConversationClosed { .. } => "conversation_closed",
+            DomainError::IrDivergent { .. } => "ir_divergent",
+            DomainError::FlowLimitPerAgent { .. } => "max_flows_per_agent",
+            DomainError::InvalidRule { .. } => "invalid_rule",
+            DomainError::RuleLimit { .. } => "rule_limit",
         }
     }
 
@@ -133,80 +133,80 @@ mod tests {
         vec![
             (
                 DomainError::RecordClosed {
-                    id: "ficha-1".to_owned(),
+                    id: "case-1".to_owned(),
                 },
-                "ficha_encerrada",
+                "case_closed",
                 409,
             ),
             (
                 DomainError::ExecutionAlreadyActive {
-                    ficha_id: "ficha-1".to_owned(),
-                    execucao_id: "exec-1".to_owned(),
+                    case_id: "case-1".to_owned(),
+                    execution_id: "exec-1".to_owned(),
                 },
-                "execucao_ativa",
+                "execution_active",
                 409,
             ),
             (
                 DomainError::FlowNotAllowed {
-                    fluxo_id: "fluxo-1".to_owned(),
-                    agent_id: "agente-1".to_owned(),
+                    flow_id: "flow-1".to_owned(),
+                    agent_id: "agent-1".to_owned(),
                 },
-                "fluxo_nao_liberado",
+                "flow_not_allowed",
                 403,
             ),
             (
                 DomainError::InvalidAction {
-                    action: "confirmar".to_owned(),
-                    reason: "só com `periodo` preenchido".to_owned(),
+                    action: "confirm".to_owned(),
+                    reason: "only with `period` filled in".to_owned(),
                 },
-                "acao_invalida",
+                "invalid_action",
                 409,
             ),
             (
                 DomainError::InvalidFields {
-                    ficha_id: "ficha-1".to_owned(),
-                    errors: vec!["periodo: opção `tarde` não existe".to_owned()],
+                    case_id: "case-1".to_owned(),
+                    errors: vec!["period: option `afternoon` does not exist".to_owned()],
                 },
-                "campos_invalidos",
+                "invalid_fields",
                 400,
             ),
             (
                 DomainError::ConversationClosed {
-                    id: "conversa-1".to_owned(),
+                    id: "conversation-1".to_owned(),
                 },
-                "conversa_encerrada",
+                "conversation_closed",
                 409,
             ),
             (
                 DomainError::FlowLimitPerAgent {
-                    agent_id: "agente-1".to_owned(),
+                    agent_id: "agent-1".to_owned(),
                     limit: 20,
                     requested: 21,
                 },
-                "teto_de_fluxos_por_agente",
+                "max_flows_per_agent",
                 409,
             ),
             (
                 DomainError::IrDivergent {
-                    fluxo: "agendar_visita".to_owned(),
-                    reason: "as etapas diferem da recompilação do texto".to_owned(),
+                    flow: "schedule_visit".to_owned(),
+                    reason: "the steps differ from recompiling the text".to_owned(),
                 },
-                "ir_divergente",
+                "ir_divergent",
                 409,
             ),
             (
                 DomainError::InvalidRule {
-                    reason: "a função `problema_grave` devolveu algo que não é `True`/`False`"
+                    reason: "the `problema_grave` function returned something that is not `True`/`False`"
                         .to_owned(),
                 },
-                "regra_invalida",
+                "invalid_rule",
                 400,
             ),
             (
                 DomainError::RuleLimit {
-                    reason: "a função `problema_grave` passou do prazo de 200 ms".to_owned(),
+                    reason: "the `problema_grave` function went past the 200 ms deadline".to_owned(),
                 },
-                "regra_limite",
+                "rule_limit",
                 400,
             ),
         ]
@@ -215,22 +215,22 @@ mod tests {
     #[test]
     fn module_errors_have_api_code_and_status() {
         for (error, code, status) in module_errors() {
-            assert_eq!(error.api_code(), code, "código de {error:?}");
-            assert_eq!(error.http_status(), status, "status de {error:?}");
+            assert_eq!(error.api_code(), code, "code of {error:?}");
+            assert_eq!(error.http_status(), status, "status of {error:?}");
         }
     }
 
     #[test]
     fn engine_rejected_fields_share_record_code() {
         let error = DomainError::InvalidStepFields {
-            step: "coleta".to_owned(),
-            errors: vec!["periodo: esperava uma das opções: `manhã`, `tarde`".to_owned()],
+            step: "collection".to_owned(),
+            errors: vec!["period: expected one of the options: `morning`, `afternoon`".to_owned()],
         };
-        assert_eq!(error.api_code(), "campos_invalidos");
+        assert_eq!(error.api_code(), "invalid_fields");
         assert_eq!(error.http_status(), 400);
         assert!(
-            error.to_string().contains("coleta"),
-            "a mensagem precisa dizer a etapa: {error}"
+            error.to_string().contains("collection"),
+            "the message has to name the step: {error}"
         );
     }
 
@@ -243,11 +243,7 @@ mod tests {
         let total = codes.len();
         codes.sort_unstable();
         codes.dedup();
-        assert_eq!(
-            codes.len(),
-            total,
-            "dois erros novos com o mesmo código de API"
-        );
+        assert_eq!(codes.len(), total, "two new errors with the same API code");
     }
 
     #[test]
@@ -255,16 +251,16 @@ mod tests {
         let cases = [
             (
                 DomainError::InvalidId {
-                    entity: "agente",
+                    entity: "agent",
                     value: "x".to_owned(),
-                    reason: "não é UUID".to_owned(),
+                    reason: "not a UUID".to_owned(),
                 },
                 "invalid_id",
                 400,
             ),
             (
                 DomainError::NotFound {
-                    entity: "agente",
+                    entity: "agent",
                     id: "x".to_owned(),
                 },
                 "not_found",
@@ -272,7 +268,7 @@ mod tests {
             ),
             (
                 DomainError::VersionConflict {
-                    entity: "produto",
+                    entity: "product",
                     id: "x".to_owned(),
                     expected: 1,
                     current: 2,
@@ -283,16 +279,16 @@ mod tests {
             (
                 DomainError::Validation {
                     field: "slug",
-                    reason: "vazio".to_owned(),
+                    reason: "empty".to_owned(),
                 },
                 "validation_error",
                 400,
             ),
             (
                 DomainError::Conflict {
-                    entity: "categoria",
+                    entity: "category",
                     id: "x".to_owned(),
-                    reason: "tem produtos".to_owned(),
+                    reason: "it has products".to_owned(),
                 },
                 "conflict",
                 409,
@@ -307,35 +303,35 @@ mod tests {
             ),
         ];
         for (error, code, status) in cases {
-            assert_eq!(error.api_code(), code, "código de {error:?}");
-            assert_eq!(error.http_status(), status, "status de {error:?}");
+            assert_eq!(error.api_code(), code, "code of {error:?}");
+            assert_eq!(error.http_status(), status, "status of {error:?}");
         }
     }
 
     #[test]
     fn invalid_fields_lists_every_error() {
         let error = DomainError::InvalidFields {
-            ficha_id: "ficha-1".to_owned(),
+            case_id: "case-1".to_owned(),
             errors: vec![
-                "periodo: opção `tarde` não existe".to_owned(),
-                "cep: obrigatório".to_owned(),
+                "period: option `afternoon` does not exist".to_owned(),
+                "postal_code: required".to_owned(),
             ],
         };
         let text = error.to_string();
-        assert!(text.contains("ficha-1"), "mensagem: {text}");
-        assert!(text.contains("periodo"), "mensagem: {text}");
-        assert!(text.contains("cep"), "mensagem: {text}");
-        assert!(text.contains("; "), "mensagem sem separador: {text}");
+        assert!(text.contains("case-1"), "message: {text}");
+        assert!(text.contains("period"), "message: {text}");
+        assert!(text.contains("postal_code"), "message: {text}");
+        assert!(text.contains("; "), "message without separator: {text}");
     }
 
     #[test]
     fn flow_not_allowed_names_flow_and_agent() {
         let error = DomainError::FlowNotAllowed {
-            fluxo_id: "fluxo-9".to_owned(),
-            agent_id: "agente-3".to_owned(),
+            flow_id: "flow-9".to_owned(),
+            agent_id: "agent-3".to_owned(),
         };
         let text = error.to_string();
-        assert!(text.contains("fluxo-9"), "mensagem: {text}");
-        assert!(text.contains("agente-3"), "mensagem: {text}");
+        assert!(text.contains("flow-9"), "message: {text}");
+        assert!(text.contains("agent-3"), "message: {text}");
     }
 }

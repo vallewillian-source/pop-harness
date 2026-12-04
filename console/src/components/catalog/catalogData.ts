@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import type { Category } from "../../api/structure";
 import {
     listCategories,
@@ -24,20 +24,20 @@ export type CategoryFilters = {
 export type ProductRow = {
     product: Product;
     category: Category | null;
-    agents: Agente[];
+    agents: Agent[];
 };
 
 export type CategoryRow = {
     category: Category;
     products: Product[];
-    agents: Agente[];
+    agents: Agent[];
     explicitAgents: number;
 };
 
 export type CatalogData = {
     products: Product[];
     categories: Category[];
-    agents: Agente[] | null;
+    agents: Agent[] | null;
     loading: boolean;
     error: string | null;
     reload: (silent?: boolean) => Promise<void>;
@@ -45,7 +45,7 @@ export type CatalogData = {
     removeProduct: (id: string) => void;
     applyCategory: (category: Category) => void;
     removeCategory: (id: string) => void;
-    applyAgent: (agent: Agente) => void;
+    applyAgent: (agent: Agent) => void;
 };
 
 export function emptyProductFilters(advanced: boolean): ProductFilters {
@@ -113,22 +113,22 @@ export function statusTone(status: string): "success" | "muted" {
     return status === "active" ? "success" : "muted";
 }
 
-export function agentOffersCategory(agent: Agente, categoryId: string): boolean {
+export function agentOffersCategory(agent: Agent, categoryId: string): boolean {
     const linked = agent.product_category_ids ?? [];
     return linked.length === 0 || linked.includes(categoryId);
 }
 
-export function agentsForCategory(agents: Agente[], categoryId: string): Agente[] {
+export function agentsForCategory(agents: Agent[], categoryId: string): Agent[] {
     return agents.filter(
         (agent) => agent.status === "active" && agentOffersCategory(agent, categoryId),
     );
 }
 
-export function agentsForProduct(agents: Agente[], product: Product): Agente[] {
+export function agentsForProduct(agents: Agent[], product: Product): Agent[] {
     return agentsForCategory(agents, product.category_id);
 }
 
-export function explicitAgentCount(agents: Agente[], categoryId: string): number {
+export function explicitAgentCount(agents: Agent[], categoryId: string): number {
     return agents.filter((agent) =>
         (agent.product_category_ids ?? []).includes(categoryId),
     ).length;
@@ -204,7 +204,7 @@ export function visibleCategories(
 export function buildProductRows(
     products: Product[],
     categories: Category[],
-    agents: Agente[] | null,
+    agents: Agent[] | null,
 ): ProductRow[] {
     const map = new Map(categories.map((category) => [category.id, category]));
     return products.map((product) => ({
@@ -217,7 +217,7 @@ export function buildProductRows(
 export function buildCategoryRows(
     categories: Category[],
     products: Product[],
-    agents: Agente[] | null,
+    agents: Agent[] | null,
 ): CategoryRow[] {
     return categories.map((category) => ({
         category,
@@ -233,7 +233,7 @@ export type LinkPlan =
     | { kind: "blocked" };
 
 export function planCategoryLink(
-    agent: Agente,
+    agent: Agent,
     categoryId: string,
     checked: boolean,
     allCategoryIds: string[],
@@ -257,7 +257,7 @@ export function planCategoryLink(
 export function useCatalogData(orgId: string): CatalogData {
     const [products, setProducts] = useState<Product[]>([]);
     const [categories, setCategories] = useState<Category[]>([]);
-    const [agents, setAgents] = useState<Agente[] | null>(null);
+    const [agents, setAgents] = useState<Agent[] | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const generation = useRef(0);
@@ -333,7 +333,7 @@ export function useCatalogData(orgId: string): CatalogData {
         setCategories((current) => current.filter((item) => item.id !== id));
     }, []);
 
-    const applyAgent = useCallback((agent: Agente) => {
+    const applyAgent = useCallback((agent: Agent) => {
         setAgents((current) =>
             current === null
                 ? current

@@ -1,2 +1,0 @@
-# Arquivos com comentário fora da allowlist, um por linha: módulo, quantidade de comentários e caminho,
-# separados por TAB. Gerado por `bash scripts/check-comments.sh --atualizar-pendentes`; não editar à mão.

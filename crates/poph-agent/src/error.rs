@@ -1,7 +1,7 @@
 use poph_types::DomainError;
 use thiserror::Error;
 
-pub type Resultado<T> = Result<T, AgentError>;
+pub type TransitionOutcome<T> = Result<T, AgentError>;
 
 #[derive(Debug, Error)]
 #[non_exhaustive]
@@ -13,29 +13,29 @@ pub enum AgentError {
     Store(#[from] poph_store::StoreError),
 
     #[error(
-        "fila da conversa cheia ({capacidade} eventos): o evento não foi aceito; reenvie depois"
+        "conversation queue full ({capacity} events): the event was not accepted; resend it later"
     )]
-    QueueCheia { capacidade: usize },
+    QueueFull { capacity: usize },
 
-    #[error("o ator da conversa foi encerrado antes de receber o evento")]
+    #[error("the conversation actor was closed before receiving the event")]
     ActorClosed,
 
-    #[error("sem vaga de {scope} em {wait_ms} ms: a instância está ocupada")]
+    #[error("no {scope} slot within {wait_ms} ms: the instance is busy")]
     WithoutSlot { scope: String, wait_ms: u64 },
 
-    #[error("sem vaga de chamada ao provedor `{provedor}` em {wait_ms} ms")]
-    WithoutSlotProvider { provedor: String, wait_ms: u64 },
+    #[error("no slot for a provider call to `{provider}` within {wait_ms} ms")]
+    WithoutSlotProvider { provider: String, wait_ms: u64 },
 
-    #[error("cota de {limit} mensagens por minuto da org esgotada: tente em {wait_ms} ms")]
-    CotaExhausted { limit: u32, wait_ms: u64 },
+    #[error("org quota of {limit} messages per minute exhausted: try again in {wait_ms} ms")]
+    QuotaExhausted { limit: u32, wait_ms: u64 },
 
-    #[error("evento de entrada inválido: {motivo}")]
-    EventInvalid { motivo: String },
+    #[error("invalid input event: {reason}")]
+    EventInvalid { reason: String },
 
-    #[error("busca na base de conhecimento: {0}")]
+    #[error("knowledge base search: {0}")]
     Rag(#[from] poph_rag::RagError),
 
-    #[error("erro interno do estado quente: {0}")]
+    #[error("internal hot state error: {0}")]
     Internal(String),
 }
 
@@ -43,10 +43,10 @@ impl AgentError {
     pub fn eh_transient(&self) -> bool {
         matches!(
             self,
-            AgentError::QueueCheia { .. }
+            AgentError::QueueFull { .. }
                 | AgentError::WithoutSlot { .. }
                 | AgentError::WithoutSlotProvider { .. }
-                | AgentError::CotaExhausted { .. }
+                | AgentError::QuotaExhausted { .. }
         )
     }
 }

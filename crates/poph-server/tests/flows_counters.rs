@@ -1,0 +1,593 @@
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use poph_flows::engine::{self, Context, Fields, State as EngineState};
+use poph_flows::{Limits, RuleEvaluator, compile};
+use poph_server::ServerState;
+use poph_server::flow_transition::transition_engine;
+use poph_store::metrics::ExecutionMetrics;
+use poph_store::{
+    ExecutionStart, ExecutionState, NewAgent, NewConversation, NewFlow, NewOrg,
+    RevisionPublication, Store, TransitionExtras,
+};
+use poph_types::{ActionActor, EventActor, ExecutionStatus, FlowId, HarnessConfig, RevisionId};
+
+const CONCLUSIVO: &str = r#"flow(
+    id = "triagem_contadores",
+    name = "Counters triage",
+    start = "collect",
+    trigger = trigger(
+        when = "The client needs help with the equipment.",
+        not_when = "The client only wants the price.",
+        examples = ["I need help"],
+    ),
+)
+
+step(
+    id = "collect",
+    name = "Collection",
+    fields = [field("resumo", "Summary", kind = "text")],
+    actions = [
+        action("concluir", "Finish", actor = "agent", goes_to = end("pronto", result = "Resolved")),
+    ],
+)
+"#;
+
+const BROKEN_RULE: &str = r#"flow(
+    id = "quebra_de_regra",
+    name = "Rule break",
+    start = "collect",
+    trigger = trigger(
+        when = "The client reports a defect.",
+        not_when = "The client wants to buy.",
+        examples = ["it broke"],
+    ),
+)
+
+step(
+    id = "collect",
+    name = "Collection",
+    actions = [
+        action("ir", "Go to the decision", actor = "agent", goes_to = "escolher"),
+    ],
+)
+
+decision(
+    id = "escolher",
+    condition = function("broken"),
+    then = "etapa_a",
+    otherwise = "etapa_b",
+)
+
+step(id = "etapa_a", name = "A", actions = [action("ok", "Ok", actor = "agent", goes_to = end("fim_a"))])
+step(id = "etapa_b", name = "B", actions = [action("ok", "Ok", actor = "agent", goes_to = end("fim_b"))])
+
+def broken(data):
+    return "yes"
+"#;
+
+const TWO_DECISIONS: &str = r#"flow(
+    id = "laco_de_decisoes",
+    name = "Decision loop",
+    start = "collect",
+    trigger = trigger(
+        when = "The client wants to talk about the invoice.",
+        not_when = "The client wants to schedule a visit.",
+        examples = ["invoice"],
+    ),
+)
+
+step(
+    id = "collect",
+    name = "Collection",
+    fields = [field("marca", "Brand", kind = "text")],
+    actions = [
+        action("ir", "Go to the decision", actor = "agent", goes_to = "primeira"),
+    ],
+)
+
+decision(id = "primeira", condition = equal("collect.marca", "x"), then = "segunda", otherwise = "segunda")
+
+decision(id = "segunda", condition = equal("collect.marca", "x"), then = "etapa_a", otherwise = "etapa_b")
+
+step(id = "etapa_a", name = "A", actions = [action("ok", "Ok", actor = "agent", goes_to = end("fim_a"))])
+step(id = "etapa_b", name = "B", actions = [action("ok", "Ok", actor = "agent", goes_to = end("fim_b"))])
+"#;
+
+struct Scenario {
+    state: Option<ServerState>,
+    org: poph_types::OrgId,
+    agent: poph_types::AgentId,
+    dir: PathBuf,
+}
+
+impl Scenario {
+    fn fresh(label: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "poph-fx40-{label}-{}-{}",
+            std::process::id(),
+            poph_types::AgentId::generate()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("dados")).expect("data folder");
+        let mut config = HarnessConfig::default();
+        config.data.directory = dir.join("dados");
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let state = ServerState::new(store, config).expect("server state");
+        assert!(
+            state.flow_metrics().is_some(),
+            "the enabled flow engine declares the counters"
+        );
+        let org = state
+            .store
+            .orgs()
+            .create(NewOrg {
+                name: format!("Org {label}"),
+                slug: format!("org-{label}-{}", poph_types::AgentId::generate()),
+                config_json: "{}".to_owned(),
+            })
+            .expect("creates the org")
+            .id;
+        let agent = state
+            .store
+            .agents()
+            .create(
+                org,
+                NewAgent {
+                    name: format!("Bia {label}"),
+                    slug: format!("bia-{label}"),
+                    ..NewAgent::default()
+                },
+            )
+            .expect("creates the agent")
+            .id;
+        Self {
+            state: Some(state),
+            org,
+            agent,
+            dir,
+        }
+    }
+
+    fn state(&self) -> &ServerState {
+        self.state.as_ref().expect("the state is still here")
+    }
+
+    fn take_state(&mut self) -> ServerState {
+        self.state.take().expect("the state is still here")
+    }
+
+    fn store(&self) -> &Store {
+        &self.state().store
+    }
+
+    fn flow(&self, script: &str, slug: &str) -> (FlowId, RevisionId) {
+        let flow = self
+            .store()
+            .flows()
+            .create(
+                self.org,
+                NewFlow {
+                    slug: slug.to_owned(),
+                    name: format!("Fluxo {slug}"),
+                    description: String::new(),
+                    draft_source: script.to_owned(),
+                },
+            )
+            .expect("creates the flow");
+        let compiled = compile(script, &Limits::default());
+        let ir = compiled.ir().unwrap_or_else(|diagnostics| {
+            panic!("the test script does not compile: {diagnostics:?}")
+        });
+        let revision = self
+            .store()
+            .revisions()
+            .publish_revision(
+                self.org,
+                flow.id,
+                RevisionPublication {
+                    expected: flow.version,
+                    source: script.to_owned(),
+                    definition_json: serde_json::to_string(ir).expect("IR em JSON"),
+                    schema_version: Some(ir.schema_version),
+                    resolutions_json: "{}".to_owned(),
+                    actor_kind: "system".to_owned(),
+                    actor_id: None,
+                },
+            )
+            .expect("publishes the revision");
+        self.store()
+            .flows()
+            .release(self.org, self.agent, flow.id)
+            .expect("grants the flow");
+        (flow.id, revision.id)
+    }
+
+    fn case(&self) -> (poph_types::ConversationId, poph_types::RecordId) {
+        let conversation = self
+            .store()
+            .conversations()
+            .create(
+                self.org,
+                NewConversation {
+                    agent_id: self.agent,
+                    integration_id: None,
+                    channel: "console".to_owned(),
+                    external_peer: Some(format!(
+                        "cliente-ficticio-{}",
+                        poph_types::AgentId::generate()
+                    )),
+                    target_department: None,
+                },
+            )
+            .expect("opens the conversation");
+        let case = self
+            .store()
+            .cases()
+            .by_conversation(self.org, conversation.id)
+            .expect("reads the Case")
+            .expect("the conversation has a Case");
+        (conversation.id, case.id)
+    }
+
+    fn open(
+        &self,
+        case: poph_types::RecordId,
+        flow: FlowId,
+        revision: RevisionId,
+        key: &str,
+    ) -> poph_store::Execution {
+        self.store()
+            .executions()
+            .start_execution(
+                self.org,
+                ExecutionStart {
+                    case,
+                    flow,
+                    revision,
+                    actor: EventActor::Agent,
+                    actor_ref: Some("test-attendant"),
+                    jev_decision: None,
+                    initial_state: ExecutionState {
+                        status: ExecutionStatus::Active,
+                        current_node: "collect".to_owned(),
+                        data_json: "{}".to_owned(),
+                        acting_actors: Vec::new(),
+                        result: None,
+                        reason: None,
+                    },
+                    inbound_effects: Vec::new(),
+                    idempotency_key: Some(key),
+                },
+            )
+            .expect("opens the execution")
+            .execution
+    }
+
+    fn act(
+        &self,
+        script: &str,
+        execution: &poph_store::Execution,
+        action: &str,
+        jumps: Option<usize>,
+        key: &str,
+    ) -> poph_store::StoredExecution {
+        let compiled = compile(script, &Limits::default());
+        let ir = compiled.ir().unwrap_or_else(|diagnostics| {
+            panic!("the test script does not compile: {diagnostics:?}")
+        });
+        let evaluator = RuleEvaluator::new(script).expect("as regras do script carregam");
+        let state = db_state(execution);
+        let mut context = Context::new(&evaluator);
+        if let Some(jumps) = jumps {
+            context = context.with_jump_limit(jumps);
+        }
+        let result = engine::execute_action(
+            ir,
+            &state,
+            action,
+            &Fields::new(),
+            ActionActor::Agent,
+            Some(key),
+            &context,
+        )
+        .unwrap_or_else(|error| panic!("a passagem devia voltar desfecho: {error}"));
+        self.store()
+            .executions()
+            .apply_transition(
+                self.org,
+                execution.id,
+                execution.version,
+                &transition_engine(&result),
+                key,
+                TransitionExtras {
+                    actor_ref: Some("test-attendant"),
+                    ..TransitionExtras::default()
+                },
+            )
+            .expect("writes the transition")
+    }
+
+    fn counters(&self) -> ExecutionMetrics {
+        self.state()
+            .flow_metrics()
+            .expect("motor ligado")
+            .execution_metrics()
+    }
+
+    fn values(&self) -> (u64, u64, u64, u64, u64) {
+        let c = self.counters();
+        (
+            c.started.value(),
+            c.completed.value(),
+            c.abandoned.value(),
+            c.failures.value(),
+            c.rule_errors.value(),
+        )
+    }
+}
+
+impl Drop for Scenario {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn db_state(execution: &poph_store::Execution) -> EngineState {
+    let ir = { &execution.current_node };
+    EngineState {
+        flow_id: execution.flow_id.to_string(),
+        status: execution.status,
+        current_node: poph_flows::ir::Destination::Step { id: ir.clone() },
+        data: poph_flows::Data::new(),
+        actors_who_acted: Vec::new(),
+        result: execution.result.clone(),
+        reason: execution.end_reason.clone(),
+        keys: Default::default(),
+    }
+}
+
+#[test]
+fn open_counts_once_and_repeat_key_does_not_count_again() {
+    let scenario = Scenario::fresh("abertura");
+    let (flow, revision) = scenario.flow(CONCLUSIVO, "triagem_contadores");
+    let (_, case) = scenario.case();
+
+    let first = scenario.open(case, flow, revision, "abertura-1");
+    assert_eq!(
+        scenario.values().0,
+        1,
+        "the opening counts one started execution"
+    );
+
+    let repeated = scenario
+        .store()
+        .executions()
+        .start_execution(
+            scenario.org,
+            ExecutionStart {
+                case,
+                flow,
+                revision,
+                actor: EventActor::Agent,
+                actor_ref: Some("test-attendant"),
+                jev_decision: None,
+                initial_state: ExecutionState {
+                    status: ExecutionStatus::Active,
+                    current_node: "collect".to_owned(),
+                    data_json: "{}".to_owned(),
+                    acting_actors: Vec::new(),
+                    result: None,
+                    reason: None,
+                },
+                inbound_effects: Vec::new(),
+                idempotency_key: Some("abertura-1"),
+            },
+        )
+        .expect("repeating the key returns the execution");
+    assert!(repeated.repeated, "the second opening is a repetition");
+    assert_eq!(repeated.execution.id, first.id);
+    assert_eq!(
+        scenario.values().0,
+        1,
+        "repeating does not add another started one"
+    );
+}
+
+#[test]
+fn completion_counts_completed_and_repeat_key_does_not_add() {
+    let scenario = Scenario::fresh("conclusao");
+    let (flow, revision) = scenario.flow(CONCLUSIVO, "triagem_contadores");
+    let (_, case) = scenario.case();
+    let execution = scenario.open(case, flow, revision, "conclusao-1");
+
+    let stored = scenario.act(CONCLUSIVO, &execution, "concluir", None, "acao-1");
+    assert_eq!(stored.execution.status, ExecutionStatus::Completed);
+    assert_eq!(
+        scenario.values(),
+        (1, 1, 0, 0, 0),
+        "started and finished, nothing in abandonment or failure"
+    );
+
+    let again = scenario
+        .store()
+        .executions()
+        .apply_transition(
+            scenario.org,
+            stored.execution.id,
+            stored.execution.version,
+            &transition_engine(&engine::TransitionOutcome {
+                new_state: db_state(&stored.execution),
+                events: Vec::new(),
+                effects: Vec::new(),
+                waiting: Vec::new(),
+                repeated: true,
+                ends_service: false,
+                rule_error: false,
+            }),
+            "acao-1",
+            TransitionExtras::default(),
+        )
+        .expect("repetir devolve o desfecho");
+    assert!(again.repeated, "the repetition is marked");
+    assert_eq!(scenario.values(), (1, 1, 0, 0, 0), "nada somou");
+}
+
+#[test]
+fn abandon_by_agent_counts_abandoned() {
+    let scenario = Scenario::fresh("abandono");
+    let (flow, revision) = scenario.flow(CONCLUSIVO, "triagem_contadores");
+    let (_, case) = scenario.case();
+    let execution = scenario.open(case, flow, revision, "abandono-1");
+
+    let state = db_state(&execution);
+    let result = engine::abandon(&state, "cliente desistiu", ActionActor::Agent, Some("ab-1"))
+        .expect("the abandonment comes back with the outcome");
+    scenario
+        .store()
+        .executions()
+        .apply_transition(
+            scenario.org,
+            execution.id,
+            execution.version,
+            &transition_engine(&result),
+            "ab-1",
+            TransitionExtras::default(),
+        )
+        .expect("grava o abandono");
+
+    assert_eq!(
+        scenario.values(),
+        (1, 0, 1, 0, 0),
+        "one started, one abandoned"
+    );
+}
+
+#[test]
+fn closing_case_with_active_execution_counts_abandon() {
+    let scenario = Scenario::fresh("fechamento");
+    let (flow, revision) = scenario.flow(CONCLUSIVO, "triagem_contadores");
+    let (conversation, case) = scenario.case();
+    scenario.open(case, flow, revision, "fechamento-1");
+    assert_eq!(scenario.values().0, 1);
+
+    let version = scenario
+        .store()
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("reads the conversation")
+        .version;
+    scenario
+        .store()
+        .conversations()
+        .close_audited(
+            scenario.org,
+            conversation,
+            version,
+            "test-attendant".to_owned(),
+        )
+        .expect("fecha o atendimento");
+
+    assert_eq!(
+        scenario.values(),
+        (1, 0, 1, 0, 0),
+        "the closing abandoned the active execution"
+    );
+}
+
+#[test]
+fn rule_failure_counts_failure_and_rule_error() {
+    let scenario = Scenario::fresh("regra");
+    let (flow, revision) = scenario.flow(BROKEN_RULE, "quebra_de_regra");
+    let (_, case) = scenario.case();
+    let execution = scenario.open(case, flow, revision, "regra-1");
+
+    let stored = scenario.act(BROKEN_RULE, &execution, "ir", None, "acao-regra");
+    assert_eq!(stored.execution.status, ExecutionStatus::Failed);
+    assert_eq!(
+        scenario.values(),
+        (1, 0, 0, 1, 1),
+        "the failure counts in failures and the evaluation that failed counts in rule error"
+    );
+}
+
+#[test]
+fn non_rule_failure_does_not_count_rule_error() {
+    let scenario = Scenario::fresh("saltos");
+    let (flow, revision) = scenario.flow(TWO_DECISIONS, "laco_de_decisoes");
+    let (_, case) = scenario.case();
+    let execution = scenario.open(case, flow, revision, "saltos-1");
+
+    let stored = scenario.act(TWO_DECISIONS, &execution, "ir", Some(1), "acao-saltos");
+    assert_eq!(stored.execution.status, ExecutionStatus::Failed);
+    assert_eq!(
+        scenario.values(),
+        (1, 0, 0, 1, 0),
+        "failure counts in failures; rule error stays zero"
+    );
+}
+
+#[tokio::test]
+async fn metrics_publishes_execution_counters() {
+    let mut scenario = Scenario::fresh("metrics");
+    let (flow, revision) = scenario.flow(CONCLUSIVO, "triagem_contadores");
+    let (_, case) = scenario.case();
+    let execution = scenario.open(case, flow, revision, "metrics-1");
+    scenario.act(CONCLUSIVO, &execution, "concluir", None, "acao-metrics");
+    let (_, other) = scenario.case();
+    scenario.open(other, flow, revision, "metrics-2");
+    assert_eq!(scenario.values(), (2, 1, 0, 0, 0));
+
+    let state = scenario.take_state();
+    let text = metrics_http(state).await;
+    let _ = fs::remove_dir_all(&scenario.dir);
+    assert!(
+        text.contains("poph_flows_executions_started_total 2\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("poph_flows_executions_completed_total 1\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("poph_flows_executions_abandoned_total 0\n")
+            && text.contains("poph_flows_executions_failures_total 0\n")
+            && text.contains("poph_flows_rule_errors_total 0\n"),
+        "the unused counters appear at zero: {text}"
+    );
+}
+
+async fn metrics_http(state: ServerState) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port");
+    let address = listener.local_addr().expect("address");
+    let (disable, signal) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        let _ = poph_server::serve_at(listener, state, async {
+            let _ = signal.await;
+        })
+        .await;
+    });
+    let customer = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .expect("HTTP client");
+    let mut body = None;
+    for _ in 0..100 {
+        if let Ok(reply) = customer
+            .get(format!("http://{address}/metrics"))
+            .send()
+            .await
+        {
+            body = Some(reply.text().await.expect("/metrics body"));
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let _ = disable.send(());
+    let _ = server.await;
+    body.expect("o /metrics respondeu")
+}

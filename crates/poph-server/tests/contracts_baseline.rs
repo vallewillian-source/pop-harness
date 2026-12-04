@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
-use poph_flows::{Ir, Limites, compile};
+use poph_flows::{Ir, Limits, compile};
 use poph_server::ServerState;
 use poph_store::{
     Direction, NewAgent, NewCategory, NewConversation, NewDepartment, NewFlow, NewKnowledgeGroup,
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 const GLOBAL_TOKEN: &str = "pophg_contracts-baseline";
 const FIXED_NOW_MS: i64 = 1_700_000_000_000;
-const FLOW_SCRIPT: &str = include_str!("../../../tests/fluxos/exemplos/agendar_visita.star");
+const FLOW_SCRIPT: &str = include_str!("../../../tests/flows/examples/schedule_visit.star");
 
 fn hash_argon2(value: &str) -> String {
     let salt = SaltString::generate(&mut OsRng);
@@ -185,7 +185,7 @@ struct Seeds {
     flow: poph_types::FlowId,
     conversation: poph_types::ConversationId,
     test_chat: poph_types::ConversationId,
-    ficha: poph_types::RecordId,
+    case: poph_types::RecordId,
     token: poph_types::AdminTokenId,
     integration: String,
 }
@@ -195,11 +195,11 @@ impl Scenario {
         let folder = work_dir();
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "contracts".to_owned(),
             hash: hash_argon2(GLOBAL_TOKEN),
         }];
-        config.validar().expect("valid config");
+        config.validate().expect("valid config");
         let data_dir = config.data.directory.clone();
         let blobs = config.blobs();
 
@@ -284,8 +284,8 @@ impl Scenario {
         let org = store
             .orgs()
             .create(NewOrg {
-                name: "Contratos Ltda".to_owned(),
-                slug: "contratos".to_owned(),
+                name: "Contracts Ltd".to_owned(),
+                slug: "contracts".to_owned(),
                 config_json: String::new(),
             })
             .expect("org");
@@ -294,8 +294,8 @@ impl Scenario {
             .create(
                 org.id,
                 NewDepartment {
-                    name: "Suporte".to_owned(),
-                    description: "Atendimento de primeiro nivel".to_owned(),
+                    name: "Support".to_owned(),
+                    description: "First-level support".to_owned(),
                 },
             )
             .expect("department");
@@ -306,7 +306,7 @@ impl Scenario {
                 NewAgent {
                     name: "Ana".to_owned(),
                     slug: "ana".to_owned(),
-                    description: "Agente de suporte".to_owned(),
+                    description: "Support agent".to_owned(),
                     default_department: Some(department.id),
                     rag_top_k: 4,
                     ..NewAgent::default()
@@ -319,8 +319,8 @@ impl Scenario {
                 org.id,
                 agent.id,
                 0,
-                r#"{"identity":{"name":"Ana","role":"Atendente"}}"#,
-                "Voce e a Ana, atendente de suporte.",
+                r#"{"identity":{"name":"Ana","role":"Attendant"}}"#,
+                "You are Ana, the support attendant.",
                 true,
             )
             .expect("instructions");
@@ -329,8 +329,8 @@ impl Scenario {
             .create(
                 org.id,
                 NewCategory {
-                    name: "Planos".to_owned(),
-                    description: "Planos comerciais".to_owned(),
+                    name: "Plans".to_owned(),
+                    description: "Commercial plans".to_owned(),
                 },
             )
             .expect("category");
@@ -340,17 +340,17 @@ impl Scenario {
                 org.id,
                 NewProduct {
                     category_id: Some(category.id),
-                    name: "Plano Basico".to_owned(),
-                    slug: Some("plano-basico".to_owned()),
-                    aliases: vec!["basico".to_owned()],
-                    description: "Plano de entrada".to_owned(),
+                    name: "Basic plan".to_owned(),
+                    slug: Some("basic-plan".to_owned()),
+                    aliases: vec!["basic".to_owned()],
+                    description: "Entry plan".to_owned(),
                     price_text: "R$ 99,00".to_owned(),
                     price_cents: 9900,
-                    unit: "mes".to_owned(),
-                    includes: "Suporte por WhatsApp".to_owned(),
-                    exclui: "Visitas".to_owned(),
-                    conditions: "Contrato de 12 meses".to_owned(),
-                    tags: vec!["plano".to_owned()],
+                    unit: "month".to_owned(),
+                    includes: "Support over WhatsApp".to_owned(),
+                    exclui: "Visits".to_owned(),
+                    conditions: "12-month contract".to_owned(),
+                    tags: vec!["plan".to_owned()],
                 },
             )
             .expect("product");
@@ -359,8 +359,8 @@ impl Scenario {
             .create_group(
                 org.id,
                 NewKnowledgeGroup {
-                    name: "Perguntas frequentes".to_owned(),
-                    description: "Duvidas recorrentes".to_owned(),
+                    name: "Frequently asked questions".to_owned(),
+                    description: "Recurring questions".to_owned(),
                 },
             )
             .expect("knowledge group");
@@ -370,9 +370,9 @@ impl Scenario {
                 org.id,
                 NewKnowledgeItem {
                     group_id: group.id,
-                    title: "Horario de atendimento".to_owned(),
-                    content: "De segunda a sexta, das 8h as 18h.".to_owned(),
-                    tags: vec!["horario".to_owned()],
+                    title: "Opening hours".to_owned(),
+                    content: "Monday to Friday, from 8am to 6pm.".to_owned(),
+                    tags: vec!["hours".to_owned()],
                     position: 0,
                 },
             )
@@ -381,7 +381,7 @@ impl Scenario {
             .knowledge()
             .link_agent(org.id, agent.id, group.id)
             .expect("link group");
-        let content = b"conteudo de exemplo";
+        let content = b"sample content";
         let blob = poph_files::blob::write(&self.blobs, org.id, content).expect("blob");
         let file = store
             .library()
@@ -389,8 +389,8 @@ impl Scenario {
                 org.id,
                 NewLibraryFile {
                     agent_id: agent.id,
-                    name: "exemplo.txt".to_owned(),
-                    description: "Arquivo de exemplo".to_owned(),
+                    name: "sample.txt".to_owned(),
+                    description: "Sample file".to_owned(),
                     mime: "text/plain".to_owned(),
                     size_bytes: content.len() as u64,
                     sha256: blob.sha256,
@@ -399,23 +399,23 @@ impl Scenario {
             )
             .expect("file");
 
-        let compiled = compile(FLOW_SCRIPT, &Limites::default());
+        let compiled = compile(FLOW_SCRIPT, &Limits::default());
         let ir: Ir = compiled.ir().expect("valid flow script").clone();
         let flow = store
             .flows()
             .create(
                 org.id,
                 NewFlow {
-                    slug: "agendar_visita".to_owned(),
-                    name: "Agendar visita".to_owned(),
-                    description: "Marca a visita tecnica".to_owned(),
-                    rascunho_fonte: String::new(),
+                    slug: "schedule_visit".to_owned(),
+                    name: "Schedule visit".to_owned(),
+                    description: "Schedules the technical visit".to_owned(),
+                    draft_source: String::new(),
                 },
             )
             .expect("flow");
         let second_script = FLOW_SCRIPT.replace(
-            "Marca uma visita técnica no endereço do cliente.",
-            "Marca uma visita técnica no endereço do cliente, com confirmação.",
+            "Schedules a technical visit at the customer address.",
+            "Schedules a technical visit at the customer address, with confirmation.",
         );
         for (expected, script) in [(1u64, FLOW_SCRIPT.to_owned()), (2, second_script)] {
             store
@@ -425,14 +425,14 @@ impl Scenario {
                     flow.id,
                     RevisionPublication {
                         expected,
-                        fonte: script.clone(),
-                        definicao_json: compile(&script, &Limites::default())
+                        source: script.clone(),
+                        definition_json: compile(&script, &Limits::default())
                             .ir()
                             .expect("valid flow script")
                             .to_json(),
-                        schema_versao: Some(ir.schema_versao),
-                        resolucoes_json: String::new(),
-                        ator_tipo: "cli".to_owned(),
+                        schema_version: Some(ir.schema_version),
+                        resolutions_json: String::new(),
+                        actor_kind: "cli".to_owned(),
                         actor_id: Some("contracts".to_owned()),
                     },
                 )
@@ -450,8 +450,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some("5521000000000".to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some("5521000000000".to_owned()),
                     target_department: Some(department.id),
                 },
             )
@@ -461,12 +461,12 @@ impl Scenario {
             .start(org.id, conversation.id, Some(agent.id))
             .expect("turn");
         for (direction, role, origin, text) in [
-            (Direction::Inbound, Role::User, Origin::Device, "Ola"),
+            (Direction::Inbound, Role::User, Origin::Device, "Hello"),
             (
                 Direction::Outbound,
                 Role::Assistant,
-                Origin::Agente,
-                "Ola, como posso ajudar?",
+                Origin::Agent,
+                "Hello, how can I help?",
             ),
         ] {
             store
@@ -479,7 +479,7 @@ impl Scenario {
                         role,
                         origin,
                         author_name: None,
-                        texto: text.to_owned(),
+                        text: text.to_owned(),
                         attachments_json: "[]".to_owned(),
                         external_id: None,
                         turn_id: Some(turn.id),
@@ -494,8 +494,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "test".to_owned(),
-                    peer_externo: None,
+                    channel: "test".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -508,19 +508,19 @@ impl Scenario {
                     conversation_id: test_chat.id,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    origin: Origin::Agente,
+                    origin: Origin::Agent,
                     author_name: None,
-                    texto: "Mensagem do chat de teste".to_owned(),
+                    text: "Test chat message".to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
                 },
             )
             .expect("test chat message");
-        let ficha = store
+        let case = store
             .cases()
             .by_conversation(org.id, conversation.id)
-            .expect("ficha lookup")
+            .expect("case lookup")
             .unwrap_or_else(|| {
                 store
                     .cases()
@@ -529,15 +529,15 @@ impl Scenario {
                         NewRecord {
                             conversation_id: Some(conversation.id),
                             agent_id: agent.id,
-                            canal: "whatsapp".to_owned(),
-                            peer_externo: Some("5521000000000".to_owned()),
+                            channel: "whatsapp".to_owned(),
+                            external_peer: Some("5521000000000".to_owned()),
                         },
                     )
                     .expect("ficha")
             });
         let token = store
             .tokens()
-            .create(Some(org.id), "leitura", &hash_argon2("poph_contracts"))
+            .create(Some(org.id), "read", &hash_argon2("poph_contracts"))
             .expect("token");
         let integration = store
             .create_integration(org.id, agent.id, "whatsapp".to_owned(), "active".to_owned())
@@ -548,8 +548,8 @@ impl Scenario {
             .ensure_space(
                 org.id,
                 department.id,
-                "!espaco:contratos.test",
-                "#suporte:contratos.test",
+                "!space:contracts.test",
+                "#support:contracts.test",
                 SpaceOrigin::Automatic,
             )
             .expect("matrix space");
@@ -566,7 +566,7 @@ impl Scenario {
             flow: flow.id,
             conversation: conversation.id,
             test_chat: test_chat.id,
-            ficha: ficha.id,
+            case: case.id,
             token: token.id,
             integration: integration.id.clone(),
         }
@@ -666,8 +666,8 @@ const BOOTSTRAP: &str = "CREATE TABLE IF NOT EXISTS schema_migrations (
 ) STRICT;";
 
 fn upgraded_schema(folder: &Path) -> PathBuf {
-    let harness = folder.join("antigo").join("harness.db");
-    let rag = folder.join("antigo").join("rag.db");
+    let harness = folder.join("old").join("harness.db");
+    let rag = folder.join("old").join("rag.db");
     fs::create_dir_all(harness.parent().expect("folder")).expect("old folder");
     let connection = rusqlite::Connection::open(&harness).expect("open old database");
     connection.execute_batch(BOOTSTRAP).expect("bootstrap");
@@ -693,7 +693,7 @@ async fn capture_contracts() {
     let agent = seeds.agent.to_string();
     let base = format!("/admin/v1/orgs/{org}");
     let flow = seeds.flow.to_string();
-    let ficha = seeds.ficha.to_string();
+    let case = seeds.case.to_string();
     let group = seeds.group.to_string();
     let item = seeds.item.to_string();
     let conversation = seeds.conversation.to_string();
@@ -757,9 +757,9 @@ async fn capture_contracts() {
             format!("{base}/flows/{flow}/diff?from=1&to=2"),
         ),
         ("flows-preview", format!("{base}/flows/{flow}/preview")),
-        ("fichas", format!("{base}/fichas")),
-        ("fichas-id", format!("{base}/fichas/{ficha}")),
-        ("fichas-events", format!("{base}/fichas/{ficha}/events")),
+        ("cases", format!("{base}/cases")),
+        ("cases-id", format!("{base}/cases/{case}")),
+        ("cases-events", format!("{base}/cases/{case}/events")),
         ("knowledge", format!("{base}/knowledge")),
         ("knowledge-group", format!("{base}/knowledge/{group}")),
         ("knowledge-items", format!("{base}/knowledge/{group}/items")),
@@ -844,13 +844,13 @@ async fn capture_contracts() {
     names.dedup();
     write_text(&output.join("metrics/types.txt"), &names.join("\n"));
 
-    for example in ["agendar_visita", "confirmar_entrega", "triagem_suporte"] {
+    for example in ["schedule_visit", "confirm_delivery", "triage_support"] {
         let text = fs::read_to_string(format!(
-            "{}/../../tests/fluxos/exemplos/{example}.star",
+            "{}/../../tests/flows/examples/{example}.star",
             env!("CARGO_MANIFEST_DIR")
         ))
         .expect("flow example");
-        let compiled = compile(&text, &Limites::default());
+        let compiled = compile(&text, &Limits::default());
         assert!(
             compiled.diagnostics.is_empty(),
             "{example}: {:?}",

@@ -1,6 +1,6 @@
 [package]
 name = "poph-plugins"
-description = "Supervisão de plugins de integração em processo externo do POP Harness: protocolo JSON-lines sobre stdio, handshake, timeout, reinício com backoff e isolamento entre integrações (HR-25)."
+description = "POP Harness supervision of integration plugins in an external process: JSON-lines protocol over stdio, handshake, timeout, restart with backoff and isolation between integrations (HR-25)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,8 +20,8 @@ tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "time", "sy
 tracing-subscriber.workspace = true
 
 [[bin]]
-name = "plugin-fixtura"
-path = "tests/fixtures/plugin_fixtura.rs"
+name = "plugin-fixture"
+path = "tests/fixtures/plugin_fixture.rs"
 
 [lints]
 workspace = true

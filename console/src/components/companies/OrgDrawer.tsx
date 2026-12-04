@@ -311,10 +311,10 @@ export function OrgDrawer({
                                     <dd>{formatDateTime(org.updated_at)}</dd>
                                 </div>
                             )}
-                            {org?.["instancia"] !== undefined && org?.["instancia"] !== null && (
+                            {org?.["instance"] !== undefined && org?.["instance"] !== null && (
                                 <div>
                                     <dt>{t("companies.technicalInstance")}</dt>
-                                    <dd>{org["instancia"]}</dd>
+                                    <dd>{org["instance"]}</dd>
                                 </div>
                             )}
                         </dl>

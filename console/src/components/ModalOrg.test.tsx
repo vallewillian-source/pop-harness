@@ -1,18 +1,17 @@
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Org } from "../api/client";
 import { waitForModalFocus } from "../testing/modal";
 import { FakeServer, apiError } from "../testing/server";
 import { ModalOrg } from "../components/ModalOrg";
-import { setLocale } from "../i18n";
 
 function orgFalse(partial: Partial<Org> = {}): Org {
     return {
         id: "org_1",
-        name: "Loja Antiga",
-        slug: "loja-antiga",
+        name: "Old Shop",
+        slug: "old-shop",
         status: "active",
         version: 3,
         config: { retention_days: 30 } as unknown as Org["config"],
@@ -23,7 +22,7 @@ function orgFalse(partial: Partial<Org> = {}): Org {
 }
 
 function fieldName(): HTMLElement {
-    return screen.getByRole("textbox", { name: "Nome" });
+    return screen.getByRole("textbox", { name: "Name" });
 }
 
 function fieldSlug(): HTMLElement {
@@ -31,65 +30,65 @@ function fieldSlug(): HTMLElement {
 }
 
 describe("ModalOrg", () => {
-    it("cria a organização enviando nome, slug e retenção", async () => {
+    it("creates the organization sending name, slug and retention", async () => {
         const user = userEvent.setup();
         const onSave = vi.fn();
         const onClose = vi.fn();
-        const created = orgFalse({ id: "org_9", name: "Loja Nova", slug: "loja-nova" });
-        const servidor = new FakeServer()
+        const created = orgFalse({ id: "org_9", name: "New Shop", slug: "new-shop" });
+        const server = new FakeServer()
             .respond("POST", "/admin/v1/orgs", { status: 201, body: created })
             .install();
 
         render(<ModalOrg opened org={null} onClose={onClose} onSave={onSave} />);
         await waitForModalFocus();
 
-        await user.type(fieldName(), "Loja Nova");
-        await user.type(fieldSlug(), "loja-nova");
-        await user.type(screen.getByRole("spinbutton", { name: /Retenção/ }), "7");
-        await user.click(screen.getByRole("button", { name: "Criar organização" }));
+        await user.type(fieldName(), "New Shop");
+        await user.type(fieldSlug(), "new-shop");
+        await user.type(screen.getByRole("spinbutton", { name: /History retention/ }), "7");
+        await user.click(screen.getByRole("button", { name: "Create organization" }));
 
         await waitFor(() => expect(onSave).toHaveBeenCalledWith(created));
         expect(onClose).toHaveBeenCalled();
-        const [request] = servidor.callsFor("POST", "/admin/v1/orgs");
+        const [request] = server.callsFor("POST", "/admin/v1/orgs");
         expect(request?.body).toEqual({
-            name: "Loja Nova",
-            slug: "loja-nova",
+            name: "New Shop",
+            slug: "new-shop",
             config: { retention_days: 7 },
         });
     });
 
-    it("recusa nome vazio sem chamar a API", async () => {
+    it("refuses an empty name without calling the API", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer().install();
+        const server = new FakeServer().install();
 
         render(
             <ModalOrg opened org={null} onClose={vi.fn()} onSave={vi.fn()} />,
         );
         await waitForModalFocus();
 
-        await user.click(screen.getByRole("button", { name: "Criar organização" }));
+        await user.click(screen.getByRole("button", { name: "Create organization" }));
 
-        expect(await screen.findByText("informe o nome da organização")).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/admin/v1/orgs")).toHaveLength(0);
+        expect(await screen.findByText("enter the organization name")).toBeInTheDocument();
+        expect(server.callsFor("POST", "/admin/v1/orgs")).toHaveLength(0);
     });
 
-    it("mostra o conflito de versão, relê a organização e mantém o formulário preenchido", async () => {
+    it("shows the version conflict, re-reads the organization and keeps the form filled", async () => {
         const user = userEvent.setup();
         const onSave = vi.fn();
         let patches = 0;
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("PATCH", "/admin/v1/orgs/org_1", () => {
                 patches += 1;
                 return patches === 1
-                    ? apiError(412, "version_conflict", "a versão informada não é a atual", {
+                    ? apiError(412, "version_conflict", "the informed version is not the current one", {
                           expected_version: 3,
                           current_version: 4,
                       })
-                    : { status: 200, body: orgFalse({ name: "Loja Editada", version: 5 }) };
+                    : { status: 200, body: orgFalse({ name: "Edited Shop", version: 5 }) };
             })
             .respond("GET", "/admin/v1/orgs/org_1", {
                 status: 200,
-                body: orgFalse({ name: "Loja do Outro", version: 4 }),
+                body: orgFalse({ name: "Someone Else Shop", version: 4 }),
             })
             .install();
 
@@ -98,35 +97,35 @@ describe("ModalOrg", () => {
         );
         await waitForModalFocus();
 
-        const nome = fieldName();
-        await user.clear(nome);
-        await user.type(nome, "Loja Editada");
-        await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+        const name = fieldName();
+        await user.clear(name);
+        await user.type(name, "Edited Shop");
+        await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-        expect(await screen.findByText("Versão desatualizada")).toBeInTheDocument();
-        expect(screen.getByText(/agora na versão 4/)).toBeInTheDocument();
-        expect(nome).toHaveValue("Loja Editada");
-        expect(servidor.callsFor("GET", "/admin/v1/orgs/org_1")).toHaveLength(1);
+        expect(await screen.findByText("Outdated version")).toBeInTheDocument();
+        expect(screen.getByText(/\(now at version 4\)/)).toBeInTheDocument();
+        expect(name).toHaveValue("Edited Shop");
+        expect(server.callsFor("GET", "/admin/v1/orgs/org_1")).toHaveLength(1);
         expect(onSave).not.toHaveBeenCalled();
 
-        await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+        await user.click(screen.getByRole("button", { name: "Save changes" }));
         await waitFor(() => expect(onSave).toHaveBeenCalled());
 
-        const [first, second] = servidor.callsFor("PATCH", "/admin/v1/orgs/org_1");
+        const [first, second] = server.callsFor("PATCH", "/admin/v1/orgs/org_1");
         expect(first?.headers["if-match"]).toBe("3");
         expect(second?.headers["if-match"]).toBe("4");
-        expect(second?.body).toMatchObject({ name: "Loja Editada", status: "active" });
+        expect(second?.body).toMatchObject({ name: "Edited Shop", status: "active" });
     });
 
-    it("mostra o erro de validação da API no campo que ela aponta", async () => {
+    it("shows the API validation error on the field it points to", async () => {
         const user = userEvent.setup();
         new FakeServer()
             .respond(
                 "POST",
                 "/admin/v1/orgs",
-                apiError(400, "validation_error", "campo `name` inválido", {
+                apiError(400, "validation_error", "field `name` is invalid", {
                     field: "name",
-                    reason: "curto demais",
+                    reason: "too short",
                 }),
             )
             .install();
@@ -137,19 +136,16 @@ describe("ModalOrg", () => {
         await waitForModalFocus();
 
         await user.type(fieldName(), "X");
-        await user.click(screen.getByRole("button", { name: "Criar organização" }));
+        await user.click(screen.getByRole("button", { name: "Create organization" }));
 
-        expect(await screen.findByText("campo `name` inválido")).toBeInTheDocument();
+        expect(await screen.findByText("field `name` is invalid")).toBeInTheDocument();
         expect(fieldName()).toHaveAttribute("aria-invalid", "true");
     });
 });
 
-describe("ModalOrg em en-US", () => {
-    afterEach(() => setLocale("pt-BR"));
-
-    it("mostra o formulário e a validação em inglês", async () => {
+describe("ModalOrg translations", () => {
+    it("shows the form and the validation in English", async () => {
         const user = userEvent.setup();
-        setLocale("en-US");
         new FakeServer().install();
 
         render(<ModalOrg opened org={null} onClose={vi.fn()} onSave={vi.fn()} />);
@@ -165,16 +161,13 @@ describe("ModalOrg em en-US", () => {
         expect(await screen.findByText("enter the organization name")).toBeInTheDocument();
     });
 
-    it("troca o idioma do formulário aberto sem recarregar", async () => {
-        setLocale("pt-BR");
+    it("switches the language of the open form without reloading", async () => {
         new FakeServer().install();
 
         render(<ModalOrg opened org={orgFalse()} onClose={vi.fn()} onSave={vi.fn()} />);
         await waitForModalFocus();
 
-        expect(screen.getByRole("dialog")).toHaveAccessibleName("Editar organização");
-
-        setLocale("en-US");
+        expect(screen.getByRole("dialog")).toHaveAccessibleName("Edit organization");
 
         expect(await screen.findByRole("dialog", { name: "Edit organization" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();

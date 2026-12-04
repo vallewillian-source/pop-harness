@@ -12,7 +12,7 @@ use poph_matrix::client::{ClientConfig, MatrixClient};
 use poph_matrix::error::Classification;
 use poph_types::Secret;
 
-const CANARIO: &str = "CANARIO-MATRIX-MX44-nao-pode-vazar";
+const CANARIO: &str = "CANARY-MATRIX-MX44-cannot-leak";
 
 const USER: &str = "@ph_ag_01912345-0000-7000-8000-000000000000:matrix-dev.local";
 
@@ -83,9 +83,9 @@ async fn attend(
     let query = query_of(&uri);
     fake.records.lock().unwrap().push(Record {
         path: if fresh {
-            "nova".to_owned()
+            "new".to_owned()
         } else {
-            "antiga".to_owned()
+            "old".to_owned()
         },
         query: query.clone(),
         authorization_present: headers.contains_key("authorization"),
@@ -125,19 +125,19 @@ async fn attend(
             Response::builder()
                 .status(StatusCode::OK)
                 .body(axum::body::Body::from_stream(futures::stream::iter(parts)))
-                .expect("resposta em fluxo")
+                .expect("streaming response")
         }
         Some(FakeResponse::Error(status, errcode)) => (
-            StatusCode::from_u16(status).expect("status válido"),
+            StatusCode::from_u16(status).expect("valid status"),
             [(header::CONTENT_TYPE, "application/json")],
-            serde_json::json!({ "errcode": errcode, "error": "recusado" }).to_string(),
+            serde_json::json!({ "errcode": errcode, "error": "refused" }).to_string(),
         )
             .into_response(),
         Some(FakeResponse::Redirecionar(destination)) => Response::builder()
             .status(StatusCode::TEMPORARY_REDIRECT)
             .header(header::LOCATION, destination)
             .body(axum::body::Body::empty())
-            .expect("redirecionamento"),
+            .expect("redirect"),
         None => (
             StatusCode::NOT_FOUND,
             [(header::CONTENT_TYPE, "application/json")],
@@ -181,8 +181,8 @@ async fn scenario(news: Vec<FakeResponse>, olds: Vec<FakeResponse>) -> (MatrixCl
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera");
-    let address = listener.local_addr().expect("endereço");
+        .expect("ephemeral port");
+    let address = listener.local_addr().expect("address");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
@@ -192,10 +192,10 @@ async fn scenario(news: Vec<FakeResponse>, olds: Vec<FakeResponse>) -> (MatrixCl
             "matrix-dev.local".to_owned(),
             Secret::new(CANARIO.to_owned()),
         )
-        .expect("configuração do cliente")
+        .expect("client configuration")
         .with_test_timeout(),
     )
-    .expect("cliente");
+    .expect("client");
     (client, fake)
 }
 
@@ -225,17 +225,17 @@ async fn downloads_via_new_route_masked_and_without_redirect() {
     let bytes = client
         .download_asset(USER, "mxc://matrix-dev.local/abc123", 1024)
         .await
-        .expect("baixa");
+        .expect("download");
     assert_eq!(bytes, vec![0x89, b'P', b'N', b'G']);
 
     let records = records(&fake);
-    assert_eq!(records.len(), 1, "uma chamada só: {records:?}");
-    assert_eq!(records[0].path, "nova");
+    assert_eq!(records.len(), 1, "a single call: {records:?}");
+    assert_eq!(records[0].path, "new");
     assert!(records[0].authorization_present);
     assert_eq!(
         records[0].query.get("user_id").map(String::as_str),
         Some(USER),
-        "disfarce de usuário na consulta"
+        "user disguise in the query"
     );
     assert_eq!(
         records[0].query.get("allow_redirect").map(String::as_str),
@@ -245,57 +245,57 @@ async fn downloads_via_new_route_masked_and_without_redirect() {
 
 #[tokio::test]
 async fn mask_outside_application_service_namespace_is_refused() {
-    let (client, fake) = scenario(vec![FakeResponse::Content(b"conteudo".to_vec())], vec![]).await;
+    let (client, fake) = scenario(vec![FakeResponse::Content(b"content".to_vec())], vec![]).await;
 
     let error = client
         .download_asset(HUMAN, "mxc://matrix-dev.local/abc123", 1024)
         .await
-        .expect_err("humano está fora do namespace do AS");
+        .expect_err("the human is outside the AS namespace");
     assert!(
         !error.transient(),
-        "recusa por namespace é definitiva: {error}"
+        "a namespace refusal is definitive: {error}"
     );
     assert!(
         error.to_string().contains("403"),
-        "o erro diz o status: {error}"
+        "the error states the status: {error}"
     );
     let records = records(&fake);
     assert_eq!(
         records.len(),
         1,
-        "uma tentativa só (não volta na rota antiga nem no reenvio): {records:?}"
+        "a single attempt (it does not go back to the old route nor retry): {records:?}"
     );
     assert_eq!(
         records[0].query.get("user_id").map(String::as_str),
         Some(HUMAN)
     );
 
-    let (client, _fake) = scenario(vec![FakeResponse::Content(b"conteudo".to_vec())], vec![]).await;
+    let (client, _fake) = scenario(vec![FakeResponse::Content(b"content".to_vec())], vec![]).await;
     let bytes = client
         .download_asset(USER, "mxc://matrix-dev.local/abc123", 1024)
         .await
-        .expect("o fantasma do agente baixa");
-    assert_eq!(bytes, b"conteudo");
+        .expect("the agent ghost downloads");
+    assert_eq!(bytes, b"content");
 }
 
 #[tokio::test]
 async fn missing_new_route_falls_back_to_old_and_content_returns() {
     let (client, fake) = scenario(
         vec![FakeResponse::Error(404, "M_NOT_FOUND")],
-        vec![FakeResponse::Content(b"conteudo".to_vec())],
+        vec![FakeResponse::Content(b"content".to_vec())],
     )
     .await;
 
     let bytes = client
         .download_asset(USER, "mxc://matrix-dev.local/abc123", 1024)
         .await
-        .expect("baixa pela rota antiga");
-    assert_eq!(bytes, b"conteudo");
+        .expect("download through the old route");
+    assert_eq!(bytes, b"content");
     let paths: Vec<String> = records(&fake)
         .into_iter()
         .map(|record| record.path)
         .collect();
-    assert_eq!(paths, vec!["nova".to_owned(), "antiga".to_owned()]);
+    assert_eq!(paths, vec!["new".to_owned(), "old".to_owned()]);
 }
 
 #[tokio::test]
@@ -309,8 +309,11 @@ async fn missing_attachment_keeps_main_route_response() {
     let error = client
         .download_asset(USER, "mxc://matrix-dev.local/abc123", 1024)
         .await
-        .expect_err("não existe");
-    assert!(!error.transient(), "mídia apagada não volta: {error}");
+        .expect_err("it does not exist");
+    assert!(
+        !error.transient(),
+        "deleted media does not come back: {error}"
+    );
     assert_eq!(error.classification(), Classification::Definitive);
 }
 
@@ -322,13 +325,13 @@ async fn declared_size_above_cap_refuses_without_reading_content() {
     let error = client
         .download_asset(USER, "mxc://matrix-dev.local/abc123", 1024)
         .await
-        .expect_err("passa do teto");
+        .expect_err("exceeds the cap");
     match error {
         AssetError::Large { bytes, cap } => {
             assert_eq!(cap, 1024);
-            assert!(bytes > cap, "o tamanho declarado é o do arquivo: {bytes}");
+            assert!(bytes > cap, "the declared size is the file one: {bytes}");
         }
-        other => panic!("esperava recusa por tamanho, veio {other:?}"),
+        other => panic!("expected a size refusal, got {other:?}"),
     }
 }
 
@@ -340,7 +343,7 @@ async fn without_declared_size_cap_applies_on_chunked_read() {
     let error = client
         .download_asset(USER, "mxc://matrix-dev.local/abc123", 1024)
         .await
-        .expect_err("passa do teto na leitura");
+        .expect_err("exceeds the cap while reading");
     assert!(
         matches!(error, AssetError::Large { cap: 1024, .. }),
         "{error:?}"
@@ -351,7 +354,7 @@ async fn without_declared_size_cap_applies_on_chunked_read() {
 async fn redirect_is_not_followed() {
     let (client, fake) = scenario(
         vec![FakeResponse::Redirecionar(
-            "http://outro-servidor.invalid/arquivo",
+            "http://other-server.invalid/file",
         )],
         vec![],
     )
@@ -360,16 +363,19 @@ async fn redirect_is_not_followed() {
     let error = client
         .download_asset(USER, "mxc://matrix-dev.local/abc123", 1024)
         .await
-        .expect_err("redirecionamento é recusado");
-    assert!(!error.transient(), "seguir não resolveria: {error}");
+        .expect_err("the redirect is refused");
     assert!(
-        error.to_string().contains("redirecionamento"),
-        "o erro diz o que aconteceu: {error}"
+        !error.transient(),
+        "following it would not solve it: {error}"
+    );
+    assert!(
+        error.to_string().contains("redirect"),
+        "the error says what happened: {error}"
     );
     assert_eq!(
         records(&fake).len(),
         1,
-        "o endereço de destino não é visitado"
+        "the destination address is not visited"
     );
 }
 
@@ -379,14 +385,14 @@ async fn error_5xx_returns_next_cycle_and_4xx_does_not() {
     let error = client
         .download_asset(USER, "mxc://matrix-dev.local/abc123", 1024)
         .await
-        .expect_err("Synapse fora");
+        .expect_err("Synapse down");
     assert!(error.transient(), "{error}");
 
     let (client, _fake) = scenario(vec![FakeResponse::Error(403, "M_FORBIDDEN")], vec![]).await;
     let error = client
         .download_asset(USER, "mxc://matrix-dev.local/abc123", 1024)
         .await
-        .expect_err("sem permissão");
+        .expect_err("without permission");
     assert!(!error.transient(), "{error}");
 }
 
@@ -403,11 +409,14 @@ async fn empty_attachment_and_invalid_address_are_own_refusals() {
     let (client, fake) = scenario(vec![], vec![]).await;
     assert!(matches!(
         client
-            .download_asset(USER, "http://exemplo/arquivo", 1024)
+            .download_asset(USER, "http://example/file", 1024)
             .await,
         Err(AssetError::Address(_))
     ));
-    assert!(records(&fake).is_empty(), "nada foi pedido ao servidor");
+    assert!(
+        records(&fake).is_empty(),
+        "nothing was asked from the server"
+    );
 }
 
 #[tokio::test]
@@ -420,7 +429,7 @@ async fn no_download_error_carries_token_into_message() {
     let error = client
         .download_asset(USER, "mxc://matrix-dev.local/abc123", 1024)
         .await
-        .expect_err("falhou");
+        .expect_err("it failed");
     let text = format!("{error} {error:?}");
-    assert!(!text.contains(CANARIO), "token no erro: {text}");
+    assert!(!text.contains(CANARIO), "token in the error: {text}");
 }

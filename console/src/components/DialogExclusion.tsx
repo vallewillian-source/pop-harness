@@ -21,7 +21,7 @@ export type DialogExclusionProps = {
     opened: boolean;
     onClose: () => void;
     title: string;
-    descricao: string;
+    description: string;
     resource: string;
     labelResource: string;
     labelConfirm: string;
@@ -30,25 +30,25 @@ export type DialogExclusionProps = {
     forceOnlyAfterRefusal?: boolean;
     labelForce?: string;
     descriptionForce?: string;
-    onConfirm: (forcar: boolean) => Promise<void>;
+    onConfirm: (force: boolean) => Promise<void>;
     onDelete?: () => void;
 };
 
-function messageError(error: unknown): { texto: string; code?: string } {
+function messageError(error: unknown): { text: string; code?: string } {
     if (error instanceof ApiError) {
-        return { texto: error.message, code: error.code };
+        return { text: error.message, code: error.code };
     }
     if (error instanceof Error) {
-        return { texto: error.message };
+        return { text: error.message };
     }
-    return { texto: translate("orgs.deleteUnexpected") };
+    return { text: translate("orgs.deleteUnexpected") };
 }
 
 export function DialogExclusion({
     opened: isOpen,
     onClose,
     title,
-    descricao,
+    description,
     resource,
     labelResource,
     labelConfirm,
@@ -62,9 +62,9 @@ export function DialogExclusion({
 }: DialogExclusionProps) {
     const { translate: t } = useI18n();
     const [typed, setTyped] = useState("");
-    const [forcar, setForce] = useState(false);
+    const [force, setForce] = useState(false);
     const [sending, setSending] = useState(false);
-    const [error, setError] = useState<{ texto: string; code?: string } | null>(null);
+    const [error, setError] = useState<{ text: string; code?: string } | null>(null);
     const [refusedByLink, setRefusedByLink] = useState(false);
 
     useEffect(() => {
@@ -84,7 +84,7 @@ export function DialogExclusion({
         setSending(true);
         setError(null);
         try {
-            await onConfirm(forcar);
+            await onConfirm(force);
             onDelete?.();
             onClose();
         } catch (failure) {
@@ -105,7 +105,7 @@ export function DialogExclusion({
                 if (!fresh && !sending) onClose();
             }}
             title={title}
-            description={descricao}
+            description={description}
             closeLabel={t("orgs.deleteClose")}
             size="sm"
             id="poph-dialogo-exclusao"
@@ -130,7 +130,7 @@ export function DialogExclusion({
 
                 {error && (
                     <SofaBanner tone="danger" title={t("orgs.deleteRefusedTitle")}>
-                        <span>{error.texto}</span>
+                        <span>{error.text}</span>
                         {error.code && (
                             <div className="poph-mono-muted" style={{ marginTop: 4 }}>
                                 {t("orgs.deleteCode", { code: error.code })}
@@ -146,9 +146,9 @@ export function DialogExclusion({
                     <SofaCheckbox
                         label={labelForce ?? t("orgs.deleteForceLabel")}
                         description={descriptionForce ?? t("orgs.deleteForceDescription")}
-                        checked={forcar}
+                        checked={force}
                         error={refusedByLink}
-                        onChange={(evento) => setForce(evento.target.checked)}
+                        onChange={(event) => setForce(event.target.checked)}
                     />
                 )}
 
@@ -169,7 +169,7 @@ export function DialogExclusion({
                                 value={typed}
                                 autoComplete="off"
                                 spellCheck={false}
-                                onChange={(evento) => setTyped(evento.target.value)}
+                                onChange={(event) => setTyped(event.target.value)}
                             />
                         )}
                     </SofaField>

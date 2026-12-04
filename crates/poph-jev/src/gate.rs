@@ -46,30 +46,30 @@ impl DecisionOrigin {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Decisao {
+pub struct Decision {
     pub gate: IdGate,
     pub choice: Option<String>,
     pub origin: DecisionOrigin,
     pub confidence: f64,
     pub margin: f64,
-    pub motivo: Option<String>,
+    pub reason: Option<String>,
     pub ms: u64,
     pub tokens: u64,
 }
 
-impl Decisao {
+impl Decision {
     pub fn is_reliable(&self) -> bool {
         self.origin != DecisionOrigin::Fallback
     }
 
-    pub fn fallback(gate: IdGate, choice: Option<&str>, motivo: impl Into<String>) -> Self {
+    pub fn fallback(gate: IdGate, choice: Option<&str>, reason: impl Into<String>) -> Self {
         Self {
             gate,
             choice: choice.map(str::to_owned),
             origin: DecisionOrigin::Fallback,
             confidence: 0.0,
             margin: 0.0,
-            motivo: Some(motivo.into()),
+            reason: Some(reason.into()),
             ms: 0,
             tokens: 0,
         }
@@ -82,7 +82,7 @@ impl Decisao {
             "origem": self.origin.as_text(),
             "confianca": self.confidence,
             "margem": self.margin,
-            "motivo": self.motivo,
+            "reason": self.reason,
             "ms": self.ms,
             "tokens": self.tokens,
         })
@@ -92,9 +92,9 @@ impl Decisao {
 pub trait Gate: Send + Sync + std::fmt::Debug {
     fn id(&self) -> IdGate;
 
-    fn applies(&self, estado: &JevState) -> bool;
+    fn applies(&self, state: &JevState) -> bool;
 
-    fn question(&self, estado: &JevState) -> Question;
+    fn question(&self, state: &JevState) -> Question;
 
     fn warning(&self, _state: &JevState) -> Option<String> {
         None
@@ -106,40 +106,40 @@ pub trait Gate: Send + Sync + std::fmt::Debug {
 
     fn interpret(
         &self,
-        estado: &JevState,
+        state: &JevState,
         response: Option<&JevResponse>,
         thresholds: Thresholds,
-    ) -> Decisao;
+    ) -> Decision;
 }
 
 pub(crate) fn reliable_choice<'a>(
     response: Option<&'a JevResponse>,
     valid_options: &[String],
     thresholds: Thresholds,
-    motivo: &mut Option<String>,
+    reason: &mut Option<String>,
 ) -> Option<&'a str> {
     let Some(response) = response else {
-        *motivo = Some("sem resposta do Jev".to_owned());
+        *reason = Some("no response from the Jev".to_owned());
         return None;
     };
     let Some(choice) = response.choice.as_deref() else {
-        *motivo = Some("resposta sem escolha (score/noul ou vazia)".to_owned());
+        *reason = Some("response without a choice (score/noul or empty)".to_owned());
         return None;
     };
     if !valid_options.iter().any(|valid| valid == choice) {
-        *motivo = Some(format!("escolha fora das opções: {choice}"));
+        *reason = Some(format!("choice outside the options: {choice}"));
         return None;
     }
     if response.confidence < thresholds.confidence {
-        *motivo = Some(format!(
-            "confiança {:.2} abaixo do limiar {:.2}",
+        *reason = Some(format!(
+            "confidence {:.2} below the threshold {:.2}",
             response.confidence, thresholds.confidence
         ));
         return None;
     }
     if response.margin() < thresholds.margin {
-        *motivo = Some(format!(
-            "margem {:.2} abaixo do limiar {:.2}",
+        *reason = Some(format!(
+            "margin {:.2} below the threshold {:.2}",
             response.margin(),
             thresholds.margin
         ));

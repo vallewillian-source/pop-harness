@@ -6,10 +6,10 @@ use futures::future::BoxFuture;
 use poph_types::JevGates;
 use serde_json::{Value, json};
 
-use crate::cache::{CacheOptions, DecisionCache, DecisionKey, chave};
+use crate::cache::{CacheOptions, DecisionCache, DecisionKey, key};
 use crate::client::{JevRequest, JevTransport};
 use crate::flags::{DEFAULT_GUARD_THRESHOLDS, GateOverrides, GuardOverrides};
-use crate::gate::{Decisao, DecisionOrigin, Gate, Thresholds, reliable_choice};
+use crate::gate::{Decision, DecisionOrigin, Gate, Thresholds, reliable_choice};
 use crate::gates;
 use crate::handoff::GuidanceResult;
 use crate::state::JevState;
@@ -50,7 +50,7 @@ impl CallReport {
             "ms": self.ms,
             "tokens": self.tokens,
             "usage": self.usage.to_json(),
-            "falha": self.failure,
+            "failure": self.failure,
         })
     }
 }
@@ -113,7 +113,7 @@ impl GuardResult {
                     "origem": decision.origin.as_text(),
                     "confianca": decision.confidence,
                     "margem": decision.margin,
-                    "motivo": decision.reason,
+                    "reason": decision.reason,
                     "ms": decision.ms,
                     "tokens": decision.tokens,
                     "escolha_do_jev": self.raw.get(&decision.id).and_then(|response| response.choice.as_deref()),
@@ -125,13 +125,13 @@ impl GuardResult {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct JevResult {
-    pub decisions: Vec<Decisao>,
+    pub decisions: Vec<Decision>,
     pub raw: BTreeMap<IdGate, JevResponse>,
     pub call: CallReport,
 }
 
 impl JevResult {
-    pub fn decision(&self, gate: IdGate) -> Option<&Decisao> {
+    pub fn decision(&self, gate: IdGate) -> Option<&Decision> {
         self.decisions.iter().find(|decision| decision.gate == gate)
     }
 
@@ -182,7 +182,7 @@ impl JevResult {
             .iter()
             .map(|decision| {
                 format!(
-                    "{}={} ({}, confiança {:.2})",
+                    "{}={} ({}, confidence {:.2})",
                     decision.gate.as_text(),
                     decision.choice.as_deref().unwrap_or("—"),
                     decision.origin.as_text(),
@@ -198,7 +198,7 @@ pub trait GateEvaluator: Send + Sync {
 
     fn evaluate<'a>(
         &'a self,
-        estado: JevState,
+        state: JevState,
         adjustment: Option<GateOverrides>,
     ) -> BoxFuture<'a, JevResult>;
 
@@ -217,12 +217,12 @@ pub trait GateEvaluator: Send + Sync {
 
     fn orientar<'a>(
         &'a self,
-        estado: JevState,
+        state: JevState,
         deadline: Duration,
     ) -> BoxFuture<'a, GuidanceResult> {
-        let _ = (estado, deadline);
+        let _ = (state, deadline);
         Box::pin(async {
-            GuidanceResult::not_queried("este avaliador não faz a pergunta de risco")
+            GuidanceResult::not_queried("this evaluator does not ask the risk question")
         })
     }
 }
@@ -232,7 +232,7 @@ pub struct JevEngine {
     gates: Vec<Box<dyn Gate>>,
     guards: BTreeMap<GuardId, Box<dyn Guard>>,
     globals: JevGates,
-    modelo: String,
+    model: String,
     thresholds: BTreeMap<IdGate, Thresholds>,
     cache: DecisionCache,
     batch_timeout: Duration,
@@ -240,9 +240,9 @@ pub struct JevEngine {
 
 impl std::fmt::Debug for JevEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MotorJev")
-            .field("globais", &self.globals)
-            .field("modelo", &self.modelo)
+        f.debug_struct("JevEngine")
+            .field("globals", &self.globals)
+            .field("model", &self.model)
             .field(
                 "gates",
                 &self.gates.iter().map(|g| g.id()).collect::<Vec<_>>(),
@@ -255,7 +255,7 @@ impl JevEngine {
     pub fn new(
         transport: Arc<dyn JevTransport>,
         globals: JevGates,
-        modelo: impl Into<String>,
+        model: impl Into<String>,
     ) -> Self {
         Self {
             transport,
@@ -265,7 +265,7 @@ impl JevEngine {
                 .map(|guard| (guard.id(), guard))
                 .collect(),
             globals,
-            modelo: modelo.into(),
+            model: model.into(),
             thresholds: BTreeMap::new(),
             cache: DecisionCache::new(CacheOptions::default()),
             batch_timeout: DEFAULT_BATCH_TIMEOUT,
@@ -332,33 +332,33 @@ impl JevEngine {
         }
     }
 
-    async fn evaluate_now(&self, estado: JevState, gates: JevGates) -> JevResult {
-        let hash = estado.hash();
+    async fn evaluate_now(&self, state: JevState, gates: JevGates) -> JevResult {
+        let hash = state.hash();
         let enabled: Vec<&Box<dyn Gate>> = self
             .gates
             .iter()
             .filter(|gate| Self::is_enabled(gates, gate.id()))
             .collect();
         for gate in &enabled {
-            if !gate.applies(&estado)
-                && let Some(notice) = gate.warning(&estado)
+            if !gate.applies(&state)
+                && let Some(notice) = gate.warning(&state)
             {
-                tracing::warn!(gate = %gate.id(), notice, "gate não perguntado neste turno");
+                tracing::warn!(gate = %gate.id(), notice, "gate not asked in this turn");
             }
         }
         let applicable: Vec<&Box<dyn Gate>> = enabled
             .into_iter()
-            .filter(|gate| gate.applies(&estado))
+            .filter(|gate| gate.applies(&state))
             .collect();
 
         let (mut answers, report) = self
             .fetch_questions(
-                &estado,
+                &state,
                 applicable.iter().map(|gate| {
                     (
-                        DecisionKey::Legacy(chave(gate.id(), hash)),
+                        DecisionKey::Legacy(key(gate.id(), hash)),
                         gate.id().question_id(),
-                        || gate.question(&estado),
+                        || gate.question(&state),
                     )
                 }),
             )
@@ -370,12 +370,12 @@ impl JevEngine {
             let id = gate.id();
             let thresholds = self.thresholds_of(id);
             let (response, origin) = answers
-                .remove(&DecisionKey::Legacy(chave(id, hash)))
+                .remove(&DecisionKey::Legacy(key(id, hash)))
                 .map_or((None, DecisionOrigin::Fallback), |(response, origin)| {
                     (Some(response), origin)
                 });
             let response = response.as_ref();
-            let mut decision = gate.interpret(&estado, response, thresholds);
+            let mut decision = gate.interpret(&state, response, thresholds);
             if decision.is_reliable() {
                 decision.origin = origin;
             }
@@ -516,8 +516,8 @@ impl JevEngine {
         }
 
         let request = JevRequest {
-            estado: state.to_json(),
-            modelo: self.modelo.clone(),
+            state: state.to_json(),
+            model: self.model.clone(),
             questions,
         };
         let started = Instant::now();
@@ -537,14 +537,14 @@ impl JevEngine {
             }
             Ok(Err(error)) => {
                 report.failure = Some(error.to_string());
-                tracing::warn!(error = %error, "Jev falhou; gates sem resposta caem no fallback");
+                tracing::warn!(error = %error, "Jev failed; gates without an answer fall back");
             }
             Err(_) => {
                 let ms = u64::try_from(self.batch_timeout.as_millis()).unwrap_or(u64::MAX);
-                report.failure = Some(format!("o Jev não respondeu em {ms} ms"));
+                report.failure = Some(format!("the Jev did not answer within {ms} ms"));
                 tracing::warn!(
                     ms,
-                    "lote do Jev estourou o prazo; fallback nos gates sem resposta"
+                    "the Jev batch missed the deadline; fall back on gates without an answer"
                 );
             }
         }
@@ -562,7 +562,7 @@ impl GateEvaluator for JevEngine {
 
     fn evaluate<'a>(
         &'a self,
-        estado: JevState,
+        state: JevState,
         adjustment: Option<GateOverrides>,
     ) -> BoxFuture<'a, JevResult> {
         let gates = self.effective_gates(adjustment);
@@ -570,7 +570,7 @@ impl GateEvaluator for JevEngine {
             if Self::none_enabled(gates) {
                 return JevResult::default();
             }
-            self.evaluate_now(estado, gates).await
+            self.evaluate_now(state, gates).await
         })
     }
 
@@ -589,7 +589,7 @@ impl GateEvaluator for JevEngine {
 
     fn orientar<'a>(
         &'a self,
-        estado: JevState,
+        state: JevState,
         deadline: Duration,
     ) -> BoxFuture<'a, GuidanceResult> {
         Box::pin(async move {
@@ -599,8 +599,8 @@ impl GateEvaluator for JevEngine {
                 crate::handoff::risk_question(),
             );
             let request = JevRequest {
-                estado: estado.to_json(),
-                modelo: self.modelo.clone(),
+                state: state.to_json(),
+                model: self.model.clone(),
                 questions,
             };
             let started = Instant::now();
@@ -609,7 +609,7 @@ impl GateEvaluator for JevEngine {
                     let response = batch.answers.get(crate::handoff::RISK_QUESTION_ID);
                     GuidanceResult {
                         queried: true,
-                        tipo: response.and_then(|item| item.choice.clone()),
+                        kind: response.and_then(|item| item.choice.clone()),
                         confidence: response.map(|item| item.confidence).unwrap_or(0.0),
                         ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                         tokens: batch.tokens,
@@ -626,7 +626,7 @@ impl GateEvaluator for JevEngine {
                     queried: true,
                     ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                     failure: Some(format!(
-                        "a pergunta de risco não respondeu em {} ms",
+                        "the risk question did not answer within {} ms",
                         deadline.as_millis()
                     )),
                     ..GuidanceResult::default()
@@ -662,15 +662,15 @@ mod guard_tests {
 
         fn question(&self, stage: GuardStage, _state: &JevState) -> Question {
             let instructions = if stage == GuardStage::PostTool {
-                "Classifique o resultado."
+                "Classify the result."
             } else {
-                "Classifique a mensagem."
+                "Classify the message."
             };
             Question::choice(
                 instructions,
                 BTreeMap::from([
-                    ("aprovar".to_owned(), "Mensagem permitida.".to_owned()),
-                    ("bloquear".to_owned(), "Mensagem bloqueada.".to_owned()),
+                    ("aprovar".to_owned(), "Allowed message.".to_owned()),
+                    ("bloquear".to_owned(), "Blocked message.".to_owned()),
                 ]),
             )
         }
@@ -732,7 +732,7 @@ mod guard_tests {
         assert!(!result.decisions.contains_key(&direct));
         assert_eq!(
             transport.requests()[1].questions[indirect.as_text()].instructions,
-            "Classifique o resultado."
+            "Classify the result."
         );
 
         let updated = JevState {
@@ -753,10 +753,10 @@ mod guard_tests {
         let engine = JevEngine::new(transport.clone(), JevGates::default(), "jev-latest")
             .with_guards(vec![Box::new(TestGuard(id))]);
         let case = LabeledCase {
-            estado: JevState {
+            state: JevState {
                 tool_output: Some(GuardToolOutput {
                     name: "consulta".to_owned(),
-                    result: "Pedido localizado.".to_owned(),
+                    result: "Order located.".to_owned(),
                 }),
                 ..JevState::default()
             },
@@ -769,10 +769,10 @@ mod guard_tests {
         assert_eq!(report.gate, id.as_text());
         assert_eq!(report.correct, 0);
         assert_eq!(report.abstentions, 1);
-        assert!(report.details[0].motivo.is_some());
+        assert!(report.details[0].reason.is_some());
         assert_eq!(
             transport.requests()[0].questions[id.as_text()].instructions,
-            "Classifique o resultado."
+            "Classify the result."
         );
     }
 }

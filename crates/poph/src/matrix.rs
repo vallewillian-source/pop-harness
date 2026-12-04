@@ -20,28 +20,24 @@ pub const SHARED_ALIAS: &str = "#dep_.*";
 #[derive(Debug, Subcommand)]
 pub enum MatrixAction {
     #[command(
-        name = "registro",
-        about = "Gera (`--saida`) ou confere (`--verificar`) o registro do Application Service"
+        about = "Generates (`--output`) or checks (`--verify`) the Application Service registration"
     )]
     Registration(RegistrationArgs),
     #[command(
-        name = "estado",
-        about = "Estado do módulo na org: ligado, corte do backfill, atraso, falhas (`--offline --org`)"
+        name = "state",
+        about = "Module state in the org: enabled, backfill cutoff, lag, failures (`--offline --org`)"
     )]
     Status(OutputArgs),
     #[command(
-        name = "ligar",
-        about = "Liga o módulo na org; grava o corte do backfill na primeira vez (`--offline --org`)"
+        about = "Enables the module in the org; records the backfill cutoff the first time (`--offline --org`)"
     )]
     Enable(OutputArgs),
     #[command(
-        name = "desligar",
-        about = "Desliga o módulo na org; preserva o corte e não apaga nada no Element (`--offline --org`)"
+        about = "Disables the module in the org; keeps the cutoff and deletes nothing in Element (`--offline --org`)"
     )]
     Disable(OutputArgs),
     #[command(
-        name = "espaco",
-        about = "Espaços por departamento: lista, cria ou liga (`--departamento`) e `desligar` (`--offline --org`)"
+        about = "Spaces per department: list, create or link (`--department`) and `disable` (`--offline --org`)"
     )]
     Space(SpaceArgs),
 }
@@ -49,30 +45,30 @@ pub enum MatrixAction {
 #[derive(Debug, Args)]
 pub struct RegistrationArgs {
     #[arg(
-        long = "saida",
-        value_name = "ARQUIVO",
-        help = "Arquivo a gerar, com permissão 0600. Recusa sobrescrever sem `--forcar`"
+        long = "output",
+        value_name = "FILE",
+        help = "File to generate, with 0600 permission. Refuses to overwrite without `--force`"
     )]
     pub output: Option<PathBuf>,
 
     #[arg(
-        long = "verificar",
-        value_name = "ARQUIVO",
-        help = "Arquivo existente a conferir contra a seção `[matrix]` e os tokens do ambiente"
+        long = "verify",
+        value_name = "FILE",
+        help = "Existing file to check against the `[matrix]` section and the environment tokens"
     )]
     pub verify: Option<PathBuf>,
 
     #[arg(
         long,
         value_name = "BASE",
-        help = "Endereço por onde o Synapse alcança o Harness (padrão: variável `POPH_MATRIX_URL_AS`)"
+        help = "Address through which Synapse reaches the Harness (default: the `POPH_MATRIX_URL_AS` variable)"
     )]
     pub url: Option<String>,
 
-    #[arg(long, value_name = "ID", default_value = DEFAULT_ID, help = "Id do Application Service no registro (muda por instância na fase 3)")]
+    #[arg(long, value_name = "ID", default_value = DEFAULT_ID, help = "Application Service id in the registration (changes per instance in phase 3)")]
     pub id: String,
 
-    #[arg(long = "forcar", help = "Sobrescreve o arquivo existente")]
+    #[arg(long = "force", help = "Overwrites the existing file")]
     pub force: bool,
 }
 
@@ -102,10 +98,8 @@ fn run_registration(
     args: RegistrationArgs,
 ) -> ExitCode {
     match (args.output.as_deref(), args.verify.as_deref()) {
-        (Some(_), Some(_)) => error("use --saida (gerar) ou --verificar (conferir), não os dois"),
-        (None, None) => {
-            error("informe --saida <arquivo> para gerar ou --verificar <arquivo> para conferir")
-        }
+        (Some(_), Some(_)) => error("use --output (generate) or --verify (check), not both"),
+        (None, None) => error("pass --output <file> to generate or --verify <file> to check"),
         (Some(target), None) => generate(flag, environment, &args, target),
         (None, Some(file)) => check(flag, environment, &args, file),
     }
@@ -133,7 +127,7 @@ fn generate(
     }
 
     println!(
-        "registro do Application Service gravado: {}",
+        "Application Service registration written: {}",
         target.display()
     );
     println!("  id:               {}", args.id);
@@ -144,12 +138,12 @@ fn generate(
         config.prefix, config.prefix
     );
     println!("  rate_limited:     false");
-    println!("  as_token:         [oculto]");
-    println!("  hs_token:         [oculto]");
-    println!("  permissão:        0600");
+    println!("  as_token:         [hidden]");
+    println!("  hs_token:         [hidden]");
+    println!("  permission:       0600");
     println!();
     println!(
-        "O Synapse só lê registros na subida: reinicie o Synapse deste ambiente para carregá-lo."
+        "Synapse only reads registrations on startup: restart the Synapse of this environment to load it."
     );
     ExitCode::SUCCESS
 }
@@ -172,7 +166,7 @@ fn check(
         Ok(text) => text,
         Err(reason) => {
             return error(&format!(
-                "não consegui ler o registro {}: {reason}",
+                "could not read the registration {}: {reason}",
                 file.display()
             ));
         }
@@ -192,23 +186,23 @@ fn check(
     let divergences = compare(&parsed, &expected);
     if !divergences.is_empty() {
         eprintln!(
-            "{}: registro divergente da configuração atual:",
+            "{}: registration diverges from the current configuration:",
             file.display()
         );
         for divergence in &divergences {
             eprintln!("  {divergence}");
         }
         eprintln!(
-            "\nGere de novo com `poph matrix registro --saida <arquivo> --forcar` ou ajuste a seção [matrix]."
+            "\nGenerate it again with `poph matrix registration --output <file> --force` or adjust the [matrix] section."
         );
         return ExitCode::from(1);
     }
 
-    println!("registro em dia: {}", file.display());
+    println!("registration up to date: {}", file.display());
     println!("  url:              {url}");
     println!("  sender_localpart: {}", sender_localpart(&config.prefix));
     println!("  rate_limited:     false");
-    println!("  tokens:           conferem com o ambiente ([oculto])");
+    println!("  tokens:           match the environment ([hidden])");
     ExitCode::SUCCESS
 }
 
@@ -221,15 +215,15 @@ fn read_environment(
     let config = config::load(file.as_deref(), environment).map_err(|error| error.to_string())?;
     let Some(section) = config.matrix.as_ref() else {
         return Err(
-            "seção [matrix] ausente na configuração: declare-a no poph.toml (ou por --config) antes de \
-             gerar o registro"
+            "missing [matrix] section in the configuration: declare it in poph.toml (or through --config) before \
+             generating the registration"
                 .to_owned(),
         );
     };
 
     let mut effective = section.clone();
     effective.enabled = true;
-    effective.validar().map_err(|error| error.to_string())?;
+    effective.validate().map_err(|error| error.to_string())?;
     let secrets = MatrixSecrets::of(|name| environment.get(name).cloned())
         .map_err(|error| error.to_string())?;
     Ok((effective, secrets))
@@ -248,14 +242,14 @@ fn registration_url(
     let url = raw.trim().trim_end_matches('/');
     if url.is_empty() {
         return Err(format!(
-            "informe a url do Harness com --url (ou defina {VAR_URL_AS}): é o endereço por onde o \
-             Synapse alcança o Harness, ex.: http://192.168.0.123:8080"
+            "pass the Harness url with --url (or set {VAR_URL_AS}): it is the address through which \
+             Synapse reaches the Harness, e.g.: http://192.168.0.123:8080"
         ));
     }
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err(
-            "campo url: use http:// ou https:// no começo (endereço por onde o Synapse alcança o \
-             Harness)"
+            "field url: use http:// or https:// at the start (the address through which Synapse reaches \
+             the Harness)"
                 .to_owned(),
         );
     }
@@ -270,11 +264,11 @@ pub fn yaml(id: &str, url: &str, prefix: &str, secrets: &MatrixSecrets) -> Strin
     let mut text = String::new();
     text.push_str(
         "# ═══════════════════════════════════════════════════════════════════════════\n\
-         # Matrix Application Service do POP Harness — ARQUIVO GERADO, NUNCA VERSIONADO.\n\
+         # Matrix Application Service of the POP Harness — GENERATED FILE, NEVER VERSIONED.\n\
          #\n\
-         # Gerado por `poph matrix registro --saida <arquivo>` (MX-21). Contém os dois tokens do\n\
-         # Application Service: guarde com permissão 0600 e não copie para o repositório.\n\
-         # O Synapse só lê registros na subida: reinicie o Synapse para carregar alterações.\n\
+         # Generated by `poph matrix registration --output <file>` (MX-21). It carries both tokens of\n\
+         # the Application Service: keep it with 0600 permission and do not copy it to the repository.\n\
+         # Synapse only reads registrations on startup: restart Synapse to load changes.\n\
          # ═══════════════════════════════════════════════════════════════════════════\n",
     );
     text.push_str(&format!("id: {}\n", quote_scalar(id)));
@@ -332,25 +326,25 @@ fn quote_scalar(value: &str) -> String {
 fn write_registration(target: &Path, text: &str, force: bool) -> Result<(), String> {
     if target.exists() && !force {
         return Err(format!(
-            "o arquivo {} já existe: use --forcar para sobrescrever",
+            "file {} already exists: use --force to overwrite",
             target.display()
         ));
     }
     let mut file = open_0600(target, force).map_err(|error| {
         format!(
-            "não consegui criar o registro {}: {error}",
+            "could not create the registration {}: {error}",
             target.display()
         )
     })?;
     file.write_all(text.as_bytes()).map_err(|error| {
         format!(
-            "não consegui escrever o registro {}: {error}",
+            "could not write the registration {}: {error}",
             target.display()
         )
     })?;
     file.flush().map_err(|error| {
         format!(
-            "não consegui terminar de escrever o registro {}: {error}",
+            "could not finish writing the registration {}: {error}",
             target.display()
         )
     })?;
@@ -417,7 +411,7 @@ pub fn parse_registration(text: &str) -> Result<ParsedRegistration, String> {
         };
         if !state.exclusive_seen || item.regex.is_empty() {
             return Err(format!(
-                "namespaces.{}: item sem `exclusive` e `regex`",
+                "namespaces.{}: item without `exclusive` and `regex`",
                 state.list.unwrap_or("?")
             ));
         }
@@ -440,27 +434,27 @@ pub fn parse_registration(text: &str) -> Result<ParsedRegistration, String> {
             continue;
         }
         let indent = line.len() - line.trim_start().len();
-        let location = format!("linha {}", number + 1);
+        let location = format!("line {}", number + 1);
 
         if indent == 0 {
             finish_item(&mut parsed, &mut state)?;
             let Some((key, value)) = content.split_once(':') else {
                 return Err(format!(
-                    "{location}: esperava `chave: valor`, achei `{content}`"
+                    "{location}: expected `key: value`, found `{content}`"
                 ));
             };
             let key = key.trim();
             let value = value.trim();
             if key == "namespaces" {
                 if !value.is_empty() {
-                    return Err(format!("{location}: `namespaces` não é escalar"));
+                    return Err(format!("{location}: `namespaces` is not a scalar"));
                 }
                 state.in_namespaces = true;
                 state.list = None;
                 continue;
             }
             if value.is_empty() {
-                return Err(format!("{location}: campo `{key}` sem valor"));
+                return Err(format!("{location}: field `{key}` without a value"));
             }
             parsed
                 .scalars
@@ -469,14 +463,14 @@ pub fn parse_registration(text: &str) -> Result<ParsedRegistration, String> {
         }
 
         if !state.in_namespaces {
-            return Err(format!("{location}: linha recuada fora de `namespaces`"));
+            return Err(format!("{location}: indented line outside `namespaces`"));
         }
 
         if indent == 2 {
             finish_item(&mut parsed, &mut state)?;
             let Some((key, _)) = content.split_once(':') else {
                 return Err(format!(
-                    "{location}: esperava `users:`, `aliases:` ou `rooms:`"
+                    "{location}: expected `users:`, `aliases:` or `rooms:`"
                 ));
             };
             state.list = match key.trim() {
@@ -485,7 +479,7 @@ pub fn parse_registration(text: &str) -> Result<ParsedRegistration, String> {
                 "rooms" => None,
                 other => {
                     return Err(format!(
-                        "{location}: namespaces desconhecido `{other}` (esperava users, aliases ou rooms)"
+                        "{location}: unknown namespaces `{other}` (expected users, aliases or rooms)"
                     ));
                 }
             };
@@ -493,9 +487,7 @@ pub fn parse_registration(text: &str) -> Result<ParsedRegistration, String> {
         }
 
         if state.list.is_none() {
-            return Err(format!(
-                "{location}: item em `namespaces.rooms` não esperado"
-            ));
+            return Err(format!("{location}: unexpected item in `namespaces.rooms`"));
         }
 
         if let Some(rest) = content.strip_prefix('-') {
@@ -525,7 +517,7 @@ pub fn parse_registration(text: &str) -> Result<ParsedRegistration, String> {
                 "regex" => new.regex = value.to_owned(),
                 other => {
                     return Err(format!(
-                        "{location}: chave desconhecida no item: `{other}` (esperava exclusive ou regex)"
+                        "{location}: unknown key in the item: `{other}` (expected exclusive or regex)"
                     ));
                 }
             }
@@ -534,29 +526,29 @@ pub fn parse_registration(text: &str) -> Result<ParsedRegistration, String> {
         }
 
         let Some((key, value)) = content.split_once(':') else {
-            return Err(format!("{location}: esperava `regex: ...` dentro do item"));
+            return Err(format!("{location}: expected `regex: ...` inside the item"));
         };
         match key.trim() {
             "regex" => {
                 let Some(item) = state.item.as_mut() else {
-                    return Err(format!("{location}: `regex` sem item"));
+                    return Err(format!("{location}: `regex` without an item"));
                 };
                 item.regex = unquote(value.trim()).to_owned();
             }
             "exclusive" => {
                 let exclusive = parse_exclusivity("exclusive", unquote(value.trim()), &location)?;
                 let Some(item) = state.item.as_mut() else {
-                    return Err(format!("{location}: `exclusive` sem item"));
+                    return Err(format!("{location}: `exclusive` without an item"));
                 };
                 item.exclusive = exclusive;
                 state.exclusive_seen = true;
             }
-            other => return Err(format!("{location}: chave desconhecida no item: `{other}`")),
+            other => return Err(format!("{location}: unknown key in the item: `{other}`")),
         }
     }
     finish_item(&mut parsed, &mut state)?;
     if parsed.scalars.is_empty() {
-        return Err("arquivo sem nenhum campo do registro".to_owned());
+        return Err("file without any registration field".to_owned());
     }
     Ok(parsed)
 }
@@ -566,7 +558,7 @@ fn parse_exclusivity(key: &str, value: &str, location: &str) -> Result<bool, Str
         "true" => Ok(true),
         "false" => Ok(false),
         other => Err(format!(
-            "{location}: `{key}` esperava true ou false, achei `{other}`"
+            "{location}: `{key}` expected true or false, found `{other}`"
         )),
     }
 }
@@ -589,10 +581,10 @@ fn compare(parsed: &ParsedRegistration, expected: &ExpectedRegistration<'_>) -> 
     let mut compare_field = |field: &str, found: Option<&str>, expected_value: &str| match found {
         Some(found) if found == expected_value => {}
         Some(found) => divergences.push(format!(
-            "campo {field}: esperado `{expected_value}`, encontrado `{found}`"
+            "field {field}: expected `{expected_value}`, found `{found}`"
         )),
         None => divergences.push(format!(
-            "campo {field}: ausente (esperado `{expected_value}`)"
+            "field {field}: missing (expected `{expected_value}`)"
         )),
     };
 
@@ -611,8 +603,8 @@ fn compare(parsed: &ParsedRegistration, expected: &ExpectedRegistration<'_>) -> 
         parsed.scalars.get("rate_limited").map(String::as_str),
         "false",
     );
-    compare_field("as_token", presence(parsed, "as_token"), "presente");
-    compare_field("hs_token", presence(parsed, "hs_token"), "presente");
+    compare_field("as_token", presence(parsed, "as_token"), "present");
+    compare_field("hs_token", presence(parsed, "hs_token"), "present");
 
     for (field, in_file, in_environment) in [
         (
@@ -635,7 +627,7 @@ fn compare(parsed: &ParsedRegistration, expected: &ExpectedRegistration<'_>) -> 
                 VAR_HS_TOKEN
             };
             divergences.push(format!(
-                "campo {field}: o valor do arquivo difere de {variable} no ambiente (gere de novo)"
+                "field {field}: the file value differs from {variable} in the environment (generate it again)"
             ));
         }
     }
@@ -646,7 +638,7 @@ fn compare(parsed: &ParsedRegistration, expected: &ExpectedRegistration<'_>) -> 
     };
     if !parsed.users.contains(&expected_user) {
         divergences.push(format!(
-            "campo namespaces.users: falta o namespace exclusivo `{}`",
+            "field namespaces.users: missing the exclusive namespace `{}`",
             expected_user.regex
         ));
     }
@@ -656,7 +648,7 @@ fn compare(parsed: &ParsedRegistration, expected: &ExpectedRegistration<'_>) -> 
     };
     if !parsed.aliases.contains(&expected_alias) {
         divergences.push(format!(
-            "campo namespaces.aliases: falta o namespace exclusivo `{}`",
+            "field namespaces.aliases: missing the exclusive namespace `{}`",
             expected_alias.regex
         ));
     }
@@ -666,7 +658,7 @@ fn compare(parsed: &ParsedRegistration, expected: &ExpectedRegistration<'_>) -> 
     };
     if !parsed.aliases.contains(&shared_alias) {
         divergences.push(format!(
-            "campo namespaces.aliases: falta o alias compartilhado `{SHARED_ALIAS}` com \
+            "field namespaces.aliases: missing the shared alias `{SHARED_ALIAS}` with \
              `exclusive: false`"
         ));
     }
@@ -679,11 +671,11 @@ fn presence<'a>(parsed: &'a ParsedRegistration, field: &str) -> Option<&'a str> 
         .get(field)
         .map(String::as_str)
         .filter(|value| !value.trim().is_empty())
-        .map(|_| "presente")
+        .map(|_| "present")
 }
 
 fn error(message: &str) -> ExitCode {
-    eprintln!("erro: {message}");
+    eprintln!("error: {message}");
     ExitCode::from(1)
 }
 
@@ -692,8 +684,8 @@ mod tests {
     use super::*;
     use poph_types::Sensitive;
 
-    const AS_TOKEN_CANARY: &str = "CANARIO-MX21-AS-nao-pode-vazar";
-    const HS_TOKEN_CANARY: &str = "CANARIO-MX21-HS-nao-pode-vazar";
+    const AS_TOKEN_CANARY: &str = "CANARY-MX21-AS-cannot-leak";
+    const HS_TOKEN_CANARY: &str = "CANARY-MX21-HS-cannot-leak";
 
     fn secrets() -> MatrixSecrets {
         MatrixSecrets {
@@ -705,7 +697,7 @@ mod tests {
     #[test]
     fn generated_yaml_round_trips_and_matches_configuration() {
         let text = yaml("poph-matrix", "http://192.168.0.123:8080", "ph", &secrets());
-        let parsed = parse_registration(&text).expect("o próprio yaml gerado tem que ser legível");
+        let parsed = parse_registration(&text).expect("the generated yaml itself must be readable");
         assert_eq!(parsed.scalars["id"], "poph-matrix");
         assert_eq!(parsed.scalars["url"], "http://192.168.0.123:8080");
         assert_eq!(parsed.scalars["as_token"], AS_TOKEN_CANARY);
@@ -743,7 +735,7 @@ mod tests {
     #[test]
     fn prefix_mismatch_reports_namespaces_and_sender() {
         let text = yaml("poph-matrix", "http://h:1", "wa", &secrets());
-        let parsed = parse_registration(&text).expect("legível");
+        let parsed = parse_registration(&text).expect("readable");
         let expected = ExpectedRegistration {
             url: "http://h:1",
             prefix: "ph",
@@ -751,37 +743,37 @@ mod tests {
         };
         let divergences = compare(&parsed, &expected);
         let divergence_text = divergences.join("\n");
-        assert!(divergence_text.contains("campo sender_localpart"));
-        assert!(divergence_text.contains("campo namespaces.users"));
-        assert!(divergence_text.contains("campo namespaces.aliases"));
+        assert!(divergence_text.contains("field sender_localpart"));
+        assert!(divergence_text.contains("field namespaces.users"));
+        assert!(divergence_text.contains("field namespaces.aliases"));
     }
 
     #[test]
     fn token_values_are_absent_from_divergences() {
-        let text = yaml("poph-matrix", "http://outro:2", "ph", &secrets());
-        let parsed = parse_registration(&text).expect("legível");
+        let text = yaml("poph-matrix", "http://other:2", "ph", &secrets());
+        let parsed = parse_registration(&text).expect("readable");
         let other_secrets = MatrixSecrets {
-            as_token: Sensitive::new("as-token-diferente".to_owned()),
-            hs_token: Sensitive::new("hs-token-diferente".to_owned()),
+            as_token: Sensitive::new("as-token-different".to_owned()),
+            hs_token: Sensitive::new("hs-token-different".to_owned()),
         };
         let expected = ExpectedRegistration {
-            url: "http://esperado:1",
+            url: "http://expected:1",
             prefix: "ph",
             secrets: &other_secrets,
         };
         let divergences = compare(&parsed, &expected).join("\n");
-        assert!(divergences.contains("campo url"));
+        assert!(divergences.contains("field url"));
         assert!(divergences.contains(VAR_AS_TOKEN));
         assert!(divergences.contains(VAR_HS_TOKEN));
         for canary in [
             AS_TOKEN_CANARY,
             HS_TOKEN_CANARY,
-            "as-token-diferente",
-            "hs-token-diferente",
+            "as-token-different",
+            "hs-token-different",
         ] {
             assert!(
                 !divergences.contains(canary),
-                "o valor do token não pode aparecer: {divergences}"
+                "the token value cannot appear: {divergences}"
             );
         }
     }
@@ -789,28 +781,25 @@ mod tests {
     #[test]
     fn parser_rejects_unsupported_format() {
         for (text, excerpt) in [
-            ("id: x\nsem dois pontos\n", "linha 2"),
+            ("id: x\nwithout colon\n", "line 2"),
             (
                 "id: x\nnamespaces:\n  users:\n    - regex: \"@ph_.*\"\n",
-                "sem `exclusive`",
+                "without `exclusive`",
             ),
-            (
-                "id: x\nnamespaces:\n  outro: []\n",
-                "namespaces desconhecido",
-            ),
+            ("id: x\nnamespaces:\n  other: []\n", "unknown namespaces"),
             (
                 "id: x\nnamespaces:\n  users:\n    - exclusive: talvez\n",
-                "esperava true ou false",
+                "expected true or false",
             ),
         ] {
-            let error = parse_registration(text).expect_err("deveria recusar");
-            assert!(error.contains(excerpt), "mensagem: {error}");
+            let error = parse_registration(text).expect_err("should refuse");
+            assert!(error.contains(excerpt), "message: {error}");
         }
     }
 
     #[test]
     fn parser_accepts_mx01_template_with_comments() {
-        let text = r##"# comentário
+        let text = r##"# comment
 id: poph-matrix-dev
 url: "http://192.168.0.123:18010/matrix"
 as_token: "abc"
@@ -828,7 +817,7 @@ namespaces:
       regex: "#dep_.*"
   rooms: []
 "##;
-        let parsed = parse_registration(text).expect("modelo da MX-01 tem que ser legível");
+        let parsed = parse_registration(text).expect("MX-01 template must be readable");
         assert_eq!(parsed.users.len(), 1);
         assert_eq!(parsed.aliases.len(), 2);
         assert_eq!(parsed.scalars["url"], "http://192.168.0.123:18010/matrix");

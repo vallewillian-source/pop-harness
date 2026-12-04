@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{FuturePause, NoopObserver, Pause, TurnEngine, TurnOptions};
+use poph_agent::turn::{FuturePause, NoopObserver, Pause, TurnEngine, TurnOptions};
 use poph_agent::{ProductCatalog, ProductSearcher, SearchProduct};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, ToolCall};
 use poph_rag::{Embedder, FakeEmbedder, Index, IndexConfig};
@@ -27,8 +27,8 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
-    conversa: ConversationId,
+    agent: AgentId,
+    conversation: ConversationId,
     catalog: Arc<ProductCatalog>,
 }
 
@@ -54,7 +54,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -79,13 +79,13 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 &structured.to_json(),
-                "# Bia\n\nVocê é a atendente da FixProLar. Nunca invente preço.",
+                "# Bia\n\nYou are the FixProLar attendant. Never invent a price.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
         let category = store
             .categories()
             .create(
@@ -103,31 +103,30 @@ impl Scenario {
                 org,
                 NewProduct {
                     category_id: Some(category),
-                    name: "Dedetização de baratas".to_owned(),
+                    name: "Cockroach disinfestation".to_owned(),
                     aliases: vec!["baratas".to_owned(), "barata".to_owned()],
-                    description: "Tratamento com gel e pulverização para eliminar baratas."
-                        .to_owned(),
+                    description: "Gel treatment and spraying to eliminate cockroaches.".to_owned(),
                     price_text: "R$ 320,00".to_owned(),
                     price_cents: 32_000,
                     unit: "por visita".to_owned(),
-                    conditions: "Pagamento em até 3x".to_owned(),
+                    conditions: "Payment in up to 3 instalments".to_owned(),
                     ..NewProduct::default()
                 },
             )
             .expect("cria o produto");
         let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::new());
-        let (index, _) =
-            Index::open(store.rag_path(), embedder, IndexConfig::default()).expect("abre o índice");
+        let (index, _) = Index::open(store.rag_path(), embedder, IndexConfig::default())
+            .expect("opens the index");
         let catalog = ProductCatalog::new(Arc::clone(&store), Arc::new(index));
-        let conversa = store
+        let conversation = store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente,
+                    agent_id: agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -137,15 +136,15 @@ impl Scenario {
             folder,
             store,
             org,
-            agente,
-            conversa,
+            agent,
+            conversation,
             catalog,
         }
     }
 
     fn engine(&self, scripts: Vec<Script>) -> (TurnEngine, Arc<FakeProvider>) {
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
-        let provedor: Arc<dyn LlmProvider> = fake.clone();
+        let provider: Arc<dyn LlmProvider> = fake.clone();
         let config = ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
@@ -158,30 +157,30 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
         .with_pause(Arc::new(FakePause));
-        let registro = SearchProduct::registro(Arc::clone(engine.hot_config()), catalog);
-        let engine = engine.with_tools(Arc::new(registro));
+        let registration = SearchProduct::registration(Arc::clone(engine.hot_config()), catalog);
+        let engine = engine.with_tools(Arc::new(registration));
         (engine, fake)
     }
 
-    fn say(&self, texto: &str) -> poph_types::MessageId {
+    fn say(&self, text: &str) -> poph_types::MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: self.conversa,
+                    conversation_id: self.conversation,
                     direction: poph_store::Direction::Inbound,
                     role: poph_store::Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -189,10 +188,10 @@ impl Scenario {
             .id
     }
 
-    fn turns(&self) -> Vec<poph_store::Turno> {
+    fn turns(&self) -> Vec<poph_store::Turn> {
         self.store
             .turns()
-            .list(self.org, self.conversa, Page::default())
+            .list(self.org, self.conversation, Page::default())
             .expect("lista os turnos")
     }
 }
@@ -203,10 +202,10 @@ impl Drop for Scenario {
     }
 }
 
-fn response(texto: &str) -> Script {
+fn response(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::Text(text.to_owned()),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -215,41 +214,38 @@ async fn turn_records_product_used_with_price_record() {
     let scenario = Scenario::new("registro");
     scenario
         .catalog
-        .synchronise_agent(scenario.org, scenario.agente)
+        .synchronise_agent(scenario.org, scenario.agent)
         .await
-        .expect("sincroniza o índice");
+        .expect("synchronises the index");
 
     let call = Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "c1".to_owned(),
-            nome: "buscar_produto".to_owned(),
+            name: "buscar_produto".to_owned(),
             arguments: serde_json::json!({"termo": "baratas"}),
         }),
-        LlmEvent::Fim(FinishReason::ToolCalls),
+        LlmEvent::End(FinishReason::ToolCalls),
     ]);
-    let (engine, fake) = scenario.engine(vec![call, response("A dedetização custa R$ 320,00.")]);
+    let (engine, fake) =
+        scenario.engine(vec![call, response("The disinfestation costs R$ 320.00.")]);
 
-    let mensagem = scenario.say("quanto custa a dedetização de baratas?");
+    let message = scenario.say("how much does the cockroach disinfestation cost?");
     let summary = engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, mensagem),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversation, message),
             &mut NoopObserver,
         )
         .await
         .expect("o turno roda");
-    assert_eq!(summary.estado.as_text(), "done");
-    assert_eq!(summary.texto, "A dedetização custa R$ 320,00.");
+    assert_eq!(summary.state.as_text(), "done");
+    assert_eq!(summary.text, "The disinfestation costs R$ 320.00.");
 
     let requests = fake.received();
-    assert_eq!(
-        requests.len(),
-        2,
-        "uma rodada de ferramenta e o fecho em texto"
-    );
+    assert_eq!(requests.len(), 2, "one tool round and the closing in text");
     let names: Vec<String> = requests[0]
         .tools
         .iter()
-        .map(|tool| tool.nome.clone())
+        .map(|tool| tool.name.clone())
         .collect();
     assert_eq!(names, vec!["buscar_produto".to_owned()]);
 
@@ -260,22 +256,22 @@ async fn turn_records_product_used_with_price_record() {
     let items = registered.as_array().expect("lista");
     let product = items
         .iter()
-        .find(|item| item["tipo"] == "produto")
-        .expect("o produto usado está no registro");
-    assert_eq!(product["nome"], "Dedetização de baratas");
-    assert_eq!(product["preco_centavos"], 32_000);
-    assert_eq!(product["preco_texto"], "R$ 320,00");
-    assert_eq!(product["unidade"], "por visita");
+        .find(|item| item["kind"] == "product")
+        .expect("the product used is in the record");
+    assert_eq!(product["name"], "Cockroach disinfestation");
+    assert_eq!(product["price_cents"], 32_000);
+    assert_eq!(product["price_text"], "R$ 320,00");
+    assert_eq!(product["unit"], "por visita");
 }
 
 #[tokio::test]
 async fn turn_without_product_keeps_record_empty() {
     let scenario = Scenario::new("vazio");
-    let (engine, _) = scenario.engine(vec![response("Olá! Como posso ajudar?")]);
-    let mensagem = scenario.say("oi");
+    let (engine, _) = scenario.engine(vec![response("Hello! How can I help?")]);
+    let message = scenario.say("oi");
     engine
         .run(
-            poph_agent::turno::TurnInput::new(scenario.org, scenario.conversa, mensagem),
+            poph_agent::turn::TurnInput::new(scenario.org, scenario.conversation, message),
             &mut NoopObserver,
         )
         .await

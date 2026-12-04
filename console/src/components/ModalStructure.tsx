@@ -16,38 +16,35 @@ import {
     updateStructure,
     createStructure,
     getStructure,
-    type Registro,
+    type StructureRecord,
     type StructureType,
 } from "../api/structure";
 
 const SITUATIONS = [
-    { value: "active", chave: "structure.statusActive" as const },
-    { value: "inactive", chave: "structure.statusInactive" as const },
-    { value: "archived", chave: "structure.statusArchived" as const },
+    { value: "active", key: "structure.statusActive" as const },
+    { value: "inactive", key: "structure.statusInactive" as const },
+    { value: "archived", key: "structure.statusArchived" as const },
 ];
 
 export type ModalStructureProps = {
-    tipo: StructureType;
+    kind: StructureType;
     org: string;
     opened: boolean;
     onClose: () => void;
-    registro: Registro | null;
-    onSave: (registro: Registro) => void;
+    registration: StructureRecord | null;
+    onSave: (registration: StructureRecord) => void;
 };
 
 type Errors = {
-    nome?: string;
-    descricao?: string;
-    situacao?: string;
+    name?: string;
+    description?: string;
+    situation?: string;
 };
 
 const FIELDS_API: Record<string, keyof Errors> = {
-    name: "nome",
-    nome: "nome",
-    description: "descricao",
-    descricao: "descricao",
-    status: "situacao",
-    situacao: "situacao",
+    name: "name",
+    description: "description",
+    status: "situation",
 };
 
 function withoutDescribedBy(control: SofaFieldControlProps) {
@@ -56,19 +53,19 @@ function withoutDescribedBy(control: SofaFieldControlProps) {
 }
 
 export function ModalStructure({
-    tipo,
+    kind,
     org,
     opened: isOpen,
     onClose,
-    registro,
+    registration,
     onSave,
 }: ModalStructureProps) {
     const { translate } = useI18n();
-    const editing = registro !== null;
-    const [nome, setName] = useState("");
-    const [descricao, setDescription] = useState("");
-    const [situacao, setSituation] = useState("active");
-    const [versao, setVersion] = useState(0);
+    const editing = registration !== null;
+    const [name, setName] = useState("");
+    const [description, setDescription] = useState("");
+    const [situation, setSituation] = useState("active");
+    const [version, setVersion] = useState(0);
     const [errors, setErrors] = useState<Errors>({});
     const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
     const [conflict, setConflict] = useState<string | null>(null);
@@ -76,45 +73,45 @@ export function ModalStructure({
 
     useEffect(() => {
         if (!isOpen) return;
-        setName(registro?.name ?? "");
-        setDescription(registro?.description ?? "");
-        setSituation(registro?.status ?? "active");
-        setVersion(registro?.version ?? 0);
+        setName(registration?.name ?? "");
+        setDescription(registration?.description ?? "");
+        setSituation(registration?.status ?? "active");
+        setVersion(registration?.version ?? 0);
         setErrors({});
         setErrorGeneral(null);
         setConflict(null);
         setSending(false);
-    }, [isOpen, registro]);
+    }, [isOpen, registration]);
 
-    function validar(): Errors {
+    function validate(): Errors {
         const freshItems: Errors = {};
-        if (!nome.trim()) {
-            freshItems.nome =
-                tipo === "categoria"
+        if (!name.trim()) {
+            freshItems.name =
+                kind === "category"
                     ? translate("structure.validationCategoryNameRequired")
                     : translate("structure.validationDepartmentNameRequired");
-        } else if (nome.trim().length > 120) {
-            freshItems.nome = translate("structure.validationNameMaxLength");
+        } else if (name.trim().length > 120) {
+            freshItems.name = translate("structure.validationNameMaxLength");
         }
         return freshItems;
     }
 
     function showErrorApi(failure: ApiError) {
         const details = failure.details as Record<string, unknown> | null | undefined;
-        const campo = typeof details?.["field"] === "string" ? details["field"] : undefined;
-        const motivo =
+        const field = typeof details?.["field"] === "string" ? details["field"] : undefined;
+        const reason =
             typeof details?.["reason"] === "string" ? details["reason"] : failure.message;
-        const target = campo ? FIELDS_API[campo] : undefined;
+        const target = field ? FIELDS_API[field] : undefined;
         if (target) {
-            setErrors({ [target]: motivo });
+            setErrors({ [target]: reason });
             return;
         }
         setErrorGeneral(failure.message);
     }
 
-    async function save(evento?: FormEvent) {
-        evento?.preventDefault();
-        const freshItems = validar();
+    async function save(event?: FormEvent) {
+        event?.preventDefault();
+        const freshItems = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
         setConflict(null);
@@ -122,28 +119,28 @@ export function ModalStructure({
 
         setSending(true);
         try {
-            if (!registro) {
-                const created = await createStructure(tipo, org, {
-                    name: nome.trim(),
-                    description: descricao,
+            if (!registration) {
+                const created = await createStructure(kind, org, {
+                    name: name.trim(),
+                    description: description,
                 });
                 onSave(created);
                 onClose();
                 return;
             }
 
-            const changed = await updateStructure(tipo, org, registro.id, versao, {
-                name: nome.trim(),
-                description: descricao,
-                status: situacao,
+            const changed = await updateStructure(kind, org, registration.id, version, {
+                name: name.trim(),
+                description: description,
+                status: situation,
             });
             onSave(changed);
             onClose();
         } catch (failure) {
-            if (failure instanceof ApiError && failure.status === 412 && registro) {
+            if (failure instanceof ApiError && failure.status === 412 && registration) {
                 let versionCurrent: number | undefined;
                 try {
-                    const current = await getStructure(tipo, org, registro.id);
+                    const current = await getStructure(kind, org, registration.id);
                     versionCurrent = current.version;
                 } catch {
                 }
@@ -153,7 +150,7 @@ export function ModalStructure({
                         ? translate("structure.conflictVersionSuffix", { version: versionCurrent })
                         : "";
                 setConflict(
-                    tipo === "categoria"
+                    kind === "category"
                         ? translate("structure.conflictCategory", { version: versionText })
                         : translate("structure.conflictDepartment", { version: versionText }),
                 );
@@ -164,7 +161,7 @@ export function ModalStructure({
                 return;
             }
             setErrorGeneral(
-                tipo === "categoria"
+                kind === "category"
                     ? translate("structure.unexpectedSaveCategoryError")
                     : translate("structure.unexpectedSaveDepartmentError"),
             );
@@ -174,10 +171,10 @@ export function ModalStructure({
     }
 
     const title = editing
-        ? tipo === "categoria"
+        ? kind === "category"
             ? translate("structure.modalTitleEditCategory")
             : translate("structure.modalTitleEditDepartment")
-        : tipo === "categoria"
+        : kind === "category"
           ? translate("structure.modalTitleNewCategory")
           : translate("structure.modalTitleNewDepartment");
 
@@ -190,18 +187,18 @@ export function ModalStructure({
             title={title}
             description={
                 editing
-                    ? translate("structure.modalDescriptionEdit", { name: registro?.name ?? "" })
-                    : tipo === "categoria"
+                    ? translate("structure.modalDescriptionEdit", { name: registration?.name ?? "" })
+                    : kind === "category"
                       ? translate("structure.modalDescriptionNewCategory")
                       : translate("structure.modalDescriptionNewDepartment")
             }
             closeLabel={
-                tipo === "categoria"
+                kind === "category"
                     ? translate("structure.modalCloseCategory")
                     : translate("structure.modalCloseDepartment")
             }
             size="md"
-            id={`poph-formulario-${tipo}`}
+            id={`poph-formulario-${kind}`}
             footer={
                 <>
                     <SofaButton variant="secondary" disabled={sending} onClick={onClose}>
@@ -215,7 +212,7 @@ export function ModalStructure({
                     >
                         {editing
                             ? translate("structure.saveChanges")
-                            : tipo === "categoria"
+                            : kind === "category"
                               ? translate("structure.createCategory")
                               : translate("structure.createDepartment")}
                     </SofaButton>
@@ -223,10 +220,10 @@ export function ModalStructure({
             }
         >
             <form
-                id={`poph-form-${tipo}`}
+                id={`poph-form-${kind}`}
                 className="poph-stack"
                 style={{ gap: "var(--pop-spacing-lg)" }}
-                onSubmit={(evento) => void save(evento)}
+                onSubmit={(event) => void save(event)}
                 noValidate
             >
                 {conflict && (
@@ -243,16 +240,16 @@ export function ModalStructure({
                 <SofaField
                     label={translate("structure.fieldNameLabel")}
                     hint={translate("structure.fieldNameHint")}
-                    error={errors.nome}
+                    error={errors.name}
                     required
-                    htmlFor={`poph-${tipo}-nome`}
+                    htmlFor={`poph-${kind}-nome`}
                 >
                     {(control) => (
                         <SofaInput
                             {...withoutDescribedBy(control)}
-                            value={nome}
+                            value={name}
                             autoComplete="off"
-                            onChange={(evento) => setName(evento.target.value)}
+                            onChange={(event) => setName(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -260,15 +257,15 @@ export function ModalStructure({
                 <SofaField
                     label={translate("structure.fieldDescriptionLabel")}
                     hint={translate("structure.fieldDescriptionHint")}
-                    error={errors.descricao}
-                    htmlFor={`poph-${tipo}-descricao`}
+                    error={errors.description}
+                    htmlFor={`poph-${kind}-descricao`}
                 >
                     {(control) => (
                         <SofaTextarea
                             {...withoutDescribedBy(control)}
-                            value={descricao}
+                            value={description}
                             rows={3}
-                            onChange={(evento) => setDescription(evento.target.value)}
+                            onChange={(event) => setDescription(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -277,18 +274,18 @@ export function ModalStructure({
                     <SofaField
                         label={translate("structure.fieldStatusLabel")}
                         hint={translate("structure.fieldStatusHint")}
-                        error={errors.situacao}
-                        htmlFor={`poph-${tipo}-situacao`}
+                        error={errors.situation}
+                        htmlFor={`poph-${kind}-situacao`}
                     >
                         {(control) => (
                             <SofaSelect
                                 {...withoutDescribedBy(control)}
-                                value={situacao}
-                                onChange={(evento) => setSituation(evento.target.value)}
+                                value={situation}
+                                onChange={(event) => setSituation(event.target.value)}
                             >
                                 {SITUATIONS.map((option) => (
                                     <option key={option.value} value={option.value}>
-                                        {translate(option.chave)}
+                                        {translate(option.key)}
                                     </option>
                                 ))}
                             </SofaSelect>

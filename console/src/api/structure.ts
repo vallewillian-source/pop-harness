@@ -1,25 +1,25 @@
 
 import { request } from "./client";
 import type { components } from "./schema";
-import { listAgents, type Agente } from "./agents";
+import { listAgents, type Agent } from "./agents";
 
-export type AgentSummary = Agente;
+export type AgentSummary = Agent;
 export { listAgents };
 
-export type Category = components["schemas"]["CategoriaJson"];
-export type Departamento = components["schemas"]["DepartamentoJson"];
-export type Registro = Category | Departamento;
-export type StructureType = "categoria" | "departamento";
+export type Category = components["schemas"]["CategoryJson"];
+export type Department = components["schemas"]["DepartmentJson"];
+export type StructureRecord = Category | Department;
+export type StructureType = "category" | "department";
 
 const ROUTES: Record<StructureType, string> = {
-    "categoria": "categories",
-    departamento: "departments",
+    category: "categories",
+    department: "departments",
 };
 
 const LIMIT_LIST = 200;
 
-function path(org: string, tipo: StructureType, id?: string): string {
-    const base = `/admin/v1/orgs/${encodeURIComponent(org)}/${ROUTES[tipo]}`;
+function path(org: string, kind: StructureType, id?: string): string {
+    const base = `/admin/v1/orgs/${encodeURIComponent(org)}/${ROUTES[kind]}`;
     return id === undefined ? base : `${base}/${encodeURIComponent(id)}`;
 }
 
@@ -35,63 +35,63 @@ export type StructureChange = {
 };
 
 export async function listStructure(
-    tipo: StructureType,
+    kind: StructureType,
     org: string,
-): Promise<Registro[]> {
-    const response = await request<{ items: Registro[] }>(
-        `${path(org, tipo)}?limit=${LIMIT_LIST}`,
+): Promise<StructureRecord[]> {
+    const response = await request<{ items: StructureRecord[] }>(
+        `${path(org, kind)}?limit=${LIMIT_LIST}`,
     );
     return response.items;
 }
 
 export async function getStructure(
-    tipo: StructureType,
+    kind: StructureType,
     org: string,
     id: string,
-): Promise<Registro> {
-    return request<Registro>(path(org, tipo, id));
+): Promise<StructureRecord> {
+    return request<StructureRecord>(path(org, kind, id));
 }
 
 export async function createStructure(
-    tipo: StructureType,
+    kind: StructureType,
     org: string,
     input: StructureInput,
-): Promise<Registro> {
+): Promise<StructureRecord> {
     const body: Record<string, unknown> = { name: input.name };
     if (input.description && input.description.trim()) {
         body["description"] = input.description;
     }
-    return request<Registro>(path(org, tipo), {
+    return request<StructureRecord>(path(org, kind), {
         method: "POST",
         body: JSON.stringify(body),
     });
 }
 
 export async function updateStructure(
-    tipo: StructureType,
+    kind: StructureType,
     org: string,
     id: string,
-    versao: number,
+    version: number,
     change: StructureChange,
-): Promise<Registro> {
+): Promise<StructureRecord> {
     const body: Record<string, unknown> = {};
     if (change.name !== undefined) body["name"] = change.name;
     if (change.description !== undefined) body["description"] = change.description;
     if (change.status !== undefined) body["status"] = change.status;
-    return request<Registro>(path(org, tipo, id), {
+    return request<StructureRecord>(path(org, kind, id), {
         method: "PATCH",
-        headers: { "if-match": String(versao) },
+        headers: { "if-match": String(version) },
         body: JSON.stringify(body),
     });
 }
 
 export async function deleteDepartment(org: string, id: string): Promise<void> {
-    await request<void>(path(org, "departamento", id), { method: "DELETE" });
+    await request<void>(path(org, "department", id), { method: "DELETE" });
 }
 
-export async function deleteCategory(org: string, id: string, forcar: boolean): Promise<void> {
-    const suffix = forcar ? "?force=true" : "";
-    await request<void>(`${path(org, "categoria", id)}${suffix}`, { method: "DELETE" });
+export async function deleteCategory(org: string, id: string, force: boolean): Promise<void> {
+    const suffix = force ? "?force=true" : "";
+    await request<void>(`${path(org, "category", id)}${suffix}`, { method: "DELETE" });
 }
 
 async function allPages<T>(basePath: string, withLimit = true): Promise<T[]> {
@@ -128,20 +128,20 @@ export async function agentsUsingCategory(org: string, categoryId: string): Prom
         `/admin/v1/orgs/${encodeURIComponent(org)}/agents`,
     );
     const details = await Promise.all(
-        agents.map((agente) =>
+        agents.map((agent) =>
             request<AgentSummary>(
-                `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente.id)}`,
+                `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent.id)}`,
             ),
         ),
     );
-    return details.filter((agente) => agente.product_category_ids?.includes(categoryId));
+    return details.filter((agent) => agent.product_category_ids?.includes(categoryId));
 }
 
 
 export function agentsUsing(agents: AgentSummary[], departmentId: string): AgentSummary[] {
     return agents.filter(
-        (agente) =>
-            agente.default_department_id === departmentId ||
-            agente.human_handoff_department_id === departmentId,
+        (agent) =>
+            agent.default_department_id === departmentId ||
+            agent.human_handoff_department_id === departmentId,
     );
 }

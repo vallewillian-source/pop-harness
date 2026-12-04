@@ -62,15 +62,15 @@ const STATUSES_TAB: Record<Tab, string[]> = {
     archived: ["archived"],
 };
 
-function noAccent(texto: string): string {
-    return texto
+function noAccent(text: string): string {
+    return text
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
         .toLowerCase();
 }
 
-function toneStatus(situacao: string): string {
-    switch (situacao) {
+function toneStatus(situation: string): string {
+    switch (situation) {
         case "active":
             return "poph-status--active";
         case "inactive":
@@ -81,8 +81,8 @@ function toneStatus(situacao: string): string {
     }
 }
 
-function labelStatus(situacao: string): string {
-    switch (situacao) {
+function labelStatus(situation: string): string {
+    switch (situation) {
         case "active":
             return translate("orgs.statusActive");
         case "inactive":
@@ -90,7 +90,7 @@ function labelStatus(situacao: string): string {
         case "archived":
             return translate("orgs.statusArchived");
         default:
-            return situacao;
+            return situation;
     }
 }
 
@@ -99,7 +99,7 @@ function shortDate(ms: number): string {
     return formatDate(ms);
 }
 
-function retencao(org: Org): string {
+function retention(org: Org): string {
     const config = org.config as Record<string, unknown> | undefined;
     const value = config?.["retention_days"] ?? config?.["retencao_dias"];
     if (typeof value === "number") {
@@ -110,13 +110,13 @@ function retencao(org: Org): string {
     return translate("orgs.retentionDefault");
 }
 
-function label(instancia: ListInstance | null | undefined): string {
-    switch (instancia?.situacao) {
+function label(instance: ListInstance | null | undefined): string {
+    switch (instance?.situation) {
         case "local":
             return translate("orgs.nodeOnline");
         case "ok":
             return translate("orgs.nodeRemoteOnlineShort");
-        case "inacessivel":
+        case "unreachable":
             return translate("orgs.nodeRemoteUnreachableShort");
         default:
             return "";
@@ -125,10 +125,10 @@ function label(instancia: ListInstance | null | undefined): string {
 
 function formatUptime(seconds: number): string {
     const total = Math.max(0, Math.floor(seconds));
-    const dias = Math.floor(total / 86_400);
+    const days = Math.floor(total / 86_400);
     const hours = Math.floor((total % 86_400) / 3_600);
     const minutes = Math.floor((total % 3_600) / 60);
-    if (dias > 0) return `${dias}d ${hours}h`;
+    if (days > 0) return `${days}d ${hours}h`;
     if (hours > 0) return `${hours}h ${minutes}m`;
     return `${minutes}m`;
 }
@@ -138,7 +138,7 @@ function formatMemory(bytes: number): string {
 }
 
 type Telemetry = {
-    situacao: "ok" | "degradada" | "sem_resposta";
+    situation: "ok" | "degraded" | "no_response";
     uptimeSeconds?: number;
     memoryBytes?: number;
 };
@@ -146,14 +146,14 @@ type Telemetry = {
 async function readTelemetry(): Promise<Telemetry> {
     const [healthRead, metricsRead] = await Promise.allSettled([fetchHealth(), fetchMetrics()]);
     return {
-        situacao: healthRead.status === "fulfilled" ? healthRead.value.situacao : "sem_resposta",
+        situation: healthRead.status === "fulfilled" ? healthRead.value.situation : "no_response",
         uptimeSeconds:
             healthRead.status === "fulfilled" ? healthRead.value.health.uptime_seconds : undefined,
         memoryBytes: metricsRead.status === "fulfilled" ? metricsRead.value.processMemory : undefined,
     };
 }
 
-type Notice = { tom: "warn" | "danger"; title: string; texto: string };
+type Notice = { tone: "warn" | "danger"; title: string; text: string };
 
 export function Orgs() {
     const { translate: t, locale } = useI18n();
@@ -179,27 +179,27 @@ export function Orgs() {
     const canManage = session?.scope !== "org";
 
     const mapInstances = useMemo(
-        () => new Map((instances ?? []).map((instancia) => [instancia.id, instancia])),
+        () => new Map((instances ?? []).map((instance) => [instance.id, instance])),
         [instances],
     );
 
     const localInstance = useMemo(
-        () => instances?.find((instancia) => instancia.situacao === "local") ?? null,
+        () => instances?.find((instance) => instance.situation === "local") ?? null,
         [instances],
     );
 
     const isFromOtherNode = useCallback(
         (org: OrgInList): boolean =>
-            localInstance !== null && !!org.instancia && org.instancia !== localInstance.id,
+            localInstance !== null && !!org.instance && org.instance !== localInstance.id,
         [localInstance],
     );
 
     const orgNode = useCallback(
         (org: OrgInList): OrgNode | null => {
             if (instances === null) return null;
-            const id = org.instancia ?? "";
-            if (id === "") return { id: "", situacao: "local" };
-            return { id, situacao: mapInstances.get(id)?.situacao ?? "desconhecido" };
+            const id = org.instance ?? "";
+            if (id === "") return { id: "", situation: "local" };
+            return { id, situation: mapInstances.get(id)?.situation ?? "desconhecido" };
         },
         [instances, mapInstances],
     );
@@ -211,7 +211,7 @@ export function Orgs() {
         try {
             const list = await request<ClusterOrgList>("/admin/v1/orgs?cluster=true");
             setOrgs(list.items);
-            setInstances(list.instancias ?? null);
+            setInstances(list.instances ?? null);
             await reloadOrgs();
         } catch (failure) {
             setError(failure instanceof Error ? failure.message : t("orgs.orgLoadFailed"));
@@ -226,7 +226,7 @@ export function Orgs() {
     }, [load]);
 
     const counts = useMemo(() => {
-        const byStatus = (situacao: string) => orgs.filter((org) => org.status === situacao).length;
+        const byStatus = (situation: string) => orgs.filter((org) => org.status === situation).length;
         return {
             all: orgs.length,
             active: byStatus("active"),
@@ -296,11 +296,11 @@ export function Orgs() {
     function accessOrg(org: OrgInList) {
         if (isFromOtherNode(org)) {
             setNotice({
-                tom: "warn",
+                tone: "warn",
                 title: t("orgs.noticeRemoteTitle"),
-                texto: t("orgs.noticeRemoteText", {
+                text: t("orgs.noticeRemoteText", {
                     name: org.name,
-                    node: org.instancia ?? "",
+                    node: org.instance ?? "",
                 }),
             });
             return;
@@ -314,7 +314,7 @@ export function Orgs() {
             downloadFile(await exportOrg(org.id, false));
         } catch (failure) {
             const detail = backupFailure(failure, "export");
-            setNotice({ tom: "danger", title: detail.title, texto: detail.texto });
+            setNotice({ tone: "danger", title: detail.title, text: detail.text });
         }
     }
 
@@ -328,9 +328,9 @@ export function Orgs() {
             const disputa = versionConflict(failure);
             if (disputa) {
                 setNotice({
-                    tom: "warn",
+                    tone: "warn",
                     title: t("orgs.formConflictTitle"),
-                    texto:
+                    text:
                         typeof disputa.current === "number"
                             ? t("orgs.noticeConflictWithVersion", {
                                   name: org.name,
@@ -342,9 +342,9 @@ export function Orgs() {
                 return;
             }
             setNotice({
-                tom: "danger",
+                tone: "danger",
                 title: t("orgs.noticeReactivateTitle"),
-                texto:
+                text:
                     failure instanceof Error
                         ? failure.message
                         : t("orgs.noticeReactivateUnexpected"),
@@ -433,7 +433,7 @@ export function Orgs() {
                                         to={`/orgs/${org.id}`}
                                         data-poph-org={org.id}
                                         className={nameClass}
-                                        onClick={(evento) => evento.stopPropagation()}
+                                        onClick={(event) => event.stopPropagation()}
                                     >
                                         {info.getValue()}
                                     </Link>
@@ -454,7 +454,7 @@ export function Orgs() {
                     </span>
                 ),
             }),
-            column.accessor("instancia", {
+            column.accessor("instance", {
                 header: t("orgs.columnNode"),
                 size: 130,
                 cell: (info) => {
@@ -512,7 +512,7 @@ export function Orgs() {
                     const org = info.row.original;
                     return (
                         <span className={org.status === "active" ? undefined : "poph-orgs__cell--dimmed"}>
-                            {retencao(org)}
+                            {retention(org)}
                         </span>
                     );
                 },
@@ -541,7 +541,7 @@ export function Orgs() {
                     const opened = selected === org.id;
                     const reactivateInRow = canManage && org.status === "inactive";
                     return (
-                        <div className="poph-orgs__actions" onClick={(evento) => evento.stopPropagation()}>
+                        <div className="poph-orgs__actions" onClick={(event) => event.stopPropagation()}>
                             {reactivateInRow ? (
                                 <SofaButton
                                     variant="secondary"
@@ -590,28 +590,28 @@ export function Orgs() {
 
     const telemetryParts: string[] = [];
     if (instances) {
-        const connected = instances.filter((i) => i.situacao === "local" || i.situacao === "ok").length;
-        const inacessiveis = instances.filter((i) => i.situacao === "inacessivel").length;
+        const connected = instances.filter((i) => i.situation === "local" || i.situation === "ok").length;
+        const unreachableCount = instances.filter((i) => i.situation === "unreachable").length;
         telemetryParts.push(
             t(connected === 1 ? "orgs.telemetryNodesOne" : "orgs.telemetryNodesMany", {
                 count: connected,
             }),
         );
-        if (inacessiveis > 0) {
+        if (unreachableCount > 0) {
             telemetryParts.push(
                 t(
-                    inacessiveis === 1
+                    unreachableCount === 1
                         ? "orgs.telemetryNodesOfflineOne"
                         : "orgs.telemetryNodesOfflineMany",
-                    { count: inacessiveis },
+                    { count: unreachableCount },
                 ),
             );
         }
     }
-    if (telemetry?.situacao === "sem_resposta") {
+    if (telemetry?.situation === "no_response") {
         telemetryParts.push(t("orgs.telemetryNoResponse"));
     }
-    if (telemetry?.situacao === "degradada") {
+    if (telemetry?.situation === "degraded") {
         telemetryParts.push(t("orgs.telemetryDegraded"));
     }
     if (telemetry?.uptimeSeconds !== undefined) {
@@ -625,9 +625,9 @@ export function Orgs() {
         );
     }
     const toneTelemetry =
-        telemetry?.situacao === "sem_resposta"
+        telemetry?.situation === "no_response"
             ? "failure"
-            : telemetry?.situacao === "degradada" || (instances?.some((i) => i.situacao === "inacessivel") ?? false)
+            : telemetry?.situation === "degraded" || (instances?.some((i) => i.situation === "unreachable") ?? false)
               ? "notice"
               : "ok";
 
@@ -670,12 +670,12 @@ export function Orgs() {
 
                 {notice && (
                     <SofaBanner
-                        tone={notice.tom}
+                        tone={notice.tone}
                         title={notice.title}
                         dismissLabel={t("orgs.listDismissNotice")}
                         onDismiss={() => setNotice(null)}
                     >
-                        {notice.texto}
+                        {notice.text}
                     </SofaBanner>
                 )}
 
@@ -833,7 +833,7 @@ export function Orgs() {
                                 <code>poph org list</code>
                             </li>
                             <li>
-                                <code>poph org create --name &quot;nome&quot;</code>
+                                <code>poph org create --name &quot;name&quot;</code>
                             </li>
                             <li>
                                 <code>poph doctor</code>
@@ -856,7 +856,7 @@ export function Orgs() {
                         opened={toDelete !== null}
                         onClose={() => setToDelete(null)}
                         title={t("orgs.deleteOrgTitle")}
-                        descricao={t("orgs.deleteOrgDescription", { name: toDelete.name })}
+                        description={t("orgs.deleteOrgDescription", { name: toDelete.name })}
                         resource={toDelete.slug}
                         labelResource={t("orgs.deleteOrgResourceLabel")}
                         labelConfirm={t("orgs.deleteOrgConfirm")}
@@ -867,7 +867,7 @@ export function Orgs() {
                                 {t("orgs.deleteOrgConsequence")}
                             </p>
                         }
-                        onConfirm={(forcar) => deleteOrg(toDelete.id, forcar)}
+                        onConfirm={(force) => deleteOrg(toDelete.id, force)}
                         onDelete={() => {
                             setToDelete(null);
                             void load();

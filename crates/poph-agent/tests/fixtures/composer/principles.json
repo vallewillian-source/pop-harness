@@ -1,0 +1,9 @@
+{
+  "principles": [
+    {"rule": "Never promise a deadline.", "fallback_action": "say_dont_know"},
+    {"rule": "Forward a serious complaint.", "fallback_action": "transfer"},
+    {"rule": "Record a health case.", "fallback_action": "escalate"},
+    {"rule": "Rule without a fallback action.", "fallback_action": ""},
+    {"rule": "Rule with an unknown action.", "fallback_action": "qualquer_coisa"}
+  ]
+}

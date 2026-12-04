@@ -7,10 +7,10 @@ use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 
 pub const BACKUP_FORMAT: &str = "poph-backup-org";
-pub const VERSAO_FORMATO: u32 = 2;
+pub const FORMAT_VERSION: u32 = 2;
 
 struct Table {
     name: &'static str,
@@ -63,16 +63,16 @@ const ALWAYS_TABLES: &[Table] = &[
         key: &["id"],
     },
     Table {
-        name: "fluxos",
+        name: "flows",
         key: &["id"],
     },
     Table {
-        name: "fluxo_revisoes",
+        name: "flow_revisions",
         key: &["id"],
     },
     Table {
-        name: "agente_fluxos",
-        key: &["agent_id", "fluxo_id"],
+        name: "agent_flows",
+        key: &["agent_id", "flow_id"],
     },
 ];
 
@@ -110,23 +110,23 @@ const CONVERSATION_TABLES: &[Table] = &[
         key: &["id"],
     },
     Table {
-        name: "fichas",
+        name: "cases",
         key: &["id"],
     },
     Table {
-        name: "ficha_eventos",
+        name: "case_events",
         key: &["id"],
     },
     Table {
-        name: "fluxo_execucoes",
+        name: "flow_executions",
         key: &["id"],
     },
     Table {
-        name: "fluxo_execucao_etapas",
+        name: "flow_execution_steps",
         key: &["id"],
     },
     Table {
-        name: "fluxo_efeitos",
+        name: "flow_effects",
         key: &["id"],
     },
     Table {
@@ -159,34 +159,34 @@ struct NaturalKey {
 
 const NATURAL_KEYS: &[NaturalKey] = &[
     NaturalKey {
-        table: "fluxos",
+        table: "flows",
         column: "slug",
-        resource: "fluxo",
+        resource: "flow",
     },
     NaturalKey {
         table: "agents",
         column: "slug",
-        resource: "agente",
+        resource: "agent",
     },
     NaturalKey {
         table: "products",
         column: "slug",
-        resource: "produto",
+        resource: "product",
     },
     NaturalKey {
         table: "product_categories",
         column: "name",
-        resource: "categoria",
+        resource: "category",
     },
     NaturalKey {
         table: "departments",
         column: "name",
-        resource: "departamento",
+        resource: "department",
     },
     NaturalKey {
         table: "knowledge_groups",
         column: "name",
-        resource: "grupo de conhecimento",
+        resource: "knowledge group",
     },
 ];
 
@@ -201,11 +201,11 @@ impl fmt::Debug for OrgSnapshot {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("OrgSnapshot")
             .field("org", &self.org)
-            .field("tabelas", &self.tables)
+            .field("tables", &self.tables)
             .field(
-                "segredos_cifrados",
+                "encrypted_secrets",
                 &format_args!(
-                    "{} integração(ões) com segredo",
+                    "{} integration(s) with a secret",
                     self.encrypted_secrets.len()
                 ),
             )
@@ -272,10 +272,14 @@ impl ImportUpdates {
 }
 
 impl Store {
-    pub fn org_snapshot(&self, org: OrgId, com_conversas: bool) -> Resultado<OrgSnapshot> {
+    pub fn org_snapshot(
+        &self,
+        org: OrgId,
+        with_conversations: bool,
+    ) -> TransitionOutcome<OrgSnapshot> {
         let tables: Vec<&'static Table> = ALWAYS_TABLES
             .iter()
-            .chain(CONVERSATION_TABLES.iter().filter(|_| com_conversas))
+            .chain(CONVERSATION_TABLES.iter().filter(|_| with_conversations))
             .collect();
         self.read(move |conn| {
             let org_row = read_org(conn, org)?;
@@ -299,7 +303,7 @@ impl Store {
         &self,
         snapshot: OrgSnapshot,
         target: ImportTarget,
-    ) -> Resultado<ImportReport> {
+    ) -> TransitionOutcome<ImportReport> {
         self.write(move |conn| import(conn, &snapshot, target))
     }
 
@@ -307,12 +311,12 @@ impl Store {
         &self,
         snapshot: OrgSnapshot,
         target: ImportTarget,
-        sobrescrever: bool,
-    ) -> Resultado<std::result::Result<ImportReport, ImportUpdates>> {
+        overwrite: bool,
+    ) -> TransitionOutcome<std::result::Result<ImportReport, ImportUpdates>> {
         self.write(move |conn| {
             let (org, created) = import_destination(conn, &snapshot, target)?;
             check_natural_keys(conn, &snapshot, org, created)?;
-            if !sobrescrever {
+            if !overwrite {
                 let updates = import_updates(conn, &snapshot, target)?;
                 if !updates.empty() {
                     return Ok(Err(updates));
@@ -326,7 +330,7 @@ impl Store {
         &self,
         snapshot: &OrgSnapshot,
         target: ImportTarget,
-    ) -> Resultado<Vec<String>> {
+    ) -> TransitionOutcome<Vec<String>> {
         self.read(|conn| {
             let (org_id, created_org) = import_destination(conn, snapshot, target)?;
             natural_key_conflicts(conn, snapshot, org_id, created_org)
@@ -337,12 +341,12 @@ impl Store {
         &self,
         snapshot: &OrgSnapshot,
         target: ImportTarget,
-    ) -> Resultado<ImportUpdates> {
+    ) -> TransitionOutcome<ImportUpdates> {
         self.read(|conn| import_updates(conn, snapshot, target))
     }
 }
 
-fn read_org(conn: &Connection, org: OrgId) -> Resultado<Value> {
+fn read_org(conn: &Connection, org: OrgId) -> TransitionOutcome<Value> {
     let mut query = conn.prepare("SELECT * FROM orgs WHERE id = ?1")?;
     let columns = column_names(&query);
     let mut rows = query.query([org.to_string()])?;
@@ -356,9 +360,9 @@ fn read_org(conn: &Connection, org: OrgId) -> Resultado<Value> {
     }
 }
 
-fn read_table(conn: &Connection, table: &str, org: OrgId) -> Resultado<Vec<Value>> {
+fn read_table(conn: &Connection, table: &str, org: OrgId) -> TransitionOutcome<Vec<Value>> {
     let sql = if table == "integrations" {
-        "SELECT *, secrets_enc IS NOT NULL AS tem_segredo FROM integrations \
+        "SELECT *, secrets_enc IS NOT NULL AS has_secret FROM integrations \
          WHERE org_id = ?1 ORDER BY rowid"
             .to_owned()
     } else {
@@ -374,7 +378,10 @@ fn read_table(conn: &Connection, table: &str, org: OrgId) -> Resultado<Vec<Value
     Ok(values)
 }
 
-fn read_encrypted_secrets(conn: &Connection, org: OrgId) -> Resultado<BTreeMap<String, Vec<u8>>> {
+fn read_encrypted_secrets(
+    conn: &Connection,
+    org: OrgId,
+) -> TransitionOutcome<BTreeMap<String, Vec<u8>>> {
     let mut query = conn.prepare(
         "SELECT id, secrets_enc FROM integrations \
          WHERE org_id = ?1 AND secrets_enc IS NOT NULL",
@@ -393,7 +400,7 @@ fn column_names(query: &rusqlite::Statement<'_>) -> Vec<String> {
     query.column_names().map(str::to_owned).collect()
 }
 
-fn row_json(table: &str, columns: &[String], row: &rusqlite::Row<'_>) -> Resultado<Value> {
+fn row_json(table: &str, columns: &[String], row: &rusqlite::Row<'_>) -> TransitionOutcome<Value> {
     let mut object = Map::new();
     for (index, column) in columns.iter().enumerate() {
         if table == "integrations" && column == "secrets_enc" {
@@ -408,31 +415,29 @@ fn row_json(table: &str, columns: &[String], row: &rusqlite::Row<'_>) -> Resulta
         object.remove("blob_path");
     }
     if table == "integrations"
-        && let Some(value) = object.get_mut("tem_segredo")
+        && let Some(value) = object.get_mut("has_secret")
     {
-        *value = Value::Bool(value.as_i64().is_some_and(|numero| numero != 0));
+        *value = Value::Bool(value.as_i64().is_some_and(|number| number != 0));
     }
     Ok(Value::Object(object))
 }
 
-fn value_json(table: &str, column: &str, value: ValueRef<'_>) -> Resultado<Value> {
+fn value_json(table: &str, column: &str, value: ValueRef<'_>) -> TransitionOutcome<Value> {
     Ok(match value {
         ValueRef::Null => Value::Null,
-        ValueRef::Integer(numero) => Value::from(numero),
-        ValueRef::Real(numero) => serde_json::Number::from_f64(numero)
+        ValueRef::Integer(number) => Value::from(number),
+        ValueRef::Real(number) => serde_json::Number::from_f64(number)
             .map(Value::Number)
             .unwrap_or(Value::Null),
-        ValueRef::Text(texto) => {
-            let texto = std::str::from_utf8(texto).map_err(|_| {
-                StoreError::Internal(format!(
-                    "a coluna `{column}` de `{table}` não é texto UTF-8"
-                ))
+        ValueRef::Text(text) => {
+            let text = std::str::from_utf8(text).map_err(|_| {
+                StoreError::Internal(format!("column `{column}` of `{table}` is not UTF-8 text"))
             })?;
-            Value::String(texto.to_owned())
+            Value::String(text.to_owned())
         }
         ValueRef::Blob(_) => {
             return Err(StoreError::Internal(format!(
-                "a coluna `{column}` de `{table}` é binária e não deveria ir para o backup"
+                "column `{column}` of `{table}` is binary and should not go into the backup"
             )));
         }
     })
@@ -442,7 +447,7 @@ fn import(
     conn: &Connection,
     snapshot: &OrgSnapshot,
     target: ImportTarget,
-) -> Resultado<ImportReport> {
+) -> TransitionOutcome<ImportReport> {
     let (org_id, created_org) = import_destination(conn, snapshot, target)?;
 
     check_natural_keys(conn, snapshot, org_id, created_org)?;
@@ -457,11 +462,11 @@ fn import(
         tables: BTreeMap::new(),
         secrets_to_reenter: 0,
     };
-    let ordem: Vec<&'static Table> = ALWAYS_TABLES
+    let order: Vec<&'static Table> = ALWAYS_TABLES
         .iter()
         .chain(CONVERSATION_TABLES.iter())
         .collect();
-    for table in &ordem {
+    for table in &order {
         let Some(rows) = snapshot.tables.get(table.name) else {
             continue;
         };
@@ -478,15 +483,15 @@ fn import(
         if table.name == "integrations" {
             let with_secret = rows
                 .iter()
-                .filter(|row| row.get("tem_segredo") == Some(&Value::Bool(true)))
+                .filter(|row| row.get("has_secret") == Some(&Value::Bool(true)))
                 .count() as u64;
             report.secrets_to_reenter += with_secret;
         }
         report.tables.insert(table.name.to_owned(), stored);
     }
-    if !snapshot.tables.contains_key("fichas") && snapshot.tables.contains_key("conversations") {
-        conn.execute_batch(&format!(r#"INSERT INTO fichas
-            (id, org_id, conversation_id, agent_id, canal, peer_externo, status, aberta_em, fechada_em, fechada_por, fechada_motivo, version)
+    if !snapshot.tables.contains_key("cases") && snapshot.tables.contains_key("conversations") {
+        conn.execute_batch(&format!(r#"INSERT INTO cases
+            (id, org_id, conversation_id, agent_id, channel, external_peer, status, opened_at, closed_at, closed_by, closed_reason, version)
             SELECT lower(substr(printf('%012x', max(c.created_at, 0)), 1, 8) || '-' ||
                 substr(printf('%012x', max(c.created_at, 0)), 9, 4) || '-7' ||
                 substr(hex(randomblob(2)), 1, 3) || '-' ||
@@ -495,9 +500,9 @@ fn import(
                 CASE WHEN c.status = 'closed' THEN 'closed' ELSE 'open' END, c.created_at,
                 CASE WHEN c.status = 'closed' THEN c.updated_at END,
                 CASE WHEN c.status = 'closed' THEN 'migracao' END,
-                CASE WHEN c.status = 'closed' THEN 'conversa importada de backup anterior' END, 1
+                CASE WHEN c.status = 'closed' THEN 'conversation imported from a previous backup' END, 1
             FROM conversations c WHERE c.org_id = '{}' AND c.channel <> 'site' AND NOT EXISTS
-                (SELECT 1 FROM fichas f WHERE f.conversation_id = c.id);"#, org_id))?;
+                (SELECT 1 FROM cases f WHERE f.conversation_id = c.id);"#, org_id))?;
     }
     if let Some(conversations) = snapshot.tables.get("conversations") {
         for conversation in conversations {
@@ -510,18 +515,18 @@ fn import(
                 .ok_or_else(|| {
                     StoreError::Domain(DomainError::Validation {
                         field: "backup",
-                        reason: "conversa sem id".to_owned(),
+                        reason: "conversation without an id".to_owned(),
                     })
                 })?;
             let exists: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM fichas WHERE org_id = ?1 AND conversation_id = ?2)",
+                "SELECT EXISTS(SELECT 1 FROM cases WHERE org_id = ?1 AND conversation_id = ?2)",
                 rusqlite::params![org_id.to_string(), id],
                 |row| row.get(0),
             )?;
             if !exists {
                 return Err(StoreError::Domain(DomainError::Validation {
                     field: "backup",
-                    reason: "conversa importada sem Ficha correspondente".to_owned(),
+                    reason: "imported conversation without a matching case".to_owned(),
                 }));
             }
         }
@@ -531,7 +536,7 @@ fn import(
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "backup",
                 reason: format!(
-                    "o arquivo traz a tabela `{name}`, que não faz parte do formato desta versão"
+                    "the file carries table `{name}`, which is not part of the format of this version"
                 ),
             }));
         }
@@ -543,7 +548,7 @@ fn import_destination(
     conn: &Connection,
     snapshot: &OrgSnapshot,
     target: ImportTarget,
-) -> Resultado<(OrgId, bool)> {
+) -> TransitionOutcome<(OrgId, bool)> {
     let from_origin = row_org(&snapshot.org)?;
     match target {
         ImportTarget::Existing(org) => {
@@ -563,22 +568,22 @@ fn import_destination(
     }
 }
 
-fn row_org(row: &Value) -> Resultado<OrgId> {
+fn row_org(row: &Value) -> TransitionOutcome<OrgId> {
     let id = row.get("id").and_then(Value::as_str).ok_or_else(|| {
         StoreError::Domain(DomainError::Validation {
             field: "org",
-            reason: "o arquivo não traz o id da org de origem".to_owned(),
+            reason: "the file does not carry the source org id".to_owned(),
         })
     })?;
     id.parse::<OrgId>().map_err(|_| {
         StoreError::Domain(DomainError::Validation {
             field: "org",
-            reason: "o id da org no arquivo não é um UUID v7".to_owned(),
+            reason: "the org id in the file is not a UUID v7".to_owned(),
         })
     })
 }
 
-fn org_exists(conn: &Connection, org: OrgId) -> Resultado<bool> {
+fn org_exists(conn: &Connection, org: OrgId) -> TransitionOutcome<bool> {
     let exists: Option<i64> = conn
         .query_row(
             "SELECT 1 FROM orgs WHERE id = ?1",
@@ -593,7 +598,7 @@ fn import_updates(
     conn: &Connection,
     snapshot: &OrgSnapshot,
     target: ImportTarget,
-) -> Resultado<ImportUpdates> {
+) -> TransitionOutcome<ImportUpdates> {
     let (org_id, created_org) = import_destination(conn, snapshot, target)?;
     let mut updates = ImportUpdates::default();
     if matches!(target, ImportTarget::Origin) && !created_org {
@@ -617,7 +622,7 @@ fn row_exists_in_file(
     table: &Table,
     org_id: OrgId,
     row: &Value,
-) -> Resultado<bool> {
+) -> TransitionOutcome<bool> {
     let object = row_object(table.name, row)?;
     let mut values = BTreeMap::new();
     for key in table.key {
@@ -635,7 +640,7 @@ fn row_identifier(row: &Value) -> String {
             return value.to_owned();
         }
     }
-    "(sem identificador)".to_owned()
+    "(no identifier)".to_owned()
 }
 
 fn known_table(name: &str) -> Option<&'static Table> {
@@ -650,9 +655,9 @@ fn natural_key_conflicts(
     snapshot: &OrgSnapshot,
     org_id: OrgId,
     created_org: bool,
-) -> Resultado<Vec<String>> {
+) -> TransitionOutcome<Vec<String>> {
     let mut conflicts: Vec<String> = Vec::new();
-    'fora: for table in ALWAYS_TABLES.iter().chain(CONVERSATION_TABLES.iter()) {
+    'outer: for table in ALWAYS_TABLES.iter().chain(CONVERSATION_TABLES.iter()) {
         if table.key != ["id"] {
             continue;
         }
@@ -672,10 +677,10 @@ fn natural_key_conflicts(
                 .optional()?;
             if exists_in_other.is_some() {
                 conflicts.push(format!(
-                    "`{}` {id} (o id do arquivo já existe nesta instância em outra org)",
+                    "`{}` {id} (the file id already exists in this instance under another org)",
                     table.name
                 ));
-                break 'fora;
+                break 'outer;
             }
         }
     }
@@ -704,7 +709,7 @@ fn natural_key_conflicts(
                 && existing != id
             {
                 conflicts.push(format!(
-                    "{} `{value}` (já existe nesta org com outro id)",
+                    "{} `{value}` (already exists in this org with another id)",
                     key.resource
                 ));
             }
@@ -717,7 +722,9 @@ fn natural_key_conflicts(
             })
             .optional()?;
         if existing.is_some() {
-            conflicts.push(format!("org `{slug}` (o slug já existe nesta instância)"));
+            conflicts.push(format!(
+                "org `{slug}` (the slug already exists in this instance)"
+            ));
         }
     }
     Ok(conflicts)
@@ -728,7 +735,7 @@ fn check_natural_keys(
     snapshot: &OrgSnapshot,
     org_id: OrgId,
     created_org: bool,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     let conflicts = natural_key_conflicts(conn, snapshot, org_id, created_org)?;
     if conflicts.is_empty() {
         return Ok(());
@@ -736,14 +743,14 @@ fn check_natural_keys(
     let shown = conflicts.iter().take(5).cloned().collect::<Vec<_>>();
     let rest = conflicts.len().saturating_sub(shown.len());
     let mut reason = format!(
-        "a importação foi recusada antes de gravar: {}",
+        "the import was refused before writing: {}",
         shown.join("; ")
     );
     if rest > 0 {
-        reason.push_str(&format!("; e mais {rest}"));
+        reason.push_str(&format!("; and {rest} more"));
     }
     reason.push_str(
-        ". Nada foi gravado: renomeie um dos dois lados ou importe numa instância sem esses recursos",
+        ". Nothing was written: rename one of the two sides or import into an instance without these resources",
     );
     Err(StoreError::Domain(DomainError::Validation {
         field: "backup",
@@ -751,7 +758,7 @@ fn check_natural_keys(
     }))
 }
 
-fn write_org(conn: &Connection, row: &Value, org_id: OrgId) -> Resultado<()> {
+fn write_org(conn: &Connection, row: &Value, org_id: OrgId) -> TransitionOutcome<()> {
     let table = Table {
         name: "orgs",
         key: &["id"],
@@ -768,11 +775,11 @@ fn write_row(
     org_id: OrgId,
     row: &Value,
     columns: &BTreeSet<String>,
-) -> Resultado<bool> {
+) -> TransitionOutcome<bool> {
     let mut object = row_object(table.name, row)?;
     if table.name == "integrations" {
-        object.remove("tem_segredo");
-        object.remove("segredos_campos");
+        object.remove("has_secret");
+        object.remove("secret_fields");
     }
     object.insert("org_id".to_owned(), Value::String(org_id.to_string()));
     if table.name == "file_library" || table.name == "attachments" {
@@ -782,7 +789,7 @@ fn write_row(
             .ok_or_else(|| {
                 StoreError::Domain(DomainError::Validation {
                     field: "backup",
-                    reason: format!("linha de `{}` sem sha256", table.name),
+                    reason: format!("row of `{}` without sha256", table.name),
                 })
             })?;
         object.insert(
@@ -790,7 +797,7 @@ fn write_row(
             Value::String(format!("{org_id}/{sha}")),
         );
     }
-    if table.name == "fichas"
+    if table.name == "cases"
         && let Some(conversation) = object.get("conversation_id").and_then(Value::as_str)
     {
         let exists: bool = conn.query_row(
@@ -801,14 +808,15 @@ fn write_row(
         if !exists {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "backup",
-                reason: "a conversa da Ficha não pertence à organização de destino".to_owned(),
+                reason: "the case conversation does not belong to the target organization"
+                    .to_owned(),
             }));
         }
     }
-    if table.name == "fluxo_revisoes" {
+    if table.name == "flow_revisions" {
         let id = object.get("id").and_then(Value::as_str).unwrap_or("");
         let mut query =
-            conn.prepare("SELECT * FROM fluxo_revisoes WHERE org_id = ?1 AND id = ?2")?;
+            conn.prepare("SELECT * FROM flow_revisions WHERE org_id = ?1 AND id = ?2")?;
         let names = column_names(&query);
         let mut rows = query.query(rusqlite::params![org_id.to_string(), id])?;
         if let Some(row) = rows.next()? {
@@ -818,18 +826,19 @@ fn write_row(
             }
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "backup",
-                reason: "uma revisão publicada existente é imutável e difere do arquivo".to_owned(),
+                reason: "an existing published revision is immutable and differs from the file"
+                    .to_owned(),
             }));
         }
     }
     write_object(conn, table, &object, Some(org_id), columns)
 }
 
-fn row_object(table: &str, row: &Value) -> Resultado<Map<String, Value>> {
+fn row_object(table: &str, row: &Value) -> TransitionOutcome<Map<String, Value>> {
     row.as_object().cloned().ok_or_else(|| {
         StoreError::Domain(DomainError::Validation {
             field: "backup",
-            reason: format!("uma linha de `{table}` no arquivo não é um objeto JSON"),
+            reason: format!("a row of `{table}` in the file is not a JSON object"),
         })
     })
 }
@@ -840,11 +849,11 @@ fn write_object(
     object: &Map<String, Value>,
     scope: Option<OrgId>,
     columns: &BTreeSet<String>,
-) -> Resultado<bool> {
+) -> TransitionOutcome<bool> {
     let scope = match table.name {
         "orgs" => None,
         _ => Some(scope.ok_or_else(|| {
-            StoreError::Internal(format!("tabela `{}` sem escopo de org", table.name))
+            StoreError::Internal(format!("table `{}` without an org scope", table.name))
         })?),
     };
     let mut values: BTreeMap<String, SqlValue> = BTreeMap::new();
@@ -853,8 +862,8 @@ fn write_object(
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "backup",
                 reason: format!(
-                    "o arquivo traz a coluna `{name}` em `{}`, que não existe nesta versão do \
-                     esquema (arquivo de versão mais nova?)",
+                    "the file carries column `{name}` in `{}`, which does not exist in this version of the \
+                     schema (file from a newer version?)",
                     table.name
                 ),
             }));
@@ -865,7 +874,7 @@ fn write_object(
         if !values.contains_key(*key) {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "backup",
-                reason: format!("linha de `{}` sem a chave `{key}`", table.name),
+                reason: format!("row of `{}` without the key `{key}`", table.name),
             }));
         }
     }
@@ -880,36 +889,36 @@ fn write_object(
     }
 }
 
-fn sql_value(table: &str, column: &str, value: &Value) -> Resultado<SqlValue> {
+fn sql_value(table: &str, column: &str, value: &Value) -> TransitionOutcome<SqlValue> {
     Ok(match value {
         Value::Null => SqlValue::Null,
         Value::Bool(boolean) => SqlValue::Integer(i64::from(*boolean)),
-        Value::Number(numero) => {
-            if let Some(integer) = numero.as_i64() {
+        Value::Number(number) => {
+            if let Some(integer) = number.as_i64() {
                 SqlValue::Integer(integer)
-            } else if let Some(real) = numero.as_f64() {
+            } else if let Some(real) = number.as_f64() {
                 SqlValue::Real(real)
             } else {
                 return Err(StoreError::Domain(DomainError::Validation {
                     field: "backup",
-                    reason: format!("o valor de `{table}.{column}` não é um número válido"),
+                    reason: format!("the value of `{table}.{column}` is not a valid number"),
                 }));
             }
         }
-        Value::String(texto) => SqlValue::Text(texto.clone()),
+        Value::String(text) => SqlValue::Text(text.clone()),
         Value::Array(_) | Value::Object(_) => {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "backup",
                 reason: format!(
-                    "o valor de `{table}.{column}` é um objeto ou lista; o banco espera um valor \
-                     simples"
+                    "the value of `{table}.{column}` is an object or list; the database expects a simple \
+                     value"
                 ),
             }));
         }
     })
 }
 
-fn table_columns(conn: &Connection, table: &str) -> Resultado<BTreeSet<String>> {
+fn table_columns(conn: &Connection, table: &str) -> TransitionOutcome<BTreeSet<String>> {
     let mut query = conn.prepare(&format!("PRAGMA table_info({table})"))?;
     let mut rows = query.query([])?;
     let mut names = BTreeSet::new();
@@ -925,7 +934,7 @@ fn row_exists(
     table: &Table,
     values: &BTreeMap<String, SqlValue>,
     scope: Option<OrgId>,
-) -> Resultado<bool> {
+) -> TransitionOutcome<bool> {
     let (filter, parameters) = key_filter(table, values, scope, 0);
     let exists: Option<i64> = conn
         .query_row(
@@ -953,18 +962,22 @@ fn key_filter(
     }
     for key in table.key {
         position += 1;
-        filter.push(format!("{key} = ?{position}"));
+        filter.push(format!("{} = ?{position}", quoted(key)));
         parameters.push(values.get(*key).cloned().unwrap_or(SqlValue::Null));
     }
     (filter.join(" AND "), parameters)
+}
+
+fn quoted(identifier: &str) -> String {
+    format!("\"{}\"", identifier.replace('"', "\"\""))
 }
 
 fn insert_row(
     conn: &Connection,
     table: &Table,
     values: &BTreeMap<String, SqlValue>,
-) -> Resultado<()> {
-    let columns: Vec<&str> = values.keys().map(String::as_str).collect();
+) -> TransitionOutcome<()> {
+    let columns: Vec<String> = values.keys().map(|name| quoted(name)).collect();
     let markers: Vec<String> = (1..=columns.len()).map(|i| format!("?{i}")).collect();
     let sql = format!(
         "INSERT INTO {} ({}) VALUES ({})",
@@ -984,7 +997,7 @@ fn update_row(
     values: &BTreeMap<String, SqlValue>,
     keys: &BTreeSet<&str>,
     scope: Option<OrgId>,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     let mut definitions = Vec::new();
     let mut parameters: Vec<SqlValue> = Vec::new();
     let mut position = 0;
@@ -993,7 +1006,7 @@ fn update_row(
             continue;
         }
         position += 1;
-        definitions.push(format!("{name} = ?{position}"));
+        definitions.push(format!("{} = ?{position}", quoted(name)));
         parameters.push(value.clone());
     }
     if definitions.is_empty() {
@@ -1021,7 +1034,8 @@ mod tests {
             "poph-backup-store-{}",
             uuid::Uuid::now_v7().simple()
         ));
-        Store::open_at(&folder.join("harness.db"), &folder.join("rag.db")).expect("abre o banco")
+        Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+            .expect("opens the database")
     }
 
     fn org_with_data(store: &Store, slug: &str) -> OrgId {
@@ -1032,7 +1046,7 @@ mod tests {
                 slug: slug.to_owned(),
                 config_json: "{\"retencao\":{\"dias\":7}}".to_owned(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
         store
             .agents()
@@ -1044,17 +1058,17 @@ mod tests {
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente");
+            .expect("creates the agent");
         store
             .categories()
             .create(
                 org,
                 NewCategory {
-                    name: "Pragas".to_owned(),
-                    description: "urbanas".to_owned(),
+                    name: "Pests".to_owned(),
+                    description: "urban".to_owned(),
                 },
             )
-            .expect("cria a categoria");
+            .expect("creates the category");
         org
     }
 
@@ -1063,7 +1077,7 @@ mod tests {
         let store = database();
         let org_a = org_with_data(&store, "org-a");
         let org_b = org_with_data(&store, "org-b");
-        let snapshot = store.org_snapshot(org_a, true).expect("retrato");
+        let snapshot = store.org_snapshot(org_a, true).expect("snapshot");
         assert_eq!(snapshot.org["id"], Value::String(org_a.to_string()));
         assert_eq!(snapshot.tables["agents"].len(), 1);
         assert_eq!(snapshot.tables["product_categories"].len(), 1);
@@ -1072,7 +1086,7 @@ mod tests {
                 assert_eq!(row["org_id"], Value::String(org_a.to_string()));
             }
         }
-        let without_conversations = store.org_snapshot(org_a, false).expect("retrato");
+        let without_conversations = store.org_snapshot(org_a, false).expect("snapshot");
         assert!(!without_conversations.tables.contains_key("conversations"));
         assert!(snapshot.tables.contains_key("conversations"));
         let _ = org_b;
@@ -1081,16 +1095,16 @@ mod tests {
     #[test]
     fn importing_twice_does_not_duplicate() {
         let store = database();
-        let origin = org_with_data(&store, "origem");
-        let snapshot = store.org_snapshot(origin, true).expect("retrato");
+        let origin = org_with_data(&store, "source");
+        let snapshot = store.org_snapshot(origin, true).expect("snapshot");
         let first = store
             .import_snapshot(snapshot.clone(), ImportTarget::Origin)
-            .expect("primeira importação");
+            .expect("first import");
         assert_eq!(first.secrets_to_reenter, 0);
         assert!(!first.created_org);
         let second = store
             .import_snapshot(snapshot, ImportTarget::Origin)
-            .expect("segunda importação");
+            .expect("second import");
         assert!(second.tables.values().all(|t| t.inserted == 0));
         assert_eq!(second.total(), first.total());
         let agents = store.agents().list(origin, Page::default()).unwrap();
@@ -1100,17 +1114,17 @@ mod tests {
     #[test]
     fn import_into_clean_instance_creates_org_and_preserves_ids() {
         let origin = database();
-        let org = org_with_data(&origin, "origem");
+        let org = org_with_data(&origin, "source");
         let agent = origin.agents().list(org, Page::default()).unwrap()[0].id;
-        let snapshot = origin.org_snapshot(org, true).expect("retrato");
+        let snapshot = origin.org_snapshot(org, true).expect("snapshot");
 
         let target = database();
         let report = target
             .import_snapshot(snapshot, ImportTarget::Origin)
-            .expect("importa");
+            .expect("imports");
         assert!(report.created_org);
         assert_eq!(report.org, org);
-        let imported_agent = target.agents().get(org, agent).expect("agente");
+        let imported_agent = target.agents().get(org, agent).expect("agent");
         assert_eq!(imported_agent.slug, "bia");
         let imported_org = target.orgs().get(org).expect("org");
         assert_eq!(imported_org.config_json, "{\"retencao\":{\"dias\":7}}");
@@ -1119,30 +1133,30 @@ mod tests {
     #[test]
     fn import_into_existing_org_does_not_touch_the_org_row() {
         let origin = database();
-        let org_origem = org_with_data(&origin, "origem");
-        let snapshot = origin.org_snapshot(org_origem, true).expect("retrato");
+        let org_origin = org_with_data(&origin, "source");
+        let snapshot = origin.org_snapshot(org_origin, true).expect("snapshot");
 
         let destination = database();
         let target = destination
             .orgs()
             .create(NewOrg {
-                name: "Alvo".to_owned(),
-                slug: "alvo".to_owned(),
+                name: "Target".to_owned(),
+                slug: "target".to_owned(),
                 config_json: "{}".to_owned(),
             })
-            .expect("cria a org alvo")
+            .expect("creates the target org")
             .id;
         let report = destination
             .import_snapshot(snapshot, ImportTarget::Existing(target))
-            .expect("importa");
+            .expect("imports");
         assert!(!report.created_org);
         assert_eq!(report.org, target);
-        let target_org = destination.orgs().get(target).expect("org alvo");
-        assert_eq!(target_org.name, "Alvo");
-        assert_eq!(target_org.slug, "alvo");
+        let target_org = destination.orgs().get(target).expect("target org");
+        assert_eq!(target_org.name, "Target");
+        assert_eq!(target_org.slug, "target");
     }
 
-    fn conversation_with_name(store: &Store, org: OrgId, name: &str) -> crate::Conversa {
+    fn conversation_with_name(store: &Store, org: OrgId, name: &str) -> crate::Conversation {
         let agent = store.agents().list(org, Page::default()).unwrap()[0].id;
         let conversation = store
             .conversations()
@@ -1151,26 +1165,26 @@ mod tests {
                 crate::NewConversation {
                     agent_id: agent,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some("5511999990000".to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some("5511999990000".to_owned()),
                     target_department: None,
                 },
             )
-            .expect("cria a conversa");
+            .expect("creates the conversation");
         store
             .conversations()
             .set_customer_name(org, conversation.id, name)
-            .expect("grava o nome do cliente");
+            .expect("records the client name");
         conversation
     }
 
     #[test]
     fn backup_of_flows_records_and_revisions_preserves_state() {
         let origin = database();
-        let org = org_with_data(&origin, "origem");
-        let conversation = conversation_with_name(&origin, org, "Cliente fictício");
+        let org = org_with_data(&origin, "source");
+        let conversation = conversation_with_name(&origin, org, "Fictional customer");
         let agent = origin.agents().list(org, Page::default()).unwrap()[0].id;
-        let case = origin.org_snapshot(org, true).unwrap().tables["fichas"][0]["id"]
+        let case = origin.org_snapshot(org, true).unwrap().tables["cases"][0]["id"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -1178,32 +1192,32 @@ mod tests {
             let org = org.to_string();
             let agent = agent.to_string();
             for (id, slug, current) in [("flow-a", "first", 2), ("flow-b", "second", 1)] {
-                conn.execute("INSERT INTO fluxos (id, org_id, slug, nome, revisao_atual) VALUES (?1, ?2, ?3, ?3, ?4)", rusqlite::params![id, org, slug, current])?;
-                conn.execute("INSERT INTO agente_fluxos (org_id, agent_id, fluxo_id, liberado_em) VALUES (?1, ?2, ?3, 1)", rusqlite::params![org, agent, id])?;
+                conn.execute("INSERT INTO flows (id, org_id, slug, name, current_revision) VALUES (?1, ?2, ?3, ?3, ?4)", rusqlite::params![id, org, slug, current])?;
+                conn.execute("INSERT INTO agent_flows (org_id, agent_id, flow_id, released_at) VALUES (?1, ?2, ?3, 1)", rusqlite::params![org, agent, id])?;
             }
-            for (id, flow, numero) in [("rev-a1", "flow-a", 1), ("rev-a2", "flow-a", 2), ("rev-b1", "flow-b", 1)] {
-                conn.execute("INSERT INTO fluxo_revisoes (id, org_id, fluxo_id, numero, fonte, fonte_sha256, definicao_json, publicada_em, publicada_por) VALUES (?1, ?2, ?3, ?4, 'fonte', 'hash', '{}', 1, 'cli')", rusqlite::params![id, org, flow, numero])?;
+            for (id, flow, number) in [("rev-a1", "flow-a", 1), ("rev-a2", "flow-a", 2), ("rev-b1", "flow-b", 1)] {
+                conn.execute("INSERT INTO flow_revisions (id, org_id, flow_id, number, source, source_sha256, definition_json, published_at, published_by) VALUES (?1, ?2, ?3, ?4, 'source', 'hash', '{}', 1, 'cli')", rusqlite::params![id, org, flow, number])?;
             }
-            conn.execute("INSERT INTO fluxo_execucoes (id, org_id, ficha_id, fluxo_id, revisao_id, no_atual, iniciada_em) VALUES ('exec', ?1, ?2, 'flow-a', 'rev-a1', 'etapa', 1)", rusqlite::params![org, case])?;
-            conn.execute("INSERT INTO fluxo_execucao_etapas (id, org_id, execucao_id, no_id, ordem, entrou_em) VALUES ('etapa', ?1, 'exec', 'etapa', 1, 1)", [&org])?;
-            conn.execute("INSERT INTO fluxo_efeitos (id, org_id, ficha_id, execucao_id, chave, tipo, created_at) VALUES ('efeito', ?1, ?2, 'exec', 'um', 'mensagem_ao_cliente', 1)", rusqlite::params![org, case])?;
+            conn.execute("INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, current_node, started_at) VALUES ('exec', ?1, ?2, 'flow-a', 'rev-a1', 'step', 1)", rusqlite::params![org, case])?;
+            conn.execute("INSERT INTO flow_execution_steps (id, org_id, execution_id, node_id, [order], entered_at) VALUES ('step', ?1, 'exec', 'step', 1, 1)", [&org])?;
+            conn.execute("INSERT INTO flow_effects (id, org_id, case_id, execution_id, key, kind, created_at) VALUES ('effect', ?1, ?2, 'exec', 'one', 'message_to_customer', 1)", rusqlite::params![org, case])?;
             Ok(())
         }).unwrap();
         let snapshot = origin.org_snapshot(org, true).unwrap();
-        assert_eq!(snapshot.tables["fluxos"].len(), 2);
-        assert_eq!(snapshot.tables["fluxo_revisoes"].len(), 3);
-        assert_eq!(snapshot.tables["agente_fluxos"].len(), 2);
+        assert_eq!(snapshot.tables["flows"].len(), 2);
+        assert_eq!(snapshot.tables["flow_revisions"].len(), 3);
+        assert_eq!(snapshot.tables["agent_flows"].len(), 2);
         for name in [
-            "fichas",
-            "ficha_eventos",
-            "fluxo_execucoes",
-            "fluxo_execucao_etapas",
-            "fluxo_efeitos",
+            "cases",
+            "case_events",
+            "flow_executions",
+            "flow_execution_steps",
+            "flow_effects",
         ] {
             assert!(!snapshot.tables[name].is_empty(), "{name}");
         }
         assert_eq!(
-            snapshot.tables["fichas"][0]["conversation_id"],
+            snapshot.tables["cases"][0]["conversation_id"],
             conversation.id.to_string()
         );
         let target = database();
@@ -1226,7 +1240,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let mut adulterado = snapshot.clone();
-        adulterado.tables.get_mut("fluxo_revisoes").unwrap()[0]["fonte"] = Value::from("alterada");
+        adulterado.tables.get_mut("flow_revisions").unwrap()[0]["source"] = Value::from("altered");
         assert!(
             target
                 .import_protected_snapshot(adulterado, ImportTarget::Origin, true)
@@ -1237,7 +1251,7 @@ mod tests {
             snapshot.tables
         );
         let mut incompleto = snapshot.clone();
-        incompleto.tables.get_mut("fichas").unwrap().clear();
+        incompleto.tables.get_mut("cases").unwrap().clear();
         let incomplete_database = database();
         assert!(
             incomplete_database
@@ -1246,28 +1260,28 @@ mod tests {
         );
         assert!(incomplete_database.orgs().get(org).is_err());
         let without = origin.org_snapshot(org, false).unwrap();
-        assert!(!without.tables.contains_key("fichas"));
+        assert!(!without.tables.contains_key("cases"));
         let empty = database();
         empty
             .import_snapshot(without, ImportTarget::Origin)
             .unwrap();
-        assert!(empty.org_snapshot(org, true).unwrap().tables["fichas"].is_empty());
+        assert!(empty.org_snapshot(org, true).unwrap().tables["cases"].is_empty());
         let mut old = snapshot.clone();
         for name in [
-            "fluxos",
-            "fluxo_revisoes",
-            "agente_fluxos",
-            "fichas",
-            "ficha_eventos",
-            "fluxo_execucoes",
-            "fluxo_execucao_etapas",
-            "fluxo_efeitos",
+            "flows",
+            "flow_revisions",
+            "agent_flows",
+            "cases",
+            "case_events",
+            "flow_executions",
+            "flow_execution_steps",
+            "flow_effects",
         ] {
             old.tables.remove(name);
         }
         let document = crate::backup_document::document(&old, true, 0, &BTreeMap::new(), &|_| None);
         let mut document = document;
-        document["versao_formato"] = Value::from(1);
+        document["format_version"] = Value::from(1);
         let old = crate::backup_document::document_snapshot(&document).unwrap();
         let old_target = database();
         old_target
@@ -1277,7 +1291,7 @@ mod tests {
             .org_snapshot(org, true)
             .unwrap()
             .tables
-            .remove("fichas")
+            .remove("cases")
             .unwrap();
         assert_eq!(cases.len(), 1);
         assert_eq!(cases[0]["conversation_id"], conversation.id.to_string());
@@ -1286,110 +1300,114 @@ mod tests {
     #[test]
     fn backup_with_conversations_carries_the_customer_name() {
         let origin = database();
-        let org = org_with_data(&origin, "origem");
-        let conversation = conversation_with_name(&origin, org, "Ana Cliente");
-        let snapshot = origin.org_snapshot(org, true).expect("retrato");
+        let org = org_with_data(&origin, "source");
+        let conversation = conversation_with_name(&origin, org, "Ana Customer");
+        let snapshot = origin.org_snapshot(org, true).expect("snapshot");
         assert_eq!(
             snapshot.tables["conversations"][0]["client_name"],
-            Value::String("Ana Cliente".to_owned())
+            Value::String("Ana Customer".to_owned())
         );
 
         let target = database();
         target
             .import_snapshot(snapshot, ImportTarget::Origin)
-            .expect("importa");
+            .expect("imports");
         let imported = target
             .conversations()
             .get(org, conversation.id)
-            .expect("conversa importada");
-        assert_eq!(imported.customer_name.as_deref(), Some("Ana Cliente"));
+            .expect("imported conversation");
+        assert_eq!(imported.customer_name.as_deref(), Some("Ana Customer"));
     }
 
     #[test]
     fn old_backup_without_the_column_imports_and_leaves_the_name_null() {
         let origin = database();
-        let org = org_with_data(&origin, "origem");
-        let conversation = conversation_with_name(&origin, org, "Ana Cliente");
-        let mut snapshot = origin.org_snapshot(org, true).expect("retrato");
-        for row in snapshot.tables.get_mut("conversations").expect("conversas") {
-            row.as_object_mut().expect("objeto").remove("client_name");
+        let org = org_with_data(&origin, "source");
+        let conversation = conversation_with_name(&origin, org, "Ana Customer");
+        let mut snapshot = origin.org_snapshot(org, true).expect("snapshot");
+        for row in snapshot
+            .tables
+            .get_mut("conversations")
+            .expect("conversations")
+        {
+            row.as_object_mut().expect("object").remove("client_name");
         }
 
         let target = database();
         target
             .import_snapshot(snapshot, ImportTarget::Origin)
-            .expect("importa o backup antigo");
+            .expect("imports the old backup");
         let imported = target
             .conversations()
             .get(org, conversation.id)
-            .expect("conversa importada");
+            .expect("imported conversation");
         assert_eq!(imported.customer_name, None);
     }
 
     #[test]
     fn old_backup_does_not_erase_the_name_already_stored_at_the_target() {
         let origin = database();
-        let org = org_with_data(&origin, "origem");
-        let conversation = conversation_with_name(&origin, org, "Ana Cliente");
-        let new_snapshot = origin.org_snapshot(org, true).expect("retrato");
+        let org = org_with_data(&origin, "source");
+        let conversation = conversation_with_name(&origin, org, "Ana Customer");
+        let new_snapshot = origin.org_snapshot(org, true).expect("snapshot");
         let mut old_snapshot = new_snapshot.clone();
         for row in old_snapshot
             .tables
             .get_mut("conversations")
-            .expect("conversas")
+            .expect("conversations")
         {
-            row.as_object_mut().expect("objeto").remove("client_name");
+            row.as_object_mut().expect("object").remove("client_name");
         }
 
         let target = database();
         target
             .import_snapshot(new_snapshot, ImportTarget::Origin)
-            .expect("primeira importação, com o nome");
+            .expect("first import, with the name");
         target
             .import_snapshot(old_snapshot, ImportTarget::Origin)
-            .expect("reimporta o backup antigo");
+            .expect("reimports the old backup");
         let after = target
             .conversations()
             .get(org, conversation.id)
-            .expect("conversa");
+            .expect("conversation");
         assert_eq!(
             after.customer_name.as_deref(),
-            Some("Ana Cliente"),
-            "coluna que o arquivo não traz fica como estava"
+            Some("Ana Customer"),
+            "a column the file does not carry stays as it was"
         );
     }
 
     #[test]
     fn slug_conflict_with_different_id_is_rejected_without_writing() {
         let origin = database();
-        let org_origem = org_with_data(&origin, "origem");
-        let snapshot = origin.org_snapshot(org_origem, true).expect("retrato");
+        let org_origin = org_with_data(&origin, "source");
+        let snapshot = origin.org_snapshot(org_origin, true).expect("snapshot");
 
         let destination = database();
         let target = destination
             .orgs()
             .create(NewOrg {
-                name: "Alvo".to_owned(),
-                slug: "alvo".to_owned(),
+                name: "Target".to_owned(),
+                slug: "target".to_owned(),
                 config_json: "{}".to_owned(),
             })
-            .expect("cria a org alvo")
+            .expect("creates the target org")
             .id;
         destination
             .agents()
             .create(
                 target,
                 NewAgent {
-                    name: "Outra Bia".to_owned(),
+                    name: "Other Bia".to_owned(),
                     slug: "bia".to_owned(),
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente que conflita");
+            .expect("creates the conflicting agent");
         let error = destination
             .import_snapshot(snapshot, ImportTarget::Existing(target))
-            .expect_err("devia recusar");
-        assert!(error.to_string().contains("agente `bia`"), "{error}");
+            .expect_err("should refuse");
+        assert!(error.to_string().contains("agent `bia`"), "{error}");
         assert_eq!(
             destination
                 .categories()
@@ -1403,14 +1421,14 @@ mod tests {
     #[test]
     fn import_conflicts_are_reported_without_writing() {
         let origin = database();
-        let org_origem = org_with_data(&origin, "origem");
-        let snapshot = origin.org_snapshot(org_origem, false).expect("retrato");
+        let org_origin = org_with_data(&origin, "source");
+        let snapshot = origin.org_snapshot(org_origin, false).expect("snapshot");
 
         let clean = database();
         assert!(
             clean
                 .check_import_conflicts(&snapshot, ImportTarget::Origin)
-                .expect("confere")
+                .expect("checks")
                 .is_empty()
         );
 
@@ -1418,28 +1436,28 @@ mod tests {
         let target = destination
             .orgs()
             .create(NewOrg {
-                name: "Alvo".to_owned(),
-                slug: "alvo".to_owned(),
+                name: "Target".to_owned(),
+                slug: "target".to_owned(),
                 config_json: "{}".to_owned(),
             })
-            .expect("cria a org alvo")
+            .expect("creates the target org")
             .id;
         destination
             .agents()
             .create(
                 target,
                 NewAgent {
-                    name: "Outra Bia".to_owned(),
+                    name: "Other Bia".to_owned(),
                     slug: "bia".to_owned(),
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente que conflita");
+            .expect("creates the conflicting agent");
         let conflicts = destination
             .check_import_conflicts(&snapshot, ImportTarget::Existing(target))
-            .expect("confere");
+            .expect("checks");
         assert_eq!(conflicts.len(), 1, "{conflicts:?}");
-        assert!(conflicts[0].contains("agente `bia`"), "{conflicts:?}");
+        assert!(conflicts[0].contains("agent `bia`"), "{conflicts:?}");
         assert_eq!(
             destination
                 .categories()
@@ -1453,28 +1471,28 @@ mod tests {
     #[test]
     fn update_check_reports_what_would_be_overwritten_without_writing() {
         let origin = database();
-        let org_origem = org_with_data(&origin, "origem");
-        let snapshot = origin.org_snapshot(org_origem, true).expect("retrato");
+        let org_origin = org_with_data(&origin, "source");
+        let snapshot = origin.org_snapshot(org_origin, true).expect("snapshot");
         let file_rows: u64 = snapshot.tables.values().map(|l| l.len() as u64).sum();
 
         let clean = database();
         let empty = clean
             .check_import_updates(&snapshot, ImportTarget::Origin)
-            .expect("confere");
+            .expect("checks");
         assert!(empty.empty(), "{empty:?}");
         assert_eq!(empty.total, 0);
         assert!(empty.examples.is_empty());
         assert!(
-            clean.orgs().get(org_origem).is_err(),
-            "a conferência é leitura: não pode criar a org"
+            clean.orgs().get(org_origin).is_err(),
+            "the check is a read: it cannot create the org"
         );
 
         let same = database();
         same.import_snapshot(snapshot.clone(), ImportTarget::Origin)
-            .expect("primeira importação");
+            .expect("first import");
         let updates = same
             .check_import_updates(&snapshot, ImportTarget::Origin)
-            .expect("confere");
+            .expect("checks");
         assert!(!updates.empty());
         assert_eq!(updates.total, file_rows + 1, "{updates:?}");
         assert_eq!(updates.tables.get("agents"), Some(&1));
@@ -1484,7 +1502,7 @@ mod tests {
                 .examples
                 .iter()
                 .any(|example| example == "agents: bia"),
-            "exemplo legível com slug: {:?}",
+            "readable example with slug: {:?}",
             updates.examples
         );
         assert!(updates.examples.len() <= MAX_UPDATE_EXAMPLES);
@@ -1493,51 +1511,54 @@ mod tests {
             "{}",
             updates.summary()
         );
-        let after = same.org_snapshot(org_origem, true).expect("retrato");
+        let after = same.org_snapshot(org_origin, true).expect("snapshot");
         assert_eq!(after.tables["agents"], snapshot.tables["agents"]);
 
         let destination = database();
         let target = destination
             .orgs()
             .create(NewOrg {
-                name: "Alvo".to_owned(),
-                slug: "alvo".to_owned(),
+                name: "Target".to_owned(),
+                slug: "target".to_owned(),
                 config_json: "{}".to_owned(),
             })
-            .expect("cria a org alvo")
+            .expect("creates the target org")
             .id;
         assert!(
             destination
                 .check_import_updates(&snapshot, ImportTarget::Existing(target))
-                .expect("confere")
+                .expect("checks")
                 .empty(),
-            "org alvo vazia: a importação só insere"
+            "target org empty: the import only inserts"
         );
         destination
             .import_snapshot(snapshot.clone(), ImportTarget::Existing(target))
-            .expect("importa");
+            .expect("imports");
         let in_target_org = destination
             .check_import_updates(&snapshot, ImportTarget::Existing(target))
-            .expect("confere");
+            .expect("checks");
         assert_eq!(in_target_org.total, file_rows);
         assert!(
             !in_target_org.tables.contains_key("orgs"),
-            "o caminho Existente não escreve em orgs"
+            "the Existing path does not write to orgs"
         );
     }
 
     #[test]
     fn unknown_column_is_rejected() {
         let store = database();
-        let org = org_with_data(&store, "origem");
-        let mut snapshot = store.org_snapshot(org, false).expect("retrato");
+        let org = org_with_data(&store, "source");
+        let mut snapshot = store.org_snapshot(org, false).expect("snapshot");
         snapshot.tables.get_mut("agents").unwrap()[0]
             .as_object_mut()
             .unwrap()
-            .insert("coluna_do_futuro".to_owned(), Value::from(1));
+            .insert("column_from_the_future".to_owned(), Value::from(1));
         let error = store
             .import_snapshot(snapshot, ImportTarget::Origin)
-            .expect_err("devia recusar");
-        assert!(error.to_string().contains("coluna_do_futuro"), "{error}");
+            .expect_err("should refuse");
+        assert!(
+            error.to_string().contains("column_from_the_future"),
+            "{error}"
+        );
     }
 }

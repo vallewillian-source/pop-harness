@@ -18,7 +18,7 @@ const LLM_SENTINEL: &str = "SENTINELA-LLM-hr53";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89";
 
 fn models_repo_dir() -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/modelos"))
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/models"))
 }
 
 fn model_installed() -> bool {
@@ -43,8 +43,8 @@ impl Scenario {
         fs::create_dir_all(dir.join("dados")).expect("cria a pasta de dados");
         if with_model && model_installed() {
             #[cfg(unix)]
-            std::os::unix::fs::symlink(models_repo_dir(), dir.join("dados").join("modelos"))
-                .expect("liga a pasta de modelos");
+            std::os::unix::fs::symlink(models_repo_dir(), dir.join("dados").join("models"))
+                .expect("liga the model folder");
         }
         Self {
             dir,
@@ -61,35 +61,35 @@ impl Scenario {
             .args(args)
             .current_dir(&self.dir)
             .env_clear()
-            .env("POPH_DADOS_DIRETORIO", self.data_dir())
-            .env("POPH_CHAVE_CIFRA", CIPHER_KEY)
+            .env("POPH_DATA_DIRECTORY", self.data_dir())
+            .env("POPH_CIPHER_KEY", CIPHER_KEY)
             .env("ANTIGRAVITY_API_KEY", LLM_SENTINEL)
             .output()
             .expect("executa o poph")
     }
 
     fn ok_json(&self, args: &[&str]) -> Value {
-        let saida = self.poph(args);
+        let output = self.poph(args);
         assert!(
-            saida.status.success(),
+            output.status.success(),
             "`poph {}` falhou: {}",
             args.join(" "),
-            String::from_utf8_lossy(&saida.stderr)
+            String::from_utf8_lossy(&output.stderr)
         );
-        let texto = String::from_utf8_lossy(&saida.stdout);
-        serde_json::from_str(&texto).unwrap_or_else(|error| {
-            panic!("saída não é JSON ({error}): {texto}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        serde_json::from_str(&text).unwrap_or_else(|error| {
+            panic!("output is not JSON ({error}): {text}");
         })
     }
 
     fn failure(&self, args: &[&str]) -> String {
-        let saida = self.poph(args);
+        let output = self.poph(args);
         assert!(
-            !saida.status.success(),
+            !output.status.success(),
             "`poph {}` devia falhar",
             args.join(" ")
         );
-        String::from_utf8_lossy(&saida.stderr).into_owned()
+        String::from_utf8_lossy(&output.stderr).into_owned()
     }
 
     fn open_store(&self) -> Store {
@@ -104,7 +104,7 @@ impl Scenario {
         self.open_store()
             .orgs()
             .by_slug(slug)
-            .expect("org do cenário")
+            .expect("scenario org")
             .id
     }
 }
@@ -128,7 +128,7 @@ fn seed_origin(scenario: &Scenario) {
         "--if-match",
         "1",
         "--config-json",
-        "{\"retencao\":{\"dias\":7}}",
+        "{\"retention\":{\"days\":7}}",
         "--json",
     ]);
     scenario.ok_json(&[
@@ -172,7 +172,7 @@ fn seed_origin(scenario: &Scenario) {
         "product",
         "create",
         "--name",
-        "Dedetização de baratas",
+        "Cockroach disinfestation",
         "--slug",
         "dedetizacao-de-baratas",
         "--category",
@@ -207,7 +207,7 @@ fn seed_origin(scenario: &Scenario) {
         "--title",
         "Prazo de entrega",
         "--content",
-        "O prazo é de 5 dias úteis.",
+        "The deadline is 5 business days.",
         "--json",
     ]);
     scenario.ok_json(&[
@@ -242,7 +242,7 @@ fn seed_origin(scenario: &Scenario) {
     let prompt = scenario.dir.join("prompt.md");
     fs::write(
         &prompt,
-        "# Identidade\n\nVocê é a Bia, da Dedetizadora Exemplo.\n",
+        "# Identity\n\nYou are Bia, from Example Pest Control.\n",
     )
     .expect("grava o prompt");
     scenario.ok_json(&[
@@ -273,7 +273,7 @@ fn seed_origin(scenario: &Scenario) {
             serde_json::json!({"instancia": "bia"}),
             Some(blob),
         )
-        .expect("cria a integração");
+        .expect("creates the integration");
 
     let conversation = store
         .conversations()
@@ -282,8 +282,8 @@ fn seed_origin(scenario: &Scenario) {
             NewConversation {
                 agent_id: agent,
                 integration_id: None,
-                canal: "test".to_owned(),
-                peer_externo: None,
+                channel: "test".to_owned(),
+                external_peer: None,
                 target_department: None,
             },
         )
@@ -303,11 +303,11 @@ fn seed_origin(scenario: &Scenario) {
                 conversation_id: conversation.id,
                 direction: Direction::Inbound,
                 role: Role::User,
-                texto: "Qual o prazo? Segue o comprovante.".to_owned(),
+                text: "What is the deadline? The receipt follows.".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
             &[NewChannelAttachment {
@@ -320,7 +320,7 @@ fn seed_origin(scenario: &Scenario) {
                 extraction_status: "skipped",
             }],
         )
-        .expect("grava a mensagem com anexo");
+        .expect("writes the message with an attachment");
     let turn = store
         .turns()
         .start(org, conversation.id, Some(agent))
@@ -341,11 +341,11 @@ fn seed_origin(scenario: &Scenario) {
                 conversation_id: conversation.id,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                texto: "O prazo é de 5 dias úteis.".to_owned(),
+                text: "The deadline is 5 business days.".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: Some(turn.id),
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
         )
@@ -358,11 +358,11 @@ fn seed_origin(scenario: &Scenario) {
                 conversation_id: conversation.id,
                 turn_id: turn.id,
                 seq: 1,
-                tipo: "text".to_owned(),
-                content_json: "{\"text\":\"O prazo é de 5 dias úteis.\"}".to_owned(),
+                kind: "text".to_owned(),
+                content_json: "{\"text\":\"The deadline is 5 business days.\"}".to_owned(),
             },
         )
-        .expect("enfileira a saída");
+        .expect("enqueues the output");
 }
 
 fn compare_snapshots(origin: &OrgSnapshot, destination: &OrgSnapshot) {
@@ -378,7 +378,7 @@ fn compare_snapshots(origin: &OrgSnapshot, destination: &OrgSnapshot) {
             .iter()
             .map(|row| normalize(table, row))
             .collect();
-        assert_eq!(expected, obtained, "conteúdo da tabela `{table}`");
+        assert_eq!(expected, obtained, "content of table `{table}`");
     }
 }
 
@@ -388,7 +388,7 @@ fn normalize(table: &str, row: &Value) -> Value {
     }
     let mut row = row.clone();
     if let Some(object) = row.as_object_mut() {
-        for field in ["tem_segredo", "segredos_campos"] {
+        for field in ["has_secret", "secret_fields"] {
             object.remove(field);
         }
     }
@@ -417,7 +417,7 @@ fn compare_blobs(
             }
         }
     }
-    assert!(!hashes.is_empty(), "o cenário devia ter blobs");
+    assert!(!hashes.is_empty(), "the scenario should have blobs");
     for sha in hashes {
         let original = fs::read(
             origin
@@ -426,7 +426,7 @@ fn compare_blobs(
                 .join(origin_org.to_string())
                 .join(&sha),
         )
-        .expect("lê o blob original");
+        .expect("reads the original blob");
         let copy = fs::read(
             destination
                 .data_dir()
@@ -434,8 +434,8 @@ fn compare_blobs(
                 .join(destination_org.to_string())
                 .join(&sha),
         )
-        .expect("lê o blob importado");
-        assert_eq!(original, copy, "conteúdo do blob {sha}");
+        .expect("reads the imported blob");
+        assert_eq!(original, copy, "content of blob {sha}");
         assert_eq!(
             poph_files::blob::sha256_hex(&copy),
             sha,
@@ -462,37 +462,40 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         &origin.slug,
         "--out",
         file.to_str().expect("caminho"),
-        "--com-conversas",
+        "--with-conversations",
         "--json",
     ]);
-    assert_eq!(report["versao_relatorio"], 1);
-    assert_eq!(report["com_conversas"], true);
-    assert!(report["blobs"].as_u64().unwrap() >= 2, "biblioteca + anexo");
-
-    let texto = fs::read_to_string(&file).expect("lê o backup");
+    assert_eq!(report["report_version"], 1);
+    assert_eq!(report["with_conversations"], true);
     assert!(
-        !texto.contains(SECRET_SENTINEL),
+        report["blobs"].as_u64().unwrap() >= 2,
+        "library + attachment"
+    );
+
+    let text = fs::read_to_string(&file).expect("reads the backup");
+    assert!(
+        !text.contains(SECRET_SENTINEL),
         "segredo em claro no arquivo"
     );
-    assert!(!texto.contains(LLM_SENTINEL), "segredo do LLM no arquivo");
-    assert!(!texto.contains("blob_path"), "caminho de blob no arquivo");
-    assert!(!texto.contains("secrets_enc"), "segredo cifrado no arquivo");
-    let document: Value = serde_json::from_str(&texto).expect("JSON do backup");
-    assert_eq!(document["formato"], "poph-backup-org");
-    assert_eq!(document["versao_formato"], 2);
-    assert_eq!(document["org_origem"]["slug"], origin.slug);
-    let integration = &document["tabelas"]["integrations"][0];
+    assert!(!text.contains(LLM_SENTINEL), "segredo do LLM no arquivo");
+    assert!(!text.contains("blob_path"), "caminho de blob no arquivo");
+    assert!(!text.contains("secrets_enc"), "segredo cifrado no arquivo");
+    let document: Value = serde_json::from_str(&text).expect("JSON do backup");
+    assert_eq!(document["format"], "poph-backup-org");
+    assert_eq!(document["format_version"], 2);
+    assert_eq!(document["source_org"]["slug"], origin.slug);
+    let integration = &document["tables"]["integrations"][0];
     assert_eq!(
-        integration["tem_segredo"], true,
-        "a marca de que havia segredo"
+        integration["has_secret"], true,
+        "the mark that there was a secret"
     );
     assert_eq!(
-        integration["segredos_campos"],
+        integration["secret_fields"],
         serde_json::json!(["token"]),
-        "o nome do campo, sem o valor"
+        "the field name, without the value"
     );
 
-    let destination = Scenario::with_model("destino", true);
+    let destination = Scenario::with_model("destination", true);
     let import_report = destination.ok_json(&[
         "--offline",
         "backup",
@@ -500,8 +503,8 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         file.to_str().expect("caminho"),
         "--json",
     ]);
-    assert_eq!(import_report["org"]["criada"], true);
-    assert_eq!(import_report["segredos_a_redigitar"], 1);
+    assert_eq!(import_report["org"]["created"], true);
+    assert_eq!(import_report["secrets_to_reenter"], 1);
     assert_eq!(import_report["org"]["id"], origin_org.to_string());
     compare_snapshots(
         &read_snapshot(&origin, origin_org),
@@ -514,19 +517,16 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         let agent = agent_by_slug(&store, origin_org, "bia");
         let integrations = store
             .list_integrations(origin_org, agent, poph_store::Page::default())
-            .expect("lista integrações");
+            .expect("lists integrations");
         assert_eq!(integrations.len(), 1);
-        assert!(
-            !integrations[0].has_secret,
-            "o segredo não pode ser importado"
-        );
-        assert_eq!(integrations[0].configuracao["instancia"], "bia");
+        assert!(!integrations[0].has_secret, "the secret cannot be imported");
+        assert_eq!(integrations[0].configuration["instancia"], "bia");
     }
 
     if model_installed() {
         assert!(
-            import_report["aviso"].is_null(),
-            "com o modelo instalado não deveria haver aviso: {import_report}"
+            import_report["notice"].is_null(),
+            "with the model installed there should be no warning: {import_report}"
         );
         let search = destination.ok_json(&[
             "--offline",
@@ -543,12 +543,12 @@ fn export_and_import_rebuild_org_in_a_single_file() {
             search["chunks"]
                 .as_array()
                 .is_some_and(|list| !list.is_empty()),
-            "a base importada devia ser buscável: {search}"
+            "the imported base should be searchable: {search}"
         );
     } else {
         assert!(
-            import_report["aviso"].is_string(),
-            "sem modelo, o import termina com aviso: {import_report}"
+            import_report["notice"].is_string(),
+            "without the model, the import ends with a warning: {import_report}"
         );
     }
 
@@ -559,12 +559,12 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         file.to_str().expect("caminho"),
         "--json",
     ]);
-    assert!(refusal.contains("--sobrescrever"), "{refusal}");
-    assert!(refusal.contains("a importação atualizaria"), "{refusal}");
+    assert!(refusal.contains("--overwrite"), "{refusal}");
+    assert!(refusal.contains("the import would update"), "{refusal}");
     assert!(refusal.contains("agents "), "{refusal}");
     assert!(
         refusal.contains(&format!(
-            "{} linha(s)",
+            "{} row(s)",
             import_report["total"].as_u64().expect("total") + 1
         )),
         "a conta inclui a linha da org: {refusal}"
@@ -577,15 +577,15 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "backup",
         "import",
         file.to_str().expect("caminho"),
-        "--sobrescrever",
+        "--overwrite",
         "--json",
     ]);
-    assert_eq!(second["org"]["criada"], false);
+    assert_eq!(second["org"]["created"], false);
     assert_eq!(second["total"], import_report["total"]);
-    for (table, saved) in second["tabelas"].as_object().expect("tabelas") {
+    for (table, saved) in second["tables"].as_object().expect("tables") {
         assert_eq!(
-            saved["inseridas"], 0,
-            "`{table}` duplicou na segunda importação"
+            saved["inserted"], 0,
+            "`{table}` duplicated on the second import"
         );
     }
     compare_snapshots(
@@ -650,16 +650,16 @@ fn importing_into_existing_org_does_not_touch_neighbor_org() {
         "--json",
     ]);
     assert_eq!(import_report["org"]["id"], neighbor.to_string());
-    assert_eq!(import_report["org"]["criada"], false);
+    assert_eq!(import_report["org"]["created"], false);
 
     let error = destination.failure(&["--offline", "org", "show", &origin.slug, "--json"]);
-    assert!(error.contains("não existe org"), "{error}");
+    assert!(error.contains("no org"), "{error}");
 
     let after = read_snapshot(&destination, neighbor);
     assert_eq!(
         after.tables["agents"].len(),
         before.tables["agents"].len() + 1,
-        "um agente importado além do próprio"
+        "one imported agent besides its own"
     );
     let store = destination.open_store();
     assert!(store.agents().by_slug(neighbor, "vizinho").is_ok());
@@ -675,12 +675,12 @@ fn importing_into_existing_org_does_not_touch_neighbor_org() {
     let own = before.tables["agents"]
         .iter()
         .find(|row| row["slug"] == "vizinho")
-        .expect("agente próprio")
+        .expect("own agent")
         .clone();
     let same = after.tables["agents"]
         .iter()
         .find(|row| row["slug"] == "vizinho")
-        .expect("agente próprio depois");
+        .expect("own agent afterwards");
     assert_eq!(&own, same);
 }
 
@@ -698,11 +698,11 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
         file.to_str().expect("caminho"),
         "--json",
     ]);
-    let texto = fs::read_to_string(&file).expect("lê");
+    let text = fs::read_to_string(&file).expect("reads");
 
     let destination = Scenario::new("corrompido-destino");
     let truncated = destination.dir.join("truncado.json");
-    fs::write(&truncated, &texto[..texto.len() / 2]).expect("grava o truncado");
+    fs::write(&truncated, &text[..text.len() / 2]).expect("grava o truncado");
     let error = destination.failure(&[
         "--offline",
         "backup",
@@ -710,12 +710,12 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
         truncated.to_str().expect("caminho"),
         "--json",
     ]);
-    assert!(error.contains("JSON inválido"), "{error}");
+    assert!(error.contains("invalid JSON"), "{error}");
 
-    let mut document: Value = serde_json::from_str(&texto).expect("JSON");
-    document["versao_formato"] = serde_json::json!(99);
+    let mut document: Value = serde_json::from_str(&text).expect("JSON");
+    document["format_version"] = serde_json::json!(99);
     let future = destination.dir.join("futuro.json");
-    fs::write(&future, document.to_string()).expect("grava");
+    fs::write(&future, document.to_string()).expect("records");
     let error = destination.failure(&[
         "--offline",
         "backup",
@@ -723,7 +723,7 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
         future.to_str().expect("caminho"),
         "--json",
     ]);
-    assert!(error.contains("versão de formato"), "{error}");
+    assert!(error.contains("unknown format version"), "{error}");
 
     assert!(
         destination
@@ -750,9 +750,9 @@ fn export_refuses_overwrite_without_flag() {
         file.to_str().expect("caminho"),
         "--json",
     ]);
-    assert!(error.contains("--sobrescrever"), "{error}");
+    assert!(error.contains("--overwrite"), "{error}");
     assert_eq!(
-        fs::read_to_string(&file).expect("lê"),
+        fs::read_to_string(&file).expect("reads"),
         "nao-apague-por-engano"
     );
     origin.ok_json(&[
@@ -762,19 +762,19 @@ fn export_refuses_overwrite_without_flag() {
         &origin.slug,
         "--out",
         file.to_str().expect("caminho"),
-        "--sobrescrever",
+        "--overwrite",
         "--json",
     ]);
     assert!(
         fs::read_to_string(&file)
-            .expect("lê")
+            .expect("reads")
             .contains("poph-backup-org")
     );
 }
 
 #[test]
 fn export_refuses_blob_missing_on_disk() {
-    let origin = Scenario::new("sem-blob");
+    let origin = Scenario::new("without-blob");
     seed_origin(&origin);
     let org = origin.org_by_slug(&origin.slug);
     let snapshot = origin
@@ -794,7 +794,7 @@ fn export_refuses_blob_missing_on_disk() {
     )
     .expect("apaga o blob");
 
-    let file = origin.dir.join("nao-deve-existir.json");
+    let file = origin.dir.join("must-not-exist.json");
     let error = origin.failure(&[
         "--offline",
         "backup",
@@ -806,7 +806,7 @@ fn export_refuses_blob_missing_on_disk() {
     ]);
     assert!(error.contains("Logo da empresa"), "{error}");
     assert!(error.contains(&sha), "{error}");
-    assert!(!file.exists(), "não pode deixar arquivo pela metade");
+    assert!(!file.exists(), "cannot leave a half-written file");
 }
 
 #[test]

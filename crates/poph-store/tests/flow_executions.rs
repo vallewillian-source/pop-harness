@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
 use poph_store::{
-    Agente, ExecutionStart, ExecutionState, FlowTransition, NewAgent, NewConversation, NewOrg, Org,
+    Agent, ExecutionStart, ExecutionState, FlowTransition, NewAgent, NewConversation, NewOrg, Org,
     Store, StoredExecution, TransitionEffect, TransitionEvent, TransitionExtras,
 };
 use poph_types::{
@@ -22,12 +22,14 @@ impl Scenario {
     fn new(label: &str) -> Self {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let folder =
-            std::env::temp_dir().join(format!("poph-execucoes-{label}-{}-{n}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!(
+            "poph-executions-{label}-{}-{n}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).expect("cria a pasta do teste");
+        fs::create_dir_all(&folder).expect("creates the test folder");
         let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-            .expect("abre o banco");
+            .expect("opens the database");
         Self {
             folder,
             store: Some(Arc::new(store)),
@@ -35,15 +37,15 @@ impl Scenario {
     }
 
     fn store(&self) -> &Store {
-        self.store.as_ref().expect("store viva")
+        self.store.as_ref().expect("live store")
     }
 
     fn shared(&self) -> Arc<Store> {
-        Arc::clone(self.store.as_ref().expect("store viva"))
+        Arc::clone(self.store.as_ref().expect("live store"))
     }
 
     fn connection(&self) -> Connection {
-        let conn = Connection::open(self.folder.join("harness.db")).expect("abre para conferir");
+        let conn = Connection::open(self.folder.join("harness.db")).expect("opens to check");
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")
             .expect("pragmas");
         conn
@@ -57,24 +59,24 @@ impl Scenario {
                 slug: slug.to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
     }
 
-    fn agent(&self, org: &Org, slug: &str) -> Agente {
+    fn agent(&self, org: &Org, slug: &str) -> Agent {
         self.store()
             .agents()
             .create(
                 org.id,
                 NewAgent {
-                    name: format!("Agente {slug}"),
+                    name: format!("Agent {slug}"),
                     slug: slug.to_owned(),
                     ..NewAgent::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
     }
 
-    fn case(&self, org: &Org, agent: &Agente) -> (poph_store::Conversa, RecordId) {
+    fn case(&self, org: &Org, agent: &Agent) -> (poph_store::Conversation, RecordId) {
         let conversation = self
             .store()
             .conversations()
@@ -83,53 +85,53 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "console".to_owned(),
-                    peer_externo: Some("cliente-1".to_owned()),
+                    channel: "console".to_owned(),
+                    external_peer: Some("client-1".to_owned()),
                     target_department: None,
                 },
             )
-            .expect("abre a conversa");
+            .expect("opens the conversation");
         let case = self
             .store()
             .cases()
             .by_conversation(org.id, conversation.id)
-            .expect("consulta")
-            .expect("a conversa tem Ficha")
+            .expect("query")
+            .expect("the conversation has a case")
             .id;
         (conversation, case)
     }
 
     fn flow(&self, org: &Org, slug: &str) -> (FlowId, RevisionId) {
         let conn = self.connection();
-        let flow: FlowId = uuid::Uuid::now_v7().to_string().parse().expect("fluxo");
-        let revision: RevisionId = uuid::Uuid::now_v7().to_string().parse().expect("revisão");
+        let flow: FlowId = uuid::Uuid::now_v7().to_string().parse().expect("flow");
+        let revision: RevisionId = uuid::Uuid::now_v7().to_string().parse().expect("revision");
         conn.execute(
-            "INSERT INTO fluxos (id, org_id, slug, nome, descricao, status, rascunho_fonte,
-                                 revisao_atual, version)
+            "INSERT INTO flows (id, org_id, slug, name, description, status, draft_source,
+                                 current_revision, version)
              VALUES (?1, ?2, ?3, ?4, '', 'active', '', 1, 1)",
             rusqlite::params![
                 flow.to_string(),
                 org.id.to_string(),
                 slug,
-                format!("Fluxo {slug}")
+                format!("Flow {slug}")
             ],
         )
-        .expect("fluxo");
+        .expect("flow");
         conn.execute(
-            "INSERT INTO fluxo_revisoes (id, org_id, fluxo_id, numero, fonte, fonte_sha256,
-                                        definicao_json, schema_versao, publicada_em, publicada_por,
-                                        resolucoes_json)
-             VALUES (?1, ?2, ?3, 1, 'fluxo()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
+            "INSERT INTO flow_revisions (id, org_id, flow_id, number, source, source_sha256,
+                                        definition_json, schema_version, published_at, published_by,
+                                        resolutions_json)
+             VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
             rusqlite::params![revision.to_string(), org.id.to_string(), flow.to_string()],
         )
-        .expect("revisão");
+        .expect("revision");
         (flow, revision)
     }
 
     fn open(
         &self,
         org: &Org,
-        agent: &Agente,
+        agent: &Agent,
         case: RecordId,
         flow: FlowId,
         revision: RevisionId,
@@ -137,24 +139,24 @@ impl Scenario {
         self.store()
             .flows()
             .release(org.id, agent.id, flow)
-            .expect("libera o fluxo");
+            .expect("releases the flow");
         self.store()
             .executions()
             .start_execution(
                 org.id,
                 ExecutionStart {
-                    chave_idempotencia: None,
+                    idempotency_key: None,
                     case,
                     flow,
                     revision,
                     actor: EventActor::Agent,
-                    ator_ref: Some("agente-de-teste"),
+                    actor_ref: Some("test-agent"),
                     jev_decision: None,
-                    initial_state: state_initial("coleta"),
+                    initial_state: state_initial("collection"),
                     inbound_effects: Vec::new(),
                 },
             )
-            .expect("abre a execução")
+            .expect("opens the execution")
     }
 }
 
@@ -165,47 +167,45 @@ impl Drop for Scenario {
     }
 }
 
-fn state_initial(etapa: &str) -> ExecutionState {
+fn state_initial(step: &str) -> ExecutionState {
     ExecutionState {
         status: ExecutionStatus::Active,
-        no_atual: etapa.to_owned(),
-        dados_json: "{}".to_owned(),
+        current_node: step.to_owned(),
+        data_json: "{}".to_owned(),
         acting_actors: Vec::new(),
         result: None,
         reason: None,
     }
 }
 
-fn transition_partial(etapa: &str) -> FlowTransition {
+fn transition_partial(step: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
-            no_atual: etapa.to_owned(),
-            dados_json: format!("{{\"{etapa}\":{{\"endereco\":\"Rua das Flores, 10\"}}}}"),
+            current_node: step.to_owned(),
+            data_json: format!("{{\"{step}\":{{\"address\":\"10 Flower Street\"}}}}"),
             acting_actors: vec![ActionActor::Agent],
             result: None,
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::FieldsFilled,
-                ator_tipo: EventActor::Agent,
-                payload_json: format!(
-                    "{{\"etapa\":\"{etapa}\",\"campos\":{{\"endereco\":\"x\"}}}}"
-                ),
+                kind: RecordEventKind::FieldsFilled,
+                actor_kind: EventActor::Agent,
+                payload_json: format!("{{\"step\":\"{step}\",\"fields\":{{\"address\":\"x\"}}}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::ActionExecuted,
-                ator_tipo: EventActor::Agent,
+                kind: RecordEventKind::ActionExecuted,
+                actor_kind: EventActor::Agent,
                 payload_json: format!(
-                    "{{\"etapa\":\"{etapa}\",\"acao\":\"registrar\",\"parcial\":true}}"
+                    "{{\"step\":\"{step}\",\"action\":\"register\",\"parcial\":true}}"
                 ),
             },
         ],
         effects: vec![TransitionEffect {
-            key: format!("acao:{etapa}.registrar/0"),
-            tipo: "mensagem_ao_cliente".to_owned(),
-            payload_json: "{\"texto\":\"Recebi seu endereço\"}".to_owned(),
+            key: format!("action:{step}.register/0"),
+            kind: "message_to_customer".to_owned(),
+            payload_json: "{\"text\":\"I received your address\"}".to_owned(),
         }],
         closes_service: false,
         repeated: false,
@@ -213,33 +213,31 @@ fn transition_partial(etapa: &str) -> FlowTransition {
     }
 }
 
-fn transition_advance(de: &str, para: &str) -> FlowTransition {
+fn transition_advance(of: &str, to: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Active,
-            no_atual: para.to_owned(),
-            dados_json: format!(
-                "{{\"{de}\":{{\"endereco\":\"Rua das Flores, 10\"}},\"{para}\":{{}}}}"
-            ),
+            current_node: to.to_owned(),
+            data_json: format!("{{\"{of}\":{{\"address\":\"10 Flower Street\"}},\"{to}\":{{}}}}"),
             acting_actors: Vec::new(),
             result: None,
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::ActionExecuted,
-                ator_tipo: EventActor::Attendant,
-                payload_json: format!("{{\"etapa\":\"{de}\",\"acao\":\"confirmar\"}}"),
+                kind: RecordEventKind::ActionExecuted,
+                actor_kind: EventActor::Attendant,
+                payload_json: format!("{{\"step\":\"{of}\",\"action\":\"confirm\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::StepCompleted,
-                ator_tipo: EventActor::System,
-                payload_json: format!("{{\"etapa\":\"{de}\",\"acao\":\"confirmar\"}}"),
+                kind: RecordEventKind::StepCompleted,
+                actor_kind: EventActor::System,
+                payload_json: format!("{{\"step\":\"{of}\",\"action\":\"confirm\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::StepEntered,
-                ator_tipo: EventActor::System,
-                payload_json: format!("{{\"etapa\":\"{para}\"}}"),
+                kind: RecordEventKind::StepEntered,
+                actor_kind: EventActor::System,
+                payload_json: format!("{{\"step\":\"{to}\"}}"),
             },
         ],
         effects: Vec::new(),
@@ -249,26 +247,26 @@ fn transition_advance(de: &str, para: &str) -> FlowTransition {
     }
 }
 
-fn transition_completes(de: &str) -> FlowTransition {
+fn transition_completes(of: &str) -> FlowTransition {
     FlowTransition {
         new_state: ExecutionState {
             status: ExecutionStatus::Completed,
-            no_atual: "concluida".to_owned(),
-            dados_json: format!("{{\"{de}\":{{\"endereco\":\"Rua das Flores, 10\"}}}}"),
+            current_node: "completed".to_owned(),
+            data_json: format!("{{\"{of}\":{{\"address\":\"10 Flower Street\"}}}}"),
             acting_actors: Vec::new(),
-            result: Some("Visita agendada".to_owned()),
+            result: Some("Visit scheduled".to_owned()),
             reason: None,
         },
         events: vec![
             TransitionEvent {
-                tipo: RecordEventKind::StepCompleted,
-                ator_tipo: EventActor::System,
-                payload_json: format!("{{\"etapa\":\"{de}\"}}"),
+                kind: RecordEventKind::StepCompleted,
+                actor_kind: EventActor::System,
+                payload_json: format!("{{\"step\":\"{of}\"}}"),
             },
             TransitionEvent {
-                tipo: RecordEventKind::ExecutionCompleted,
-                ator_tipo: EventActor::System,
-                payload_json: "{\"resultado\":\"Visita agendada\"}".to_owned(),
+                kind: RecordEventKind::ExecutionCompleted,
+                actor_kind: EventActor::System,
+                payload_json: "{\"result\":\"Visit scheduled\"}".to_owned(),
             },
         ],
         effects: Vec::new(),
@@ -284,14 +282,14 @@ fn without_extras() -> TransitionExtras<'static> {
 
 fn status_of_case(scenario: &Scenario, org: &Org, case: RecordId) -> RecordStatus {
     let conn = scenario.connection();
-    let texto: String = conn
+    let text: String = conn
         .query_row(
-            "SELECT status FROM fichas WHERE org_id = ?1 AND id = ?2",
+            "SELECT status FROM cases WHERE org_id = ?1 AND id = ?2",
             rusqlite::params![org.id.to_string(), case.to_string()],
             |row| row.get(0),
         )
-        .expect("status da ficha");
-    RecordStatus::from_text(&texto).expect("situação conhecida")
+        .expect("case status");
+    RecordStatus::from_text(&text).expect("known situation")
 }
 
 fn total(scenario: &Scenario, table: &str, org: &Org) -> i64 {
@@ -301,21 +299,21 @@ fn total(scenario: &Scenario, table: &str, org: &Org) -> i64 {
         rusqlite::params![org.id.to_string()],
         |row| row.get(0),
     )
-    .expect("conta")
+    .expect("counts")
 }
 
 #[test]
 fn start_writes_execution_first_step_event_and_entry_effects() {
-    let scenario = Scenario::new("iniciar");
+    let scenario = Scenario::new("start");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     scenario
         .store()
         .flows()
         .release(org.id, agent.id, flow)
-        .expect("libera");
+        .expect("releases");
 
     let stored = scenario
         .store()
@@ -323,47 +321,47 @@ fn start_writes_execution_first_step_event_and_entry_effects() {
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow,
                 revision,
                 actor: EventActor::Jev,
-                ator_ref: Some("jev"),
+                actor_ref: Some("jev"),
                 jev_decision: Some(poph_store::JevDecision {
-                    choice: "agendar_visita",
+                    choice: "schedule_visit",
                     confidence: Some(0.93),
                 }),
-                initial_state: state_initial("coleta"),
+                initial_state: state_initial("collection"),
                 inbound_effects: vec![TransitionEffect {
-                    key: "etapa:coleta/0".to_owned(),
-                    tipo: "mensagem_ao_cliente".to_owned(),
-                    payload_json: "{\"texto\":\"Vamos agendar sua visita\"}".to_owned(),
+                    key: "etapa:collection/0".to_owned(),
+                    kind: "message_to_customer".to_owned(),
+                    payload_json: "{\"text\":\"Let us schedule your visit\"}".to_owned(),
                 }],
             },
         )
-        .expect("inicia");
+        .expect("starts");
 
     assert_eq!(stored.execution.status, ExecutionStatus::Active);
-    assert_eq!(stored.execution.no_atual, "coleta");
-    assert_eq!(stored.execution.ficha_id, case);
-    assert_eq!(stored.execution.revisao_id, revision);
+    assert_eq!(stored.execution.current_node, "collection");
+    assert_eq!(stored.execution.case_id, case);
+    assert_eq!(stored.execution.revision_id, revision);
     assert_eq!(stored.execution.version, 1);
-    assert_eq!(stored.execution.finalizada_em, None);
+    assert_eq!(stored.execution.finished_at, None);
     assert!(!stored.closed_service);
     assert!(!stored.repeated);
 
     assert_eq!(stored.events.len(), 1);
-    assert_eq!(stored.events[0].tipo, RecordEventKind::FlowStarted);
-    assert_eq!(stored.events[0].ator_tipo, EventActor::Jev);
-    assert_eq!(stored.events[0].ator_ref.as_deref(), Some("jev"));
+    assert_eq!(stored.events[0].kind, RecordEventKind::FlowStarted);
+    assert_eq!(stored.events[0].actor_kind, EventActor::Jev);
+    assert_eq!(stored.events[0].actor_ref.as_deref(), Some("jev"));
     assert!(
-        stored.events[0].payload_json.contains("agendar_visita"),
-        "o evento cita o fluxo: {}",
+        stored.events[0].payload_json.contains("schedule_visit"),
+        "the event mentions the flow: {}",
         stored.events[0].payload_json
     );
     assert!(
         stored.events[0].payload_json.contains("0.93"),
-        "o evento cita a confiança do Jev: {}",
+        "the event mentions the Jev confidence: {}",
         stored.events[0].payload_json
     );
 
@@ -371,32 +369,32 @@ fn start_writes_execution_first_step_event_and_entry_effects() {
         .store()
         .executions()
         .stages(org.id, stored.execution.id)
-        .expect("etapas");
+        .expect("stages");
     assert_eq!(stages.len(), 1);
-    assert_eq!(stages[0].no_id, "coleta");
-    assert_eq!(stages[0].ordem, 1);
+    assert_eq!(stages[0].node_id, "collection");
+    assert_eq!(stages[0].order, 1);
     assert_eq!(stages[0].status, StepStatus::Pending);
-    assert_eq!(stages[0].concluiu_em, None);
+    assert_eq!(stages[0].completed_at, None);
 
     assert_eq!(stored.effects.len(), 1);
     let effects = scenario
         .store()
         .executions()
         .effects(org.id, stored.execution.id)
-        .expect("efeitos");
+        .expect("effects");
     assert_eq!(effects.len(), 1);
-    assert_eq!(effects[0].key, "etapa:coleta/0");
+    assert_eq!(effects[0].key, "etapa:collection/0");
     assert_eq!(effects[0].state, EffectState::Pending);
     assert_eq!(effects[0].attempts, 0);
 }
 
 #[test]
 fn transition_writes_state_step_event_and_effect_in_one_write() {
-    let scenario = Scenario::new("transicao");
+    let scenario = Scenario::new("transition");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
     let partial = scenario
@@ -406,12 +404,12 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
             org.id,
             opened.execution.id,
             opened.execution.version,
-            &transition_partial("coleta"),
-            "chave-parcial",
+            &transition_partial("collection"),
+            "partial-key",
             without_extras(),
         )
-        .expect("aplica a parcial");
-    assert_eq!(partial.execution.no_atual, "coleta");
+        .expect("applies the partial");
+    assert_eq!(partial.execution.current_node, "collection");
     assert_eq!(partial.execution.version, 2);
     assert_eq!(partial.execution.status, ExecutionStatus::Active);
     assert_eq!(partial.events.len(), 2);
@@ -421,23 +419,23 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
         .store()
         .executions()
         .stages(org.id, opened.execution.id)
-        .expect("etapas");
-    assert_eq!(stages.len(), 1, "não entrou em etapa nova");
+        .expect("stages");
+    assert_eq!(stages.len(), 1, "did not enter a new stage");
     assert_eq!(stages[0].status, StepStatus::Partial);
     assert_eq!(stages[0].acting_actors, vec![ActionActor::Agent]);
     assert!(
-        stages[0].dados_json.contains("Rua das Flores"),
-        "campos da etapa"
+        stages[0].data_json.contains("10 Flower Street"),
+        "stage fields"
     );
 
     let effects = scenario
         .store()
         .executions()
         .effects(org.id, opened.execution.id)
-        .expect("efeitos");
+        .expect("effects");
     assert_eq!(effects.len(), 1);
-    assert_eq!(effects[0].key, "acao:coleta.registrar/0");
-    assert_eq!(effects[0].tipo, "mensagem_ao_cliente");
+    assert_eq!(effects[0].key, "action:collection.register/0");
+    assert_eq!(effects[0].kind, "message_to_customer");
     assert_eq!(effects[0].state, EffectState::Pending);
 
     let advanced = scenario
@@ -447,49 +445,52 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
             org.id,
             opened.execution.id,
             partial.execution.version,
-            &transition_advance("coleta", "confirmacao"),
-            "chave-avanca",
+            &transition_advance("collection", "confirmation"),
+            "advance-key",
             without_extras(),
         )
-        .expect("aplica o avanço");
-    assert_eq!(advanced.execution.no_atual, "confirmacao");
+        .expect("applies the advance");
+    assert_eq!(advanced.execution.current_node, "confirmation");
     assert_eq!(advanced.execution.version, 3);
 
     let stages = scenario
         .store()
         .executions()
         .stages(org.id, opened.execution.id)
-        .expect("etapas");
-    assert_eq!(stages.len(), 2, "a etapa nova abre uma entrada");
-    assert_eq!(stages[0].no_id, "coleta");
+        .expect("stages");
+    assert_eq!(stages.len(), 2, "the new stage opens an entry");
+    assert_eq!(stages[0].node_id, "collection");
     assert_eq!(stages[0].status, StepStatus::Completed);
     assert!(
-        stages[0].concluiu_em.is_some(),
-        "etapa concluída tem carimbo"
+        stages[0].completed_at.is_some(),
+        "completed stage has a stamp"
     );
-    assert_eq!(stages[1].no_id, "confirmacao");
-    assert_eq!(stages[1].ordem, 2);
+    assert_eq!(stages[1].node_id, "confirmation");
+    assert_eq!(stages[1].order, 2);
     assert_eq!(stages[1].status, StepStatus::Pending);
 
     let events = scenario
         .store()
         .cases()
         .events(org.id, case, None, 100)
-        .expect("eventos");
-    let seqs: Vec<i64> = events.iter().map(|evento| evento.seq).collect();
+        .expect("events");
+    let seqs: Vec<i64> = events.iter().map(|event| event.seq).collect();
     let expected_value: Vec<i64> = (1..=seqs.len() as i64).collect();
-    assert_eq!(seqs, expected_value, "seq contínuo de 1 até o fim");
+    assert_eq!(
+        seqs, expected_value,
+        "sequence continuous from 1 to the end"
+    );
     assert_eq!(
         events
             .iter()
-            .filter(|evento| evento.tipo == RecordEventKind::StepCompleted)
+            .filter(|event| event.kind == RecordEventKind::StepCompleted)
             .count(),
         1
     );
     assert_eq!(
         events
             .iter()
-            .filter(|evento| evento.tipo == RecordEventKind::StepEntered)
+            .filter(|event| event.kind == RecordEventKind::StepEntered)
             .count(),
         1
     );
@@ -497,21 +498,21 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
 
 #[test]
 fn failure_midway_leaves_no_event_without_state() {
-    let scenario = Scenario::new("atômica");
+    let scenario = Scenario::new("atomic");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
-    let events_before = total(&scenario, "ficha_eventos", &org);
-    let steps_before = total(&scenario, "fluxo_execucao_etapas", &org);
-    let effects_before = total(&scenario, "fluxo_efeitos", &org);
+    let events_before = total(&scenario, "case_events", &org);
+    let steps_before = total(&scenario, "flow_execution_steps", &org);
+    let effects_before = total(&scenario, "flow_effects", &org);
 
-    let mut quebrada = transition_advance("coleta", "confirmacao");
-    quebrada.effects.push(TransitionEffect {
-        key: "acao:coleta.confirmar/0".to_owned(),
-        tipo: "tipo_que_a_coluna_recusa".to_owned(),
+    let mut broken = transition_advance("collection", "confirmation");
+    broken.effects.push(TransitionEffect {
+        key: "action:collection.confirm/0".to_owned(),
+        kind: "kind_refused_by_the_column".to_owned(),
         payload_json: "{}".to_owned(),
     });
     let error = scenario
@@ -521,34 +522,31 @@ fn failure_midway_leaves_no_event_without_state() {
             org.id,
             opened.execution.id,
             opened.execution.version,
-            &quebrada,
-            "chave-quebrada",
+            &broken,
+            "broken-key",
             without_extras(),
         )
-        .expect_err("a transição falha no efeito");
+        .expect_err("the transition fails on the effect");
     assert!(
         matches!(
             error,
             poph_store::StoreError::Domain(DomainError::Validation { field, .. })
-                if field == "fluxo_efeitos"
+                if field == "flow_effects"
         ),
-        "erro do CHECK do tipo do efeito: {error:?}"
+        "error from the effect kind CHECK: {error:?}"
     );
 
     let later = scenario
         .store()
         .executions()
         .get(org.id, opened.execution.id)
-        .expect("lê a execução");
+        .expect("reads the execution");
     assert_eq!(later.version, opened.execution.version);
-    assert_eq!(later.no_atual, "coleta");
+    assert_eq!(later.current_node, "collection");
     assert_eq!(later.status, ExecutionStatus::Active);
-    assert_eq!(total(&scenario, "ficha_eventos", &org), events_before);
-    assert_eq!(
-        total(&scenario, "fluxo_execucao_etapas", &org),
-        steps_before
-    );
-    assert_eq!(total(&scenario, "fluxo_efeitos", &org), effects_before);
+    assert_eq!(total(&scenario, "case_events", &org), events_before);
+    assert_eq!(total(&scenario, "flow_execution_steps", &org), steps_before);
+    assert_eq!(total(&scenario, "flow_effects", &org), effects_before);
 
     let certa = scenario
         .store()
@@ -557,22 +555,22 @@ fn failure_midway_leaves_no_event_without_state() {
             org.id,
             opened.execution.id,
             opened.execution.version,
-            &transition_advance("coleta", "confirmacao"),
-            "chave-quebrada",
+            &transition_advance("collection", "confirmation"),
+            "broken-key",
             without_extras(),
         )
-        .expect("a chave não foi marcada pela transição que falhou");
-    assert_eq!(certa.execution.no_atual, "confirmacao");
+        .expect("the key was not marked by the failed transition");
+    assert_eq!(certa.execution.current_node, "confirmation");
     assert!(!certa.repeated);
 }
 
 #[test]
 fn old_version_gets_412_and_changes_nothing() {
-    let scenario = Scenario::new("versao");
+    let scenario = Scenario::new("version");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
     let first = scenario
@@ -582,11 +580,11 @@ fn old_version_gets_412_and_changes_nothing() {
             org.id,
             opened.execution.id,
             1,
-            &transition_partial("coleta"),
-            "chave-1",
+            &transition_partial("collection"),
+            "key-1",
             without_extras(),
         )
-        .expect("a primeira vence");
+        .expect("the first one wins");
     assert_eq!(first.execution.version, 2);
 
     let error = scenario
@@ -596,11 +594,11 @@ fn old_version_gets_412_and_changes_nothing() {
             org.id,
             opened.execution.id,
             1,
-            &transition_partial("coleta"),
-            "chave-2",
+            &transition_partial("collection"),
+            "key-2",
             without_extras(),
         )
-        .expect_err("versão velha é recusada");
+        .expect_err("an old version is refused");
     match error {
         poph_store::StoreError::Domain(DomainError::VersionConflict {
             expected, current, ..
@@ -608,11 +606,11 @@ fn old_version_gets_412_and_changes_nothing() {
             assert_eq!(expected, 1);
             assert_eq!(current, 2);
         }
-        another => panic!("esperado conflito de versão, veio {another:?}"),
+        another => panic!("expected version conflict, got {another:?}"),
     }
     assert_eq!(
         DomainError::VersionConflict {
-            entity: "execução de fluxo",
+            entity: "flow execution",
             id: opened.execution.id.to_string(),
             expected: 1,
             current: 2,
@@ -625,30 +623,30 @@ fn old_version_gets_412_and_changes_nothing() {
         .store()
         .executions()
         .get(org.id, opened.execution.id)
-        .expect("lê");
+        .expect("reads");
     assert_eq!(later.version, 2);
     let events = scenario
         .store()
         .cases()
         .events(org.id, case, None, 100)
-        .expect("eventos");
+        .expect("events");
     assert_eq!(
         events
             .iter()
-            .filter(|evento| evento.tipo == RecordEventKind::ActionExecuted)
+            .filter(|event| event.kind == RecordEventKind::ActionExecuted)
             .count(),
         1,
-        "a recusa não grava evento"
+        "the refusal does not record an event"
     );
 }
 
 #[test]
 fn repeating_key_returns_outcome_without_duplicating_event_nor_effect() {
-    let scenario = Scenario::new("repetida");
+    let scenario = Scenario::new("repeated");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
     let first = scenario
@@ -658,14 +656,14 @@ fn repeating_key_returns_outcome_without_duplicating_event_nor_effect() {
             org.id,
             opened.execution.id,
             opened.execution.version,
-            &transition_partial("coleta"),
-            "chave-repetida",
+            &transition_partial("collection"),
+            "repeated-key",
             without_extras(),
         )
-        .expect("a primeira aplica");
+        .expect("the first one applies");
     assert!(!first.repeated);
-    let events_before = total(&scenario, "ficha_eventos", &org);
-    let effects_before = total(&scenario, "fluxo_efeitos", &org);
+    let events_before = total(&scenario, "case_events", &org);
+    let effects_before = total(&scenario, "flow_effects", &org);
 
     let repeated_item = scenario
         .store()
@@ -674,17 +672,17 @@ fn repeating_key_returns_outcome_without_duplicating_event_nor_effect() {
             org.id,
             opened.execution.id,
             opened.execution.version,
-            &transition_partial("coleta"),
-            "chave-repetida",
+            &transition_partial("collection"),
+            "repeated-key",
             without_extras(),
         )
-        .expect("repetir não é erro");
-    assert!(repeated_item.repeated, "marcada como repetida");
+        .expect("repeating is not an error");
+    assert!(repeated_item.repeated, "marked as repeated");
     assert_eq!(repeated_item.execution.version, first.execution.version);
     assert!(repeated_item.events.is_empty());
     assert!(repeated_item.effects.is_empty());
-    assert_eq!(total(&scenario, "ficha_eventos", &org), events_before);
-    assert_eq!(total(&scenario, "fluxo_efeitos", &org), effects_before);
+    assert_eq!(total(&scenario, "case_events", &org), events_before);
+    assert_eq!(total(&scenario, "flow_effects", &org), effects_before);
 
     let from_engine = scenario
         .store()
@@ -694,33 +692,33 @@ fn repeating_key_returns_outcome_without_duplicating_event_nor_effect() {
             opened.execution.id,
             first.execution.version,
             &FlowTransition {
-                new_state: state_initial("coleta"),
+                new_state: state_initial("collection"),
                 events: Vec::new(),
                 effects: Vec::new(),
                 closes_service: false,
                 repeated: true,
                 rule_error: false,
             },
-            "outra-chave",
+            "other-key",
             without_extras(),
         )
-        .expect("repetida do motor");
+        .expect("engine repeat");
     assert!(from_engine.repeated);
-    assert_eq!(total(&scenario, "ficha_eventos", &org), events_before);
+    assert_eq!(total(&scenario, "case_events", &org), events_before);
 }
 
 #[test]
 fn start_refused_with_closed_case() {
-    let scenario = Scenario::new("ficha-fechada");
+    let scenario = Scenario::new("closed-case");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     scenario
         .store()
         .flows()
         .release(org.id, agent.id, flow)
-        .expect("libera");
+        .expect("releases");
 
     scenario
         .store()
@@ -731,7 +729,7 @@ fn start_refused_with_closed_case() {
             conversation.version,
             "token".to_owned(),
         )
-        .expect("fecha");
+        .expect("closes");
     assert_eq!(status_of_case(&scenario, &org, case), RecordStatus::Closed);
 
     let error = scenario
@@ -740,18 +738,18 @@ fn start_refused_with_closed_case() {
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow,
                 revision,
                 actor: EventActor::Agent,
-                ator_ref: None,
+                actor_ref: None,
                 jev_decision: None,
-                initial_state: state_initial("coleta"),
+                initial_state: state_initial("collection"),
                 inbound_effects: Vec::new(),
             },
         )
-        .expect_err("Ficha fechada recusa execução nova");
+        .expect_err("a closed case refuses a new execution");
     assert!(
         matches!(
             error,
@@ -763,11 +761,11 @@ fn start_refused_with_closed_case() {
 
 #[test]
 fn start_refused_with_unreleased_flow() {
-    let scenario = Scenario::new("nao-liberado");
+    let scenario = Scenario::new("not-released");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
 
     let error = scenario
         .store()
@@ -775,45 +773,45 @@ fn start_refused_with_unreleased_flow() {
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow,
                 revision,
                 actor: EventActor::Agent,
-                ator_ref: None,
+                actor_ref: None,
                 jev_decision: None,
-                initial_state: state_initial("coleta"),
+                initial_state: state_initial("collection"),
                 inbound_effects: Vec::new(),
             },
         )
-        .expect_err("sem permissão não abre");
+        .expect_err("without permission it does not open");
     match error {
-        poph_store::StoreError::Domain(DomainError::FlowNotAllowed { fluxo_id, agent_id }) => {
-            assert_eq!(fluxo_id, flow.to_string());
+        poph_store::StoreError::Domain(DomainError::FlowNotAllowed { flow_id, agent_id }) => {
+            assert_eq!(flow_id, flow.to_string());
             assert_eq!(agent_id, agent.id.to_string());
         }
-        another => panic!("esperado fluxo não liberado, veio {another:?}"),
+        another => panic!("expected flow not released, got {another:?}"),
     }
 }
 
 #[test]
 fn start_refused_with_inactive_flow() {
-    let scenario = Scenario::new("inativo");
+    let scenario = Scenario::new("inactive");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     scenario
         .store()
         .flows()
         .release(org.id, agent.id, flow)
-        .expect("libera");
+        .expect("releases");
     let conn = scenario.connection();
     conn.execute(
-        "UPDATE fluxos SET status = 'inactive' WHERE org_id = ?1 AND id = ?2",
+        "UPDATE flows SET status = 'inactive' WHERE org_id = ?1 AND id = ?2",
         rusqlite::params![org.id.to_string(), flow.to_string()],
     )
-    .expect("inativa o fluxo");
+    .expect("deactivates the flow");
 
     let error = scenario
         .store()
@@ -821,34 +819,34 @@ fn start_refused_with_inactive_flow() {
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow,
                 revision,
                 actor: EventActor::Agent,
-                ator_ref: None,
+                actor_ref: None,
                 jev_decision: None,
-                initial_state: state_initial("coleta"),
+                initial_state: state_initial("collection"),
                 inbound_effects: Vec::new(),
             },
         )
-        .expect_err("fluxo inativo não abre");
+        .expect_err("an inactive flow does not open");
     match error {
         poph_store::StoreError::Domain(DomainError::Conflict { entity, reason, .. }) => {
-            assert_eq!(entity, "fluxo");
-            assert!(reason.contains("inativo"), "motivo: {reason}");
+            assert_eq!(entity, "flow");
+            assert!(reason.contains("inactive"), "reason: {reason}");
         }
-        another => panic!("esperado conflito de fluxo inativo, veio {another:?}"),
+        another => panic!("expected inactive flow conflict, got {another:?}"),
     }
 }
 
 #[test]
 fn start_refused_with_second_active_execution() {
-    let scenario = Scenario::new("segunda");
+    let scenario = Scenario::new("second");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
     let error = scenario
@@ -857,34 +855,34 @@ fn start_refused_with_second_active_execution() {
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow,
                 revision,
                 actor: EventActor::Agent,
-                ator_ref: None,
+                actor_ref: None,
                 jev_decision: None,
-                initial_state: state_initial("coleta"),
+                initial_state: state_initial("collection"),
                 inbound_effects: Vec::new(),
             },
         )
-        .expect_err("uma execução ativa por Ficha (PRD L6)");
+        .expect_err("one active execution per case (PRD L6)");
     match error {
         poph_store::StoreError::Domain(DomainError::ExecutionAlreadyActive {
-            ficha_id,
-            execucao_id,
+            case_id,
+            execution_id,
         }) => {
-            assert_eq!(ficha_id, case.to_string());
-            assert_eq!(execucao_id, opened.execution.id.to_string());
+            assert_eq!(case_id, case.to_string());
+            assert_eq!(execution_id, opened.execution.id.to_string());
         }
-        another => panic!("esperado execução já ativa, veio {another:?}"),
+        another => panic!("expected execution already active, got {another:?}"),
     }
     assert_eq!(
         scenario
             .store()
             .executions()
             .from_case(org.id, case, 10)
-            .expect("histórico")
+            .expect("history")
             .len(),
         1
     );
@@ -892,11 +890,11 @@ fn start_refused_with_second_active_execution() {
 
 #[test]
 fn end_with_close_service_closes_conversation_and_case_in_same_write() {
-    let scenario = Scenario::new("encerra");
+    let scenario = Scenario::new("closes");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
     let stored = scenario
@@ -906,68 +904,68 @@ fn end_with_close_service_closes_conversation_and_case_in_same_write() {
             org.id,
             opened.execution.id,
             opened.execution.version,
-            &transition_completes("coleta"),
-            "chave-fim",
+            &transition_completes("collection"),
+            "end-key",
             TransitionExtras {
-                ator_ref: Some("atendente-1"),
+                actor_ref: Some("attendant-1"),
                 ..TransitionExtras::default()
             },
         )
-        .expect("aplica o fim");
+        .expect("applies the end");
 
     assert_eq!(stored.execution.status, ExecutionStatus::Completed);
-    assert_eq!(stored.execution.no_atual, "concluida");
-    assert_eq!(stored.execution.result.as_deref(), Some("Visita agendada"));
-    assert!(stored.execution.finalizada_em.is_some());
+    assert_eq!(stored.execution.current_node, "completed");
+    assert_eq!(stored.execution.result.as_deref(), Some("Visit scheduled"));
+    assert!(stored.execution.finished_at.is_some());
     assert!(stored.closed_service);
 
     let case_stored = scenario
         .store()
         .cases()
         .get(org.id, case)
-        .expect("lê a Ficha");
+        .expect("reads the case");
     assert_eq!(case_stored.status, RecordStatus::Closed);
-    assert_eq!(case_stored.fechada_por, Some(ClosedBy::Flow));
+    assert_eq!(case_stored.closed_by, Some(ClosedBy::Flow));
     assert_eq!(
-        case_stored.fechada_motivo.as_deref(),
-        Some("Visita agendada")
+        case_stored.closed_reason.as_deref(),
+        Some("Visit scheduled")
     );
 
     let closed = scenario
         .store()
         .conversations()
         .get(org.id, conversation.id)
-        .expect("lê a conversa");
+        .expect("reads the conversation");
     assert_eq!(
         closed.status,
         poph_store::ConversationStatus::Closed,
-        "a conversa fecha junto"
+        "the conversation closes together"
     );
 
     let events = scenario
         .store()
         .cases()
         .events(org.id, case, None, 100)
-        .expect("eventos");
-    let kinds: Vec<RecordEventKind> = events.iter().map(|evento| evento.tipo).collect();
+        .expect("events");
+    let kinds: Vec<RecordEventKind> = events.iter().map(|event| event.kind).collect();
     assert!(kinds.contains(&RecordEventKind::ExecutionCompleted));
     assert_eq!(
         kinds.last().copied(),
         Some(RecordEventKind::RecordClosed),
-        "o fechamento é o último evento"
+        "the closing is the last event"
     );
-    let closing = events.last().expect("último evento");
-    assert_eq!(closing.tipo, RecordEventKind::RecordClosed);
-    assert!(closing.payload_json.contains("Visita agendada"));
+    let closing = events.last().expect("last event");
+    assert_eq!(closing.kind, RecordEventKind::RecordClosed);
+    assert!(closing.payload_json.contains("Visit scheduled"));
 }
 
 #[test]
 fn empty_idempotency_key_is_refused() {
-    let scenario = Scenario::new("chave-vazia");
+    let scenario = Scenario::new("empty-key");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
     for empty in ["", "   "] {
@@ -978,16 +976,16 @@ fn empty_idempotency_key_is_refused() {
                 org.id,
                 opened.execution.id,
                 opened.execution.version,
-                &transition_partial("coleta"),
+                &transition_partial("collection"),
                 empty,
                 without_extras(),
             )
-            .expect_err("chave vazia é recusada");
+            .expect_err("an empty key is refused");
         assert!(
             matches!(
                 error,
                 poph_store::StoreError::Domain(DomainError::Validation {
-                    field: "chave_idempotencia",
+                    field: "idempotency_key",
                     ..
                 })
             ),
@@ -999,7 +997,7 @@ fn empty_idempotency_key_is_refused() {
             .store()
             .executions()
             .get(org.id, opened.execution.id)
-            .expect("lê")
+            .expect("reads")
             .version,
         1
     );
@@ -1011,12 +1009,12 @@ fn incoherent_transition_that_closes_without_completing_is_refused() {
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
     let incoerente = FlowTransition {
         closes_service: true,
-        ..transition_partial("coleta")
+        ..transition_partial("collection")
     };
     let error = scenario
         .store()
@@ -1026,15 +1024,15 @@ fn incoherent_transition_that_closes_without_completing_is_refused() {
             opened.execution.id,
             opened.execution.version,
             &incoerente,
-            "chave-incoerente",
+            "incoherent-key",
             without_extras(),
         )
-        .expect_err("encerrar sem concluir é recusado");
+        .expect_err("closing without completing is refused");
     assert!(
         matches!(
             error,
             poph_store::StoreError::Domain(DomainError::Validation {
-                field: "encerra_atendimento",
+                field: "closes_case",
                 ..
             })
         ),
@@ -1046,7 +1044,7 @@ fn incoherent_transition_that_closes_without_completing_is_refused() {
             .store()
             .executions()
             .get(org.id, opened.execution.id)
-            .expect("lê")
+            .expect("reads")
             .version,
         1
     );
@@ -1054,11 +1052,11 @@ fn incoherent_transition_that_closes_without_completing_is_refused() {
 
 #[test]
 fn closed_execution_accepts_no_transition() {
-    let scenario = Scenario::new("encerrada");
+    let scenario = Scenario::new("closed");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
     let conclui = scenario
@@ -1070,12 +1068,12 @@ fn closed_execution_accepts_no_transition() {
             opened.execution.version,
             &FlowTransition {
                 closes_service: false,
-                ..transition_completes("coleta")
+                ..transition_completes("collection")
             },
-            "chave-conclui",
+            "completes-key",
             without_extras(),
         )
-        .expect("conclui sem encerrar");
+        .expect("completes without closing");
     assert_eq!(conclui.execution.status, ExecutionStatus::Completed);
     assert!(!conclui.closed_service);
     assert_eq!(status_of_case(&scenario, &org, case), RecordStatus::Open);
@@ -1087,48 +1085,48 @@ fn closed_execution_accepts_no_transition() {
             org.id,
             opened.execution.id,
             conclui.execution.version,
-            &transition_partial("coleta"),
-            "chave-depois",
+            &transition_partial("collection"),
+            "after-key",
             without_extras(),
         )
-        .expect_err("execução concluída não aceita transição");
+        .expect_err("a completed execution does not accept a transition");
     match error {
         poph_store::StoreError::Domain(DomainError::Conflict { entity, reason, .. }) => {
-            assert_eq!(entity, "execução de fluxo");
-            assert!(reason.contains("concluida"), "motivo: {reason}");
+            assert_eq!(entity, "flow execution");
+            assert!(reason.contains("completed"), "reason: {reason}");
         }
-        another => panic!("esperado conflito, veio {another:?}"),
+        another => panic!("expected conflict, got {another:?}"),
     }
 
-    let (other_flow, other_revision) = scenario.flow(&org, "confirmar_entrega");
+    let (other_flow, other_revision) = scenario.flow(&org, "confirm_delivery");
     scenario
         .store()
         .flows()
         .release(org.id, agent.id, other_flow)
-        .expect("libera o segundo");
+        .expect("releases the second one");
     let second = scenario
         .store()
         .executions()
         .start_execution(
             org.id,
             ExecutionStart {
-                chave_idempotencia: None,
+                idempotency_key: None,
                 case,
                 flow: other_flow,
                 revision: other_revision,
                 actor: EventActor::Agent,
-                ator_ref: None,
+                actor_ref: None,
                 jev_decision: None,
-                initial_state: state_initial("entrega"),
+                initial_state: state_initial("delivery"),
                 inbound_effects: Vec::new(),
             },
         )
-        .expect("fluxo novo na mesma Ficha");
+        .expect("new flow in the same case");
     let history = scenario
         .store()
         .executions()
         .from_case(org.id, case, 10)
-        .expect("histórico");
+        .expect("history");
     assert_eq!(history.len(), 2);
     assert_eq!(history[0].id, opened.execution.id);
     assert_eq!(history[1].id, second.execution.id);
@@ -1140,7 +1138,7 @@ fn two_threads_agent_and_attendant_only_one_wins() {
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
     let store: Arc<Store> = scenario.shared();
@@ -1150,18 +1148,18 @@ fn two_threads_agent_and_attendant_only_one_wins() {
 
     let mut results = Vec::new();
     for (label, actor) in [
-        ("agente", EventActor::Agent),
-        ("atendente", EventActor::Attendant),
+        ("agent", EventActor::Agent),
+        ("attendant", EventActor::Attendant),
     ] {
         let store = Arc::clone(&store);
         let barreira = Arc::clone(&barreira);
-        let mut transition = transition_partial("coleta");
-        transition.events[0].ator_tipo = actor;
+        let mut transition = transition_partial("collection");
+        transition.events[0].actor_kind = actor;
         transition.new_state.acting_actors = vec![match actor {
             EventActor::Agent => ActionActor::Agent,
             _ => ActionActor::Attendant,
         }];
-        let chave = format!("chave-{label}");
+        let key = format!("key-{label}");
         results.push(std::thread::spawn(move || {
             barreira.wait();
             store.executions().apply_transition(
@@ -1169,66 +1167,66 @@ fn two_threads_agent_and_attendant_only_one_wins() {
                 id,
                 expected,
                 &transition,
-                &chave,
+                &key,
                 TransitionExtras::default(),
             )
         }));
     }
     let outputs: Vec<_> = results
         .into_iter()
-        .map(|thread| thread.join().expect("a thread não entra em pânico"))
+        .map(|thread| thread.join().expect("the thread does not panic"))
         .collect();
 
-    let vencedoras = outputs.iter().filter(|saida| saida.is_ok()).count();
+    let vencedoras = outputs.iter().filter(|output| output.is_ok()).count();
     let perdedoras = outputs
         .iter()
-        .filter(|saida| {
+        .filter(|output| {
             matches!(
-                saida,
+                output,
                 Err(poph_store::StoreError::Domain(
                     DomainError::VersionConflict { .. }
                 ))
             )
         })
         .count();
-    assert_eq!(vencedoras, 1, "só uma transição vence: {outputs:?}");
-    assert_eq!(perdedoras, 1, "a outra recebe 412: {outputs:?}");
+    assert_eq!(vencedoras, 1, "only one transition wins: {outputs:?}");
+    assert_eq!(perdedoras, 1, "the other one receives 412: {outputs:?}");
 
-    let final_ = store.executions().get(org.id, id).expect("lê");
+    let final_ = store.executions().get(org.id, id).expect("reads");
     assert_eq!(final_.version, opened.execution.version + 1);
     let events = store
         .cases()
         .events(org.id, case, None, 100)
-        .expect("eventos");
+        .expect("events");
     assert_eq!(
         events
             .iter()
-            .filter(|evento| evento.tipo == RecordEventKind::ActionExecuted)
+            .filter(|event| event.kind == RecordEventKind::ActionExecuted)
             .count(),
         1
     );
     assert_eq!(
-        total(&scenario, "fluxo_efeitos", &org),
+        total(&scenario, "flow_effects", &org),
         1,
-        "o efeito da transição vencedora entrou uma vez só"
+        "the winning transition effect entered only once"
     );
 }
 
 #[test]
 fn execution_from_other_org_is_neither_seen_nor_written() {
-    let scenario = Scenario::new("isolamento");
+    let scenario = Scenario::new("isolation");
     let org_a = scenario.org("a");
     let org_b = scenario.org("b");
     let agent_a = scenario.agent(&org_a, "a");
     let (_conversation, case) = scenario.case(&org_a, &agent_a);
-    let (flow, revision) = scenario.flow(&org_a, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org_a, "schedule_visit");
     let opened = scenario.open(&org_a, &agent_a, case, flow, revision);
 
     let error = scenario
         .store()
         .executions()
         .get(org_b.id, opened.execution.id)
-        .expect_err("outra org não vê");
+        .expect_err("another org does not see it");
     assert!(
         matches!(
             error,
@@ -1241,7 +1239,7 @@ fn execution_from_other_org_is_neither_seen_nor_written() {
             .store()
             .executions()
             .from_case(org_b.id, case, 10)
-            .expect("lista vazia")
+            .expect("empty list")
             .is_empty()
     );
     assert!(
@@ -1249,7 +1247,7 @@ fn execution_from_other_org_is_neither_seen_nor_written() {
             .store()
             .executions()
             .active_of_case(org_b.id, case)
-            .expect("nada")
+            .expect("nothing")
             .is_none()
     );
     let error = scenario
@@ -1259,11 +1257,11 @@ fn execution_from_other_org_is_neither_seen_nor_written() {
             org_b.id,
             opened.execution.id,
             opened.execution.version,
-            &transition_partial("coleta"),
-            "chave-b",
+            &transition_partial("collection"),
+            "key-b",
             without_extras(),
         )
-        .expect_err("outra org não escreve");
+        .expect_err("another org does not write");
     assert!(
         matches!(
             error,
@@ -1276,32 +1274,32 @@ fn execution_from_other_org_is_neither_seen_nor_written() {
         .store()
         .executions()
         .get(org_a.id, opened.execution.id)
-        .expect("lê");
+        .expect("reads");
     assert_eq!(later.version, 1);
-    assert_eq!(later.no_atual, "coleta");
-    assert_eq!(total(&scenario, "fluxo_efeitos", &org_a), 0);
-    assert_eq!(total(&scenario, "fluxo_efeitos", &org_b), 0);
+    assert_eq!(later.current_node, "collection");
+    assert_eq!(total(&scenario, "flow_effects", &org_a), 0);
+    assert_eq!(total(&scenario, "flow_effects", &org_b), 0);
 }
 
 #[test]
 fn http_effect_types_of_the_next_cut_are_stored_and_listed() {
-    let scenario = Scenario::new("efeitos-http");
+    let scenario = Scenario::new("http-effects");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
     let (_conversation, case) = scenario.case(&org, &agent);
-    let (flow, revision) = scenario.flow(&org, "agendar_visita");
+    let (flow, revision) = scenario.flow(&org, "schedule_visit");
     let opened = scenario.open(&org, &agent, case, flow, revision);
 
-    let mut transition = transition_advance("coleta", "confirmacao");
+    let mut transition = transition_advance("collection", "confirmation");
     transition.effects = vec![
         TransitionEffect {
-            key: "acao:coleta.agenda/0".to_owned(),
-            tipo: "sincronizar_agenda".to_owned(),
-            payload_json: "{\"operacao\":\"create\"}".to_owned(),
+            key: "action:collection.schedule/0".to_owned(),
+            kind: "sync_calendar".to_owned(),
+            payload_json: "{\"operation\":\"create\"}".to_owned(),
         },
         TransitionEffect {
-            key: "acao:coleta.retorno/0".to_owned(),
-            tipo: "agendar_transicao".to_owned(),
+            key: "action:collection.return/0".to_owned(),
+            kind: "schedule_transition".to_owned(),
             payload_json: "{}".to_owned(),
         },
     ];
@@ -1313,31 +1311,31 @@ fn http_effect_types_of_the_next_cut_are_stored_and_listed() {
             opened.execution.id,
             opened.execution.version,
             &transition,
-            "chave-efeitos-http",
+            "http-effects-key",
             without_extras(),
         )
-        .expect("a versão 20 aceita os dois tipos novos");
+        .expect("version 20 accepts the two new kinds");
 
     let effects = scenario
         .store()
         .executions()
         .effects(org.id, opened.execution.id)
-        .expect("efeitos");
+        .expect("effects");
     let mut listed: Vec<(String, String)> = effects
         .iter()
-        .map(|effect| (effect.key.clone(), effect.tipo.clone()))
+        .map(|effect| (effect.key.clone(), effect.kind.clone()))
         .collect();
     listed.sort();
     assert_eq!(
         listed,
         vec![
             (
-                "acao:coleta.agenda/0".to_owned(),
-                "sincronizar_agenda".to_owned()
+                "action:collection.return/0".to_owned(),
+                "schedule_transition".to_owned()
             ),
             (
-                "acao:coleta.retorno/0".to_owned(),
-                "agendar_transicao".to_owned()
+                "action:collection.schedule/0".to_owned(),
+                "sync_calendar".to_owned()
             ),
         ]
     );

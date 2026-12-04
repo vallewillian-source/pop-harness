@@ -3,16 +3,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     CAP_SUMMARY_TOOL, DefaultRegistry, FuturePause, InternalTool, MARK_OF_CUTOFF, NoopObserver,
     Pause, REASON_NOT_ENABLED, REASON_UNKNOWN, ToolContext, ToolFuture, TurnEngine, TurnOptions,
 };
 use poph_core::llm::{
     FakeProvider, FinishReason, LlmEvent, LlmProvider, Message, Script, ToolCall,
 };
-use poph_store::{NewAgent, NewConversation, NewMessage, NewOrg, Page, Store, Turno};
+use poph_store::{NewAgent, NewConversation, NewMessage, NewOrg, Page, Store, Turn};
 use poph_types::{AgentId, ConversationId, OrgId, StructuredInstructions, ToolConfig};
 
 #[derive(Default, Clone)]
@@ -26,22 +26,22 @@ impl Pause for FakePause {
 
 #[derive(Clone)]
 enum Behavior {
-    Texto(String),
+    Text(String),
     WithDelay(String, u64),
     Error(String),
 }
 
 struct FakeTool {
-    nome: &'static str,
+    name: &'static str,
     behaviour: Behavior,
 }
 
 impl InternalTool for FakeTool {
-    fn nome(&self) -> &'static str {
-        self.nome
+    fn name(&self) -> &'static str {
+        self.name
     }
 
-    fn descricao(&self) -> &'static str {
+    fn description(&self) -> &'static str {
         "ferramenta de teste"
     }
 
@@ -57,10 +57,10 @@ impl InternalTool for FakeTool {
         let behaviour = self.behaviour.clone();
         Box::pin(async move {
             match behaviour {
-                Behavior::Texto(texto) => Ok(texto),
-                Behavior::WithDelay(texto, ms) => {
+                Behavior::Text(text) => Ok(text),
+                Behavior::WithDelay(text, ms) => {
                     tokio::time::sleep(Duration::from_millis(ms)).await;
-                    Ok(texto)
+                    Ok(text)
                 }
                 Behavior::Error(error) => Err(error),
             }
@@ -72,7 +72,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    conversa: ConversationId,
+    conversation: ConversationId,
 }
 
 impl Scenario {
@@ -97,7 +97,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -112,8 +112,8 @@ impl Scenario {
         let structured = StructuredInstructions {
             tools: enabled
                 .iter()
-                .map(|nome| ToolConfig {
-                    name: (*nome).to_owned(),
+                .map(|name| ToolConfig {
+                    name: (*name).to_owned(),
                     enabled: true,
                     when_to_use: String::new(),
                 })
@@ -124,22 +124,22 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 &structured.to_json(),
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
-        let conversa = store
+            .expect("writes the instructions");
+        let conversation = store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente,
+                    agent_id: agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -149,17 +149,17 @@ impl Scenario {
             folder,
             store,
             org,
-            conversa,
+            conversation,
         }
     }
 
     fn engine(
         &self,
         scripts: Vec<Script>,
-        registro: DefaultRegistry,
+        registration: DefaultRegistry,
     ) -> (TurnEngine, Arc<FakeProvider>) {
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
-        let provedor: Arc<dyn LlmProvider> = fake.clone();
+        let provider: Arc<dyn LlmProvider> = fake.clone();
         let config = ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
@@ -170,29 +170,29 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
         .with_pause(Arc::new(FakePause))
-        .with_tools(Arc::new(registro));
+        .with_tools(Arc::new(registration));
         (engine, fake)
     }
 
-    fn say(&self, texto: &str) -> poph_types::MessageId {
+    fn say(&self, text: &str) -> poph_types::MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: self.conversa,
+                    conversation_id: self.conversation,
                     direction: poph_store::Direction::Inbound,
                     role: poph_store::Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -200,27 +200,27 @@ impl Scenario {
             .id
     }
 
-    fn turno(&self) -> Turno {
+    fn turn(&self) -> Turn {
         let turns = self
             .store
             .turns()
-            .list(self.org, self.conversa, Page::default())
+            .list(self.org, self.conversation, Page::default())
             .expect("lista os turnos");
         assert_eq!(turns.len(), 1, "um turno por mensagem");
         turns.into_iter().next().expect("o turno")
     }
 
     async fn execute(&self, engine: &TurnEngine, speaks: &str) -> serde_json::Value {
-        let mensagem = self.say(speaks);
+        let message = self.say(speaks);
         engine
             .run(
-                poph_agent::turno::TurnInput::new(self.org, self.conversa, mensagem),
+                poph_agent::turn::TurnInput::new(self.org, self.conversation, message),
                 &mut NoopObserver,
             )
             .await
             .expect("o turno roda");
-        let turno = self.turno();
-        serde_json::from_str(&turno.tools_json).expect("JSON do registro de ferramentas")
+        let turn = self.turn();
+        serde_json::from_str(&turn.tools_json).expect("JSON do registro de ferramentas")
     }
 }
 
@@ -230,78 +230,81 @@ impl Drop for Scenario {
     }
 }
 
-fn response(texto: &str) -> Script {
+fn response(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::Text(text.to_owned()),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
-fn call(nome: &str, arguments: serde_json::Value) -> Script {
+fn call(name: &str, arguments: serde_json::Value) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "c1".to_owned(),
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             arguments,
         }),
-        LlmEvent::Fim(FinishReason::ToolCalls),
+        LlmEvent::End(FinishReason::ToolCalls),
     ])
 }
 
 fn record_query_base(behaviour: Behavior) -> DefaultRegistry {
-    DefaultRegistry::new().com(Arc::new(FakeTool {
-        nome: "consultar_base",
+    DefaultRegistry::new().with(Arc::new(FakeTool {
+        name: "consultar_base",
         behaviour,
     }))
 }
 
 fn record_query_base_cart() -> DefaultRegistry {
     DefaultRegistry::new()
-        .com(Arc::new(FakeTool {
-            nome: "consultar_base",
-            behaviour: Behavior::Texto("ok".to_owned()),
+        .with(Arc::new(FakeTool {
+            name: "consultar_base",
+            behaviour: Behavior::Text("ok".to_owned()),
         }))
-        .com(Arc::new(FakeTool {
-            nome: "cart_add_item",
-            behaviour: Behavior::Texto("ok".to_owned()),
+        .with(Arc::new(FakeTool {
+            name: "cart_add_item",
+            behaviour: Behavior::Text("ok".to_owned()),
         }))
 }
 
 #[tokio::test]
 async fn call_executed_records_arguments_result_duration_round() {
-    let scenario = Scenario::new("executada", &["consultar_base"]);
+    let scenario = Scenario::new("executed", &["consultar_base"]);
     let (engine, _) = scenario.engine(
         vec![
             call(
                 "consultar_base",
-                serde_json::json!({"consulta": "prazo de entrega"}),
+                serde_json::json!({"consulta": "delivery deadline"}),
             ),
-            response("O prazo é de cinco dias úteis."),
+            response("The deadline is five business days."),
         ],
-        record_query_base(Behavior::WithDelay("Prazo de 5 dias úteis.".to_owned(), 20)),
+        record_query_base(Behavior::WithDelay(
+            "Deadline of 5 business days.".to_owned(),
+            20,
+        )),
     );
 
-    let registro = scenario.execute(&engine, "qual o prazo?").await;
-    assert_eq!(registro["nomes"], serde_json::json!(["consultar_base"]));
-    let calls = registro["chamadas"].as_array().expect("lista de chamadas");
+    let registration = scenario.execute(&engine, "what is the deadline?").await;
+    assert_eq!(registration["names"], serde_json::json!(["consultar_base"]));
+    let calls = registration["calls"].as_array().expect("list of calls");
     assert_eq!(calls.len(), 1);
     let item = &calls[0];
-    assert_eq!(item["nome"], "consultar_base");
-    assert_eq!(item["estado"], "executada");
-    assert!(item["motivo"].is_null(), "executada não tem motivo");
-    assert_eq!(item["rodada"], 0);
-    assert_eq!(item["ordem"], 1);
+    assert_eq!(item["name"], "consultar_base");
+    assert_eq!(item["state"], "executed");
+    assert!(item["reason"].is_null(), "finished has no reason");
+    assert_eq!(item["round"], 0);
+    assert_eq!(item["order"], 1);
     assert!(
-        item["duracao_ms"].as_u64().expect("duração") >= 5,
-        "a duração mede a execução: {item}"
+        item["duration_ms"].as_u64().expect("duration") >= 5,
+        "the duration measures the execution: {item}"
     );
     assert!(
-        item["argumentos"]
+        item["arguments"]
             .as_str()
-            .expect("argumentos")
-            .contains("prazo de entrega")
+            .expect("arguments")
+            .contains("delivery deadline")
     );
-    assert_eq!(item["resultado"], "Prazo de 5 dias úteis.");
+    assert_eq!(item["result"], "Deadline of 5 business days.");
 }
 
 #[tokio::test]
@@ -313,51 +316,51 @@ async fn tool_not_enabled_records_refusal_model_receives_error() {
                 "cart_add_item",
                 serde_json::json!({"produto_id": "qualquer", "quantidade": 1}),
             ),
-            response("Não consigo montar o carrinho."),
+            response("I cannot build the cart."),
         ],
         record_query_base_cart(),
     );
 
-    let registro = scenario.execute(&engine, "põe no carrinho").await;
-    let calls = registro["chamadas"].as_array().expect("lista de chamadas");
+    let registration = scenario.execute(&engine, "adds to the cart").await;
+    let calls = registration["calls"].as_array().expect("list of calls");
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0]["estado"], "recusada");
-    assert_eq!(calls[0]["motivo"], REASON_NOT_ENABLED);
-    assert_eq!(calls[0]["duracao_ms"], 0);
-    assert_eq!(registro["nomes"], serde_json::json!(["cart_add_item"]));
+    assert_eq!(calls[0]["state"], "refused");
+    assert_eq!(calls[0]["reason"], REASON_NOT_ENABLED);
+    assert_eq!(calls[0]["duration_ms"], 0);
+    assert_eq!(registration["names"], serde_json::json!(["cart_add_item"]));
 
     let requests = fake.received();
     assert_eq!(requests.len(), 2);
     let error = requests[1]
         .messages
         .iter()
-        .find_map(|mensagem| match mensagem {
-            Message::Resultado { content, .. } => Some(content.clone()),
+        .find_map(|message| match message {
+            Message::TransitionOutcome { content, .. } => Some(content.clone()),
             _ => None,
         })
-        .expect("o resultado da chamada vai para o modelo");
+        .expect("the call result goes to the model");
     assert!(
-        error.contains("não está habilitada"),
-        "erro ao modelo: {error}"
+        error.contains("is not enabled"),
+        "error to the model: {error}"
     );
 }
 
 #[tokio::test]
 async fn tool_unknown_records_refusal_with_reason_own() {
-    let scenario = Scenario::new("desconhecida", &["cart_add_item"]);
+    let scenario = Scenario::new("unknown", &["cart_add_item"]);
     let (engine, _) = scenario.engine(
         vec![
             call("cart_add_item", serde_json::json!({"produto_id": "x"})),
-            response("Sigo sem o carrinho."),
+            response("I go on without the cart."),
         ],
-        record_query_base(Behavior::Texto("ok".to_owned())),
+        record_query_base(Behavior::Text("ok".to_owned())),
     );
 
-    let registro = scenario.execute(&engine, "põe no carrinho").await;
-    let calls = registro["chamadas"].as_array().expect("lista de chamadas");
+    let registration = scenario.execute(&engine, "adds to the cart").await;
+    let calls = registration["calls"].as_array().expect("list of calls");
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0]["estado"], "recusada");
-    assert_eq!(calls[0]["motivo"], REASON_UNKNOWN);
+    assert_eq!(calls[0]["state"], "refused");
+    assert_eq!(calls[0]["reason"], REASON_UNKNOWN);
 }
 
 #[tokio::test]
@@ -366,22 +369,22 @@ async fn error_argument_tool_becomes_reason_argument_invalid() {
     let (engine, _) = scenario.engine(
         vec![
             call("consultar_base", serde_json::json!({})),
-            response("Não encontrei."),
+            response("I did not find it."),
         ],
         record_query_base(Behavior::Error(
-            "erro: o argumento `consulta` é obrigatório".to_owned(),
+            "error: the `consulta` argument is required".to_owned(),
         )),
     );
 
-    let registro = scenario.execute(&engine, "consulta").await;
-    let calls = registro["chamadas"].as_array().expect("lista de chamadas");
-    assert_eq!(calls[0]["estado"], "recusada");
-    assert_eq!(calls[0]["motivo"], "argumento_invalido");
+    let registration = scenario.execute(&engine, "consulta").await;
+    let calls = registration["calls"].as_array().expect("list of calls");
+    assert_eq!(calls[0]["state"], "refused");
+    assert_eq!(calls[0]["reason"], "argument_invalid");
     assert!(
-        calls[0]["resultado"]
+        calls[0]["result"]
             .as_str()
-            .expect("resultado")
-            .contains("obrigatório")
+            .expect("result")
+            .contains("required")
     );
 }
 
@@ -398,24 +401,24 @@ async fn arguments_result_respect_cap_size() {
             ),
             response("Certo."),
         ],
-        record_query_base(Behavior::Texto(result_large)),
+        record_query_base(Behavior::Text(result_large)),
     );
 
-    let registro = scenario.execute(&engine, "consulta grande").await;
-    let calls = registro["chamadas"].as_array().expect("lista de chamadas");
-    let arguments = calls[0]["argumentos"].as_str().expect("argumentos");
-    let resultado = calls[0]["resultado"].as_str().expect("resultado");
+    let registration = scenario.execute(&engine, "consulta grande").await;
+    let calls = registration["calls"].as_array().expect("list of calls");
+    let arguments = calls[0]["arguments"].as_str().expect("arguments");
+    let result = calls[0]["result"].as_str().expect("result");
     assert!(arguments.ends_with(MARK_OF_CUTOFF), "argumentos cortados");
-    assert!(resultado.ends_with(MARK_OF_CUTOFF), "resultado cortado");
+    assert!(result.ends_with(MARK_OF_CUTOFF), "resultado cortado");
     assert_eq!(
         arguments.chars().count(),
         CAP_SUMMARY_TOOL + MARK_OF_CUTOFF.chars().count()
     );
     assert_eq!(
-        resultado.chars().count(),
+        result.chars().count(),
         CAP_SUMMARY_TOOL + MARK_OF_CUTOFF.chars().count()
     );
-    assert!(!registro.to_string().contains(&"consulta".repeat(500)));
+    assert!(!registration.to_string().contains(&"consulta".repeat(500)));
 }
 
 #[tokio::test]
@@ -426,34 +429,34 @@ async fn argument_with_name_secret_not_goes_for_record() {
             call(
                 "consultar_base",
                 serde_json::json!({
-                    "consulta": "prazo",
-                    "token": "segredo-que-nao-pode-vazar",
-                    "api_key": "chave-que-nao-pode-vazar",
+                    "consulta": "deadline",
+                    "token": "secret-that-cannot-leak",
+                    "api_key": "key-that-cannot-leak",
                 }),
             ),
-            response("Prazo de 5 dias."),
+            response("Deadline of 5 days."),
         ],
-        record_query_base(Behavior::Texto("ok".to_owned())),
+        record_query_base(Behavior::Text("ok".to_owned())),
     );
 
-    let registro = scenario.execute(&engine, "qual o prazo?").await;
-    let texto = registro.to_string();
-    assert!(texto.contains("prazo"));
-    assert!(texto.contains("[redigido]"));
-    for forbidden in ["segredo-que-nao-pode-vazar", "chave-que-nao-pode-vazar"] {
-        assert!(!texto.contains(forbidden), "vazou `{forbidden}`: {texto}");
+    let registration = scenario.execute(&engine, "what is the deadline?").await;
+    let text = registration.to_string();
+    assert!(text.contains("deadline"));
+    assert!(text.contains("[redigido]"));
+    for forbidden in ["secret-that-cannot-leak", "key-that-cannot-leak"] {
+        assert!(!text.contains(forbidden), "vazou `{forbidden}`: {text}");
     }
 }
 
 #[tokio::test]
 async fn turn_without_tool_records_list_calls_empty() {
-    let scenario = Scenario::new("sem-ferramenta", &["consultar_base"]);
+    let scenario = Scenario::new("without-tool", &["consultar_base"]);
     let (engine, _) = scenario.engine(
-        vec![response("Olá! Como posso ajudar?")],
-        record_query_base(Behavior::Texto("ok".to_owned())),
+        vec![response("Hello! How can I help?")],
+        record_query_base(Behavior::Text("ok".to_owned())),
     );
 
-    let registro = scenario.execute(&engine, "oi").await;
-    assert_eq!(registro["nomes"], serde_json::json!([]));
-    assert_eq!(registro["chamadas"], serde_json::json!([]));
+    let registration = scenario.execute(&engine, "oi").await;
+    assert_eq!(registration["names"], serde_json::json!([]));
+    assert_eq!(registration["calls"], serde_json::json!([]));
 }

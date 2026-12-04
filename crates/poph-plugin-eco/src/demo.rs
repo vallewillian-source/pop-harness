@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use poph_agent::actors::{ActorOptions, Actors, BoxFuture, Processor, Task};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::metrics::MetricsMemory;
 use poph_agent::queue_integration::{ConversationChannel, InboxChannel, SendByChannel};
 use poph_plugins::{PluginOptions, Supervisor};
@@ -29,7 +29,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&directory)?;
 
     let program = echo_program()?;
-    println!("0. plugin de exemplo: {}", program.display());
+    println!("0. example plugin: {}", program.display());
 
     let store = Arc::new(Store::open_at(
         &directory.join("harness.db"),
@@ -38,8 +38,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let org = store
         .orgs()
         .create(NewOrg {
-            name: "Org do exemplo".to_owned(),
-            slug: "org-do-exemplo".to_owned(),
+            name: "Example org".to_owned(),
+            slug: "example-org".to_owned(),
             config_json: String::new(),
         })?
         .id;
@@ -48,8 +48,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .create(
             org,
             NewAgent {
-                name: "Agente do eco".to_owned(),
-                slug: "agente-do-eco".to_owned(),
+                name: "Echo agent".to_owned(),
+                slug: "echo-agent".to_owned(),
                 ..NewAgent::default()
             },
         )?
@@ -59,14 +59,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         NewConversation {
             agent_id: agent,
             integration_id: None,
-            canal: "eco".to_owned(),
-            peer_externo: Some("5511999999999".to_owned()),
+            channel: "eco".to_owned(),
+            external_peer: Some("5511999999999".to_owned()),
             target_department: None,
         },
     )?;
     println!(
-        "1. conversa aberta com o contato {} (canal eco)",
-        conversation.peer_externo.as_deref().unwrap_or("-")
+        "1. conversation opened with contact {} (echo channel)",
+        conversation.external_peer.as_deref().unwrap_or("-")
     );
 
     let actors = Actors::new(
@@ -74,7 +74,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ActorOptions::default(),
         MetricsMemory::own(),
     );
-    let flow = Fluxo::new(Arc::clone(&store), actors, FlowOptions::default());
+    let flow = Flow::new(Arc::clone(&store), actors, FlowOptions::default());
 
     let resolver = Arc::new(ConversationChannel::new(
         Arc::clone(&store),
@@ -87,9 +87,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let integration = IntegrationId::generate();
     let options = PluginOptions::new(&program, integration, org).with_kind("eco");
     let supervisor = Supervisor::start(options, Arc::clone(&inbox) as Arc<dyn EventSink>).await?;
-    let manifest = supervisor.manifest().expect("manifesto do handshake");
+    let manifest = supervisor.manifest().expect("handshake manifest");
     println!(
-        "2. supervisor pronto: {} v{} (kind={}, protocolo={})",
+        "2. supervisor ready: {} v{} (kind={}, protocol={})",
         manifest.name, manifest.version, manifest.kind, manifest.protocol
     );
     let channel: Arc<dyn Integration> = Arc::new(supervisor.clone());
@@ -101,12 +101,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             conversation_id: conversation.id,
             turn_id: turn,
             seq: 0,
-            tipo: "text".to_owned(),
-            content_json: serde_json::json!({"texto": "olá, mundo"}).to_string(),
+            kind: "text".to_owned(),
+            content_json: serde_json::json!({"text": "hello, world"}).to_string(),
         },
     )?;
     println!(
-        "3. item na fila de saída: `olá, mundo` (estado {:?})",
+        "3. item in the outbox queue: `hello, world` (state {:?})",
         enqueued.1.state
     );
 
@@ -114,7 +114,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let report = flow.send_pending(org, &transport).await?;
     let item = store.outbox().get(org, enqueued.1.id)?;
     println!(
-        "4. envio pelo plugin: enviados={} falharam={} → estado {:?}",
+        "4. send through the plugin: sent={} failed={} → state {:?}",
         report.sent, report.failed, item.state
     );
 
@@ -124,10 +124,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .list(org, conversation.id, Page::with_limit(10))?;
     for message in &messages {
         println!(
-            "5. inbox → mensagem ({}/{}): {:?}",
+            "5. inbox → message ({}/{}): {:?}",
             message.direction.as_text(),
             message.role.as_text(),
-            message.texto
+            message.text
         );
     }
 
@@ -135,28 +135,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .send_text(SendText {
             idempotency: format!("{turn}:0"),
             peer: "5511999999999".to_owned(),
-            text: "olá, mundo".to_owned(),
+            text: "hello, world".to_owned(),
         })
         .await?;
     wait_until(|| inbox.counters().duplicated >= 1).await?;
     let counters = inbox.counters();
     println!(
-        "6. reentrega do mesmo comando: gravados={} duplicados={} (nada duplicado na conversa)",
+        "6. redelivery of the same command: stored={} duplicated={} (nothing duplicated in the conversation)",
         counters.stored, counters.duplicated
     );
     let messages = store
         .messages()
         .list(org, conversation.id, Page::with_limit(10))?;
-    println!("7. mensagens na conversa no fim: {}", messages.len());
+    println!(
+        "7. messages in the conversation at the end: {}",
+        messages.len()
+    );
 
     let health = channel.health().await?;
     println!(
-        "8. saúde do canal: ok={} ({})",
+        "8. channel health: ok={} ({})",
         health.ok,
         health.detail.unwrap_or_default()
     );
     println!(
-        "9. fila de saída no fim: pendentes={} enviados={}",
+        "9. outbox at the end: pending={} sent={}",
         store.outbox().count_by_state(org, OutboxState::Pending)?,
         store.outbox().count_by_state(org, OutboxState::Sent)?
     );
@@ -186,7 +189,7 @@ fn echo_program() -> Result<PathBuf, Box<dyn std::error::Error>> {
         directory = here.parent();
     }
     Err(format!(
-        "não encontrei o `{}` perto de {}: rode `cargo build -p poph-plugin-eco --bins`",
+        "could not find `{}` near {}: run `cargo build -p poph-plugin-eco --bins`",
         name,
         current.display()
     )
@@ -201,5 +204,5 @@ async fn wait_until(condition: impl Fn() -> bool) -> Result<(), Box<dyn std::err
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    Err("a condição não ficou verdadeira em 5 s".into())
+    Err("the condition did not become true within 5 s".into())
 }

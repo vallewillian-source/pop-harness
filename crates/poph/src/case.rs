@@ -17,45 +17,49 @@ const REPORT_VERSION: u64 = 1;
 
 #[derive(Debug, Subcommand)]
 pub enum CaseAction {
-    #[command(about = "Lista as Fichas da org, com filtros (primeira página, em ordem de id)")]
-    Listar(ListArgs),
-    #[command(about = "Mostra uma Ficha: as execuções de fluxo, as etapas e os campos respondidos")]
-    Mostrar(ShowArgs),
+    #[command(about = "Lists the org cases, with filters (first page, in id order)")]
+    List(ListArgs),
+    #[command(about = "Shows a case: the flow executions, the steps and the answered fields")]
+    Show(ShowArgs),
 }
 
 #[derive(Debug, Args)]
 pub struct ListArgs {
-    #[arg(long, help = "Situação: `open` ou `closed`")]
+    #[arg(long, help = "Status: `open` or `closed`")]
     pub status: Option<String>,
 
-    #[arg(long, help = "Agente da Ficha: id (UUID v7) ou slug")]
-    pub agente: Option<String>,
+    #[arg(long, help = "Case agent: id (UUID v7) or slug")]
+    pub agent: Option<String>,
 
-    #[arg(long, help = "Canal da conversa, por exemplo `whatsapp`")]
-    pub canal: Option<String>,
+    #[arg(long, help = "Conversation channel, for example `whatsapp`")]
+    pub channel: Option<String>,
 
     #[arg(
         long,
-        help = "Só Fichas abertas a partir deste instante, em milissegundos desde 1970"
+        help = "Only cases opened from this instant on, in milliseconds since 1970"
     )]
-    pub desde: Option<i64>,
+    pub since: Option<i64>,
 
-    #[arg(long, default_value_t = 50, help = "Quantas Fichas trazer (1 a 200)")]
+    #[arg(
+        long,
+        default_value_t = 50,
+        help = "How many cases to fetch (1 to 200)"
+    )]
     pub limit: u32,
 
-    #[arg(long, help = "`next_cursor` da página anterior")]
+    #[arg(long, help = "`next_cursor` of the previous page")]
     pub cursor: Option<String>,
 
-    #[arg(long, help = "Saída em JSON (formato estável, com `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ShowArgs {
-    #[arg(help = "Id (UUID v7) da Ficha")]
-    pub ficha: String,
+    #[arg(help = "Case id (UUID v7)")]
+    pub case: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável, com `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -63,25 +67,24 @@ pub fn run(
     flag: Option<PathBuf>,
     environment: &config::Environment,
     org: Option<&str>,
-    acao: CaseAction,
+    action: CaseAction,
 ) -> ExitCode {
-    let resultado =
-        open_with_configuration(flag, environment).and_then(|(store, _configuration)| {
-            let org = org
-                .ok_or_else(|| "informe --org com o id (UUID v7) ou o slug da org".to_owned())
-                .and_then(|texto| resolve_org(&store, texto))?;
-            match acao {
-                CaseAction::Listar(args) => listar(&store, org, args),
-                CaseAction::Mostrar(args) => mostrar(&store, org, args),
-            }
-        });
-    match resultado {
+    let result = open_with_configuration(flag, environment).and_then(|(store, _configuration)| {
+        let org = org
+            .ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())
+            .and_then(|text| resolve_org(&store, text))?;
+        match action {
+            CaseAction::List(args) => list(&store, org, args),
+            CaseAction::Show(args) => show(&store, org, args),
+        }
+    });
+    match result {
         Ok(code) => code,
-        Err(mensagem) => failure(mensagem),
+        Err(message) => failure(message),
     }
 }
 
-fn listar(store: &Store, org: OrgId, args: ListArgs) -> Result<ExitCode, String> {
+fn list(store: &Store, org: OrgId, args: ListArgs) -> Result<ExitCode, String> {
     let page = parse_page(args.limit, args.cursor.as_deref())?;
     let filter = RecordFilter {
         status: args
@@ -90,104 +93,104 @@ fn listar(store: &Store, org: OrgId, args: ListArgs) -> Result<ExitCode, String>
             .map(RecordStatus::from_text)
             .transpose()
             .map_err(|error| error.to_string())?,
-        agent: match args.agente.as_deref() {
-            Some(texto) => Some(resolve_agent(store, org, texto)?.id),
+        agent: match args.agent.as_deref() {
+            Some(text) => Some(resolve_agent(store, org, text)?.id),
             None => None,
         },
-        canal: match args.canal.as_deref() {
-            Some(texto) if texto.trim().is_empty() => {
-                return Err("informe o canal, por exemplo whatsapp".to_owned());
+        channel: match args.channel.as_deref() {
+            Some(text) if text.trim().is_empty() => {
+                return Err("pass the channel, for example whatsapp".to_owned());
             }
-            Some(texto) => Some(texto.trim().to_owned()),
+            Some(text) => Some(text.trim().to_owned()),
             None => None,
         },
-        since: args.desde,
+        since: args.since,
     };
-    let fichas = store
+    let cases = store
         .cases()
         .list(org, &filter, page)
         .map_err(|error| describe(&error))?;
-    let next_cursor = if fichas.len() < page.limit as usize {
+    let next_cursor = if cases.len() < page.limit as usize {
         None
     } else {
-        fichas.last().map(|ficha| ficha.id.to_string())
+        cases.last().map(|case| case.id.to_string())
     };
-    let items: Vec<Value> = fichas.iter().map(case_json).collect();
+    let items: Vec<Value> = cases.iter().map(case_json).collect();
     if args.json {
         print_json(&json!({
-            "versao_relatorio": REPORT_VERSION,
+            "report_version": REPORT_VERSION,
             "org_id": org.to_string(),
             "items": items,
             "next_cursor": next_cursor,
         }));
     } else if items.is_empty() {
-        println!("Nenhuma Ficha com esses filtros.");
+        println!("No case matches these filters.");
     } else {
         for item in &items {
             println!(
-                "{}  {:<7} agente {}  canal {}  aberta em {} (ms desde 1970)",
+                "{}  {:<7} agent {}  channel {}  opened at {} (ms since 1970)",
                 text_of(&item["id"]),
                 text_of(&item["status"]),
                 text_of(&item["agent_id"]),
-                text_of(&item["canal"]),
-                text_of(&item["aberta_em"]),
+                text_of(&item["channel"]),
+                text_of(&item["opened_at"]),
             );
         }
         if let Some(cursor) = &next_cursor {
-            println!("\nPróxima página: --cursor {cursor}");
+            println!("\nNext page: --cursor {cursor}");
         }
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn mostrar(store: &Store, org: OrgId, args: ShowArgs) -> Result<ExitCode, String> {
-    let ficha_id: RecordId = parse_id(&args.ficha)?;
-    let body = detail(store, org, ficha_id).map_err(|error| {
+fn show(store: &Store, org: OrgId, args: ShowArgs) -> Result<ExitCode, String> {
+    let case_id: RecordId = parse_id(&args.case)?;
+    let body = detail(store, org, case_id).map_err(|error| {
         if error.is_not_found() {
-            format!("não existe Ficha `{}` nesta org", args.ficha)
+            format!("no case `{}` in this org", args.case)
         } else {
             describe(&error)
         }
     })?;
     if args.json {
-        let mut saida = body;
-        saida["versao_relatorio"] = json!(REPORT_VERSION);
-        print_json(&saida);
+        let mut output = body;
+        output["report_version"] = json!(REPORT_VERSION);
+        print_json(&output);
         return Ok(ExitCode::SUCCESS);
     }
-    println!("Ficha {}", text_of(&body["id"]));
+    println!("Case {}", text_of(&body["id"]));
     println!(
-        "  situação: {}, agente {}, canal {}",
+        "  status: {}, agent {}, channel {}",
         text_of(&body["status"]),
         text_of(&body["agent_id"]),
-        text_of(&body["canal"]),
+        text_of(&body["channel"]),
     );
-    let executions = body["execucoes"].as_array().cloned().unwrap_or_default();
+    let executions = body["executions"].as_array().cloned().unwrap_or_default();
     if executions.is_empty() {
-        println!("  sem execuções de fluxo.");
+        println!("  no flow executions.");
     }
     for execution in &executions {
         println!(
-            "\n  execução {} (fluxo {}): {}, no atual {}",
+            "\n  execution {} (flow {}): {}, at node {}",
             text_of(&execution["id"]),
-            text_of(&execution["fluxo_id"]),
+            text_of(&execution["flow_id"]),
             text_of(&execution["status"]),
-            text_of(&execution["no_atual"]),
+            text_of(&execution["current_node"]),
         );
-        for etapa in execution["etapas"].as_array().cloned().unwrap_or_default() {
-            let campos = etapa["dados"]
+        for step in execution["steps"].as_array().cloned().unwrap_or_default() {
+            let fields = step["data"]
                 .as_object()
                 .map(|map| {
                     map.iter()
-                        .map(|(nome, value)| format!("{nome}={}", text_of(value)))
+                        .map(|(name, value)| format!("{name}={}", text_of(value)))
                         .collect::<Vec<_>>()
                         .join(", ")
                 })
                 .unwrap_or_default();
             println!(
-                "    etapa {} ({}): campos [{campos}]",
-                text_of(&etapa["no_id"]),
-                text_of(&etapa["status"]),
+                "    step {} ({}): fields [{fields}]",
+                text_of(&step["node_id"]),
+                text_of(&step["status"]),
             );
         }
     }
@@ -196,7 +199,7 @@ fn mostrar(store: &Store, org: OrgId, args: ShowArgs) -> Result<ExitCode, String
 
 fn text_of(value: &Value) -> String {
     match value {
-        Value::String(texto) => texto.clone(),
+        Value::String(text) => text.clone(),
         Value::Null => "-".to_owned(),
         other => other.to_string(),
     }

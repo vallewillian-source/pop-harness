@@ -4,7 +4,7 @@ use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::hkdf::{HKDF_SHA256, KeyType, Salt};
 use ring::rand::{SecureRandom, SystemRandom};
 
-pub const KEY_VAR: &str = "POPH_CHAVE_CIFRA";
+pub const KEY_VAR: &str = "POPH_CIPHER_KEY";
 
 const SAL: &[u8] = b"poph/integracao/segredos/v1";
 const INFO: &[u8] = b"aes-256-gcm";
@@ -20,11 +20,11 @@ pub enum CipherFailure {
 impl std::fmt::Display for CipherFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::MissingKey => write!(f, "`{KEY_VAR}` não está definida neste processo"),
-            Self::InvalidBlob => write!(f, "o segredo gravado não tem o formato esperado"),
+            Self::MissingKey => write!(f, "`{KEY_VAR}` is not defined in this process"),
+            Self::InvalidBlob => write!(f, "the stored secret does not have the expected format"),
             Self::CannotDecipher => write!(
                 f,
-                "o segredo gravado não abre com a chave atual (`{KEY_VAR}` mudou?)"
+                "the stored secret does not open with the current key (`{KEY_VAR}` changed?)"
             ),
         }
     }
@@ -42,7 +42,7 @@ impl KeyType for TrintaEDois {
 
 #[derive(Clone)]
 pub struct CipherKey {
-    chave: LessSafeKey,
+    key: LessSafeKey,
 }
 
 impl std::fmt::Debug for CipherKey {
@@ -67,29 +67,29 @@ impl CipherKey {
         let without_key =
             UnboundKey::new(&AES_256_GCM, &bytes).map_err(|_| CipherFailure::MissingKey)?;
         Ok(Self {
-            chave: LessSafeKey::new(without_key),
+            key: LessSafeKey::new(without_key),
         })
     }
 
     pub fn from_environment() -> Option<Self> {
         let value = std::env::var(KEY_VAR).ok()?;
         match Self::derive(&value) {
-            Ok(chave) => Some(chave),
+            Ok(key) => Some(key),
             Err(failure) => {
-                tracing::warn!("falha" = %failure, "chave de cifra ignorada: segredos de integração não poderão ser gravados");
+                tracing::warn!("failure" = %failure, "cipher key ignored: integration secrets cannot be written");
                 None
             }
         }
     }
 
-    pub fn cifrar(&self, segredos: &BTreeMap<String, String>) -> Result<Vec<u8>, CipherFailure> {
-        let claro = serde_json::to_vec(segredos).map_err(|_| CipherFailure::CannotDecipher)?;
+    pub fn cifrar(&self, secrets: &BTreeMap<String, String>) -> Result<Vec<u8>, CipherFailure> {
+        let claro = serde_json::to_vec(secrets).map_err(|_| CipherFailure::CannotDecipher)?;
         let mut nonce_bytes = [0u8; NONCE_LEN];
         SystemRandom::new()
             .fill(&mut nonce_bytes)
             .map_err(|_| CipherFailure::CannotDecipher)?;
         let mut em_buffer = claro;
-        self.chave
+        self.key
             .seal_in_place_append_tag(
                 Nonce::assume_unique_for_key(nonce_bytes),
                 Aad::empty(),
@@ -112,7 +112,7 @@ impl CipherKey {
             .map_err(|_| CipherFailure::InvalidBlob)?;
         let mut em_buffer = cifrado.to_vec();
         let claro = self
-            .chave
+            .key
             .open_in_place(
                 Nonce::assume_unique_for_key(nonce),
                 Aad::empty(),
@@ -130,37 +130,37 @@ mod tests {
     fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs
             .iter()
-            .map(|(nome, value)| ((*nome).to_owned(), (*value).to_owned()))
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
             .collect()
     }
 
     #[test]
     fn cipher_round_trip_keeps_map_without_plaintext() {
-        let chave = CipherKey::derive("chave-de-teste-da-hr44c").expect("chave");
-        let original = map(&[("token", "SEGREDO-QUE-NAO-PODE-VAZAR")]);
-        let blob = chave.cifrar(&original).expect("cifra");
+        let key = CipherKey::derive("test-key-of-hr44c").expect("chave");
+        let original = map(&[("token", "SECRET-THAT-CANNOT-LEAK")]);
+        let blob = key.cifrar(&original).expect("cipher");
         assert!(
-            !String::from_utf8_lossy(&blob).contains("SEGREDO-QUE-NAO-PODE-VAZAR"),
-            "o blob não pode conter o texto em claro"
+            !String::from_utf8_lossy(&blob).contains("SECRET-THAT-CANNOT-LEAK"),
+            "the blob may not contain the clear text"
         );
-        assert_eq!(chave.decifrar(&blob).expect("decifra"), original);
+        assert_eq!(key.decifrar(&blob).expect("decifra"), original);
     }
 
     #[test]
     fn nonce_differs_per_write() {
-        let chave = CipherKey::derive("chave-de-teste-da-hr44c").expect("chave");
-        let segredos = map(&[("token", "mesmo-valor")]);
-        let um = chave.cifrar(&segredos).expect("primeira");
-        let two = chave.cifrar(&segredos).expect("segunda");
-        assert_ne!(um, two, "dois blobs iguais revelariam valor repetido");
-        assert_eq!(chave.decifrar(&um).unwrap(), chave.decifrar(&two).unwrap());
+        let key = CipherKey::derive("test-key-of-hr44c").expect("chave");
+        let secrets = map(&[("token", "same-value")]);
+        let um = key.cifrar(&secrets).expect("first");
+        let two = key.cifrar(&secrets).expect("second");
+        assert_ne!(um, two, "two equal blobs would reveal a repeated value");
+        assert_eq!(key.decifrar(&um).unwrap(), key.decifrar(&two).unwrap());
     }
 
     #[test]
     fn other_key_cannot_open() {
-        let um = CipherKey::derive("chave-um").expect("chave");
-        let other = CipherKey::derive("chave-dois").expect("chave");
-        let blob = um.cifrar(&map(&[("token", "x")])).expect("cifra");
+        let um = CipherKey::derive("key-one").expect("chave");
+        let other = CipherKey::derive("key-two").expect("chave");
+        let blob = um.cifrar(&map(&[("token", "x")])).expect("cipher");
         assert_eq!(other.decifrar(&blob), Err(CipherFailure::CannotDecipher));
     }
 
@@ -170,13 +170,13 @@ mod tests {
             CipherKey::derive("   "),
             Err(CipherFailure::MissingKey)
         ));
-        let chave = CipherKey::derive("chave").expect("chave");
-        assert_eq!(chave.decifrar(&[0u8; 3]), Err(CipherFailure::InvalidBlob));
+        let key = CipherKey::derive("chave").expect("chave");
+        assert_eq!(key.decifrar(&[0u8; 3]), Err(CipherFailure::InvalidBlob));
     }
 
     #[test]
     fn debug_of_key_shows_nothing() {
-        let chave = CipherKey::derive("SENTINELA-CHAVE-123").expect("chave");
-        assert!(!format!("{chave:?}").contains("SENTINELA"));
+        let key = CipherKey::derive("KEY-SENTINEL-123").expect("chave");
+        assert!(!format!("{key:?}").contains("SENTINELA"));
     }
 }

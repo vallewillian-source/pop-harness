@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "flow": {
+    "id": "confirm_delivery",
+    "name": "Confirm the delivery",
+    "description": "Confirms the delivery of an order and closes the service."
+  },
+  "trigger": {
+    "when": "The customer asks where the order is or wants to confirm the delivery.",
+    "not_when": "The customer wants to exchange, return or buy another product.",
+    "examples": [
+      "did my order arrive?",
+      "when does the delivery of order 1234 arrive?"
+    ]
+  },
+  "start": "identification",
+  "steps": [
+    {
+      "id": "identification",
+      "name": "Identify the order",
+      "instruction": "Ask for the order number and confirm that this is the service.",
+      "action_actors": [
+        "agent"
+      ],
+      "fields": [
+        {
+          "id": "order",
+          "label": "Order number",
+          "kind": "text",
+          "required": true,
+          "options": [],
+          "help": null
+        }
+      ],
+      "actions": [
+        {
+          "id": "located",
+          "label": "Order located",
+          "requires": [
+            "order"
+          ],
+          "actor": null,
+          "goes_to": {
+            "kind": "step",
+            "id": "confirmation"
+          },
+          "effects": []
+        }
+      ],
+      "on_enter": []
+    },
+    {
+      "id": "confirmation",
+      "name": "Confirm the delivery",
+      "instruction": "Ask whether the delivery was received. Do not promise a new deadline.",
+      "action_actors": [
+        "agent"
+      ],
+      "fields": [
+        {
+          "id": "received",
+          "label": "Delivery received",
+          "kind": "option",
+          "required": true,
+          "options": [
+            "yes",
+            "no"
+          ],
+          "help": null
+        }
+      ],
+      "actions": [
+        {
+          "id": "confirmed",
+          "label": "Delivery confirmed",
+          "requires": [
+            "received"
+          ],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
+            "id": "finished",
+            "result": "Delivery confirmed",
+            "ends_service": true
+          },
+          "effects": [
+            {
+              "kind": "notify_whatsapp",
+              "to": "5521999990000",
+              "message": "Order {identification.order} delivered (case {case.id})."
+            }
+          ]
+        },
+        {
+          "id": "not_received",
+          "label": "Customer did not receive it",
+          "requires": [
+            "received"
+          ],
+          "actor": null,
+          "goes_to": {
+            "kind": "step",
+            "id": "loss"
+          },
+          "effects": []
+        }
+      ],
+      "on_enter": [
+        {
+          "kind": "message_to_customer",
+          "text": "I will confirm the delivery of order {identification.order} with you."
+        }
+      ]
+    },
+    {
+      "id": "loss",
+      "name": "Record the loss",
+      "instruction": "Write down what the customer said and say that logistics will investigate.",
+      "action_actors": [
+        "agent"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "id": "recorded",
+          "label": "Loss recorded",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
+            "id": "loss_recorded",
+            "result": "Loss recorded",
+            "ends_service": false
+          },
+          "effects": [
+            {
+              "kind": "forward",
+              "department": "Logistics"
+            }
+          ]
+        }
+      ],
+      "on_enter": []
+    }
+  ],
+  "decisions": [],
+  "ends": [
+    {
+      "id": "finished",
+      "result": "Delivery confirmed",
+      "ends_service": true
+    },
+    {
+      "id": "loss_recorded",
+      "result": "Loss recorded",
+      "ends_service": false
+    }
+  ],
+  "defs": []
+}

@@ -13,45 +13,45 @@ use crate::auth::Identity;
 use crate::error::{ApiError, id_from_url as parse_path_id};
 use crate::state::ServerState;
 
-#[doc = " Org na resposta da API."]
+#[doc = " Org in the API response."]
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct OrgJson {
     #[doc = " Id (UUID v7)."]
     pub id: String,
-    #[doc = " Nome de exibição."]
+    #[doc = " Display name."]
     pub name: String,
-    #[doc = " Identificador na URL."]
+    #[doc = " Identifier in the URL."]
     pub slug: String,
-    #[doc = " `active`, `inactive` ou `archived`."]
+    #[doc = " `active`, `inactive` or `archived`."]
     pub status: String,
-    #[doc = " Configuração da org (retenção, limites, padrões)."]
+    #[doc = " Org configuration (retention, limits, defaults)."]
     #[schema(value_type = Object)]
     pub config: Value,
     #[doc = " External tenant identifier (unique, optional)."]
     #[serde(default)]
     pub external_tenant_id: Option<String>,
-    #[doc = " Versão para `If-Match`."]
+    #[doc = " Version for `If-Match`."]
     pub version: u64,
-    #[doc = " Criação (ms desde a época Unix)."]
+    #[doc = " Creation (ms since the Unix epoch)."]
     pub created_at: i64,
-    #[doc = " Última alteração (ms)."]
+    #[doc = " Last change (ms)."]
     pub updated_at: i64,
-    #[doc = " Quantos agentes **ativos** (`status = active`) a org tem hoje (CF-03a). Vem sempre, nas duas"]
-    #[doc = " formas da listagem (com e sem `?cluster=true`) e na leitura de uma org só; `0` quando não há"]
-    #[doc = " agente ativo. É contado por uma consulta agregada por página, nunca uma por linha."]
+    #[doc = " How many **active** agents (`status = active`) the org has today (CF-03a). It always comes, in both"]
+    #[doc = " forms of the listing (with and without `?cluster=true`) and in the reading of a single org; `0` when there is no"]
+    #[doc = " active agent. It is counted by one aggregated query per page, never one per row."]
     #[doc = ""]
-    #[doc = " `serde(default)` só vale na **leitura**: é o que faz a listagem do cluster continuar"]
-    #[doc = " funcionando quando uma instância vizinha ainda não tem o campo (versão anterior)."]
+    #[doc = " `serde(default)` only applies on **read**: it is what keeps the cluster listing"]
+    #[doc = " working when a neighboring instance does not have the field yet (previous version)."]
     #[serde(default)]
     pub agents_active_count: u32,
-    #[doc = " Instância dona da org (HR-50b-2). Só aparece com `?cluster=true`; sem o parâmetro, a"]
-    #[doc = " resposta é a de sempre, sem este campo."]
+    #[doc = " Instance that owns the org (HR-50b-2). It only appears with `?cluster=true`; without the parameter, the"]
+    #[doc = " response is the usual one, without this field."]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub instancia: Option<String>,
+    pub instance: Option<String>,
 }
 
 impl OrgJson {
-    fn de(org: &Org) -> Self {
+    fn of(org: &Org) -> Self {
         let config = serde_json::from_str(&org.config_json)
             .unwrap_or_else(|_| Value::Object(Default::default()));
         Self {
@@ -65,12 +65,12 @@ impl OrgJson {
             created_at: org.created_at,
             updated_at: org.updated_at,
             agents_active_count: 0,
-            instancia: None,
+            instance: None,
         }
     }
 
-    fn on_instance(mut self, instancia: &str) -> Self {
-        self.instancia = Some(instancia.to_owned());
+    fn on_instance(mut self, instance: &str) -> Self {
+        self.instance = Some(instance.to_owned());
         self
     }
 
@@ -83,7 +83,7 @@ impl OrgJson {
 fn items_with_active_agents(
     state: &ServerState,
     orgs: &[Org],
-    instancia: Option<&str>,
+    instance: Option<&str>,
 ) -> Result<Vec<OrgJson>, ApiError> {
     let ids: Vec<OrgId> = orgs.iter().map(|org| org.id).collect();
     let count = state.store.agents().count_active_by_org(&ids)?;
@@ -91,28 +91,28 @@ fn items_with_active_agents(
         .iter()
         .map(|org| {
             let item =
-                OrgJson::de(org).with_active_agents(count.get(&org.id).copied().unwrap_or(0));
-            match instancia {
-                Some(instancia) => item.on_instance(instancia),
+                OrgJson::of(org).with_active_agents(count.get(&org.id).copied().unwrap_or(0));
+            match instance {
+                Some(instance) => item.on_instance(instance),
                 None => item,
             }
         })
         .collect())
 }
 
-#[doc = " Lista de orgs. Sem `?cluster=true` é a mesma resposta de sempre (`items` + `next_cursor`);"]
-#[doc = " com o parâmetro, `instancias` soma o estado de cada instância do mapa e cada item traz a sua"]
-#[doc = " instância em `instancia`."]
+#[doc = " List of orgs. Without `?cluster=true` it is the same usual response (`items` + `next_cursor`);"]
+#[doc = " with the parameter, `instances` sums the state of each instance of the map and each item brings its"]
+#[doc = " instance in `instance`."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[schema(as = OrgsListJson)]
 pub struct OrgsListJson {
-    #[doc = " Os registros desta página (ou todas as orgs, com `?cluster=true`)."]
+    #[doc = " The records of this page (or all the orgs, with `?cluster=true`)."]
     pub items: Vec<OrgJson>,
-    #[doc = " Cursor para a próxima página; `null` na última (e sempre `null` com `?cluster=true`)."]
+    #[doc = " Cursor for the next page; `null` on the last one (and always `null` with `?cluster=true`)."]
     pub next_cursor: Option<String>,
-    #[doc = " Estado das instâncias do mapa, quando `?cluster=true`. Ausente sem o parâmetro."]
+    #[doc = " State of the instances of the map, when `?cluster=true`. Absent without the parameter."]
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "instancias")]
+    #[serde(rename = "instances")]
     pub instance: Option<Vec<InstanceStatusJson>>,
 }
 
@@ -126,47 +126,47 @@ impl OrgsListJson {
     }
 }
 
-#[doc = " Estado de uma instância na listagem com `?cluster=true`."]
+#[doc = " State of an instance in the listing with `?cluster=true`."]
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[schema(as = InstanciaStatusJson)]
+#[schema(as = InstanceStatusJson)]
 pub struct InstanceStatusJson {
-    #[doc = " Id da instância no mapa."]
+    #[doc = " Instance id in the map."]
     pub id: String,
-    #[doc = " Endereço base declarado no mapa."]
+    #[doc = " Base address declared in the map."]
     pub url: String,
-    #[doc = " `local` (esta instância), `ok` (respondeu) ou `inacessivel`."]
-    pub situacao: String,
-    #[doc = " Quantas orgs desta instância vieram nesta resposta."]
+    #[doc = " `local` (this instance), `ok` (answered) or `unreachable`."]
+    pub situation: String,
+    #[doc = " How many orgs of this instance came in this response."]
     pub orgs: u32,
-    #[doc = " Frase de operação quando a instância não respondeu (nada de segredo nem caminho)."]
+    #[doc = " Operation sentence when the instance did not answer (no secret and no path)."]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mensagem: Option<String>,
+    pub message: Option<String>,
 }
 
-#[doc = " Corpo de criação de org."]
+#[doc = " Org creation body."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[schema(as = CriarOrg)]
+#[schema(as = CreateOrg)]
 pub struct CreateOrg {
-    #[doc = " Nome de exibição (1 a 120 caracteres)."]
+    #[doc = " Display name (1 to 120 characters)."]
     pub name: String,
-    #[doc = " Identificador na URL; sem ele, é derivado do nome."]
+    #[doc = " Identifier in the URL; without it, it is derived from the name."]
     pub slug: Option<String>,
-    #[doc = " Configuração inicial (objeto JSON)."]
+    #[doc = " Initial configuration (JSON object)."]
     #[schema(value_type = Option<Object>)]
     pub config: Option<Value>,
     #[doc = " External tenant identifier (unique, optional)."]
     pub external_tenant_id: Option<String>,
 }
 
-#[doc = " Corpo de alteração de org (só o que vier muda)."]
+#[doc = " Org change body (only what comes changes)."]
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
-#[schema(as = AtualizarOrg)]
+#[schema(as = UpdateOrg)]
 pub struct UpdateOrg {
-    #[doc = " Novo nome."]
+    #[doc = " New name."]
     pub name: Option<String>,
-    #[doc = " Nova situação."]
+    #[doc = " New status."]
     pub status: Option<String>,
-    #[doc = " Nova configuração (objeto JSON)."]
+    #[doc = " New configuration (JSON object)."]
     #[schema(value_type = Option<Object>)]
     pub config: Option<Value>,
     #[doc = " External tenant identifier (unique, optional)."]
@@ -178,11 +178,11 @@ pub struct OrgPath {
     pub org_id: String,
 }
 
-#[doc = " Parâmetros de exclusão."]
+#[doc = " Deletion parameters."]
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[schema(as = OrgDeletion)]
 pub struct ExclusionOrg {
-    #[doc = " Confirma a exclusão de uma org que tem conteúdo."]
+    #[doc = " Confirms the deletion of an org that has content."]
     pub force: Option<bool>,
 }
 
@@ -212,16 +212,16 @@ const PAGE_OF_LIST_REMOTE: u32 = 20;
     get,
     path = "/admin/v1/orgs",
     tag = "orgs",
-    operation_id = "orgs_listar",
+    operation_id = "orgs_list",
     security(("bearer" = [])),
     params(
-        ("limit" = Option<u32>, Query, description = "Registros por página (1 a 200, padrão 50); ignorado com `cluster=true`"),
-        ("cursor" = Option<String>, Query, description = "Último id da página anterior; ignorado com `cluster=true`"),
-        ("cluster" = Option<bool>, Query, description = "Com `true`, soma as orgs das outras instâncias do mapa (token global) e devolve o estado de cada instância em `instancias`; uma instância fora do ar aparece como `inacessivel` sem derrubar a lista")
+        ("limit" = Option<u32>, Query, description = "Records per page (1 to 200, default 50); ignored with `cluster=true`"),
+        ("cursor" = Option<String>, Query, description = "Last id of the previous page; ignored with `cluster=true`"),
+        ("cluster" = Option<bool>, Query, description = "With `true`, sums the orgs of the other instances of the map (global token) and returns the state of each instance in `instances`; an instance that is down appears as `unreachable` without taking the list down")
     ),
     responses(
-        (status = 200, description = "Página de orgs. Cada item traz `agents_active_count` (agentes com `status = active`, `0` quando não há nenhum), nas duas formas da listagem. Com `cluster=true`, `items` traz todas as orgs do cluster (cada uma com `instancia`) e `instancias` traz o estado de cada instância; sem o parâmetro é a página de sempre", body = ListJson<OrgJson>),
-        (status = 401, description = "Token ausente ou inválido", body = crate::error::ErrorResponse)
+        (status = 200, description = "Page of orgs. Each item brings `agents_active_count` (agents with `status = active`, `0` when there is none), in both forms of the listing. With `cluster=true`, `items` brings all the orgs of the cluster (each one with `instance`) and `instances` brings the state of each instance; without the parameter it is the usual page", body = ListJson<OrgJson>),
+        (status = 401, description = "Missing or invalid token", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn list(
@@ -272,12 +272,12 @@ async fn list_in_cluster(
             .config
             .instances
             .iter()
-            .find(|instancia| instancia.id.trim() == local)
-            .map(|instancia| instancia.url.trim().to_owned())
+            .find(|instance| instance.id.trim() == local)
+            .map(|instance| instance.url.trim().to_owned())
             .unwrap_or_default(),
-        situacao: "local".to_owned(),
+        situation: "local".to_owned(),
         orgs: u32::try_from(all.len()).unwrap_or(u32::MAX),
-        mensagem: None,
+        message: None,
     }];
 
     let authorization = header
@@ -292,7 +292,7 @@ async fn list_in_cluster(
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal",
-                "não consegui montar o cliente HTTP da listagem entre instâncias",
+                "could not build the HTTP client for the listing between instances",
             )
         })?;
 
@@ -300,12 +300,12 @@ async fn list_in_cluster(
         .config
         .instances
         .iter()
-        .filter(|instancia| instancia.id.trim() != local)
-        .map(|instancia| {
+        .filter(|instance| instance.id.trim() != local)
+        .map(|instance| {
             let client = client.clone();
             let authorization = authorization.clone();
-            let id = instancia.id.trim().to_owned();
-            let url = instancia.url.trim().to_owned();
+            let id = instance.id.trim().to_owned();
+            let url = instance.url.trim().to_owned();
             async move {
                 let result = instance_orgs(&client, &url, authorization.as_deref()).await;
                 (id, url, result)
@@ -326,17 +326,17 @@ async fn list_in_cluster(
                 instance.push(InstanceStatusJson {
                     id,
                     url,
-                    situacao: "ok".to_owned(),
+                    situation: "ok".to_owned(),
                     orgs: quantity,
-                    mensagem: None,
+                    message: None,
                 });
             }
             Err(reason) => instance.push(InstanceStatusJson {
                 id,
                 url,
-                situacao: "inacessivel".to_owned(),
+                situation: "unreachable".to_owned(),
                 orgs: 0,
-                mensagem: Some(reason),
+                message: Some(reason),
             }),
         }
     }
@@ -370,26 +370,26 @@ async fn instance_orgs(
         let response = request
             .send()
             .await
-            .map_err(|error| format!("não respondeu: {error}"))?;
+            .map_err(|error| format!("did not answer: {error}"))?;
         if !response.status().is_success() {
             return Err(format!(
-                "o /admin/v1/orgs respondeu {} para este token",
+                "/admin/v1/orgs answered {} for this token",
                 response.status().as_u16()
             ));
         }
         let text = response
             .text()
             .await
-            .map_err(|error| format!("não consegui ler a resposta: {error}"))?;
+            .map_err(|error| format!("could not read the response: {error}"))?;
         let body: Value = serde_json::from_str(&text)
-            .map_err(|_| "a resposta do /admin/v1/orgs não é JSON".to_owned())?;
+            .map_err(|_| "the /admin/v1/orgs response is not JSON".to_owned())?;
         let page: Vec<OrgJson> = serde_json::from_value(
             body.get("items")
                 .cloned()
                 .unwrap_or_else(|| Value::Array(Vec::new())),
         )
         .map_err(|_| {
-            "a resposta do /admin/v1/orgs não trouxe orgs no formato esperado".to_owned()
+            "the /admin/v1/orgs response did not bring orgs in the expected format".to_owned()
         })?;
         orgs.extend(page);
         cursor = body
@@ -403,19 +403,19 @@ async fn instance_orgs(
     Ok(orgs)
 }
 
-#[doc = " `POST /admin/v1/orgs` (só token global)."]
+#[doc = " `POST /admin/v1/orgs` (global token only)."]
 #[utoipa::path(
     post,
     path = "/admin/v1/orgs",
     tag = "orgs",
-    operation_id = "orgs_criar",
+    operation_id = "orgs_create",
     security(("bearer" = [])),
     request_body = CreateOrg,
     responses(
-        (status = 201, description = "Org criada", body = OrgJson),
-        (status = 400, description = "Campo inválido", body = crate::error::ErrorResponse),
-        (status = 403, description = "Token de org não cria org", body = crate::error::ErrorResponse),
-        (status = 409, description = "Slug ou identificador externo já existe", body = crate::error::ErrorResponse)
+        (status = 201, description = "Org created", body = OrgJson),
+        (status = 400, description = "Invalid field", body = crate::error::ErrorResponse),
+        (status = 403, description = "Org token does not create an org", body = crate::error::ErrorResponse),
+        (status = 409, description = "Slug or external identifier already exists", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn create(
@@ -432,22 +432,22 @@ pub async fn create(
     if !valid_slug(&slug) {
         return Err(ApiError::validation(
             "slug",
-            format!("`{slug}`: use de 3 a 64 caracteres, só a-z, 0-9 e `-`"),
+            format!("`{slug}`: use 3 to 64 characters, only a-z, 0-9 and `-`"),
         ));
     }
     if state.store.orgs().by_slug(&slug).is_ok() {
         return Err(ApiError::conflict(format!(
-            "já existe uma org com o slug `{slug}`"
+            "an org with the slug `{slug}` already exists"
         )));
     }
     let config_json = match &body.config {
         None | Some(Value::Null) => "{}".to_owned(),
         Some(Value::Object(_)) => serde_json::to_string(body.config.as_ref().unwrap())
-            .map_err(|_| ApiError::validation("config", "não consegui serializar o objeto"))?,
+            .map_err(|_| ApiError::validation("config", "could not serialize the object"))?,
         Some(_) => {
             return Err(ApiError::validation(
                 "config",
-                "deve ser um objeto JSON (ex.: {\"retencao\":{\"dias\":30}})",
+                "must be a JSON object (e.g.: {\"retencao\":{\"dias\":30}})",
             ));
         }
     };
@@ -468,7 +468,7 @@ pub async fn create(
         "org",
         org.id.to_string(),
     )?;
-    Ok((StatusCode::CREATED, Json(OrgJson::de(&org))))
+    Ok((StatusCode::CREATED, Json(OrgJson::of(&org))))
 }
 
 #[doc = " `GET /admin/v1/orgs/{org_id}`."]
@@ -476,13 +476,13 @@ pub async fn create(
     get,
     path = "/admin/v1/orgs/{org_id}",
     tag = "orgs",
-    operation_id = "orgs_mostrar",
+    operation_id = "orgs_show",
     security(("bearer" = [])),
-    params(("org_id" = String, Path, description = "Id da org (UUID v7)")),
+    params(("org_id" = String, Path, description = "Org id (UUID v7)")),
     responses(
         (status = 200, description = "Org", body = OrgJson),
-        (status = 403, description = "Org de outro token", body = crate::error::ErrorResponse),
-        (status = 404, description = "Org não encontrada", body = crate::error::ErrorResponse)
+        (status = 403, description = "Org of another token", body = crate::error::ErrorResponse),
+        (status = 404, description = "Org not found", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn show(
@@ -495,27 +495,27 @@ pub async fn show(
     let org = state.store.orgs().get(id)?;
     let item = items_with_active_agents(&state, std::slice::from_ref(&org), None)?
         .pop()
-        .unwrap_or_else(|| OrgJson::de(&org));
+        .unwrap_or_else(|| OrgJson::of(&org));
     Ok(Json(item))
 }
 
-#[doc = " `PATCH /admin/v1/orgs/{org_id}` (exige `If-Match`)."]
+#[doc = " `PATCH /admin/v1/orgs/{org_id}` (requires `If-Match`)."]
 #[utoipa::path(
     patch,
     path = "/admin/v1/orgs/{org_id}",
     tag = "orgs",
-    operation_id = "orgs_atualizar",
+    operation_id = "orgs_update",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("If-Match" = String, Header, description = "Versão lida antes")
+        ("org_id" = String, Path, description = "Org id"),
+        ("If-Match" = String, Header, description = "Version read before")
     ),
     request_body = UpdateOrg,
     responses(
-        (status = 200, description = "Org alterada", body = OrgJson),
-        (status = 409, description = "Identificador externo já existe", body = crate::error::ErrorResponse),
-        (status = 412, description = "Versão desatualizada", body = crate::error::ErrorResponse),
-        (status = 428, description = "Faltou If-Match", body = crate::error::ErrorResponse)
+        (status = 200, description = "Org changed", body = OrgJson),
+        (status = 409, description = "External identifier already exists", body = crate::error::ErrorResponse),
+        (status = 412, description = "Outdated version", body = crate::error::ErrorResponse),
+        (status = 428, description = "Missing If-Match", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn update(
@@ -536,10 +536,10 @@ pub async fn update(
         None => None,
         Some(Value::Object(_)) => Some(
             serde_json::to_string(body.config.as_ref().unwrap())
-                .map_err(|_| ApiError::validation("config", "não consegui serializar o objeto"))?,
+                .map_err(|_| ApiError::validation("config", "could not serialize the object"))?,
         ),
         Some(_) => {
-            return Err(ApiError::validation("config", "deve ser um objeto JSON"));
+            return Err(ApiError::validation("config", "must be a JSON object"));
         }
     };
     let change = OrgChange {
@@ -556,24 +556,24 @@ pub async fn update(
     super::audit::register(&state, &identity, Some(id), "update", "org", id.to_string())?;
     let item = items_with_active_agents(&state, std::slice::from_ref(&org), None)?
         .pop()
-        .unwrap_or_else(|| OrgJson::de(&org));
+        .unwrap_or_else(|| OrgJson::of(&org));
     Ok(Json(item))
 }
 
-#[doc = " `DELETE /admin/v1/orgs/{org_id}?force=true` (só token global)."]
+#[doc = " `DELETE /admin/v1/orgs/{org_id}?force=true` (global token only)."]
 #[utoipa::path(
     delete,
     path = "/admin/v1/orgs/{org_id}",
     tag = "orgs",
-    operation_id = "orgs_excluir",
+    operation_id = "orgs_delete",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("force" = Option<bool>, Query, description = "Confirma a exclusão de org com conteúdo")
+        ("org_id" = String, Path, description = "Org id"),
+        ("force" = Option<bool>, Query, description = "Confirms the deletion of an org with content")
     ),
     responses(
-        (status = 204, description = "Org excluída"),
-        (status = 409, description = "Org tem agentes e faltou force", body = crate::error::ErrorResponse)
+        (status = 204, description = "Org deleted"),
+        (status = 409, description = "Org has agents and force was missing", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn delete(
@@ -608,10 +608,7 @@ pub(crate) fn validate_name(text: &str) -> Result<String, ApiError> {
     let clean = text.trim();
     let size = clean.chars().count();
     if !(1..=120).contains(&size) {
-        return Err(ApiError::validation(
-            "name",
-            "deve ter de 1 a 120 caracteres",
-        ));
+        return Err(ApiError::validation("name", "must be 1 to 120 characters"));
     }
     Ok(clean.to_owned())
 }

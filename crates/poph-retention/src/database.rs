@@ -74,11 +74,11 @@ impl Warehouse for HarnessDatabase<'_> {
             .map_err(database_error)?;
         Ok(DatabaseSweep {
             messages: sweep_result.messages,
-            anexos: sweep_result.attachments,
+            attachments: sweep_result.attachments,
             turns: sweep_result.turns,
             inbox: sweep_result.inbox,
             outbox: sweep_result.outbox,
-            conversas: sweep_result.conversations,
+            conversations: sweep_result.conversations,
             conversation_ids: sweep_result.conversation_ids,
             referenced_hashes: sweep_result.hashes_referenciados,
         })
@@ -91,7 +91,7 @@ impl Warehouse for HarnessDatabase<'_> {
     fn record_audit(
         &self,
         org: OrgId,
-        ator_tipo: &str,
+        actor_kind: &str,
         detail_json: &str,
     ) -> Result<(), RetentionError> {
         self.store
@@ -99,9 +99,9 @@ impl Warehouse for HarnessDatabase<'_> {
             .register(
                 Some(org),
                 NewAuditEntry {
-                    ator_tipo: ator_tipo.to_owned(),
+                    actor_kind: actor_kind.to_owned(),
                     actor_id: None,
-                    acao: "retention".to_owned(),
+                    action: "retention".to_owned(),
                     entity: "org".to_owned(),
                     entity_id: Some(org.to_string()),
                     detail_json: detail_json.to_owned(),

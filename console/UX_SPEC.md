@@ -1,43 +1,52 @@
-# Especificação de UX/UI — Console Web Administrativo do POP Harness (Rust)
+# UX/UI specification — POP Harness Admin Web Console (Rust)
 
-> **Documento:** `console/UX_SPEC.md`  
-> **Tarefa:** HR-37  
-> **Base de Requisitos:** Visão geral `docs/VISAO_GERAL.md` (o antigo PRD §10 e §13 está em `docs/JEV.md` e `docs/CONSOLE.md`), Decisões `DECISOES.md` (D-03 a D-10) e Console `docs/CONSOLE.md`  
-> **Data:** 19/11/2026
+> **Document:** `console/UX_SPEC.md`  
+> **Task:** HR-37  
+> **Requirements base:** Overview `docs/OVERVIEW.md` (the former PRD §10 and §13 is in `docs/JEV.md` and `docs/CONSOLE.md`), Decisions `DECISIONS.md` (D-03 to D-10) and Console `docs/CONSOLE.md`  
+> **Date:** 19/11/2026
 
 ---
 
-## 1. Identidade Visual, Tokens e Fundações Técnicas
+## 1. Visual identity, tokens and technical foundations
 
-O Console Web do POP Harness é uma ferramenta de uso **estritamente interno** (administração, suporte e engenharia da SofaCoding). O objetivo primário de design é a **alta densidade de informação, ergonomia operacional prolongada e ausência de ruído estético**. Não se trata de uma landing page comercial: a interface privilegia escaneabilidade, alinhamento tabular rígido, tipografia proporcional e monoespacada nos lugares certos, e clareza imediata sobre o estado operacional do motor.
+The POP Harness Web Console is a tool for **strictly internal** use (administration, support and engineering at
+SofaCoding). The primary design goal is **high information density, prolonged operational ergonomics and the
+absence of aesthetic noise**. It is not a commercial landing page: the interface favours scannability, strict
+tabular alignment, proportional typography with monospace where it belongs, and immediate clarity about the
+operational state of the engine.
 
-### 1.1 Decisão Formal de Tokens e Cores de Fundo
+### 1.1 Formal decision on tokens and background colours
 
-| Papel | Token SofaUI | Valor Hexadecimal | Uso no Console |
+| Role | SofaUI token | Hex value | Use in the Console |
 |---|---|---|---|
-| **Fundo Escuro Padrão (Dark Default)** | `--pop-bg` / `primary` / `surface` | **`#151719`** | **Fundo oficial e canônico.** A instrução legada que citava `#121a24` fica **formalmente revogada e rejeitada** nesta especificação, consolidando a paridade absoluta com o `DESIGN.md` e os componentes da SofaUI. |
-| **Fundo Claro (Light Peer)** | `--pop-bg-light` | **`#F5F6F7`** | Ativado via atributo `data-theme="light"` no elemento raiz `<html>` ou classe `cpd-theme-light` no `<body>`. |
-| **Superfície Elevada (Cards/Sidebar)** | `--pop-surface-raised` | **`#1C1F22`** | Sidebar lateral, Topbar, cabeçalhos de seções, painéis de formulários e caixas de diálogo. |
-| **Superfície Recuada / Vidro Fosco** | `--pop-surface-glass` | **`#212529`** | Fundo de inputs, cabeçalhos de tabela (`<thead>`), blocos de código e cartões secundários. |
-| **Superfície Hover / Interativa** | `--pop-surface-hover` | **`#2A2F34`** | Linhas de tabela selecionadas, itens de menu ativos e botões secundários ao passar o mouse. |
-| **Linha Divisória Sutil** | `--pop-line` | **`#2C3236`** | Bordas de cards, divisores horizontais e contornos de campos de formulário. |
-| **Linha de Ênfase / Foco** | `--pop-line-strong` | **`#494F57`** | Bordas de zonas de upload drag & drop e contornos de elementos com foco. |
-| **Texto Primário (Títulos e Dados)** | `--pop-text-primary` | **`#EEF1F4`** | Textos principais, rótulos de campos e valores numéricos importantes. Contraste 13.8:1 sobre `#151719`. |
-| **Texto Secundário (Descrições)** | `--pop-text-secondary` | **`#C0C7CE`** | Parágrafos de apoio, textos auxiliares de formulários e valores de tabelas. Contraste 8.9:1. |
-| **Texto Suavizado (Metadados/Muted)** | `--pop-text-muted` | **`#8D959E`** | Slugs, hashes SHA-256, timestamps, atalhos de teclado e placeholders. Contraste 5.2:1 (atende WCAG AA). |
-| **Ação Principal / Destaque (Accent)** | `--pop-accent` | **`#F5A623`** | Botões de ação primária (CTA), abas ativas, cursores de streaming e indicadores de status em dirty. |
-| **Destaque Suave (Accent Soft)** | `--pop-accent-soft` | **`#372C1A`** | Fundo de badges de destaque, alertas de aviso e banners de conversas transferidas. |
-| **Texto do Accent** | `--pop-accent-text` | **`#16120A`** | Texto escuro de alto contraste sobre o botão âmbar `--pop-accent`. |
-| **Sucesso / Operação Saudável** | `--pop-success` | **`#68D39A`** | Badges de agentes ativos, instâncias online, scores aprovados no RAG e 200 OK. |
-| **Perigo / Ação Destrutiva / Erro** | `--pop-danger` / `danger-fill` | **`#F28B8B`** / **`#C24A4A`** | Badges de erro, botões de exclusão irreversível, HTTP 5xx e cancelamento de turno. |
-| **Informativo / Processamento** | `--pop-blue` | **`#3B82F6`** | Balões de mensagem do cliente de teste, indicadores de streaming e gráficos de waterfall. |
+| **Dark Default Background** | `--pop-bg` / `primary` / `surface` | **`#151719`** | **Official and canonical background.** The legacy instruction that cited `#121a24` is **formally revoked and rejected** in this specification, consolidating absolute parity with `DESIGN.md` and the SofaUI components. |
+| **Light Background (Light Peer)** | `--pop-bg-light` | **`#F5F6F7`** | Activated through the `data-theme="light"` attribute on the `<html>` root element or the class `cpd-theme-light` on `<body>`. |
+| **Raised Surface (Cards/Sidebar)** | `--pop-surface-raised` | **`#1C1F22`** | Sidebar, Topbar, section headers, form panels and dialogue boxes. |
+| **Recessed Surface / Frosted Glass** | `--pop-surface-glass` | **`#212529`** | Background of inputs, table headers (`<thead>`), code blocks and secondary cards. |
+| **Hover / Interactive Surface** | `--pop-surface-hover` | **`#2A2F34`** | Selected table rows, active menu items and secondary buttons on hover. |
+| **Subtle Divider Line** | `--pop-line` | **`#2C3236`** | Card borders, horizontal dividers and form field outlines. |
+| **Emphasis / Focus Line** | `--pop-line-strong` | **`#494F57`** | Borders of drag & drop upload zones and focus outlines of elements. |
+| **Primary Text (Titles and Data)** | `--pop-text-primary` | **`#EEF1F4`** | Main texts, field labels and important numeric values. Contrast 13.8:1 on `#151719`. |
+| **Secondary Text (Descriptions)** | `--pop-text-secondary` | **`#C0C7CE`** | Supporting paragraphs, auxiliary form texts and table values. Contrast 8.9:1. |
+| **Muted Text (Metadata)** | `--pop-text-muted` | **`#8D959E`** | Slugs, SHA-256 hashes, timestamps, keyboard shortcuts and placeholders. Contrast 5.2:1 (meets WCAG AA). |
+| **Primary Action / Accent** | `--pop-accent` | **`#F5A623`** | Primary action buttons (CTA), active tabs, streaming cursors and dirty status indicators. |
+| **Accent Soft** | `--pop-accent-soft` | **`#372C1A`** | Background of accent badges, warning alerts and banners of transferred conversations. |
+| **Accent Text** | `--pop-accent-text` | **`#16120A`** | Dark high-contrast text on the amber button `--pop-accent`. |
+| **Success / Healthy Operation** | `--pop-success` | **`#68D39A`** | Badges of active agents, online instances, approved RAG scores and 200 OK. |
+| **Danger / Destructive Action / Error** | `--pop-danger` / `danger-fill` | **`#F28B8B`** / **`#C24A4A`** | Error badges, irreversible delete buttons, HTTP 5xx and turn cancellation. |
+| **Informative / Processing** | `--pop-blue` | **`#3B82F6`** | Test customer message balloons, streaming indicators and waterfall charts. |
 
-### 1.2 Consequências Mandatórias do Consumo da SofaUI (HR-05 / D-03)
+### 1.2 Mandatory consequences of consuming SofaUI (HR-05 / D-03)
 
-O teste de integração da biblioteca `@sofacoding/sofa-ui` realizado na HR-05 estabeleceu três requisitos estruturais invioláveis para o Console em Vite/React (HR-38):
+The integration test of the `@sofacoding/sofa-ui` library carried out in HR-05 established three inviolable
+structural requirements for the Console in Vite/React (HR-38):
 
-1. **Roteamento Estático de Fontes:** A SofaUI utiliza caminhos absolutos `/res/fonts/...` no seu CSS compilado. O Console Web (através do `rust-embed` e do servidor axum) **deve obrigatoriamente servir os arquivos WOFF2 de `IBM Plex Sans` e `IBM Plex Mono` na rota `/res/fonts/`**. No build de desenvolvimento Vite, a pasta `apps/frontend/res` deve ser mapeada via alias ou link público em `apps/pop-harness/console/public/res`.
-2. **Estilização Canônica do `<body>`:** A SofaUI é uma biblioteca apresentacional pura que não estiliza o elemento raiz do hospedeiro. O Console deve declarar explicitamente em seu arquivo de entrada (`src/main.css` ou `index.html`):
+1. **Static font routing:** SofaUI uses absolute paths `/res/fonts/...` in its compiled CSS. The Web Console
+   (through `rust-embed` and the axum server) **must serve the WOFF2 files of `IBM Plex Sans` and `IBM Plex
+   Mono` on the route `/res/fonts/`**. In the Vite development build, the folder `apps/frontend/res` must be
+   mapped through an alias or a public link at `apps/pop-harness/console/public/res`.
+2. **Canonical styling of `<body>`:** SofaUI is a purely presentational library that does not style the host
+   root element. The Console must explicitly declare in its entry file (`src/main.css` or `index.html`):
    ```css
    html, body {
      margin: 0;
@@ -52,452 +61,708 @@ O teste de integração da biblioteca `@sofacoding/sofa-ui` realizado na HR-05 e
      font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
    }
    ```
-3. **Singleton do React:** A biblioteca consome o React e o ReactDOM fornecidos pelo app hospedeiro (peer dependency). O bundler Vite deve garantir uma única instância em runtime (`resolve.dedupe: ["react", "react-dom"]`).
+3. **React singleton:** The library consumes the React and ReactDOM provided by the host app (peer dependency).
+   The Vite bundler must guarantee a single instance at runtime (`resolve.dedupe: ["react", "react-dom"]`).
 
 ---
 
-## 2. Arquitetura de Informação e Mapa de Navegação
+## 2. Information architecture and navigation map
 
-O Console é servido como Single Page Application (SPA) embutida no binário `poph`, acessada na raiz `/`. O acesso requer um Bearer Token administrativo validado pelo axum.
+The Console is served as a Single Page Application (SPA) embedded in the `poph` binary, reached at the root `/`.
+Access requires an administrative Bearer Token validated by axum.
 
-### 2.1 Hierarquia de Rotas e Telas
+### 2.1 Hierarchy of routes and screens
 
 ```text
-/login                                         --> Tela de Login Admin (Token)
+/login                                         --> Admin Login Screen (Token)
 │
-├── /orgs                                      --> Lista de Organizações (Multi-tenant)
-│   ├── /orgs/new                              --> Modal de Criação de Org
+├── /orgs                                      --> Organisation List (Multi-tenant)
+│   ├── /orgs/new                              --> Org Creation Modal
 │   │
-│   └── /orgs/:org_id                          --> Painel da Organização Selecionada
-│       ├── /structure                         --> Categorias de Produtos & Departamentos
-│       ├── /agents                            --> Catálogo de Agentes de Atendimento
-│       │   ├── /agents/new                    --> Modal de Novo Agente (Create)
+│   └── /orgs/:org_id                          --> Panel of the Selected Organisation
+│       ├── /structure                         --> Product Categories & Departments
+│       ├── /agents                            --> Catalogue of Service Agents
+│       │   ├── /agents/new                    --> New Agent Modal (Create)
 │       │   │
-│       │   └── /agents/:agent_id              --> Detalhes do Agente (7 Abas)
-│       │       ├── #instructions              --> Aba 1: Instruções (Formulário + Prévia)
-│       │       ├── #knowledge-base            --> Aba 2: Base de Conhecimento & RAG
-│       │       ├── #products                  --> Aba 3: Produtos & Preços Oficiais
-│       │       ├── #files                     --> Aba 4: Biblioteca de Arquivos (16 MB)
-│       │       ├── #routing                   --> Aba 5: Roteamento & Handoff Humano
-│       │       ├── #integrations              --> Aba 6: WhatsApp & Plugins Externos
-│       │       └── #model-jev                 --> Aba 7: Parâmetros LLM & Gates Jev
+│       │   └── /agents/:agent_id              --> Agent Details (7 Tabs)
+│       │       ├── #instructions              --> Tab 1: Instructions (Form + Preview)
+│       │       ├── #knowledge-base            --> Tab 2: Knowledge Base & RAG
+│       │       ├── #products                  --> Tab 3: Products & Official Prices
+│       │       ├── #files                     --> Tab 4: File Library (16 MB)
+│       │       ├── #routing                   --> Tab 5: Routing & Human Handoff
+│       │       ├── #integrations              --> Tab 6: WhatsApp & External Plugins
+│       │       └── #model-jev                 --> Tab 7: LLM Parameters & Jev Gates
 │       │
-│       └── /agents/:agent_id/test-chat        --> Chat de Teste Completo
-│           └── ?turn=:turn_id (Drawer)        --> Painel Lateral do "Por Quê" por Turno
+│       └── /agents/:agent_id/test-chat        --> Full Test Chat
+│           └── ?turn=:turn_id (Drawer)        --> Side Panel of the "Why" per Turn
 │
-└── /operation                                 --> Painel Operacional da Instância
-    ├── #health                                --> Métricas de Saúde (RAM, Filas, Latências)
-    ├── #cluster                               --> Topologia do Cluster Estático (cluster.toml)
-    ├── #plugins                               --> Supervisor de Processos de Plugins
-    └── #migration                             --> Importador POP Atende & Backup de Org
+└── /operation                                 --> Operational Panel of the Instance
+    ├── #health                                --> Health Metrics (RAM, Queues, Latencies)
+    ├── #cluster                               --> Static Cluster Topology (cluster.toml)
+    ├── #plugins                               --> Plugin Process Supervisor
+    └── #migration                             --> POP Atende Importer & Org Backup
 ```
 
-### 2.2 Estrutura do Shell Global (App Shell)
+### 2.2 Structure of the global shell (App Shell)
 
-O layout divide-se em três zonas fixas:
-1. **Sidebar Retrátil (240 px; 64 px no modo foco):**
-   - **Topo do rail (CF-06, rodada 1):** o topo depende da tela, como no desenho — nunca os dois.
-     - **Na lista (`/orgs`, prancha 01): o chip de identidade do cluster.** Caixa de 32 px de altura, fundo `--pop-surface-glass`, borda de 1 px, glifo de servidor de 14 px em `--pop-text-muted` (o mesmo desenho do FigCraft; a SofaUI não tem esse glifo), nome "POP Harness Cluster" em 12,5 px Medium e o ponto de situação à direita. O ponto é verde com a instância respondendo, vermelho quando `/healthz` responde degradada (503) ou não responde, e neutro enquanto a saúde não chegou; a situação também vai no `title` e num texto só para leitor de tela ("POP Harness Cluster · instância respondendo"). No modo foco vira um tile de 32×32 com o nome no `title`; abaixo de 900 px também.
-     - **Com uma organização aberta (`/orgs/:orgId/...`, pranchas 02 e 05): o seletor de organização (combobox).** Caixa de 32 px com fundo `--pop-surface-glass`, borda de 1 px, ícone de prédio âmbar, o nome da organização aberta e as setas para cima e para baixo. O texto muda conforme a URL: "Selecionar organização" fora de uma organização e "Nenhuma organização" sem nenhuma.
-     - Ao abrir, o popover (no `body`, fixo, ao lado do rail no modo foco) põe o foco no campo "Filtrar organizações…", que filtra por nome ou slug sem diferenciar acento nem caixa. A lista traz "Todas as organizações" (só com token global e sem filtro) e as organizações que o token enxerga, cada uma com nome, slug, ponto de situação (ativa em verde, inativa em cinza) e check na atual.
-     - Teclado: seta para baixo abre o popover ou move a opção; setas, Home e End percorrem a lista; Enter escolhe; Esc fecha e devolve o foco ao gatilho. Clicar fora fecha sem devolver o foco. Escolher passa pela guarda de alterações (mesmo caminho do clique na linha da lista); escolher a organização que já está aberta só fecha.
-     - Acessibilidade: o gatilho é `role="combobox"` com `aria-haspopup="listbox"`, `aria-expanded` e `aria-controls`; a lista é `role="listbox"` e o campo usa `aria-activedescendant`. Não usa o `SofaSelect` do formulário, porque a SofaUI não tem combobox de navegação com popover.
-     - Token de organização: o gatilho mostra a própria organização, fica desabilitado e não abre a lista.
-     - Modo foco: o gatilho vira um tile de 32×32 só com o ícone, com `title` e `aria-label` com o nome da organização. Abaixo de 900 px o gatilho também vira o tile.
-     - **Na visão do agente (`/orgs/:orgId/agents/:agentId/...`, prancha 03, CF-07): o link de volta e o combobox do agente**, no lugar do seletor de organização.
-       - **Link de volta:** "← Agentes da Org" em 22 px de altura, seta de 12 px e texto de 11 px em `--pop-text-muted`, com recuo de 4 px. Vai para `/orgs/:orgId/agents` e passa pela guarda de alterações como qualquer link interno. No modo foco fica só a seta, com `aria-label` e `title` "Agentes da Org".
-       - **Combobox do agente:** caixa de 36 px (medida do desenho), fundo `--pop-surface-glass`, borda de 1 px que fica âmbar com o popover aberto, ícone de bot de 14 px em âmbar, nome do agente em 12,5 px Medium e subtítulo de 10,5 px em tom mudo com **modelo e situação reais** ("gemini-3.8-flash · Ativo"; sem modelo próprio, "modelo padrão do servidor · Ativo"). As setas up/down ficam à direita.
-       - Ao abrir, o popover (no `body`, fixo, ao lado do rail no modo foco) põe o foco no campo "Filtrar agentes…", que filtra por nome ou slug sem diferenciar acento nem caixa. A lista traz os agentes da organização com nome e o mesmo subtítulo de modelo e situação, e check no agente aberto.
-       - Estados: "Carregando agentes…", "Nenhum agente nesta organização", "Nenhum agente encontrado para “termo”" e, em falha, "Não foi possível ler os agentes: motivo" — o resto do menu continua funcionando. Toda leitura termina em pronto ou erro, inclusive por prazo de 12 s.
-       - Escolher navega para `/orgs/:orgId/agents/:novoId/instructions` pela guarda de alterações; o agente que já está aberto só fecha o popover. Teclado e foco: os mesmos do seletor de organização (seta abre, setas/Home/End percorrem, Enter escolhe, Esc fecha e devolve o foco ao gatilho).
-       - Dados: **uma** consulta por organização (`GET …/agents`), guardada enquanto o rail viver; um agente que não esteja nessa lista é lido sozinho (`GET …/agents/{id}`) e, se não existir mais, o gatilho mostra "Agente não encontrado".
-     - A versão da instância continua no rodapé (o desenho também a mostra no chip do cabeçalho).
-   - **Navegação Agrupada:** os três grupos de `navigation.ts` — *TENANTS E RECURSOS*, *RUNTIME E MOTOR* e *SISTEMA*. O item ativo usa o degrau tonal da SofaUI (fundo elevado, sem borda lateral colorida); o contador à direita é um chip de borda fina.
-   - **Cockpit do agente (CF-09, prancha 03):** nas rotas `/orgs/:orgId/agents/:agentId/...` o menu deixa de ser a navegação da organização e passa a ser o cockpit vertical do agente, na ordem do desenho:
-     - primeiro bloco, **sem título de seção**: *Instruções & Prompts*, *Base de Conhecimento*, *Arquivos do Agente*, *Roteamento & Habilidades*, *Modelo & Parâmetros (Jev)*;
-     - seção **Diagnóstico & Teste** (caixa de frase, 10,5 px Medium, sem o caixa-alta e o espaçamento das outras seções — é o que a prancha 03 desenha): *Chat de Teste* e *Inspeção de Turnos*;
-     - cada item ativo aponta para a aba real do agente em `App.tsx` (`instructions`, `knowledge-base`, `files`, `routing`, `model-jev`, `test-chat`) e passa pela guarda de alterações. *Inspeção de Turnos* ainda não tem tela: fica `emBreve`, desabilitado e sem navegar — nada de página inventada;
-     - os itens do cockpit têm rótulo de 12,5 px (o resto do rail segue em 12 px), como no desenho. Os glifos vêm da SofaUI: `IconFile` (documento), `IconDatabase` (livro), `IconFolder` (arquivos), `IconWorkflow` (fluxo), `IconSliders` (cpu/parâmetros), `IconMessage` (chat) e `IconList` (terminal);
-     - *Integrações* (`/integrations`) não aparece no desenho e continua alcançável pelas abas de dentro das telas do agente, que este menu não substitui;
-     - fora das rotas de agente o rail não muda: os grupos e itens de `navigation.ts` continuam iguais (eles também alimentam a busca global do cabeçalho).
-   - **Rodapé:** versão da instância à esquerda, botão `?` dos atalhos e, à direita, o botão que recolhe o menu. Na visão do agente (CF-09) a versão dá lugar a **"Agente: <nome>"**, como na prancha 03 — o nome vem da mesma leitura do combobox do agente, sem consulta nova, e corta com reticências quando é longo. O botão `?` fica (é o único caminho visível para os atalhos); a versão continua visível no chip do cabeçalho.
-   - **Modo foco (prancha 04 do desenho):** rail de 64 px com ícones de 34×34 px, o botão de expandir no topo, o chip do cluster (na lista) ou o seletor de organização (com organização aberta) reduzido ao tile de 32×32 e os atalhos no rodapé. Na visão do agente, o link de volta vira a seta e o combobox vira um tile de 32×32 com o ícone de bot (CF-07). O rótulo de cada item continua no DOM (escondido por recorte, para leitores de tela) e volta como `title` no hover — inclusive nos itens "em breve" do cockpit, que no modo expandido não têm `title`. No modo foco saem o título de seção "Diagnóstico & Teste" e o "Agente: <nome>" do rodapé, como na prancha 04 (que não tem texto no rail recolhido). O foco de teclado acompanha a troca de estado.
-2. **Topbar Global (56 px altura):**
-   - Borda inferior de 1 px em âmbar (`--pop-accent`, `#F5A623`) atravessando a tela toda; fundo `--pop-surface-raised`.
-   - Três colunas: à esquerda, monograma `P`, nome da marca, chip de versão da instância (`v0.1.0`, do `/healthz`) e a trilha de navegação (breadcrumbs clicáveis, ex.: `Organizações / Exemplo / Estrutura`; na visão do agente, três passos: `Exemplo / Dra. Beatriz / Instruções`); no centro, a busca global; à direita, estado, escopo do token (fora da visão do agente), saída e ajuda.
-   - **Largura das colunas (CF-08, medidas em 1440 px):** a esquerda e a direita têm a largura do próprio conteúdo e a busca fica com até 420 px entre elas, no mínimo 220 px (`clamp(220px, 35vw, 420px)`); o espaço que sobra é dividido em partes iguais dos dois lados da busca (`justify-content: space-between`), como no desenho ("hug" nas pontas, busca "fill" com teto). Em 1440 px a busca mede 420 px, em 1280 px 420 px e em 1100 px 385 px. O que não couber é cortado dentro da própria coluna, nunca por cima da busca.
-   - **Trilha de navegação (CF-08, CF-11):** cada migalha é um passo com o separador dentro. A migalha da tela atual (a última) **nunca encolhe**: aparece inteira, com `aria-current="page"` e sem `title`. As anteriores encolhem por prioridade — quanto mais longe da atual, mais cedo cortam com reticências (`flex-shrink` = distância até a atual) — e cada uma leva o texto completo no `title`. Em rota de agente a trilha tem **três passos** (organização › agente › aba, sem "Organizações" nem "Agentes"): a organização é link para `/orgs/:id`, o agente é link para a raiz do agente quando há aba (na própria raiz ele é a migalha atual, sem link) e a aba é a tela atual. Com três passos ela cabe inteira em 1440 px e em 1366 px (medido: 280 px de trilha em 1440, contra ~450 px com as cinco migalhas antes do CF-10); nas telas da organização nada mudou.
-   - **Busca global** (no centro, até 420 px): um só campo para organizações, telas e comandos do `poph`, com o atalho `⌘K` (ou `Ctrl K`) visível dentro do campo. O resultado sai em grupos, nesta ordem: *Organizações* (nome ou slug, como antes), *Telas* (as entradas do menu lateral que existem para a URL atual: uma organização ou um agente só aparecem quando estão abertos) e *Comandos do poph* (só os comandos conferidos no binário). Setas percorrem todos os grupos; Enter abre a organização ou a tela pela guarda de alterações, ou copia o comando para a área de transferência com aviso curto; Esc limpa e fecha. Com nada encontrado: "Nada encontrado para “termo”".
-   - **Cabeçalho da visão do agente (CF-10, prancha 03):** só nas rotas `/orgs/:orgId/agents/:agentId/...` o cabeçalho se aproxima do desenho, em três pontos. (a) A busca passa a pedir "Buscar instruções, parâmetros ou turnos deste agente…" e a lista de *Telas* troca as entradas de agente do menu da organização pelas seis abas do cockpit (Instruções & Prompts, Base de Conhecimento, Arquivos do Agente, Roteamento & Habilidades, Modelo & Parâmetros (Jev) e Chat de Teste), cada uma abrindo a rota real; organização, estrutura, produtos, agentes, Matrix e saúde continuam na lista, e o campo, os grupos, o teclado e o "copiar comando" não mudam. (b) O indicador da direita vira o chip do modelo: ponto de situação, `Modelo: <modelo do agente aberto>` e, em mono, a saúde da instância (`200 OK`, `503 · degradada`, `sem conexão` ou `verificando…`). O modelo vem do mesmo `GET …/agents/{id}` que a aba já faz — a aba publica o nome (para a trilha) e o modelo (para o chip), sem consulta nova; enquanto a aba não publicou, o chip mostra `Modelo: —`. (c) O botão de sair aparece com o rótulo "Sair" ao lado do ícone, mantendo o nome acessível "Sair do Console", o botão `?` e os atalhos. Fora das rotas de agente o cabeçalho fica exatamente como antes: busca global, chip do motor com a memória e saída só com ícone. **(CF-11)** Em rota de agente o selo do escopo do token (cadeado + "Token global"/"Token de org") sai, e a trilha fica nos três passos descritos acima; nas telas da organização o selo e a trilha continuam como eram.
-   - **Estado da instância** (texto mono): `Engine: 200 OK · 125 MB` com a situação de `/healthz` e a memória residente de `/metrics`, consultados a cada 15 s. Sem a memória, mostra só `Engine: 200 OK`; com `/healthz` respondendo 503 (um banco fora), mostra `Engine: 503 · degradada` em vermelho; sem resposta, `Sem conexão`. Nunca mostra "0 MB" no lugar de um dado que não veio.
-   - O endereço da instância (`Local :porta`) e o escopo do token ficam na dica (`title`) do indicador de estado. O selo com o escopo continua visível ao lado do estado nas telas da organização; nas rotas de agente ele sai (CF-11), como no desenho, e o escopo fica só na dica do chip.
-   - **Larguras menores (medidas no CF-11, em rota de agente):** até 1320 px a trilha mostra as duas últimas migalhas (agente e aba, ou organização e tela), com o separador do primeiro passo visível escondido para não começar com "/"; em 1280 px sobram 52 px entre a trilha e a busca e nada é cortado. Até 1200 px mostra só a migalha da tela atual e os espaços da direita encolhem para o indicador não ser cortado (em 1100 px sobram 28 px entre a marca e a busca). Até 1020 px a trilha sai inteira, com o divisor, porque nem a migalha da tela atual cabe ao lado da marca (em 900 px sobram 8 px entre a marca e a busca). Até 900 px saem também a versão e o nome da marca, e a busca ocupa o espaço que sobra — o selo do token já saiu em rota de agente; nas telas da organização ele sai aqui. Abaixo de 520 px o texto do estado some e fica só o ponto de situação.
+The layout is divided into three fixed zones:
+1. **Collapsible sidebar (240 px; 64 px in focus mode):**
+   - **Top of the rail (CF-06, round 1):** the top depends on the screen, as in the drawing — never both.
+     - **In the list (`/orgs`, board 01): the cluster identity chip.** A 32 px high box, `--pop-surface-glass`
+       background, 1 px border, 14 px server glyph in `--pop-text-muted` (the same drawing as FigCraft; SofaUI
+       does not have that glyph), the name "POP Harness Cluster" in 12.5 px Medium and the status dot on the
+       right. The dot is green when the instance answers, red when `/healthz` answers degraded (503) or does not
+       answer, and neutral while health has not arrived; the situation also goes in the `title` and in a
+       screen-reader-only text ("POP Harness Cluster · instance answering" — "instance answering"). In focus
+       mode it becomes a 32×32 tile with the name in the `title`; below 900 px as well.
+     - **With an organisation open (`/orgs/:orgId/...`, boards 02 and 05): the organisation selector
+       (combobox).** A 32 px box with `--pop-surface-glass` background, 1 px border, amber building icon, the
+       name of the open organisation and the up and down arrows. The text changes with the URL: "Select organisation" outside an organisation and "No organisation" when there is none.
+     - When it opens, the popover (in the `body`, fixed, next to the rail in focus mode) puts the focus on the
+       field "Filter organisations…", which filters by name or slug ignoring accents
+       and case. The list brings "All organisations" ("All organisations", only with a global token and
+       without a filter) and the organisations the token can see, each with name, slug, status dot (active in
+       green, inactive in grey) and a check on the current one.
+     - Keyboard: down arrow opens the popover or moves the option; arrows, Home and End walk the list; Enter
+       chooses; Esc closes and returns the focus to the trigger. Clicking outside closes without returning the
+       focus. Choosing goes through the unsaved-changes guard (the same path as clicking the row in the list);
+       choosing the organisation that is already open only closes.
+     - Accessibility: the trigger is `role="combobox"` with `aria-haspopup="listbox"`, `aria-expanded` and
+       `aria-controls`; the list is `role="listbox"` and the field uses `aria-activedescendant`. It does not use
+       the form `SofaSelect`, because SofaUI has no navigation combobox with a popover.
+     - Org token: the trigger shows the organisation itself, stays disabled and does not open the list.
+     - Focus mode: the trigger becomes a 32×32 tile with the icon only, with `title` and `aria-label` carrying
+       the organisation name. Below 900 px the trigger also becomes the tile.
+     - **In the agent view (`/orgs/:orgId/agents/:agentId/...`, board 03, CF-07): the back link and the agent
+       combobox**, in place of the organisation selector.
+       - **Back link:** "← Org agents" ("Org Agents") at 22 px height, 12 px arrow and 11 px text in
+         `--pop-text-muted`, with a 4 px inset. It goes to `/orgs/:orgId/agents` and goes through the
+         unsaved-changes guard like any internal link. In focus mode only the arrow stays, with `aria-label` and
+         `title` "Org agents".
+       - **Agent combobox:** a 36 px box (measurement from the drawing), `--pop-surface-glass` background, 1 px
+         border that turns amber with the popover open, 14 px bot icon in amber, agent name in 12.5 px Medium
+         and a 10.5 px subtitle in a muted tone with the **real model and situation** ("gemini-3.8-flash ·
+         Ativo"; without a model of its own, "server default model · Active" — "server default model"). The
+         up/down arrows stay on the right.
+       - When it opens, the popover (in the `body`, fixed, next to the rail in focus mode) puts the focus on the
+         field "Filter agents…", which filters by name or slug ignoring accents and case.
+         The list brings the organisation's agents with name and the same model-and-situation subtitle, and a
+         check on the open agent.
+       - States: "Loading agents…", "No agent in this organisation", "No agent
+         found for “term”" and, on
+         failure, "Could not read the agents: reason" — the rest of
+         the menu keeps working. Every read ends in ready or error, including through the 12 s deadline.
+       - Choosing navigates to `/orgs/:orgId/agents/:newId/instructions` through the unsaved-changes guard; the
+         agent that is already open only closes the popover. Keyboard and focus: the same as the organisation
+         selector (arrow opens, arrows/Home/End walk, Enter chooses, Esc closes and returns the focus to the
+         trigger).
+       - Data: **one** query per organisation (`GET …/agents`), kept while the rail lives; an agent that is not
+         in that list is read on its own (`GET …/agents/{id}`) and, if it no longer exists, the trigger shows
+         "Agent not found".
+     - The instance version continues in the footer (the drawing also shows it in the header chip).
+   - **Grouped navigation:** the three groups of `navigation.ts` — *TENANTS E RECURSOS* ("tenants and
+     resources"), *RUNTIME AND ENGINE* ("runtime and engine") and *SYSTEM* ("system"). The active item uses the
+     SofaUI tonal step (raised background, no coloured side border); the counter on the right is a thin-bordered
+     chip.
+   - **Agent cockpit (CF-09, board 03):** on the routes `/orgs/:orgId/agents/:agentId/...` the menu stops being
+     the organisation navigation and becomes the agent's vertical cockpit, in the order of the drawing:
+     - first block, **without a section title**: *Instructions & Prompts*, *Knowledge Base*, *Agent Files*,
+       *Routing & Skills*, *Model & Parameters (Jev)*;
+     - section **Diagnostics & Test** (phrase box, 10.5 px Medium, without the upper case and the letter
+       spacing of the other sections — that is what board 03 draws): *Test Chat* and *Turn Inspection*;
+     - each active item points at the real agent tab in `App.tsx` (`instructions`, `knowledge-base`, `files`,
+       `routing`, `model-jev`, `test-chat`) and goes through the unsaved-changes guard. *Turn inspection*
+       has no screen yet: it stays `emBreve` ("coming soon"), disabled and without
+       navigating — no invented page;
+     - the cockpit items have a 12.5 px label (the rest of the rail stays at 12 px), as in the drawing. The
+       glyphs come from SofaUI: `IconFile` (document), `IconDatabase` (book), `IconFolder` (files),
+       `IconWorkflow` (flow), `IconSliders` (cpu/parameters), `IconMessage` (chat) and `IconList` (terminal);
+     - *Integrations* (`/integrations`) does not appear in the drawing and remains reachable through the tabs
+       inside the agent screens, which this menu does not replace;
+     - outside the agent routes the rail does not change: the groups and items of `navigation.ts` stay the same
+       (they also feed the global search of the header).
+   - **Footer:** instance version on the left, the `?` shortcuts button and, on the right, the button that
+     collapses the menu. In the agent view (CF-09) the version gives way to **"Agent: <name>"** ("Agent:
+     <name>"), as in board 03 — the name comes from the same read as the agent combobox, with no new query, and
+     is cut with an ellipsis when it is long. The `?` button stays (it is the only visible path to the
+     shortcuts); the version remains visible in the header chip.
+   - **Focus mode (board 04 of the drawing):** a 64 px rail with 34×34 px icons, the expand button at the top,
+     the cluster chip (in the list) or the organisation selector (with an organisation open) reduced to the
+     32×32 tile and the shortcuts in the footer. In the agent view, the back link becomes the arrow and the
+     combobox becomes a 32×32 tile with the bot icon (CF-07). The label of each item stays in the DOM (hidden by
+     clipping, for screen readers) and comes back as a `title` on hover — including in the "coming soon" items
+     of the cockpit, which in expanded mode have no `title`. In focus mode the section title "Diagnostics & Test" and the "Agent: <name>" of the footer are gone, as in board 04 (which has no text in the collapsed
+     rail). The keyboard focus follows the state change.
+2. **Global topbar (56 px high):**
+   - A 1 px bottom border in amber (`--pop-accent`, `#F5A623`) across the whole screen; `--pop-surface-raised`
+     background.
+   - Three columns: on the left, the `P` monogram, the brand name, the instance version chip (`v0.1.0`, from
+     `/healthz`) and the navigation trail (clickable breadcrumbs, e.g. `Organisations / Example / Structure`; in
+     the agent view, three steps: `Example / Dr. Beatriz / Instructions`); in the centre, the global search; on
+     the right, state, token scope (outside the agent view), sign-out and help.
+   - **Column widths (CF-08, measured at 1440 px):** the left and right ones have the width of their own content
+     and the search gets up to 420 px between them, at least 220 px (`clamp(220px, 35vw, 420px)`); the remaining
+     space is split equally on both sides of the search (`justify-content: space-between`), as in the drawing
+     ("hug" at the ends, search "fill" with a ceiling). At 1440 px the search measures 420 px, at 1280 px 420 px
+     and at 1100 px 385 px. Whatever does not fit is cut inside its own column, never over the search.
+   - **Navigation trail (CF-08, CF-11):** each crumb is a step with the separator inside it. The crumb of the
+     current screen (the last one) **never shrinks**: it appears whole, with `aria-current="page"` and no
+     `title`. The previous ones shrink by priority — the farther from the current one, the earlier they cut with
+     an ellipsis (`flex-shrink` = distance to the current one) — and each one carries the full text in the
+     `title`. On an agent route the trail has **three steps** (organisation › agent › tab, without
+     "Organisations" or "Agentes"): the organisation is a link to `/orgs/:id`, the agent is a link to the agent
+     root when there is a tab (at the root itself it is the current crumb, without a link) and the tab is the
+     current screen. With three steps it fits whole at 1440 px and at 1366 px (measured: 280 px of trail at
+     1440, against ~450 px with the five crumbs before CF-10); on the organisation screens nothing changed.
+   - **Global search** (in the centre, up to 420 px): a single field for organisations, screens and `poph`
+     commands, with the shortcut `⌘K` (or `Ctrl K`) visible inside the field. The result comes out in groups, in
+     this order: *Organisations* (name or slug, as before), *Screens*: the sidebar entries that exist for
+     the current URL — an organisation or an agent only appears when they are open) and *Comandos do poph*
+     (only the commands checked in the binary). Arrows walk all the groups; Enter opens the organisation or the
+     screen through the unsaved-changes guard, or copies the command to the clipboard with a short notice; Esc
+     clears and closes. With nothing found: "Nothing found for “term”".
+   - **Header of the agent view (CF-10, board 03):** only on the routes
+     `/orgs/:orgId/agents/:agentId/...` the header comes closer to the drawing, in three points. (a) The search
+     starts asking "Search instructions, parameters or turns of this agent…" ("Search instructions, parameters or
+     turns of this agent…") and the *Telas* list swaps the agent entries of the organisation menu for the six
+     cockpit tabs (Instructions & Prompts, Knowledge Base, Agent Files, Routing & Skills,
+     Model & Parameters (Jev) and Test Chat), each opening the real route; organisation, structure,
+     products, agents, Matrix and health stay in the list, and the field, the groups, the keyboard and the "copy
+     command" do not change. (b) The indicator on the right becomes the model chip: status dot,
+     `Model: <model of the open agent>` and, in mono, the instance health (`200 OK`, `503 · degradated`,
+     `no connection` or `checking…`). The model comes from the same `GET …/agents/{id}` that the tab already
+     makes — the tab publishes the name (for the trail) and the model (for the chip), with no new query; while
+     the tab has not published, the chip shows `Model: —`. (c) The sign-out button appears with the label
+     "Exit" ("Sign out") next to the icon, keeping the accessible name "Exit the Console", the `?` button and the
+     shortcuts. Outside the agent routes the header stays exactly as before: global search, engine chip with the
+     memory and sign-out with the icon only. **(CF-11)** On an agent route the token-scope seal (padlock +
+     "Token global"/"Org token") is gone, and the trail stays at the three steps described above; on the
+     organisation screens the seal and the trail stay as they were.
+   - **Instance state** (mono text): `Engine: 200 OK · 125 MB` with the situation of `/healthz` and the resident
+     memory from `/metrics`, queried every 15 s. Without the memory, it shows only `Engine: 200 OK`; with
+     `/healthz` answering 503 (a database down), it shows `Engine: 503 · degraded` in red; without an answer,
+     `No connection`. It never shows "0 MB" in place of a datum that did not arrive.
+   - The address of the instance (`Location :port`) and the token scope stay in the hint (`title`) of the state
+     indicator. The seal with the scope stays visible next to the state on the organisation screens; on the
+     agent routes it is gone (CF-11), as in the drawing, and the scope stays only in the chip hint.
+   - **Smaller widths (measured in CF-11, on an agent route):** up to 1320 px the trail shows the last two crumbs
+     (agent and tab, or organisation and screen), with the first step's separator hidden so as not to start with
+     "/"; at 1280 px 52 px are left between the trail and the search and nothing is cut. Up to 1200 px it shows
+     only the crumb of the current screen and the spaces on the right shrink so that the indicator is not cut
+     (at 1100 px 28 px are left between the brand and the search). Up to 1020 px the whole trail is gone, with
+     the divider, because not even the current crumb fits next to the brand (at 900 px 8 px are left between the
+     brand and the search). Up to 900 px the version and the brand name are also gone, and the search takes the
+     remaining space — the token seal is already gone on an agent route; on the organisation screens it goes
+     here. Below 520 px the text of the state disappears and only the status dot stays.
 
-3. **Workspace Central (Largura fluida, mín. 1200 px):**
-   - Contêiner denso com rolagem independente, evitando rolagem dupla na página.
+3. **Central workspace (fluid width, min. 1200 px):**
+   - A dense container with independent scrolling, avoiding double scrolling on the page.
 
-Abaixo de 900 px o rail entra no modo foco pelo layout e o alternador manual sai de cena: a largura não comporta os dois estados.
+Below 900 px the rail enters focus mode through the layout and the manual toggle leaves the scene: the width does
+not hold both states.
 
 ---
 
-## 3. Especificação Detalhada de Cada Tela e Componente
+## 3. Detailed specification of each screen and component
 
-Abaixo, cada tela é detalhada com: objetivo, campos, contratos de API (rotas de HR-20 a HR-53), comportamento em falha e estados (populado, vazio, carregando e erro).
-
----
-
-### 3.1 Tela de Login por Token (`/login`)
-- **Objetivo:** Autenticação interna sem cadastro de usuários finais. O operador informa um token gerado via CLI (`poph token create`) ou configurado nas variáveis de ambiente do binário.
-- **Campos e Controles:**
-  - `admin_token`: Campo de texto mascarado (`type="password"` com toggle para revelar), estilo `SofaInput` escuro.
-  - `token_scope`: Seletor de escopo (Global / Todas as Orgs ou Restrito por Org).
-  - `target_instance`: URL do endpoint axum (padrão `http://127.0.0.1:8080`).
-  - Botão de Ação: `Entrar no Console` (`SofaButton` variante primária âmbar).
-- **Dados da API:**
-  - `POST /v1/auth/verify` com payload `{ token: string }`.
-  - Resposta de Sucesso: `200 OK` `{ valid: true, scope: "global" | "org", org_id: string | null, permissions: string[] }`.
-- **Tratamento de Falha:**
-  - `401 Unauthorized`: Mensagem inline em vermelho "Token administrativo inválido ou revogado. Verifique com a equipe de DevOps ou gere um novo via CLI."
-  - Falha de Rede / Conexão recusada: Banner de erro "Não foi possível alcançar a instância em http://127.0.0.1:8080. Verifique se o processo poph está em execução."
-- **Armazenamento:** O token é mantido exclusivamente na memória do cliente React (em um contexto/store de sessão) e repassado no header `Authorization: Bearer <token>`. **Nunca é persistido em `localStorage` sem autorização explícita**.
+Below, each screen is detailed with: goal, fields, API contracts (routes from HR-20 to HR-53), behaviour on
+failure and states (populated, empty, loading and error).
 
 ---
 
-### 3.2 Lista de Organizações (`/orgs`)
-Layout da prancha 01 do FigCraft (`design/pop-harness-console-v2.figcraft`), CF-03b.
-
-- **Objetivo:** ver as organizações da instância e do cluster, com o nó de cada uma e os agentes ativos, e gerenciá-las (criar, editar, reativar, exportar, excluir).
-- **Cabeçalho:** título "Organizações" com a contagem ao lado; campo de busca por nome ou slug; botão "Atualizar" (só ícone); "Nova organização" (primário âmbar, só token global).
-- **Barra:** abas Todas / Ativas / Inativas (e Arquivadas, quando houver), cada uma com a contagem, num trilho segmentado. À direita, a telemetria do nó local: nós conectados, uptime e RAM (de `/healthz` e `/metrics`). Um dado que não chega some da linha.
-- **Tabela (`SofaTable`):** caixa de 1 px, cabeçalho de 34 px, linhas de 52 px. Colunas: Organização / slug (com ícone), Situação, Nó / instância, Agentes ativos, Retenção, Atualizada (data e versão) e Ações.
-  - Linha com o inspetor aberto: fundo tonal e nome em âmbar (sem barra lateral colorida).
-  - Ações: "Acessar →" (em organização inativa, "Reativar", só token global) e o menu ⋮, sempre visível: Ver detalhes, Editar, Exportar, e para inativa também Acessar e Reativar; Excluir por último.
-  - Organização que mora em outro nó: o nome não é link, "Acessar" fica desabilitado e a tela explica o nó.
-- **Nó / instância:** vem de `instancia` (cada organização) e de `instancias` (situação de cada nó). Instância sem id configurado aparece como "nó local". Sem `instancias` (token de org), a coluna mostra "—".
-- **Agentes ativos:** vem de `agents_active_count`. Enquanto a instância não informa o campo, mostra "—" com explicação no `title`.
-- **Responsivo:** as colunas secundárias saem conforme a largura da área da lista, que encolhe com a gaveta aberta. Retenção sai abaixo de 1000 px; Nó / instância abaixo de 920 px; Atualizada abaixo de 760 px. Os cards vão de 3 colunas para 2 abaixo de 1000 px e para 1 abaixo de 640 px. Abaixo de 1100 px, a gaveta do inspetor vai para baixo da lista.
-- **Cards de operação:** Espelho Matrix Synapse (mostra "indisponível": o estado do Matrix é por organização, e a lista do cluster não traz esse dado); Isolamento Multi-Tenant (texto explicativo); Comandos CLI Úteis (`poph org list`, `poph org create --name "nome"`, `poph doctor`).
-- **Dados da API:** `GET /admin/v1/orgs?cluster=true` (uma chamada, sem consulta por linha), `GET /healthz` e `GET /metrics`. O filtro por aba e texto é local.
-- **Diferenças do desenho, por decisão:** a API não devolve o endereço do nó, então a telemetria não mostra endereço; não há nomes dos agentes ativos (a API devolve só a contagem); a busca não tem o atalho `/`; o rodapé não tem as setas ↑↓ nem ⌘↵ (o atalho de teclado que existe é Tab e Enter); "Criada em" saiu da tabela e continua no inspetor; a contagem do título é neutra, como na prancha, e não âmbar.
-- **Estados:**
-  - *Carregando:* 5 linhas de esqueleto com a altura da linha.
-  - *Vazio:* "Nenhuma organização cadastrada" com CTA "Criar primeira organização" (só token global).
-  - *Erro:* "Não consegui carregar as organizações" com "Tentar de novo".
-  - *Filtro sem resultado:* "Nenhuma organização encontrada" com "Limpar filtros".
-
----
-
-### 3.2.1 Inspetor lateral da organização (gaveta da prancha 01b)
-Gaveta de 380 px à direita da lista, aberta ao selecionar a linha (`InspetorOrg`), CF-05.
-
-- **Objetivo:** inspecionar uma organização sem sair da lista: identidade, situação, nó, estado do espelho Matrix, agentes vinculados e as ações de gestão.
-- **Cabeçalho:** tile de 26 px com o ícone de prédio (contorno âmbar), nome em 15 px, botão ✕ (nome acessível "Fechar inspetor") e, abaixo, em mono de 11 px, `slug: <slug> · versão vN (ETag/If-Match)` — a versão é a do `If-Match` das alterações.
-- **Badges:** situação em pílula com ponto (mesmos tons da lista), chip do nó (`Nó primário` quando a organização está no nó desta instância, `Nó <id>` quando está em vizinho, `nó local` na instalação de nó único) e chip do id abreviado em 8 caracteres com o id inteiro no `title`.
-- **Caixa de comando:** `poph chat --org <slug> <slug-do-primeiro-agente-ativo>` (ou `<agente>` quando não há agente ativo), em âmbar, quebrando linha, com botão de copiar e anúncio "Copiado" em `aria-live`.
-- **Propriedades (`dl`, rótulo à esquerda e valor à direita, sem fio entre as linhas):** Retenção de histórico (`config.retention_days`, "padrão" quando ausente); Espelho Matrix; Instância alocada; Atualizada em; Criada em — as datas completas em pt-BR (`dd/mm/aaaa às hh:mm`).
-- **Espelho Matrix:** de `GET /admin/v1/orgs/{org}/matrix`. `Não configurado` quando `connected` é `null` (módulo não configurado na instância), `Desligado nesta organização` quando `enabled` é `false`, `Desconectado` quando `connected` é `false` e `Conectado` quando é `true`. O `title` traz o atraso, as falhas isoladas e a última falha. Falha da rota vira `indisponível` com o motivo no `title` — nunca um estado inventado.
-- **Agentes vinculados (N):** cards com nome, modelo (ou "modelo padrão do servidor") e situação, vindos da mesma consulta única de `GET …/agents` que a gaveta já fazia; cada card é link para `/orgs/:id/agents/:agentId`. Até 8 cards e, acima disso, o link "Ver todos os N agentes →". Lista vazia diz "Nenhum agente cadastrado nesta organização."; falha aparece só no bloco, com o motivo no `title`, sem derrubar a gaveta.
-- **Terminação das leituras:** cada recurso (agentes e Matrix) carrega sozinho e sempre termina em pronto ou erro — inclusive por prazo de 12 s —, então a gaveta nunca fica em "carregando…".
-- **Rodapé fixo:** "Acessar Organização →" primário em âmbar na largura toda, mais Editar, Exportar e Excluir (ícone de lixeira, `aria-label` "Excluir <nome>"). Editar abre o `ModalOrg`, Exportar usa `exportarOrganizacao` + `baixarArquivo` sem conversas, Excluir abre o `DialogoExclusao` com confirmação por slug. Com token de organização o rodapé mostra só "Acessar Organização →". Organização em outro nó desabilita Acessar e Editar.
-- **Teclado e foco:** o foco entra na gaveta ao abrir e volta à linha ao fechar (o `Orgs` guarda a linha de origem); `Esc` fecha, menos quando um menu ou diálogo aberto por cima consome a tecla primeiro.
-- **Diferenças do desenho, por decisão:**
-  - a rota de estado do Matrix não traz o espaço/canal, então o valor é "Conectado" sem `(#canal)`;
-  - não há latência do agente (o card mostra modelo e situação, que existem) nem "nó primário do agente";
-  - o endereço `host:porta` do nó não existe na resposta: a propriedade e o chip usam o id da instância, e `nó local` na instalação de nó único;
-  - datas completas (`dd/mm/aaaa às hh:mm`) em vez de "Hoje às 13:06", como pede a leitura técnica;
-  - o rodapé não repete a dica "Esc fecha o inspetor" (ela fica na tabela);
-  - componentes da SofaUI mantêm as medidas da biblioteca: os secundários têm 32 px (o desenho pede 30) e rótulo SemiBold, o botão de copiar tem 24 px (o desenho pede 22, e o `SofaIconButton` só tem 24/28/32/36) e os valores das propriedades usam o peso 500 real da IBM Plex (no render do FigCraft o Medium é sintetizado, e sai mais leve).
+### 3.1 Token login screen (`/login`)
+- **Goal:** Internal authentication without end-user registration. The operator enters a token generated through
+  the CLI (`poph token create`) or configured in the binary's environment variables.
+- **Fields and controls:**
+  - `admin_token`: Masked text field (`type="password"` with a toggle to reveal), dark `SofaInput` style.
+  - `token_scope`: Scope selector (Global / Todas as Orgs ["all orgs"] or Restrito por Org ["restricted to one
+    org"]).
+  - `target_instance`: URL of the axum endpoint (default `http://127.0.0.1:8080`).
+  - Action button: `Sign in to the Console` (`SofaButton` primary amber variant).
+- **API data:**
+  - `POST /v1/auth/verify` with payload `{ token: string }`.
+  - Success response: `200 OK` `{ valid: true, scope: "global" | "org", org_id: string | null, permissions: string[] }`.
+- **Failure handling:**
+  - `401 Unauthorized`: Inline message in red "Administrative token invalid or revoked. Check with the DevOps team or generate a new one through the CLI." ("Administrative token invalid or revoked. Check with the DevOps team or
+    generate a new one through the CLI.")
+  - Network failure / connection refused: Error banner "Could not reach the instance at http://127.0.0.1:8080. Check whether the poph process is running." ("Could not reach the instance at
+    http://127.0.0.1:8080. Check whether the poph process is running.")
+- **Storage:** The token is kept exclusively in the memory of the React client (in a session context/store) and
+  sent in the `Authorization: Bearer <token>` header. **It is never persisted in `localStorage` without explicit
+  authorisation**.
 
 ---
 
-### 3.3 Categorias e Departamentos da Organização (`/orgs/:org_id/structure`)
-- **Objetivo:** Gestão estrutural em duas colunas complementares: Departamentos (destinos de handoff do Jev) e Categorias de Produtos (agrupamento do catálogo).
-- **Coluna 1 — Departamentos da Organização:**
-  - Lista de departamentos com ID único (`dep_general`, `dep_clinico`), descrição, quantidade de agentes vinculados e badge `ATIVO`/`INATIVO`.
-  - Botão `+ Novo Departamento` abrindo modal com nome e descrição.
-  - Dados: `GET/POST /v1/orgs/:org_id/departments`, `PATCH /v1/orgs/:org_id/departments/:id` (com `If-Match`).
-- **Coluna 2 — Categorias de Produtos:**
-  - Lista de categorias com slug (`ortodontia`, `implantes`), contagem de produtos vinculados e status ativo.
-  - Conforme D-05: categorias inativas ocultam seus produtos da busca do agente.
-  - Dados: `GET/POST /v1/orgs/:org_id/product-categories`, `PATCH /v1/orgs/:org_id/product-categories/:id` (com `If-Match`).
-- **Tratamento de Falha:**
-  - Em falha de carregamento, o lado com erro exibe estado de falha com retry independente, sem bloquear o outro painel.
+### 3.2 Organisation list (`/orgs`)
+Layout of board 01 of FigCraft (`design/pop-harness-console-v2.figcraft`), CF-03b.
+
+- **Goal:** see the organisations of the instance and of the cluster, with the node of each one and the active
+  agents, and manage them (create, edit, reactivate, export, delete).
+- **Header:** title "Organisations" with the count next to it; search field by name or slug; button "Refresh"
+  ("Refresh", icon only); "New organisation" ("New organisation", primary amber, global token only).
+- **Bar:** tabs All / Active / Inactive (and Archived, when there are any), each with the count,
+  in a segmented rail. On the right, the telemetry of the local node: connected nodes, uptime and RAM (from
+  `/healthz` and `/metrics`). A datum that does not arrive disappears from the line.
+- **Table (`SofaTable`):** 1 px box, 34 px header, 52 px rows. Columns: Organisation / slug (with icon), Situation,
+  Node / instance, Active agents, Retention, Updated (date and version) and Actions.
+  - Row with the inspector open: tonal background and name in amber (no coloured side bar).
+  - Actions: "Access →" ("Open", in an inactive organisation "Reativar" ["Reactivate"], global token only) and
+    the ⋮ menu, always visible: Ver detalhes, Editar, Exportar ("details, edit, export"), and for an inactive one
+    also Acessar and Reativar; Excluir ("delete") last.
+  - Organisation that lives on another node: the name is not a link, "Access" is disabled and the screen
+    explains the node.
+- **Node / instance:** comes from `instance` (each organisation) and from `instances` (situation of each node).
+  An instance without a configured id appears as "local node". Without `instances` (org token), the
+  column shows "—".
+- **Agentes ativos:** comes from `agents_active_count`. While the instance does not report the field, it shows
+  "—" with an explanation in the `title`.
+- **Responsive:** the secondary columns leave as the width of the list area allows, which shrinks with the drawer
+  open. Retention leaves below 1000 px; Node / instance below 920 px; Updated below 760 px. The cards go from 3
+  columns to 2 below 1000 px and to 1 below 640 px. Below 1100 px, the inspector drawer goes below the list.
+- **Operation cards:** Matrix Synapse mirror (shows "unavailable" ["unavailable"]: the Matrix state is per
+  organisation, and the cluster list does not bring that datum); Multi-tenant isolation (explanatory text);
+  Useful CLI commands (`poph org list`, `poph org create --name "name"`, `poph doctor`).
+- **API data:** `GET /admin/v1/orgs?cluster=true` (one call, no per-row query), `GET /healthz` and `GET /metrics`.
+  The filter by tab and text is local.
+- **Differences from the drawing, by decision:** the API does not return the node address, so the telemetry does
+  not show an address; there are no names of the active agents (the API returns only the count); the search has
+  no `/` shortcut; the footer has no ↑↓ or ⌘↵ arrows (the keyboard shortcut that exists is Tab and Enter);
+  "Created at" ("Created at") left the table and remains in the inspector; the count of the title is neutral, as
+  in the board, and not amber.
+- **States:**
+  - *Loading:* 5 skeleton rows with the height of the row.
+  - *Empty:* "No organisation registered" with the CTA "Create first organisation" ("Create first organisation", global token only).
+  - *Error:* "Could not load the organisations" with "Try again"
+    ("Try again").
+  - *Filter with no result:* "No organisation found" with "Clear filters"
+    ("Clear filters").
 
 ---
 
-### 3.4 Catálogo de Agentes de Atendimento (`/orgs/:org_id/agents`)
-- **Objetivo:** Ponto central de acesso aos agentes de IA configurados na organização selecionada.
-- **Tabela de Agentes:**
-  - `Avatar e Cor de Identidade`: Círculo com iniciais e cor característica (8 opções canônicas: lima, ciano, violeta, âmbar, azul, coral, rosa, verde).
-  - `Nome e Slug`: Nome operacional e identificador estável único na org (`dra-beatriz`).
-  - `Departamento Padrão`: Sala/depto padrão onde conversas do agente são criadas.
-  - `Modelo LLM`: Nome do modelo configurado (ex: `gemini-3.8-flash-high`).
-  - `WhatsApp`: Número conectado (`+55 11 98765-4321`) ou badge "Desconectado".
-  - `Status (D-05)`: Badge `ATIVO` (verde) ou `INATIVO` (cinza escuro). Conforme D-05: agente inativo não abre turnos nem recebe mensagens.
-  - `Ações`: Botão `Editar` (navega para as 7 abas) e atalho `Chat de Teste`.
-- **Dados da API:**
+### 3.2.1 Organisation side inspector (drawer of board 01b)
+A 380 px drawer on the right of the list, opened when selecting the row (`InspectorOrg`), CF-05.
+
+- **Goal:** inspect an organisation without leaving the list: identity, situation, node, state of the Matrix
+  mirror, linked agents and the management actions.
+- **Header:** 26 px tile with the building icon (amber outline), name in 15 px, ✕ button (accessible name
+  "Close inspector", "Close inspector") and, below, in 11 px mono, `slug: <slug> · version vN (ETag/If-Match)` —
+  the version is the one of the `If-Match` of the changes.
+- **Badges:** situation in a pill with a dot (the same tones as the list), node chip (`Primary node` when the organisation is on this instance's node, `Node <id>` when it is on a neighbour, `location node` on a
+  single-node installation) and chip of the id abbreviated to 8 characters with the whole id in the `title`.
+- **Command box:** `poph chat --org <slug> <slug-do-first-agent-active>` (or `<agent>` when there is no
+  active agent), in amber, wrapping, with a copy button and the announcement "Copiado" ("Copied") in `aria-live`.
+- **Properties (`dl`, label on the left and value on the right, no line between the rows):** history retention
+  (`config.retention_days`, "default" ["default"] when absent); Matrix mirror; allocated instance; updated at;
+  created at — full dates in the active locale (`dd/mm/yyyy` in pt-BR, `mm/dd/yyyy` in en-US).
+- **Matrix mirror:** from `GET /admin/v1/orgs/{org}/matrix`. `Not configured` when `connected`
+  is `null` (module not configured in the instance), `Off in this organisation`
+  when `enabled` is `false`, `Disconnected` when `connected` is `false` and `Connected` when it is `true`. The
+  `title` brings the lag, the isolated failures and the last failure. A failure of the route becomes
+  `unavailable` with the reason in the `title` — never an invented state.
+- **Linked agents (N):** cards with name, model (or "server default model") and situation, coming from the
+  same single query of `GET …/agents` that the drawer already made; each card is a link to
+  `/orgs/:id/agents/:agentId`. Up to 8 cards and, above that, the link "See all {N} agents →" ("See all N
+  agents"). An empty list says "No agent registered in this organisation."; a failure appears only in the
+  block, with the reason in the `title`, without bringing the drawer down.
+- **Termination of the reads:** each resource (agents and Matrix) loads on its own and always ends in ready or
+  error — including through the 12 s deadline —, so the drawer never stays in "loading…" ("loading…").
+- **Fixed footer:** "Open Organisation →" primary in amber across the whole width, plus Editar, Exportar and
+  Excluir (bin icon, `aria-label` "Delete <name>"). Editar opens `ModalOrg`, Exportar uses
+  `exportOrganisation` + `downloadFile` without conversations, Excluir opens `DialogExclusion` with
+  confirmation by slug. With an organisation token the footer shows only "Open Organisation →". An organisation
+  on another node disables Acessar and Editar.
+- **Keyboard and focus:** the focus enters the drawer when it opens and returns to the row when it closes (the
+  `Orgs` keeps the origin row); `Esc` closes, except when a menu or dialogue opened on top consumes the key
+  first.
+- **Differences from the drawing, by decision:**
+  - the Matrix state route does not bring the space/channel, so the value is "Connected" without `(#channel)`;
+  - there is no agent latency (the card shows model and situation, which exist) nor "agent's primary node";
+  - the `host:port` address of the node does not exist in the response: the property and the chip use the
+    instance id, and `location node` on a single-node installation;
+  - full dates (`dd/mm/yyyy at hh:mm`) instead of "Today at 13:06", as the technical reading
+    requires;
+  - the footer does not repeat the hint "Esc closes the inspector" (it stays in the table);
+  - SofaUI components keep the measurements of the library: the secondary ones are 32 px (the drawing asks for
+    30) and the label is SemiBold, the copy button is 24 px (the drawing asks for 22, and `SofaIconButton` only
+    has 24/28/32/36) and the property values use the real 500 weight of IBM Plex (in the FigCraft render Medium
+    is synthesised, and comes out lighter).
+
+---
+
+### 3.3 Categories and departments of the organisation (`/orgs/:org_id/structure`)
+- **Goal:** Structural management in two complementary columns: Departments (handoff destinations of the Jev) and
+  Product Categories (grouping of the catalogue).
+- **Column 1 — Departments of the organisation:**
+  - List of departments with a unique id (`dep_general`, `dep_clinico`), description, number of linked agents and
+    an `Active`/`Inactive` badge.
+  - Button `+ New Department` ("+ New department") opening a modal with name and description.
+  - Data: `GET/POST /v1/orgs/:org_id/departments`, `PATCH /v1/orgs/:org_id/departments/:id` (with `If-Match`).
+- **Column 2 — Product categories:**
+  - List of categories with slug (`ortodontia`, `implantes`), count of linked products and active status.
+  - According to D-05: inactive categories hide their products from the agent's search.
+  - Data: `GET/POST /v1/orgs/:org_id/product-categories`, `PATCH /v1/orgs/:org_id/product-categories/:id` (with
+    `If-Match`).
+- **Failure handling:**
+  - On a loading failure, the side with the error shows a failure state with an independent retry, without
+    blocking the other panel.
+
+---
+
+### 3.4 Catalogue of service agents (`/orgs/:org_id/agents`)
+- **Goal:** Central point of access to the AI agents configured in the selected organisation.
+- **Agent table:**
+  - `Avatar and identity colour`: Circle with initials and a characteristic colour
+    (8 canonical options: lime, cyan, violet, amber, blue, coral, pink, green).
+  - `Name and Slug`: Operational name and unique stable identifier in the org (`dra-beatriz`).
+  - `Default department`: Default room/department where the agent's conversations are
+    created.
+  - `Model LLM`: Name of the configured model (e.g. `gemini-3.8-flash-high`).
+  - `WhatsApp`: Connected number (`+55 11 98765-4321`) or badge "Desconectado" ("Disconnected").
+  - `Status (D-05)`: Badge `Active` (green) or `INACTIVE` (dark grey). According to D-05: an inactive agent opens no
+    turns and receives no messages.
+  - `Actions`: Button `Edit` (navigates to the 7 tabs) and shortcut `Test
+    chat`.
+- **API data:**
   - `GET /v1/orgs/:org_id/agents`
-  - Resposta: `200 OK` `[{ id, name, slug, identity_color, department_name, model_name, whatsapp_number, status, version }]`.
+  - Response: `200 OK` `[{ id, name, slug, identity_color, department_name, model_name, whatsapp_number, status, version }]`.
 
 ---
 
-### 3.5 As Sete Abas do Agente (`/orgs/:org_id/agents/:agent_id`)
+### 3.5 The seven tabs of the agent (`/orgs/:org_id/agents/:agent_id`)
 
-O cabeçalho do agente é fixo em todas as abas, exibindo: Avatar, Nome, Slug, Departamento Padrão, Badge de Status, Indicador de versão (`If-Match: v4`), Botão primário `Salvar (v4)` com indicador visual de alterações pendentes (ponto âmbar pulsante quando o formulário for dirty) e botão `Chat de Teste ↗`.
+The agent header is fixed across every tab, showing: Avatar, Name, Slug, Default Department, Status Badge, version
+indicator (`If-Match: v4`), primary button `Save (v4)` ("Save") with a visual indicator of pending changes (a
+pulsing amber dot when the form is dirty) and button `Test chat ↗`.
 
-Abaixo do cabeçalho, o `SofaTabSwitcher` organiza as 7 abas funcionais:
+Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
 
-#### Aba 1: Instruções (`#instructions` — HR-40)
-- **Layout:** Split-View em duas colunas de proporção 55% / 45%.
-- **Coluna da Esquerda — Formulário Estruturado:**
-  1. *Identidade:* Nome do agente (`identity.name`), Papel/Função (`identity.role`), Empresa (`identity.company`), Descrição detalhada da empresa.
-  2. *Princípios e Regras Invioláveis:* Lista dinâmica de regras com campo de texto e seleção de Fallback Action (`say_dont_know`, `transfer`, `escalate`).
-  3. *Escopo:* "O que o agente faz" e "O que o agente NÃO faz" (textareas de 3 linhas).
-  4. *Tom de Voz:* Seletores de Idioma (`pt-BR`, `en`, `es`), Estilo (`professional`, `casual`, `technical`, `friendly`), Emojis (`moderate`, `none`, `free`), Formato (`simple_lists`, `free_text`, `tables`) e Restrições adicionais.
-  5. *Ferramentas Habilitadas (D-04):* Toggles reais que filtram a lista de tools enviada ao provedor LLM (`consultar_base`, `buscar_produtos`, `enviar_arquivo`, etc.).
-  6. *Instruções Extras:* Textarea livre para diretrizes operacionais de exceção.
-- **Coluna da Direita — Prévia do Prompt Composto em Markdown:**
-  - Caixa de código monoespacada que exibe em tempo real o markdown que o servidor compila (`instructions_markdown`), com realce de sintaxe suave e botão "Atualizar Prévia".
-- **Dados da API e Concorrência (`If-Match`):**
-  - Leitura: `GET /v1/orgs/:org_id/agents/:id/instructions`
-  - Escrita: `PATCH /v1/orgs/:org_id/agents/:id/instructions` com header `If-Match: "{version}"`.
-  - Tratamento de Conflito de Versão (`412 Precondition Failed`):
-    - Abre o modal `VersionConflictModal` com exibição de diff lado a lado (Versão no Servidor vs Rascunho Local).
-    - Opções: "Descartar e Recarregar vX", "Copiar Rascunho para Clipboard" ou "Sobrescrever Forçado (Incrementar Versão)".
+#### Tab 1: Instructions (`#instructions` — HR-40)
+- **Layout:** Split view in two columns with a 55% / 45% proportion.
+- **Left column — structured form:**
+  1. *Identidade* ("Identity"): Agent name (`identity.name`), role/function (`identity.role`), company
+     (`identity.company`), detailed description of the company.
+  2. *Principles and inviolable rules*: dynamic list of rules with a text
+     field and a Fallback Action selection (`say_dont_know`, `transfer`, `escalate`).
+  3. *Escopo* ("Scope"): "What the agent does" and "What the agent does NOT do" ("What the agent does" / "What the
+     agent does NOT do", 3-line textareas).
+  4. *Tom de Voz* ("Tone of voice"): Language selectors (`pt-BR`, `en`, `es`), Style (`professional`, `casual`,
+     `technical`, `friendly`), Emojis (`moderate`, `none`, `free`), Format (`simple_lists`, `free_text`,
+     `tables`) and additional restrictions.
+  5. *Ferramentas Habilitadas (D-04)* ("Enabled tools"): real toggles that filter the list of tools sent to the
+     LLM provider (`consultar_base`, `search_products`, `send_file`, etc.).
+  6. *Extra instructions*: free textarea for operational exception guidelines.
+- **Right column — preview of the composed prompt in Markdown:**
+  - Monospace code box that shows in real time the markdown the server compiles (`instructions_markdown`), with
+    soft syntax highlighting and the button "Refresh preview".
+- **API data and concurrency (`If-Match`):**
+  - Read: `GET /v1/orgs/:org_id/agents/:id/instructions`
+  - Write: `PATCH /v1/orgs/:org_id/agents/:id/instructions` with the `If-Match: "{version}"` header.
+  - Version conflict handling (`412 Precondition Failed`):
+    - Opens the `VersionConflictModal` with a side-by-side diff (Version on the Server vs Local Draft).
+    - Options: "Discard and reload vX", "Copy draft to clipboard" ("Copy
+      draft to clipboard") or "Forced overwrite (increment version)".
 
-#### Aba 2: Base de Conhecimento & RAG (`#knowledge-base` — HR-41)
-- **Objetivo:** Gestão dos trechos de conhecimento do agente, métricas do índice vetorial local e ferramenta de teste de recuperação híbrida.
-- **Barra de Métricas do RAG:**
-  - Total de chunks indexados, Dimensão vetorial (384d int8), Versão do Chunker (~350 caracteres / 80 sobreposição conforme D-09) e Status do Índice (`ATUALIZADO` ou `REINDEXAÇÃO NECESSÁRIA`).
-  - Botão de ação: `Reindexar Agente` (`POST /v1/orgs/:org_id/agents/:id/reindex`).
-- **Coluna da Esquerda — Grupos e Trechos:**
-  - Lista de grupos de conhecimento vinculados ao agente.
-  - Editor de Item com **contador rígido de 1000 caracteres**:
-    - Barra de progresso visual que transiciona de verde para âmbar (> 800 caracteres) e vermelho (> 950 caracteres).
-    - Bloqueio rígido de envio caso exceda 1000 caracteres.
-- **Coluna da Direita — Busca de Teste Híbrida (Vetor + FTS5):**
-  - Campo para digitar perguntas de teste e simular a recuperação do motor.
-  - Exibição do Top-3 com scores de relevância normalizados, indicação de fonte e rótulo claro se o item ficou abaixo do limiar de corte (`0.70`).
-- **Dados da API:**
+#### Tab 2: Knowledge base & RAG (`#knowledge-base` — HR-41)
+- **Goal:** Management of the agent's knowledge excerpts, metrics of the local vector index and a tool to test
+  hybrid retrieval.
+- **RAG metrics bar:**
+  - Total of indexed chunks, vector dimension (384d int8), chunker version (~350 characters / 80 overlap
+    according to D-09) and index status (`UP TO DATE` or `REINDEX NEEDED`).
+  - Action button: `Reindex Agent` ("Reindex agent", `POST /v1/orgs/:org_id/agents/:id/reindex`).
+- **Left column — groups and excerpts:**
+  - List of knowledge groups linked to the agent.
+  - Item editor with a **hard 1000-character counter**:
+    - Visual progress bar that goes from green to amber (> 800 characters) and red (> 950 characters).
+    - Hard block on submission when it exceeds 1000 characters.
+- **Right column — hybrid test search (Vector + FTS5):**
+  - Field to type test questions and simulate the engine's retrieval.
+  - Display of the Top-3 with normalised relevance scores, source indication and a clear label when the item
+    stayed below the cut threshold (`0.70`).
+- **API data:**
   - `GET /v1/orgs/:org_id/knowledge-bases`
-  - `POST/PATCH/DELETE /v1/orgs/:org_id/knowledge-bases/:id/items` com `If-Match`.
+  - `POST/PATCH/DELETE /v1/orgs/:org_id/knowledge-bases/:id/items` with `If-Match`.
   - `POST /v1/orgs/:org_id/agents/:id/test-search` `{ query: string, top_k: number }`.
 
-#### Aba 3: Produtos (`#products` — HR-42)
-- **Objetivo:** Catálogo de produtos vinculados ao agente com preços e condições imutáveis.
-- **Regra Mandatória de Negócio (PRD §7.2 e §9):** Preço, prazos e condições financeiras são campos tipados e estruturados que vêm exclusivamente do banco de dados oficial. O LLM não calcula nem inventa preços: ele lê a resposta estruturada da tool `buscar_produtos`.
-- **Tabela Densa de Produtos:**
-  - Colunas: `SKU / Código`, `Produto / Serviço`, `Categoria`, `Preço Oficial / Condições`, `Aliases / Sinônimos`, `Status`, `Ações`.
-  - Exibição de aliases fundamentais para a busca por intenção (ex: "aparelho transparente", "invisalign").
-- **Dados da API:**
+#### Tab 3: Products (`#products` — HR-42)
+- **Goal:** Catalogue of products linked to the agent with immutable prices and conditions.
+- **Mandatory business rule (PRD §7.2 and §9):** Price, deadlines and financial conditions are typed and
+  structured fields that come exclusively from the official database. The LLM does not calculate or invent
+  prices: it reads the structured answer of the `search_products` tool.
+- **Dense product table:**
+  - Columns: `SKU / Code` ("code"), `Product / Service`, `Category`, `Official price / Conditions` ("official
+    price / conditions"), `Aliases / Synonyms`, `Status`, `Actions`.
+  - Display of aliases, fundamental for search by intent (e.g. "transparent device", "invisalign").
+- **API data:**
   - `GET/POST /v1/orgs/:org_id/products`, `PATCH/DELETE /v1/orgs/:org_id/products/:id`.
-  - `GET /v1/orgs/:org_id/agents/:id/products` (vínculos).
+  - `GET /v1/orgs/:org_id/agents/:id/products` (links).
 
-#### Aba 4: Biblioteca de Arquivos (`#files` — HR-43 / HR-24)
-- **Objetivo:** Gestão de arquivos e mídias que o agente tem permissão de enviar via ferramenta `enviar_arquivo(id)` durante o atendimento.
-- **Zona de Upload Drag & Drop:**
-  - Suporte a PDF, DOCX, XLSX, PPTX e imagens (JPEG, PNG, WEBP).
-  - Limite rígido de **16 MB por arquivo**.
-- **Tabela de Arquivos do Agente:**
-  - Colunas: `Nome do Arquivo`, `Tipo MIME`, `Tamanho`, `SHA-256`, `Extração de Texto`, `Descrição para o LLM`, `Ações`.
-  - *Extração de Texto:* Exibe a contagem de caracteres extraídos em processo isolado. Se o PDF for escaneado (sem OCR), exibe badge amarelo de aviso: "PDF sem texto (sem OCR)".
-  - *Descrição para o LLM:* Metadado crítico que é injetado no system prompt para orientar o modelo sobre quando enviar o arquivo.
-- **Dados da API:**
+#### Tab 4: File library (`#files` — HR-43 / HR-24)
+- **Goal:** Management of the files and media the agent is allowed to send through the `send_file(id)` tool
+  during the service.
+- **Drag & drop upload zone:**
+  - Support for PDF, DOCX, XLSX, PPTX and images (JPEG, PNG, WEBP).
+  - Hard limit of **16 MB per file**.
+- **Table of the agent's files:**
+  - Columns: `File name`, `MIME type`, `Size`, `SHA-256`, `Text extraction`
+    ("text extraction"), `Description for the LLM` ("description for the LLM"), `Actions`.
+  - *Text extraction:* Shows the count of characters extracted in an isolated process. If the PDF is scanned
+    (no OCR), it shows a yellow warning badge: "PDF without text (no OCR)".
+  - *Description for the LLM:* Critical metadata that is injected into the system prompt to guide the model on when
+    to send the file.
+- **API data:**
   - `GET /v1/orgs/:org_id/agents/:id/files`
-  - `POST /v1/orgs/:org_id/agents/:id/files` (multipart/form-data até 16 MB).
+  - `POST /v1/orgs/:org_id/agents/:id/files` (multipart/form-data up to 16 MB).
   - `DELETE /v1/orgs/:org_id/agents/:id/files/:file_id`.
 
-#### Aba 5: Roteamento & Handoff Humano (`#routing` — HR-43)
-- **Objetivo:** Configuração de encaminhamento humano baseado nas decisões do Jev (Gates G1 e G4).
-- **Seção 1 — Departamento Padrão:** Select do departamento padrão da org onde a conversa se inicia.
-- **Seção 2 — Atendimento Humano (Gates G1/G4):**
-  - Toggle de ativação do handoff humano.
-  - Select do Departamento Humano de Destino (`v1_agents.human_handoff_department_id`).
-  - Aviso de texto prévio de orientação de risco (ingestão de produto, peçonhento, emergência à saúde).
-- **Seção 3 — Motivos de Transferência (`jev_json.situacoes_de_handoff`):**
-  - Lista de até 15 motivos de texto livre (máx. 300 caracteres cada) enviados diretamente ao prompt do Jev G1.
-  - *Onde é gravado:* no JSON do Jev do agente (`agents.jev_json.situacoes_de_handoff`), que é o que o motor lê (`poph_jev::situacoes_do_agente`, chamada no turno). `scope.handoff.reasons` foi o endereço no POP Atende V1; no Harness gravar lá não muda o atendimento. As outras chaves do `jev_json` (despedida, gates) são preservadas na gravação.
-- **Registro Explícito da Decisão D-06:** Card informativo destacando que regras de rota por intenção (palavras-chave/regex) foram descontinuadas na V1.
+#### Tab 5: Routing & human handoff (`#routing` — HR-43)
+- **Goal:** Configuration of the human forwarding based on the Jev's decisions (Gates G1 and G4).
+- **Section 1 — Default department:** Select of the org's default department where the conversation starts.
+- **Section 2 — Human service (Gates G1/G4):**
+  - Toggle to activate the human handoff.
+  - Select of the destination human department (`v1_agents.human_handoff_department_id`).
+  - Warning of the prior risk guidance text (product ingestion, venomous animals, health emergency).
+- **Section 3 — Transfer reasons (`jev_json.handoff_situations`):**
+  - List of up to 15 free-text reasons (max. 300 characters each) sent straight to the prompt of the Jev G1.
+  - *Where it is written:* in the agent's Jev JSON (`agents.jev_json.handoff_situations`), which is what the
+    engine reads (`poph_jev::situations_do_agent`, called in the turn). `scope.handoff.reasons` was the address in
+    POP Atende V1; in the Harness, writing there does not change the service. The other keys of the `jev_json`
+    (farewell, gates) are preserved on the write.
+- **Explicit record of decision D-06:** Informative card highlighting that routing rules by intent
+  (keywords/regex) were discontinued in V1.
 
-#### Aba 6: Integrações (`#integrations` — HR-44)
-- **Objetivo:** Gestão da conexão com WhatsApp (Evolution API) e configuração de plugins externos via manifesto dinâmico.
+#### Tab 6: Integrations (`#integrations` — HR-44)
+- **Goal:** Management of the WhatsApp connection (Evolution API) and configuration of external plugins through a
+  dynamic manifest.
 - **WhatsApp (Evolution API):**
-  - Painel de status: Badge verde `CONECTADO`, número de telefone E.164, nome da instância, latência de webhook.
-  - Botões de Ação: `Pausar Atendimento` (suspende respostas automáticas), `Desconectar Instância` (com confirmação) e `Ver Logs Webhook`.
-  - Conexão Nova: Modal com QR Code gerado pela Evolution (data URL), rodada do código (`count`) e código de pareamento por dígitos alternativo. *A Evolution v2 não informa validade do QR* (`expira_em` é sempre nulo): não há contador regressivo; a tela avisa que o código gira sozinho (~20 s por rodada) e oferece "Gerar outro QR".
-- **Plugins Externos (HR-25 / HR-44):**
-  - Renderização dinâmica de formulário a partir de JSON Schema fornecido pelo manifesto do plugin (provado com o plugin de exemplo `poph-plugin-echo`).
-  - Mascaramento obrigatório de credenciais e chaves secretas (`type="password"`).
+  - Status panel: green badge `CONNECTED`, E.164 phone number, instance name, webhook latency.
+  - Action buttons: `Pausar Service` ("Pause service", suspends the automatic answers), `Disconnect Instance` ("Disconnect instance", with confirmation) and `See Logs Webhook` ("See webhook logs").
+  - New connection: Modal with a QR Code generated by Evolution (data URL), the code round (`count`) and an
+    alternative pairing code by digits. *Evolution v2 does not report the validity of the QR* (`expires_at` is
+    always null): there is no countdown; the screen warns that the code rotates on its own (~20 s per round) and
+    offers "Generate another QR".
+- **External plugins (HR-25 / HR-44):**
+  - Dynamic rendering of the form from the JSON Schema provided by the plugin manifest (proven with the example
+    plugin `poph-plugin-echo`).
+  - Mandatory masking of credentials and secret keys (`type="password"`).
 
-#### Aba 7: Modelo & Jev (`#model-jev` — HR-45)
-- **Objetivo:** Parametrização fina do runtime de IA, provedor LLM e limiares matemáticos dos 8 Gates do Jev.
-- **Parâmetros do LLM e RAG:**
-  - Provedor (antigravity2api local), Modelo LLM, Temperatura (slider 0.0 a 2.0 com valor numérico), Janela de agrupamento de mensagens (batching em segundos, padrão 2.0s), Contexto máximo (tokens).
-  - Parâmetros RAG: Top-k de recuperação (padrão 3) e Corte mínimo de relevância (padrão 0.70).
-- **Tabela dos 8 Gates do Jev (G1–G8):**
-  - Tabela estruturada com: `Gate ID`, `Função no Turno`, `Status (Toggle)`, `Limiar de Confiança (0.00–1.00)`, `Margem Mínima (0.00–1.00)` e `Obrigatoriedade V1`.
-  - Explicação concisa e valores padrão visíveis para cada gate:
-    - *G1:* Transferir para humano e risco de saúde (0.60 / 0.10)
-    - *G2:* Esperar mais ou processar agora (0.70 / 0.10)
-    - *G3:* Precisa de base, produtos ou nada / saudação (0.75 / 0.10)
-    - *G4:* Qual departamento recebe a transferência (0.65 / 0.10)
-    - *G5:* Resolução de produto ambíguo (0.70 / 0.10)
-    - *G6:* Auditoria da resposta pré-envio (0.80 / 0.10)
-    - *G7:* Anti-injeção de prompt e jailbreak (0.75 / 0.10)
-    - *G8:* Fechamento de conversa sem gastar LLM (0.80 / 0.10)
-
----
-
-### 3.6 Chat de Teste Completo (`/orgs/:org_id/agents/:agent_id/test-chat` — HR-46)
-- **Objetivo:** Ambiente de homologação e teste funcional interativo do agente, reproduzindo com fidelidade a experiência do WhatsApp com ferramentas de depuração em tempo real.
-- **Barra Lateral de Sessões (280 px):**
-  - Botão destacado no topo: `+ Nova Conversa (Memória Zerada)` (`POST /v1/orgs/:org_id/agents/:id/test-chat`).
-  - Lista de conversas anteriores com ID, prévia da última mensagem, timestamp e badge de status (`Ativa` ou `Transferida`).
-- **Área Central de Conversação:**
-  - **Balões de Mensagem:** Cliente (azul escuro à direita), Agente (cinza escuro à esquerda).
-  - **Streaming SSE em Tempo Real:**
-    - Exibição de deltas de texto token a token com cursor piscante `▌`.
-    - Indicador de chamada de ferramentas em execução: `⚙ Executando ferramenta: buscar_produtos(alinhador)...`.
-  - **Botão de Cancelamento de Turno:** Botão vermelho visível durante o streaming `⏹ Cancelar Turno em Andamento`. O clique aborta a conexão SSE e envia sinal de cancelamento ao runtime axum, liberando a fila sem prender recursos.
-  - **Anexos e Mídia:** Suporte a envio de imagens (processadas multimodais pelo LLM) e documentos PDF/Office (com extração isolada de texto). Arquivos enviados pelo agente aparecem como cards de download com visualização prévia.
-  - **Estado de Conversa Transferida:**
-    - Quando o Jev G1 aciona o handoff humano, a área de input é bloqueada e substituída pelo banner âmbar de transferência:
-      - Destino do handoff (`Suporte Clínico & Emergência`).
-      - Motivo detectado pelo Jev e nível de confiança (ex: `Dor aguda intensa / sangramento bucal — 94.2%`).
-      - Botão de ação: `Reabrir Atendimento da IA nesta Conversa` (`POST /reopen`), que destrava a conversa e permite ao agente voltar a responder.
-  - **Botão de Acesso à Telemetria:** Em cada turno do agente, um botão sutil `Ver Por Quê (Turno #N) ↗` abre o Drawer lateral de diagnóstico.
+#### Tab 7: Model & Jev (`#model-jev` — HR-45)
+- **Goal:** Fine parametrisation of the AI runtime, the LLM provider and the mathematical thresholds of the 8 Jev
+  Gates.
+- **LLM and RAG parameters:**
+  - Provider (local antigravity2api), LLM model, temperature (slider 0.0 to 2.0 with a numeric value), message
+    grouping window (batching in seconds, default 2.0s), maximum context (tokens).
+  - RAG parameters: retrieval top-k (default 3) and minimum relevance cut (default 0.70).
+- **Table of the 8 Jev Gates (G1–G8):**
+  - Structured table with: `Gate ID`, `Role in the turn` ("role in the turn"), `Status (Toggle)`, `Confidence threshold (0.00–1.00)` ("confidence threshold"), `minimum margin` and
+    `Obrigatoriedade V1` ("V1 mandatory").
+  - Concise explanation and visible default values for each gate:
+    - *G1:* Transfer to a human and health risk (0.60 / 0.10)
+    - *G2:* Wait more or process now (0.70 / 0.10)
+    - *G3:* Needs the base, products or nothing / greeting (0.75 / 0.10)
+    - *G4:* Which department receives the transfer (0.65 / 0.10)
+    - *G5:* Resolution of an ambiguous product (0.70 / 0.10)
+    - *G6:* Audit of the answer before sending (0.80 / 0.10)
+    - *G7:* Anti prompt injection and jailbreak (0.75 / 0.10)
+    - *G8:* Closing a conversation without spending LLM (0.80 / 0.10)
 
 ---
 
-### 3.7 Painel Lateral do "Por Quê" por Turno (Drawer — HR-47)
-- **Objetivo:** Explicabilidade matemática e operacional completa de cada turno do agente. Abre deslizando da direita sobre o chat de teste sem perder o contexto da conversa.
-- **Cabeçalho de Telemetria:**
-  - Identificador do turno (`Turno #1042-3`), timestamp ISO 8601, Duração total da resposta em milissegundos (`1.240 ms`), Custo financeiro estimado (`$0.0018 / R$ 0,01`) e Total de tokens consumidos (`1.960 tokens`).
-- **Seção 1 — Decisões dos Gates do Jev:**
-  - Cartões individuais para cada gate invocado no turno, exibindo: Decisão/Escolha, Confiança percentual, Margem de vitória em relação à segunda opção, Probabilidades e Latência em ms.
-- **Seção 2 — Contexto RAG & Catálogo Recuperados:**
-  - Lista de trechos e produtos retornados para compor o contexto do turno, com nome do item/produto, link para a base oficial, score de similaridade e indicação de corte.
-- **Seção 3 — Ferramentas Invocadas (Tool Calls):**
-  - Nome da ferramenta executada, argumentos passados em JSON formatado, payload de retorno recebido e tempo de execução em milissegundos.
-- **Seção 4 — Linha do Tempo da Latência (Waterfall):**
-  - Gráfico horizontal detalhando os tempos de cada etapa consecutiva:
-    1. Gating do Jev (Gates concorrentes G1/G2/G3): ~275 ms
-    2. Busca Vetorial Híbrida RAG: ~42 ms
+### 3.6 Full test chat (`/orgs/:org_id/agents/:agent_id/test-chat` — HR-46)
+- **Goal:** Homologation and interactive functional test environment of the agent, faithfully reproducing the
+  WhatsApp experience with real-time debugging tools.
+- **Session sidebar (280 px):**
+  - Highlighted button at the top: `+ New conversation (memory reset)` ("+ New conversation (memory reset)",
+    `POST /v1/orgs/:org_id/agents/:id/test-chat`).
+  - List of previous conversations with id, preview of the last message, timestamp and status badge (`Active`
+    ["active"] or `Transferred` ["transferred"]).
+- **Central conversation area:**
+  - **Message balloons:** Customer (dark blue on the right), Agent (dark grey on the left).
+  - **Real-time SSE streaming:**
+    - Display of text deltas token by token with a blinking cursor `▌`.
+    - Indicator of a tool call in progress: `⚙ Running tool: search_products(alinhador)...` ("Running
+      tool").
+  - **Turn cancellation button:** Red button visible during streaming `⏹ Cancel Turn in Progress` ("Cancel
+    turn in progress"). The click aborts the SSE connection and sends a cancellation signal to the axum runtime,
+    freeing the queue without holding resources.
+  - **Attachments and media:** Support for sending images (processed multimodally by the LLM) and PDF/Office
+    documents (with isolated text extraction). Files sent by the agent appear as download cards with a preview.
+  - **State of a transferred conversation:**
+    - When the Jev G1 triggers the human handoff, the input area is blocked and replaced by the amber transfer
+      banner:
+      - Handoff destination (`Clinical Support & Emergency` — "Clinical support & emergency").
+      - Reason detected by the Jev and confidence level (e.g. `Dor aguda intensa / sangramento bucal — 94.2%`).
+      - Action button: `Reopen Service of IA in_this Conversation` ("Reopen the AI service in this conversation",
+        `POST /reopen`), which unlocks the conversation and lets the agent answer again.
+  - **Telemetry access button:** In each agent turn, a subtle button `See Why (Turn #N) ↗` ("See why (turn
+    #N)") opens the side diagnostic Drawer.
+
+---
+
+### 3.7 Side panel of the "Why" per turn (Drawer — HR-47)
+- **Goal:** Complete mathematical and operational explainability of each agent turn. It opens sliding from the
+  right over the test chat without losing the conversation context.
+- **Telemetry header:**
+  - Turn identifier (`Turn #1042-3`), ISO 8601 timestamp, total answer duration in milliseconds (`1.240 ms`),
+    estimated financial cost (`$0.0018 / R$ 0,01`) and total tokens consumed (`1.960 tokens`).
+- **Section 1 — Decisions of the Jev Gates:**
+  - Individual cards for each gate invoked in the turn, showing: Decision/Choice, percentage confidence, winning
+    margin over the second option, probabilities and latency in ms.
+- **Section 2 — RAG context & catalogue retrieved:**
+  - List of excerpts and products returned to compose the turn context, with item/product name, link to the
+    official base, similarity score and cut indication.
+- **Section 3 — Tools invoked (Tool Calls):**
+  - Name of the tool executed, arguments passed in formatted JSON, return payload received and execution time in
+    milliseconds.
+- **Section 4 — Latency timeline (Waterfall):**
+  - Horizontal chart detailing the times of each consecutive step:
+    1. Jev gating (concurrent Gates G1/G2/G3): ~275 ms
+    2. Hybrid vector RAG search: ~42 ms
     3. LLM Time-to-First-Token (TTFT): ~480 ms
-    4. Streaming de Saída Completo: ~443 ms
-- **Seção 5 — Telemetria de Tokens:**
-  - Detalhamento de Tokens de Prompt, Tokens de Conclusão e cálculo de custo por modelo.
+    4. Full output streaming: ~443 ms
+- **Section 5 — Token telemetry:**
+  - Breakdown of prompt tokens, completion tokens and cost calculation per model.
 
 ---
 
-### 3.8 Painel Operacional da Instância (`/operation` — HR-48)
-- **Objetivo:** Observabilidade, governança de nós do cluster, supervisão de plugins e ferramentas de migração/backup.
-- **Aba Saúde da Instância (`#health`):**
-  - Cards de métricas em tempo real (`/metrics` e `poph doctor`):
-    - *Memória RSS do Processo:* Medição em MB contra a Meta M3 (≤ 150 MB com 10 mil agentes ociosos).
-    - *Filas de Mensagens:* Quantidade de mensagens pendentes em `inbox` e `outbox`.
-    - *Latência Interna:* Percentis p50 e p95 em milissegundos contra a Meta M7 (≤ 2 ms p50 / ≤ 5 ms p95).
-    - *Agentes Carregados:* Total de agentes alocados em memória RAM.
-- **Aba Topologia do Cluster (`#cluster`):**
-  - Visualização da configuração estática de `cluster.toml` (D12).
-  - Tabela com todas as instâncias pares: ID, URL HTTP, Organizações mapeadas, Status de conectividade (verde se acessível, vermelho se timeout) e Latência de rede entre nós.
-- **Aba Plugins Externos (`#plugins`):**
-  - Tabela do supervisor de processos de plugins (HR-25): Nome do binário, PID do sistema operacional, Status (`EM EXECUÇÃO`, `PARADO`), Contador de reinícios automáticos e Consumo de RSS em MB.
-- **Aba Migração & Backup (`#migration`):**
-  - *Importador do POP Atende (HR-52):* Formulário com URL e token de leitura do POP Atende, botão de execução de **Dry-Run de Paridade** com relatório prévio de compatibilidade (campos importáveis vs campos descartados conforme D-06) e botão de importação idempotente.
-  - *Exportação de Organização (HR-53):* Botão para gerar pacote de backup completo `.poph-org` (banco SQLite cifrado, blobs e índices) e restaurador em instâncias limpas.
+### 3.8 Operational panel of the instance (`/operation` — HR-48)
+- **Goal:** Observability, governance of the cluster nodes, plugin supervision and migration/backup tools.
+- **Instance health tab (`#health`):**
+  - Real-time metric cards (`/metrics` and `poph doctor`):
+    - *process RSS memory*: Measurement in MB against Target M3 (≤ 150 MB with 10
+      thousand idle agents).
+    - *Filas de Mensagens* ("message queues"): Number of pending messages in `inbox` and `outbox`.
+    - *internal latency*: p50 and p95 percentiles in milliseconds against Target M7 (≤ 2 ms
+      p50 / ≤ 5 ms p95).
+    - *Agentes Carregados* ("loaded agents"): Total of agents allocated in RAM.
+- **Cluster topology tab (`#cluster`):**
+  - Visualisation of the static configuration of `cluster.toml` (D12).
+  - Table with every peer instance: ID, HTTP URL, mapped organisations, connectivity status (green when
+    reachable, red on timeout) and network latency between nodes.
+- **External plugins tab (`#plugins`):**
+  - Table of the plugin process supervisor (HR-25): binary name, operating-system PID, status (`RUNNING`,
+    `STOPPED`), automatic restart counter and RSS consumption in MB.
+- **Migration & backup tab (`#migration`):**
+  - *POP Atende importer (HR-52):* Form with POP Atende URL and read token, a button to run a **parity Dry-Run**
+    with a prior compatibility report (importable fields vs discarded fields according to D-06) and an
+    idempotent import button.
+  - *Organisation export (HR-53):* Button to generate a complete backup package `.poph-org` (encrypted SQLite
+    database, blobs and indexes) and a restorer for clean instances.
 
 ---
 
-## 4. Modais Globais e Mecanismos Transversais de UX
+## 4. Global modals and cross-cutting UX mechanisms
 
 
-### 4.1 Modal de Alterações Não Salvas (`UnsavedChangesModal`)
-- **Gatilho:** Disparado pelo hook de navegação do React Router sempre que o operador tenta trocar de aba, selecionar outro agente ou sair da tela com formulários em estado "dirty".
-- **Comportamento:** Bloqueia a transição e exibe diálogo centralizado:
-  - Título: "Alterações Não Salvas"
-  - Resumo dos campos modificados recentemente.
-  - Ações:
-    - `Descartar Alterações`: Limpa o rascunho local e prossegue com a navegação.
-    - `Cancelar Navegação`: Fecha o modal e mantém o operador exatamente no formulário onde estava.
-    - `Salvar e Sair`: Executa o salvamento via API com `If-Match` e, após sucesso, navega para o destino.
+### 4.1 Unsaved changes modal (`UnsavedChangesModal`)
+- **Trigger:** Fired by the React Router navigation hook whenever the operator tries to change tab, select
+  another agent or leave the screen with forms in the "dirty" state.
+- **Behaviour:** Blocks the transition and shows a centred dialogue:
+  - Title: "Unsaved Changes" ("Unsaved changes")
+  - Summary of the recently modified fields.
+  - Actions:
+    - `Discard changes`: Clears the local draft and proceeds with the navigation.
+    - `Cancel navigation`: Closes the modal and keeps the operator exactly in the form
+      where they were.
+    - `Save and Exit` ("Save and leave"): Runs the save through the API with `If-Match` and, after success,
+      navigates to the destination.
 
-### 4.2 Modal de Confirmação de Ação Destrutiva (`DestructiveConfirmModal`)
-- **Gatilho:** Exclusão de organizações, exclusão de agentes, remoção de arquivos da biblioteca ou desvinculação permanente de instâncias WhatsApp.
-- **Mecanismo de Alta Fricção:** Para prevenir acidentes operacionais, o botão vermelho de confirmação permanece estritamente desabilitado até que o operador digite exatamente o slug ou identificador do recurso (ex: digitar `dra-beatriz`).
-- **Teclado:** `Esc` cancela a operação e fecha o modal.
+### 4.2 Destructive action confirmation modal (`DestructiveConfirmModal`)
+- **Trigger:** Deletion of organisations, deletion of agents, removal of files from the library or permanent
+  unlinking of WhatsApp instances.
+- **High-friction mechanism:** To prevent operational accidents, the red confirmation button stays strictly
+  disabled until the operator types exactly the slug or identifier of the resource (e.g. type `dra-beatriz`).
+- **Keyboard:** `Esc` cancels the operation and closes the modal.
 
-### 4.3 Tratamento de Erros Globais e Skeletons
-- **Zero Cumulative Layout Shift (CLS):** Enquanto os dados de agentes, tabelas e métricas são carregados via API, a interface exibe skeletons (`Shimmer`) que reproduzem exatamente a grade, altura e espaçamento das linhas finais, prevenindo saltos visuais na renderização.
-- **Erro Crítico de Armazenamento (500):** Em caso de falha de banco SQLite ou erro interno do axum, a tela renderiza card técnico detalhado com o stacktrace exato, caminho do arquivo afetado e sugestões diretas de ação de recuperação (ex: executar `poph doctor` ou restaurar backup).
+### 4.3 Global error handling and skeletons
+- **Zero Cumulative Layout Shift (CLS):** While the data of agents, tables and metrics is loaded through the API,
+  the interface shows skeletons (`Shimmer`) that reproduce exactly the grid, height and spacing of the final
+  rows, preventing visual jumps in the rendering.
+- **Critical storage error (500):** In case of a SQLite database failure or an internal axum error, the screen
+  renders a detailed technical card with the exact stacktrace, the path of the affected file and direct
+  recovery action suggestions (e.g. run `poph doctor` or restore a backup).
 
 ### 4.4 Interface language (i18n — pt-BR / en-US)
 
-- **Scope:** the Console interface only. The Rust server, CLI output, logs and free-form server messages keep their original language.
-- **Locales:** `pt-BR` (default when nothing is stored) and `en-US`. `navigator.language` is never read, so the first screen is always the same for every operator.
-- **Persistence:** `localStorage["poph-console.locale"]`, read and written inside `try/catch`; when the storage is unavailable the Console keeps working in memory.
-- **Switcher:** a compact `PT | EN` control in the top bar (`.poph-topbar__actions`, immediately before the shortcuts button) and at the top of the login block, aligned with the brand. Switching re-renders the open screen in place and updates `<html lang>` and `document.title`; there is no reload and no navigation.
-- **Catalogs:** `console/src/i18n/` holds `types.ts` (locale, params, formatter signatures), the store in `index.ts` (`getLocale`, `setLocale`, `translate`, `useI18n`, `useLocale`, `I18nProvider`, `LOCALES`), `catalog.ts` (18 domains and the `domain.key` type) and `format.ts` (`formatDate`, `formatDateTime`, `formatTime`, `formatNumber`, `formatCurrency`). Each English module is typed from the Portuguese one, so a key that exists in only one locale fails `tsc`; placeholders must match in both.
-- **Component contract:** a screen reads text through `useI18n()` (`t("domain.key", params)`) and never keeps a translated string as a module constant, otherwise the switch would not reach that string.
-- **Server text:** API messages, plugin names and titles declared in an integration manifest are shown exactly as received, never translated.
+- **Scope:** the Console interface only. The Rust server, CLI output, logs and free-form server messages keep
+  their original language.
+- **Locales:** `en-US` (default when nothing is stored) and `pt-BR`. `navigator.language` is never read, so the
+  first screen is always the same for every operator.
+- **Persistence:** `localStorage["poph-console.locale"]`, read and written inside `try/catch`; when the storage is
+  unavailable the Console keeps working in memory.
+- **Switcher:** a compact `PT | EN` control in the top bar (`.poph-topbar__actions`, immediately before the
+  shortcuts button) and at the top of the login block, aligned with the brand. Switching re-renders the open
+  screen in place and updates `<html lang>` and `document.title`; there is no reload and no navigation.
+- **Catalogs:** `console/src/i18n/` holds `types.ts` (locale, params, formatter signatures), the store in
+  `index.ts` (`getLocale`, `setLocale`, `translate`, `useI18n`, `useLocale`, `I18nProvider`, `LOCALES`),
+  `catalog.ts` (18 domains and the `domain.key` type) and `format.ts` (`formatDate`, `formatDateTime`,
+  `formatTime`, `formatNumber`, `formatCurrency`). The two modules share the same typed contract, so a
+  key that exists in only one locale fails `tsc`; placeholders must match in both.
+- **Component contract:** a screen reads text through `useI18n()` (`t("domain.key", params)`) and never keeps a
+  translated string as a module constant, otherwise the switch would not reach that string.
+- **Server text:** API messages, plugin names and titles declared in an integration manifest are shown exactly as
+  received, never translated.
 
 ---
 
-## 5. Diretrizes de Acessibilidade e Navegação por Teclado
+## 5. Accessibility guidelines and keyboard navigation
 
-O Console é uma ferramenta de trabalho diário prolongado e deve atender integralmente ao padrão **WCAG 2.1 nível AA**:
+The Console is a tool for prolonged daily work and must fully meet the **WCAG 2.1 level AA** standard:
 
-1. **Foco Visível e Contraste:** Todos os elementos focáveis (botões, inputs, abas, links de tabela) possuem contorno de foco de 2 px em `--pop-accent` (`#F5A623`) ou `--pop-blue` (`#3B82F6`) com deslocamento (offset) de 2 px, garantindo contraste mínimo de 3:1 sobre superfícies escuras.
-2. **Navegação Integral por Teclado:**
-   - `Tab` e `Shift+Tab`: Navegação sequencial lógica por todos os controles interativos.
-   - `Enter` / `Space`: Ativação de botões, checkboxes e expansão de itens.
-   - `Esc`: Fecha imediatamente modais, drawers e menus dropdown.
-   - `Ctrl+S` / `Cmd+S`: Atalho universal para acionar o botão "Salvar" na aba ativa com formulário dirty.
-   - `Alt+1` a `Alt+7`: Alternância rápida entre as 7 abas do agente.
-   - `Alt+N`: Atalho para criar nova conversa no Chat de Teste.
-   - `?`: Abre modal com resumo de todos os atalhos de teclado do Console.
-3. **Landmarks ARIA e Leitores de Tela:**
-   - Sidebar marcada com `role="navigation"` e `aria-label="Navegação Principal"`.
-   - Área central marcada com `role="main"`.
-   - Drawer do Por Quê marcado com `role="complementary"` e `aria-label="Diagnóstico do Turno"`.
-   - Streaming do chat marcado com `aria-live="polite"` para atualização acessível de novos deltas de mensagem sem poluir a fala.
+1. **Visible focus and contrast:** Every focusable element (buttons, inputs, tabs, table links) has a 2 px focus
+   outline in `--pop-accent` (`#F5A623`) or `--pop-blue` (`#3B82F6`) with a 2 px offset, guaranteeing a minimum
+   contrast of 3:1 on dark surfaces.
+2. **Full keyboard navigation:**
+   - `Tab` and `Shift+Tab`: Logical sequential navigation through every interactive control.
+   - `Enter` / `Space`: Activation of buttons, checkboxes and expansion of items.
+   - `Esc`: Immediately closes modals, drawers and dropdown menus.
+   - `Ctrl+S` / `Cmd+S`: Universal shortcut to trigger the "Save" button on the active tab with a dirty form.
+   - `Alt+1` to `Alt+7`: Quick switch between the 7 tabs of the agent.
+   - `Alt+N`: Shortcut to create a new conversation in the Test Chat.
+   - `?`: Opens a modal with a summary of every keyboard shortcut of the Console.
+3. **ARIA landmarks and screen readers:**
+   - Sidebar marked with `role="navigation"` and `aria-label="Main navigation"` ("Main navigation").
+   - Central area marked with `role="main"`.
+   - Why drawer marked with `role="complementary"` and `aria-label="Turn Diagnostics"` ("Turn diagnostics").
+   - Chat streaming marked with `aria-live="polite"` for accessible updating of new message deltas without
+     polluting the speech.
 
 ---
 
-## 6. Mapeamento de Rotas da API e Tratamento de Falhas (HR-20 a HR-53)
+## 6. API route mapping and failure handling (HR-20 to HR-53)
 
-| Tela / Recurso | Rota HTTP da API (axum) | Método | Cabeçalhos / Payload | Resposta de Sucesso | Tratamento de Falha na UI |
+| Screen / Resource | HTTP route of the API (axum) | Method | Headers / Payload | Success response | Failure handling in the UI |
 |---|---|---|---|---|---|
-| **Login** | `/v1/auth/verify` | `POST` | `{ token }` | `200 OK` `{ valid, scope, org_id }` | Inline error em vermelho destacando token revogado ou inválido |
-| **Orgs** | `/v1/orgs` | `GET` | `?cluster=true` | `200 OK` `[{ id, name, slug, ... }]` | Banner 503 com nó inacessível marcado e botão de retry |
-| **Nova Org** | `/v1/orgs` | `POST` | `{ name, slug, retention_days }` | `201 Created` `{ org }` | Erro 409 se o slug já existir; realce no campo |
-| **Categorias** | `/v1/orgs/:id/product-categories` | `GET / POST` | `{ name, slug }` | `200 OK / 201 Created` | Erro inline no modal de criação |
-| **Departamentos** | `/v1/orgs/:id/departments` | `GET / POST` | `{ name, description }` | `200 OK / 201 Created` | Erro inline no modal de criação |
-| **Agentes** | `/v1/orgs/:id/agents` | `GET` | — | `200 OK` `[{ agent }]` | Skeletons de carregamento; card de erro com retry |
-| **Instruções** | `/v1/orgs/:id/agents/:ag_id/instructions` | `GET / PATCH` | `If-Match: "{v}"`, `{ structured }` | `200 OK` `{ markdown, version }` | `412 Precondition Failed` abre `VersionConflictModal` |
-| **Base RAG** | `/v1/orgs/:id/knowledge-bases` | `GET` | — | `200 OK` `[{ base, items }]` | Exibe estado vazio ou erro com botão de recarga |
-| **Reindexar** | `/v1/orgs/:id/agents/:ag_id/reindex` | `POST` | — | `202 Accepted` `{ status: "indexing" }` | Badge de indexação em andamento com polling a cada 2s |
-| **Produtos** | `/v1/orgs/:id/products` | `GET / POST` | `{ sku, name, price, ... }` | `200 OK / 201 Created` | Tabela com filtro; erro 400 se faltar preço oficial |
-| **Arquivos** | `/v1/orgs/:id/agents/:ag_id/files` | `POST` | `multipart/form-data` | `201 Created` `{ file_id, hash, chars }` | Rejeição imediata se > 16 MB ou extensão bloqueada |
-| **Roteamento** | `/v1/orgs/:id/agents/:ag_id/routing` | `GET / PUT` | `If-Match: "{v}"`, `{ department_id, ... }` | `200 OK` `{ config, version }` | Erro 412 se versão concorrente for alterada |
-| **WhatsApp QR** | `/v1/orgs/:id/integrations/whatsapp/qrcode` | `GET` | — | `200 OK` `{ qrcode_base64, timeout }` | Polling a cada 5s; aviso se a instância não subir |
-| **Plugins** | `/v1/plugins` | `GET / POST` | Config do plugin | `200 OK` `[{ pid, status, rss }]` | Supervisor marca processo parado em cinza/vermelho |
-| **Chat Iniciar** | `/v1/orgs/:id/agents/:ag_id/test-chat` | `POST` | `{ reset_memory: true }` | `201 Created` `{ session_id }` | Cria sessão zerada na lista lateral |
-| **Chat SSE** | `/v1/orgs/:id/agents/:ag_id/test-chat/events` | `GET` | `session_id` | `text/event-stream` (Deltas, tools, fim) | Desconexão cancela turno; timeout exibe badge de erro |
-| **Chat Reabrir**| `/v1/orgs/:id/test-chat/:sess_id/reopen` | `POST` | — | `200 OK` `{ status: "active" }` | Destrava a conversa transferida para novas mensagens |
-| **Telemetria** | `/v1/orgs/:id/turns/:turn_id/telemetry` | `GET` | — | `200 OK` `{ jev, rag, tools, latency }` | Drawer exibe skeletons enquanto busca detalhes do turno |
-| **Saúde/Métricas**| `/metrics` e `/v1/health` | `GET` | — | `200 OK` `{ rss, queues, p50, p95 }` | Atualização em tempo real com indicador visual |
-| **Importar POP**| `/v1/migration/import-popatende` | `POST` | `{ url, token, agent_id, dry_run }` | `200 OK` `{ report, parity }` | Relatório de compatibilidade detalhado antes de gravar |
+| **Login** | `/v1/auth/verify` | `POST` | `{ token }` | `200 OK` `{ valid, scope, org_id }` | Inline error in red highlighting a revoked or invalid token |
+| **Orgs** | `/v1/orgs` | `GET` | `?cluster=true` | `200 OK` `[{ id, name, slug, ... }]` | 503 banner with the unreachable node marked and a retry button |
+| **New Org** | `/v1/orgs` | `POST` | `{ name, slug, retention_days }` | `201 Created` `{ org }` | 409 error if the slug already exists; highlight on the field |
+| **Categories** | `/v1/orgs/:id/product-categories` | `GET / POST` | `{ name, slug }` | `200 OK / 201 Created` | Inline error in the creation modal |
+| **Departments** | `/v1/orgs/:id/departments` | `GET / POST` | `{ name, description }` | `200 OK / 201 Created` | Inline error in the creation modal |
+| **Agents** | `/v1/orgs/:id/agents` | `GET` | — | `200 OK` `[{ agent }]` | Loading skeletons; error card with retry |
+| **Instructions** | `/v1/orgs/:id/agents/:ag_id/instructions` | `GET / PATCH` | `If-Match: "{v}"`, `{ structured }` | `200 OK` `{ markdown, version }` | `412 Precondition Failed` opens `VersionConflictModal` |
+| **RAG base** | `/v1/orgs/:id/knowledge-bases` | `GET` | — | `200 OK` `[{ base, items }]` | Shows the empty state or an error with a reload button |
+| **Reindex** | `/v1/orgs/:id/agents/:ag_id/reindex` | `POST` | — | `202 Accepted` `{ status: "indexing" }` | Indexing badge in progress with polling every 2s |
+| **Products** | `/v1/orgs/:id/products` | `GET / POST` | `{ sku, name, price, ... }` | `200 OK / 201 Created` | Table with filter; 400 error if the official price is missing |
+| **Files** | `/v1/orgs/:id/agents/:ag_id/files` | `POST` | `multipart/form-data` | `201 Created` `{ file_id, hash, chars }` | Immediate rejection if > 16 MB or the extension is blocked |
+| **Routing** | `/v1/orgs/:id/agents/:ag_id/routing` | `GET / PUT` | `If-Match: "{v}"`, `{ department_id, ... }` | `200 OK` `{ config, version }` | 412 error if a concurrent version was changed |
+| **WhatsApp QR** | `/v1/orgs/:id/integrations/whatsapp/qrcode` | `GET` | — | `200 OK` `{ qrcode_base64, timeout }` | Polling every 5s; warning if the instance does not come up |
+| **Plugins** | `/v1/plugins` | `GET / POST` | Plugin config | `200 OK` `[{ pid, status, rss }]` | Supervisor marks a stopped process in grey/red |
+| **Chat Start** | `/v1/orgs/:id/agents/:ag_id/test-chat` | `POST` | `{ reset_memory: true }` | `201 Created` `{ session_id }` | Creates a reset session in the side list |
+| **Chat SSE** | `/v1/orgs/:id/agents/:ag_id/test-chat/events` | `GET` | `session_id` | `text/event-stream` (deltas, tools, end) | Disconnection cancels the turn; a timeout shows an error badge |
+| **Chat Reopen**| `/v1/orgs/:id/test-chat/:sess_id/reopen` | `POST` | — | `200 OK` `{ status: "active" }` | Unlocks the transferred conversation for new messages |
+| **Telemetry** | `/v1/orgs/:id/turns/:turn_id/telemetry` | `GET` | — | `200 OK` `{ jev, rag, tools, latency }` | Drawer shows skeletons while it fetches the turn details |
+| **Health/Metrics**| `/metrics` and `/v1/health` | `GET` | — | `200 OK` `{ rss, queues, p50, p95 }` | Real-time update with a visual indicator |
+| **Import POP**| `/v1/migration/import-popatende` | `POST` | `{ url, token, agent_id, dry_run }` | `200 OK` `{ report, parity }` | Detailed compatibility report before writing |
 
 ---
 
-## 7. Catálogo de Telas e Evidências Exportadas
+## 7. Catalogue of screens and exported evidence
 
-Os frames de alta fidelidade do desenho original não fazem parte deste repositório.
+The high-fidelity frames of the original drawing are not part of this repository.
 
 
 ---
 
-## 8. Critério de Aceite e Handoff para Engenharia
+## 8. Acceptance criterion and handoff to engineering
 
-Esta especificação cumpre integralmente os requisitos da tarefa HR-37 e destrava o desenvolvimento das tarefas subsequentes:
+This specification fully meets the requirements of task HR-37 and unlocks the development of the subsequent
+tasks:

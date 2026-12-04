@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
-import { setLocale } from "../i18n";
+import { setLocale, translate } from "../i18n";
 import { LAST_ORG_STORAGE_KEY, SessionProvider } from "../session/Session";
 import { FakeServer } from "../testing/server";
 import { Login } from "./Login";
 
 const ORGS = [
-    { id: "org_1", name: "Loja Antiga", slug: "loja-antiga", status: "active" },
-    { id: "org_2", name: "Clínica Nova", slug: "clinica-nova", status: "active" },
+    { id: "org_1", name: "Old Market", slug: "old-market", status: "active" },
+    { id: "org_2", name: "New Clinic", slug: "new-clinic", status: "active" },
 ];
 
 function build() {
@@ -19,7 +19,7 @@ function build() {
             <SessionProvider>
                 <Routes>
                     <Route path="/login" element={<Login />} />
-                    <Route path="/orgs" element={<p>lista de organizações</p>} />
+                    <Route path="/orgs" element={<p>organization list</p>} />
                     <Route path="/orgs/:orgId" element={<PanelOrg />} />
                 </Routes>
             </SessionProvider>
@@ -29,11 +29,11 @@ function build() {
 
 function PanelOrg() {
     const { orgId = "" } = useParams();
-    return <p>painel da organização {orgId}</p>;
+    return <p>organization panel {orgId}</p>;
 }
 
 function fieldToken() {
-    return screen.getByLabelText(/Token de acesso/) as HTMLInputElement;
+    return screen.getByLabelText(/Access token/) as HTMLInputElement;
 }
 
 function serveOrgs(items: { id: string; name: string; slug: string; status: string }[]) {
@@ -47,112 +47,112 @@ function serveOrgs(items: { id: string; name: string; slug: string; status: stri
 
 async function signInWith(token: string) {
     await userEvent.type(fieldToken(), token);
-    await userEvent.click(screen.getByRole("button", { name: "Entrar no Console" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign in to Console" }));
 }
 
 afterEach(() => {
     vi.unstubAllGlobals();
     window.sessionStorage.clear();
     window.localStorage.clear();
-    setLocale("pt-BR");
+    setLocale("en-US");
 });
 
 describe("Login", () => {
-    it("mostra a marca POP HARNESS e não usa cartão", () => {
+    it("shows the POP HARNESS brand and uses no card", () => {
         build();
 
         expect(screen.getByText("POP HARNESS")).toBeInTheDocument();
-        expect(screen.getByRole("heading", { level: 1, name: "Console do POP Harness" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 1, name: "POP Harness Console" })).toBeInTheDocument();
         expect(document.querySelector(".sofa-card")).toBeNull();
     });
 
-    it("o campo do token tem rótulo visível e é o foco inicial", () => {
+    it("the token field has a visible label and is the initial focus", () => {
         build();
 
         expect(fieldToken()).toHaveFocus();
         expect(fieldToken().type).toBe("password");
     });
 
-    it("mostra o aviso de uso interno e cobre token administrativo e token de identidade externa", () => {
+    it("shows the internal use notice and covers the administrative token and the external identity token", () => {
         build();
 
         expect(
             screen.getByText(
-                "Acesso por token administrativo ou por token de identidade externa. Uso interno.",
+                "Access with an administrative token or an external identity token. Internal use.",
             ),
         ).toBeInTheDocument();
-        expect(screen.getByText(/Token administrativo gerado com `poph token`/)).toBeInTheDocument();
-        expect(screen.getByText(/token de identidade externa emitido pela instância/)).toBeInTheDocument();
-        expect(screen.getByText(/Token de identidade externa segue as organizações/)).toBeInTheDocument();
+        expect(screen.getByText(/Administrative token generated with `poph token`/)).toBeInTheDocument();
+        expect(screen.getByText(/external identity token issued by the instance/)).toBeInTheDocument();
+        expect(screen.getByText(/An external identity token follows the organizations/)).toBeInTheDocument();
     });
 
-    it("o botão de mostrar token alterna a visibilidade do campo", async () => {
+    it("the show token button toggles the field visibility", async () => {
         build();
 
-        await userEvent.click(screen.getByRole("button", { name: "Mostrar token" }));
+        await userEvent.click(screen.getByRole("button", { name: "Show token" }));
 
         expect(fieldToken().type).toBe("text");
-        expect(screen.getByRole("button", { name: "Ocultar token" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Hide token" })).toBeInTheDocument();
     });
 
-    it("sem organização na sessão, token válido entra e leva para /orgs, guardando a sessão na aba", async () => {
+    it("with no organization in the session, a valid token signs in and goes to /orgs, keeping the session in the tab", async () => {
         serveOrgs([]);
         build();
 
         await signInWith("pophg_teste");
 
-        expect(await screen.findByText("lista de organizações")).toBeInTheDocument();
+        expect(await screen.findByText("organization list")).toBeInTheDocument();
         const recorded = JSON.parse(window.sessionStorage.getItem("poph-console.sessao") ?? "{}");
         expect(recorded.token).toBe("pophg_teste");
         expect(recorded.scope).toBe("global");
     });
 
-    it("com organizações e nenhuma lembrada, token válido abre a primeira da lista", async () => {
+    it("with organizations and none remembered, a valid token opens the first in the list", async () => {
         serveOrgs(ORGS);
         build();
 
         await signInWith("pophg_teste");
 
-        expect(await screen.findByText("painel da organização org_1")).toBeInTheDocument();
+        expect(await screen.findByText("organization panel org_1")).toBeInTheDocument();
         expect(window.localStorage.getItem(LAST_ORG_STORAGE_KEY)).toBeNull();
     });
 
-    it("token válido abre a última organização lembrada em localStorage", async () => {
+    it("a valid token opens the last organization remembered in localStorage", async () => {
         window.localStorage.setItem(LAST_ORG_STORAGE_KEY, "org_2");
         serveOrgs(ORGS);
         build();
 
         await signInWith("pophg_teste");
 
-        expect(await screen.findByText("painel da organização org_2")).toBeInTheDocument();
+        expect(await screen.findByText("organization panel org_2")).toBeInTheDocument();
         expect(window.localStorage.getItem(LAST_ORG_STORAGE_KEY)).toBe("org_2");
     });
 
-    it("registro lembrado que não está mais na sessão cai na primeira organização", async () => {
-        window.localStorage.setItem(LAST_ORG_STORAGE_KEY, "org_que_sumiu");
+    it("a remembered record no longer in the session falls back to the first organization", async () => {
+        window.localStorage.setItem(LAST_ORG_STORAGE_KEY, "org_that_left");
         serveOrgs(ORGS);
         build();
 
         await signInWith("pophg_teste");
 
-        expect(await screen.findByText("painel da organização org_1")).toBeInTheDocument();
+        expect(await screen.findByText("organization panel org_1")).toBeInTheDocument();
     });
 
-    it("token de identidade externa sem prefixo entra e recebe escopo de organização", async () => {
-        serveOrgs([{ id: "org_1", name: "Loja Antiga", slug: "loja-antiga", status: "active" }]);
+    it("an external identity token without a prefix signs in and receives organization scope", async () => {
+        serveOrgs([{ id: "org_1", name: "Old Market", slug: "old-market", status: "active" }]);
         build();
 
         await signInWith("eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1c3JfMSJ9.c2lnbmF0dXJl");
 
-        expect(await screen.findByText("painel da organização org_1")).toBeInTheDocument();
+        expect(await screen.findByText("organization panel org_1")).toBeInTheDocument();
         const recorded = JSON.parse(window.sessionStorage.getItem("poph-console.sessao") ?? "{}");
         expect(recorded.token).toBe("eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1c3JfMSJ9.c2lnbmF0dXJl");
         expect(recorded.scope).toBe("org");
     });
 
-    it("token recusado mostra o erro no campo e não navega", async () => {
-        const servidor = new FakeServer();
-        servidor
+    it("a refused token shows the error on the field and does not navigate", async () => {
+        const server = new FakeServer();
+        server
             .respond("GET", "/admin/v1/orgs", { status: 401, body: { error: "unauthorized" } })
             .install();
         build();
@@ -160,30 +160,41 @@ describe("Login", () => {
         await signInWith("pophg_errado");
 
         expect(
-            await screen.findByText(/Token inválido ou revogado/),
+            await screen.findByText(/Invalid or revoked token/),
         ).toBeInTheDocument();
-        expect(screen.queryByText("lista de organizações")).toBeNull();
+        expect(screen.queryByText("organization list")).toBeNull();
         expect(fieldToken()).toBeInTheDocument();
         expect(window.sessionStorage.getItem("poph-console.sessao")).toBeNull();
     });
 
-    it("falha de conexão mostra o aviso 'Sem conexão' e fica na tela", async () => {
+    it("a connection failure shows the 'Offline' warning and stays on screen", async () => {
         vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
         build();
 
         await signInWith("pophg_teste");
 
-        expect(await screen.findByText("Sem conexão")).toBeInTheDocument();
-        expect(screen.getByText(/Não foi possível alcançar a instância/)).toBeInTheDocument();
+        expect(await screen.findByText("Offline")).toBeInTheDocument();
+        expect(screen.getByText(/Could not reach the instance/)).toBeInTheDocument();
         await waitFor(() => expect(fieldToken()).toBeInTheDocument());
-        expect(screen.queryByText("lista de organizações")).toBeNull();
+        expect(screen.queryByText("organization list")).toBeNull();
     });
 
-    it("switches to en-US when clicking EN and persists in localStorage", async () => {
+    it("switches the screen language and persists it in localStorage", async () => {
         build();
 
-        const enButton = screen.getByRole("button", { name: "Inglês (Estados Unidos)" });
-        await userEvent.click(enButton);
+        await userEvent.click(
+            screen.getByRole("button", { name: translate("common.languagePortuguese") }),
+        );
+
+        expect(document.documentElement.lang).toBe("pt-BR");
+        expect(
+            screen.getByRole("heading", { level: 1, name: translate("login.title") }),
+        ).toBeInTheDocument();
+        expect(window.localStorage.getItem("poph-console.locale")).toBe("pt-BR");
+
+        await userEvent.click(
+            screen.getByRole("button", { name: translate("common.languageEnglish") }),
+        );
 
         expect(
             screen.getByRole("heading", { level: 1, name: "POP Harness Console" }),
@@ -199,10 +210,5 @@ describe("Login", () => {
         );
         expect(document.documentElement.lang).toBe("en-US");
         expect(window.localStorage.getItem("poph-console.locale")).toBe("en-US");
-
-        await userEvent.click(screen.getByRole("button", { name: "Portuguese (Brazil)" }));
-        expect(
-            screen.getByRole("heading", { level: 1, name: "Console do POP Harness" }),
-        ).toBeInTheDocument();
     });
 });

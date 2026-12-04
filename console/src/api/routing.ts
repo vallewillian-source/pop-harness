@@ -1,6 +1,6 @@
 
 import { request } from "./client";
-import type { Agente } from "./agents";
+import type { Agent } from "./agents";
 import { translate } from "../i18n";
 
 export const LIMIT_REASONS = 15;
@@ -21,15 +21,15 @@ export type RoutingChange = {
     jev_json?: string;
 };
 
-export function agentRouting(agente: Agente): Routing {
-    const raw = agente.jev?.["situacoes_de_handoff"];
+export function agentRouting(agent: Agent): Routing {
+    const raw = agent.jev?.["handoff_situations"];
     const reasons = Array.isArray(raw)
         ? raw.filter((reason): reason is string => typeof reason === "string")
         : [];
     return {
-        "defaultDepartment": agente.default_department_id,
-        "humanHandoff": agente.human_handoff_enabled ?? false,
-        "handoffDepartment": agente.human_handoff_department_id,
+        "defaultDepartment": agent.default_department_id,
+        "humanHandoff": agent.human_handoff_enabled ?? false,
+        "handoffDepartment": agent.human_handoff_department_id,
         "reasons": reasons,
     };
 }
@@ -52,7 +52,7 @@ export function validateRouting(value: Routing): Record<string, string> {
     }
     value["reasons"].forEach((reason, index) => {
         if (reason.trim().length > LIMIT_REASON) {
-            errors[`motivo-${index}`] = translate("routing.validationReasonTooLong", {
+            errors[`reason-${index}`] = translate("routing.validationReasonTooLong", {
                 limit: LIMIT_REASON,
             });
         }
@@ -61,20 +61,20 @@ export function validateRouting(value: Routing): Record<string, string> {
 }
 
 export function jevWithReasons(jev: Record<string, unknown> | undefined, reasons: string[]): string {
-    return JSON.stringify({ ...(jev ?? {}), "situacoes_de_handoff": reasons });
+    return JSON.stringify({ ...(jev ?? {}), "handoff_situations": reasons });
 }
 
 export async function saveRouting(
     org: string,
-    agente: string,
-    versao: number,
+    agent: string,
+    version: number,
     change: RoutingChange,
-): Promise<Agente> {
-    return request<Agente>(
-        `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agente)}`,
+): Promise<Agent> {
+    return request<Agent>(
+        `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(agent)}`,
         {
             method: "PATCH",
-            headers: { "if-match": String(versao) },
+            headers: { "if-match": String(version) },
             body: JSON.stringify(change),
         },
     );

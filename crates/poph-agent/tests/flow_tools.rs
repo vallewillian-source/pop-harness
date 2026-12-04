@@ -3,15 +3,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsG9, MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{
     FakeProvider, FinishReason, LlmEvent, Message, Request, Script, ToolCall, Usage,
 };
-use poph_flows::{Limites, compile};
+use poph_flows::{Limits, compile};
 use poph_jev::{FakeJev, G9_NONE, JevEngine};
 use poph_store::{
     AgentChange, ConversationStatus, Direction, NewAgent, NewConversation, NewFlow, NewMessage,
@@ -31,67 +31,67 @@ impl Pause for NoWait {
     }
 }
 
-const SCRIPT: &str = r#"fluxo(
-    id = "agendar_visita",
-    nome = "Agendar visita",
-    inicio = "coleta",
-    gatilho = gatilho(quando = "O cliente quer marcar uma visita técnica."),
+const SCRIPT: &str = r#"flow(
+    id = "schedule_visit",
+    name = "Schedule visit",
+    start = "collect",
+    trigger = trigger(when = "The client wants to schedule a technical visit."),
 )
 
-etapa(
-    id = "coleta",
-    nome = "Coleta",
-    instrucao = "Peça o nome do cliente.",
-    campos = [campo("nome", "Nome", obrigatorio = True)],
-    acoes = [
-        acao(
+step(
+    id = "collect",
+    name = "Collection",
+    instruction = "Ask for the client name.",
+    fields = [field("name", "Name", required = True)],
+    actions = [
+        action(
             "seguir",
-            "Seguir",
-            exige = ["nome"],
-            vai_para = "confirmacao",
-            efeitos = [mensagem_ao_cliente("Já vou confirmar sua visita.")],
+            "Follow",
+            requires = ["name"],
+            goes_to = "confirmation",
+            effects = [message_to_customer("I will confirm your visit shortly.")],
         ),
     ],
 )
 
-etapa(
-    id = "confirmacao",
-    nome = "Confirmação",
-    instrucao = "Confirme a visita com o cliente.",
-    acoes = [
-        acao(
-            "confirmar",
-            "Confirmar",
-            vai_para = fim("pronto", resultado = "Visita agendada", encerra_atendimento = True),
+step(
+    id = "confirmation",
+    name = "Confirmation",
+    instruction = "Confirm the visit with the client.",
+    actions = [
+        action(
+            "confirm",
+            "Confirm",
+            goes_to = end("pronto", result = "Visit scheduled", ends_service = True),
         ),
     ],
 )
 "#;
 
-const SCRIPT_B: &str = r#"fluxo(
+const SCRIPT_B: &str = r#"flow(
     id = "confirmar_dados",
-    nome = "Confirmar dados",
-    inicio = "dados",
+    name = "Confirmar dados",
+    start = "dados",
 )
 
-etapa(
+step(
     id = "dados",
-    nome = "Dados",
-    acoes = [acao("seguir", "Seguir", vai_para = fim("pronto"))],
+    name = "Dados",
+    actions = [action("seguir", "Follow", goes_to = end("pronto"))],
 )
 "#;
 
 const ALL: [&str; 3] = [
-    poph_agent::turno::NAME_RUN_ACTION,
-    poph_agent::turno::NAME_ABANDON,
-    poph_agent::turno::NAME_TOOL_START,
+    poph_agent::turn::NAME_RUN_ACTION,
+    poph_agent::turn::NAME_ABANDON,
+    poph_agent::turn::NAME_TOOL_START,
 ];
 
 struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
 }
 
 impl Scenario {
@@ -116,7 +116,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -133,7 +133,7 @@ impl Scenario {
             folder,
             store,
             org,
-            agente,
+            agent,
         };
         scenario.habilitar(&ALL);
         scenario
@@ -143,86 +143,90 @@ impl Scenario {
         let structured = json!({
             "tools": tools
                 .iter()
-                .map(|nome| json!({ "name": nome, "enabled": true }))
+                .map(|name| json!({ "name": name, "enabled": true }))
                 .collect::<Vec<_>>()
         })
         .to_string();
-        let current = self.store.instructions().version(self.org, self.agente);
+        let current = self.store.instructions().version(self.org, self.agent);
         let expected = match current {
-            Ok(Some(versao)) => versao,
+            Ok(Some(version)) => version,
             _ => 0,
         };
         self.store
             .instructions()
             .save(
                 self.org,
-                self.agente,
+                self.agent,
                 expected,
                 &structured,
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
+            .expect("writes the instructions");
     }
 
-    fn fluxo(&self) -> poph_types::FlowId {
-        self.create_flow("agendar_visita", "Agendar visita", SCRIPT, true)
+    fn flow(&self) -> poph_types::FlowId {
+        self.create_flow("schedule_visit", "Schedule a visit", SCRIPT, true)
     }
 
     fn create_flow(
         &self,
         slug: &str,
-        nome: &str,
+        name: &str,
         script: &str,
-        liberar: bool,
+        release: bool,
     ) -> poph_types::FlowId {
-        let fluxo = self
+        let flow = self
             .store
             .flows()
             .create(
                 self.org,
                 NewFlow {
                     slug: slug.to_owned(),
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     description: String::new(),
-                    rascunho_fonte: script.to_owned(),
+                    draft_source: script.to_owned(),
                 },
             )
             .expect("cria o fluxo");
-        let compiled = compile(script, &Limites::default());
+        let compiled = compile(script, &Limits::default());
         let ir = compiled.ir().expect("o script do teste compila");
         self.store
             .revisions()
             .publish_revision(
                 self.org,
-                fluxo.id,
+                flow.id,
                 RevisionPublication {
-                    expected: fluxo.version,
-                    fonte: script.to_owned(),
-                    definicao_json: serde_json::to_string(ir).expect("IR em JSON"),
-                    schema_versao: Some(ir.schema_versao),
-                    resolucoes_json: "{}".to_owned(),
-                    ator_tipo: "system".to_owned(),
+                    expected: flow.version,
+                    source: script.to_owned(),
+                    definition_json: serde_json::to_string(ir).expect("IR em JSON"),
+                    schema_version: Some(ir.schema_version),
+                    resolutions_json: "{}".to_owned(),
+                    actor_kind: "system".to_owned(),
                     actor_id: None,
                 },
             )
-            .expect("publica a revisão");
-        if liberar {
+            .expect("publishes the revision");
+        if release {
             self.store
                 .flows()
-                .release(self.org, self.agente, fluxo.id)
+                .release(self.org, self.agent, flow.id)
                 .expect("libera o fluxo");
         }
-        fluxo.id
+        flow.id
     }
 
-    fn desativar(&self, fluxo: poph_types::FlowId) {
-        let current = self.store.flows().get(self.org, fluxo).expect("lê o fluxo");
+    fn desativar(&self, flow: poph_types::FlowId) {
+        let current = self
+            .store
+            .flows()
+            .get(self.org, flow)
+            .expect("reads the flow");
         self.store
             .flows()
             .update(
                 self.org,
-                fluxo,
+                flow,
                 current.version,
                 poph_store::FlowChange {
                     status: Some(poph_store::Status::Inactive),
@@ -232,16 +236,16 @@ impl Scenario {
             .expect("desativa o fluxo");
     }
 
-    fn conversa(&self) -> ConversationId {
+    fn conversation(&self) -> ConversationId {
         self.store
             .conversations()
             .create(
                 self.org,
                 NewConversation {
-                    agent_id: self.agente,
+                    agent_id: self.agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: Some("cliente-ficticio".to_owned()),
+                    channel: "cli".to_owned(),
+                    external_peer: Some("fictional-client".to_owned()),
                     target_department: None,
                 },
             )
@@ -249,20 +253,20 @@ impl Scenario {
             .id
     }
 
-    fn say(&self, conversa: ConversationId, texto: &str) -> MessageId {
+    fn say(&self, conversation: ConversationId, text: &str) -> MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: conversa,
+                    conversation_id: conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -274,7 +278,7 @@ impl Scenario {
         &self,
         scripts: Vec<Script>,
         jev: Option<Arc<JevEngine>>,
-        fluxos: Option<FlowsConfig>,
+        flows: Option<FlowsConfig>,
     ) -> (TurnEngine, Arc<FakeProvider>) {
         let config = ConfigHot::new(
             Arc::clone(&self.store),
@@ -282,123 +286,128 @@ impl Scenario {
             MetricsMemory::own(),
         );
         let limiter = Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own()));
-        let provedor = Arc::new(FakeProvider::with_scripts(scripts));
+        let provider = Arc::new(FakeProvider::with_scripts(scripts));
         let mut engine = TurnEngine::new(
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor.clone(),
+            provider.clone(),
             TurnOptions::default(),
             MetricsTurn::own(),
         )
         .with_pause(Arc::new(NoWait))
         .with_summary(poph_agent::summary::SummaryOptions {
-            ativo: false,
+            active: false,
             ..poph_agent::summary::SummaryOptions::default()
         })
         .with_g9_metrics(MetricsG9::own());
-        let registro = poph_agent::turno::register_flow_tools(
-            poph_agent::turno::DefaultRegistry::new(),
+        let registration = poph_agent::turn::register_flow_tools(
+            poph_agent::turn::DefaultRegistry::new(),
             Arc::clone(&self.store),
-            &fluxos.clone().unwrap_or_default(),
+            &flows.clone().unwrap_or_default(),
         );
-        let registro = poph_agent::turno::register_closing_tool(registro, Arc::clone(&self.store));
-        engine = engine.with_tools(Arc::new(registro));
-        if let Some(adjustments) = fluxos {
+        let registration =
+            poph_agent::turn::register_closing_tool(registration, Arc::clone(&self.store));
+        engine = engine.with_tools(Arc::new(registration));
+        if let Some(adjustments) = flows {
             engine = engine.with_flows(&adjustments);
         }
         if let Some(jev) = jev {
             engine = engine.with_jev(jev);
         }
-        (engine, provedor)
+        (engine, provider)
     }
 
-    async fn turno(
+    async fn turn(
         &self,
         engine: &TurnEngine,
-        conversa: ConversationId,
-        gatilho: MessageId,
+        conversation: ConversationId,
+        trigger: MessageId,
     ) -> TurnSummary {
         engine
             .run(
-                TurnInput::new(self.org, conversa, gatilho),
+                TurnInput::new(self.org, conversation, trigger),
                 &mut NoopObserver,
             )
             .await
             .expect("o turno roda")
     }
 
-    fn ficha(&self, conversa: ConversationId) -> poph_store::Ficha {
+    fn case(&self, conversation: ConversationId) -> poph_store::Case {
         self.store
             .cases()
-            .by_conversation(self.org, conversa)
-            .expect("lê a Ficha")
+            .by_conversation(self.org, conversation)
+            .expect("reads the case")
             .expect("a conversa tem Ficha")
     }
 
-    fn active(&self, conversa: ConversationId) -> Option<poph_store::Execution> {
+    fn active(&self, conversation: ConversationId) -> Option<poph_store::Execution> {
         self.store
             .executions()
-            .active_of_case(self.org, self.ficha(conversa).id)
-            .expect("lê a execução ativa")
+            .active_of_case(self.org, self.case(conversation).id)
+            .expect("reads the active execution")
     }
 
-    fn execution(&self, conversa: ConversationId) -> poph_store::Execution {
+    fn execution(&self, conversation: ConversationId) -> poph_store::Execution {
         self.store
             .executions()
-            .from_case(self.org, self.ficha(conversa).id, 20)
-            .expect("lê as execuções")
+            .from_case(self.org, self.case(conversation).id, 20)
+            .expect("reads the executions")
             .into_iter()
             .next()
-            .expect("a Ficha tem execução")
+            .expect("the case has an execution")
     }
 
-    fn events(&self, conversa: ConversationId) -> Vec<poph_store::RecordEvent> {
+    fn events(&self, conversation: ConversationId) -> Vec<poph_store::RecordEvent> {
         self.store
             .cases()
-            .events(self.org, self.ficha(conversa).id, None, 50)
-            .expect("lê os eventos")
+            .events(self.org, self.case(conversation).id, None, 50)
+            .expect("reads the events")
     }
 
     fn pending(&self) -> Vec<poph_store::FlowEffect> {
         self.store
             .effects()
             .list_pending(self.org, 20)
-            .expect("lê a fila de efeitos")
+            .expect("reads the effect queue")
     }
 
-    fn messages(&self, conversa: ConversationId) -> Vec<poph_store::Mensagem> {
+    fn messages(&self, conversation: ConversationId) -> Vec<poph_store::Message> {
         self.store
             .messages()
-            .list(self.org, conversa, poph_store::Page::with_limit(50))
+            .list(self.org, conversation, poph_store::Page::with_limit(50))
             .expect("lista as mensagens")
     }
 
-    fn turn_stored(&self, conversa: ConversationId) -> poph_store::Turno {
+    fn turn_stored(&self, conversation: ConversationId) -> poph_store::Turn {
         self.store
             .turns()
-            .list(self.org, conversa, poph_store::Page::with_limit(5))
+            .list(self.org, conversation, poph_store::Page::with_limit(5))
             .expect("lista os turnos")
             .into_iter()
             .next()
-            .expect("há um turno gravado")
+            .expect("there is a recorded turn")
     }
 
-    fn calls(&self, conversa: ConversationId) -> Vec<Value> {
-        let turno = self.turn_stored(conversa);
-        let registro: Value = serde_json::from_str(&turno.tools_json).expect("tools_json é JSON");
-        registro["chamadas"].as_array().cloned().unwrap_or_default()
+    fn calls(&self, conversation: ConversationId) -> Vec<Value> {
+        let turn = self.turn_stored(conversation);
+        let registration: Value =
+            serde_json::from_str(&turn.tools_json).expect("tools_json is JSON");
+        registration["calls"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
     }
 
     fn ajustar(&self, change: AgentChange) {
         let current = self
             .store
             .agents()
-            .get(self.org, self.agente)
-            .expect("lê o agente");
+            .get(self.org, self.agent)
+            .expect("reads the agent");
         self.store
             .agents()
-            .update(self.org, self.agente, current.version, change)
+            .update(self.org, self.agent, current.version, change)
             .expect("ajusta o agente");
     }
 }
@@ -409,25 +418,25 @@ impl Drop for Scenario {
     }
 }
 
-fn texto(content: &str) -> Script {
+fn text(content: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(content.to_owned()),
+        LlmEvent::Text(content.to_owned()),
         LlmEvent::Usage(Usage {
             input: 10,
-            saida: 5,
+            output: 5,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
-fn call(nome: &str, arguments: Value) -> Script {
+fn call(name: &str, arguments: Value) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "chamada-1".to_owned(),
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             arguments,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -435,15 +444,15 @@ fn two_calls(first: (&str, Value), second_one: (&str, Value)) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "chamada-1".to_owned(),
-            nome: first.0.to_owned(),
+            name: first.0.to_owned(),
             arguments: first.1,
         }),
         LlmEvent::Tool(ToolCall {
             id: "chamada-2".to_owned(),
-            nome: second_one.0.to_owned(),
+            name: second_one.0.to_owned(),
             arguments: second_one.1,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -469,147 +478,146 @@ fn results(request: &Request) -> Vec<String> {
     request
         .messages
         .iter()
-        .filter_map(|mensagem| match mensagem {
-            Message::Resultado { content, .. } => Some(content.clone()),
+        .filter_map(|message| match message {
+            Message::TransitionOutcome { content, .. } => Some(content.clone()),
             _ => None,
         })
         .collect()
 }
 
 fn offered(request: &Request) -> Vec<String> {
-    request.tools.iter().map(|tool| tool.nome.clone()).collect()
+    request.tools.iter().map(|tool| tool.name.clone()).collect()
 }
 
 async fn turn_with_flow(
     scenario: &Scenario,
     scripts: Vec<Script>,
-    conversa: ConversationId,
+    conversation: ConversationId,
 ) -> (Arc<FakeProvider>, TurnSummary) {
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
-        "agendar_visita",
+        "schedule_visit",
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         scripts,
         Some(engine_judge(jev)),
         Some(FlowsConfig::default()),
     );
-    let gatilho = scenario.say(conversa, "queria marcar uma visita técnica");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
-    (provedor, summary)
+    let trigger = scenario.say(conversation, "I wanted to schedule a technical visit");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
+    (provider, summary)
 }
 
 #[tokio::test]
 async fn action_validates_advances_reply_says_step_new() {
     let scenario = Scenario::new("avanca");
-    scenario.fluxo();
-    let conversa = scenario.conversa();
-    let (provedor, summary) = turn_with_flow(
+    scenario.flow();
+    let conversation = scenario.conversation();
+    let (provider, summary) = turn_with_flow(
         &scenario,
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}}),
             ),
-            texto("Pronto, Ana! Visita confirmada."),
+            text("Pronto, Ana! Visit confirmed."),
         ],
-        conversa,
+        conversation,
     )
     .await;
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
 
-    let execution = scenario.execution(conversa);
-    assert_eq!(execution.no_atual, "confirmacao");
+    let execution = scenario.execution(conversation);
+    assert_eq!(execution.current_node, "confirmation");
     assert_eq!(execution.status, ExecutionStatus::Active);
 
-    let requests = provedor.received();
-    assert_eq!(
-        requests.len(),
-        2,
-        "uma rodada de ferramenta e a resposta final"
-    );
+    let requests = provider.received();
+    assert_eq!(requests.len(), 2, "one tool round and the final answer");
     assert!(
         offered(&requests[0]).contains(&"fluxo_executar_acao".to_owned()),
-        "com execução ativa a ferramenta é oferecida: {:?}",
+        "with an active execution the tool is offered: {:?}",
         offered(&requests[0])
     );
-    let resultado = results(&requests[1])
+    let result = results(&requests[1])
         .into_iter()
         .next()
         .expect("o modelo recebeu o resultado da ferramenta");
-    assert!(resultado.contains("avançou"), "{resultado}");
-    assert!(resultado.contains("Confirmação"), "{resultado}");
-    assert!(resultado.contains("`confirmar`"), "{resultado}");
+    assert!(result.contains("moved forward"), "{result}");
+    assert!(result.contains("Confirmation"), "{result}");
+    assert!(result.contains("`confirm`"), "{result}");
     assert!(
-        resultado.contains("agendou uma mensagem própria"),
-        "a resposta avisa do efeito enfileirado: {resultado}"
+        result.contains("scheduled a message of its own"),
+        "a resposta avisa do efeito enfileirado: {result}"
     );
 
-    let events = scenario.events(conversa);
-    let acao = events
+    let events = scenario.events(conversation);
+    let action = events
         .iter()
-        .find(|evento| evento.tipo == RecordEventKind::ActionExecuted)
-        .expect("há o evento acao_executada");
-    assert_eq!(acao.ator_tipo, poph_types::EventActor::Agent);
+        .find(|event| event.kind == RecordEventKind::ActionExecuted)
+        .expect("there is the acao_executada event");
+    assert_eq!(action.actor_kind, poph_types::EventActor::Agent);
 
     let pending = scenario.pending();
     assert_eq!(pending.len(), 1, "um efeito na fila");
-    assert_eq!(pending[0].tipo, "mensagem_ao_cliente");
-    let saida: Vec<_> = scenario
-        .messages(conversa)
+    assert_eq!(pending[0].kind, "message_to_customer");
+    let output: Vec<_> = scenario
+        .messages(conversation)
         .into_iter()
-        .filter(|mensagem| mensagem.direction == Direction::Outbound)
+        .filter(|message| message.direction == Direction::Outbound)
         .collect();
     assert_eq!(
-        saida.len(),
+        output.len(),
         1,
-        "só a resposta do agente foi para a conversa"
+        "only the agent reply went to the conversation"
     );
-    assert!(saida[0].texto.contains("Pronto, Ana!"));
+    assert!(output[0].text.contains("Pronto, Ana!"));
 
-    let calls = scenario.calls(conversa);
+    let calls = scenario.calls(conversation);
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0]["nome"], "fluxo_executar_acao");
-    assert_eq!(calls[0]["estado"], "executada");
+    assert_eq!(calls[0]["name"], "fluxo_executar_acao");
+    assert_eq!(calls[0]["state"], "executed");
 }
 
 #[tokio::test]
 async fn field_missing_returns_list_nothing_changes() {
-    let scenario = Scenario::new("campo");
-    scenario.fluxo();
-    let conversa = scenario.conversa();
-    let (provedor, _) = turn_with_flow(
+    let scenario = Scenario::new("field");
+    scenario.flow();
+    let conversation = scenario.conversation();
+    let (provider, _) = turn_with_flow(
         &scenario,
         vec![
-            call("fluxo_executar_acao", json!({"acao": "seguir"})),
-            texto("Pode me dizer seu nome?"),
+            call("fluxo_executar_acao", json!({"action": "seguir"})),
+            text("Can you tell me your name?"),
         ],
-        conversa,
+        conversation,
     )
     .await;
 
-    let resultado = results(&provedor.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
-        .expect("o modelo recebeu a recusa");
+        .expect("the model received the refusal");
     assert!(
-        resultado.contains("exige o campo `nome`"),
-        "a recusa diz qual campo falta: {resultado}"
+        result.contains("requires field `name`"),
+        "the refusal says which field is missing: {result}"
     );
     assert!(
-        resultado.contains("Campos obrigatórios que faltam: `nome`"),
-        "e a descrição da etapa repete a lista: {resultado}"
+        result.contains("Required fields missing: `name`"),
+        "and the step description repeats the list: {result}"
     );
 
-    let execution = scenario.execution(conversa);
-    assert_eq!(execution.no_atual, "coleta");
-    assert_eq!(execution.version, 1, "a versão não anda na recusa");
+    let execution = scenario.execution(conversation);
+    assert_eq!(execution.current_node, "collect");
+    assert_eq!(
+        execution.version, 1,
+        "the version does not move on a refusal"
+    );
     assert!(
         scenario
-            .events(conversa)
+            .events(conversation)
             .iter()
-            .all(|evento| evento.tipo != RecordEventKind::ActionExecuted),
-        "nenhum evento de ação gravado"
+            .all(|event| event.kind != RecordEventKind::ActionExecuted),
+        "no action event recorded"
     );
     assert!(scenario.pending().is_empty(), "nenhum efeito enfileirado");
 }
@@ -617,246 +625,243 @@ async fn field_missing_returns_list_nothing_changes() {
 #[tokio::test]
 async fn action_missing_returns_valid_nothing_changes() {
     let scenario = Scenario::new("inexistente");
-    scenario.fluxo();
-    let conversa = scenario.conversa();
-    let (provedor, _) = turn_with_flow(
+    scenario.flow();
+    let conversation = scenario.conversation();
+    let (provider, _) = turn_with_flow(
         &scenario,
         vec![
-            call("fluxo_executar_acao", json!({"acao": "cancelar_tudo"})),
-            texto("Certo, não vou marcar nada."),
+            call("fluxo_executar_acao", json!({"action": "cancel_all"})),
+            text("Right, I will not schedule anything."),
         ],
-        conversa,
+        conversation,
     )
     .await;
 
-    let resultado = results(&provedor.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
-        .expect("o modelo recebeu a recusa");
-    assert!(resultado.contains("`cancelar_tudo`"), "{resultado}");
+        .expect("the model received the refusal");
+    assert!(result.contains("`cancel_all`"), "{result}");
     assert!(
-        resultado.contains("válidas: `seguir`") || resultado.contains("Ações válidas: `seguir`"),
-        "a recusa traz as ações válidas: {resultado}"
+        result.contains("valid: `seguir`") || result.contains("Valid actions: `seguir`"),
+        "the refusal brings the valid actions: {result}"
     );
-    let execution = scenario.execution(conversa);
+    let execution = scenario.execution(conversation);
     assert_eq!(execution.version, 1);
-    assert_eq!(execution.no_atual, "coleta");
+    assert_eq!(execution.current_node, "collect");
 }
 
 #[tokio::test]
 async fn tool_disabled_agent_refused_without_run() {
     let scenario = Scenario::new("desabilitada");
     scenario.habilitar(&["fluxo_abandonar"]);
-    scenario.fluxo();
-    let conversa = scenario.conversa();
-    let (provedor, _) = turn_with_flow(
+    scenario.flow();
+    let conversation = scenario.conversation();
+    let (provider, _) = turn_with_flow(
         &scenario,
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}}),
             ),
-            texto("Sem problemas."),
+            text("No problem."),
         ],
-        conversa,
+        conversation,
     )
     .await;
 
-    let names = offered(&provedor.received()[0]);
+    let names = offered(&provider.received()[0]);
     assert!(
         !names.contains(&"fluxo_executar_acao".to_owned()),
-        "só a habilitada é oferecida: {names:?}"
+        "only the enabled one is offered: {names:?}"
     );
     assert!(names.contains(&"fluxo_abandonar".to_owned()), "{names:?}");
 
-    let resultado = results(&provedor.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
-        .expect("o modelo recebeu a recusa");
-    assert!(resultado.contains("não está habilitada"), "{resultado}");
+        .expect("the model received the refusal");
+    assert!(result.contains("is not enabled"), "{result}");
 
-    let calls = scenario.calls(conversa);
-    assert_eq!(calls[0]["estado"], "recusada");
-    assert_eq!(calls[0]["motivo"], "nao_habilitada");
+    let calls = scenario.calls(conversation);
+    assert_eq!(calls[0]["state"], "refused");
+    assert_eq!(calls[0]["reason"], "not_enabled");
 
-    let execution = scenario.execution(conversa);
-    assert_eq!(execution.no_atual, "coleta", "nada mudou");
+    let execution = scenario.execution(conversation);
+    assert_eq!(execution.current_node, "collect", "nada mudou");
     assert_eq!(execution.version, 1);
 }
 
 #[tokio::test]
 async fn flow_start_appears_reservation_validates_as_g9() {
     let scenario = Scenario::new("iniciar-nenhum");
-    scenario.fluxo();
-    let conversa = scenario.conversa();
+    scenario.flow();
+    let conversation = scenario.conversation();
     let jev = Arc::new(FakeJev::with_choices(choices(&[(
         "g9_iniciar_fluxo",
         G9_NONE,
     )])));
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "agendar_visita"})),
-            texto("Certo."),
+            call("fluxo_iniciar", json!({"flow_id": "schedule_visit"})),
+            text("Certo."),
         ],
         Some(engine_judge(jev)),
         Some(FlowsConfig::default()),
     );
-    let gatilho = scenario.say(conversa, "bom dia, tudo bem?");
-    scenario.turno(&engine, conversa, gatilho).await;
-    let names = offered(&provedor.received()[0]);
+    let trigger = scenario.say(conversation, "good morning, how are you?");
+    scenario.turn(&engine, conversation, trigger).await;
+    let names = offered(&provider.received()[0]);
     assert!(
         !names.contains(&"fluxo_iniciar".to_owned()),
-        "com o Jev respondendo, iniciar fluxo não é do modelo: {names:?}"
+        "with the Jev answering, starting a flow is not up to the model: {names:?}"
     );
     assert!(
-        results(&provedor.received()[1])[0].contains("não é sua decisão"),
-        "a chamada inventada é recusada"
+        results(&provider.received()[1])[0].contains("is not your decision"),
+        "the invented call is refused"
     );
-    assert!(scenario.active(conversa).is_none(), "nada iniciou");
+    assert!(scenario.active(conversation).is_none(), "nada iniciou");
 
     let scenario = Scenario::new("iniciar-reserva");
-    scenario.fluxo();
-    let conversa = scenario.conversa();
-    let (engine, provedor) = scenario.engine(
+    scenario.flow();
+    let conversation = scenario.conversation();
+    let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "agendar_visita"})),
-            texto("Perfeito, vou agendar."),
+            call("fluxo_iniciar", json!({"flow_id": "schedule_visit"})),
+            text("Perfeito, vou agendar."),
         ],
         None,
         Some(FlowsConfig::default()),
     );
-    let gatilho = scenario.say(conversa, "queria marcar uma visita");
-    scenario.turno(&engine, conversa, gatilho).await;
-    let names = offered(&provedor.received()[0]);
+    let trigger = scenario.say(conversation, "I wanted to schedule a visit");
+    scenario.turn(&engine, conversation, trigger).await;
+    let names = offered(&provider.received()[0]);
     assert!(
         names.contains(&"fluxo_iniciar".to_owned()),
-        "na reserva a ferramenta é oferecida: {names:?}"
+        "on the reservation the tool is offered: {names:?}"
     );
     let active = scenario
-        .active(conversa)
-        .expect("o modelo abriu a execução");
-    assert_eq!(active.no_atual, "coleta");
-    let resultado = results(&provedor.received()[1])
+        .active(conversation)
+        .expect("the model opened the execution");
+    assert_eq!(active.current_node, "collect");
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
         .expect("o modelo recebeu o estado da etapa de entrada");
-    assert!(resultado.contains("iniciado"), "{resultado}");
-    assert!(resultado.contains("`seguir`"), "{resultado}");
+    assert!(result.contains("started"), "{result}");
+    assert!(result.contains("`seguir`"), "{result}");
     let started = scenario
-        .events(conversa)
+        .events(conversation)
         .into_iter()
-        .find(|evento| evento.tipo == RecordEventKind::FlowStarted)
+        .find(|event| event.kind == RecordEventKind::FlowStarted)
         .expect("evento fluxo_iniciado");
-    assert_eq!(started.ator_tipo, poph_types::EventActor::Agent);
+    assert_eq!(started.actor_kind, poph_types::EventActor::Agent);
 
     let scenario = Scenario::new("iniciar-nao-liberado");
     scenario.create_flow("confirmar_dados", "Confirmar dados", SCRIPT_B, true);
-    scenario.create_flow("agendar_visita", "Agendar visita", SCRIPT, false);
-    let conversa = scenario.conversa();
-    let (engine, provedor) = scenario.engine(
+    scenario.create_flow("schedule_visit", "Schedule a visit", SCRIPT, false);
+    let conversation = scenario.conversation();
+    let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "agendar_visita"})),
-            texto("Não encontrei esse roteiro."),
+            call("fluxo_iniciar", json!({"flow_id": "schedule_visit"})),
+            text("I did not find that script."),
         ],
         None,
         Some(FlowsConfig::default()),
     );
-    let gatilho = scenario.say(conversa, "queria marcar uma visita");
-    scenario.turno(&engine, conversa, gatilho).await;
-    let names = offered(&provedor.received()[0]);
+    let trigger = scenario.say(conversation, "I wanted to schedule a visit");
+    scenario.turn(&engine, conversation, trigger).await;
+    let names = offered(&provider.received()[0]);
     assert!(
         names.contains(&"fluxo_iniciar".to_owned()),
-        "a reserva acontece pelo fluxo liberado: {names:?}"
+        "the reservation happens through the released flow: {names:?}"
     );
-    let resultado = results(&provedor.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
-        .expect("o modelo recebeu a recusa");
+        .expect("the model received the refusal");
     assert!(
-        resultado.contains("não está entre os liberados"),
-        "{resultado}"
+        result.contains("is not among the ones released"),
+        "{result}"
     );
-    assert!(scenario.active(conversa).is_none(), "nada iniciou");
+    assert!(scenario.active(conversation).is_none(), "nada iniciou");
 
     let scenario = Scenario::new("iniciar-inativo");
-    let target = scenario.fluxo();
+    let target = scenario.flow();
     scenario.desativar(target);
     scenario.create_flow("confirmar_dados", "Confirmar dados", SCRIPT_B, true);
-    let conversa = scenario.conversa();
-    let (engine, provedor) = scenario.engine(
+    let conversation = scenario.conversation();
+    let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "agendar_visita"})),
-            texto("Esse roteiro está fora do ar."),
+            call("fluxo_iniciar", json!({"flow_id": "schedule_visit"})),
+            text("That script is offline."),
         ],
         None,
         Some(FlowsConfig::default()),
     );
-    let gatilho = scenario.say(conversa, "queria marcar uma visita");
-    scenario.turno(&engine, conversa, gatilho).await;
-    let resultado = results(&provedor.received()[1])
+    let trigger = scenario.say(conversation, "I wanted to schedule a visit");
+    scenario.turn(&engine, conversation, trigger).await;
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
-        .expect("o modelo recebeu a recusa");
+        .expect("the model received the refusal");
     assert!(
-        resultado.contains("está inativo e não inicia execução nova"),
-        "{resultado}"
+        result.contains("is inactive and does not start a new execution"),
+        "{result}"
     );
-    assert!(scenario.active(conversa).is_none(), "nada iniciou");
+    assert!(scenario.active(conversation).is_none(), "nada iniciou");
 }
 
 #[tokio::test]
 async fn key_repeated_not_duplicates_event_nor_effect() {
     let scenario = Scenario::new("chave");
-    scenario.fluxo();
-    let conversa = scenario.conversa();
+    scenario.flow();
+    let conversation = scenario.conversation();
     let (_provider, _) = turn_with_flow(
         &scenario,
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}, "chave_idempotencia": "acao-do-turno-1"}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}, "idempotency_key": "turn-action-1"}),
             ),
-            texto("Certo."),
+            text("Certo."),
         ],
-        conversa,
+        conversation,
     )
     .await;
-    let execution = scenario.execution(conversa);
-    assert_eq!(execution.no_atual, "confirmacao");
-    let events_before = scenario.events(conversa).len();
+    let execution = scenario.execution(conversation);
+    assert_eq!(execution.current_node, "confirmation");
+    let events_before = scenario.events(conversation).len();
     let effects_before = scenario.pending().len();
-    assert_eq!(effects_before, 1, "o efeito da ação entrou uma vez");
+    assert_eq!(effects_before, 1, "the action effect entered once");
 
-    let (engine, provedor) = scenario.engine(
+    let (engine, provider) = scenario.engine(
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}, "chave_idempotencia": "acao-do-turno-1"}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}, "idempotency_key": "turn-action-1"}),
             ),
-            texto("De novo."),
+            text("De novo."),
         ],
         None,
         Some(FlowsConfig::default()),
     );
-    let gatilho = scenario.say(conversa, "como ficou?");
-    scenario.turno(&engine, conversa, gatilho).await;
-    let resultado = results(&provedor.received()[1])
+    let trigger = scenario.say(conversation, "how did it turn out?");
+    scenario.turn(&engine, conversation, trigger).await;
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
-        .expect("o modelo recebeu a resposta da repetição");
-    assert!(
-        resultado.contains("já tinha sido registrada"),
-        "{resultado}"
-    );
+        .expect("the model received the repetition answer");
+    assert!(result.contains("was already recorded"), "{result}");
 
-    let execution = scenario.execution(conversa);
-    assert_eq!(execution.no_atual, "confirmacao", "não andou de novo");
-    assert_eq!(execution.version, 2, "a versão ficou como estava");
-    assert_eq!(scenario.pending().len(), effects_before, "sem efeito novo");
+    let execution = scenario.execution(conversation);
+    assert_eq!(execution.current_node, "confirmation", "did not move again");
+    assert_eq!(execution.version, 2, "the version stayed as it was");
+    assert_eq!(scenario.pending().len(), effects_before, "no new effect");
     assert_eq!(
-        scenario.events(conversa).len(),
+        scenario.events(conversation).len(),
         events_before,
-        "sem evento novo"
+        "no new event"
     );
 }
 
@@ -867,146 +872,152 @@ async fn limit_calls_by_message_continues_counting() {
         max_tools_per_message: Some(1),
         ..AgentChange::default()
     });
-    scenario.fluxo();
-    let conversa = scenario.conversa();
-    let (provedor, _) = turn_with_flow(
+    scenario.flow();
+    let conversation = scenario.conversation();
+    let (provider, _) = turn_with_flow(
         &scenario,
         vec![
             two_calls(
                 (
                     "fluxo_executar_acao",
-                    json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}}),
+                    json!({"action": "seguir", "fields": {"name": "Ana Teste"}}),
                 ),
-                ("fluxo_abandonar", json!({"motivo": "cliente desistiu"})),
+                ("fluxo_abandonar", json!({"reason": "client gave up"})),
             ),
-            texto("Certo."),
+            text("Certo."),
         ],
-        conversa,
+        conversation,
     )
     .await;
 
-    let results = results(&provedor.received()[1]);
+    let results = results(&provider.received()[1]);
     assert!(
         results
             .iter()
-            .any(|texto| texto.contains("limite de 1 chamadas")),
-        "a segunda chamada é recusada pelo teto: {results:?}"
+            .any(|text| text.contains("limit of 1 tool calls")),
+        "the second call is refused by the cap: {results:?}"
     );
-    let calls = scenario.calls(conversa);
+    let calls = scenario.calls(conversation);
     assert_eq!(calls.len(), 2);
-    assert_eq!(calls[1]["estado"], "recusada");
-    assert_eq!(calls[1]["motivo"], "limite_de_chamadas");
+    assert_eq!(calls[1]["state"], "refused");
+    assert_eq!(calls[1]["reason"], "call_limit");
 
-    let execution = scenario.execution(conversa);
-    assert_eq!(execution.no_atual, "confirmacao");
+    let execution = scenario.execution(conversation);
+    assert_eq!(execution.current_node, "confirmation");
 }
 
 #[tokio::test]
 async fn abandon_records_reason_not_generates_effect() {
     let scenario = Scenario::new("abandonar");
-    scenario.fluxo();
-    let conversa = scenario.conversa();
-    let (provedor, _) = turn_with_flow(
+    scenario.flow();
+    let conversation = scenario.conversation();
+    let (provider, _) = turn_with_flow(
         &scenario,
         vec![
             call(
                 "fluxo_abandonar",
-                json!({"motivo": "cliente desistiu da visita"}),
+                json!({"reason": "client gave up on the visit"}),
             ),
-            texto("Sem problemas, fico à disposição."),
+            text("No problem, I am here if you need me."),
         ],
-        conversa,
+        conversation,
     )
     .await;
 
-    let resultado = results(&provedor.received()[1])
+    let result = results(&provider.received()[1])
         .into_iter()
         .next()
-        .expect("o modelo recebeu a confirmação");
-    assert!(resultado.contains("abandonado"), "{resultado}");
+        .expect("the model received the confirmation");
+    assert!(
+        result.contains("was already abandoned") || result.contains("abandoned"),
+        "{result}"
+    );
 
-    let execution = scenario.execution(conversa);
+    let execution = scenario.execution(conversation);
     assert_eq!(execution.status, ExecutionStatus::Abandoned);
     assert_eq!(
-        execution.motivo_fim.as_deref(),
-        Some("cliente desistiu da visita")
+        execution.end_reason.as_deref(),
+        Some("client gave up on the visit")
     );
     assert!(
-        scenario.active(conversa).is_none(),
-        "não há mais execução ativa"
+        scenario.active(conversation).is_none(),
+        "there is no active execution any more"
     );
-    assert!(scenario.pending().is_empty(), "abandono não gera efeito");
-    let evento = scenario
-        .events(conversa)
+    assert!(
+        scenario.pending().is_empty(),
+        "abandonment generates no effect"
+    );
+    let event = scenario
+        .events(conversation)
         .into_iter()
-        .find(|evento| evento.tipo == RecordEventKind::ExecutionAbandoned)
+        .find(|event| event.kind == RecordEventKind::ExecutionAbandoned)
         .expect("evento de abandono");
-    assert_eq!(evento.ator_tipo, poph_types::EventActor::Agent);
+    assert_eq!(event.actor_kind, poph_types::EventActor::Agent);
 }
 
 #[tokio::test]
 async fn action_ends_service_closes_case() {
     let scenario = Scenario::new("encerra");
-    scenario.fluxo();
-    let conversa = scenario.conversa();
-    let (provedor, _) = turn_with_flow(
+    scenario.flow();
+    let conversation = scenario.conversation();
+    let (provider, _) = turn_with_flow(
         &scenario,
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}}),
             ),
-            call("fluxo_executar_acao", json!({"acao": "confirmar"})),
-            texto("Visita confirmada, até lá!"),
+            call("fluxo_executar_acao", json!({"action": "confirm"})),
+            text("Visit confirmed, see you then!"),
         ],
-        conversa,
+        conversation,
     )
     .await;
 
-    let resultado = results(&provedor.received()[2])
+    let result = results(&provider.received()[2])
         .into_iter()
         .last()
         .expect("o modelo recebeu o desfecho");
-    assert!(resultado.contains("fim"), "{resultado}");
+    assert!(result.contains("reached the end"), "{result}");
 
-    let ficha = scenario.ficha(conversa);
-    assert_eq!(ficha.status, RecordStatus::Closed);
-    assert_eq!(ficha.fechada_por, Some(ClosedBy::Flow));
+    let case = scenario.case(conversation);
+    assert_eq!(case.status, RecordStatus::Closed);
+    assert_eq!(case.closed_by, Some(ClosedBy::Flow));
     let conversation_recorded = scenario
         .store
         .conversations()
-        .get(scenario.org, conversa)
-        .expect("lê a conversa");
+        .get(scenario.org, conversation)
+        .expect("reads the conversation");
     assert_eq!(conversation_recorded.status, ConversationStatus::Closed);
-    let execution = scenario.execution(conversa);
+    let execution = scenario.execution(conversation);
     assert_eq!(execution.status, ExecutionStatus::Completed);
-    assert_eq!(execution.result.as_deref(), Some("Visita agendada"));
+    assert_eq!(execution.result.as_deref(), Some("Visit scheduled"));
 }
 
 #[tokio::test]
 async fn engine_disabled_not_records_nor_offers_tools() {
     let scenario = Scenario::new("desligado");
-    scenario.fluxo();
-    let conversa = scenario.conversa();
-    let (engine, provedor) = scenario.engine(
-        vec![texto("Oi! Como posso ajudar?")],
+    scenario.flow();
+    let conversation = scenario.conversation();
+    let (engine, provider) = scenario.engine(
+        vec![text("Hi! How can I help?")],
         None,
         Some(FlowsConfig {
             enabled: false,
             ..FlowsConfig::default()
         }),
     );
-    let gatilho = scenario.say(conversa, "oi");
-    scenario.turno(&engine, conversa, gatilho).await;
-    let names = offered(&provedor.received()[0]);
+    let trigger = scenario.say(conversation, "oi");
+    scenario.turn(&engine, conversation, trigger).await;
+    let names = offered(&provider.received()[0]);
     for tool in ALL {
         assert!(
             !names.contains(&tool.to_owned()),
-            "`{tool}` não é oferecida com o motor desligado: {names:?}"
+            "`{tool}` is not offered with the engine disabled: {names:?}"
         );
     }
-    let registro = poph_agent::turno::register_flow_tools(
-        poph_agent::turno::DefaultRegistry::new(),
+    let registration = poph_agent::turn::register_flow_tools(
+        poph_agent::turn::DefaultRegistry::new(),
         Arc::clone(&scenario.store),
         &FlowsConfig {
             enabled: false,
@@ -1014,63 +1025,67 @@ async fn engine_disabled_not_records_nor_offers_tools() {
         },
     );
     assert!(
-        registro.names().is_empty(),
-        "motor desligado não registra ferramenta de fluxo: {:?}",
-        registro.names()
+        registration.names().is_empty(),
+        "a disabled engine does not register a flow tool: {:?}",
+        registration.names()
     );
-    let linked = poph_agent::turno::register_flow_tools(
-        poph_agent::turno::DefaultRegistry::new(),
+    let linked = poph_agent::turn::register_flow_tools(
+        poph_agent::turn::DefaultRegistry::new(),
         Arc::clone(&scenario.store),
         &FlowsConfig::default(),
     );
     assert_eq!(linked.names().len(), 3, "{:?}", linked.names());
 
-    assert_eq!(scenario.ficha(conversa).status, RecordStatus::Open);
+    assert_eq!(scenario.case(conversation).status, RecordStatus::Open);
 }
 
 #[tokio::test]
 async fn close_agent_closes_repetition_idempotent() {
     let c = Scenario::new("fx25-fechar");
     c.habilitar(&["atendimento_encerrar"]);
-    c.fluxo();
-    let conversa = c.conversa();
-    let (provedor, summary) = turn_with_flow(
+    c.flow();
+    let conversation = c.conversation();
+    let (provider, summary) = turn_with_flow(
         &c,
         vec![
             two_calls(
-                ("atendimento_encerrar", json!({"motivo":"resolvido"})),
-                ("atendimento_encerrar", json!({"motivo":"resolvido"})),
+                ("atendimento_encerrar", json!({"reason":"resolved"})),
+                ("atendimento_encerrar", json!({"reason":"resolved"})),
             ),
-            texto("Até logo!"),
+            text("Goodbye!"),
         ],
-        conversa,
+        conversation,
     )
     .await;
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert!(offered(&provedor.received()[0]).contains(&"atendimento_encerrar".to_owned()));
-    let replies = results(&provedor.received()[1]);
+    assert_eq!(summary.state, TurnState::Completed);
+    assert!(offered(&provider.received()[0]).contains(&"atendimento_encerrar".to_owned()));
+    let replies = results(&provider.received()[1]);
     assert!(
-        replies.iter().any(|s| s.contains("já encerrado")),
+        replies.iter().any(|s| s.contains("already closed")),
         "{replies:?}"
     );
     assert_eq!(
-        c.store.conversations().get(c.org, conversa).unwrap().status,
+        c.store
+            .conversations()
+            .get(c.org, conversation)
+            .unwrap()
+            .status,
         ConversationStatus::Closed
     );
-    let ficha = c.ficha(conversa);
-    assert_eq!(ficha.status, RecordStatus::Closed);
-    assert_eq!(ficha.fechada_por, Some(ClosedBy::Agent));
-    assert_eq!(ficha.fechada_motivo.as_deref(), Some("resolvido"));
-    assert_eq!(c.execution(conversa).status, ExecutionStatus::Abandoned);
+    let case = c.case(conversation);
+    assert_eq!(case.status, RecordStatus::Closed);
+    assert_eq!(case.closed_by, Some(ClosedBy::Agent));
+    assert_eq!(case.closed_reason.as_deref(), Some("resolved"));
+    assert_eq!(c.execution(conversation).status, ExecutionStatus::Abandoned);
     assert_eq!(
-        c.events(conversa)
+        c.events(conversation)
             .iter()
-            .filter(|e| e.tipo == RecordEventKind::RecordClosed)
+            .filter(|e| e.kind == RecordEventKind::RecordClosed)
             .count(),
         1
     );
     assert_eq!(
-        c.messages(conversa)
+        c.messages(conversation)
             .iter()
             .filter(|m| m.direction == Direction::Outbound)
             .count(),
@@ -1080,7 +1095,7 @@ async fn close_agent_closes_repetition_idempotent() {
     let n: i64 = conn
         .query_row(
             "SELECT count(*) FROM audit_log WHERE action='close' AND entity_id=?1",
-            [conversa.to_string()],
+            [conversation.to_string()],
             |r| r.get(0),
         )
         .unwrap();
@@ -1091,17 +1106,17 @@ async fn close_agent_closes_repetition_idempotent() {
 async fn closure_disabled_refused() {
     let c = Scenario::new("fx25-desligada");
     c.habilitar(&[]);
-    let conversa = c.conversa();
-    let (provedor, _) = turn_with_flow(
+    let conversation = c.conversation();
+    let (provider, _) = turn_with_flow(
         &c,
         vec![
-            call("atendimento_encerrar", json!({"motivo":"resolvido"})),
-            texto("Até logo!"),
+            call("atendimento_encerrar", json!({"reason":"resolved"})),
+            text("Goodbye!"),
         ],
-        conversa,
+        conversation,
     )
     .await;
-    assert!(!offered(&provedor.received()[0]).contains(&"atendimento_encerrar".to_owned()));
-    assert_eq!(c.calls(conversa)[0]["motivo"], "nao_habilitada");
-    assert_eq!(c.ficha(conversa).status, RecordStatus::Open);
+    assert!(!offered(&provider.received()[0]).contains(&"atendimento_encerrar".to_owned()));
+    assert_eq!(c.calls(conversation)[0]["reason"], "not_enabled");
+    assert_eq!(c.case(conversation).status, RecordStatus::Open);
 }

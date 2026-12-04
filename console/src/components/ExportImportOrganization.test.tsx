@@ -5,24 +5,23 @@ import userEvent from "@testing-library/user-event";
 import { FakeServer, apiError } from "../testing/server";
 import { ExportImportOrganization } from "../components/ExportImportOrganization";
 import { LIMIT_IMPORT_BYTES } from "../api/backup";
-import { setLocale } from "../i18n";
 
 const ORG = "org_1";
 const NAME_FILE = "org-origem-backup-20261121-1118.json";
-const CONTENT_FILE = JSON.stringify({ formato: "poph-backup-org", versao_formato: 1 });
+const CONTENT_FILE = JSON.stringify({ format: "poph-backup-org", format_version: 1 });
 
 const REPORT = {
-    org: { id: "org_1", criada: false },
-    com_conversas: false,
-    tabelas: {
-        agents: { inseridas: 2, atualizadas: 0 },
-        products: { inseridas: 0, atualizadas: 3 },
-        departments: { inseridas: 0, atualizadas: 0 },
+    org: { id: "org_1", created: false },
+    with_conversations: false,
+    tables: {
+        agents: { inserted: 2, updated: 0 },
+        products: { inserted: 0, updated: 3 },
+        departments: { inserted: 0, updated: 0 },
     },
     total: 5,
-    segredos_a_redigitar: 1,
-    indice: { base_conhecimento: { agentes: 1, trechos: 4 }, produtos: { trechos: 2 } },
-    aviso: null,
+    secrets_to_reenter: 1,
+    index: { knowledge_base: { agents: 1, passages: 4 }, products: { passages: 2 } },
+    notice: null,
 };
 
 const headerAttachment = { "content-disposition": `attachment; filename="${NAME_FILE}"` };
@@ -30,7 +29,7 @@ const headerAttachment = { "content-disposition": `attachment; filename="${NAME_
 let clicks: string[] = [];
 let createUrl: ReturnType<typeof vi.fn>;
 let revokeUrl: ReturnType<typeof vi.fn>;
-const urlOriginal = { criar: URL.createObjectURL, revoke: URL.revokeObjectURL };
+const urlOriginal = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
 
 beforeEach(() => {
     clicks = [];
@@ -44,7 +43,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    URL.createObjectURL = urlOriginal.criar;
+    URL.createObjectURL = urlOriginal.create;
     URL.revokeObjectURL = urlOriginal.revoke;
 });
 
@@ -52,8 +51,8 @@ function build() {
     return render(<ExportImportOrganization org={ORG} />);
 }
 
-function fileJson(content = CONTENT_FILE, nome = "backup.json", size?: number): File {
-    const file = new File([content], nome, { type: "application/json" });
+function fileJson(content = CONTENT_FILE, name = "backup.json", size?: number): File {
+    const file = new File([content], name, { type: "application/json" });
     if (size !== undefined) {
         Object.defineProperty(file, "size", { value: size });
     }
@@ -61,9 +60,9 @@ function fileJson(content = CONTENT_FILE, nome = "backup.json", size?: number): 
 }
 
 function fieldFile(): HTMLInputElement {
-    const campo = document.querySelector('input[type="file"]');
-    if (!(campo instanceof HTMLInputElement)) throw new Error("campo de arquivo ausente");
-    return campo;
+    const field = document.querySelector('input[type="file"]');
+    if (!(field instanceof HTMLInputElement)) throw new Error("campo de arquivo ausente");
+    return field;
 }
 
 async function choose(file: File) {
@@ -71,20 +70,17 @@ async function choose(file: File) {
 }
 
 async function confirmImport() {
-    await userEvent.click(screen.getByRole("button", { name: /Importar arquivo nesta organização/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Import file into this organization/ }));
     const dialog = await screen.findByRole("dialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Importar agora" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Import now" }));
 }
 
-describe("backup em en-US", () => {
-    afterEach(() => setLocale("pt-BR"));
-
-    it("mostra a seção, o relatório e os conflitos em inglês", async () => {
-        setLocale("en-US");
+describe("backup in en-US", () => {
+    it("shows the section, the report and the conflicts", async () => {
         new FakeServer()
             .respond("GET", "/backup", {
                 status: 200,
-                texto: CONTENT_FILE,
+                text: CONTENT_FILE,
                 headers: headerAttachment,
             })
             .respond("POST", "/backup/import", { status: 200, body: REPORT })
@@ -112,18 +108,17 @@ describe("backup em en-US", () => {
         expect(within(table).getByText("Products")).toBeInTheDocument();
     });
 
-    it("traduz a recusa de sobrescrita e os nomes das tabelas", async () => {
-        setLocale("en-US");
+    it("translates the overwrite refusal and the table names", async () => {
         new FakeServer()
             .respond("POST", "/backup/import", {
                 status: 409,
                 body: {
-                    code: "importacao_sobrescreve",
+                    code: "import_overwrites",
                     message: "cru",
                     details: {
-                        tabelas: { agents: 1, products: 3 },
-                        linhas: 4,
-                        exemplos: ["agents: bia", "products: dedetizacao"],
+                        tables: { agents: 1, products: 3 },
+                        lines: 4,
+                        examples: ["agents: bia", "products: pest_control"],
                     },
                 },
             })
@@ -143,128 +138,128 @@ describe("backup em en-US", () => {
         const list = within(alert).getByRole("list", { name: "Examples of what would be overwritten" });
         const items = within(list).getAllByRole("listitem");
         expect(items[0]).toHaveTextContent("Agents: bia");
-        expect(items[1]).toHaveTextContent("Products: dedetizacao");
+        expect(items[1]).toHaveTextContent("Products: pest_control");
         expect(within(alert).getByRole("button", { name: "Overwrite and import" })).toBeEnabled();
     });
 });
 
-describe("exportar", () => {
-    it("sem conversas: chama a rota sem query e baixa com o nome que o servidor mandou", async () => {
-        const servidor = new FakeServer()
-            .respond("GET", "/backup", { status: 200, texto: CONTENT_FILE, headers: headerAttachment })
+describe("export", () => {
+    it("without conversations: calls the route with no query and downloads with the name the server sent", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/backup", { status: 200, text: CONTENT_FILE, headers: headerAttachment })
             .install();
         build();
 
-        await userEvent.click(screen.getByRole("button", { name: "Baixar arquivo da organização" }));
+        await userEvent.click(screen.getByRole("button", { name: "Download organization file" }));
 
         await waitFor(() => expect(clicks).toEqual([NAME_FILE]));
-        const calls = servidor.callsFor("GET", "/backup");
+        const calls = server.callsFor("GET", "/backup");
         expect(calls).toHaveLength(1);
         expect(calls[0]?.url).toBe("/admin/v1/orgs/org_1/backup");
         expect(createUrl).toHaveBeenCalledTimes(1);
-        expect(screen.getByText(`Arquivo "${NAME_FILE}" baixado.`)).toBeInTheDocument();
+        expect(screen.getByText(`File "${NAME_FILE}" downloaded.`)).toBeInTheDocument();
     });
 
-    it("com 'Incluir conversas' marcado: manda com_conversas=true", async () => {
-        const servidor = new FakeServer()
-            .respond("GET", "/backup", { status: 200, texto: CONTENT_FILE, headers: headerAttachment })
+    it("with 'Include conversations' ticked: sends with_conversations=true", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/backup", { status: 200, text: CONTENT_FILE, headers: headerAttachment })
             .install();
         build();
 
-        const box = screen.getByRole("checkbox", { name: /Incluir conversas/ });
+        const box = screen.getByRole("checkbox", { name: /Include conversations/ });
         expect(box).not.toBeChecked();
         await userEvent.click(box);
         expect(box).toBeChecked();
-        await userEvent.click(screen.getByRole("button", { name: "Baixar arquivo da organização" }));
+        await userEvent.click(screen.getByRole("button", { name: "Download organization file" }));
 
         await waitFor(() => expect(clicks).toHaveLength(1));
-        expect(servidor.callsFor("GET", "/backup")[0]?.url).toBe(
-            "/admin/v1/orgs/org_1/backup?com_conversas=true",
+        expect(server.callsFor("GET", "/backup")[0]?.url).toBe(
+            "/admin/v1/orgs/org_1/backup?with_conversations=true",
         );
     });
 
-    it("409 backup_incompleto explica o que fazer e não oferece tentar de novo", async () => {
+    it("409 backup_incomplete explains what to do and offers no retry", async () => {
         new FakeServer()
-            .respond("GET", "/backup", apiError(409, "backup_incompleto", "arquivo sem conteúdo", { name: "catalogo.png" }))
+            .respond("GET", "/backup", apiError(409, "backup_incomplete", "file with no content", { name: "catalog.png" }))
             .install();
         build();
 
-        await userEvent.click(screen.getByRole("button", { name: "Baixar arquivo da organização" }));
+        await userEvent.click(screen.getByRole("button", { name: "Download organization file" }));
 
         expect(
-            await screen.findByText(/Um arquivo da biblioteca desta organização não está no disco/),
+            await screen.findByText(/A file in this organization.s library is not on disk/),
         ).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
         expect(clicks).toHaveLength(0);
     });
 
-    it("erro de servidor no download mostra 'Tentar de novo' e o botão refaz a exportação", async () => {
+    it("a server error on the download shows 'Try again' and the button redoes the export", async () => {
         let attempt = 0;
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("GET", "/backup", () => {
                 attempt += 1;
                 return attempt === 1
-                    ? apiError(500, "interno", "falha")
-                    : { status: 200, texto: CONTENT_FILE, headers: headerAttachment };
+                    ? apiError(500, "internal", "failure")
+                    : { status: 200, text: CONTENT_FILE, headers: headerAttachment };
             })
             .install();
         build();
 
-        await userEvent.click(screen.getByRole("button", { name: "Baixar arquivo da organização" }));
+        await userEvent.click(screen.getByRole("button", { name: "Download organization file" }));
         const alert = await screen.findByRole("alert");
-        await userEvent.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
+        await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
 
         await waitFor(() => expect(clicks).toEqual([NAME_FILE]));
-        expect(servidor.callsFor("GET", "/backup")).toHaveLength(2);
+        expect(server.callsFor("GET", "/backup")).toHaveLength(2);
     });
 
-    it("não dispara exportação nem importação ao montar a seção", () => {
-        const servidor = new FakeServer()
-            .respond("GET", "/backup", { status: 200, texto: CONTENT_FILE, headers: headerAttachment })
+    it("triggers no export or import when the section mounts", () => {
+        const server = new FakeServer()
+            .respond("GET", "/backup", { status: 200, text: CONTENT_FILE, headers: headerAttachment })
             .respond("POST", "/backup/import", { status: 200, body: REPORT })
             .install();
         build();
 
-        expect(servidor.calls).toHaveLength(0);
+        expect(server.calls).toHaveLength(0);
     });
 });
 
-describe("importar", () => {
-    it("sucesso: envia o texto do arquivo como JSON cru e mostra o relatório com segredos e índice", async () => {
-        const servidor = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
+describe("import", () => {
+    it("success: sends the file text as raw JSON and shows the report with secrets and index", async () => {
+        const server = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
         build();
 
         await choose(fileJson());
-        expect(screen.getByText(/Escolhido: backup\.json/)).toBeInTheDocument();
+        expect(screen.getByText(/Chosen: backup\.json/)).toBeInTheDocument();
         await confirmImport();
-        expect(await screen.findByText(/linhas gravadas: 2 novas e 3 atualizadas/)).toBeInTheDocument();
+        expect(await screen.findByText(/rows written: 2 new and 3 updated/)).toBeInTheDocument();
 
-        const dispatch = servidor.callsFor("POST", "/backup/import")[0];
+        const dispatch = server.callsFor("POST", "/backup/import")[0];
         expect(dispatch?.url).toBe("/admin/v1/orgs/org_1/backup/import");
         expect(dispatch?.headers["content-type"]).toBe("application/json");
         expect(dispatch?.raw).toBe(CONTENT_FILE);
 
-        const table = screen.getByRole("table", { name: "Linhas gravadas por tabela" });
-        expect(within(table).getByText("Agentes")).toBeInTheDocument();
-        expect(within(table).getByText("Produtos")).toBeInTheDocument();
-        expect(within(table).queryByText("Departamentos")).toBeNull();
+        const table = screen.getByRole("table", { name: "Rows written per table" });
+        expect(within(table).getByText("Agents")).toBeInTheDocument();
+        expect(within(table).getByText("Products")).toBeInTheDocument();
+        expect(within(table).queryByText("Departments")).toBeNull();
 
-        expect(screen.getByText("Segredos para digitar de novo")).toBeInTheDocument();
-        expect(screen.getByText(/1 integração chegou sem o segredo/)).toBeInTheDocument();
-        expect(screen.getByText(/aba Integrações do agente/)).toBeInTheDocument();
-        expect(screen.getByText("Busca pronta")).toBeInTheDocument();
-        expect(screen.queryByText("Importado, índice pendente")).toBeNull();
+        expect(screen.getByText("Secrets to type again")).toBeInTheDocument();
+        expect(screen.getByText(/1 integration arrived without the secret/)).toBeInTheDocument();
+        expect(screen.getByText(/agent's Integrations tab/)).toBeInTheDocument();
+        expect(screen.getByText("Search ready")).toBeInTheDocument();
+        expect(screen.queryByText("Imported, index pending")).toBeNull();
     });
 
-    it("índice sem o modelo: aparece como importado com índice pendente, não como erro", async () => {
+    it("index with no model: appears as imported with a pending index, not as an error", async () => {
         new FakeServer()
             .respond("POST", "/backup/import", {
                 status: 200,
                 body: {
                     ...REPORT,
-                    segredos_a_redigitar: 0,
-                    indice: { base_conhecimento: { agentes: 0, trechos: 0 }, produtos: { trechos: 0 } },
-                    aviso: "modelo de embedding indisponível (model_int8.onnx)",
+                    secrets_to_reenter: 0,
+                    index: { knowledge_base: { agents: 0, passages: 0 }, products: { passages: 0 } },
+                    notice: "embedding model unavailable (model_int8.onnx)",
                 },
             })
             .install();
@@ -273,25 +268,25 @@ describe("importar", () => {
         await choose(fileJson());
         await confirmImport();
 
-        expect(await screen.findByText("Importado, índice pendente")).toBeInTheDocument();
+        expect(await screen.findByText("Imported, index pending")).toBeInTheDocument();
         expect(screen.getByText(/poph kb reindex/)).toBeInTheDocument();
         expect(screen.queryByText(/model_int8/)).toBeNull();
-        expect(screen.queryByText("Não consegui importar")).toBeNull();
-        expect(screen.queryByText("Segredos para digitar de novo")).toBeNull();
+        expect(screen.queryByText("Could not import")).toBeNull();
+        expect(screen.queryByText("Secrets to type again")).toBeNull();
     });
 
-    it("409 conflito: lista até 5 conflitos, diz 'e mais N' e que nada foi gravado", async () => {
+    it("409 conflict: lists up to 5 conflicts, says 'and N more' and that nothing was written", async () => {
         new FakeServer()
             .respond(
                 "POST",
                 "/backup/import",
                 apiError(409, "conflict", "conflito", {
                     conflicts: [
-                        "agente bia (slug)",
-                        "produto p1 (nome)",
-                        "categoria c1 (nome)",
-                        "departamento d1 (nome)",
-                        "grupo g1 (nome)",
+                        "agent bia (slug)",
+                        "product p1 (name)",
+                        "category c1 (name)",
+                        "department d1 (name)",
+                        "group g1 (name)",
                     ],
                     conflicts_more: 3,
                 }),
@@ -303,22 +298,22 @@ describe("importar", () => {
         await confirmImport();
 
         const alert = await screen.findByRole("alert");
-        expect(within(alert).getByText("Importação recusada")).toBeInTheDocument();
-        expect(within(alert).getByText(/Nada foi gravado/)).toBeInTheDocument();
-        const list = within(alert).getByRole("list", { name: "Conflitos encontrados" });
+        expect(within(alert).getByText("Import refused")).toBeInTheDocument();
+        expect(within(alert).getByText(/Nothing was written/)).toBeInTheDocument();
+        const list = within(alert).getByRole("list", { name: "Conflicts found" });
         const items = within(list).getAllByRole("listitem");
         expect(items).toHaveLength(6);
-        expect(items[0]).toHaveTextContent("agente bia (slug)");
-        expect(items[5]).toHaveTextContent("e mais 3");
-        expect(within(alert).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+        expect(items[0]).toHaveTextContent("agent bia (slug)");
+        expect(items[5]).toHaveTextContent("and 3 more");
+        expect(within(alert).queryByRole("button", { name: "Try again" })).toBeNull();
     });
 
-    it("400 arquivo de outra versão: mostra as duas versões", async () => {
+    it("400 file from another version: shows both versions", async () => {
         new FakeServer()
             .respond(
                 "POST",
                 "/backup/import",
-                apiError(400, "invalid_backup", "versão de formato desconhecida: 99", { version: 99, supported_version: 1 }),
+                apiError(400, "invalid_backup", "unknown format version: 99", { version: 99, supported_version: 1 }),
             )
             .install();
         build();
@@ -327,43 +322,43 @@ describe("importar", () => {
         await confirmImport();
 
         const alert = await screen.findByRole("alert");
-        expect(within(alert).getByText("Arquivo inválido")).toBeInTheDocument();
-        expect(within(alert).getByText(/é da versão 99; esta instalação entende a versão 1/)).toBeInTheDocument();
-        expect(within(alert).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+        expect(within(alert).getByText("Invalid file")).toBeInTheDocument();
+        expect(within(alert).getByText(/is version 99; this installation understands version 1/)).toBeInTheDocument();
+        expect(within(alert).queryByRole("button", { name: "Try again" })).toBeNull();
     });
 
-    it("400 arquivo corrompido: mensagem clara, sem o texto cru da API", async () => {
+    it("400 corrupted file: clear message, without the raw API text", async () => {
         new FakeServer()
-            .respond("POST", "/backup/import", apiError(400, "invalid_backup", "JSON inválido: EOF at line 1 column 1200"))
+            .respond("POST", "/backup/import", apiError(400, "invalid_backup", "invalid JSON: EOF at line 1 column 1200"))
             .install();
         build();
 
-        await choose(fileJson("{\"formato\":"));
+        await choose(fileJson("{\"format\":"));
         await confirmImport();
 
         const alert = await screen.findByRole("alert");
-        expect(within(alert).getByText(/não é um backup válido desta instalação/)).toBeInTheDocument();
+        expect(within(alert).getByText(/is not a valid backup of this installation/)).toBeInTheDocument();
         expect(alert.textContent).not.toMatch(/EOF/);
     });
 
-    it("413 pelo servidor: diz o limite de 64 MB e que nada foi gravado", async () => {
-        new FakeServer().respond("POST", "/backup/import", apiError(413, "payload_too_large", "grande")).install();
+    it("413 from the server: states the 64 MB limit and that nothing was written", async () => {
+        new FakeServer().respond("POST", "/backup/import", apiError(413, "payload_too_large", "large")).install();
         build();
 
         await choose(fileJson());
         await confirmImport();
 
         const alert = await screen.findByRole("alert");
-        expect(within(alert).getByText("Arquivo grande demais")).toBeInTheDocument();
-        expect(within(alert).getByText(/passa de 64 MB\. Nada foi gravado/)).toBeInTheDocument();
+        expect(within(alert).getByText("File too large")).toBeInTheDocument();
+        expect(within(alert).getByText(/over 64 MB\. Nothing was written/)).toBeInTheDocument();
     });
 
-    it("403 com 'Tentar de novo': o botão pede a confirmação de novo e o segundo envio funciona", async () => {
+    it("403 with 'Try again': the button asks for confirmation again and the second send works", async () => {
         let attempt = 0;
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("POST", "/backup/import", () => {
                 attempt += 1;
-                return attempt === 1 ? apiError(403, "forbidden", "sem permissão") : { status: 200, body: REPORT };
+                return attempt === 1 ? apiError(403, "forbidden", "no permission") : { status: 200, body: REPORT };
             })
             .install();
         build();
@@ -372,75 +367,75 @@ describe("importar", () => {
         await confirmImport();
 
         const alert = await screen.findByRole("alert");
-        expect(within(alert).getByText(/não alcança esta organização/)).toBeInTheDocument();
-        await userEvent.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
+        expect(within(alert).getByText(/does not reach this organization/)).toBeInTheDocument();
+        await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
 
         const dialog = await screen.findByRole("dialog");
-        await userEvent.click(within(dialog).getByRole("button", { name: "Importar agora" }));
+        await userEvent.click(within(dialog).getByRole("button", { name: "Import now" }));
 
-        expect(await screen.findByText(/linhas gravadas/)).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/backup/import")).toHaveLength(2);
+        expect(await screen.findByText(/rows written/)).toBeInTheDocument();
+        expect(server.callsFor("POST", "/backup/import")).toHaveLength(2);
     });
 
-    it("arquivo acima de 64 MB é recusado na tela e nada é enviado", async () => {
-        const servidor = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
+    it("a file above 64 MB is refused on the screen and nothing is sent", async () => {
+        const server = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
         build();
 
-        await choose(fileJson(CONTENT_FILE, "grande.json", LIMIT_IMPORT_BYTES + 1));
+        await choose(fileJson(CONTENT_FILE, "large.json", LIMIT_IMPORT_BYTES + 1));
 
-        expect(await screen.findByText(/acima do limite de 64 MB/)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /Importar arquivo nesta organização/ })).toBeDisabled();
-        expect(servidor.callsFor("POST", "/backup/import")).toHaveLength(0);
+        expect(await screen.findByText(/above the 64 MB limit\. Nothing was sent/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /Import file into this organization/ })).toBeDisabled();
+        expect(server.callsFor("POST", "/backup/import")).toHaveLength(0);
     });
 
-    it("sem arquivo escolhido, o botão de importar fica desligado", () => {
+    it("with no file chosen, the import button stays off", () => {
         build();
 
-        expect(screen.getByRole("button", { name: /Importar arquivo nesta organização/ })).toBeDisabled();
+        expect(screen.getByRole("button", { name: /Import file into this organization/ })).toBeDisabled();
     });
 
-    it("Esc e 'Cancelar' fecham a confirmação sem enviar nada", async () => {
-        const servidor = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
+    it("Esc and 'Cancel' close the confirmation without sending anything", async () => {
+        const server = new FakeServer().respond("POST", "/backup/import", { status: 200, body: REPORT }).install();
         build();
 
         await choose(fileJson());
-        await userEvent.click(screen.getByRole("button", { name: /Importar arquivo nesta organização/ }));
+        await userEvent.click(screen.getByRole("button", { name: /Import file into this organization/ }));
         await screen.findByRole("dialog");
         await userEvent.keyboard("{Escape}");
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-        await userEvent.click(screen.getByRole("button", { name: /Importar arquivo nesta organização/ }));
+        await userEvent.click(screen.getByRole("button", { name: /Import file into this organization/ }));
         const dialog = await screen.findByRole("dialog");
-        await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+        await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-        expect(servidor.callsFor("POST", "/backup/import")).toHaveLength(0);
+        expect(server.callsFor("POST", "/backup/import")).toHaveLength(0);
     });
 
-    it("a confirmação explica que importar não apaga o que já existe", async () => {
+    it("the confirmation explains that importing does not delete what already exists", async () => {
         build();
 
         await choose(fileJson());
-        await userEvent.click(screen.getByRole("button", { name: /Importar arquivo nesta organização/ }));
+        await userEvent.click(screen.getByRole("button", { name: /Import file into this organization/ }));
         const dialog = await screen.findByRole("dialog");
 
-        expect(within(dialog).getByText(/não apaga o que já existe aqui/)).toBeInTheDocument();
+        expect(within(dialog).getByText(/does not delete what already exists here/)).toBeInTheDocument();
     });
 });
 
 const DETAIL_OVERWRITES = {
-    tabelas: { agents: 1, products: 3 },
-    linhas: 4,
-    exemplos: ["agents: bia", "products: dedetizacao", "product_categories: Pragas"],
+    tables: { agents: 1, products: 3 },
+    lines: 4,
+    examples: ["agents: bia", "products: pest_control", "product_categories: Pest control"],
 };
 
-describe("recusa de sobrescrita (HR-48e-4)", () => {
-    it("(a) recusa mostra o que seria sobrescrito, o total, os exemplos e o botão de autorizar, sem enviar de novo", async () => {
-        const servidor = new FakeServer()
+describe("overwrite refusal (HR-48e-4)", () => {
+    it("(a) the refusal shows what would be overwritten, the total, the examples and the authorize button, without sending again", async () => {
+        const server = new FakeServer()
             .respond(
                 "POST",
                 "/backup/import",
-                apiError(409, "importacao_sobrescreve", "a importação atualizaria 4 linha(s)", DETAIL_OVERWRITES),
+                apiError(409, "import_overwrites", "the import would update 4 row(s)", DETAIL_OVERWRITES),
             )
             .install();
         build();
@@ -449,33 +444,33 @@ describe("recusa de sobrescrita (HR-48e-4)", () => {
         await confirmImport();
 
         const alert = await screen.findByRole("alert");
-        expect(within(alert).getByText("Esta importação vai sobrescrever o que já existe")).toBeInTheDocument();
-        expect(within(alert).getByText(/4 linhas desta organização seriam atualizadas/)).toBeInTheDocument();
-        expect(within(alert).getByText(/Nada foi gravado/)).toBeInTheDocument();
+        expect(within(alert).getByText("This import will overwrite what already exists")).toBeInTheDocument();
+        expect(within(alert).getByText(/4 rows in this organization would be updated/)).toBeInTheDocument();
+        expect(within(alert).getByText(/Nothing was written/)).toBeInTheDocument();
 
-        const table = within(alert).getByRole("table", { name: "Linhas que seriam sobrescritas por tabela" });
-        expect(within(table).getByText("Agentes")).toBeInTheDocument();
-        expect(within(table).getByText("Produtos")).toBeInTheDocument();
+        const table = within(alert).getByRole("table", { name: "Rows that would be overwritten per table" });
+        expect(within(table).getByText("Agents")).toBeInTheDocument();
+        expect(within(table).getByText("Products")).toBeInTheDocument();
 
-        const list = within(alert).getByRole("list", { name: "Exemplos do que seria sobrescrito" });
+        const list = within(alert).getByRole("list", { name: "Examples of what would be overwritten" });
         const items = within(list).getAllByRole("listitem");
-        expect(items[0]).toHaveTextContent("Agentes: bia");
-        expect(items[1]).toHaveTextContent("Produtos: dedetizacao");
-        expect(items[2]).toHaveTextContent("Categorias de produto: Pragas");
+        expect(items[0]).toHaveTextContent("Agents: bia");
+        expect(items[1]).toHaveTextContent("Products: pest_control");
+        expect(items[2]).toHaveTextContent("Product categories: Pest control");
 
-        expect(within(alert).getByRole("button", { name: "Sobrescrever e importar" })).toBeEnabled();
-        const sends = servidor.callsFor("POST", "/backup/import");
+        expect(within(alert).getByRole("button", { name: "Overwrite and import" })).toBeEnabled();
+        const sends = server.callsFor("POST", "/backup/import");
         expect(sends).toHaveLength(1);
         expect(sends[0]?.url).toBe("/admin/v1/orgs/org_1/backup/import");
     });
 
-    it("(b) 'Sobrescrever e importar' reenvia com ?sobrescrever=true e mostra o relatório do 200", async () => {
+    it("(b) 'Overwrite and import' resends with ?overwrite=true and shows the 200 report", async () => {
         let attempt = 0;
-        const servidor = new FakeServer()
+        const server = new FakeServer()
             .respond("POST", "/backup/import", () => {
                 attempt += 1;
                 return attempt === 1
-                    ? apiError(409, "importacao_sobrescreve", "a importação atualizaria 4 linha(s)", DETAIL_OVERWRITES)
+                    ? apiError(409, "import_overwrites", "the import would update 4 row(s)", DETAIL_OVERWRITES)
                     : { status: 200, body: REPORT };
             })
             .install();
@@ -484,19 +479,19 @@ describe("recusa de sobrescrita (HR-48e-4)", () => {
         await choose(fileJson());
         await confirmImport();
         const alert = await screen.findByRole("alert");
-        await userEvent.click(within(alert).getByRole("button", { name: "Sobrescrever e importar" }));
+        await userEvent.click(within(alert).getByRole("button", { name: "Overwrite and import" }));
 
-        expect(await screen.findByText(/linhas gravadas: 2 novas e 3 atualizadas/)).toBeInTheDocument();
-        const sends = servidor.callsFor("POST", "/backup/import");
+        expect(await screen.findByText(/rows written: 2 new and 3 updated/)).toBeInTheDocument();
+        const sends = server.callsFor("POST", "/backup/import");
         expect(sends).toHaveLength(2);
-        expect(sends[1]?.url).toBe("/admin/v1/orgs/org_1/backup/import?sobrescrever=true");
+        expect(sends[1]?.url).toBe("/admin/v1/orgs/org_1/backup/import?overwrite=true");
         expect(sends[1]?.raw).toBe(CONTENT_FILE);
-        expect(screen.queryByText("Esta importação vai sobrescrever o que já existe")).toBeNull();
+        expect(screen.queryByText("This import will overwrite what already exists")).toBeNull();
     });
 
-    it("(c) conflito de nome (409 conflict) não oferece sobrescrever", async () => {
+    it("(c) a name conflict (409 conflict) does not offer overwriting", async () => {
         new FakeServer()
-            .respond("POST", "/backup/import", apiError(409, "conflict", "conflito", { conflicts: ["agente bia (slug)"], conflicts_more: 0 }))
+            .respond("POST", "/backup/import", apiError(409, "conflict", "conflito", { conflicts: ["agent bia (slug)"], conflicts_more: 0 }))
             .install();
         build();
 
@@ -504,28 +499,28 @@ describe("recusa de sobrescrita (HR-48e-4)", () => {
         await confirmImport();
 
         const alert = await screen.findByRole("alert");
-        expect(within(alert).getByText("Importação recusada")).toBeInTheDocument();
-        expect(within(alert).queryByRole("button", { name: "Sobrescrever e importar" })).toBeNull();
+        expect(within(alert).getByText("Import refused")).toBeInTheDocument();
+        expect(within(alert).queryByRole("button", { name: "Overwrite and import" })).toBeNull();
     });
 
-    it("'Cancelar' tira a recusa da tela sem enviar nada de novo", async () => {
-        const servidor = new FakeServer()
-            .respond("POST", "/backup/import", apiError(409, "importacao_sobrescreve", "x", DETAIL_OVERWRITES))
+    it("'Cancel' removes the refusal from the screen without sending anything again", async () => {
+        const server = new FakeServer()
+            .respond("POST", "/backup/import", apiError(409, "import_overwrites", "x", DETAIL_OVERWRITES))
             .install();
         build();
 
         await choose(fileJson());
         await confirmImport();
         const alert = await screen.findByRole("alert");
-        await userEvent.click(within(alert).getByRole("button", { name: "Cancelar" }));
+        await userEvent.click(within(alert).getByRole("button", { name: "Cancel" }));
 
         await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-        expect(servidor.callsFor("POST", "/backup/import")).toHaveLength(1);
+        expect(server.callsFor("POST", "/backup/import")).toHaveLength(1);
     });
 
-    it("a recusa sem detalhes ainda aparece com o aviso e o botão, sem tabela", async () => {
+    it("the refusal with no details still appears with the warning and the button, with no table", async () => {
         new FakeServer()
-            .respond("POST", "/backup/import", apiError(409, "importacao_sobrescreve", "x", null))
+            .respond("POST", "/backup/import", apiError(409, "import_overwrites", "x", null))
             .install();
         build();
 
@@ -533,8 +528,8 @@ describe("recusa de sobrescrita (HR-48e-4)", () => {
         await confirmImport();
 
         const alert = await screen.findByRole("alert");
-        expect(within(alert).getByText(/0 linhas desta organização seriam atualizadas/)).toBeInTheDocument();
+        expect(within(alert).getByText(/0 rows in this organization would be updated/)).toBeInTheDocument();
         expect(within(alert).queryByRole("table")).toBeNull();
-        expect(within(alert).getByRole("button", { name: "Sobrescrever e importar" })).toBeInTheDocument();
+        expect(within(alert).getByRole("button", { name: "Overwrite and import" })).toBeInTheDocument();
     });
 });

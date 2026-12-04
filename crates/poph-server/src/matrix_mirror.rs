@@ -38,8 +38,8 @@ pub const DEFINITIVE_ATTEMPTS: u32 = 3;
 pub const MAX_DELAY: Duration = Duration::from_secs(60);
 
 const FORMAT_REASON: &str = "mensagem_invalida";
-const ROOM_REASON: &str = "sala_rejeitada";
-const SEND_REASON: &str = "envio_rejeitado";
+const ROOM_REASON: &str = "room_rejected";
+const SEND_REASON: &str = "send_rejected";
 const DEVICE_REASON: &str = "aparelho_fora_da_sala";
 const ASSET_REASON: &str = "midia_invalida";
 const REASON_LIMIT: usize = 64;
@@ -143,7 +143,7 @@ impl SynapseMirrorTarget {
                     org = %data.org,
                     conversation = %data.conversation,
                     reason,
-                    "não consegui ler o departamento da conversa; a sala fica sem espaço por ora"
+                    "could not read the conversation department; the room stays without a space for now"
                 );
                 return;
             }
@@ -159,7 +159,7 @@ impl SynapseMirrorTarget {
                     org = %data.org,
                     conversation = %data.conversation,
                     reason = "fantasma_do_agente_indisponivel",
-                    "sala criada mas não posicionada no espaço do departamento"
+                    "room created but not placed in the department space"
                 );
                 return;
             }
@@ -187,7 +187,7 @@ impl SynapseMirrorTarget {
                     conversation = %data.conversation,
                     failed_invitations,
                     reason = "convite_pendente_no_espaco",
-                    "sala criada e posta no espaço, mas com convite pendente"
+                    "room created and put in the space, but with a pending invitation"
                 );
             }
             Ok(_) => {
@@ -195,7 +195,7 @@ impl SynapseMirrorTarget {
                     target: "poph_server::matrix_espelho",
                     org = %data.org,
                     conversation = %data.conversation,
-                    "sala criada já dentro do espaço do departamento"
+                    "room created already inside the department space"
                 );
             }
             Err(error) => {
@@ -208,7 +208,7 @@ impl SynapseMirrorTarget {
                     org = %data.org,
                     conversation = %data.conversation,
                     reason = "sala_nao_posicionada_no_espaco",
-                    "sala criada mas o espaço do departamento não aceitou a sala; tenta na próxima alteração da conversa"
+                    "room created but the department space did not accept the room; it tries on the next conversation change"
                 );
             }
         }
@@ -398,7 +398,7 @@ impl RoomsPort for RoomStorePort {
 }
 
 fn port_error(_: StoreError) -> PortError {
-    PortError::fresh("armazenamento do módulo Matrix indisponível")
+    PortError::fresh("Matrix module storage unavailable")
 }
 
 fn stored_room_state(state: StateRoom) -> StoredState {
@@ -592,7 +592,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                         sent = report.sent,
                         pending = report.pending,
                         isolated = report.isolated,
-                        "ciclo do espelho do Matrix"
+                        "Matrix mirror cycle"
                     );
                     if report.pending > 0 {
                         self.consecutive_failures.fetch_add(1, Ordering::Relaxed) + 1
@@ -605,7 +605,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                     tracing::warn!(
                         target: "poph_server::matrix_espelho",
                         reason = error.code(),
-                        "ciclo do espelho do Matrix falhou; segue no próximo"
+                        "Matrix mirror cycle failed; it goes on in the next one"
                     );
                     self.consecutive_failures.fetch_add(1, Ordering::Relaxed) + 1
                 }
@@ -783,7 +783,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                     origin: message_origin(message.origin),
                     meaning: message_direction(message.direction),
                     role: message_role(message.role),
-                    text: &message.texto,
+                    text: &message.text,
                     client_identifier: &data.identifier,
                     id_agent: &data.agent,
                     id_integration: data.integration.as_deref(),
@@ -823,7 +823,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                             org = %message.org_id,
                             conversation = %message.conversation_id,
                             reason,
-                            "mensagem fora do formato do espelho: isolada em matrix_falhas"
+                            "message outside the mirror format: isolated in matrix_failures"
                         );
                     }
                     Err(_) => states[i] = MirrorProgress::Pending,
@@ -1093,7 +1093,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                 conversation = %notice.conversation,
                 reason = notice.reason.code(),
                 classification = %error.classification(),
-                "aviso de mídia recusada não entrou na sala; a mensagem foi isolada do mesmo jeito"
+                "refused media notice did not enter the room; the message was isolated anyway"
             );
         }
     }
@@ -1115,7 +1115,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                     conversation = %conversation,
                     reason = %reason,
                     classification = "transitoria",
-                    "falha no espelho do Matrix: a mensagem fica pendente"
+                    "Matrix mirror failure: the message stays pending"
                 );
                 DeliveryOutcome::Pending
             }
@@ -1139,7 +1139,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                         reason = %reason,
                         attempts,
                         classification = "definitiva",
-                        "falha definitiva repetida no espelho do Matrix: mensagem isolada"
+                        "final failure repeated in the Matrix mirror: message isolated"
                     );
                     DeliveryOutcome::Isolate { reason, attempts }
                 } else {
@@ -1150,7 +1150,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                         reason = %reason,
                         attempts,
                         classification = "definitiva",
-                        "falha definitiva no espelho do Matrix: nova tentativa no próximo ciclo"
+                        "final failure in the Matrix mirror: new attempt in the next cycle"
                     );
                     DeliveryOutcome::Pending
                 }
@@ -1170,7 +1170,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
         &self,
         message: &MessageSince,
     ) -> Result<Vec<AttachmentRecord>, StoreError> {
-        if message.origin != Origin::Agente
+        if message.origin != Origin::Agent
             || message.role != Role::User
             || message.direction != Direction::Inbound
         {
@@ -1179,7 +1179,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
         let ids: Vec<String> =
             serde_json::from_str(&message.attachments_json).map_err(|error| {
                 StoreError::Internal(format!(
-                    "lista de anexos da mensagem não lê como JSON: {error}"
+                    "the message attachment list does not read as JSON: {error}"
                 ))
             })?;
         if ids.is_empty() {
@@ -1253,9 +1253,9 @@ impl<D: MatrixTarget> MatrixMirror<D> {
             conversation: send.conversation,
             agent: agent.to_owned(),
             room: room.to_owned(),
-            evento: published.event.clone(),
+            event: published.event.clone(),
             mxc: published.mxc.clone(),
-            nome: asset.name.clone(),
+            name: asset.name.clone(),
             mime: asset.mime.clone(),
             category: if asset.msgtype == asset::MSGTYPE_IMAGE {
                 CategoryAsset::Image
@@ -1271,7 +1271,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                 org = %org,
                 conversation = %send.conversation,
                 reason = "midia_nao_registrada",
-                "mídia entrou na sala mas não foi registrada para expirar: o arquivo fica no Synapse"
+                "media entered the room but was not registered to expire: the file stays in Synapse"
             );
             let _ = error;
         }
@@ -1332,7 +1332,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
             client_name: loaded_conversation.customer_name.clone(),
             agent,
             agent_name,
-            channel: loaded_conversation.canal.clone(),
+            channel: loaded_conversation.channel.clone(),
             department: loaded_conversation.target_department,
             closed: loaded_conversation.status == ConversationStatus::Closed,
             backfill_cutoff: Some(cutoff),
@@ -1348,7 +1348,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
 
 fn message_origin(origin: Origin) -> MessageOrigin {
     match origin {
-        Origin::Agente => MessageOrigin::Agent,
+        Origin::Agent => MessageOrigin::Agent,
         Origin::Human => MessageOrigin::Human,
         Origin::Device => MessageOrigin::Device,
     }

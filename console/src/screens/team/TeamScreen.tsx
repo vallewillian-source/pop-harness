@@ -4,9 +4,9 @@ import { IconPlus, SofaBanner, SofaButton } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import {
     updateStructure,
-    type Departamento,
+    type Department,
 } from "../../api/structure";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import { useConsoleMode } from "../../components/shell/mode";
 import { useSession } from "../../session/Session";
@@ -79,8 +79,8 @@ export function TeamScreen() {
     );
     const [notice, setNotice] = useState<Notice | null>(null);
     const [drawerOpen, setDrawerOpen] = useState(false);
-    const [editing, setEditing] = useState<Departamento | null>(null);
-    const [toDelete, setToDelete] = useState<Departamento | null>(null);
+    const [editing, setEditing] = useState<Department | null>(null);
+    const [toDelete, setToDelete] = useState<Department | null>(null);
 
     useEffect(() => {
         if (advanced) return;
@@ -147,14 +147,14 @@ export function TeamScreen() {
         setEditing(null);
     };
 
-    const openAgent = (agent: Agente) => {
+    const openAgent = (agent: Agent) => {
         closeDrawer();
         navigate(
             `${base}/agents/${encodeURIComponent(agent.id)}/atendimento`,
         );
     };
 
-    const copy = async (department: Departamento) => {
+    const copy = async (department: Department) => {
         try {
             if (navigator.clipboard?.writeText === undefined) {
                 throw new Error("clipboard unavailable");
@@ -166,17 +166,17 @@ export function TeamScreen() {
         }
     };
 
-    const archive = async (department: Departamento) => {
+    const archive = async (department: Department) => {
         const next = department.status === "archived" ? "active" : "archived";
         try {
             const saved = await updateStructure(
-                "departamento",
+                "department",
                 orgId,
                 department.id,
                 department.version,
                 { status: next },
             );
-            data.applyDepartment(saved as Departamento);
+            data.applyDepartment(saved as Department);
             setNotice({
                 tone: "success",
                 title:

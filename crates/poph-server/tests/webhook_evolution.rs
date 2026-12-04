@@ -67,14 +67,14 @@ struct FakeEvolution {
 
 async fn download_fake_media(
     State(evo): State<FakeEvolution>,
-    Path(instancia): Path<String>,
+    Path(instance): Path<String>,
     Json(body): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
     evo.downloads.fetch_add(1, Ordering::SeqCst);
-    if instancia != "loja" {
+    if instance != "loja" {
         return (
             StatusCode::NOT_FOUND,
-            Json(json!({"message": "instância desconhecida"})),
+            Json(json!({"message": "unknown instance"})),
         );
     }
     match body["message"]["key"]["id"].as_str().unwrap_or_default() {
@@ -93,7 +93,7 @@ async fn start_fake_evolution() -> (String, Arc<AtomicUsize>) {
     let downloads = Arc::new(AtomicUsize::new(0));
     let router = Router::new()
         .route(
-            "/chat/getBase64FromMediaMessage/{instancia}",
+            "/chat/getBase64FromMediaMessage/{instance}",
             post(download_fake_media),
         )
         .with_state(FakeEvolution {
@@ -101,12 +101,14 @@ async fn start_fake_evolution() -> (String, Arc<AtomicUsize>) {
         });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
-        .expect("porta efêmera da Evolution falsa");
-    let endereco = listener.local_addr().expect("endereço da Evolution falsa");
+        .expect("ephemeral port of the fake Evolution");
+    let address = listener
+        .local_addr()
+        .expect("address of the fake Evolution");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    (format!("http://{endereco}"), downloads)
+    (format!("http://{address}"), downloads)
 }
 
 struct Scenario {
@@ -115,10 +117,10 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
-    integracao: IntegrationId,
+    agent: AgentId,
+    integration: IntegrationId,
     downloads: Arc<AtomicUsize>,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
 }
 
 struct Response {
@@ -139,14 +141,14 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7480;
-        config.validar().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
         let org = store
             .orgs()
             .create(NewOrg {
@@ -154,9 +156,9 @@ impl Scenario {
                 slug: "loja-webhook".to_owned(),
                 config_json: String::new(),
             })
-            .expect("cria a org")
+            .expect("creates the org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -166,27 +168,27 @@ impl Scenario {
                     ..Default::default()
                 },
             )
-            .expect("cria o agente")
+            .expect("creates the agent")
             .id;
-        let integracao: IntegrationId = store
-            .create_integration(org, agente, "whatsapp".to_owned(), "active".to_owned())
-            .expect("cria a integração")
+        let integration: IntegrationId = store
+            .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
+            .expect("creates the integration")
             .id
             .parse()
-            .expect("id da integração");
+            .expect("integration id");
 
         let (url_evo, downloads) = start_fake_evolution().await;
         let evolution_client = EvolutionClient::new(
             ConfigEvolution::new(url_evo, "loja", Secret::new(EVOLUTION_KEY.to_owned()))
-                .expect("config da Evolution falsa"),
+                .expect("fake Evolution configuration"),
         )
-        .expect("cliente da Evolution falsa");
+        .expect("fake Evolution client");
 
         let channels = vec![
             EvolutionChannel {
                 org,
                 instance: "loja".to_owned(),
-                integration: integracao,
+                integration,
                 secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
                 client: Some(evolution_client),
                 attachment_limit: ATTACHMENT_CAP,
@@ -201,42 +203,42 @@ impl Scenario {
             },
             EvolutionChannel {
                 org,
-                instance: "sem-segredo".to_owned(),
-                integration: integracao,
+                instance: "without-secret".to_owned(),
+                integration,
                 secret: None,
                 client: None,
                 attachment_limit: ATTACHMENT_CAP,
             },
         ];
-        let estado = ServerState::new(Arc::clone(&store), config)
-            .expect("estado do servidor")
+        let state = ServerState::new(Arc::clone(&store), config)
+            .expect("server state")
             .with_evolution_channels(channels);
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let endereco = listener.local_addr().expect("endereço local");
-        let (desligar, signal) = oneshot::channel();
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
         });
 
         let scenario = Self {
-            base: format!("http://{endereco}"),
+            base: format!("http://{address}"),
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             folder,
             store,
             org,
-            agente,
-            integracao,
+            agent,
+            integration,
             downloads,
-            desligar: Some(desligar),
+            disable: Some(disable),
         };
         scenario.wait_until_up().await;
         scenario
@@ -255,19 +257,19 @@ impl Scenario {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        panic!("servidor não subiu");
+        panic!("server did not start");
     }
 
     async fn webhook(
         &self,
-        instancia: &str,
+        instance: &str,
         org: &str,
         secret: Option<&str>,
         body: Value,
     ) -> Response {
         let mut http_request = self
             .client
-            .post(format!("{}/webhook/evolution/{org}/{instancia}", self.base));
+            .post(format!("{}/webhook/evolution/{org}/{instance}", self.base));
         if let Some(secret) = secret {
             http_request = http_request.header("X-Evolution-Webhook-Secret", secret);
         }
@@ -277,7 +279,7 @@ impl Scenario {
             .await
             .expect("resposta do webhook");
         let status = response.status();
-        let raw = response.text().await.expect("corpo da resposta");
+        let raw = response.text().await.expect("response body");
         let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
         Response { status, body, raw }
     }
@@ -294,7 +296,7 @@ impl Scenario {
             .expect("contagem da inbox")
     }
 
-    fn conversas(&self) -> Vec<poph_store::Conversa> {
+    fn conversations(&self) -> Vec<poph_store::Conversation> {
         self.store
             .conversations()
             .list(
@@ -305,26 +307,26 @@ impl Scenario {
                     limit: 50,
                 },
             )
-            .expect("lista conversas")
+            .expect("lists conversations")
     }
 
     fn enable_matrix(&self) {
         self.store
             .matrix()
             .enable(self.org)
-            .expect("liga o módulo Matrix da org");
+            .expect("enables the Matrix module of the org");
     }
 
     fn count(&self, sql: &str) -> i64 {
         rusqlite::Connection::open(self.store.harness_path())
-            .expect("abre o banco para conferir")
+            .expect("opens the database to check")
             .query_row(sql, [], |line| line.get(0))
             .expect("conta")
     }
 
     fn one_row(&self, sql: &str, parametro: &str) -> Vec<Option<String>> {
         rusqlite::Connection::open(self.store.harness_path())
-            .expect("abre o banco para conferir")
+            .expect("opens the database to check")
             .query_row(sql, [parametro], |line| {
                 let mut values = Vec::new();
                 for i in 0..line.as_ref().column_count() {
@@ -340,11 +342,11 @@ impl Scenario {
                 }
                 Ok(values)
             })
-            .expect("lê a linha")
+            .expect("reads the line")
     }
 
     fn message_id(response: &Response) -> MessageId {
-        response.body["mensagem_id"]
+        response.body["message_id"]
             .as_str()
             .expect("mensagem_id na resposta")
             .parse()
@@ -354,24 +356,24 @@ impl Scenario {
 
 impl Drop for Scenario {
     fn drop(&mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
         let _ = fs::remove_dir_all(&self.folder);
     }
 }
 
-fn text_event(id: &str, texto: &str) -> Value {
+fn text_event(id: &str, text: &str) -> Value {
     json!({
         "event": "messages.upsert",
         "instance": "loja",
         "apikey": EVOLUTION_KEY,
-        "destination": "http://harness.teste/webhook/evolution/x/loja",
+        "destination": "http://harness.test/webhook/evolution/x/store",
         "data": {
             "key": {"id": id, "remoteJid": format!("{PHONE}@s.whatsapp.net"), "fromMe": false},
-            "pushName": "Cliente Teste",
+            "pushName": "Test Customer",
             "messageType": "conversation",
-            "message": {"conversation": texto},
+            "message": {"conversation": text},
             "messageTimestamp": 1795177000
         }
     })
@@ -382,10 +384,10 @@ fn image_event(id: &str, caption: &str) -> Value {
         "event": "messages.upsert",
         "instance": "loja",
         "apikey": EVOLUTION_KEY,
-        "destination": "http://harness.teste/webhook/evolution/x/loja",
+        "destination": "http://harness.test/webhook/evolution/x/store",
         "data": {
             "key": {"id": id, "remoteJid": format!("{PHONE}@s.whatsapp.net"), "fromMe": false},
-            "pushName": "Cliente Teste",
+            "pushName": "Test Customer",
             "messageType": "imageMessage",
             "message": {"imageMessage": {"mimetype": "image/png", "caption": caption}},
             "messageTimestamp": 1795177000
@@ -393,12 +395,12 @@ fn image_event(id: &str, caption: &str) -> Value {
     })
 }
 
-fn state_event(estado: &str) -> Value {
+fn state_event(state: &str) -> Value {
     json!({
         "event": "connection.update",
         "instance": "loja",
         "apikey": EVOLUTION_KEY,
-        "data": {"state": estado}
+        "data": {"state": state}
     })
 }
 
@@ -412,7 +414,7 @@ fn no_client_data(response: &Response) {
     assert!(!response.raw.contains(EVOLUTION_KEY), "chave na resposta");
     assert!(
         !response.raw.contains(WEBHOOK_SECRET),
-        "segredo na resposta"
+        "secret in the response"
     );
 }
 
@@ -420,54 +422,58 @@ fn no_client_data(response: &Response) {
 async fn text_records_inbox_conversation_and_message_and_redelivery_does_not_duplicate() {
     let c = Scenario::new("texto").await;
     let first = c
-        .deliver(text_event("MSG-TXT-1", "Oi, quero um orçamento"))
+        .deliver(text_event("MSG-TXT-1", "Hi, I want a quote"))
         .await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
-    assert_eq!(first.body["situacao"], "nova");
+    assert_eq!(first.body["situation"], "new");
     no_client_data(&first);
 
-    assert_eq!(c.pending_count(), 1, "uma entrada na inbox");
-    let conversas = c.conversas();
-    assert_eq!(conversas.len(), 1, "uma conversa para o contato");
-    assert_eq!(conversas[0].canal, "whatsapp");
-    assert_eq!(conversas[0].agent_id, c.agente);
-    assert_eq!(conversas[0].peer_externo.as_deref(), Some(PHONE));
+    assert_eq!(c.pending_count(), 1, "one entry in the inbox");
+    let conversations = c.conversations();
+    assert_eq!(conversations.len(), 1, "one conversation for the contact");
+    assert_eq!(conversations[0].channel, "whatsapp");
+    assert_eq!(conversations[0].agent_id, c.agent);
+    assert_eq!(conversations[0].external_peer.as_deref(), Some(PHONE));
     assert_eq!(
         c.store
             .messages()
-            .count_rows(c.org, conversas[0].id)
-            .expect("conta mensagens"),
+            .count_rows(c.org, conversations[0].id)
+            .expect("counts messages"),
         1
     );
 
     let reentrega = c
-        .deliver(text_event("MSG-TXT-1", "Oi, quero um orçamento"))
+        .deliver(text_event("MSG-TXT-1", "Hi, I want a quote"))
         .await;
     assert_eq!(reentrega.status, StatusCode::OK, "{}", reentrega.raw);
-    assert_eq!(reentrega.body["situacao"], "duplicada");
-    assert_eq!(reentrega.body["entrada_id"], first.body["entrada_id"]);
-    assert_eq!(reentrega.body["mensagem_id"], first.body["mensagem_id"]);
-    assert_eq!(c.pending_count(), 1, "reentrega não duplica a entrada");
+    assert_eq!(reentrega.body["situation"], "duplicate");
+    assert_eq!(reentrega.body["entry_id"], first.body["entry_id"]);
+    assert_eq!(reentrega.body["message_id"], first.body["message_id"]);
+    assert_eq!(
+        c.pending_count(),
+        1,
+        "the redelivery does not duplicate the entry"
+    );
     assert_eq!(
         c.store
             .messages()
-            .count_rows(c.org, conversas[0].id)
-            .expect("conta mensagens"),
+            .count_rows(c.org, conversations[0].id)
+            .expect("counts messages"),
         1,
-        "reentrega não duplica a mensagem"
+        "the redelivery does not duplicate the message"
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn missing_or_wrong_secret_gives_401_without_recording() {
-    let c = Scenario::new("segredo").await;
+    let c = Scenario::new("secret").await;
     let org = c.org.to_string();
 
     let missing_secret = c
         .webhook("loja", &org, None, text_event("MSG-SEG-1", "oi"))
         .await;
     assert_eq!(missing_secret.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(missing_secret.body["code"], "webhook_nao_autorizado");
+    assert_eq!(missing_secret.body["code"], "webhook_not_authorized");
 
     let wrong = c
         .webhook(
@@ -482,7 +488,7 @@ async fn missing_or_wrong_secret_gives_401_without_recording() {
 
     let without_env = c
         .webhook(
-            "sem-segredo",
+            "without-secret",
             &org,
             Some(WEBHOOK_SECRET),
             text_event("MSG-SEG-3", "oi"),
@@ -490,20 +496,24 @@ async fn missing_or_wrong_secret_gives_401_without_recording() {
         .await;
     assert_eq!(without_env.status, StatusCode::UNAUTHORIZED);
 
-    assert_eq!(c.pending_count(), 0, "nada entra sem segredo certo");
-    assert!(c.conversas().is_empty(), "nenhuma conversa aberta");
+    assert_eq!(
+        c.pending_count(),
+        0,
+        "nothing enters without the right secret"
+    );
+    assert!(c.conversations().is_empty(), "nenhuma conversa aberta");
     no_client_data(&missing_secret);
     no_client_data(&wrong);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unconfigured_instance_or_org_gives_404() {
-    let c = Scenario::new("instancia").await;
+    let c = Scenario::new("instance").await;
     let org = c.org.to_string();
 
     let other = c
         .webhook(
-            "outra-instancia",
+            "other-instance",
             &org,
             Some(WEBHOOK_SECRET),
             text_event("MSG-404-1", "oi"),
@@ -526,10 +536,10 @@ async fn unconfigured_instance_or_org_gives_404() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn missing_integration_gives_404_for_message_and_200_without_creating_for_state() {
-    let c = Scenario::new("integracao").await;
+    let c = Scenario::new("integration").await;
     let org = c.org.to_string();
 
-    let mensagem = c
+    let message = c
         .webhook(
             "orfa",
             &org,
@@ -537,108 +547,115 @@ async fn missing_integration_gives_404_for_message_and_200_without_creating_for_
             text_event("MSG-ORF-1", "oi"),
         )
         .await;
-    assert_eq!(mensagem.status, StatusCode::NOT_FOUND, "{}", mensagem.raw);
-    assert_eq!(c.pending_count(), 0, "mensagem sem agente dono não entra");
+    assert_eq!(message.status, StatusCode::NOT_FOUND, "{}", message.raw);
+    assert_eq!(
+        c.pending_count(),
+        0,
+        "a message without an owning agent does not enter"
+    );
 
-    let estado = c
+    let state = c
         .webhook("orfa", &org, Some(WEBHOOK_SECRET), state_event("open"))
         .await;
-    assert_eq!(estado.status, StatusCode::OK, "{}", estado.raw);
-    assert_eq!(estado.body["efeito"], "integracao_inexistente");
+    assert_eq!(state.status, StatusCode::OK, "{}", state.raw);
+    assert_eq!(state.body["effect"], "integration_missing");
 
     let integrations = c
         .store
         .list_integrations(
             c.org,
-            c.agente,
+            c.agent,
             Page {
                 after: None,
                 limit: 50,
             },
         )
-        .expect("lista integrações");
-    assert_eq!(integrations.len(), 1, "o estado não criou integração nova");
+        .expect("lists integrations");
+    assert_eq!(
+        integrations.len(),
+        1,
+        "the state did not create a new integration"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connection_state_updates_integration_without_bumping_version() {
-    let c = Scenario::new("estado").await;
+    let c = Scenario::new("state").await;
 
     let open = c.deliver(state_event("open")).await;
     assert_eq!(open.status, StatusCode::OK, "{}", open.raw);
-    assert_eq!(open.body["efeito"], "estado");
+    assert_eq!(open.body["effect"], "state");
     let after_open = c
         .store
-        .get_integration(c.org, c.agente, c.integracao)
-        .expect("lê a integração");
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration");
     assert_eq!(after_open.connection_state, "connected");
-    assert_eq!(after_open.version, 1, "estado de conexão não sobe a versão");
+    assert_eq!(
+        after_open.version, 1,
+        "connection state does not raise the version"
+    );
 
     let closed = c.deliver(state_event("close")).await;
     assert_eq!(closed.status, StatusCode::OK);
     let after_closed = c
         .store
-        .get_integration(c.org, c.agente, c.integracao)
-        .expect("lê a integração");
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration");
     assert_eq!(after_closed.connection_state, "disconnected");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn image_becomes_attachment_with_blob_on_disk_and_redelivery_does_not_download_again() {
     let c = Scenario::new("imagem").await;
-    let first = c.deliver(image_event("MSG-IMG-1", "foto do produto")).await;
+    let first = c.deliver(image_event("MSG-IMG-1", "product photo")).await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
-    assert_eq!(
-        c.downloads.load(Ordering::SeqCst),
-        1,
-        "uma baixada da mídia"
-    );
+    assert_eq!(c.downloads.load(Ordering::SeqCst), 1, "one media download");
 
-    let mensagem = Scenario::message_id(&first);
-    let anexos = c
+    let message = Scenario::message_id(&first);
+    let attachments = c
         .store
         .messages()
-        .attachments(c.org, mensagem)
-        .expect("lista anexos");
-    assert_eq!(anexos.len(), 1, "a imagem virou um anexo");
-    assert_eq!(anexos[0].mime, "image/png");
-    assert_eq!(anexos[0].extraction_status, "skipped");
-    assert!(anexos[0].size_bytes > 0);
+        .attachments(c.org, message)
+        .expect("lists attachments");
+    assert_eq!(attachments.len(), 1, "a imagem virou um anexo");
+    assert_eq!(attachments[0].mime, "image/png");
+    assert_eq!(attachments[0].extraction_status, "skipped");
+    assert!(attachments[0].size_bytes > 0);
 
     let blob = c
         .folder
         .join("dados")
         .join("blobs")
-        .join(&anexos[0].blob_path);
-    assert!(blob.is_file(), "blob gravado em {}", blob.display());
+        .join(&attachments[0].blob_path);
+    assert!(blob.is_file(), "blob written in {}", blob.display());
     assert_eq!(
         fs::metadata(&blob).expect("metadados do blob").len(),
-        anexos[0].size_bytes
+        attachments[0].size_bytes
     );
 
-    let texto = c
+    let text = c
         .store
         .messages()
-        .get(c.org, c.conversas()[0].id, mensagem)
-        .expect("lê a mensagem");
+        .get(c.org, c.conversations()[0].id, message)
+        .expect("reads the message");
     assert_eq!(
-        texto.texto, "foto do produto",
-        "a legenda é o texto da mensagem"
+        text.text, "product photo",
+        "the caption is the message text"
     );
 
-    let reentrega = c.deliver(image_event("MSG-IMG-1", "foto do produto")).await;
+    let reentrega = c.deliver(image_event("MSG-IMG-1", "product photo")).await;
     assert_eq!(reentrega.status, StatusCode::OK);
-    assert_eq!(reentrega.body["situacao"], "duplicada");
+    assert_eq!(reentrega.body["situation"], "duplicate");
     assert_eq!(
         c.downloads.load(Ordering::SeqCst),
         1,
-        "reentrega não baixa de novo"
+        "the redelivery does not download again"
     );
     assert_eq!(
         c.store
             .messages()
-            .attachments(c.org, mensagem)
-            .expect("lista anexos")
+            .attachments(c.org, message)
+            .expect("lists attachments")
             .len(),
         1
     );
@@ -651,74 +668,80 @@ async fn expired_media_keeps_message_text() {
     let response = c
         .deliver(image_event(
             "MSG-EXP-1",
-            "segue a legenda mesmo sem a imagem",
+            "the caption follows even without the image",
         ))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["situacao"], "nova");
+    assert_eq!(response.body["situation"], "new");
     assert_eq!(
         c.downloads.load(Ordering::SeqCst),
         1,
-        "tentou baixar uma vez"
+        "it tried to download once"
     );
 
-    let mensagem = Scenario::message_id(&response);
+    let message = Scenario::message_id(&response);
     let stored = c
         .store
         .messages()
-        .get(c.org, c.conversas()[0].id, mensagem)
-        .expect("lê a mensagem");
-    assert_eq!(stored.texto, "segue a legenda mesmo sem a imagem");
+        .get(c.org, c.conversations()[0].id, message)
+        .expect("reads the message");
+    assert_eq!(stored.text, "the caption follows even without the image");
     assert!(
         c.store
             .messages()
-            .attachments(c.org, mensagem)
-            .expect("lista anexos")
+            .attachments(c.org, message)
+            .expect("lists attachments")
             .is_empty(),
-        "sem anexo quando a mídia expirou"
+        "without an attachment when the media expired"
     );
-    assert_eq!(c.pending_count(), 1, "a mensagem entrou na inbox");
+    assert_eq!(c.pending_count(), 1, "the message entered the inbox");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn recording_failure_gives_503_and_later_redelivery_enters_whole() {
-    let c = Scenario::new("falha").await;
+    let c = Scenario::new("failure").await;
 
     {
-        let connection = rusqlite::Connection::open(c.store.harness_path()).expect("abre o banco");
+        let connection =
+            rusqlite::Connection::open(c.store.harness_path()).expect("opens the database");
         connection
             .execute_batch(
                 "CREATE TRIGGER falha_teste BEFORE INSERT ON messages
                  BEGIN SELECT RAISE(ABORT, 'falha simulada'); END;",
             )
-            .expect("cria o gatilho de falha");
+            .expect("creates the failure trigger");
     }
 
-    let failure = c.deliver(text_event("MSG-FALHA-1", "oi com falha")).await;
+    let failure = c
+        .deliver(text_event("MSG-FALHA-1", "hi with failure"))
+        .await;
     assert_eq!(
         failure.status,
         StatusCode::SERVICE_UNAVAILABLE,
         "{}",
         failure.raw
     );
-    assert_eq!(failure.body["code"], "indisponivel");
+    assert_eq!(failure.body["code"], "unavailable");
     assert_eq!(
         c.pending_count(),
         0,
-        "a inbox também volta: nada fica pela metade"
+        "the inbox goes back too: nothing stays half done"
     );
     no_client_data(&failure);
 
     {
-        let connection = rusqlite::Connection::open(c.store.harness_path()).expect("abre o banco");
+        let connection =
+            rusqlite::Connection::open(c.store.harness_path()).expect("opens the database");
         connection
             .execute_batch("DROP TRIGGER falha_teste;")
-            .expect("remove o gatilho");
+            .expect("removes the trigger");
     }
 
-    let reenvio = c.deliver(text_event("MSG-FALHA-1", "oi com falha")).await;
+    let reenvio = c
+        .deliver(text_event("MSG-FALHA-1", "hi with failure"))
+        .await;
     assert_eq!(reenvio.status, StatusCode::OK, "{}", reenvio.raw);
-    assert_eq!(reenvio.body["situacao"], "nova");
+    assert_eq!(reenvio.body["situation"], "new");
     assert_eq!(c.pending_count(), 1);
 }
 
@@ -730,27 +753,24 @@ async fn body_that_is_not_json_object_gives_400() {
         .client
         .post(format!("{}/webhook/evolution/{org}/loja", c.base))
         .header("X-Evolution-Webhook-Secret", WEBHOOK_SECRET)
-        .body("isto não é json")
+        .body("this is not json")
         .send()
         .await
         .expect("resposta");
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let texto = response.text().await.expect("corpo");
-    assert!(
-        texto.contains("invalid_request"),
-        "formato de erro da API: {texto}"
-    );
+    let text = response.text().await.expect("corpo");
+    assert!(text.contains("invalid_request"), "API error format: {text}");
     assert_eq!(c.pending_count(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn event_without_effect_gives_200_and_records_nothing() {
-    let c = Scenario::new("sem-efeito").await;
+    let c = Scenario::new("without-effect").await;
     let response = c
         .deliver(json!({"event": "send.message", "instance": "loja", "data": {}}))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["efeito"], "nenhum");
+    assert_eq!(response.body["effect"], "none");
     assert_eq!(c.pending_count(), 0);
 }
 
@@ -772,10 +792,10 @@ async fn logs_and_responses_carry_no_phone_or_key() {
     assert_eq!(refusal.status, StatusCode::UNAUTHORIZED);
 
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let registro = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
+    let registration = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
     assert!(
-        registro.contains("mensagem do WhatsApp registrada"),
-        "a captura de logs precisa ter visto a entrega"
+        registration.contains("WhatsApp message recorded"),
+        "the log capture must have seen the delivery"
     );
     for forbidden in [
         PHONE,
@@ -784,7 +804,7 @@ async fn logs_and_responses_carry_no_phone_or_key() {
         WEBHOOK_SECRET,
         "oi, sou o cliente de teste",
     ] {
-        assert!(!registro.contains(forbidden), "log vazou `{forbidden}`");
+        assert!(!registration.contains(forbidden), "log vazou `{forbidden}`");
     }
     no_client_data(&response);
     no_client_data(&refusal);
@@ -795,29 +815,28 @@ async fn connection_state_leaves_one_log_line_with_new_state() {
     let c = Scenario::new("log-estado").await;
     let response = c.deliver(state_event("open")).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["efeito"], "estado");
+    assert_eq!(response.body["effect"], "state");
 
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let registro = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
-    let line = registro
+    let registration = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
+    let line = registration
         .lines()
         .find(|line| {
-            line.contains("estado de conexão do WhatsApp atualizado")
-                && line.contains(&c.org.to_string())
+            line.contains("WhatsApp connection state updated") && line.contains(&c.org.to_string())
         })
         .unwrap_or_default()
         .to_owned();
-    assert!(
-        !line.is_empty(),
-        "a atualização de estado não deixou linha de log"
-    );
+    assert!(!line.is_empty(), "the state update left no log line");
     assert!(
         line.contains("connected"),
-        "a linha não diz o estado novo: {line}"
+        "the line does not say the new state: {line}"
     );
-    assert!(line.contains("loja"), "a linha não diz a instância: {line}");
+    assert!(
+        line.contains("loja"),
+        "the line does not say the instance: {line}"
+    );
     for forbidden in [PHONE, "@s.whatsapp.net", EVOLUTION_KEY, WEBHOOK_SECRET] {
-        assert!(!registro.contains(forbidden), "log vazou `{forbidden}`");
+        assert!(!registration.contains(forbidden), "log vazou `{forbidden}`");
     }
     no_client_data(&response);
 }
@@ -832,7 +851,7 @@ fn config_with_instances(instances: Vec<EvolutionInstanceConfig>) -> HarnessConf
     }
 }
 
-fn instancia(secret_env: &str) -> EvolutionInstanceConfig {
+fn instance(secret_env: &str) -> EvolutionInstanceConfig {
     EvolutionInstanceConfig {
         org_id: OrgId::generate().to_string(),
         instance: "loja".to_owned(),
@@ -843,59 +862,59 @@ fn instancia(secret_env: &str) -> EvolutionInstanceConfig {
 
 #[test]
 fn configuration_reads_secret_from_variable_name_and_rejects_unsafe_name() {
-    let config = config_with_instances(vec![instancia("POPH_EVO_SEGREDO_LOJA")]);
-    config.validar().expect("configuração válida");
+    let config = config_with_instances(vec![instance("POPH_EVO_SECRET_STORE")]);
+    config.validate().expect("valid configuration");
 
     let with_value = channels_from_config(
         &config,
         Some(Secret::new(EVOLUTION_KEY.to_owned())),
-        &|nome| (nome == "POPH_EVO_SEGREDO_LOJA").then(|| "  valor-do-segredo  ".to_owned()),
+        &|name| (name == "POPH_EVO_SECRET_STORE").then(|| "  valor-do-segredo  ".to_owned()),
     )
     .expect("canais");
     assert_eq!(with_value.len(), 1);
     assert!(with_value[0].secret.is_some());
     assert!(
         with_value[0].client.is_some(),
-        "com chave, a instância baixa mídia"
+        "with a key, the instance downloads media"
     );
 
     let without_value = channels_from_config(&config, None, &|_| None).expect("canais");
     assert!(
         without_value[0].secret.is_none(),
-        "variável ausente vira instância sem segredo"
+        "a missing variable becomes an instance without a secret"
     );
     assert!(
         without_value[0].client.is_none(),
-        "sem chave, não baixa mídia"
+        "without a key, it does not download media"
     );
 
-    let mut lowercase = config_with_instances(vec![instancia("poph_evo_segredo")]);
+    let mut lowercase = config_with_instances(vec![instance("poph_evo_secret")]);
     assert!(
-        lowercase.validar().is_err(),
-        "nome de variável em minúsculas é recusado"
+        lowercase.validate().is_err(),
+        "a variable name in lowercase is refused"
     );
     lowercase.evolution.as_mut().unwrap().instances[0].secret_env = "POPH_EVO_OK".to_owned();
     lowercase.evolution.as_mut().unwrap().instances[0].instance = "loja/../x".to_owned();
     assert!(
-        lowercase.validar().is_err(),
-        "nome de instância com barra é recusado"
+        lowercase.validate().is_err(),
+        "an instance name with a slash is refused"
     );
 }
 
 #[test]
 fn configuration_rejects_repeated_instance_in_same_org() {
-    let one = instancia("POPH_EVO_A");
+    let one = instance("POPH_EVO_A");
     let mut repeated = one.clone();
     repeated.integration_id = IntegrationId::generate().to_string();
     let config = config_with_instances(vec![one, repeated]);
-    assert!(config.validar().is_err());
+    assert!(config.validate().is_err());
 }
 
 #[test]
 fn invalid_id_message_does_not_pass_configuration() {
-    let mut config = config_with_instances(vec![instancia("POPH_EVO_A")]);
+    let mut config = config_with_instances(vec![instance("POPH_EVO_A")]);
     config.evolution.as_mut().unwrap().instances[0].org_id = "nao-e-um-id".to_owned();
-    assert!(config.validar().is_err());
+    assert!(config.validate().is_err());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -912,18 +931,18 @@ async fn real_evolution_223_bodies_change_right_state() {
                 "code": "2@teste-codigo-de-qr",
                 "base64": "data:image/png;base64,iVBORw0KGgo="
             }},
-            "destination": "http://harness.teste/webhook/evolution/x/loja",
+            "destination": "http://harness.test/webhook/evolution/x/store",
             "date_time": "2026-11-20T08:34:28.673Z",
             "server_url": "http://127.0.0.1:18081",
             "apikey": EVOLUTION_KEY
         }))
         .await;
     assert_eq!(qr.status, StatusCode::OK, "{}", qr.raw);
-    assert_eq!(qr.body["efeito"], "estado");
+    assert_eq!(qr.body["effect"], "state");
     let waiting = c
         .store
-        .get_integration(c.org, c.agente, c.integracao)
-        .expect("lê a integração");
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration");
     assert_eq!(waiting.connection_state, "awaiting_scan");
 
     let conectando = c
@@ -931,7 +950,7 @@ async fn real_evolution_223_bodies_change_right_state() {
             "event": "connection.update",
             "instance": "loja",
             "data": {"instance": "loja", "state": "connecting", "statusReason": 200},
-            "destination": "http://harness.teste/webhook/evolution/x/loja",
+            "destination": "http://harness.test/webhook/evolution/x/store",
             "server_url": "http://127.0.0.1:18081",
             "apikey": EVOLUTION_KEY
         }))
@@ -939,8 +958,8 @@ async fn real_evolution_223_bodies_change_right_state() {
     assert_eq!(conectando.status, StatusCode::OK, "{}", conectando.raw);
     let after = c
         .store
-        .get_integration(c.org, c.agente, c.integracao)
-        .expect("lê a integração");
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration");
     assert_eq!(after.connection_state, "awaiting_scan");
 
     let closed = c
@@ -954,19 +973,19 @@ async fn real_evolution_223_bodies_change_right_state() {
     assert_eq!(closed.status, StatusCode::OK, "{}", closed.raw);
     let disconnected = c
         .store
-        .get_integration(c.org, c.agente, c.integracao)
-        .expect("lê a integração");
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration");
     assert_eq!(disconnected.connection_state, "disconnected");
     no_client_data(&qr);
     assert!(
         !qr.raw.contains("2@teste-codigo-de-qr"),
-        "código do QR não volta na resposta"
+        "the QR code does not come back in the response"
     );
 }
 
-fn event_with_name(id: &str, texto: &str, nome: Value) -> Value {
-    let mut body = text_event(id, texto);
-    body["data"]["pushName"] = nome;
+fn event_with_name(id: &str, text: &str, name: Value) -> Value {
+    let mut body = text_event(id, text);
+    body["data"]["pushName"] = name;
     body
 }
 
@@ -974,21 +993,27 @@ fn event_with_name(id: &str, texto: &str, nome: Value) -> Value {
 async fn push_name_creates_conversation_with_customer_name() {
     let c = Scenario::new("nome-criar").await;
     let response = c
-        .deliver(event_with_name("MSG-NOME-1", "oi", json!("Cliente Teste")))
+        .deliver(event_with_name("MSG-NOME-1", "oi", json!("Test Customer")))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     no_client_data(&response);
 
-    let conversas = c.conversas();
-    assert_eq!(conversas.len(), 1);
-    assert_eq!(conversas[0].customer_name.as_deref(), Some("Cliente Teste"));
-    assert_eq!(conversas[0].version, 1, "o nome não sobe a versão");
+    let conversations = c.conversations();
+    assert_eq!(conversations.len(), 1);
+    assert_eq!(
+        conversations[0].customer_name.as_deref(),
+        Some("Test Customer")
+    );
+    assert_eq!(
+        conversations[0].version, 1,
+        "the name does not raise the version"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn last_push_name_wins_without_erasing_when_message_has_no_name() {
     let c = Scenario::new("nome-vence").await;
-    c.deliver(event_with_name("MSG-NV-1", "oi", json!("Cliente Teste")))
+    c.deliver(event_with_name("MSG-NV-1", "oi", json!("Test Customer")))
         .await;
     c.deliver(event_with_name(
         "MSG-NV-2",
@@ -997,20 +1022,20 @@ async fn last_push_name_wins_without_erasing_when_message_has_no_name() {
     ))
     .await;
     assert_eq!(
-        c.conversas()[0].customer_name.as_deref(),
+        c.conversations()[0].customer_name.as_deref(),
         Some("Cliente Novo")
     );
 
-    let without_name = text_event("MSG-NV-3", "sem nome");
+    let without_name = text_event("MSG-NV-3", "without name");
     let mut without_name = without_name;
     without_name["data"]
         .as_object_mut()
         .expect("dados")
         .remove("pushName");
     c.deliver(without_name).await;
-    let conversa = &c.conversas()[0];
-    assert_eq!(conversa.customer_name.as_deref(), Some("Cliente Novo"));
-    assert_eq!(conversa.version, 1);
+    let conversation = &c.conversations()[0];
+    assert_eq!(conversation.customer_name.as_deref(), Some("Cliente Novo"));
+    assert_eq!(conversation.version, 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1019,13 +1044,13 @@ async fn push_name_is_cleaned_before_storing() {
     let raw_name = format!("  Ana\u{200B} Maria \u{202E}\n{}", "x".repeat(150));
     c.deliver(event_with_name("MSG-LIMPO-1", "oi", json!(raw_name)))
         .await;
-    let nome = c.conversas()[0]
+    let name = c.conversations()[0]
         .customer_name
         .clone()
         .expect("nome gravado");
-    assert!(nome.starts_with("Ana Maria x"), "{nome}");
-    assert_eq!(nome.chars().count(), 100, "corta em 100 caracteres");
-    assert!(!nome.contains('\u{200B}') && !nome.contains('\u{202E}'));
+    assert!(name.starts_with("Ana Maria x"), "{name}");
+    assert_eq!(name.chars().count(), 100, "corta em 100 caracteres");
+    assert!(!name.contains('\u{200B}') && !name.contains('\u{202E}'));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1036,169 +1061,187 @@ async fn group_and_device_echo_do_not_record_name() {
     group["data"]["key"]["remoteJid"] = json!("120363000000000000@g.us");
     let response = c.deliver(group).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    let conversas = c.conversas();
-    assert_eq!(conversas.len(), 1, "o grupo abre a própria conversa");
-    assert_eq!(conversas[0].customer_name, None);
+    let conversations = c.conversations();
+    assert_eq!(
+        conversations.len(),
+        1,
+        "the group opens its own conversation"
+    );
+    assert_eq!(conversations[0].customer_name, None);
 
-    let mut eco = event_with_name("MSG-ECO-1", "eco", json!("Dono da Loja"));
+    let mut eco = event_with_name("MSG-ECO-1", "echo", json!("Dono da Loja"));
     eco["data"]["key"]["fromMe"] = json!(true);
     c.deliver(eco).await;
-    assert_eq!(c.conversas().len(), 1, "o eco não abre conversa");
+    assert_eq!(
+        c.conversations().len(),
+        1,
+        "the echo does not open a conversation"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn name_recording_failure_does_not_stop_message_from_entering() {
     let c = Scenario::new("nome-falha-webhook").await;
     {
-        let connection = rusqlite::Connection::open(c.store.harness_path()).expect("abre o banco");
+        let connection =
+            rusqlite::Connection::open(c.store.harness_path()).expect("opens the database");
         connection
             .execute_batch(
                 "CREATE TRIGGER falha_nome BEFORE UPDATE OF client_name ON conversations
                  BEGIN SELECT RAISE(ABORT, 'falha simulada'); END;",
             )
-            .expect("cria o gatilho de falha");
+            .expect("creates the failure trigger");
     }
 
     let failure = c
         .deliver(event_with_name(
             "MSG-FN-1",
-            "oi com falha no nome",
-            json!("Cliente Teste"),
+            "hi with a failure on the name",
+            json!("Test Customer"),
         ))
         .await;
     assert_eq!(failure.status, StatusCode::OK, "{}", failure.raw);
-    assert_eq!(failure.body["situacao"], "nova");
-    assert_eq!(c.pending_count(), 1, "a mensagem entrou na inbox");
+    assert_eq!(failure.body["situation"], "new");
+    assert_eq!(c.pending_count(), 1, "the message entered the inbox");
     assert_eq!(
-        c.conversas()[0].customer_name,
+        c.conversations()[0].customer_name,
         None,
-        "o nome ficou para depois"
+        "the name was left for later"
     );
 
     {
-        let connection = rusqlite::Connection::open(c.store.harness_path()).expect("abre o banco");
+        let connection =
+            rusqlite::Connection::open(c.store.harness_path()).expect("opens the database");
         connection
             .execute_batch("DROP TRIGGER falha_nome;")
-            .expect("remove o gatilho");
+            .expect("removes the trigger");
     }
     c.deliver(event_with_name(
         "MSG-FN-2",
-        "agora vai",
-        json!("Cliente Teste"),
+        "here it goes",
+        json!("Test Customer"),
     ))
     .await;
     assert_eq!(
-        c.conversas()[0].customer_name.as_deref(),
-        Some("Cliente Teste")
+        c.conversations()[0].customer_name.as_deref(),
+        Some("Test Customer")
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn customer_name_appears_in_no_log_or_response() {
-    const NOME: &str = "NOME-CANARIO-MX32-Zeca";
+    const NAME: &str = "NOME-CANARIO-MX32-Zeca";
     let c = Scenario::new("nome-canario").await;
     let response = c
-        .deliver(event_with_name("MSG-CAN-1", "oi, canário", json!(NOME)))
+        .deliver(event_with_name("MSG-CAN-1", "hi, canary", json!(NAME)))
         .await;
     assert_eq!(response.status, StatusCode::OK);
-    assert!(!response.raw.contains(NOME), "nome na resposta");
+    assert!(!response.raw.contains(NAME), "nome na resposta");
 
     {
-        let connection = rusqlite::Connection::open(c.store.harness_path()).expect("abre o banco");
+        let connection =
+            rusqlite::Connection::open(c.store.harness_path()).expect("opens the database");
         connection
             .execute_batch(
                 "CREATE TRIGGER falha_canario BEFORE UPDATE OF client_name ON conversations
                  BEGIN SELECT RAISE(ABORT, 'falha simulada'); END;",
             )
-            .expect("cria o gatilho de falha");
+            .expect("creates the failure trigger");
     }
     c.deliver(event_with_name(
         "MSG-CAN-2",
-        "outra",
-        json!("OUTRO-CANARIO-MX32"),
+        "other",
+        json!("OTHER-CANARY-MX32"),
     ))
     .await;
 
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let registro = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
+    let registration = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
     assert!(
-        registro.contains("mensagem do WhatsApp registrada"),
-        "a captura de logs precisa ter visto a entrega"
+        registration.contains("WhatsApp message recorded"),
+        "the log capture must have seen the delivery"
     );
     assert!(
-        !registro.contains(NOME),
-        "o nome do cliente vazou para o log"
+        !registration.contains(NAME),
+        "the customer name leaked into the log"
     );
     assert!(
-        !registro.contains("OUTRO-CANARIO-MX32"),
-        "o nome do cliente vazou para o log na falha"
+        !registration.contains("OTHER-CANARY-MX32"),
+        "the customer name leaked into the log on the failure"
     );
 }
 
-fn device_event(id: &str, texto: &str) -> Value {
-    let mut body = text_event(id, texto);
+fn device_event(id: &str, text: &str) -> Value {
+    let mut body = text_event(id, text);
     body["data"]["key"]["fromMe"] = json!(true);
     body
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn device_message_records_once_and_pauses_agent() {
-    let c = Scenario::new("aparelho").await;
+    let c = Scenario::new("device").await;
     c.enable_matrix();
 
     let response = c
-        .deliver(device_event("MSG-AP-1", "já respondi pelo celular"))
+        .deliver(device_event("MSG-AP-1", "I already answered on my phone"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["efeito"], "aparelho");
-    assert_eq!(response.body["situacao"], "nova");
-    let conversa = response.body["conversa_id"]
+    assert_eq!(response.body["effect"], "device");
+    assert_eq!(response.body["situation"], "new");
+    let conversation = response.body["conversation_id"]
         .as_str()
         .expect("conversa na resposta")
         .to_owned();
 
-    let mensagem = c.one_row(
+    let message = c.one_row(
         "SELECT direction, role, origin, turn_id, text FROM messages WHERE external_id = ?1",
         "MSG-AP-1",
     );
-    assert_eq!(mensagem[0].as_deref(), Some("out"), "direção");
-    assert_eq!(mensagem[1].as_deref(), Some("assistant"), "papel");
-    assert_eq!(mensagem[2].as_deref(), Some("device"), "origem");
-    assert_eq!(mensagem[3], None, "sem turno");
-    assert_eq!(mensagem[4].as_deref(), Some("já respondi pelo celular"));
-
-    let estado = c.one_row(
-        "SELECT status, version FROM conversations WHERE id = ?1",
-        &conversa,
+    assert_eq!(message[0].as_deref(), Some("out"), "direction");
+    assert_eq!(message[1].as_deref(), Some("assistant"), "papel");
+    assert_eq!(message[2].as_deref(), Some("device"), "origem");
+    assert_eq!(message[3], None, "without turn");
+    assert_eq!(
+        message[4].as_deref(),
+        Some("I already answered on my phone")
     );
-    assert_eq!(estado[0].as_deref(), Some("transferred"));
-    assert_eq!(estado[1].as_deref(), Some("2"));
 
-    assert_eq!(c.pending_count(), 0, "inbox sem a mensagem do aparelho");
+    let state = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(state[0].as_deref(), Some("transferred"));
+    assert_eq!(state[1].as_deref(), Some("2"));
+
+    assert_eq!(c.pending_count(), 0, "inbox without the device message");
     assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0, "outbox vazia");
 
     let audit = c.one_row(
         "SELECT actor_kind, action FROM audit_log WHERE entity_id = ?1",
-        &conversa,
+        &conversation,
     );
     assert_eq!(audit[0].as_deref(), Some("system"));
     assert_eq!(audit[1].as_deref(), Some("device_takeover"));
 
     let repeated = c
-        .deliver(device_event("MSG-AP-1", "já respondi pelo celular"))
+        .deliver(device_event("MSG-AP-1", "I already answered on my phone"))
         .await;
     assert_eq!(repeated.status, StatusCode::OK, "{}", repeated.raw);
-    assert_eq!(repeated.body["situacao"], "duplicada");
-    assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 1, "sem duplicar");
+    assert_eq!(repeated.body["situation"], "duplicate");
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM messages"),
+        1,
+        "without duplicating"
+    );
     assert_eq!(
         c.count("SELECT COUNT(*) FROM conversations"),
         1,
-        "sem abrir outra conversa"
+        "without opening another conversation"
     );
     assert_eq!(
         c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
         1,
-        "uma auditoria só"
+        "a single audit"
     );
     assert_eq!(c.pending_count(), 0);
     assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
@@ -1210,7 +1253,7 @@ async fn echo_of_own_send_is_discarded() {
     c.enable_matrix();
 
     c.deliver(text_event("MSG-C-1", "oi")).await;
-    let conversa = c.conversas()[0].id.to_string();
+    let conversation = c.conversations()[0].id.to_string();
 
     {
         let connection = rusqlite::Connection::open(c.store.harness_path()).expect("banco");
@@ -1219,46 +1262,53 @@ async fn echo_of_own_send_is_discarded() {
                 "INSERT INTO outbox
                     (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
                      attempts, created_at, sent_at, external_message_id)
-                 VALUES ('out-eco-1', ?1, ?2, 'turno-eco-1', 0, 'text', '{\"texto\":\"oi\"}',
+                 VALUES ('out-eco-1', ?1, ?2, 'turno-eco-1', 0, 'text', '{\"text\":\"oi\"}',
                      'sent', 1, 1795177000000, 1795177000000, 'EVO-ECO-1')",
-                rusqlite::params![c.org.to_string(), &conversa],
+                rusqlite::params![c.org.to_string(), &conversation],
             )
             .expect("grava o envio confirmado");
     }
 
     let eco = c.deliver(device_event("EVO-ECO-1", "oi")).await;
     assert_eq!(eco.status, StatusCode::OK, "{}", eco.raw);
-    assert_eq!(eco.body["efeito"], "eco");
+    assert_eq!(eco.body["effect"], "echo");
 
     assert_eq!(
         c.count("SELECT COUNT(*) FROM messages"),
         1,
-        "sem mensagem nova"
+        "without a new message"
     );
     assert_eq!(c.count("SELECT COUNT(*) FROM conversations"), 1);
-    assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 1, "sem envio novo");
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM outbox"),
+        1,
+        "without a new sending"
+    );
     assert_eq!(
         c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
         0,
-        "eco não pausa o agente"
+        "the echo does not pause the agent"
     );
-    let estado = c.one_row("SELECT status FROM conversations WHERE id = ?1", &conversa);
+    let state = c.one_row(
+        "SELECT status FROM conversations WHERE id = ?1",
+        &conversation,
+    );
     assert_eq!(
-        estado[0].as_deref(),
+        state[0].as_deref(),
         Some("open"),
-        "a conversa segue aberta"
+        "the conversation stays open"
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn org_without_module_keeps_discarding_from_me() {
-    let c = Scenario::new("aparelho-sem-modulo").await;
+    let c = Scenario::new("device-without-module").await;
 
     let response = c
         .deliver(device_event("MSG-AP-2", "digitada no celular"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["efeito"], "nenhum");
+    assert_eq!(response.body["effect"], "none");
 
     assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 0, "nada gravado");
     assert_eq!(c.count("SELECT COUNT(*) FROM conversations"), 0);

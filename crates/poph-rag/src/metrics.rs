@@ -21,51 +21,51 @@ impl RagMetrics {
         Ok(Self {
             model_memory_bytes: registry
                 .gauge(
-                    "poph_embedding_memoria_modelo_bytes",
-                    "Memória ocupada pelo modelo de embedding, em bytes.",
+                    "poph_embedding_model_memory_bytes",
+                    "Memory used by the embedding model, in bytes.",
                 )
                 .map_err(error)?,
             pending_chunks: registry
                 .gauge(
-                    "poph_embedding_trechos_pendentes",
-                    "Trechos esperando na fila de embedding.",
+                    "poph_embedding_passages_pending",
+                    "Passages waiting in the embedding queue.",
                 )
                 .map_err(error)?,
             chunks_per_second: registry
                 .gauge(
-                    "poph_embedding_trechos_por_segundo",
-                    "Trechos por segundo no último lote.",
+                    "poph_embedding_passages_per_second",
+                    "Passages per second in the last batch.",
                 )
                 .map_err(error)?,
             chunks_total: registry
                 .counter(
-                    "poph_embedding_trechos_total",
-                    "Trechos com embedding gerado.",
+                    "poph_embedding_passages_total",
+                    "Passages with an embedding generated.",
                 )
                 .map_err(error)?,
             batches_total: registry
                 .counter(
-                    "poph_embedding_lotes_total",
-                    "Lotes de embedding processados.",
+                    "poph_embedding_batches_total",
+                    "Embedding batches processed.",
                 )
                 .map_err(error)?,
             errors_total: registry
                 .counter(
-                    "poph_embedding_erros_total",
-                    "Lotes de embedding que falharam.",
+                    "poph_embedding_errors_total",
+                    "Embedding batches that failed.",
                 )
                 .map_err(error)?,
             batch_seconds: registry
                 .histogram(
-                    "poph_embedding_lote_segundos",
-                    "Tempo de cada lote de embedding, em segundos.",
+                    "poph_embedding_batch_seconds",
+                    "Time of each embedding batch, in seconds.",
                     &[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0],
                 )
                 .map_err(error)?,
             load_seconds: registry
                 .histogram(
-                    "poph_embedding_carga_segundos",
-                    "Tempo para carregar o modelo de embedding, em segundos.",
+                    "poph_embedding_load_seconds",
+                    "Time to load the embedding model, in seconds.",
                     &[0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0],
                 )
                 .map_err(error)?,

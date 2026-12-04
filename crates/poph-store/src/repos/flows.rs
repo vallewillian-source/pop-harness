@@ -6,20 +6,20 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::cases::register_event_conn;
 use super::{belongs, column_id, column_status, column_u64, conflict_or_missing};
 use crate::Store;
-use crate::error::{Resultado, StoreError};
-use crate::model::{FlowChange, FlowFilter, Fluxo, NewFlow, NewRecordEvent, Page, Status};
+use crate::error::{StoreError, TransitionOutcome};
+use crate::model::{Flow, FlowChange, FlowFilter, NewFlow, NewRecordEvent, Page, Status};
 
 pub const CAP_FLOWS_BY_AGENT: u32 = 20;
 
 pub const REASON_EXCLUSION_FLOW: &str = "fluxo_excluido";
 
-const COLUMNS: &str = "id, org_id, slug, nome, descricao, status, rascunho_fonte, revisao_atual,
+const COLUMNS: &str = "id, org_id, slug, name, description, status, draft_source, current_revision,
     version";
 
-pub struct Fluxos<'a>(pub(crate) &'a Store);
+pub struct Flows<'a>(pub(crate) &'a Store);
 
-impl Fluxos<'_> {
-    pub fn create(&self, org: OrgId, new: NewFlow) -> Resultado<Fluxo> {
+impl Flows<'_> {
+    pub fn create(&self, org: OrgId, new: NewFlow) -> TransitionOutcome<Flow> {
         validate_slug(&new.slug)?;
         validate_name(&new.name)?;
         let id = FlowId::generate();
@@ -27,8 +27,8 @@ impl Fluxos<'_> {
         let text_org = org.to_string();
         self.0.write(move |conn| {
             conn.execute(
-                "INSERT INTO fluxos
-                    (id, org_id, slug, nome, descricao, status, rascunho_fonte, revisao_atual, version)
+                "INSERT INTO flows
+                    (id, org_id, slug, name, description, status, draft_source, current_revision, version)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'active', ?6, NULL, 1)",
                 params![
                     text_id,
@@ -36,13 +36,13 @@ impl Fluxos<'_> {
                     new.slug,
                     new.name,
                     new.description,
-                    new.rascunho_fonte
+                    new.draft_source
                 ],
             )
             .map_err(|error| {
                 StoreError::from_write_with(
                     "slug",
-                    &[("nome", "nome"), ("descricao", "descricao")],
+                    &[("name", "name"), ("description", "description")],
                     error,
                 )
             })?;
@@ -51,27 +51,27 @@ impl Fluxos<'_> {
         self.get(org, id)
     }
 
-    pub fn get(&self, org: OrgId, id: FlowId) -> Resultado<Fluxo> {
+    pub fn get(&self, org: OrgId, id: FlowId) -> TransitionOutcome<Flow> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
             conn.query_row(
-                &format!("SELECT {COLUMNS} FROM fluxos WHERE org_id = ?1 AND id = ?2"),
+                &format!("SELECT {COLUMNS} FROM flows WHERE org_id = ?1 AND id = ?2"),
                 params![text_org, text_id],
                 row,
             )
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(located, "fluxo", &id.to_string())
+        super::require(located, "flow", &id.to_string())
     }
 
-    pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Option<Fluxo>> {
+    pub fn by_slug(&self, org: OrgId, slug: &str) -> TransitionOutcome<Option<Flow>> {
         let text_org = org.to_string();
         let text_slug = slug.to_owned();
         self.0.read(move |conn| {
             conn.query_row(
-                &format!("SELECT {COLUMNS} FROM fluxos WHERE org_id = ?1 AND slug = ?2"),
+                &format!("SELECT {COLUMNS} FROM flows WHERE org_id = ?1 AND slug = ?2"),
                 params![text_org, text_slug],
                 row,
             )
@@ -80,7 +80,12 @@ impl Fluxos<'_> {
         })
     }
 
-    pub fn list(&self, org: OrgId, filter: &FlowFilter, page: Page) -> Resultado<Vec<Fluxo>> {
+    pub fn list(
+        &self,
+        org: OrgId,
+        filter: &FlowFilter,
+        page: Page,
+    ) -> TransitionOutcome<Vec<Flow>> {
         let mut conditions = vec!["org_id = ?1".to_owned()];
         let mut values: Vec<rusqlite::types::Value> =
             vec![rusqlite::types::Value::Text(org.to_string())];
@@ -94,7 +99,7 @@ impl Fluxos<'_> {
         }
         values.push(rusqlite::types::Value::Integer(i64::from(page.limit)));
         let sql = format!(
-            "SELECT {COLUMNS} FROM fluxos WHERE {} ORDER BY id LIMIT ?{}",
+            "SELECT {COLUMNS} FROM flows WHERE {} ORDER BY id LIMIT ?{}",
             conditions.join(" AND "),
             values.len()
         );
@@ -109,11 +114,11 @@ impl Fluxos<'_> {
         })
     }
 
-    pub fn count_rows(&self, org: OrgId) -> Resultado<u64> {
+    pub fn count_rows(&self, org: OrgId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             conn.query_row(
-                "SELECT COUNT(*) FROM fluxos WHERE org_id = ?1",
+                "SELECT COUNT(*) FROM flows WHERE org_id = ?1",
                 params![text_org],
                 |row| column_u64(row, 0),
             )
@@ -127,15 +132,15 @@ impl Fluxos<'_> {
         id: FlowId,
         expected: u64,
         change: FlowChange,
-    ) -> Resultado<Fluxo> {
+    ) -> TransitionOutcome<Flow> {
         if change.status == Some(Status::Archived) {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "status",
-                reason: "o fluxo fica `active` ou `inactive`".to_owned(),
+                reason: "the flow is either `active` or `inactive`".to_owned(),
             }));
         }
-        if let Some(nome) = &change.name {
-            validate_name(nome)?;
+        if let Some(name) = &change.name {
+            validate_name(name)?;
         }
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -143,11 +148,11 @@ impl Fluxos<'_> {
         let expected_i64 = expected as i64;
         let changed = self.0.write(move |conn| {
             conn.execute(
-                "UPDATE fluxos
-                    SET nome = COALESCE(?3, nome),
-                        descricao = COALESCE(?4, descricao),
+                "UPDATE flows
+                    SET name = COALESCE(?3, name),
+                        description = COALESCE(?4, description),
                         status = COALESCE(?5, status),
-                        rascunho_fonte = COALESCE(?6, rascunho_fonte),
+                        draft_source = COALESCE(?6, draft_source),
                         version = version + 1
                   WHERE org_id = ?1 AND id = ?2 AND version = ?7",
                 params![
@@ -156,11 +161,11 @@ impl Fluxos<'_> {
                     change.name,
                     change.description,
                     status,
-                    change.rascunho_fonte,
+                    change.draft_source,
                     expected_i64
                 ],
             )
-            .map_err(|error| StoreError::from_write("nome", error))
+            .map_err(|error| StoreError::from_write("name", error))
         })?;
         if changed == 0 {
             return Err(self.conflict(org, id, expected));
@@ -168,7 +173,7 @@ impl Fluxos<'_> {
         self.get(org, id)
     }
 
-    pub fn delete(&self, org: OrgId, id: FlowId, force: bool) -> Resultado<u64> {
+    pub fn delete(&self, org: OrgId, id: FlowId, force: bool) -> TransitionOutcome<u64> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -176,7 +181,7 @@ impl Fluxos<'_> {
         self.0.write(move |conn| {
             let exists: Option<i64> = conn
                 .query_row(
-                    "SELECT 1 FROM fluxos WHERE org_id = ?1 AND id = ?2",
+                    "SELECT 1 FROM flows WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
                     |row| row.get(0),
                 )
@@ -184,26 +189,26 @@ impl Fluxos<'_> {
                 .map_err(StoreError::from)?;
             if exists.is_none() {
                 return Err(StoreError::Domain(DomainError::NotFound {
-                    entity: "fluxo",
+                    entity: "flow",
                     id: text_id.clone(),
                 }));
             }
             let active_list = active_executions_of_flow(conn, &text_org, &text_id)?;
             if !active_list.is_empty() && !force {
                 return Err(StoreError::Domain(DomainError::Conflict {
-                    entity: "fluxo",
+                    entity: "flow",
                     id: text_id.clone(),
                     reason: format!(
-                        "tem {} execução(ões) ativa(s) de atendimento; envie force=true para \
-                         abandoná-las e excluir",
+                        "it has {} active case execution(s); send force=true to \
+                         abandon them and delete",
                         active_list.len()
                     ),
                 }));
             }
             for (execution, case) in &active_list {
                 conn.execute(
-                    "UPDATE fluxo_execucoes
-                        SET status = 'abandonada', motivo_fim = ?3, finalizada_em = ?4,
+                    "UPDATE flow_executions
+                        SET status = 'abandoned', end_reason = ?3, completed_at = ?4,
                             version = version + 1
                       WHERE org_id = ?1 AND id = ?2",
                     params![text_org, execution, REASON_EXCLUSION_FLOW, now],
@@ -214,12 +219,12 @@ impl Fluxos<'_> {
                     &text_org,
                     case,
                     &NewRecordEvent {
-                        execucao_id: execution.parse::<ExecutionId>().ok(),
-                        tipo: RecordEventKind::ExecutionAbandoned,
-                        ator_tipo: EventActor::System,
-                        ator_ref: None,
+                        execution_id: execution.parse::<ExecutionId>().ok(),
+                        kind: RecordEventKind::ExecutionAbandoned,
+                        actor_kind: EventActor::System,
+                        actor_ref: None,
                         payload_json: format!("{{\"motivo\":\"{REASON_EXCLUSION_FLOW}\"}}"),
-                        chave_idempotencia: None,
+                        idempotency_key: None,
                     },
                     now,
                 )?;
@@ -229,7 +234,7 @@ impl Fluxos<'_> {
             }
 
             conn.execute(
-                "DELETE FROM fluxos WHERE org_id = ?1 AND id = ?2",
+                "DELETE FROM flows WHERE org_id = ?1 AND id = ?2",
                 params![text_org, text_id],
             )
             .map_err(StoreError::from)?;
@@ -237,14 +242,14 @@ impl Fluxos<'_> {
         })
     }
 
-    pub fn release(&self, org: OrgId, agent: AgentId, flow: FlowId) -> Resultado<()> {
+    pub fn release(&self, org: OrgId, agent: AgentId, flow: FlowId) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         let text_flow = flow.to_string();
         self.0.write(move |conn| {
-            belongs(conn, "fluxos", "fluxo", &text_org, &text_flow)?;
-            belongs(conn, "agents", "agente", &text_org, &text_agent)?;
+            belongs(conn, "flows", "flow", &text_org, &text_flow)?;
+            belongs(conn, "agents", "agent", &text_org, &text_agent)?;
             if permission_exists(conn, &text_org, &text_agent, &text_flow)? {
                 return Ok(());
             }
@@ -253,7 +258,7 @@ impl Fluxos<'_> {
                 return Err(cap_error(agent, current_rows.saturating_add(1)));
             }
             conn.execute(
-                "INSERT INTO agente_fluxos (org_id, agent_id, fluxo_id, liberado_em)
+                "INSERT INTO agent_flows (org_id, agent_id, flow_id, released_at)
                  VALUES (?1, ?2, ?3, ?4)",
                 params![text_org, text_agent, text_flow, now],
             )
@@ -262,7 +267,7 @@ impl Fluxos<'_> {
         })
     }
 
-    pub fn revoke(&self, org: OrgId, agent: AgentId, flow: FlowId) -> Resultado<()> {
+    pub fn revoke(&self, org: OrgId, agent: AgentId, flow: FlowId) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_agent = agent.to_string();
@@ -270,8 +275,8 @@ impl Fluxos<'_> {
         self.0.write(move |conn| {
             let deleted_rows = conn
                 .execute(
-                    "DELETE FROM agente_fluxos
-                      WHERE org_id = ?1 AND agent_id = ?2 AND fluxo_id = ?3",
+                    "DELETE FROM agent_flows
+                      WHERE org_id = ?1 AND agent_id = ?2 AND flow_id = ?3",
                     params![text_org, text_agent, text_flow],
                 )
                 .map_err(StoreError::from)?;
@@ -282,14 +287,14 @@ impl Fluxos<'_> {
         })
     }
 
-    pub fn list_from_agent(&self, org: OrgId, agent: AgentId) -> Resultado<Vec<Fluxo>> {
+    pub fn list_from_agent(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<Vec<Flow>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
-                "SELECT {COLUMNS} FROM fluxos
+                "SELECT {COLUMNS} FROM flows
                   WHERE org_id = ?1
-                    AND id IN (SELECT fluxo_id FROM agente_fluxos
+                    AND id IN (SELECT flow_id FROM agent_flows
                                 WHERE org_id = ?1 AND agent_id = ?2)
                   ORDER BY slug"
             ))?;
@@ -302,14 +307,14 @@ impl Fluxos<'_> {
         })
     }
 
-    pub fn list_agents_of_flow(&self, org: OrgId, flow: FlowId) -> Resultado<Vec<AgentId>> {
+    pub fn list_agents_of_flow(&self, org: OrgId, flow: FlowId) -> TransitionOutcome<Vec<AgentId>> {
         self.get(org, flow)?;
         let text_org = org.to_string();
         let text_flow = flow.to_string();
         self.0.read(move |conn| {
             let mut statement = conn.prepare(
-                "SELECT agent_id FROM agente_fluxos
-                  WHERE org_id = ?1 AND fluxo_id = ?2
+                "SELECT agent_id FROM agent_flows
+                  WHERE org_id = ?1 AND flow_id = ?2
                   ORDER BY agent_id",
             )?;
             let rows = statement.query_map(params![text_org, text_flow], |row| {
@@ -329,7 +334,7 @@ impl Fluxos<'_> {
         agent: AgentId,
         expected: u64,
         flows: &[FlowId],
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         let mut unique: Vec<FlowId> = Vec::new();
         for flow in flows {
             if !unique.contains(flow) {
@@ -359,23 +364,23 @@ impl Fluxos<'_> {
                 return Err(conflict_or_missing(
                     conn,
                     "agents",
-                    "agente",
+                    "agent",
                     &text_agent,
                     &text_org,
                     expected,
                 ));
             }
             for text_flow in &texts {
-                belongs(conn, "fluxos", "fluxo", &text_org, text_flow)?;
+                belongs(conn, "flows", "flow", &text_org, text_flow)?;
             }
             conn.execute(
-                "DELETE FROM agente_fluxos WHERE org_id = ?1 AND agent_id = ?2",
+                "DELETE FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2",
                 params![text_org, text_agent],
             )
             .map_err(StoreError::from)?;
             for text_flow in &texts {
                 conn.execute(
-                    "INSERT INTO agente_fluxos (org_id, agent_id, fluxo_id, liberado_em)
+                    "INSERT INTO agent_flows (org_id, agent_id, flow_id, released_at)
                      VALUES (?1, ?2, ?3, ?4)",
                     params![text_org, text_agent, text_flow, now],
                 )
@@ -391,14 +396,14 @@ impl Fluxos<'_> {
         self.0
             .read(move |conn| {
                 Ok(conflict_or_missing(
-                    conn, "fluxos", "fluxo", &text_id, &text_org, expected,
+                    conn, "flows", "flow", &text_id, &text_org, expected,
                 ))
             })
             .unwrap_or_else(|error| error)
     }
 }
 
-fn validate_slug(slug: &str) -> Resultado<()> {
+fn validate_slug(slug: &str) -> TransitionOutcome<()> {
     let size = slug.chars().count();
     let mut characters = slug.chars();
     let valid = (2..=64).contains(&size)
@@ -413,17 +418,17 @@ fn validate_slug(slug: &str) -> Resultado<()> {
     } else {
         Err(StoreError::Domain(DomainError::Validation {
             field: "slug",
-            reason: "use minúsculas, números e `_`, começando por letra, com 2 a 64 caracteres"
+            reason: "use lowercase letters, digits and `_`, starting with a letter, with 2 to 64 characters"
                 .to_owned(),
         }))
     }
 }
 
-fn validate_name(nome: &str) -> Resultado<()> {
-    if nome.trim().is_empty() {
+fn validate_name(name: &str) -> TransitionOutcome<()> {
+    if name.trim().is_empty() {
         return Err(StoreError::Domain(DomainError::Validation {
-            field: "nome",
-            reason: "não pode ficar vazio".to_owned(),
+            field: "name",
+            reason: "cannot be empty".to_owned(),
         }));
     }
     Ok(())
@@ -437,10 +442,15 @@ fn cap_error(agent: AgentId, requests: u32) -> StoreError {
     })
 }
 
-fn permission_exists(conn: &Connection, org: &str, agent: &str, flow: &str) -> Resultado<bool> {
+fn permission_exists(
+    conn: &Connection,
+    org: &str,
+    agent: &str,
+    flow: &str,
+) -> TransitionOutcome<bool> {
     let exists: Option<i64> = conn
         .query_row(
-            "SELECT 1 FROM agente_fluxos WHERE org_id = ?1 AND agent_id = ?2 AND fluxo_id = ?3",
+            "SELECT 1 FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2 AND flow_id = ?3",
             params![org, agent, flow],
             |row| row.get(0),
         )
@@ -449,10 +459,10 @@ fn permission_exists(conn: &Connection, org: &str, agent: &str, flow: &str) -> R
     Ok(exists.is_some())
 }
 
-fn count_permissions(conn: &Connection, org: &str, agent: &str) -> Resultado<u32> {
+fn count_permissions(conn: &Connection, org: &str, agent: &str) -> TransitionOutcome<u32> {
     let total: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM agente_fluxos WHERE org_id = ?1 AND agent_id = ?2",
+            "SELECT COUNT(*) FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2",
             params![org, agent],
             |row| row.get(0),
         )
@@ -464,12 +474,12 @@ fn active_executions_of_flow(
     conn: &Connection,
     org: &str,
     flow: &str,
-) -> Resultado<Vec<(String, String)>> {
+) -> TransitionOutcome<Vec<(String, String)>> {
     let mut statement = conn
         .prepare(
-            "SELECT id, ficha_id FROM fluxo_execucoes
-              WHERE org_id = ?1 AND fluxo_id = ?2 AND status = 'ativa'
-              ORDER BY iniciada_em",
+            "SELECT id, case_id FROM flow_executions
+              WHERE org_id = ?1 AND flow_id = ?2 AND status = 'active'
+              ORDER BY started_at",
         )
         .map_err(StoreError::from)?;
     let rows = statement
@@ -484,7 +494,12 @@ fn active_executions_of_flow(
     Ok(active_list)
 }
 
-fn agent_version_advances(conn: &Connection, org: &str, agent: &str, now: i64) -> Resultado<()> {
+fn agent_version_advances(
+    conn: &Connection,
+    org: &str,
+    agent: &str,
+    now: i64,
+) -> TransitionOutcome<()> {
     conn.execute(
         "UPDATE agents SET version = version + 1, updated_at = ?3
           WHERE org_id = ?1 AND id = ?2",
@@ -494,18 +509,18 @@ fn agent_version_advances(conn: &Connection, org: &str, agent: &str, now: i64) -
     Ok(())
 }
 
-fn row(row: &Row<'_>) -> rusqlite::Result<Fluxo> {
-    Ok(Fluxo {
+fn row(row: &Row<'_>) -> rusqlite::Result<Flow> {
+    Ok(Flow {
         id: column_id(row, 0)?,
         org_id: column_id(row, 1)?,
         slug: row.get(2)?,
         name: row.get(3)?,
         description: row.get(4)?,
         status: column_status(row, 5)?,
-        rascunho_fonte: row.get(6)?,
-        revisao_atual: row
+        draft_source: row.get(6)?,
+        current_revision: row
             .get::<_, Option<i64>>(7)?
-            .map(|numero| numero.max(0) as u64),
+            .map(|number| number.max(0) as u64),
         version: column_u64(row, 8)?,
     })
 }

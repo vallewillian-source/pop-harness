@@ -33,8 +33,8 @@ import "../styles/why-panel.css";
 
 type Props = {
     opened: boolean;
-    numero: number | null;
-    turno: TestTurn | null;
+    number: number | null;
+    turn: TestTurn | null;
     updating: boolean;
     errorRead: string | null;
     onClose: () => void;
@@ -43,15 +43,15 @@ type Props = {
 
 export function PanelWhy({
     opened: isOpen,
-    numero,
-    turno,
+    number,
+    turn,
     updating,
     errorRead,
     onClose,
     onTryNew,
 }: Props) {
     const { translate: t } = useI18n();
-    const title = numero !== null ? t("testChat.panelTitle", { number: numero }) : t("testChat.panelTitleNoNumber");
+    const title = number !== null ? t("testChat.panelTitle", { number: number }) : t("testChat.panelTitleNoNumber");
     return (
         <SofaDrawer
             open={isOpen}
@@ -77,35 +77,35 @@ export function PanelWhy({
                         {t("testChat.panelRefreshing")}
                     </p>
                 )}
-                {turno === null ? (
+                {turn === null ? (
                     <p className="poph-why__empty">{t("testChat.panelEmpty")}</p>
                 ) : (
-                    <ContentTurn turno={turno} numero={numero} />
+                    <ContentTurn turn={turn} number={number} />
                 )}
             </div>
         </SofaDrawer>
     );
 }
 
-function ContentTurn({ turno, numero }: { turno: TestTurn; numero: number | null }) {
+function ContentTurn({ turn, number }: { turn: TestTurn; number: number | null }) {
     const { translate: t } = useI18n();
-    const jev = readTurnJev(turno.jev);
-    const recovered = readTurnRetrieved(turno.retrieved);
-    const tools = readTurnTools(turno.tools);
-    const calls = readToolCalls(turno.tool_calls);
-    const times = readTurnTimings(turno.timings);
-    const duration = turnDuration(turno.started_at, turno.finished_at, times);
+    const jev = readTurnJev(turn.jev);
+    const recovered = readTurnRetrieved(turn.retrieved);
+    const tools = readTurnTools(turn.tools);
+    const calls = readToolCalls(turn.tool_calls);
+    const times = readTurnTimings(turn.timings);
+    const duration = turnDuration(turn.started_at, turn.finished_at, times);
 
     return (
         <>
-            <HeaderTurn numero={numero} turno={turno} duration={duration} />
+            <HeaderTurn number={number} turn={turn} duration={duration} />
 
-            {turno.error && (
-                <section className="poph-why__section" aria-labelledby="porque-erro">
-                    <h3 id="porque-erro" className="poph-why__title">
+            {turn.error && (
+                <section className="poph-why__section" aria-labelledby="why-erro">
+                    <h3 id="why-erro" className="poph-why__title">
                         {t("testChat.panelErrorSection")}
                     </h3>
-                    <p className="poph-why__error">{turno.error}</p>
+                    <p className="poph-why__error">{turn.error}</p>
                 </section>
             )}
 
@@ -118,37 +118,37 @@ function ContentTurn({ turno, numero }: { turno: TestTurn; numero: number | null
 }
 
 function HeaderTurn({
-    numero,
-    turno,
+    number,
+    turn,
     duration,
 }: {
-    numero: number | null;
-    turno: TestTurn;
+    number: number | null;
+    turn: TestTurn;
     duration: number | null;
 }) {
     const { translate: t, formatDateTime } = useI18n();
-    const entry = turno.input_tokens ?? null;
-    const saida = turno.output_tokens ?? null;
-    const measured = (entry ?? 0) + (saida ?? 0) > 0;
-    const total = measured ? (entry ?? 0) + (saida ?? 0) : null;
+    const entry = turn.input_tokens ?? null;
+    const output = turn.output_tokens ?? null;
+    const measured = (entry ?? 0) + (output ?? 0) > 0;
+    const total = measured ? (entry ?? 0) + (output ?? 0) : null;
     return (
-        <section className="poph-why__section" aria-labelledby="porque-cabecalho">
-            <h3 id="porque-cabecalho" className="poph-why__title">
+        <section className="poph-why__section" aria-labelledby="why-cabecalho">
+            <h3 id="why-cabecalho" className="poph-why__title">
                 {t("testChat.panelSummary")}
             </h3>
             <dl className="poph-why__summary">
                 <div>
                     <dt>{t("testChat.fieldTurn")}</dt>
-                    <dd>{numero !== null ? t("testChat.turnNumber", { number: numero }) : t("testChat.notRecorded")}</dd>
+                    <dd>{number !== null ? t("testChat.turnNumber", { number: number }) : t("testChat.notRecorded")}</dd>
                 </div>
                 <div>
                     <dt>{t("testChat.fieldState")}</dt>
-                    <dd>{turnStateLabel(turno.state)}</dd>
+                    <dd>{turnStateLabel(turn.state)}</dd>
                 </div>
                 <div>
                     <dt>{t("testChat.fieldStart")}</dt>
                     <dd>
-                        <time dateTime={new Date(turno.started_at).toISOString()}>{formatDateTime(turno.started_at)}</time>
+                        <time dateTime={new Date(turn.started_at).toISOString()}>{formatDateTime(turn.started_at)}</time>
                     </dd>
                 </div>
                 <div>
@@ -156,7 +156,7 @@ function HeaderTurn({
                     <dd>
                         {duration !== null
                             ? formatMs(duration)
-                            : turno.state === "running"
+                            : turn.state === "running"
                               ? t("testChat.durationRunning")
                               : t("testChat.durationNotRecorded")}
                     </dd>
@@ -169,13 +169,13 @@ function HeaderTurn({
                             : t("testChat.tokensBreakdown", {
                                   total: formatTokens(total),
                                   input: formatTokens(entry),
-                                  output: formatTokens(saida),
+                                  output: formatTokens(output),
                               })}
                     </dd>
                 </div>
                 <div>
                     <dt>{t("testChat.fieldCost")}</dt>
-                    <dd>{formatCostMicros(turno.cost_micros ?? null)}</dd>
+                    <dd>{formatCostMicros(turn.cost_micros ?? null)}</dd>
                 </div>
             </dl>
         </section>
@@ -185,8 +185,8 @@ function HeaderTurn({
 function SectionJev({ jev }: { jev: TurnJev | null }) {
     const { translate: t } = useI18n();
     return (
-        <section className="poph-why__section" aria-labelledby="porque-jev">
-            <h3 id="porque-jev" className="poph-why__title">
+        <section className="poph-why__section" aria-labelledby="why-jev">
+            <h3 id="why-jev" className="poph-why__title">
                 {t("testChat.sectionJev")}
             </h3>
             {jev === null ? (
@@ -215,10 +215,10 @@ function SectionJev({ jev }: { jev: TurnJev | null }) {
                                 <dd>
                                     {jev.call.total !== null || jev.call.tokens !== null
                                         ? `${formatTokens(jev.call.total ?? jev.call.tokens)}${
-                                              jev.call.input !== null || jev.call.saida !== null
+                                              jev.call.input !== null || jev.call.output !== null
                                                   ? ` ${t("testChat.tokensBreakdownOnly", {
                                                         input: formatTokens(jev.call.input),
-                                                        output: formatTokens(jev.call.saida),
+                                                        output: formatTokens(jev.call.output),
                                                     })}`
                                                   : ""
                                           }`
@@ -235,13 +235,13 @@ function SectionJev({ jev }: { jev: TurnJev | null }) {
                     )}
 
                     {jev.decisions.length === 0 && <p className="poph-why__empty">{t("testChat.jevNoDecisions")}</p>}
-                    {jev.decisions.map((decisao, index) => (
-                        <CardGate key={`${decisao.gate}-${index}`} decisao={decisao} />
+                    {jev.decisions.map((decision, index) => (
+                        <CardGate key={`${decision.gate}-${index}`} decision={decision} />
                     ))}
 
                     {jev.review && (
-                        <article className="poph-why__card" aria-labelledby="porque-g6">
-                            <h4 id="porque-g6" className="poph-why__subtitle">
+                        <article className="poph-why__card" aria-labelledby="why-g6">
+                            <h4 id="why-g6" className="poph-why__subtitle">
                                 {t("testChat.g6Title")}
                             </h4>
                             <dl className="poph-why__lines">
@@ -278,48 +278,48 @@ function SectionJev({ jev }: { jev: TurnJev | null }) {
     );
 }
 
-function CardGate({ decisao }: { decisao: GateDecision }) {
+function CardGate({ decision }: { decision: GateDecision }) {
     const { translate: t } = useI18n();
-    const id = `porque-gate-${decisao.gate}-${decisao.choice ?? "sem"}`;
+    const id = `why-gate-${decision.gate}-${decision.choice ?? "none"}`;
     return (
         <article className="poph-why__card" aria-labelledby={id}>
             <h4 id={id} className="poph-why__subtitle">
-                {gateTitle(decisao.gate)}
+                {gateTitle(decision.gate)}
             </h4>
             <dl className="poph-why__lines">
                 <div>
                     <dt>{t("testChat.fieldChosen")}</dt>
-                    <dd>{decisao.choice ?? t("testChat.none")}</dd>
+                    <dd>{decision.choice ?? t("testChat.none")}</dd>
                 </div>
                 <div>
                     <dt>{t("testChat.fieldJevChoice")}</dt>
-                    <dd>{decisao.jevChoice ?? t("testChat.notRecorded")}</dd>
+                    <dd>{decision.jevChoice ?? t("testChat.notRecorded")}</dd>
                 </div>
                 <div>
                     <dt>{t("testChat.fieldOrigin")}</dt>
-                    <dd>{originLabel(decisao.origin)}</dd>
+                    <dd>{originLabel(decision.origin)}</dd>
                 </div>
                 <div>
                     <dt>{t("testChat.fieldConfidence")}</dt>
-                    <dd>{formatConfidence(decisao.confidence)}</dd>
+                    <dd>{formatConfidence(decision.confidence)}</dd>
                 </div>
                 <div>
                     <dt>{t("testChat.fieldMargin")}</dt>
-                    <dd>{formatMargin(decisao.margin)}</dd>
+                    <dd>{formatMargin(decision.margin)}</dd>
                 </div>
-                {decisao.motivo && (
+                {decision.reason && (
                     <div>
                         <dt>{t("testChat.fieldReason")}</dt>
-                        <dd>{decisao.motivo}</dd>
+                        <dd>{decision.reason}</dd>
                     </div>
                 )}
                 <div>
                     <dt>{t("testChat.fieldBatchTime")}</dt>
-                    <dd>{formatMs(decisao.ms)}</dd>
+                    <dd>{formatMs(decision.ms)}</dd>
                 </div>
                 <div>
                     <dt>{t("testChat.fieldBatchTokens")}</dt>
-                    <dd>{formatTokens(decisao.tokens)}</dd>
+                    <dd>{formatTokens(decision.tokens)}</dd>
                 </div>
             </dl>
         </article>
@@ -328,13 +328,13 @@ function CardGate({ decisao }: { decisao: GateDecision }) {
 
 function SectionRecovered({ recovered }: { recovered: TurnRetrieved }) {
     const { translate: t, formatNumber } = useI18n();
-    const vazio = recovered.excerpts.length === 0 && recovered.products.length === 0;
+    const empty = recovered.excerpts.length === 0 && recovered.products.length === 0;
     return (
-        <section className="poph-why__section" aria-labelledby="porque-recuperados">
-            <h3 id="porque-recuperados" className="poph-why__title">
+        <section className="poph-why__section" aria-labelledby="why-recuperados">
+            <h3 id="why-recuperados" className="poph-why__title">
                 {t("testChat.sectionRetrieved")}
             </h3>
-            {vazio ? (
+            {empty ? (
                 <p className="poph-why__empty">{t("testChat.retrievedEmpty")}</p>
             ) : (
                 <>
@@ -343,7 +343,7 @@ function SectionRecovered({ recovered }: { recovered: TurnRetrieved }) {
                             <h4 className="poph-why__subtitle">{t("testChat.subheadingKnowledge")}</h4>
                             <ul className="poph-why__list">
                                 {recovered.excerpts.map((passage, index) => (
-                                    <li key={`${passage.item ?? "trecho"}-${index}`} className="poph-why__item">
+                                    <li key={`${passage.item ?? "passage"}-${index}`} className="poph-why__item">
                                         <strong>{passage.title}</strong>
                                         <span className="poph-why__meta">
                                             {t("testChat.snippetMeta", {
@@ -358,10 +358,10 @@ function SectionRecovered({ recovered }: { recovered: TurnRetrieved }) {
                                                           }),
                                             })}
                                         </span>
-                                        {passage.texto && (
+                                        {passage.text && (
                                             <details>
                                                 <summary>{t("testChat.showSnippetText")}</summary>
-                                                <p className="poph-why__passage">{passage.texto}</p>
+                                                <p className="poph-why__passage">{passage.text}</p>
                                             </details>
                                         )}
                                     </li>
@@ -379,8 +379,8 @@ function SectionRecovered({ recovered }: { recovered: TurnRetrieved }) {
                                         formatPriceCents(product.priceCents) ??
                                         t("testChat.priceNotRecorded");
                                     return (
-                                        <li key={`${product.product ?? "produto"}-${index}`} className="poph-why__item">
-                                            <strong>{product.nome}</strong>
+                                        <li key={`${product.product ?? "product"}-${index}`} className="poph-why__item">
+                                            <strong>{product.name}</strong>
                                             <span className="poph-why__meta">
                                                 {t("testChat.productPriceSeen", { price })}
                                                 {product.unit ? ` · ${product.unit}` : ""}
@@ -413,14 +413,14 @@ function SectionTools({
     const { translate: t } = useI18n();
     const onlyNames = calls.length === 0 && namesOld.length > 0;
     return (
-        <section className="poph-why__section" aria-labelledby="porque-ferramentas">
-            <h3 id="porque-ferramentas" className="poph-why__title">
+        <section className="poph-why__section" aria-labelledby="why-ferramentas">
+            <h3 id="why-ferramentas" className="poph-why__title">
                 {t("testChat.sectionTools")}
             </h3>
             {calls.length > 0 && (
                 <ol className="poph-why__list" aria-label={t("testChat.toolCallsLabel")}>
                     {calls.map((call, index) => (
-                        <CallTool key={`${call.round ?? "r"}-${call.ordem ?? index}`} call={call} />
+                        <CallTool key={`${call.round ?? "r"}-${call.order ?? index}`} call={call} />
                     ))}
                 </ol>
             )}
@@ -429,8 +429,8 @@ function SectionTools({
                     <p className="poph-why__note">{t("testChat.legacyToolNote")}</p>
                     <ul className="poph-why__list">
                         {countTools(namesOld).map((item) => (
-                            <li key={item.nome} className="poph-why__item">
-                                <strong>{item.nome}</strong>
+                            <li key={item.name} className="poph-why__item">
+                                <strong>{item.name}</strong>
                                 <span className="poph-why__meta">
                                     {item.times === 1
                                         ? t("testChat.toolCalledOnce")
@@ -451,32 +451,32 @@ function SectionTools({
 
 function CallTool({ call }: { call: ToolCall }) {
     const { translate: t, formatNumber } = useI18n();
-    const refused = call.estado === "recusada";
+    const refused = call.state === "refused";
     const stateLabel =
-        call.estado === "executada"
+        call.state === "executed"
             ? t("testChat.toolStateExecuted")
             : refused
               ? t("testChat.toolStateRejected")
               : t("testChat.toolStateUnrecorded");
-    const tom = call.estado === "executada" ? "success" : refused ? "attention" : "muted";
+    const tone = call.state === "executed" ? "success" : refused ? "attention" : "muted";
     const round =
         call.round === null
             ? t("testChat.roundUnrecorded")
             : t("testChat.roundNumber", { number: formatNumber(call.round + 1) });
-    const ordem = call.ordem === null ? "" : t("testChat.callOrder", { number: formatNumber(call.ordem) });
+    const order = call.order === null ? "" : t("testChat.callOrder", { number: formatNumber(call.order) });
     return (
         <li className={`poph-why__item poph-why__call${refused ? " poph-why__call--refused" : ""}`}>
             <div className="poph-why__header-call">
-                <strong>{call.nome}</strong>
-                <SofaStatusIndicator tone={tom}>{stateLabel}</SofaStatusIndicator>
+                <strong>{call.name}</strong>
+                <SofaStatusIndicator tone={tone}>{stateLabel}</SofaStatusIndicator>
             </div>
             <span className="poph-why__meta">
                 {round}
-                {ordem}
+                {order}
             </span>
             {refused && (
                 <p className="poph-why__reason">
-                    {t("testChat.rejectedReason", { reason: refusalReasonLabel(call.motivo) })}
+                    {t("testChat.rejectedReason", { reason: refusalReasonLabel(call.reason) })}
                 </p>
             )}
             <dl className="poph-why__lines">
@@ -493,7 +493,7 @@ function CallTool({ call }: { call: ToolCall }) {
                             <pre
                                 className="poph-why__text"
                                 tabIndex={0}
-                                aria-label={t("testChat.argumentsLabel", { name: call.nome })}
+                                aria-label={t("testChat.argumentsLabel", { name: call.name })}
                             >
                                 {formatToolContent(call.arguments)}
                             </pre>
@@ -503,15 +503,15 @@ function CallTool({ call }: { call: ToolCall }) {
                 <div>
                     <dt>{refused ? t("testChat.fieldErrorToModel") : t("testChat.fieldResult")}</dt>
                     <dd>
-                        {call.resultado === null ? (
+                        {call.result === null ? (
                             t("testChat.notRecorded")
                         ) : (
                             <pre
                                 className="poph-why__text"
                                 tabIndex={0}
-                                aria-label={t("testChat.resultLabel", { name: call.nome })}
+                                aria-label={t("testChat.resultLabel", { name: call.name })}
                             >
-                                {formatToolContent(call.resultado)}
+                                {formatToolContent(call.result)}
                             </pre>
                         )}
                     </dd>
@@ -525,8 +525,8 @@ function SectionTimes({ timings: times }: { timings: TurnTimings | null }) {
     const { translate: t } = useI18n();
     if (times === null) {
         return (
-            <section className="poph-why__section" aria-labelledby="porque-tempos">
-                <h3 id="porque-tempos" className="poph-why__title">
+            <section className="poph-why__section" aria-labelledby="why-tempos">
+                <h3 id="why-tempos" className="poph-why__title">
                     {t("testChat.sectionTimes")}
                 </h3>
                 <p className="poph-why__empty">{t("testChat.timesEmpty")}</p>
@@ -541,23 +541,23 @@ function SectionTimes({ timings: times }: { timings: TurnTimings | null }) {
         { label: t("testChat.timeTotal"), ms: total },
     ];
     return (
-        <section className="poph-why__section" aria-labelledby="porque-tempos">
-            <h3 id="porque-tempos" className="poph-why__title">
+        <section className="poph-why__section" aria-labelledby="why-tempos">
+            <h3 id="why-tempos" className="poph-why__title">
                 {t("testChat.sectionTimes")}
             </h3>
             <ul className="poph-why__list">
-                {steps.map((etapa) => (
-                    <li key={etapa.label} className="poph-why__item poph-why__time">
-                        <span>{etapa.label}</span>
-                        <span className="poph-why__meta">{formatMs(etapa.ms)}</span>
-                        {etapa.ms !== null && total !== null && total > 0 && (
+                {steps.map((step) => (
+                    <li key={step.label} className="poph-why__item poph-why__time">
+                        <span>{step.label}</span>
+                        <span className="poph-why__meta">{formatMs(step.ms)}</span>
+                        {step.ms !== null && total !== null && total > 0 && (
                             <progress
                                 className="poph-why__bar"
                                 max={total}
-                                value={Math.min(etapa.ms, total)}
+                                value={Math.min(step.ms, total)}
                                 aria-label={t("testChat.timeBarLabel", {
-                                    label: etapa.label,
-                                    value: formatMs(etapa.ms),
+                                    label: step.label,
+                                    value: formatMs(step.ms),
                                     total: formatMs(total),
                                 })}
                             />
@@ -572,7 +572,7 @@ function SectionTimes({ timings: times }: { timings: TurnTimings | null }) {
                 </div>
                 <div>
                     <dt>{t("testChat.fieldModel")}</dt>
-                    <dd>{times.modelo ?? t("testChat.notRecorded")}</dd>
+                    <dd>{times.model ?? t("testChat.notRecorded")}</dd>
                 </div>
                 <div>
                     <dt>{t("testChat.fieldEndReason")}</dt>

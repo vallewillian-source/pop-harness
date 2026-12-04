@@ -1,0 +1,11 @@
+Lists the org instructions (one record per agent that already has instructions)
+
+Usage: poph instructions list [OPTIONS]
+
+Options:
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --limit <LIMIT>  How many records to fetch (1 to 200) [default: 50]
+      --json           JSON output (stable format)
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

@@ -15,34 +15,32 @@ const RETRY_WAIT: Duration = Duration::from_millis(500);
 #[derive(Clone, Debug)]
 pub struct JevClientConfig {
     pub url_base: String,
-    pub modelo: String,
+    pub model: String,
     pub timeout: Duration,
-    pub retentativas: u32,
-    chave: Secret,
+    pub retries: u32,
+    key: Secret,
 }
 
 impl JevClientConfig {
-    pub fn from_config(jev: &JevConfig, chave: Secret) -> Result<Self, JevError> {
-        if chave.expose().trim().is_empty() {
+    pub fn from_config(jev: &JevConfig, key: Secret) -> Result<Self, JevError> {
+        if key.expose().trim().is_empty() {
             return Err(JevError::MissingKey);
         }
         let url_base = jev.url_base.trim_end_matches('/').to_owned();
         if !(url_base.starts_with("http://") || url_base.starts_with("https://")) {
             return Err(JevError::InvalidConfiguration(
-                "o endereço do Jev deve começar com http:// ou https://".to_owned(),
+                "the Jev address must start with http:// or https://".to_owned(),
             ));
         }
         if jev.model.trim().is_empty() {
-            return Err(JevError::InvalidConfiguration(
-                "modelo do Jev vazio".to_owned(),
-            ));
+            return Err(JevError::InvalidConfiguration("empty Jev model".to_owned()));
         }
         Ok(Self {
             url_base,
-            modelo: jev.model.clone(),
+            model: jev.model.clone(),
             timeout: Duration::from_secs(u64::from(jev.timeout_seconds.max(1))),
-            retentativas: jev.retries,
-            chave,
+            retries: jev.retries,
+            key,
         })
     }
 
@@ -58,16 +56,16 @@ impl JevClientConfig {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct JevRequest {
-    pub estado: Value,
-    pub modelo: String,
+    pub state: Value,
+    pub model: String,
     pub questions: BTreeMap<String, Question>,
 }
 
 impl JevRequest {
     pub fn to_json(&self) -> Value {
         json!({
-            "state": self.estado,
-            "model": self.modelo,
+            "state": self.state,
+            "model": self.model,
             "questions": self.questions,
         })
     }
@@ -120,10 +118,7 @@ fn build_http(
     let mut builder = reqwest::Client::builder().timeout(config.timeout);
     if let Some(der) = extra_root {
         let certificate = reqwest::Certificate::from_der(der).map_err(|error| {
-            JevError::InvalidConfiguration(format!(
-                "raiz de confiança inválida: {}",
-                error.without_url()
-            ))
+            JevError::InvalidConfiguration(format!("invalid trust root: {}", error.without_url()))
         })?;
         builder = builder.add_root_certificate(certificate);
     }
@@ -137,10 +132,10 @@ impl JevTransport for JevClient {
         Box::pin(async move {
             let inner = Arc::clone(&self.0);
             let body = serde_json::to_vec(&request.to_json()).map_err(|error| {
-                JevError::InvalidResponse(format!("não consegui montar o corpo: {error}"))
+                JevError::InvalidResponse(format!("could not build the body: {error}"))
             })?;
             let mut last: Option<JevError> = None;
-            for attempt in 0..=inner.config.retentativas {
+            for attempt in 0..=inner.config.retries {
                 if attempt > 0 {
                     tokio::time::sleep(RETRY_WAIT).await;
                 }
@@ -149,15 +144,15 @@ impl JevTransport for JevClient {
                     Ok(batch) => return Ok(batch),
                     Err(error) => {
                         inner.metrics.jev_errors.increment(1);
-                        if !error.is_transient() || attempt == inner.config.retentativas {
+                        if !error.is_transient() || attempt == inner.config.retries {
                             return Err(error);
                         }
-                        tracing::debug!("erro" = %error, "Jev falhou; tentando de novo");
+                        tracing::debug!(error = %error, "Jev failed; retrying");
                         last = Some(error);
                     }
                 }
             }
-            Err(last.unwrap_or_else(|| JevError::Network("sem resposta do Jev".to_owned())))
+            Err(last.unwrap_or_else(|| JevError::Network("no response from the Jev".to_owned())))
         })
     }
 }
@@ -169,7 +164,7 @@ async fn send_once(inner: &Inner, body: &[u8]) -> Result<BatchResponse, JevError
         .header(CONTENT_TYPE, "application/json")
         .header(
             AUTHORIZATION,
-            format!("Bearer {}", inner.config.chave.expose()),
+            format!("Bearer {}", inner.config.key.expose()),
         )
         .body(body.to_vec())
         .send()
@@ -189,15 +184,15 @@ async fn send_once(inner: &Inner, body: &[u8]) -> Result<BatchResponse, JevError
     if !code.is_success() {
         return Err(JevError::Status {
             code: code.as_u16(),
-            motivo: code.canonical_reason().unwrap_or("sem motivo").to_owned(),
+            reason: code.canonical_reason().unwrap_or("no reason").to_owned(),
         });
     }
-    let texto = reply
+    let text = reply
         .text()
         .await
         .map_err(|error| JevError::Network(error.without_url().to_string()))?;
-    let parsed: Value = serde_json::from_str(&texto)
-        .map_err(|error| JevError::InvalidResponse(format!("JSON inválido: {error}")))?;
+    let parsed: Value = serde_json::from_str(&text)
+        .map_err(|error| JevError::InvalidResponse(format!("invalid JSON: {error}")))?;
     BatchResponse::from_json(&parsed)
 }
 
@@ -221,8 +216,8 @@ fn tls_failure_detail(error: &dyn std::error::Error) -> Option<String> {
         causes.push(cause.to_string());
         current = cause.source();
     }
-    let marked = |texto: &String| {
-        let lower = texto.to_ascii_lowercase();
+    let marked = |text: &String| {
+        let lower = text.to_ascii_lowercase();
         TLS_MARKERS.iter().any(|marker| lower.contains(marker))
     };
     if !causes.iter().any(marked) {
@@ -231,9 +226,9 @@ fn tls_failure_detail(error: &dyn std::error::Error) -> Option<String> {
     let detail = causes
         .iter()
         .rev()
-        .find(|texto| marked(texto))
+        .find(|text| marked(text))
         .map(String::as_str)
-        .unwrap_or("handshake TLS recusado");
+        .unwrap_or("TLS handshake refused");
     let no_breaks: String = detail
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -252,8 +247,8 @@ pub struct FakeJev {
 
 impl std::fmt::Debug for FakeJev {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("JevFalso")
-            .field("chamadas", &self.calls.load(Ordering::SeqCst))
+        f.debug_struct("FakeJev")
+            .field("calls", &self.calls.load(Ordering::SeqCst))
             .finish_non_exhaustive()
     }
 }

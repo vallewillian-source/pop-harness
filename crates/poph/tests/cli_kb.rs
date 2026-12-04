@@ -9,7 +9,7 @@ const CIPHER_SENTINEL: &str = "SENTINELA-CIFRA-hr17";
 const LLM_SENTINEL: &str = "SENTINELA-LLM-hr17";
 
 fn repo_models_dir() -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/modelos"))
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/models"))
 }
 
 struct Scenario {
@@ -21,15 +21,15 @@ impl Scenario {
     fn new(label: &str) -> Option<Self> {
         let models = repo_models_dir();
         if !models.join("model_int8.onnx").is_file() || !models.join("tokenizer.json").is_file() {
-            eprintln!("PULADO ({label}): modelo não instalado; rode `poph model install`");
+            eprintln!("SKIPPED ({label}): model not installed; run `poph model install`");
             return None;
         }
         let dir = std::env::temp_dir().join(format!("poph-cli-kb-{label}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("dados")).expect("cria a pasta de dados");
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&models, dir.join("dados").join("modelos"))
-            .expect("liga a pasta de modelos");
+        std::os::unix::fs::symlink(&models, dir.join("dados").join("models"))
+            .expect("liga the model folder");
         let slug = format!("org-{label}");
         {
             let store = Store::open_at(
@@ -66,24 +66,24 @@ impl Scenario {
             .args(args)
             .current_dir(&self.dir)
             .env_clear()
-            .env("POPH_DADOS_DIRETORIO", self.dir.join("dados"))
-            .env("POPH_CHAVE_CIFRA", CIPHER_SENTINEL)
+            .env("POPH_DATA_DIRECTORY", self.dir.join("dados"))
+            .env("POPH_CIPHER_KEY", CIPHER_SENTINEL)
             .env("ANTIGRAVITY_API_KEY", LLM_SENTINEL);
         command.output().expect("executa o poph")
     }
 
     fn ok(&self, args: &[&str]) -> Value {
-        let saida = self.poph(args);
+        let output = self.poph(args);
         assert!(
-            saida.status.success(),
+            output.status.success(),
             "`poph {}` falhou: {}",
             args.join(" "),
-            String::from_utf8_lossy(&saida.stderr)
+            String::from_utf8_lossy(&output.stderr)
         );
-        let texto = String::from_utf8_lossy(&saida.stdout);
-        assert!(!texto.contains(CIPHER_SENTINEL) && !texto.contains(LLM_SENTINEL));
-        serde_json::from_str(&texto).unwrap_or_else(|error| {
-            panic!("saída não é JSON ({error}): {texto}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(!text.contains(CIPHER_SENTINEL) && !text.contains(LLM_SENTINEL));
+        serde_json::from_str(&text).unwrap_or_else(|error| {
+            panic!("output is not JSON ({error}): {text}");
         })
     }
 }
@@ -109,7 +109,7 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
         "group",
         "create",
         "--name",
-        "Políticas",
+        "Policies",
         "--json",
     ]);
     let group_id = group["group"]["id"]
@@ -129,7 +129,7 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
         "--title",
         "Prazo de agendamento",
         "--content",
-        "O prazo para agendar a dedetização é de 48 horas úteis.",
+        "The deadline to schedule the disinfestation is 48 business hours.",
         "--json",
     ]);
     let item_id = item["item"]["id"].as_str().expect("id do item").to_owned();
@@ -165,16 +165,16 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
         &org,
         "kb",
         "search",
-        "quanto tempo leva para agendar",
+        "how long does it take to schedule",
         "--agent",
         "bia",
         "--json",
     ]);
     assert_eq!(found["total"], 1, "{found}");
     assert_eq!(found["chunks"][0]["titulo"], "Prazo de agendamento");
-    assert_eq!(found["chunks"][0]["grupo"], "Políticas");
+    assert_eq!(found["chunks"][0]["grupo"], "Policies");
 
-    let versao = item["item"]["version"].as_u64().expect("versão");
+    let version = item["item"]["version"].as_u64().expect("version");
     let edited = scenario.ok(&[
         "--offline",
         "--org",
@@ -184,9 +184,9 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
         "update",
         &item_id,
         "--if-match",
-        &versao.to_string(),
+        &version.to_string(),
         "--content",
-        "O agendamento agora é imediato pelo aplicativo.",
+        "Scheduling is now immediate through the app.",
         "--json",
     ]);
     assert_eq!(edited["item"]["index"], "indexado", "{edited}");
@@ -196,7 +196,7 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
         &org,
         "kb",
         "search",
-        "agendamento pelo aplicativo",
+        "scheduling through the app",
         "--agent",
         "bia",
         "--json",
@@ -246,7 +246,7 @@ fn cli_kb_refuses_item_above_one_thousand_characters() {
     ]);
     let group_id = group["group"]["id"].as_str().expect("id").to_owned();
     let large = "a".repeat(1001);
-    let saida = scenario.poph(&[
+    let output = scenario.poph(&[
         "--offline",
         "--org",
         &org,
@@ -260,8 +260,8 @@ fn cli_kb_refuses_item_above_one_thousand_characters() {
         "--content",
         &large,
     ]);
-    assert!(!saida.status.success(), "1001 caracteres precisam falhar");
-    let error = String::from_utf8_lossy(&saida.stderr);
+    assert!(!output.status.success(), "1001 caracteres precisam falhar");
+    let error = String::from_utf8_lossy(&output.stderr);
     assert!(
         error.contains("1000") && error.contains("1001"),
         "o erro precisa dizer o limite: {error}"
@@ -272,7 +272,7 @@ fn cli_kb_refuses_item_above_one_thousand_characters() {
 fn repo_models_dir_exists() {
     let models: &Path = &repo_models_dir();
     if !models.is_dir() {
-        eprintln!("modelo não instalado em {}", models.display());
+        eprintln!("model not installed in {}", models.display());
     }
 }
 
@@ -306,7 +306,7 @@ fn cli_rag_reindex_is_idempotent() {
         "--title",
         "Prazo de agendamento",
         "--content",
-        "O prazo para agendar a dedetização é de 48 horas úteis.",
+        "The deadline to schedule the disinfestation is 48 business hours.",
         "--json",
     ]);
     scenario.ok(&[
@@ -349,7 +349,7 @@ fn cli_rag_reindex_is_idempotent() {
         &org,
         "kb",
         "search",
-        "quanto tempo para agendar",
+        "how long to schedule",
         "--agent",
         "bia",
         "--json",

@@ -9,8 +9,8 @@ pub enum Classification {
 impl fmt::Display for Classification {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Classification::Transient => f.write_str("transitória"),
-            Classification::Definitive => f.write_str("definitiva"),
+            Classification::Transient => f.write_str("transient"),
+            Classification::Definitive => f.write_str("definitive"),
         }
     }
 }
@@ -72,16 +72,16 @@ impl fmt::Display for CallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CallError::Configuration(reason) => {
-                write!(f, "configuração do cliente Matrix inválida: {reason}")
+                write!(f, "invalid Matrix client configuration: {reason}")
             }
             CallError::Network { operation, reason } => {
                 write!(
                     f,
-                    "falha de rede em `{operation}` ao falar com o Synapse: {reason}"
+                    "network failure in `{operation}` while talking to Synapse: {reason}"
                 )
             }
             CallError::Deadline { operation, ms } => {
-                write!(f, "o Synapse não respondeu `{operation}` em {ms} ms")
+                write!(f, "Synapse did not answer `{operation}` within {ms} ms")
             }
             CallError::Response {
                 operation,
@@ -90,20 +90,20 @@ impl fmt::Display for CallError {
                 message,
                 retry_after_ms,
             } => {
-                write!(f, "o Synapse respondeu {status} em `{operation}`")?;
+                write!(f, "Synapse answered {status} in `{operation}`")?;
                 if let Some(errcode) = errcode {
                     write!(f, " ({errcode})")?;
                 }
                 write!(f, ": {message}")?;
                 if let Some(ms) = retry_after_ms {
-                    write!(f, " [pediu espera de {ms} ms]")?;
+                    write!(f, " [asked to wait {ms} ms]")?;
                 }
                 Ok(())
             }
             CallError::InvalidResponse { operation, reason } => {
                 write!(
                     f,
-                    "resposta inesperada do Synapse em `{operation}`: {reason}"
+                    "unexpected response from Synapse in `{operation}`: {reason}"
                 )
             }
         }
@@ -148,12 +148,12 @@ impl fmt::Display for AssetError {
             AssetError::Large { bytes, cap } => {
                 write!(
                     f,
-                    "a mídia tem {bytes} bytes e passa do teto de {cap} bytes"
+                    "the media has {bytes} bytes and exceeds the cap of {cap} bytes"
                 )
             }
-            AssetError::Empty => f.write_str("a mídia veio vazia"),
+            AssetError::Empty => f.write_str("the media came empty"),
             AssetError::Address(reason) => {
-                write!(f, "o endereço da mídia não serve: {reason}")
+                write!(f, "the media address does not work: {reason}")
             }
         }
     }
@@ -170,7 +170,7 @@ mod tests {
         for error in [
             CallError::Network {
                 operation: "createRoom",
-                reason: "não consegui conectar".to_owned(),
+                reason: "could not connect".to_owned(),
             },
             CallError::Deadline {
                 operation: "send",
@@ -180,38 +180,38 @@ mod tests {
                 operation: "createRoom",
                 status: 503,
                 errcode: None,
-                message: "indisponível".to_owned(),
+                message: "unavailable".to_owned(),
                 retry_after_ms: None,
             },
             CallError::Response {
                 operation: "createRoom",
                 status: 429,
                 errcode: Some("M_LIMIT_EXCEEDED".to_owned()),
-                message: "calma".to_owned(),
+                message: "steady".to_owned(),
                 retry_after_ms: Some(500),
             },
         ] {
-            assert!(error.transient(), "deveria ser transitório: {error}");
+            assert!(error.transient(), "it should be transient: {error}");
         }
     }
 
     #[test]
     fn contract_and_configuration_are_definitive() {
         for error in [
-            CallError::Configuration("a URL deve começar com http:// ou https://".to_owned()),
+            CallError::Configuration("the URL must start with http:// or https://".to_owned()),
             CallError::Response {
                 operation: "invite",
                 status: 403,
                 errcode: Some("M_FORBIDDEN".to_owned()),
-                message: "sem permissão".to_owned(),
+                message: "without permission".to_owned(),
                 retry_after_ms: None,
             },
             CallError::InvalidResponse {
                 operation: "createRoom",
-                reason: "campo `room_id` ausente".to_owned(),
+                reason: "missing `room_id` field".to_owned(),
             },
         ] {
-            assert!(!error.transient(), "não deveria ser transitório: {error}");
+            assert!(!error.transient(), "it should not be transient: {error}");
             assert_eq!(error.classification(), Classification::Definitive);
         }
     }
@@ -236,7 +236,7 @@ mod tests {
     fn attachment_error_separates_what_retry_solves() {
         let transient = AssetError::Call(CallError::Network {
             operation: "download",
-            reason: "não consegui conectar".to_owned(),
+            reason: "could not connect".to_owned(),
         });
         assert!(transient.transient(), "{transient}");
 
@@ -245,22 +245,22 @@ mod tests {
                 operation: "download",
                 status: 404,
                 errcode: Some("M_NOT_FOUND".to_owned()),
-                message: "não achei".to_owned(),
+                message: "did not find".to_owned(),
                 retry_after_ms: None,
             }),
             AssetError::Large { bytes: 20, cap: 16 },
             AssetError::Empty,
-            AssetError::Address("o evento não trouxe url".to_owned()),
+            AssetError::Address("the event did not bring a url".to_owned()),
         ] {
             assert!(
                 !definitivo.transient(),
-                "deveria ser definitivo: {definitivo}"
+                "it should be definitive: {definitivo}"
             );
             assert_eq!(definitivo.classification(), Classification::Definitive);
         }
 
-        let text = AssetError::Address("falta o identificador".to_owned()).to_string();
-        assert!(text.contains("endereço da mídia"), "{text}");
+        let text = AssetError::Address("missing the identifier".to_owned()).to_string();
+        assert!(text.contains("media address"), "{text}");
         assert!(!text.contains("mxc://"), "{text}");
     }
 }

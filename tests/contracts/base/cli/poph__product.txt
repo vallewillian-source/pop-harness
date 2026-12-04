@@ -1,0 +1,18 @@
+Catalog products: create, list, update, delete and reindex (HR-18)
+
+Usage: poph product [OPTIONS] <COMMAND>
+
+Commands:
+  create   Creates a product in the org
+  list     Lists the org products (first page, by id)
+  show     Shows a product
+  update   Updates a product with `--if-match`
+  delete   Deletes the product. Requires `--force`
+  reindex  Rebuilds the product index of an agent (or of every agent in the org)
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

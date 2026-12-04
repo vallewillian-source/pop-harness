@@ -56,7 +56,7 @@ impl GateOverrides {
         let value: Value = serde_json::from_str(text).ok()?;
         let object = value.as_object()?;
         let mut overrides = Self {
-            enabled: object.get("ativo").and_then(Value::as_bool),
+            enabled: object.get("active").and_then(Value::as_bool),
             ..Self::default()
         };
         let nested = object.get("gates").and_then(Value::as_object);
@@ -122,7 +122,7 @@ pub fn handoff_situations_from_agent(jev_json: &str) -> Vec<String> {
         return Vec::new();
     };
     value
-        .get("situacoes_de_handoff")
+        .get("handoff_situations")
         .and_then(Value::as_array)
         .map(|items| {
             items
@@ -138,7 +138,7 @@ pub const MAX_FAREWELL_CHARS: usize = 500;
 
 pub fn farewell_from_agent(jev_json: &str) -> Option<String> {
     let value: Value = serde_json::from_str(jev_json).ok()?;
-    let text = value.get("despedida")?.as_str()?;
+    let text = value.get("farewell")?.as_str()?;
     Some(text.trim().chars().take(MAX_FAREWELL_CHARS).collect())
 }
 
@@ -146,7 +146,7 @@ pub const MAX_SAFE_RESPONSE_CHARS: usize = 1000;
 
 pub fn safe_response_from_agent(jev_json: &str) -> Option<String> {
     let value: Value = serde_json::from_str(jev_json).ok()?;
-    let text = value.get("resposta_segura")?.as_str()?.trim();
+    let text = value.get("response_safe")?.as_str()?.trim();
     if text.is_empty() {
         return None;
     }
@@ -175,7 +175,7 @@ pub fn g7_action_from_agent(jev_json: &str) -> G7Action {
     let Ok(value) = serde_json::from_str::<Value>(jev_json) else {
         return G7Action::Record;
     };
-    match value.get("g7_acao").and_then(Value::as_str) {
+    match value.get("g7_action").and_then(Value::as_str) {
         Some("responder_padrao") => G7Action::DefaultReply,
         Some("transferir") => G7Action::Transfer,
         _ => G7Action::Record,
@@ -186,7 +186,7 @@ pub const MAX_G7_RESPONSE_CHARS: usize = 1000;
 
 pub fn g7_response_from_agent(jev_json: &str) -> Option<String> {
     let value: Value = serde_json::from_str(jev_json).ok()?;
-    let text = value.get("g7_resposta")?.as_str()?.trim();
+    let text = value.get("g7_response")?.as_str()?.trim();
     if text.is_empty() {
         return None;
     }
@@ -241,7 +241,7 @@ impl GuardOverrides {
         let value: Value = serde_json::from_str(text).ok()?;
         let entries = value.as_object()?;
         let mut flags = GuardFlags::default();
-        if entries.get("ativo").and_then(Value::as_bool) != Some(false) {
+        if entries.get("active").and_then(Value::as_bool) != Some(false) {
             flags.apply(entries);
             if let Some(nested) = entries.get("guards").and_then(Value::as_object) {
                 flags.apply(nested);
@@ -308,11 +308,11 @@ mod guard_tests {
         assert!(GuardOverrides::from_json("[]").is_none());
 
         let config = GuardOverrides::from_json(
-            r#"{"ativo":true,"gates":{"g1":true},"guard_2a_override":true,
+            r#"{"active":true,"gates":{"g1":true},"guard_2a_override":true,
                 "guard_2c_indirect":true,"guards":{"guard_2a_override":false,
                 "guard_2d_authority":true,"guard_unknown":true},
                 "guard_thresholds":{"guard_2d_authority":{"confidence":0.8}},
-                "guard_safe_reply":"  Posso ajudar com seu pedido.  "}"#,
+                "guard_safe_reply":"  I can help with your order.  "}"#,
         )
         .unwrap();
 
@@ -327,14 +327,14 @@ mod guard_tests {
         assert_eq!(config.thresholds(GuardId::IndirectInjection), None);
         assert_eq!(
             config.safe_reply.as_deref(),
-            Some("Posso ajudar com seu pedido.")
+            Some("I can help with your order.")
         );
     }
 
     #[test]
     fn disabled_jev_turns_off_both_forms_of_guard_flags() {
         let config = GuardOverrides::from_json(
-            r#"{"ativo":false,"guard_2a_override":true,"guards":{"guard_2d_authority":true}}"#,
+            r#"{"active":false,"guard_2a_override":true,"guards":{"guard_2d_authority":true}}"#,
         )
         .unwrap();
         assert!(config.flags.none_enabled());

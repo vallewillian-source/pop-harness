@@ -12,7 +12,7 @@ export type Call = {
 type ApiResponse = {
     status: number;
     "body"?: unknown;
-    texto?: string;
+    text?: string;
     "headers"?: Record<string, string>;
 };
 
@@ -51,8 +51,8 @@ export class FakeServer {
                           : input.url;
                 const method = (init?.method ?? "GET").toUpperCase();
                 const headers: Record<string, string> = {};
-                new Headers(init?.headers).forEach((value, chave) => {
-                    headers[chave.toLowerCase()] = value;
+                new Headers(init?.headers).forEach((value, key) => {
+                    headers[key.toLowerCase()] = value;
                 });
                 let body: unknown;
                 if (typeof init?.body === "string") {
@@ -70,15 +70,15 @@ export class FakeServer {
                         candidate["method"] === method && url.includes(candidate["excerpt"]),
                 );
                 if (!route) {
-                    throw new Error(`sem rota falsa para ${method} ${url}`);
+                    throw new Error(`no fake route for ${method} ${url}`);
                 }
-                const { status, "body": dados, texto, "headers": responseHeaders } = route["respond"](call);
+                const { status, "body": data, text, "headers": responseHeaders } = route["respond"](call);
                 const content =
-                    texto !== undefined
-                        ? texto
-                        : dados === undefined || status === 204
+                    text !== undefined
+                        ? text
+                        : data === undefined || status === 204
                           ? ""
-                          : JSON.stringify(dados);
+                          : JSON.stringify(data);
                 return {
                     status,
                     ok: status >= 200 && status < 300,

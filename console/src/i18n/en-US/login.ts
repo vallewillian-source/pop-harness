@@ -13,7 +13,7 @@ export const login: Record<keyof typeof ptBRLogin, string> = {
     unexpectedError: "Unexpected sign-in failure. Please try again.",
     tokenLabel: "Access token",
     tokenHint:
-        "Administrative token generated with `poph token` on the instance or set in [admin].tokens_globais, or the external identity token issued by the instance.",
+        "Administrative token generated with `poph token` on the instance or set in [admin].global_tokens, or the external identity token issued by the instance.",
     tokenPlaceholder: "pophg_…, poph_… or external identity token",
     showToken: "Show token",
     hideToken: "Hide token",

@@ -27,9 +27,9 @@ pub struct FilePath {
     pub file_id: String,
 }
 
-#[doc = " Metadados de arquivo, sem caminho interno ou conteúdo."]
+#[doc = " File metadata, without an internal path or content."]
 #[derive(Debug, Serialize, ToSchema)]
-#[schema(as = ArquivoJson)]
+#[schema(as = FileJson)]
 pub struct FileJson {
     pub id: String,
     pub org_id: String,
@@ -57,7 +57,7 @@ impl From<&LibraryFile> for FileJson {
     }
 }
 
-#[utoipa::path(get, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files", tag = "files", operation_id = "arquivos_listar", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("limit" = Option<u32>, Query), ("cursor" = Option<String>, Query)), responses((status = 200, description = "Arquivos", body = ListJson<FileJson>), (status = 403, description = "Org de outro token", body = crate::error::ErrorResponse)))]
+#[utoipa::path(get, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files", tag = "files", operation_id = "files_list", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("limit" = Option<u32>, Query), ("cursor" = Option<String>, Query)), responses((status = 200, description = "Files", body = ListJson<FileJson>), (status = 403, description = "Org of another token", body = crate::error::ErrorResponse)))]
 pub async fn list(
     State(state): State<ServerState>,
     identity: Identity,
@@ -75,7 +75,7 @@ pub async fn list(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[utoipa::path(get, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}", tag = "files", operation_id = "arquivos_mostrar", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("file_id" = String, Path)), responses((status = 200, description = "Arquivo", body = FileJson), (status = 404, description = "Não encontrado", body = crate::error::ErrorResponse)))]
+#[utoipa::path(get, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}", tag = "files", operation_id = "files_show", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("file_id" = String, Path)), responses((status = 200, description = "File", body = FileJson), (status = 404, description = "Not found", body = crate::error::ErrorResponse)))]
 pub async fn show(
     State(state): State<ServerState>,
     identity: Identity,
@@ -89,13 +89,13 @@ pub async fn show(
     Ok(Json(FileJson::from(&file)))
 }
 
-#[doc = " Conteúdo do arquivo da biblioteca (HR-46b): os bytes do blob, para o Console baixar ou"]
-#[doc = " pré-visualizar o que o agente pode enviar ao cliente."]
+#[doc = " Library file content (HR-46b): the blob bytes, so the Console can download or"]
+#[doc = " preview what the agent may send to the customer."]
 #[doc = ""]
-#[doc = " O escopo é o mesmo das outras rotas do arquivo (org + agente + id). Arquivo de outra org ou de"]
-#[doc = " outro agente dá `404`; blob ausente no disco também, com a mesma mensagem genérica — a resposta"]
-#[doc = " nunca diz o caminho do blob."]
-#[utoipa::path(get, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/content", tag = "files", operation_id = "arquivos_conteudo", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("file_id" = String, Path)), responses((status = 200, description = "Conteúdo do arquivo (bytes com o MIME gravado e o sha256 no cabeçalho `x-content-sha256`)", body = Vec<u8>, content_type = "application/octet-stream"), (status = 403, description = "Org de outro token", body = crate::error::ErrorResponse), (status = 404, description = "Arquivo ou conteúdo não encontrado", body = crate::error::ErrorResponse)))]
+#[doc = " The scope is the same as the other file routes (org + agent + id). A file from another org or from"]
+#[doc = " another agent answers `404`; a blob missing from disk too, with the same generic message — the response"]
+#[doc = " never tells the blob path."]
+#[utoipa::path(get, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/content", tag = "files", operation_id = "files_content", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("file_id" = String, Path)), responses((status = 200, description = "File content (bytes with the stored MIME and the sha256 in the `x-content-sha256` header)", body = Vec<u8>, content_type = "application/octet-stream"), (status = 403, description = "Org of another token", body = crate::error::ErrorResponse), (status = 404, description = "File or content not found", body = crate::error::ErrorResponse)))]
 pub async fn content(
     State(state): State<ServerState>,
     identity: Identity,
@@ -120,8 +120,8 @@ pub async fn content(
     ))
 }
 
-#[doc = " Exclui um arquivo da biblioteca e registra o autor da mudança."]
-#[utoipa::path(delete, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}", tag = "files", operation_id = "arquivos_excluir", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("file_id" = String, Path)), responses((status = 200, description = "Arquivo excluído", body = serde_json::Value), (status = 404, description = "Não encontrado", body = crate::error::ErrorResponse)))]
+#[doc = " Deletes a library file and records the author of the change."]
+#[utoipa::path(delete, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}", tag = "files", operation_id = "files_delete", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("file_id" = String, Path)), responses((status = 200, description = "File deleted", body = serde_json::Value), (status = 404, description = "Not found", body = crate::error::ErrorResponse)))]
 pub async fn delete(
     State(state): State<ServerState>,
     identity: Identity,
@@ -147,9 +147,9 @@ pub struct UploadParameters {
     pub description: String,
 }
 
-#[doc = " Põe um arquivo na biblioteca do agente: mesmo caminho da CLI `poph file upload` (limite de"]
-#[doc = " 16 MB, tipo real pelo conteúdo, blob por hash), com auditoria da criação."]
-#[utoipa::path(post, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files", tag = "files", operation_id = "arquivos_criar", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("filename" = String, Query), ("name" = Option<String>, Query), ("description" = Option<String>, Query)), request_body(content = Vec<u8>, content_type = "application/octet-stream"), responses((status = 201, description = "Arquivo criado", body = FileJson), (status = 400, description = "Arquivo ou parâmetro inválido", body = crate::error::ErrorResponse), (status = 403, description = "Org de outro token", body = crate::error::ErrorResponse)))]
+#[doc = " Puts a file in the agent library: same path as the `poph file upload` CLI (limit of"]
+#[doc = " 16 MB, real type from the content, blob by hash), with auditing of the creation."]
+#[utoipa::path(post, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files", tag = "files", operation_id = "files_create", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("filename" = String, Query), ("name" = Option<String>, Query), ("description" = Option<String>, Query)), request_body(content = Vec<u8>, content_type = "application/octet-stream"), responses((status = 201, description = "File created", body = FileJson), (status = 400, description = "Invalid file or parameter", body = crate::error::ErrorResponse), (status = 403, description = "Org of another token", body = crate::error::ErrorResponse)))]
 pub async fn create(
     State(state): State<ServerState>,
     identity: Identity,
@@ -164,7 +164,7 @@ pub async fn create(
     let Query(params) = params.map_err(|_| {
         ApiError::validation(
             "filename",
-            "informe `?filename=<nome do arquivo>` (e, se quiser, `name` e `description`)",
+            "provide `?filename=<file name>` (and, if wanted, `name` and `description`)",
         )
     })?;
 
@@ -174,25 +174,25 @@ pub async fn create(
         .await
         .map_err(|_| {
             ApiError::validation(
-                "arquivo",
-                "corpo inválido ou maior que o limite de 16 MB por arquivo",
+                "file",
+                "invalid body or larger than the 16 MB per-file limit",
             )
         })?;
 
     let new_file = tokio::task::spawn_blocking(move || {
         let receive = poph_files::receive(&config, org, &params.filename, &bytes).map_err(
             |error| match error {
-                poph_files::FileError::Vazio
+                poph_files::FileError::Empty
                 | poph_files::FileError::Large { .. }
                 | poph_files::FileError::UnsupportedType(_)
                 | poph_files::FileError::MisleadingExtension { .. }
                 | poph_files::FileError::Reading(_) => {
-                    ApiError::validation("arquivo", error.to_string())
+                    ApiError::validation("file", error.to_string())
                 }
                 _ => ApiError::internal(),
             },
         )?;
-        let metadata = receive.metadados;
+        let metadata = receive.metadata;
         let blob_path = metadata
             .blob_path
             .strip_prefix(&config.blob_folder)

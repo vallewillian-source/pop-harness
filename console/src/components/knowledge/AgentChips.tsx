@@ -1,12 +1,12 @@
 import { Link } from "react-router-dom";
 import { SofaTag } from "@sofacoding/sofa-ui";
-import type { Agente } from "../../api/agents";
+import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import { agentShortName } from "./libraryData";
 
 export type AgentChipsProps = {
     orgId: string;
-    agents: Agente[];
+    agents: Agent[];
     max: number;
     linkable?: boolean;
     quiet?: boolean;

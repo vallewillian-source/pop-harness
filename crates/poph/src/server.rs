@@ -13,8 +13,8 @@ use crate::config;
 #[derive(Debug, Args)]
 pub struct ServeArgs {
     #[arg(
-        long = "somente-endereco",
-        help = "Imprime o endereço e sai (útil para scripts de teste)"
+        long = "address-only",
+        help = "Prints the address and exits (useful for test scripts)"
     )]
     pub address_only: bool,
 }
@@ -23,8 +23,8 @@ pub struct ServeArgs {
 pub struct OpenapiArgs {
     #[arg(
         long,
-        value_name = "ARQUIVO",
-        help = "Grava o documento no arquivo (sem isso, imprime na saída padrão)"
+        value_name = "FILE",
+        help = "Writes the document to the file (without it, prints to standard output)"
     )]
     pub out: Option<PathBuf>,
 }
@@ -32,15 +32,15 @@ pub struct OpenapiArgs {
 pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: ServeArgs) -> ExitCode {
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
-    let configuracao = match config::load(file.as_deref(), environment) {
-        Ok(configuracao) => configuracao,
+    let configuration = match config::load(file.as_deref(), environment) {
+        Ok(configuration) => configuration,
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::from(1);
         }
     };
     if let Err(error) = crate::logs::start(
-        &configuracao.log,
+        &configuration.log,
         environment
             .get(crate::logs::VAR_RUST_LOG)
             .map(String::as_str),
@@ -48,7 +48,7 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         eprintln!("{error}");
         return ExitCode::from(1);
     }
-    if let Err(error) = check_migration(&configuracao) {
+    if let Err(error) = check_migration(&configuration) {
         eprintln!("{error}");
         return ExitCode::from(1);
     }
@@ -66,7 +66,7 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         }
     };
     tracing::info!(
-        target: "poph::servidor",
+        target: "poph::server",
         mode = cluster.mode(),
         file = %cluster.path.display(),
         instances = cluster.config.instances.len(),
@@ -74,13 +74,13 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         fingerprint = %cluster.fingerprint(),
         "cluster"
     );
-    let segredos = config::secrets(environment);
-    let evolution_runtime = match (configuracao.evolution.as_ref(), segredos.evolution.clone()) {
+    let secrets = config::secrets(environment);
+    let evolution_runtime = match (configuration.evolution.as_ref(), secrets.evolution.clone()) {
         (Some(evolution), Some(key)) => {
             match poph_server::evolution::EvolutionRuntime::new(evolution.url_base.clone(), key) {
                 Ok(runtime) => Some(runtime),
                 Err(error) => {
-                    eprintln!("ambiente da Evolution: {error}");
+                    eprintln!("Evolution environment: {error}");
                     return ExitCode::from(1);
                 }
             }
@@ -88,18 +88,18 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         _ => None,
     };
     let channels = match poph_server::evolution::channels_from_config(
-        &configuracao,
-        segredos.evolution.clone(),
-        &|nome: &str| {
+        &configuration,
+        secrets.evolution.clone(),
+        &|name: &str| {
             environment
-                .get(nome)
+                .get(name)
                 .map(|value| value.trim().to_owned())
                 .filter(|value| !value.is_empty())
         },
     ) {
         Ok(channels) => channels,
         Err(error) => {
-            eprintln!("instâncias da Evolution: {error}");
+            eprintln!("Evolution instances: {error}");
             return ExitCode::from(1);
         }
     };
@@ -110,27 +110,27 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("não consegui iniciar o runtime do servidor: {error}");
+            eprintln!("could not start the server runtime: {error}");
             return ExitCode::from(1);
         }
     };
 
     runtime.block_on(async move {
-        let store = match Store::open(&configuracao) {
+        let store = match Store::open(&configuration) {
             Ok(store) => Arc::new(store),
             Err(error) => {
-                eprintln!("não consegui abrir o banco: {error}");
+                eprintln!("could not open the database: {error}");
                 return ExitCode::from(1);
             }
         };
-        let estado = match ServerState::new(Arc::clone(&store), configuracao.clone()) {
-            Ok(estado) => {
-                let estado = estado
+        let state = match ServerState::new(Arc::clone(&store), configuration.clone()) {
+            Ok(state) => {
+                let state = state
                     .with_evolution_channels(channels)
                     .with_cluster(cluster);
                 match evolution_runtime {
-                    Some(runtime) => estado.with_evolution_runtime(runtime),
-                    None => estado,
+                    Some(runtime) => state.with_evolution_runtime(runtime),
+                    None => state,
                 }
             }
             Err(error) => {
@@ -138,42 +138,42 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
                 return ExitCode::from(1);
             }
         };
-        let estado = match wire_turn(estado, &configuracao, environment, &store).await {
-            Ok(estado) => estado,
+        let state = match wire_turn(state, &configuration, environment, &store).await {
+            Ok(state) => state,
             Err(error) => {
                 eprintln!("{error}");
                 return ExitCode::from(1);
             }
         };
-        let endereco =
-            std::net::SocketAddr::new(configuracao.server.address, configuracao.server.port);
-        let listener = match tokio::net::TcpListener::bind(endereco).await {
+        let address =
+            std::net::SocketAddr::new(configuration.server.address, configuration.server.port);
+        let listener = match tokio::net::TcpListener::bind(address).await {
             Ok(listener) => listener,
             Err(error) => {
-                eprintln!("não consegui abrir {endereco}: {error}");
+                eprintln!("could not open {address}: {error}");
                 return ExitCode::from(1);
             }
         };
 
         if args.address_only {
-            println!("{endereco}");
+            println!("{address}");
         } else {
-            println!("POP Harness: servidor em http://{endereco}");
+            println!("POP Harness: server at http://{address}");
             println!("  API:      /admin/v1  (Bearer; OpenAPI em /admin/v1/openapi.json)");
-            println!("  Saúde:    /healthz");
-            println!("  Métricas: /metrics");
-            println!("\nCtrl-C encerra.");
+            println!("  Health:   /healthz");
+            println!("  Metrics:  /metrics");
+            println!("\nCtrl-C stops it.");
         }
-        tracing::info!(target: "poph::servidor", %endereco, "servidor no ar");
+        tracing::info!(target: "poph::server", %address, "server is up");
 
         let desligamento = async {
             let _ = tokio::signal::ctrl_c().await;
-            println!("\nencerrando o servidor…");
+            println!("\nthe server is shutting down…");
         };
-        match poph_server::serve_at(listener, estado, desligamento).await {
+        match poph_server::serve_at(listener, state, desligamento).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("o servidor parou com erro: {error}");
+                eprintln!("the server stopped with an error: {error}");
                 ExitCode::from(1)
             }
         }
@@ -181,62 +181,62 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
 }
 
 async fn wire_turn(
-    estado: ServerState,
-    configuracao: &poph_types::HarnessConfig,
+    state: ServerState,
+    configuration: &poph_types::HarnessConfig,
     environment: &config::Environment,
     store: &Arc<Store>,
 ) -> Result<ServerState, String> {
-    let segredos = config::secrets(environment);
-    let key_name = &configuracao.llm.api_key_env;
-    let Some(chave) = config::llm_key(environment, key_name) else {
-        if !estado.evolution_channels.is_empty() {
+    let secrets = config::secrets(environment);
+    let key_name = &configuration.llm.api_key_env;
+    let Some(key) = config::llm_key(environment, key_name) else {
+        if !state.evolution_channels.is_empty() {
             tracing::warn!(
-                target: "poph_server::turno",
+                target: "poph_server::turn",
                 %key_name,
-                "turno desligado: chave do provedor não definida. As mensagens recebidas ficam na fila e são respondidas quando o servidor subir com a chave"
+                "turn off: the provider key is not set. Received messages stay in the queue and are answered when the server starts with the key"
             );
         }
-        return Ok(estado);
+        return Ok(state);
     };
-    let metrics = assembly::Metrics::registered(estado.metrics.clone(), &estado.registry)?;
+    let metrics = assembly::Metrics::registered(state.metrics.clone(), &state.registry)?;
     let assembly = assembly::assemble(
-        configuracao,
+        configuration,
         Arc::clone(store),
         assembly::Keys {
-            llm: chave,
-            jev: segredos.typesafe.clone(),
+            llm: key,
+            jev: secrets.typesafe.clone(),
         },
         metrics,
-        assembly::ProcessFlows::from_server(&estado),
+        assembly::ProcessFlows::from_server(&state),
         environment,
     )?;
 
-    for canal in estado.evolution_channels.iter() {
-        let agente = match store.channel_integration(canal.org, canal.integration) {
-            Ok(Some(integracao)) => integracao.agent_id,
+    for channel in state.evolution_channels.iter() {
+        let agent = match store.channel_integration(channel.org, channel.integration) {
+            Ok(Some(integration)) => integration.agent_id,
             Ok(None) => continue,
             Err(error) => {
                 eprintln!(
-                    "[aviso] não consegui ler a integração de {}: {error}",
-                    canal.instance
+                    "[warning] could not read the integration of {}: {error}",
+                    channel.instance
                 );
                 continue;
             }
         };
         if let Some(base) = &assembly.base
-            && let Err(error) = base.synchronise_agent(canal.org, agente).await
+            && let Err(error) = base.synchronise_agent(channel.org, agent).await
         {
-            eprintln!("[aviso] não consegui sincronizar o índice da base: {error}");
+            eprintln!("[warning] could not synchronise the base index: {error}");
         }
         if let Some(catalog) = &assembly.catalog
-            && let Err(error) = catalog.synchronise_agent(canal.org, agente).await
+            && let Err(error) = catalog.synchronise_agent(channel.org, agent).await
         {
-            eprintln!("[aviso] não consegui sincronizar o índice de produtos: {error}");
+            eprintln!("[warning] could not synchronise the product index: {error}");
         }
     }
 
-    let interval = std::time::Duration::from_millis(configuracao.turn.dispatch_interval_ms);
-    Ok(estado
+    let interval = std::time::Duration::from_millis(configuration.turn.dispatch_interval_ms);
+    Ok(state
         .with_engine(Arc::clone(&assembly.engine))
         .with_turn(assembly.flow, interval))
 }
@@ -246,7 +246,7 @@ pub fn run_openapi(args: OpenapiArgs) -> ExitCode {
     let text = match serde_json::to_string_pretty(&document) {
         Ok(text) => text,
         Err(error) => {
-            eprintln!("não consegui serializar o OpenAPI: {error}");
+            eprintln!("could not serialise the OpenAPI: {error}");
             return ExitCode::from(1);
         }
     };
@@ -256,33 +256,33 @@ pub fn run_openapi(args: OpenapiArgs) -> ExitCode {
                 && !folder.as_os_str().is_empty()
                 && let Err(error) = std::fs::create_dir_all(folder)
             {
-                eprintln!("não consegui criar {}: {error}", folder.display());
+                eprintln!("could not create {}: {error}", folder.display());
                 return ExitCode::from(1);
             }
             if let Err(error) = std::fs::write(&path, format!("{text}\n")) {
-                eprintln!("não consegui gravar {}: {error}", path.display());
+                eprintln!("could not write {}: {error}", path.display());
                 return ExitCode::from(1);
             }
-            println!("OpenAPI gravado em {}", path.display());
+            println!("OpenAPI written to {}", path.display());
         }
         None => println!("{text}"),
     }
     ExitCode::SUCCESS
 }
 
-fn check_migration(configuracao: &poph_types::HarnessConfig) -> Result<(), String> {
+fn check_migration(configuration: &poph_types::HarnessConfig) -> Result<(), String> {
     let target = harness_target_version();
-    let path = configuracao.harness_db();
+    let path = configuration.harness_db();
     if !path.exists() {
         return Ok(());
     }
     match poph_store::file_version(&path) {
-        Ok(Some(versao)) if versao < target => Err(format!(
-            "o banco {} está na versão {versao} e o código espera a {target}: rode `poph migrate` \
-             com o servidor parado e suba de novo",
+        Ok(Some(version)) if version < target => Err(format!(
+            "database {} is at version {version} and the code expects {target}: run `poph migrate` \
+             with the server stopped and start it again",
             path.display()
         )),
         Ok(_) => Ok(()),
-        Err(error) => Err(format!("não consegui ler a versão do banco: {error}")),
+        Err(error) => Err(format!("could not read the database version: {error}")),
     }
 }

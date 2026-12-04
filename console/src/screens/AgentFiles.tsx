@@ -15,7 +15,7 @@ import {
     SofaSkeleton,
     SofaTable,
 } from "@sofacoding/sofa-ui";
-import { getAgent, type Agente } from "../api/agents";
+import { getAgent, type Agent } from "../api/agents";
 import { deleteFile, listFiles, sizeInMb, type LibraryFile } from "../api/files";
 import { getOrg } from "../api/orgs";
 import {
@@ -45,7 +45,7 @@ export function AgentFiles() {
     const { orgId = "", agentId = "" } = useParams();
     const guard = useGuardChanges();
 
-    const [agente, setAgent] = useState<Agente | null>(null);
+    const [agent, setAgent] = useState<Agent | null>(null);
     const [nameOrg, setOrgName] = useState<string | null>(null);
     const [errorLoad, setLoadError] = useState<string | null>(null);
 
@@ -144,7 +144,7 @@ export function AgentFiles() {
         [locale, t],
     );
 
-    if (!agente && errorLoad) {
+    if (!agent && errorLoad) {
         return (
             <div className="poph-page">
                 <SofaErrorState
@@ -166,7 +166,7 @@ export function AgentFiles() {
         );
     }
 
-    if (!agente) {
+    if (!agent) {
         return (
             <div className="poph-page" aria-busy="true">
                 <SofaSkeleton lines={6} />
@@ -225,14 +225,14 @@ export function AgentFiles() {
         <div className="poph-page">
             <HeaderAgent
                 org={orgId}
-                nome={agente.name}
-                slug={agente.slug}
-                situacao={agente.status}
+                name={agent.name}
+                slug={agent.slug}
+                situation={agent.status}
                 organization={nameOrg}
-                descricao={t("files.headerDescription")}
+                description={t("files.headerDescription")}
             />
 
-            <TabsAgent org={orgId} agente={agentId} active="files" nome={agente.name} model={agente.model ?? null} />
+            <TabsAgent org={orgId} agent={agentId} active="files" name={agent.name} model={agent.model ?? null} />
 
             {notice && (
                 <p className="poph-mono-muted" style={{ margin: 0 }} role="status">
@@ -242,7 +242,7 @@ export function AgentFiles() {
 
             <SectionAgent
                 title={t("files.sectionTitle")}
-                descricao={t("files.sectionDescription")}
+                description={t("files.sectionDescription")}
                 actions={
                     <>
                         <SofaButton
@@ -270,7 +270,7 @@ export function AgentFiles() {
 
             <ModalFile
                 org={orgId}
-                agente={agentId}
+                agent={agentId}
                 opened={sendModal}
                 onClose={() => setSendModal(false)}
                 onSend={(file) => {
@@ -283,7 +283,7 @@ export function AgentFiles() {
                 opened={toDelete !== null}
                 onClose={() => setToDelete(null)}
                 title={t("files.deleteTitle")}
-                descricao={
+                description={
                     toDelete
                         ? t("files.deleteDescription", { name: toDelete.name })
                         : ""

@@ -8,7 +8,7 @@ struct Scenario {
     folder: std::path::PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
 }
 
 impl Scenario {
@@ -32,7 +32,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -48,7 +48,7 @@ impl Scenario {
             folder,
             store,
             org,
-            agente,
+            agent,
         }
     }
 }
@@ -59,12 +59,12 @@ impl Drop for Scenario {
     }
 }
 
-fn evento(peer: &str) -> InboundEvent {
+fn event(peer: &str) -> InboundEvent {
     InboundEvent {
         integration: IntegrationId::generate(),
-        id_externo: format!("msg-{peer}"),
+        external_id: format!("msg-{peer}"),
         peer: peer.to_owned(),
-        remetente: None,
+        sender: None,
         text: "oi".to_owned(),
         attachments: Vec::new(),
         occurred_at: 1_795_140_000_000,
@@ -76,52 +76,50 @@ fn evento(peer: &str) -> InboundEvent {
 fn contact_conversation_with_cache_by_contact() {
     let scenario = Scenario::new("cache");
     let resolver =
-        ConversationChannel::new(Arc::clone(&scenario.store), scenario.agente, "eco", None);
+        ConversationChannel::new(Arc::clone(&scenario.store), scenario.agent, "eco", None);
 
     let first = resolver
-        .resolver(scenario.org, &evento("5511911111111"))
+        .resolver(scenario.org, &event("5511911111111"))
         .expect("resolve o primeiro contato");
     let repeated = resolver
-        .resolver(scenario.org, &evento("5511911111111"))
+        .resolver(scenario.org, &event("5511911111111"))
         .expect("resolve de novo");
     assert_eq!(first, repeated);
     assert_eq!(resolver.em_cache(), 1);
 
     let other = resolver
-        .resolver(scenario.org, &evento("5511922222222"))
+        .resolver(scenario.org, &event("5511922222222"))
         .expect("resolve o segundo contato");
     assert_ne!(first, other);
     assert_eq!(resolver.em_cache(), 2);
 
-    let conversas = scenario
+    let conversations = scenario
         .store
         .conversations()
         .list(scenario.org, None, poph_store::Page::with_limit(10))
         .expect("lista as conversas");
-    assert_eq!(conversas.len(), 2);
-    assert!(
-        conversas
-            .iter()
-            .all(|conversa| conversa.canal == "eco" && conversa.agent_id == scenario.agente)
-    );
+    assert_eq!(conversations.len(), 2);
+    assert!(conversations.iter().all(
+        |conversation| conversation.channel == "eco" && conversation.agent_id == scenario.agent
+    ));
 }
 
 #[test]
 fn conversation_transferred_not_served_cache() {
     let scenario = Scenario::new("transferida");
     let resolver =
-        ConversationChannel::new(Arc::clone(&scenario.store), scenario.agente, "eco", None);
+        ConversationChannel::new(Arc::clone(&scenario.store), scenario.agent, "eco", None);
     let peer = "5511933333333";
 
-    let conversa = resolver
-        .resolver(scenario.org, &evento(peer))
+    let conversation = resolver
+        .resolver(scenario.org, &event(peer))
         .expect("resolve o contato");
     scenario
         .store
         .conversations()
         .change_status(
             scenario.org,
-            conversa,
+            conversation,
             1,
             ConversationStatus::Transferred,
             None,
@@ -134,16 +132,16 @@ fn conversation_transferred_not_served_cache() {
         .create(
             scenario.org,
             NewConversation {
-                agent_id: scenario.agente,
+                agent_id: scenario.agent,
                 integration_id: None,
-                canal: "eco".to_owned(),
-                peer_externo: Some(peer.to_owned()),
+                channel: "eco".to_owned(),
+                external_peer: Some(peer.to_owned()),
                 target_department: None,
             },
         )
         .expect("abre a conversa nova");
     let chosen = resolver
-        .resolver(scenario.org, &evento(peer))
+        .resolver(scenario.org, &event(peer))
         .expect("resolve de novo");
     assert_eq!(chosen, new.id);
 }

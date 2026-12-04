@@ -72,33 +72,33 @@ the secret** — it is used to detect changes, not to authenticate.
 
 Because the local instance is part of this fingerprint, two instances of the same cluster have **different**
 fingerprints. To compare the map between them there is a second fingerprint, the **map fingerprint** (without the
-local instance): it is what forwarding sends in `x-poph-mapa`, and what `show` prints in the line "map fingerprint
-(without the local instance)" (`fingerprint_mapa` in `--json`). The same `cluster.toml` except for `instance_id`
+local instance): it is what forwarding sends in `x-poph-map`, and what `show` prints in the line "map fingerprint
+(without the local instance)" (`map_fingerprint` in `--json`). The same `cluster.toml` except for `instance_id`
 = the same map fingerprint.
 
 ## Commands
 
 ```bash
 poph cluster show            # effective map: mode, local instance, orgs per instance, fingerprint
-poph cluster show --json     # stable format: versao_relatorio = 1, no secret
+poph cluster show --json     # stable format: report_version = 1, no secret
 poph cluster check           # validates and lists ALL problems; exits with 1 when there is any
 poph cluster check --json
 ```
 
-- Without `cluster.toml`: `show` says "modo: instância única" (single-instance mode); `check` says there is nothing to fix.
+- Without `cluster.toml`: `show` says "mode: single instance" (single-instance mode); `check` says there is nothing to fix.
 - Cluster declared without `POPH_CLUSTER_SECRET`: `check` fails and says which variable to set.
 - `show`/`check` do **not** start a server or touch the database; they only read the file and the environment.
-- No output includes the secret value (only "segredo compartilhado: definido" / "não definido", as printed by the code).
+- No output includes the secret value (only "segredo compartilhado: definido" / "not defined", as printed by the code).
 
 ## Reloading without restarting
 
 `POST /admin/v1/cluster/reload` (**global** token; org token → `403`; no token → `401`) rereads the file in the
-running process. The full contract is in `docs/API.md`, section "Roteamento entre instâncias: mapa e recarga"
-(the section title is still in Portuguese, as it is in `docs/API.md`).
+running process. The full contract is in `docs/API.md`, section "Routing between instances: map and reload"
+(the section title matches the one in `docs/API.md`).
 
-- Valid new file → the map takes effect immediately; the response includes `fingerprint_antes` (before),
-  `fingerprint_depois` (after), a summary of both maps, the orgs that changed instance, and the instances added/removed.
-- Invalid file → `400 cluster_invalido` with `details.problemas`; **the previous map stays in use** — a typo does
+- Valid new file → the map takes effect immediately; the response includes `fingerprint_before` (before),
+  `fingerprint_after` (after), a summary of both maps, the orgs that changed instance, and the instances added/removed.
+- Invalid file → `400 invalid_cluster` with `details.problems`; **the previous map stays in use** — a typo does
   not break routing.
 - File removed → back to single-instance mode (this is what the reload reflects).
 
@@ -117,7 +117,7 @@ them has an org in the path. Without `cluster.toml` (single-instance mode), noth
 | `x-poph-timestamp` | time of sending, in Unix seconds |
 | `x-poph-signature` | HMAC-SHA256 in hexadecimal |
 | `x-poph-hop` | `1` on the first (and only) hop |
-| `x-poph-mapa` | **map** fingerprint of the forwarding instance |
+| `x-poph-map` | **map** fingerprint of the forwarding instance |
 | `x-poph-nonce` | 16 random bytes in hexadecimal (32 characters), one per request |
 
 **Signed text** (key: `POPH_CLUSTER_SECRET`; lines separated by `\n`, no line break at the end):
@@ -132,7 +132,7 @@ hop
 nonce
 ```
 
-`x-poph-mapa` is `ClusterConfig::fingerprint_do_mapa` (the map fingerprint): the same `cluster.toml` on two
+`x-poph-map` is `ClusterConfig::map_fingerprint` (the map fingerprint): the same `cluster.toml` on two
 instances produces the same fingerprint even with a different `instance_id` — this is what makes it possible to
 detect a divergent map. The fingerprint shown by `poph cluster show` still includes the local instance (it
 identifies that instance's file); these are different values with different purposes.
@@ -141,17 +141,17 @@ identifies that instance's file); these are different values with different purp
 
 - Timestamp window: 60 s back and forth.
 - The **nonce** is what makes each request unique: two identical requests in the same second, with different
-  nonces, both pass; the same nonce within 120 s is `401 assinatura_invalida` (replay protection, kept in process
+  nonces, both pass; the same nonce within 120 s is `401 invalid_signature` (replay protection, kept in process
   memory; cap of 10,000 nonces). A missing nonce, or one outside the format (32 hexadecimal characters), is
-  `401 assinatura_invalida`.
-- `x-poph-hop > 1`, or an org that is not this instance's in a request that was already forwarded: `421 rota_em_laco`.
-- `x-poph-mapa` different from the local one: `421 mapa_divergente` with both fingerprints in `details`.
-- Owner down: `503 instancia_fora` with `details.instancia` and `details.url`. Timeouts: 5 s to connect, 60 s for
+  `401 invalid_signature`.
+- `x-poph-hop > 1`, or an org that is not this instance's in a request that was already forwarded: `421 forwarding_loop`.
+- `x-poph-map` different from the local one: `421 map_divergent` with both fingerprints in `details`.
+- Owner down: `503 instance_outside` with `details.instance` and `details.url`. Timeouts: 5 s to connect, 60 s for
   the owner to start responding; after that the body is streamed.
 - A request **without** peer headers follows the usual token path, with no change.
 - The shared secret never appears in a response, error or log.
 
-**Test chat SSE (HR-50b-2).** `GET …/test-chat/{conversa}/messages` (and the `POST` that opens the stream) goes
+**Test chat SSE (HR-50b-2).** `GET …/test-chat/{conversation}/messages` (and the `POST` that opens the stream) goes
 through forwarding without buffering: the first event arrives in milliseconds, events flow one by one, and the 60 s
 limit applies only until the owner starts responding — after that the stream has no time limit. A client that
 disconnects drops the forwarded request, and the turn is cancelled on the owner. Measured in the two-instance test:
@@ -160,7 +160,7 @@ first event in ~0.36 s with the turn hanging for 30 s.
 **Org listing with `?cluster=true` (HR-50b-2).** `GET /admin/v1/orgs` stays local (it is not forwarded). With the
 parameter and a **global token**, it queries the neighbor instances in the map in parallel (`/admin/v1/orgs` of
 each one, with the caller's `Authorization`, 2 s limit per instance) and returns all orgs in `items`, each with
-`instancia`, plus `instancias` with `id`, `url`, `situacao` (`local`, `ok`, `inacessivel`) and the org count. An
+`instance`, plus `instances` with `id`, `url`, `situation` (`local`, `ok`, `unreachable`) and the org count. An
 instance that is down is marked and does not break the list. Without the parameter the response is the usual one;
 with it there is no pagination. An org token ignores the parameter and sees only its own org.
 
@@ -174,16 +174,16 @@ shows `0`.
 **`/healthz` in cluster mode** returns `instance_id` and `cluster_map_fingerprint` (additive, absent in
 single-instance mode).
 
-**`poph cluster check --remoto`.** Queries the `/healthz` of each declared instance (except the local one, which is
+**`poph cluster check --remote`.** Queries the `/healthz` of each declared instance (except the local one, which is
 the file itself), in parallel, with a 3 s limit each, and reports:
 
-- **inacessível** (unreachable) — it did not respond, responded with an error, or responded without stating the map
+- **unreachable** — it did not respond, responded with an error, or responded without stating the map
   (older version);
 - **mapa divergente** (divergent map) — its map fingerprint is different (update `cluster.toml` on both sides and reload both);
-- **identidade divergente** (divergent identity) — it declares itself with a different `instance_id` (fix its `instance_id`).
+- **divergent identity** — it declares itself with a different `instance_id` (fix its `instance_id`).
 
-It exits with code 1 when there is any problem. Without `--remoto`, the command keeps validating only the file, as
-before. In JSON, the report includes `remoto` (one item per instance) and `problemas_remotos`.
+It exits with code 1 when there is any problem. Without `--remote`, the command keeps validating only the file, as
+before. In JSON, the report includes `remote` (one item per instance) and `remote_problems`.
 
 ### Identity in cluster mode
 
@@ -221,7 +221,7 @@ and no configured shared secret is refused with `401`.
   retry on another instance.
 - **Forwarding with a global token:** the original `Authorization` stays attached, and the owner is the one who validates it.
 - **Map in `/healthz` of older versions:** an instance older than HR-50b-2 shows up as unreachable in
-  `cluster check --remoto` (it does not state the map).
+  `cluster check --remote` (it does not state the map).
 
 ## Known limits
 
@@ -232,13 +232,13 @@ and no configured shared secret is refused with `401`.
   orgs per neighbor instance); on an installation with many orgs the response is large and the Console screen has
   to paginate on the client side.
 - **Medium, remote listing with the caller's token:** if the token is valid on this instance and not on the neighbor
-  (different global tokens), the neighbor shows as `inacessivel` with the HTTP code.
-- **Low, `cluster check --remoto` does not check the local instance:** it is the file in use; the command looks at
+  (different global tokens), the neighbor shows as `unreachable` with the HTTP code.
+- **Low, `cluster check --remote` does not check the local instance:** it is the file in use; the command looks at
   the neighbors. The local URL in the map is not queried.
-- **Low, `cluster check --remoto` uses `/healthz`:** a public route on the internal network, without the cluster
+- **Low, `cluster check --remote` uses `/healthz`:** a public route on the internal network, without the cluster
   secret; anyone who can reach the port can read the map fingerprint (it is not a secret).
 - **Medium, `cluster.toml` reloaded only on the instance that received the reload:** the others also need
-  `POST /admin/v1/cluster/reload`; a different map between them gives `421 mapa_divergente` (the request is refused,
+  `POST /admin/v1/cluster/reload`; a different map between them gives `421 map_divergent` (the request is refused,
   never processed with the wrong map).
 - **Medium, reload reflects the file:** if the file disappears (or `POPH_CLUSTER` points to a wrong path) and the
   operator requests a reload, the instance goes back to single-instance mode. The reload is explicit; there is no

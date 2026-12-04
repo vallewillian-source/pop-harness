@@ -1,0 +1,22 @@
+Creates a product in the org
+
+Usage: poph product create [OPTIONS] --name <NAME> --category <CATEGORY>
+
+Options:
+      --config <FILE>              TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --name <NAME>                Commercial name (up to 160 characters)
+      --category <CATEGORY>        Owning category: id (UUID v7) or exact name
+      --org <ORG>                  Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline                    Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --price <PRICE>              Price in cents (e.g.: 32000 = R$ 320.00) [default: 0]
+      --price-text <PRICE_TEXT>    Price as the customer sees it (e.g.: "R$ 320.00"). Empty = formatted from the cents [default: ""]
+      --slug <SLUG>                Slug (empty derives from the name)
+      --alias <ALIAS>              Another name the customer calls the product by (may repeat)
+      --tag <TAG>                  Search tag (may repeat)
+      --description <DESCRIPTION>  Description [default: ""]
+      --unit <UNIT>                Unit ("per m²", "per visit") [default: ""]
+      --includes <INCLUDES>        What is included [default: ""]
+      --excludes <EXCLUDES>        What is not included [default: ""]
+      --conditions <CONDITIONS>    Conditions (term, payment) [default: ""]
+      --json                       JSON output (stable format)
+  -h, --help                       Print help

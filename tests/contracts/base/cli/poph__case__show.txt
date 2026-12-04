@@ -1,0 +1,13 @@
+Shows a case: the flow executions, the steps and the answered fields
+
+Usage: poph case show [OPTIONS] <CASE>
+
+Arguments:
+  <CASE>  Case id (UUID v7)
+
+Options:
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --json           JSON output (stable format, with `report_version`)
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

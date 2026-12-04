@@ -94,7 +94,7 @@ impl FromRequestParts<ServerState> for Identity {
 
     async fn from_request_parts(
         parts: &mut Parts,
-        estado: &ServerState,
+        state: &ServerState,
     ) -> Result<Self, Self::Rejection> {
         let header = parts
             .headers
@@ -109,59 +109,59 @@ impl FromRequestParts<ServerState> for Identity {
         if value.is_empty() {
             return Err(ApiError::unauthorized());
         }
-        autenticar(value, estado).await
+        authenticate(value, state).await
     }
 }
 
-pub async fn autenticar(value: &str, estado: &ServerState) -> Result<Identity, ApiError> {
+pub async fn authenticate(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
     if value.starts_with(GLOBAL_PREFIX) || value.starts_with(ORG_PREFIX) {
-        if !estado.auth.accepts_tokens() {
+        if !state.auth.accepts_tokens() {
             return Err(ApiError::unauthorized());
         }
         return if value.starts_with(GLOBAL_PREFIX) {
-            autenticar_global(value, estado).await
+            authenticate_global(value, state).await
         } else {
-            autenticar_org(value, estado).await
+            authenticate_org(value, state).await
         };
     }
-    if !estado.auth.accepts_external() {
+    if !state.auth.accepts_external() {
         return Err(ApiError::unauthorized());
     }
-    autenticar_external(value, estado).await
+    authenticate_external(value, state).await
 }
 
-async fn autenticar_org(value: &str, estado: &ServerState) -> Result<Identity, ApiError> {
+async fn authenticate_org(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
     let rest = value
         .strip_prefix(ORG_PREFIX)
         .ok_or_else(ApiError::unauthorized)?;
     let (text_id, secret) = rest.split_once('_').ok_or_else(ApiError::unauthorized)?;
     let id: AdminTokenId = text_id.parse().map_err(|_| ApiError::unauthorized())?;
-    let registro = estado
+    let registration = state
         .store
         .tokens()
         .by_id(id)
         .map_err(ApiError::from)?
         .ok_or_else(ApiError::unauthorized)?;
-    if registro.revoked_at.is_some() {
+    if registration.revoked_at.is_some() {
         return Err(ApiError::unauthorized());
     }
-    let hash = registro.hash.clone();
+    let hash = registration.hash.clone();
     let secret = secret.to_owned();
     if !check_in_thread(secret, hash).await {
         return Err(ApiError::unauthorized());
     }
     Ok(Identity::Token {
         token_id: Some(id),
-        label: registro.label,
-        org: registro.org_id,
+        label: registration.label,
+        org: registration.org_id,
     })
 }
 
-async fn autenticar_global(value: &str, estado: &ServerState) -> Result<Identity, ApiError> {
-    if estado.global_tokens.is_empty() {
+async fn authenticate_global(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
+    if state.global_tokens.is_empty() {
         return Err(ApiError::unauthorized());
     }
-    let hashes: Vec<String> = estado
+    let hashes: Vec<String> = state
         .global_tokens
         .iter()
         .map(|token| token.hash.clone())
@@ -183,7 +183,7 @@ async fn autenticar_global(value: &str, estado: &ServerState) -> Result<Identity
     let Some(position) = checked else {
         return Err(ApiError::unauthorized());
     };
-    let token = &estado.global_tokens[position];
+    let token = &state.global_tokens[position];
     Ok(Identity::Token {
         token_id: None,
         label: token.label.clone(),
@@ -191,8 +191,8 @@ async fn autenticar_global(value: &str, estado: &ServerState) -> Result<Identity
     })
 }
 
-async fn autenticar_external(value: &str, estado: &ServerState) -> Result<Identity, ApiError> {
-    let verifier = estado
+async fn authenticate_external(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
+    let verifier = state
         .external_verifier
         .as_ref()
         .ok_or_else(ApiError::unauthorized)?;
@@ -202,7 +202,7 @@ async fn autenticar_external(value: &str, estado: &ServerState) -> Result<Identi
         .map_err(|_| ApiError::unauthorized())?;
     let org = match claims.org_id.as_deref() {
         Some(tenant) => {
-            let org = estado
+            let org = state
                 .store
                 .orgs()
                 .by_external_tenant(tenant)
@@ -214,7 +214,7 @@ async fn autenticar_external(value: &str, estado: &ServerState) -> Result<Identi
         }
         None => None,
     };
-    let platform_scopes = &estado.config.auth.external.platform_scopes;
+    let platform_scopes = &state.config.auth.external.platform_scopes;
     let platform = claims
         .scope
         .iter()

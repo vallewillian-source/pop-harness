@@ -1,0 +1,16 @@
+Writes the agent instructions (the agent cannot have instructions yet)
+
+Usage: poph instructions create [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>  Agent id (UUID v7) or slug
+
+Options:
+      --config <FILE>         TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --if-match <IF_MATCH>   Instruction version read (`If-Match`). Required in `update`
+      --file <FILE>           JSON file with the `StructuredInstructions`. The text is recomposed by the composer
+      --org <ORG>             Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --markdown-file <FILE>  Markdown file with the hand-edited prompt. No recomposition (`derived_from_json = 0`)
+      --offline               Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --json                  JSON output (stable format)
+  -h, --help                  Print help

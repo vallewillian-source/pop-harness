@@ -9,9 +9,9 @@ use axum::http::HeaderMap;
 use axum::{Json, Router, routing::post};
 use futures::StreamExt;
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{HttpToolRegistry, TurnEngine, TurnOptions};
+use poph_agent::turn::{HttpToolRegistry, TurnEngine, TurnOptions};
 use poph_core::llm::{
     FakeProvider, FinishReason, LlmError, LlmEvent, LlmLimiter, LlmProvider, Message,
     OpenAiCompatibleClient, OpenAiCompatibleConfig, Part, Request, Script, ToolCall,
@@ -69,7 +69,7 @@ impl Fixture {
         config.data.directory = root.clone();
         config.site_chat.max_text_bytes = 256;
         let store = Arc::new(Store::open(&config).expect("open"));
-        let account = add_account(&store, "primeira");
+        let account = add_account(&store, "first");
         Self {
             root,
             config,
@@ -135,7 +135,7 @@ fn add_account(store: &Store, slug: &str) -> Account {
     let org = store
         .orgs()
         .create(NewOrg {
-            name: "Organização de teste".to_owned(),
+            name: "Test organization".to_owned(),
             slug: slug.to_owned(),
             config_json: "{}".to_owned(),
         })
@@ -245,8 +245,8 @@ async fn read(response: Response, status: StatusCode) -> Value {
 
 fn answer(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(text.to_owned()),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::Text(text.to_owned()),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -288,7 +288,7 @@ fn prompt_text(request: &Request) -> String {
         .iter()
         .filter_map(|message| match message {
             Message::User(parts) => Some(parts.iter().filter_map(|part| match part {
-                Part::Texto(text) => Some(text.as_str()),
+                Part::Text(text) => Some(text.as_str()),
                 _ => None,
             })),
             _ => None,
@@ -301,8 +301,8 @@ fn prompt_text(request: &Request) -> String {
 #[tokio::test]
 async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
     let fixture = Fixture::new();
-    let other = add_account(&fixture.store, "segunda");
-    let another_agent = add_agent(&fixture.store, fixture.account.org, "outro-agente");
+    let other = add_account(&fixture.store, "second");
+    let another_agent = add_agent(&fixture.store, fixture.account.org, "other-agent");
     let fake = Arc::new(FakeProvider::with_scripts(
         (0..4).map(|_| answer("Resposta de teste.")).collect(),
     ));
@@ -354,10 +354,10 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
         .conversations()
         .get(account.org, one.parse().expect("id"))
         .expect("stored conversation");
-    assert_eq!(conversation.canal, "site");
+    assert_eq!(conversation.channel, "site");
     assert_eq!(conversation.integration_id, None);
     assert_eq!(
-        conversation.peer_externo.as_deref(),
+        conversation.external_peer.as_deref(),
         Some("primeiro visitante")
     );
 
@@ -366,7 +366,7 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
     for (index, (id, key, text)) in [
         (one, "a", "Pergunta exclusiva da Aurora"),
         (two, "a", "Pergunta exclusiva da Lua"),
-        (one, "b", "Segunda pergunta da Aurora"),
+        (one, "b", "Second question from Aurora"),
         (two, "b", "Segunda pergunta da Lua"),
     ]
     .into_iter()
@@ -408,7 +408,7 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
         let replay = server.send(account, id, key, text, StatusCode::OK).await;
         assert_eq!(accepted, replay);
         let conflict = server
-            .send(account, id, key, "Outro texto", StatusCode::CONFLICT)
+            .send(account, id, key, "Other text", StatusCode::CONFLICT)
             .await;
         assert_eq!(conflict["code"], "idempotency_conflict");
         latest_turn = accepted["turn_id"].clone();
@@ -472,7 +472,7 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
         older["messages"].as_array().expect("older messages").len(),
         3
     );
-    assert_eq!(older["messages"][0]["text"], "Segunda pergunta da Aurora");
+    assert_eq!(older["messages"][0]["text"], "Second question from Aurora");
 
     read(
         server
@@ -541,8 +541,8 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
                 NewRecord {
                     conversation_id: Some(id),
                     agent_id: account.agent,
-                    canal: "site".to_owned(),
-                    peer_externo: None,
+                    channel: "site".to_owned(),
+                    external_peer: None,
                 }
             )
             .is_err()
@@ -557,7 +557,7 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
                     conversation_id: id,
                     turn_id: turn,
                     seq: 0,
-                    tipo: "text".to_owned(),
+                    kind: "text".to_owned(),
                     content_json: "{}".to_owned(),
                 }
             )
@@ -587,11 +587,11 @@ async fn overlapping_turns_cancel_and_resume_without_owning_the_subscription() {
     let fixture = Fixture::new();
     let fake = Arc::new(FakeProvider::with_scripts(vec![
         Script::Pending {
-            events: vec![LlmEvent::Texto("Trecho inicial.".to_owned())],
+            events: vec![LlmEvent::Text("Trecho inicial.".to_owned())],
             after: Duration::from_secs(50),
             error: LlmError::Cancelled,
         },
-        answer("Resposta depois do cancelamento."),
+        answer("Reply after the cancellation."),
     ]));
     let account = &fixture.account;
     let server = fixture.start(fake).await;
@@ -673,7 +673,7 @@ async fn overlapping_turns_cancel_and_resume_without_owning_the_subscription() {
             account,
             id,
             "different",
-            "Outra mensagem",
+            "Another message",
             StatusCode::ACCEPTED,
         )
         .await;
@@ -701,7 +701,7 @@ async fn restart_marks_interrupted_turns_failed_and_processes_queued_turns() {
         .create(
             account.org,
             account.agent,
-            "visitante em execução".to_owned(),
+            "visitor in execution".to_owned(),
         )
         .expect("conversation");
     let (queued, _) = fixture
@@ -716,8 +716,8 @@ async fn restart_marks_interrupted_turns_failed_and_processes_queued_turns() {
             .submit(
                 account.org,
                 conversation,
-                "primeira".to_owned(),
-                "Mensagem antes da interrupção".to_owned(),
+                "first".to_owned(),
+                "Message before the interruption".to_owned(),
             )
             .expect("accepted turn")
         else {
@@ -740,9 +740,7 @@ async fn restart_marks_interrupted_turns_failed_and_processes_queued_turns() {
             .is_some()
     );
     fixture.store = Arc::new(Store::open(&fixture.config).expect("reopen database"));
-    let fake = Arc::new(FakeProvider::with_scripts(vec![answer(
-        "Resposta recuperada.",
-    )]));
+    let fake = Arc::new(FakeProvider::with_scripts(vec![answer("Recovered reply.")]));
     let server = fixture.start(fake.clone()).await;
     let path = format!("/site-conversations/{running}/turns/{}", running_key.turn);
     let result = read(
@@ -757,8 +755,8 @@ async fn restart_marks_interrupted_turns_failed_and_processes_queued_turns() {
         .send(
             account,
             &running.to_string(),
-            "primeira",
-            "Mensagem antes da interrupção",
+            "first",
+            "Message before the interruption",
             StatusCode::OK,
         )
         .await;
@@ -800,12 +798,7 @@ async fn tool_policy_and_request_limits_are_enforced() {
         .await;
     assert_eq!(invalid["details"]["field"], "external_ref");
     let data = server
-        .create(
-            account,
-            account.agent,
-            "visitante de teste",
-            StatusCode::CREATED,
-        )
+        .create(account, account.agent, "test visitor", StatusCode::CREATED)
         .await;
     let id = data["conversation_id"].as_str().expect("conversation");
     let invalid = server
@@ -813,13 +806,13 @@ async fn tool_policy_and_request_limits_are_enforced() {
             account,
             id,
             "x",
-            &"á".repeat(129),
+            &"\u{5b57}".repeat(129),
             StatusCode::UNPROCESSABLE_ENTITY,
         )
         .await;
     assert_eq!(invalid["details"]["field"], "text");
     let invalid = server
-        .send(account, id, "", "Texto", StatusCode::UNPROCESSABLE_ENTITY)
+        .send(account, id, "", "Text", StatusCode::UNPROCESSABLE_ENTITY)
         .await;
     assert_eq!(invalid["details"]["field"], "idempotency_key");
     let invalid = read(
@@ -847,7 +840,7 @@ async fn tool_policy_and_request_limits_are_enforced() {
             account.agent,
             0,
             &serde_json::to_string(&instructions).expect("instructions"),
-            "Orientações.",
+            "Guidelines.",
             true,
         )
         .expect("save");
@@ -861,7 +854,7 @@ async fn tool_policy_and_request_limits_are_enforced() {
         .await;
     assert_eq!(blocked["code"], "agent_not_public");
     let blocked = server
-        .send(account, id, "x", "Texto", StatusCode::UNPROCESSABLE_ENTITY)
+        .send(account, id, "x", "Text", StatusCode::UNPROCESSABLE_ENTITY)
         .await;
     assert_eq!(blocked["code"], "agent_not_public");
     assert!(fake.received().is_empty());
@@ -883,8 +876,8 @@ async fn measure(provider: Arc<dyn LlmProvider>, label: &str, samples: usize) {
             account.agent,
             agent.version,
             poph_store::AgentChange {
-                modelo: Some(label.to_owned()),
-                max_tokens_saida: Some(64),
+                model: Some(label.to_owned()),
+                max_output_tokens: Some(64),
                 ..Default::default()
             },
         )
@@ -894,7 +887,7 @@ async fn measure(provider: Arc<dyn LlmProvider>, label: &str, samples: usize) {
         .create(
             account,
             account.agent,
-            "visitante de medição",
+            "measurement visitor",
             StatusCode::CREATED,
         )
         .await;
@@ -910,7 +903,7 @@ async fn measure(provider: Arc<dyn LlmProvider>, label: &str, samples: usize) {
                 account,
                 conversation,
                 &sample.to_string(),
-                "Responda apenas 'Olá.'",
+                "Answer only 'Hello.'",
                 StatusCode::ACCEPTED,
             )
             .await;
@@ -941,7 +934,7 @@ fn percentiles(samples: &mut [f64]) -> (f64, f64) {
 async fn measure_site_fake_model() {
     measure(
         Arc::new(FakeProvider::with_scripts(
-            (0..20).map(|_| answer("Olá.")).collect(),
+            (0..20).map(|_| answer("Hello.")).collect(),
         )),
         "simulated",
         20,
@@ -956,14 +949,14 @@ async fn measure_site_real_model() {
     let provider = OpenAiCompatibleClient::new(
         OpenAiCompatibleConfig {
             url_base: std::env::var("PA82B_MODEL_URL").expect("PA82B_MODEL_URL"),
-            chave: Secret::new(std::env::var("PA82B_MODEL_KEY").expect("PA82B_MODEL_KEY")),
-            modelo: model.clone(),
+            key: Secret::new(std::env::var("PA82B_MODEL_KEY").expect("PA82B_MODEL_KEY")),
+            model: model.clone(),
             timeout: Duration::from_secs(40),
-            retentativas: 0,
+            retries: 0,
             base_wait: Duration::from_secs(1),
-            temperatura: 0.0,
-            max_tokens_saida: 64,
-            recusa_turno_modelo: false,
+            temperature: 0.0,
+            max_output_tokens: 64,
+            model_turn_refusal: false,
         },
         LlmLimiter::new(1, 1).expect("limits"),
         BaseMetrics::register(&Registry::new()).expect("metrics"),
@@ -1010,7 +1003,7 @@ async fn lead_stub(
 fn register_lead_call(id: &str, consent: Option<bool>) -> Script {
     Script::Events(vec![LlmEvent::Tool(ToolCall {
         id: id.to_owned(),
-        nome: "register_lead".to_owned(),
+        name: "register_lead".to_owned(),
         arguments: json!({"consent": consent, "org_id": "ignorar", "message_id": "ignorar"}),
     })])
 }
@@ -1048,7 +1041,7 @@ response_fields = {{ status = "/lead/status" }}
         account.org, url
     ))
     .expect("TOML");
-    config.validar().expect("configured tool and site policy");
+    config.validate().expect("configured tool and site policy");
     fixture.config.site_chat = config.site_chat;
     fixture.config.http_tools = config.http_tools;
     let definition = fixture
@@ -1064,7 +1057,7 @@ response_fields = {{ status = "/lead/status" }}
         tools: vec![ToolConfig::new("register_lead")],
         ..Default::default()
     };
-    instructions.validar().expect("closed list");
+    instructions.validate().expect("closed list");
     fixture
         .store
         .instructions()
@@ -1073,12 +1066,12 @@ response_fields = {{ status = "/lead/status" }}
             account.agent,
             0,
             &instructions.to_json(),
-            "Orientações.",
+            "Guidelines.",
             true,
         )
         .expect("save");
 
-    let other = add_account(&fixture.store, "outra-org");
+    let other = add_account(&fixture.store, "other-org");
     fixture
         .store
         .instructions()
@@ -1087,7 +1080,7 @@ response_fields = {{ status = "/lead/status" }}
             other.agent,
             0,
             &instructions.to_json(),
-            "Orientações.",
+            "Guidelines.",
             true,
         )
         .expect("other organization instructions");
@@ -1097,11 +1090,11 @@ response_fields = {{ status = "/lead/status" }}
         register_lead_call("original-call", Some(true)),
         answer("O aviso foi enviado."),
         register_lead_call("original-call", Some(false)),
-        answer("O serviço de registro está indisponível."),
+        answer("The registration service is unavailable."),
         register_lead_call("slow-call", None),
-        answer("O serviço demorou para responder."),
+        answer("The service took too long to answer."),
         register_lead_call("foreign-call", Some(true)),
-        answer("O registro não está disponível."),
+        answer("The registration is not available."),
     ]));
     let server = fixture.start(fake.clone()).await;
     let conversation = server
@@ -1155,7 +1148,7 @@ response_fields = {{ status = "/lead/status" }}
     }
 
     let other_conversation = server
-        .create(&other, other.agent, "outro visitante", StatusCode::CREATED)
+        .create(&other, other.agent, "another visitor", StatusCode::CREATED)
         .await;
     let other_id = other_conversation["conversation_id"]
         .as_str()
@@ -1213,11 +1206,11 @@ response_fields = {{ status = "/lead/status" }}
     assert!(requests[7].tools.is_empty());
     assert!(matches!(
         requests[8].messages.last(),
-        Some(Message::Resultado { id, content })
-            if id == "foreign-call" && content.starts_with("erro:")
+        Some(Message::TransitionOutcome { id, content })
+            if id == "foreign-call" && content.starts_with("error:")
     ));
     let tool = &requests[0].tools[0];
-    assert_eq!(tool.nome, "register_lead");
+    assert_eq!(tool.name, "register_lead");
     assert_eq!(tool.parameters, json!({"type": "object"}));
     for (request, id, result) in [
         (
@@ -1233,17 +1226,17 @@ response_fields = {{ status = "/lead/status" }}
         (
             &requests[4],
             "original-call",
-            "erro: http_tool_http_error: serviço recusou a chamada",
+            "error: http_tool_http_error: the service refused the call",
         ),
         (
             &requests[6],
             "slow-call",
-            "erro: http_tool_timeout: serviço demorou para responder",
+            "error: http_tool_timeout: the service took too long to answer",
         ),
     ] {
         assert_eq!(
             request.messages.last(),
-            Some(&Message::Resultado {
+            Some(&Message::TransitionOutcome {
                 id: id.to_owned(),
                 content: result.to_owned()
             }),

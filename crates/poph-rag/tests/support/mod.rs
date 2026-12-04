@@ -9,9 +9,9 @@ pub const MIN_COSINE: f32 = 0.9999;
 pub const RSS_SPIKE_BYTES: u64 = 438 * 1_000_000;
 
 pub fn model_folder() -> PathBuf {
-    match std::env::var_os("POPH_MODELOS_TESTE") {
+    match std::env::var_os("POPH_TEST_MODELS") {
         Some(path) => PathBuf::from(path),
-        None => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/modelos")),
+        None => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/models")),
     }
 }
 
@@ -20,13 +20,13 @@ pub fn available_model(test_name: &str) -> Option<PathBuf> {
     if folder.join("model_int8.onnx").is_file() && folder.join("tokenizer.json").is_file() {
         return Some(folder);
     }
-    eprintln!("PULADO ({test_name}): modelo não instalado; rode `poph model install` antes");
+    eprintln!("SKIPPED ({test_name}): model not installed; run `poph model install` first");
     None
 }
 
 pub fn reference_vectors() -> (Vec<String>, Vec<Vec<f32>>) {
-    let raw: Value = serde_json::from_str(include_str!("../fixtures/vetores_referencia_int8.json"))
-        .expect("fixture de referência é JSON válido");
+    let raw: Value = serde_json::from_str(include_str!("../fixtures/vectors_reference_int8.json"))
+        .expect("the reference fixture is valid JSON");
     let texts = raw["textos"]
         .as_array()
         .expect("textos")
@@ -41,7 +41,7 @@ pub fn reference_vectors() -> (Vec<String>, Vec<Vec<f32>>) {
             v.as_array()
                 .expect("vetor")
                 .iter()
-                .map(|x| x.as_f64().expect("número") as f32)
+                .map(|x| x.as_f64().expect("number") as f32)
                 .collect()
         })
         .collect();

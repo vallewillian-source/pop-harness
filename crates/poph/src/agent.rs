@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 use poph_agent::compose_instructions;
-use poph_store::{AgentChange, Agente as Agent, Instructions, NewAgent, Page, Status, Store};
+use poph_store::{Agent, AgentChange, Instructions, NewAgent, Page, Status, Store};
 use poph_types::{
     AgentId, DepartmentId, HarnessConfig, OrgId, ProductCategoryId, StructuredInstructions,
 };
@@ -13,29 +13,31 @@ use crate::config;
 
 #[derive(Debug, Subcommand)]
 pub enum AgentAction {
-    #[command(about = "Cria o agente na org")]
+    #[command(about = "Creates the agent in the org")]
     Create(CreateAgent),
-    #[command(about = "Lista os agentes da org (paginado por id)")]
+    #[command(about = "Lists the org agents (paged by id)")]
     List(ListAgents),
-    #[command(about = "Mostra um agente, as categorias e o texto composto das instruções")]
+    #[command(about = "Shows an agent, its categories and the composed instructions text")]
     Show(AgentReference),
-    #[command(about = "Altera um agente com `If-Match`; também define as categorias de produto")]
+    #[command(about = "Updates an agent with `If-Match`; also sets the product categories")]
     Update(UpdateAgent),
-    #[command(about = "Exclui um agente (instruções, vínculos e conversas saem junto)")]
+    #[command(about = "Deletes an agent (instructions, links and conversations go with it)")]
     Delete(AgentReference),
 }
 
 #[derive(Debug, Subcommand)]
 pub enum InstructionsAction {
-    #[command(about = "Grava as instruções do agente (o agente não pode ter instruções ainda)")]
+    #[command(about = "Writes the agent instructions (the agent cannot have instructions yet)")]
     Create(WriteInstructions),
-    #[command(about = "Altera as instruções existentes com `If-Match`")]
+    #[command(about = "Updates the existing instructions with `If-Match`")]
     Update(WriteInstructions),
-    #[command(about = "Mostra o JSON estruturado e o texto composto")]
+    #[command(about = "Shows the structured JSON and the composed text")]
     Show(AgentReference),
-    #[command(about = "Apaga as instruções do agente")]
+    #[command(about = "Deletes the agent instructions")]
     Delete(AgentReference),
-    #[command(about = "Lista as instruções da org (um registro por agente que já tem instruções)")]
+    #[command(
+        about = "Lists the org instructions (one record per agent that already has instructions)"
+    )]
     List(ListInstructions),
 }
 
@@ -43,127 +45,116 @@ pub enum InstructionsAction {
 pub struct AgentReference {
     #[arg(
         id = "agente",
-        value_name = "AGENTE",
-        help = "Id (UUID v7) ou slug do agente"
+        value_name = "AGENT",
+        help = "Agent id (UUID v7) or slug"
     )]
     pub agent: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct CreateAgent {
-    #[arg(long, help = "Nome de exibição (3 a 120 caracteres)")]
+    #[arg(long, help = "Display name (3 to 120 characters)")]
     pub name: String,
 
     #[arg(
         long,
-        help = "Slug único na org (`^[a-z0-9-]{3,64}$`). Sem ele, é derivado do nome"
+        help = "Unique slug in the org (`^[a-z0-9-]{3,64}$`). Without it, it is derived from the name"
     )]
     pub slug: Option<String>,
 
-    #[arg(long, default_value = "", help = "Descrição curta")]
+    #[arg(long, default_value = "", help = "Short description")]
     pub description: String,
 
     #[arg(
         long = "type",
         default_value = "custom",
         id = "tipo",
-        value_name = "TIPO",
-        help = "Tipo: `custom` (padrão) ou `standard` (paridade com o POP Atende)"
+        value_name = "TYPE",
+        help = "Type: `custom` (default) or `standard` (parity with POP Atende)"
     )]
     pub kind: String,
 
     #[arg(
         long,
         default_value = "generic",
-        help = "Categoria do POP Atende (metadado; `generic` por padrão)"
+        help = "POP Atende category (metadata; `generic` by default)"
     )]
     pub category: String,
 
-    #[arg(
-        long,
-        help = "Departamento padrão (id): onde as conversas novas entram"
-    )]
+    #[arg(long, help = "Default department (id): where new conversations enter")]
     pub department: Option<DepartmentId>,
 
-    #[arg(long, help = "Departamento humano do gate G4")]
+    #[arg(long, help = "Human department of gate G4")]
     pub handoff_department: Option<DepartmentId>,
 
-    #[arg(long, default_value = "antigravity2api", help = "Provedor do LLM")]
+    #[arg(long, default_value = "antigravity2api", help = "LLM provider")]
     pub provider: String,
 
     #[arg(
         long,
         default_value = "gemini-3.8-flash-tiered",
-        help = "Modelo do LLM (vale por agente)"
+        help = "LLM model (per agent)"
     )]
     pub model: String,
 
     #[arg(
         long,
-        help = "Temperatura do LLM (sem valor, usa o padrão do provedor)"
+        help = "LLM temperature (without a value, uses the provider default)"
     )]
     pub temperature: Option<f64>,
 
     #[arg(
         long,
-        help = "Teto de tokens de saída (sem valor, usa o padrão da configuração)"
+        help = "Output token cap (without a value, uses the configuration default)"
     )]
     pub max_output_tokens: Option<i64>,
 
-    #[arg(
-        long,
-        default_value_t = 64_000,
-        help = "Orçamento de contexto em tokens"
-    )]
+    #[arg(long, default_value_t = 64_000, help = "Context budget in tokens")]
     pub max_context_tokens: u32,
 
     #[arg(
         long,
         default_value_t = 2_000,
-        help = "Janela de agrupamento em ms (0 a 8000)"
+        help = "Grouping window in ms (0 to 8000)"
     )]
     pub grouping_window_ms: u32,
 
-    #[arg(
-        long,
-        default_value_t = 4,
-        help = "Máximo de rodadas de ferramenta por turno"
-    )]
+    #[arg(long, default_value_t = 4, help = "Maximum tool rounds per turn")]
     pub max_tool_rounds: u32,
 
-    #[arg(
-        long,
-        default_value_t = 10,
-        help = "Máximo de chamadas de ferramenta por mensagem"
-    )]
+    #[arg(long, default_value_t = 10, help = "Maximum tool calls per message")]
     pub max_tool_calls: u32,
 
-    #[arg(long, default_value_t = 3, help = "Quantos trechos o RAG devolve")]
+    #[arg(long, default_value_t = 3, help = "How many snippets RAG returns")]
     pub rag_top_k: u32,
 
     #[arg(
         long,
         default_value_t = 0.0,
-        help = "Corte mínimo de relevância do RAG (0 a 1)"
+        help = "Minimum RAG relevance cutoff (0 to 1)"
     )]
     pub rag_min_score: f64,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ListAgents {
-    #[arg(long, default_value_t = 50, help = "Quantos agentes trazer (1 a 200)")]
+    #[arg(
+        long,
+        default_value_t = 50,
+        help = "How many agents to fetch (1 to 200)"
+    )]
     pub limit: u32,
 
-    #[arg(long, help = "Só os agentes que podem abrir turno (`active`)")]
+    #[arg(long, help = "Only the agents that can open a turn (`active`)")]
     pub only_active: bool,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -171,80 +162,80 @@ pub struct ListAgents {
 pub struct UpdateAgent {
     #[arg(
         id = "agente",
-        value_name = "AGENTE",
-        help = "Id (UUID v7) ou slug do agente"
+        value_name = "AGENT",
+        help = "Agent id (UUID v7) or slug"
     )]
     pub agent: String,
 
-    #[arg(long, help = "Versão lida (`If-Match`). Obrigatória")]
+    #[arg(long, help = "Version read (`If-Match`). Required")]
     pub if_match: u64,
 
-    #[arg(long, help = "Novo nome")]
+    #[arg(long, help = "New name")]
     pub name: Option<String>,
 
-    #[arg(long, help = "Nova descrição")]
+    #[arg(long, help = "New description")]
     pub description: Option<String>,
 
     #[arg(
         long,
-        help = "Nova situação: `active`, `inactive` ou `archived` (D-05: só `active` abre turno)"
+        help = "New status: `active`, `inactive` or `archived` (D-05: only `active` opens a turn)"
     )]
     pub status: Option<String>,
 
-    #[arg(long, help = "Novo departamento padrão (id)")]
+    #[arg(long, help = "New default department (id)")]
     pub department: Option<DepartmentId>,
 
     #[arg(
         long,
-        help = "Liga/desliga o gate G1 de transferência (`--handoff true|false`)"
+        help = "Enables/disables the G1 transfer gate (`--handoff true|false`)"
     )]
     pub handoff: Option<bool>,
 
-    #[arg(long, help = "Novo departamento humano do gate G4 (id)")]
+    #[arg(long, help = "New human department of gate G4 (id)")]
     pub handoff_department: Option<DepartmentId>,
 
-    #[arg(long, help = "Novo provedor do LLM")]
+    #[arg(long, help = "New LLM provider")]
     pub provider: Option<String>,
 
-    #[arg(long, help = "Novo modelo do LLM")]
+    #[arg(long, help = "New LLM model")]
     pub model: Option<String>,
 
-    #[arg(long, help = "Nova temperatura")]
+    #[arg(long, help = "New temperature")]
     pub temperature: Option<f64>,
 
-    #[arg(long, help = "Novo teto de tokens de saída")]
+    #[arg(long, help = "New output token cap")]
     pub max_output_tokens: Option<i64>,
 
-    #[arg(long, help = "Novo orçamento de contexto em tokens")]
+    #[arg(long, help = "New context budget in tokens")]
     pub max_context_tokens: Option<u32>,
 
-    #[arg(long, help = "Nova janela de agrupamento em ms")]
+    #[arg(long, help = "New grouping window in ms")]
     pub grouping_window_ms: Option<u32>,
 
-    #[arg(long, help = "Novo máximo de rodadas de ferramenta")]
+    #[arg(long, help = "New maximum tool rounds")]
     pub max_tool_rounds: Option<u32>,
 
-    #[arg(long, help = "Novo máximo de chamadas de ferramenta por mensagem")]
+    #[arg(long, help = "New maximum tool calls per message")]
     pub max_tool_calls: Option<u32>,
 
-    #[arg(long, help = "Novo top-k do RAG")]
+    #[arg(long, help = "New RAG top-k")]
     pub rag_top_k: Option<u32>,
 
-    #[arg(long, help = "Novo corte mínimo do RAG")]
+    #[arg(long, help = "New RAG minimum cutoff")]
     pub rag_min_score: Option<f64>,
 
-    #[arg(long, help = "Flags do Jev do agente (JSON)")]
+    #[arg(long, help = "Agent Jev flags (JSON)")]
     pub jev_json: Option<String>,
 
     #[arg(
         long = "category-id",
         id = "categorias",
-        value_name = "CATEGORIAS",
-        help = "Substitui as categorias de produto do agente (repita a opção; sem ela, não mexe)"
+        value_name = "CATEGORIES",
+        help = "Replaces the agent product categories (repeat the option; without it, nothing changes)"
     )]
     pub categories: Option<Vec<ProductCategoryId>>,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -252,33 +243,33 @@ pub struct UpdateAgent {
 pub struct WriteInstructions {
     #[arg(
         id = "agente",
-        value_name = "AGENTE",
-        help = "Id (UUID v7) ou slug do agente"
+        value_name = "AGENT",
+        help = "Agent id (UUID v7) or slug"
     )]
     pub agent: String,
 
     #[arg(
         long,
-        help = "Versão lida da instrução (`If-Match`). Obrigatória no `update`"
+        help = "Instruction version read (`If-Match`). Required in `update`"
     )]
     pub if_match: Option<u64>,
 
     #[arg(
         long,
-        value_name = "ARQUIVO",
+        value_name = "FILE",
         conflicts_with = "markdown_file",
-        help = "Arquivo JSON com o `StructuredInstructions`. O texto é recomposto pelo compositor"
+        help = "JSON file with the `StructuredInstructions`. The text is recomposed by the composer"
     )]
     pub file: Option<PathBuf>,
 
     #[arg(
         long,
-        value_name = "ARQUIVO",
-        help = "Arquivo markdown com o prompt editado à mão. Sem recomposição (`derived_from_json = 0`)"
+        value_name = "FILE",
+        help = "Markdown file with the hand-edited prompt. No recomposition (`derived_from_json = 0`)"
     )]
     pub markdown_file: Option<PathBuf>,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -287,11 +278,11 @@ pub struct ListInstructions {
     #[arg(
         long,
         default_value_t = 50,
-        help = "Quantos registros trazer (1 a 200)"
+        help = "How many records to fetch (1 to 200)"
     )]
     pub limit: u32,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -356,7 +347,7 @@ pub fn run_instructions(
         }
         InstructionsAction::Update(args) => {
             let Some(expected) = args.if_match else {
-                return failure("informe --if-match com a versão lida das instruções");
+                return failure("pass --if-match with the instruction version read");
             };
             write_instructions(&store, org, &configuration, args, expected)
         }
@@ -368,10 +359,10 @@ pub fn run_instructions(
 
 fn create(store: &Store, org: OrgId, configuration: &HarnessConfig, args: CreateAgent) -> ExitCode {
     if args.name.trim().len() < 3 {
-        return failure("o nome do agente precisa de ao menos 3 caracteres");
+        return failure("the agent name needs at least 3 characters");
     }
     if args.kind != "custom" && args.kind != "standard" {
-        return failure("--type aceita `custom` ou `standard`");
+        return failure("--type accepts `custom` or `standard`");
     }
     if let Err(error) = configuration.validate_provider_choice(&args.provider) {
         return failure(format!("--provider: {error}"));
@@ -382,7 +373,7 @@ fn create(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Create
     };
     if !is_valid_slug(&slug) {
         return failure(format!(
-            "slug `{slug}` inválido: use 3 a 64 caracteres de a-z, 0-9 e `-`"
+            "invalid slug `{slug}`: use 3 to 64 characters of a-z, 0-9 and `-`"
         ));
     }
     let new = NewAgent {
@@ -392,10 +383,10 @@ fn create(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Create
         agent_type: args.kind,
         category: args.category,
         default_department: args.department,
-        provedor: args.provider,
-        modelo: args.model,
-        temperatura: args.temperature,
-        max_tokens_saida: args.max_output_tokens,
+        provider: args.provider,
+        model: args.model,
+        temperature: args.temperature,
+        max_output_tokens: args.max_output_tokens,
         max_context_tokens: args.max_context_tokens,
         grouping_window_ms: args.grouping_window_ms,
         max_tool_rounds: args.max_tool_rounds,
@@ -412,15 +403,15 @@ fn create(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Create
                     ..AgentChange::default()
                 };
                 match store.agents().update(org, agent.id, agent.version, change) {
-                    Ok(agent) => return agent_success(&agent, args.json, "agente criado"),
+                    Ok(agent) => return agent_success(&agent, args.json, "agent created"),
                     Err(error) => {
-                        return failure(format!("agente criado, mas o handoff falhou: {error}"));
+                        return failure(format!("agent created, but the handoff failed: {error}"));
                     }
                 }
             }
-            agent_success(&agent, args.json, "agente criado")
+            agent_success(&agent, args.json, "agent created")
         }
-        Err(error) => failure(format!("não consegui criar o agente: {error}")),
+        Err(error) => failure(format!("could not create the agent: {error}")),
     }
 }
 
@@ -435,22 +426,22 @@ fn list(store: &Store, org: OrgId, args: ListAgents) -> ExitCode {
             if args.json {
                 let items: Vec<Value> = agents.iter().map(agent_json).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "agentes": items,
                 }));
             } else if agents.is_empty() {
-                println!("Nenhum agente na org.");
+                println!("No agent in the org.");
             } else {
                 for agent in &agents {
                     println!("{}", summary_line(agent));
                 }
-                println!("\n{} agente(s).", agents.len());
+                println!("\n{} agents.", agents.len());
             }
             ExitCode::SUCCESS
         }
-        Err(error) => failure(format!("não consegui listar os agentes: {error}")),
+        Err(error) => failure(format!("could not list the agents: {error}")),
     }
 }
 
@@ -461,7 +452,7 @@ fn show(store: &Store, org: OrgId, args: AgentReference) -> ExitCode {
     };
     let categories = match store.agents().categories(org, agent.id) {
         Ok(categories) => categories,
-        Err(error) => return failure(format!("não consegui ler as categorias: {error}")),
+        Err(error) => return failure(format!("could not read the categories: {error}")),
     };
     let instructions = store.instructions().get(org, agent.id).ok();
 
@@ -486,7 +477,7 @@ fn show(store: &Store, org: OrgId, args: AgentReference) -> ExitCode {
             );
         }
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org_id": org.to_string(),
             "agent": value,
         }));
@@ -497,16 +488,16 @@ fn show(store: &Store, org: OrgId, args: AgentReference) -> ExitCode {
     match instructions {
         Some(instructions) => {
             println!(
-                "\ninstruções (versão {}, derivado do JSON: {})",
+                "\ninstructions (version {}, derived from JSON: {})",
                 instructions.version, instructions.derived_from_json
             );
             if instructions.markdown.is_empty() {
-                println!("(texto composto vazio)");
+                println!("(empty composed text)");
             } else {
                 println!("\n{}", instructions.markdown);
             }
         }
-        None => println!("\nsem instruções gravadas (use `poph instructions create`)."),
+        None => println!("\nno instructions written (use `poph instructions create`)."),
     }
     ExitCode::SUCCESS
 }
@@ -519,14 +510,14 @@ fn update(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Update
     let status = match args.status.as_deref() {
         Some(text) => match Status::from_text(text) {
             Ok(status) => Some(status),
-            Err(error) => return failure(format!("--status inválido: {error}")),
+            Err(error) => return failure(format!("invalid --status: {error}")),
         },
         None => None,
     };
     if let Some(text) = &args.jev_json
         && serde_json::from_str::<Value>(text).is_err()
     {
-        return failure("--jev-json precisa ser um JSON válido");
+        return failure("--jev-json must be valid JSON");
     }
     if let Some(choice) = args.provider.as_deref()
         && let Err(error) = configuration.validate_provider_choice(choice)
@@ -558,10 +549,10 @@ fn update(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Update
         default_department: args.department,
         handoff_active: args.handoff,
         handoff_department: args.handoff_department,
-        provedor: args.provider,
-        modelo: args.model,
-        temperatura: args.temperature,
-        max_tokens_saida: args.max_output_tokens,
+        provider: args.provider,
+        model: args.model,
+        temperature: args.temperature,
+        max_output_tokens: args.max_output_tokens,
         max_context_tokens: args.max_context_tokens,
         grouping_window_ms: args.grouping_window_ms,
         max_tool_rounds: args.max_tool_rounds,
@@ -577,7 +568,7 @@ fn update(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Update
             .update(org, current.id, args.if_match, change)
         {
             Ok(current) => current,
-            Err(error) => return failure(format!("não consegui alterar o agente: {error}")),
+            Err(error) => return failure(format!("could not update the agent: {error}")),
         };
     }
     if let Some(categories) = args.categories {
@@ -588,14 +579,14 @@ fn update(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Update
             {
                 Ok(current) => current,
                 Err(error) => {
-                    return failure(format!("não consegui definir as categorias: {error}"));
+                    return failure(format!("could not set the categories: {error}"));
                 }
             };
     }
     if !has_change && !has_categories {
-        return failure("nada a alterar: informe ao menos um campo");
+        return failure("nothing to change: pass at least one field");
     }
-    agent_success(&current, args.json, "agente alterado")
+    agent_success(&current, args.json, "agent updated")
 }
 
 fn delete(store: &Store, org: OrgId, args: AgentReference) -> ExitCode {
@@ -607,16 +598,16 @@ fn delete(store: &Store, org: OrgId, args: AgentReference) -> ExitCode {
         Ok(()) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "removido": true,
                     "agent_id": agent.id.to_string(),
                 }));
             } else {
-                println!("agente {} removido", agent.id);
+                println!("agent {} deleted", agent.id);
             }
             ExitCode::SUCCESS
         }
-        Err(error) => failure(format!("não consegui excluir o agente: {error}")),
+        Err(error) => failure(format!("could not delete the agent: {error}")),
     }
 }
 
@@ -636,12 +627,12 @@ fn write_instructions(
             let text = match std::fs::read_to_string(file) {
                 Ok(text) => text,
                 Err(error) => {
-                    return failure(format!("não consegui ler {}: {error}", file.display()));
+                    return failure(format!("could not read {}: {error}", file.display()));
                 }
             };
             let data = match StructuredInstructions::from_tolerant_json(&text) {
                 Ok(data) => data,
-                Err(error) => return failure(format!("JSON de instruções inválido: {error}")),
+                Err(error) => return failure(format!("invalid instructions JSON: {error}")),
             };
             if let Err(error) = configuration.validate_agent_instructions(org, &data) {
                 return failure(error.to_string());
@@ -653,7 +644,7 @@ fn write_instructions(
             let markdown = match std::fs::read_to_string(file) {
                 Ok(text) => text,
                 Err(error) => {
-                    return failure(format!("não consegui ler {}: {error}", file.display()));
+                    return failure(format!("could not read {}: {error}", file.display()));
                 }
             };
             let structured = store
@@ -665,12 +656,12 @@ fn write_instructions(
         }
         (Some(_), Some(_)) => {
             return failure(
-                "use --file (JSON estruturado) ou --markdown-file (prompt manual), não os dois",
+                "use --file (structured JSON) or --markdown-file (manual prompt), not both",
             );
         }
         (None, None) => {
             return failure(
-                "informe --file com o JSON estruturado ou --markdown-file com o prompt manual",
+                "pass --file with the structured JSON or --markdown-file with the manual prompt",
             );
         }
     };
@@ -682,19 +673,19 @@ fn write_instructions(
         Ok(instructions) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "instructions": instructions_json(&instructions),
                 }));
             } else {
                 println!(
-                    "instruções gravadas: agente {} · versão {} · derivado do JSON: {}",
+                    "instructions written: agent {} · version {} · derived from JSON: {}",
                     agent.id, instructions.version, instructions.derived_from_json
                 );
                 println!("\n{}", instructions.markdown);
             }
             ExitCode::SUCCESS
         }
-        Err(error) => failure(format!("não consegui gravar as instruções: {error}")),
+        Err(error) => failure(format!("could not write the instructions: {error}")),
     }
 }
 
@@ -707,23 +698,23 @@ fn show_instructions(store: &Store, org: OrgId, args: AgentReference) -> ExitCod
         Ok(instructions) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "instructions": instructions_json(&instructions),
                 }));
             } else {
                 println!(
-                    "agente {} · versão {} · derivado do JSON: {}",
+                    "agent {} · version {} · derived from JSON: {}",
                     agent.id, instructions.version, instructions.derived_from_json
                 );
                 println!(
-                    "\nestruturado:\n{}",
+                    "\nstructured:\n{}",
                     format_structured_json(&instructions.structured_json)
                 );
                 println!("\nmarkdown:\n{}", instructions.markdown);
             }
             ExitCode::SUCCESS
         }
-        Err(error) => failure(format!("não consegui ler as instruções: {error}")),
+        Err(error) => failure(format!("could not read the instructions: {error}")),
     }
 }
 
@@ -736,16 +727,16 @@ fn delete_instructions(store: &Store, org: OrgId, args: AgentReference) -> ExitC
         Ok(()) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "removido": true,
                     "agent_id": agent.id.to_string(),
                 }));
             } else {
-                println!("instruções do agente {} removidas", agent.id);
+                println!("instructions of agent {} deleted", agent.id);
             }
             ExitCode::SUCCESS
         }
-        Err(error) => failure(format!("não consegui apagar as instruções: {error}")),
+        Err(error) => failure(format!("could not delete the instructions: {error}")),
     }
 }
 
@@ -755,25 +746,25 @@ fn list_instructions(store: &Store, org: OrgId, args: ListInstructions) -> ExitC
             if args.json {
                 let items: Vec<Value> = instructions.iter().map(instructions_json).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "instructions": items,
                 }));
             } else if instructions.is_empty() {
-                println!("Nenhuma instrução gravada na org.");
+                println!("No instructions written in the org.");
             } else {
                 for item in &instructions {
                     println!(
-                        "{} · versão {} · derivado do JSON: {}",
+                        "{} · version {} · derived from JSON: {}",
                         item.agent_id, item.version, item.derived_from_json
                     );
                 }
-                println!("\n{} registro(s).", instructions.len());
+                println!("\n{} records.", instructions.len());
             }
             ExitCode::SUCCESS
         }
-        Err(error) => failure(format!("não consegui listar as instruções: {error}")),
+        Err(error) => failure(format!("could not list the instructions: {error}")),
     }
 }
 
@@ -783,14 +774,14 @@ fn open(
     org: Option<&str>,
 ) -> Result<(Store, OrgId, HarnessConfig), String> {
     let Some(org_text) = org else {
-        return Err("informe --org com o id (UUID v7) ou o slug da org".to_owned());
+        return Err("pass --org with the org id (UUID v7) or slug".to_owned());
     };
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
     let configuration = config::load(file.as_deref(), environment)
-        .map_err(|error| format!("configuração inválida: {error}"))?;
+        .map_err(|error| format!("invalid configuration: {error}"))?;
     let store = Store::open(&configuration)
-        .map_err(|error| format!("não consegui abrir o banco: {error}"))?;
+        .map_err(|error| format!("could not open the database: {error}"))?;
     let org = resolve_org(&store, org_text)?;
     Ok((store, org, configuration))
 }
@@ -815,12 +806,12 @@ fn resolve_agent(store: &Store, org: OrgId, text: &str) -> Result<Agent, String>
         return store
             .agents()
             .get(org, id)
-            .map_err(|error| format!("agente `{text}`: {error}"));
+            .map_err(|error| format!("agent `{text}`: {error}"));
     }
     store
         .agents()
         .by_slug(org, text)
-        .map_err(|error| format!("agente `{text}`: {error}"))
+        .map_err(|error| format!("agent `{text}`: {error}"))
 }
 
 pub(crate) fn derive_slug(name: &str) -> String {
@@ -868,17 +859,17 @@ pub(crate) fn is_valid_slug(slug: &str) -> bool {
 
 fn summary_line(agent: &Agent) -> String {
     let status = if agent.can_open_turn() {
-        "responde"
+        "answers"
     } else {
-        "não responde"
+        "does not answer"
     };
     format!(
-        "{}  {:<24} slug={:<24} status={:<8} modelo={}",
+        "{}  {:<24} slug={:<24} status={:<8} model={}",
         agent.id,
         truncate(&agent.name, 24),
         agent.slug,
         status,
-        agent.modelo
+        agent.model
     )
 }
 
@@ -892,50 +883,50 @@ fn agent_text(agent: &Agent, categories: &[ProductCategoryId]) -> String {
         .map(|id| id.to_string())
         .unwrap_or_else(|| "-".to_owned());
     format!(
-        "agente {}\n\
-         \x20 nome: {}\n\
+        "agent {}\n\
+         \x20 name: {}\n\
          \x20 slug: {}\n\
-         \x20 descrição: {}\n\
+         \x20 description: {}\n\
          \x20 status: {} ({})\n\
-         \x20 tipo: {} · categoria: {}\n\
-         \x20 departamento padrão: {}\n\
-         \x20 handoff: {} · departamento humano: {}\n\
-         \x20 modelo: {} · provedor: {}\n\
+         \x20 type: {} · category: {}\n\
+         \x20 default department: {}\n\
+         \x20 handoff: {} · human department: {}\n\
+         \x20 model: {} · provider: {}\n\
          \x20 temperature: {} · max_output_tokens: {}\n\
-         \x20 contexto: {} tokens ({} mensagens)\n\
-         \x20 agrupamento: {} ms · rodadas de ferramenta: {} · chamadas/mensagem: {}\n\
-         \x20 rag: top_k {} · corte {}\n\
-         \x20 categorias de produto: {}\n\
-         \x20 versão: {}\n",
+         \x20 context: {} tokens ({} messages)\n\
+         \x20 grouping: {} ms · tool rounds: {} · calls/message: {}\n\
+         \x20 rag: top_k {} · cutoff {}\n\
+         \x20 product categories: {}\n\
+         \x20 version: {}\n",
         agent.id,
         agent.name,
         agent.slug,
         agent.description,
         agent.status.as_text(),
         if agent.can_open_turn() {
-            "abre turno"
+            "opens a turn"
         } else {
-            "não abre turno (D-05)"
+            "does not open a turn (D-05)"
         },
         agent.agent_type,
         agent.category,
         department,
         if agent.handoff_active {
-            "ligado"
+            "enabled"
         } else {
-            "desligado"
+            "disabled"
         },
         handoff,
-        agent.modelo,
-        agent.provedor,
+        agent.model,
+        agent.provider,
         agent
-            .temperatura
+            .temperature
             .map(|value| value.to_string())
-            .unwrap_or_else(|| "padrão".to_owned()),
+            .unwrap_or_else(|| "default".to_owned()),
         agent
-            .max_tokens_saida
+            .max_output_tokens
             .map(|value| value.to_string())
-            .unwrap_or_else(|| "padrão".to_owned()),
+            .unwrap_or_else(|| "default".to_owned()),
         agent.max_context_tokens,
         agent.max_context_messages,
         agent.grouping_window_ms,
@@ -944,7 +935,7 @@ fn agent_text(agent: &Agent, categories: &[ProductCategoryId]) -> String {
         agent.rag_top_k,
         agent.rag_cutoff,
         if categories.is_empty() {
-            "nenhuma".to_owned()
+            "none".to_owned()
         } else {
             categories
                 .iter()
@@ -964,16 +955,16 @@ fn agent_json(agent: &Agent) -> Value {
         "slug": agent.slug,
         "description": agent.description,
         "status": agent.status.as_text(),
-        "abre_turno": agent.can_open_turn(),
+        "opens_turn": agent.can_open_turn(),
         "agent_type": agent.agent_type,
         "category": agent.category,
         "default_department_id": agent.default_department.map(|id| id.to_string()),
         "human_handoff_enabled": agent.handoff_active,
         "human_handoff_department_id": agent.handoff_department.map(|id| id.to_string()),
-        "provider": agent.provedor,
-        "model": agent.modelo,
-        "temperature": agent.temperatura,
-        "max_output_tokens": agent.max_tokens_saida,
+        "provider": agent.provider,
+        "model": agent.model,
+        "temperature": agent.temperature,
+        "max_output_tokens": agent.max_output_tokens,
         "max_context_messages": agent.max_context_messages,
         "max_context_tokens": agent.max_context_tokens,
         "grouping_window_ms": agent.grouping_window_ms,
@@ -1021,7 +1012,7 @@ fn truncate(text: &str, limit: usize) -> String {
 fn agent_success(agent: &Agent, json: bool, message: &str) -> ExitCode {
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "mensagem": message,
             "agent": agent_json(agent),
         }));

@@ -7,7 +7,7 @@ import { latencyLabel, readableSize } from "./helpers";
 
 export type BubbleFile = {
     key: string;
-    nome: string;
+    name: string;
     sizeBytes: number | null;
     origin: FileOrigin;
 };
@@ -26,7 +26,7 @@ function Files({ files, actions }: { files: BubbleFile[]; actions: FileActions }
             {files.map((file) => (
                 <li key={file.key} className="poph-tst__file">
                     <span className="poph-tst__file-name">
-                        {file.nome}
+                        {file.name}
                         {file.sizeBytes !== null ? ` · ${readableSize(file.sizeBytes)}` : ""}
                     </span>
                     <SofaButton
@@ -35,7 +35,7 @@ function Files({ files, actions }: { files: BubbleFile[]; actions: FileActions }
                         loading={actions.downloading === file.key}
                         onClick={() => actions.onDownload(file.origin)}
                         aria-label={translate("agentTestTab.downloadAttachment", {
-                            name: file.nome,
+                            name: file.name,
                         })}
                     >
                         {translate("testChat.download")}
@@ -45,7 +45,7 @@ function Files({ files, actions }: { files: BubbleFile[]; actions: FileActions }
                             variant="subtle"
                             size="sm"
                             onClick={() => actions.onView(file.origin)}
-                            aria-label={translate("agentTestTab.viewAttachment", { name: file.nome })}
+                            aria-label={translate("agentTestTab.viewAttachment", { name: file.name })}
                         >
                             {translate("testChat.view")}
                         </SofaButton>

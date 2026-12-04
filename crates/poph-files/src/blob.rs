@@ -25,9 +25,9 @@ pub fn write(blob_folder: &Path, org: OrgId, bytes: &[u8]) -> Result<BlobWritten
     let org_folder = blob_folder.join(org.to_string());
     let destination = org_folder.join(&sha256);
 
-    if let Ok(metadados) = fs::metadata(&destination)
-        && metadados.is_file()
-        && metadados.len() == bytes.len() as u64
+    if let Ok(metadata) = fs::metadata(&destination)
+        && metadata.is_file()
+        && metadata.len() == bytes.len() as u64
     {
         return Ok(BlobWritten {
             sha256,
@@ -37,12 +37,12 @@ pub fn write(blob_folder: &Path, org: OrgId, bytes: &[u8]) -> Result<BlobWritten
     }
 
     fs::create_dir_all(&org_folder).map_err(|error| {
-        FileError::WriteOutcome(format!("não consegui criar a pasta ({})", error.kind()))
+        FileError::WriteOutcome(format!("could not create the folder ({})", error.kind()))
     })?;
 
     let temporary = org_folder.join(format!(".{sha256}.{}.tmp", Uuid::now_v7().simple()));
-    let resultado = write_and_rename(&temporary, &destination, bytes);
-    if let Err(error) = resultado {
+    let result = write_and_rename(&temporary, &destination, bytes);
+    if let Err(error) = result {
         let _ = fs::remove_file(&temporary);
         return Err(FileError::WriteOutcome(format!("{}", error.kind())));
     }
@@ -66,25 +66,24 @@ pub fn read(
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     {
         return Err(FileError::Reading(
-            "o hash do arquivo gravado é inválido".to_owned(),
+            "the hash of the stored file is invalid".to_owned(),
         ));
     }
     let path = blob_folder.join(org.to_string()).join(sha256);
-    let metadados = fs::metadata(&path)
-        .map_err(|_| FileError::Reading("o arquivo gravado não está no disco".to_owned()))?;
-    if !metadados.is_file() {
+    let metadata = fs::metadata(&path)
+        .map_err(|_| FileError::Reading("the stored file is not on disk".to_owned()))?;
+    if !metadata.is_file() {
         return Err(FileError::Reading(
-            "o arquivo gravado não está no disco".to_owned(),
+            "the stored file is not on disk".to_owned(),
         ));
     }
-    if metadados.len() > byte_limit {
+    if metadata.len() > byte_limit {
         return Err(FileError::Reading(
-            "o arquivo gravado passa do limite de leitura do turno".to_owned(),
+            "the stored file exceeds the turn read limit".to_owned(),
         ));
     }
-    fs::read(&path).map_err(|error| {
-        FileError::Reading(format!("não consegui ler o arquivo ({})", error.kind()))
-    })
+    fs::read(&path)
+        .map_err(|error| FileError::Reading(format!("could not read the file ({})", error.kind())))
 }
 
 fn write_and_rename(temporary: &Path, destination: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -111,9 +110,9 @@ mod tests {
     fn read_returns_stored_content() {
         let folder = std::env::temp_dir().join(format!("poph-blob-{}", Uuid::now_v7().simple()));
         let org = OrgId::generate();
-        let stored = write(&folder, org, b"conteudo-da-imagem").expect("grava o blob");
-        let loaded = read(&folder, org, &stored.sha256, 1024).expect("lê o blob");
-        assert_eq!(loaded, b"conteudo-da-imagem");
+        let stored = write(&folder, org, b"image-content").expect("write the blob");
+        let loaded = read(&folder, org, &stored.sha256, 1024).expect("read the blob");
+        assert_eq!(loaded, b"image-content");
         let _ = fs::remove_dir_all(&folder);
     }
 
@@ -121,8 +120,8 @@ mod tests {
     fn read_refuses_non_sha256_hash() {
         let folder = std::env::temp_dir();
         let org = OrgId::generate();
-        for hash in ["../../etc/passwd", "SHA-EM-MAIUSCULA", "abc", ""] {
-            let error = read(&folder, org, hash, 1024).expect_err("hash inválido é recusado");
+        for hash in ["../../etc/passwd", "SHA-IN-UPPERCASE", "abc", ""] {
+            let error = read(&folder, org, hash, 1024).expect_err("an invalid hash is refused");
             assert!(matches!(error, FileError::Reading(_)), "{hash}: {error:?}");
         }
     }
@@ -131,7 +130,7 @@ mod tests {
     fn read_refuses_missing_or_oversized_blob() {
         let folder = std::env::temp_dir().join(format!("poph-blob-{}", Uuid::now_v7().simple()));
         let org = OrgId::generate();
-        let stored = write(&folder, org, b"0123456789").expect("grava o blob");
+        let stored = write(&folder, org, b"0123456789").expect("write the blob");
         let missing = read(&folder, OrgId::generate(), &stored.sha256, 1024);
         assert!(matches!(missing, Err(FileError::Reading(_))));
         let large = read(&folder, org, &stored.sha256, 4);

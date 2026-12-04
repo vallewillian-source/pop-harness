@@ -8,7 +8,7 @@ console/node_modules/
 *.db-wal
 poph.toml
 cluster.toml
-registro*.yaml
+record*.yaml
 
 .env
 .env.*

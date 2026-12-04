@@ -9,32 +9,32 @@ use poph_types::{AgentId, KnowledgeItemId, OrgId};
 use serde_json::Value;
 
 fn model_folder() -> PathBuf {
-    match std::env::var_os("POPH_MODELOS_TESTE") {
+    match std::env::var_os("POPH_TEST_MODELS") {
         Some(path) => PathBuf::from(path),
-        None => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/modelos")),
+        None => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/models")),
     }
 }
 
-fn available_model(nome: &str) -> Option<PathBuf> {
+fn available_model(name: &str) -> Option<PathBuf> {
     let folder = model_folder();
     if folder.join("model_int8.onnx").is_file() && folder.join("tokenizer.json").is_file() {
         return Some(folder);
     }
-    eprintln!("PULADO ({nome}): modelo não instalado; rode `poph model install` antes");
+    eprintln!("SKIPPED ({name}): model not installed; run `poph model install` first");
     None
 }
 
 struct TempFolder(PathBuf);
 
 impl TempFolder {
-    fn new(nome: &str) -> Self {
+    fn new(name: &str) -> Self {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path =
-            std::env::temp_dir().join(format!("poph-hibrida-{nome}-{}-{now}", std::process::id()));
-        fs::create_dir_all(&path).expect("cria a pasta temporária");
+            std::env::temp_dir().join(format!("poph-hybrid-{name}-{}-{now}", std::process::id()));
+        fs::create_dir_all(&path).expect("create the temporary folder");
         Self(path)
     }
 
@@ -52,34 +52,34 @@ impl Drop for TempFolder {
 struct Labeled {
     id: String,
     title: String,
-    texto: String,
+    text: String,
 }
 
-fn fixtura() -> (Vec<Labeled>, Vec<(String, Vec<String>)>) {
-    let raw: Value = serde_json::from_str(include_str!("fixtures/perguntas_rotuladas.json"))
-        .expect("fixtura é JSON válido");
-    let items = raw["itens"]
+fn fixture() -> (Vec<Labeled>, Vec<(String, Vec<String>)>) {
+    let raw: Value = serde_json::from_str(include_str!("fixtures/questions_labeled.json"))
+        .expect("the fixture is valid JSON");
+    let items = raw["items"]
         .as_array()
-        .expect("itens")
+        .expect("items")
         .iter()
         .map(|item| Labeled {
             id: item["id"].as_str().expect("id").to_owned(),
-            title: item["titulo"].as_str().expect("titulo").to_owned(),
-            texto: item["texto"].as_str().expect("texto").to_owned(),
+            title: item["title"].as_str().expect("title").to_owned(),
+            text: item["text"].as_str().expect("text").to_owned(),
         })
         .collect();
-    let questions = raw["perguntas"]
+    let questions = raw["questions"]
         .as_array()
-        .expect("perguntas")
+        .expect("questions")
         .iter()
         .map(|question| {
             (
-                question["pergunta"].as_str().expect("pergunta").to_owned(),
-                question["esperado"]
+                question["question"].as_str().expect("question").to_owned(),
+                question["expected"]
                     .as_array()
-                    .expect("esperado")
+                    .expect("expected")
                     .iter()
-                    .map(|id| id.as_str().expect("id esperado").to_owned())
+                    .map(|id| id.as_str().expect("expected id").to_owned())
                     .collect(),
             )
         })
@@ -96,7 +96,7 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
     let Some(model_folder) = available_model("hibrida_acerta_top3") else {
         return;
     };
-    let (items, questions) = fixtura();
+    let (items, questions) = fixture();
     assert_eq!(items.len(), 24);
     assert_eq!(questions.len(), 30);
 
@@ -104,17 +104,17 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
     let embedder: Arc<dyn Embedder> = Arc::new(
         OrtEmbedder::open_model(
             &ModelConfig {
-                diretorio: model_folder,
+                directory: model_folder,
                 ..ModelConfig::default()
             },
             None,
         )
-        .expect("abre o modelo"),
+        .expect("open the model"),
     );
     let (index, _) =
-        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("abre o índice");
+        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org = OrgId::generate();
-    let agente = AgentId::generate();
+    let agent = AgentId::generate();
 
     let mut item_ids = Vec::new();
     let mut for_index = Vec::new();
@@ -124,14 +124,14 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
         for_index.push(ItemRag {
             id,
             title: item.title.clone(),
-            texto: item.texto.clone(),
-            versao: 1,
+            text: item.text.clone(),
+            version: 1,
         });
     }
     index
-        .index_agent(org, agente, &for_index)
+        .index_agent(org, agent, &for_index)
         .await
-        .expect("indexa a fixtura");
+        .expect("index the fixture");
 
     let mut vector_hits = 0;
     let mut hybrid_hits = 0;
@@ -145,9 +145,9 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
             .collect();
 
         let vector = index
-            .search_vector(org, agente, question, 3)
+            .search_vector(org, agent, question, 3)
             .await
-            .expect("busca vetorial");
+            .expect("vector search");
         let vector_matched = vector.iter().any(|hit| expected.contains(&hit.chunk.item));
         if vector_matched {
             vector_hits += 1;
@@ -158,7 +158,7 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
         let hybrid = index
             .search_hybrid(
                 org,
-                agente,
+                agent,
                 question,
                 &SearchConfig {
                     top_k: 3,
@@ -167,7 +167,7 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
                 },
             )
             .await
-            .expect("busca híbrida");
+            .expect("hybrid search");
         let hybrid_matched = hybrid.iter().any(|hit| expected.contains(&hit.chunk.item));
         if hybrid_matched {
             hybrid_hits += 1;
@@ -178,20 +178,20 @@ async fn hybrid_matches_or_beats_vector_only_in_top_three() {
 
     let total = questions.len();
     eprintln!(
-        "acerto top-3: só vetor {vector_hits}/{total} ({:.1}%); híbrida {hybrid_hits}/{total} ({:.1}%)",
+        "top-3 accuracy: vector only {vector_hits}/{total} ({:.1}%); hybrid {hybrid_hits}/{total} ({:.1}%)",
         vector_hits as f64 * 100.0 / total as f64,
         hybrid_hits as f64 * 100.0 / total as f64,
     );
     if !vector_misses.is_empty() {
-        eprintln!("falhas do vetor: {vector_misses:?}");
+        eprintln!("vector misses: {vector_misses:?}");
     }
     if !hybrid_misses.is_empty() {
-        eprintln!("falhas da híbrida: {hybrid_misses:?}");
+        eprintln!("hybrid misses: {hybrid_misses:?}");
     }
     assert!(
         hybrid_hits >= vector_hits,
-        "a busca híbrida precisa acertar pelo menos tanto quanto a vetorial \
-         (híbrida {hybrid_hits}, vetor {vector_hits})"
+        "the hybrid search must hit at least as much as the vector one \
+         (hybrid {hybrid_hits}, vector {vector_hits})"
     );
 }
 
@@ -200,29 +200,30 @@ async fn relevance_cutoff_excludes_unrelated_chunk() {
     let folder = TempFolder::new("corte");
     let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::new());
     let (index, _) =
-        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("abre o índice");
+        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org = OrgId::generate();
-    let agente = AgentId::generate();
+    let agent = AgentId::generate();
     let item = item_id("prazo");
     index
         .index_agent(
             org,
-            agente,
+            agent,
             &[ItemRag {
                 id: item,
-                title: "Prazo de agendamento".to_owned(),
-                texto: "O prazo para agendar uma dedetização é de até 48 horas úteis.".to_owned(),
-                versao: 1,
+                title: "Scheduling deadline".to_owned(),
+                text: "The deadline to schedule a pest control service is up to 48 business hours."
+                    .to_owned(),
+                version: 1,
             }],
         )
         .await
-        .expect("indexa");
+        .expect("index");
 
     let without_cutoff = index
         .search_hybrid(
             org,
-            agente,
-            "qual o preço do sapato de couro",
+            agent,
+            "what is the price of the leather shoe",
             &SearchConfig {
                 top_k: 3,
                 cutoff: 0.0,
@@ -230,14 +231,17 @@ async fn relevance_cutoff_excludes_unrelated_chunk() {
             },
         )
         .await
-        .expect("busca sem corte");
-    assert!(!without_cutoff.is_empty(), "sem corte, o top-3 volta");
+        .expect("search without the cutoff");
+    assert!(
+        !without_cutoff.is_empty(),
+        "without the cutoff, the top-3 comes back"
+    );
 
     let with_cutoff = index
         .search_hybrid(
             org,
-            agente,
-            "qual o preço do sapato de couro",
+            agent,
+            "what is the price of the leather shoe",
             &SearchConfig {
                 top_k: 3,
                 cutoff: 0.6,
@@ -245,10 +249,10 @@ async fn relevance_cutoff_excludes_unrelated_chunk() {
             },
         )
         .await
-        .expect("busca com corte");
+        .expect("search with the cutoff");
     assert!(
         with_cutoff.is_empty(),
-        "com corte 0,6 o trecho sem relação não pode voltar: {with_cutoff:?}"
+        "with a cutoff of 0.6 the unrelated chunk cannot come back: {with_cutoff:?}"
     );
 }
 
@@ -257,35 +261,35 @@ async fn hybrid_keeps_orgs_isolated() {
     let folder = TempFolder::new("orgs");
     let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::new());
     let (index, _) =
-        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("abre o índice");
+        Index::open(&folder.rag_db(), embedder, IndexConfig::default()).expect("open the index");
     let org_a = OrgId::generate();
     let org_b = OrgId::generate();
-    let agente = AgentId::generate();
+    let agent = AgentId::generate();
     let item = item_id("segredo");
     index
         .index_agent(
             org_a,
-            agente,
+            agent,
             &[ItemRag {
                 id: item,
-                title: "Código interno".to_owned(),
-                texto: "O código interno do cliente é azul-turquesa.".to_owned(),
-                versao: 1,
+                title: "Internal code".to_owned(),
+                text: "The customer internal code is turquoise blue.".to_owned(),
+                version: 1,
             }],
         )
         .await
-        .expect("indexa");
+        .expect("index");
     let in_other_org = index
         .search_hybrid(
             org_b,
-            agente,
-            "código interno azul turquesa",
+            agent,
+            "internal code turquoise blue",
             &SearchConfig::default(),
         )
         .await
-        .expect("busca na outra org");
+        .expect("search in the other org");
     assert!(
         in_other_org.is_empty(),
-        "trecho de outra org não pode voltar"
+        "a chunk from another org cannot come back"
     );
 }

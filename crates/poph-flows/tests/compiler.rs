@@ -1,38 +1,38 @@
 use std::time::{Duration, Instant};
 
-use poph_flows::compilador::MAX_FONTE_BYTES;
-use poph_flows::{Code, Compiled, Limites, LoadFailure, compile, load};
+use poph_flows::compiler::MAX_SOURCE_BYTES;
+use poph_flows::{Code, Compiled, Limits, LoadFailure, compile, load};
 
-const BASE: &str = r#"fluxo(
-    id = "teste",
-    nome = "Teste",
-    inicio = "entrada",
-    gatilho = gatilho(
-        quando = "O cliente quer testar.",
-        nao_quando = "O cliente nao quer testar.",
-        exemplos = ["quero testar"],
+const BASE: &str = r#"flow(
+    id = "test",
+    name = "Test",
+    start = "entry",
+    trigger = trigger(
+        when = "The customer wants to test.",
+        not_when = "The customer does not want to test.",
+        examples = ["I want to test"],
     ),
 )
 
-etapa(
-    id = "entrada",
-    nome = "Entrada",
-    campos = [campo("nome", "Nome", obrigatorio = True)],
-    acoes = [acao("seguir", "Seguir", exige = ["nome"], vai_para = fim("pronto", resultado = "Feito"))],
+step(
+    id = "entry",
+    name = "Entry",
+    fields = [field("name", "Name", required = True)],
+    actions = [action("next", "Next", requires = ["name"], goes_to = end("ready", result = "Done"))],
 )
 "#;
 
-fn limites() -> Limites {
-    Limites::default()
+fn limits() -> Limits {
+    Limits::default()
 }
 
-fn compiles(fonte: &str) -> Compiled {
-    compile(fonte, &limites())
+fn compiles(source: &str) -> Compiled {
+    compile(source, &limits())
 }
 
-fn example(nome: &str) -> String {
+fn example(name: &str) -> String {
     let path = format!(
-        "{}/../../tests/fluxos/exemplos/{nome}",
+        "{}/../../tests/flows/examples/{name}",
         env!("CARGO_MANIFEST_DIR")
     );
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
@@ -40,14 +40,14 @@ fn example(nome: &str) -> String {
 
 fn with_rule(rule: &str) -> String {
     format!(
-        "{BASE}\ndecisao(\n    id = \"escolha\",\n    se = {rule},\n    entao = \"entrada\",\n    senao = \"entrada\",\n)\n"
+        "{BASE}\ndecision(\n    id = \"choice\",\n    condition = {rule},\n    then = \"entry\",\n    otherwise = \"entry\",\n)\n"
     )
 }
 
 struct Case {
     code: Code,
-    fonte: String,
-    limites: Limites,
+    source: String,
+    limits: Limits,
     line: u32,
     column: u32,
 }
@@ -59,42 +59,42 @@ fn positions() -> Vec<(Code, u32, u32)> {
         (Code::Dialect, 1, 1),
         (Code::LoadLimit, 1, 1),
         (Code::InvalidTopLevel, 1, 1),
-        (Code::WrongType, 15, 51),
+        (Code::WrongType, 15, 48),
         (Code::UnknownName, 20, 14),
         (Code::MissingFlow, 1, 1),
         (Code::MissingArgument, 1, 1),
         (Code::UnknownArgument, 15, 52),
         (Code::InvalidId, 2, 10),
         (Code::DuplicateId, 20, 10),
-        (Code::UnknownDestination, 16, 68),
-        (Code::DivergentEnd, 22, 46),
-        (Code::UnknownRequirement, 16, 47),
+        (Code::UnknownDestination, 16, 70),
+        (Code::DivergentEnd, 22, 51),
+        (Code::UnknownRequirement, 16, 50),
         (Code::InvalidOptions, 15, 21),
         (Code::InvalidRuleOrActor, 15, 14),
         (Code::UnknownType, 15, 44),
-        (Code::MalformedCombinator, 21, 16),
-        (Code::UnknownField, 21, 16),
+        (Code::MalformedCombinator, 21, 23),
+        (Code::UnknownField, 21, 23),
         (Code::DecisionCycle, 19, 1),
         (Code::InvalidDef, 19, 1),
-        (Code::InvalidVariable, 15, 38),
-        (Code::ForbiddenInterpolation, 15, 17),
+        (Code::InvalidVariable, 15, 37),
+        (Code::ForbiddenInterpolation, 15, 19),
         (Code::NodeLimit, 1, 1),
-        (Code::InvalidNumber, 16, 94),
+        (Code::InvalidNumber, 16, 92),
         (Code::StageWithoutAction, 12, 1),
         (Code::Unreachable, 19, 1),
         (Code::UnusedField, 15, 21),
-        (Code::OutsideOptions, 21, 16),
-        (Code::ContradictoryCondition, 21, 10),
+        (Code::OutsideOptions, 21, 23),
+        (Code::ContradictoryCondition, 21, 17),
         (Code::TriggerWithoutExamples, 5, 15),
         (Code::TriggerWithoutNegative, 5, 15),
-        (Code::NotificationWithoutVariable, 16, 122),
-        (Code::VariableWithoutField, 15, 38),
-        (Code::TextComparison, 21, 16),
+        (Code::NotificationWithoutVariable, 16, 119),
+        (Code::VariableWithoutField, 15, 37),
+        (Code::TextComparison, 21, 25),
         (Code::UnusedDef, 19, 1),
         (Code::ActorWithoutAction, 15, 14),
-        (Code::VariableFromOwnStep, 15, 38),
-        (Code::LongText, 15, 17),
-        (Code::InvalidEffect, 16, 56),
+        (Code::VariableFromOwnStep, 15, 37),
+        (Code::LongText, 15, 19),
+        (Code::InvalidEffect, 16, 49),
     ]
 }
 
@@ -103,15 +103,15 @@ fn position_expected(code: Code) -> (u32, u32) {
         .into_iter()
         .find(|(c, _, _)| *c == code)
         .map(|(_, line, column)| (line, column))
-        .unwrap_or_else(|| panic!("{code} sem posição esperada"))
+        .unwrap_or_else(|| panic!("{code} without the expected position"))
 }
 
-fn case(code: Code, fonte: impl Into<String>) -> Case {
+fn case(code: Code, source: impl Into<String>) -> Case {
     let (line, column) = position_expected(code);
     Case {
         code,
-        fonte: fonte.into(),
-        limites: limites(),
+        source: source.into(),
+        limits: limits(),
         line,
         column,
     }
@@ -120,197 +120,197 @@ fn case(code: Code, fonte: impl Into<String>) -> Case {
 fn cases() -> Vec<Case> {
     let (line_load, column_load) = position_expected(Code::LoadLimit);
     vec![
-        case(Code::Syntax, "fluxo(\n    id = \"teste\",\n"),
-        case(Code::SourceTooLarge, "#".repeat(MAX_FONTE_BYTES + 1)),
+        case(Code::Syntax, "flow(\n    id = \"test\",\n"),
+        case(Code::SourceTooLarge, "#".repeat(MAX_SOURCE_BYTES + 1)),
         case(
             Code::Dialect,
-            format!("load(\"outro.star\", \"ajuda\")\n{BASE}"),
+            format!("load(\"other.star\", \"help\")\n{BASE}"),
         ),
         Case {
             code: Code::LoadLimit,
-            fonte: BASE.to_owned(),
-            limites: Limites {
+            source: BASE.to_owned(),
+            limits: Limits {
                 max_heap_bytes: 1,
-                ..limites()
+                ..limits()
             },
             line: line_load,
             column: column_load,
         },
-        case(Code::InvalidTopLevel, format!("contador = 0\n{BASE}")),
+        case(Code::InvalidTopLevel, format!("counter = 0\n{BASE}")),
         case(
             Code::WrongType,
-            BASE.replace("obrigatorio = True", "obrigatorio = \"sim\""),
+            BASE.replace("required = True", "required = \"yes\""),
         ),
         case(
             Code::UnknownName,
-            format!("{BASE}\ndef minha(dados):\n    aberto = open(\"x.txt\")\n    return len(aberto) > 0\n"),
+            format!("{BASE}\ndef mine(data):\n    opened = open(\"x.txt\")\n    return len(opened) > 0\n"),
         ),
         case(
             Code::MissingFlow,
-            "etapa(\n    id = \"entrada\",\n    nome = \"Entrada\",\n)\n",
+            "step(\n    id = \"entry\",\n    name = \"Entry\",\n)\n",
         ),
         case(
             Code::MissingArgument,
-            BASE.replace("    inicio = \"entrada\",\n", ""),
+            BASE.replace("    start = \"entry\",\n", ""),
         ),
         case(
             Code::UnknownArgument,
-            BASE.replace("obrigatorio = True", "obrigatorioo = True"),
+            BASE.replace("required = True", "obrigatorioo = True"),
         ),
         case(
             Code::InvalidId,
-            BASE.replace("id = \"teste\"", "id = \"Teste Ruim\""),
+            BASE.replace("id = \"test\"", "id = \"Bad Test\""),
         ),
         case(
             Code::DuplicateId,
-            format!("{BASE}\netapa(\n    id = \"entrada\",\n    nome = \"Repetida\",\n    acoes = [acao(\"outra\", \"Outra\", vai_para = fim(\"repetida\"))],\n)\n"),
+            format!("{BASE}\nstep(\n    id = \"entry\",\n    name = \"Repeated\",\n    actions = [action(\"other\", \"Other\", goes_to = end(\"repeated\"))],\n)\n"),
         ),
         case(
             Code::UnknownDestination,
             BASE.replace(
-                "vai_para = fim(\"pronto\", resultado = \"Feito\")",
-                "vai_para = \"nao_existe\"",
+                "goes_to = end(\"ready\", result = \"Done\")",
+                "goes_to = \"does_not_exist\"",
             ),
         ),
         case(
             Code::DivergentEnd,
-            format!("{BASE}\netapa(\n    id = \"outra\",\n    nome = \"Outra\",\n    acoes = [acao(\"sair\", \"Sair\", vai_para = fim(\"pronto\", resultado = \"Outro\"))],\n)\n"),
+            format!("{BASE}\nstep(\n    id = \"other\",\n    name = \"Other\",\n    actions = [action(\"leave\", \"Leave\", goes_to = end(\"ready\", result = \"Other\"))],\n)\n"),
         ),
         case(
             Code::UnknownRequirement,
-            BASE.replace("exige = [\"nome\"]", "exige = [\"cep\"]"),
+            BASE.replace("requires = [\"name\"]", "requires = [\"cep\"]"),
         ),
         case(
             Code::InvalidOptions,
             BASE.replace(
-                "campo(\"nome\", \"Nome\", obrigatorio = True)",
-                "campo(\"nome\", \"Nome\", tipo = \"opcao\", obrigatorio = True)",
+                "field(\"name\", \"Name\", required = True)",
+                "field(\"name\", \"Name\", kind = \"option\", required = True)",
             ),
         ),
         case(
             Code::InvalidRuleOrActor,
             BASE.replace(
-                "    nome = \"Entrada\",\n",
-                "    nome = \"Entrada\",\n    atores = [\"cliente\"],\n",
+                "    name = \"Entry\",\n",
+                "    name = \"Entry\",\n    actors = [\"client\"],\n",
             ),
         ),
         case(
             Code::UnknownType,
             BASE.replace(
-                "campo(\"nome\", \"Nome\", obrigatorio = True)",
-                "campo(\"nome\", \"Nome\", tipo = \"telefone\", obrigatorio = True)",
+                "field(\"name\", \"Name\", required = True)",
+                "field(\"name\", \"Name\", kind = \"phone\", required = True)",
             ),
         ),
-        case(Code::MalformedCombinator, with_rule("igual(\"nome\", \"x\")")),
-        case(Code::UnknownField, with_rule("igual(\"entrada.cep\", \"x\")")),
+        case(Code::MalformedCombinator, with_rule("equal(\"name\", \"x\")")),
+        case(Code::UnknownField, with_rule("equal(\"entry.cep\", \"x\")")),
         case(
             Code::DecisionCycle,
             format!(
-                "{BASE}\ndecisao(\n    id = \"a\",\n    se = igual(\"entrada.nome\", \"x\"),\n    entao = \"b\",\n    senao = \"b\",\n)\n\ndecisao(\n    id = \"b\",\n    se = igual(\"entrada.nome\", \"x\"),\n    entao = \"a\",\n    senao = \"a\",\n)\n"
+                "{BASE}\ndecision(\n    id = \"a\",\n    condition = equal(\"entry.name\", \"x\"),\n    then = \"b\",\n    otherwise = \"b\",\n)\n\ndecision(\n    id = \"b\",\n    condition = equal(\"entry.name\", \"x\"),\n    then = \"a\",\n    otherwise = \"a\",\n)\n"
             ),
         ),
         case(
             Code::InvalidDef,
-            format!("{BASE}\ndef minha(dados, extra):\n    return True\n"),
+            format!("{BASE}\ndef mine(data, extra):\n    return True\n"),
         ),
         case(
             Code::InvalidVariable,
             BASE.replace(
-                "    nome = \"Entrada\",\n",
-                "    nome = \"Entrada\",\n    ao_entrar = [mensagem_ao_cliente(\"Olá {cliente.nome}\")],\n",
+                "    name = \"Entry\",\n",
+                "    name = \"Entry\",\n    on_enter = [message_to_customer(\"Hello {client.name}\")],\n",
             ),
         ),
         case(
             Code::ForbiddenInterpolation,
             BASE.replace(
-                "    nome = \"Entrada\",\n",
-                "    nome = \"Entrada\",\n    instrucao = \"Veja {entrada.nome}\",\n",
+                "    name = \"Entry\",\n",
+                "    name = \"Entry\",\n    instruction = \"See {entry.name}\",\n",
             ),
         ),
         case(Code::NodeLimit, flow_with_61_nodes()),
         case(
             Code::InvalidNumber,
             BASE.replace(
-                "exige = [\"nome\"], ",
-                "exige = [\"nome\"], efeitos = [notificar_whatsapp(para = \"123\", mensagem = \"Pedido {entrada.nome}\")], ",
+                "requires = [\"name\"], ",
+                "requires = [\"name\"], effects = [notify_whatsapp(to = \"123\", message = \"Order {entry.name}\")], ",
             ),
         ),
         case(
             Code::StageWithoutAction,
             BASE.replace(
-                "    acoes = [acao(\"seguir\", \"Seguir\", exige = [\"nome\"], vai_para = fim(\"pronto\", resultado = \"Feito\"))],\n",
+                "    actions = [action(\"next\", \"Next\", requires = [\"name\"], goes_to = end(\"ready\", result = \"Done\"))],\n",
                 "",
             ),
         ),
         case(
             Code::Unreachable,
-            format!("{BASE}\netapa(\n    id = \"ilha\",\n    nome = \"Ilha\",\n    acoes = [acao(\"sair\", \"Sair\", vai_para = fim(\"ilha_fim\"))],\n)\n"),
+            format!("{BASE}\nstep(\n    id = \"island\",\n    name = \"Island\",\n    actions = [action(\"leave\", \"Leave\", goes_to = end(\"island_end\"))],\n)\n"),
         ),
-        case(Code::UnusedField, BASE.replace("exige = [\"nome\"], ", "")),
+        case(Code::UnusedField, BASE.replace("requires = [\"name\"], ", "")),
         case(
             Code::OutsideOptions,
             format!(
-                "{}\ndecisao(\n    id = \"escolha\",\n    se = igual(\"entrada.nome\", \"talvez\"),\n    entao = \"entrada\",\n    senao = \"entrada\",\n)\n",
+                "{}\ndecision(\n    id = \"choice\",\n    condition = equal(\"entry.name\", \"maybe\"),\n    then = \"entry\",\n    otherwise = \"entry\",\n)\n",
                 BASE.replace(
-                    "campo(\"nome\", \"Nome\", obrigatorio = True)",
-                    "campo(\"nome\", \"Nome\", tipo = \"opcao\", opcoes = [\"sim\", \"nao\"], obrigatorio = True)",
+                    "field(\"name\", \"Name\", required = True)",
+                    "field(\"name\", \"Name\", kind = \"option\", options = [\"yes\", \"no\"], required = True)",
                 )
             ),
         ),
         case(
             Code::ContradictoryCondition,
-            with_rule("e(igual(\"entrada.nome\", \"x\"), diferente(\"entrada.nome\", \"x\"))"),
+            with_rule("all_of(equal(\"entry.name\", \"x\"), different(\"entry.name\", \"x\"))"),
         ),
         case(
             Code::TriggerWithoutExamples,
-            BASE.replace("        exemplos = [\"quero testar\"],\n", ""),
+            BASE.replace("        examples = [\"I want to test\"],\n", ""),
         ),
         case(
             Code::TriggerWithoutNegative,
-            BASE.replace("        nao_quando = \"O cliente nao quer testar.\",\n", ""),
+            BASE.replace("        not_when = \"The customer does not want to test.\",\n", ""),
         ),
         case(
             Code::NotificationWithoutVariable,
             BASE.replace(
-                "exige = [\"nome\"], ",
-                "exige = [\"nome\"], efeitos = [notificar_whatsapp(para = \"5521999990000\", mensagem = \"Pedido entregue\")], ",
+                "requires = [\"name\"], ",
+                "requires = [\"name\"], effects = [notify_whatsapp(to = \"5521999990000\", message = \"Order delivered\")], ",
             ),
         ),
         case(
             Code::VariableWithoutField,
             BASE.replace(
-                "    nome = \"Entrada\",\n",
-                "    nome = \"Entrada\",\n    ao_entrar = [mensagem_ao_cliente(\"Olá {entrada.cep}\")],\n",
+                "    name = \"Entry\",\n",
+                "    name = \"Entry\",\n    on_enter = [message_to_customer(\"Hello {entry.zip}\")],\n",
             ),
         ),
-        case(Code::TextComparison, with_rule("maior(\"entrada.nome\", \"10\")")),
+        case(Code::TextComparison, with_rule("greater(\"entry.name\", \"10\")")),
         case(
             Code::UnusedDef,
-            format!("{BASE}\ndef minha(dados):\n    return True\n"),
+            format!("{BASE}\ndef mine(data):\n    return True\n"),
         ),
         case(
             Code::ActorWithoutAction,
             BASE.replace(
-                "    nome = \"Entrada\",\n",
-                "    nome = \"Entrada\",\n    atores = [\"agente\", \"atendente\"],\n",
+                "    name = \"Entry\",\n",
+                "    name = \"Entry\",\n    actors = [\"agent\", \"attendant\"],\n",
             )
             .replace(
-                "acao(\"seguir\", \"Seguir\",",
-                "acao(\"seguir\", \"Seguir\", ator = \"agente\",",
+                "action(\"next\", \"Next\",",
+                "action(\"next\", \"Next\", actor = \"agent\",",
             ),
         ),
         case(
             Code::VariableFromOwnStep,
             BASE.replace(
-                "    nome = \"Entrada\",\n",
-                "    nome = \"Entrada\",\n    ao_entrar = [mensagem_ao_cliente(\"Olá {entrada.nome}\")],\n",
+                "    name = \"Entry\",\n",
+                "    name = \"Entry\",\n    on_enter = [message_to_customer(\"Hello {entry.name}\")],\n",
             ),
         ),
         case(
             Code::LongText,
             BASE.replace(
-                "    nome = \"Entrada\",\n",
-                &format!("    nome = \"Entrada\",\n    instrucao = \"{}\",\n", "a".repeat(1200)),
+                "    name = \"Entry\",\n",
+                &format!("    name = \"Entry\",\n    instruction = \"{}\",\n", "a".repeat(1200)),
             ),
         ),
         case(Code::InvalidEffect, invalid_calendar_flow()),
@@ -318,66 +318,66 @@ fn cases() -> Vec<Case> {
 }
 
 fn invalid_calendar_flow() -> String {
-    r#"fluxo(
-    id = "agenda",
-    nome = "Agenda",
-    inicio = "entrada",
-    gatilho = gatilho(
-        quando = "O cliente quer agendar.",
-        nao_quando = "O cliente nao quer agendar.",
-        exemplos = ["quero agendar"],
+    r#"flow(
+    id = "schedule",
+    name = "Schedule",
+    start = "entry",
+    trigger = trigger(
+        when = "The customer wants to schedule.",
+        not_when = "The customer does not want to schedule.",
+        examples = ["I want to schedule"],
     ),
 )
 
-etapa(
-    id = "entrada",
-    nome = "Entrada",
-    campos = [campo("data", "Data", obrigatorio = True)],
-    ao_entrar = [sincronizar_agenda("create", inicio = "22/11/2026 14:42")],
-    acoes = [acao("seguir", "Seguir", exige = ["data"], vai_para = fim("pronto"))],
+step(
+    id = "entry",
+    name = "Entry",
+    fields = [field("data", "Data", required = True)],
+    on_enter = [sync_calendar("create", start = "22/11/2026 14:42")],
+    actions = [action("next", "Next", requires = ["data"], goes_to = end("ready"))],
 )
 "#
     .to_owned()
 }
 
 fn flow_with_61_nodes() -> String {
-    let mut fonte = String::from(
-        "fluxo(\n    id = \"grande\",\n    nome = \"Grande\",\n    inicio = \"e0\",\n    gatilho = gatilho(\n        quando = \"O cliente quer testar.\",\n        nao_quando = \"O cliente nao quer testar.\",\n        exemplos = [\"quero testar\"],\n    ),\n)\n\n",
+    let mut source = String::from(
+        "flow(\n    id = \"large\",\n    name = \"Large\",\n    start = \"e0\",\n    trigger = trigger(\n        when = \"The customer wants to test.\",\n        not_when = \"The customer does not want to test.\",\n        examples = [\"I want to test\"],\n    ),\n)\n\n",
     );
     for index in 0..31 {
-        fonte.push_str(&format!(
-            "etapa(\n    id = \"e{index}\",\n    nome = \"Etapa {index}\",\n    acoes = [acao(\"seguir\", \"Seguir\", vai_para = fim(\"f{index}\"))],\n)\n\n"
+        source.push_str(&format!(
+            "step(\n    id = \"e{index}\",\n    name = \"Step {index}\",\n    actions = [action(\"next\", \"Next\", goes_to = end(\"f{index}\"))],\n)\n\n"
         ));
     }
-    fonte
+    source
 }
 
 #[test]
 fn def_with_name_declaration_and_refused_with_position() {
-    for nome in ["etapa", "fluxo"] {
-        let fonte = format!("{BASE}\ndef {nome}(dados):\n    return True\n");
-        let compiled = compiles(&fonte);
+    for name in ["step", "flow"] {
+        let source = format!("{BASE}\ndef {name}(data):\n    return True\n");
+        let compiled = compiles(&source);
         let diagnostic = compiled
             .diagnostics
             .iter()
             .find(|d| d.code == Code::InvalidDef)
             .unwrap_or_else(|| {
                 panic!(
-                    "`def {nome}(dados)` devia dar FLX24; diagnósticos: {:?}",
+                    "`def {name}(data)` should give FLX24; diagnostics: {:?}",
                     compiled.diagnostics
                 )
             });
         assert_eq!(
             (diagnostic.line, diagnostic.column),
             (Some(19), Some(1)),
-            "`def {nome}` tem de apontar o começo da declaração: {diagnostic}"
+            "`def {name}` has to point at the start of the declaration: {diagnostic}"
         );
         assert!(
-            diagnostic.mensagem.contains(nome),
-            "a mensagem tem de dizer qual é o nome reservado: {}",
-            diagnostic.mensagem
+            diagnostic.message.contains(name),
+            "the message has to say which name is reserved: {}",
+            diagnostic.message
         );
-        assert!(compiled.ir.is_none(), "erro de forma não gera IR");
+        assert!(compiled.ir.is_none(), "a form error does not generate IR");
     }
 }
 
@@ -386,10 +386,10 @@ fn base_flow_has_no_diagnostic() {
     let compiled = compiles(BASE);
     assert!(
         compiled.diagnostics.is_empty(),
-        "o fluxo base tem de passar limpo: {:?}",
+        "the base flow has to pass clean: {:?}",
         compiled.diagnostics
     );
-    assert!(compiled.ir.is_some(), "o fluxo base tem de gerar IR");
+    assert!(compiled.ir.is_some(), "the base flow has to generate IR");
 }
 
 #[test]
@@ -398,14 +398,13 @@ fn each_code_list_closed_has_case() {
     let total = seen.len();
     seen.sort_unstable();
     seen.dedup();
-    assert_eq!(seen.len(), total, "dois casos para o mesmo código");
-    assert_eq!(
-        seen.len(),
-        41,
-        "a lista fechada tem 41 códigos do compilador"
-    );
+    assert_eq!(seen.len(), total, "two cases for the same code");
+    assert_eq!(seen.len(), 41, "the closed list has 41 compiler codes");
     for code in Code::from_compiler() {
-        assert!(seen.contains(&code), "{code} sem caso que o dispare");
+        assert!(
+            seen.contains(&code),
+            "{code} without a case that triggers it"
+        );
     }
 }
 
@@ -413,23 +412,23 @@ fn each_code_list_closed_has_case() {
 fn each_diagnostic_points_line_and_column_passage() {
     let mut failures: Vec<String> = Vec::new();
     for case in cases() {
-        let compiled = compile(&case.fonte, &case.limites);
+        let compiled = compile(&case.source, &case.limits);
         let Some(diagnostic) = compiled.diagnostics.iter().find(|d| d.code == case.code) else {
             failures.push(format!(
-                "{} não apareceu (diagnósticos: {:?})",
+                "{} did not appear (diagnostics: {:?})",
                 case.code, compiled.diagnostics
             ));
             continue;
         };
         if (diagnostic.line, diagnostic.column) != (Some(case.line), Some(case.column)) {
             failures.push(format!(
-                "{} em {:?}:{:?} (esperado {}:{}); trecho: {}",
+                "{} at {:?}:{:?} (expected {}:{}); excerpt: {}",
                 case.code,
                 diagnostic.line,
                 diagnostic.column,
                 case.line,
                 case.column,
-                diagnostic.mensagem
+                diagnostic.message
             ));
         }
     }
@@ -442,7 +441,7 @@ fn base_flow_fires_none_of_41_codes() {
     for code in Code::from_compiler() {
         assert!(
             !compiled.diagnostics.iter().any(|d| d.code == code),
-            "{code} não devia aparecer num fluxo correto"
+            "{code} should not appear in a correct flow"
         );
     }
 }
@@ -450,7 +449,7 @@ fn base_flow_fires_none_of_41_codes() {
 #[test]
 fn error_blocks_ir_and_notice_does_not() {
     for case in cases() {
-        let compiled = compile(&case.fonte, &case.limites);
+        let compiled = compile(&case.source, &case.limits);
         let error = !matches!(
             case.code,
             Code::StageWithoutAction
@@ -471,14 +470,14 @@ fn error_blocks_ir_and_notice_does_not() {
         assert_eq!(
             compiled.has_error(),
             error,
-            "{} deveria {}bloquear a publicação",
+            "{} should {}block the publication",
             case.code,
-            if error { "" } else { "não " }
+            if error { "" } else { "not " }
         );
         if error {
             assert!(
                 compiled.ir.is_none(),
-                "{} é erro, então não pode sair IR",
+                "{} is an error, so no IR can come out",
                 case.code
             );
         }
@@ -489,21 +488,21 @@ fn error_blocks_ir_and_notice_does_not() {
 #[ignore]
 fn inventario() {
     for case in cases() {
-        let compiled = compile(&case.fonte, &case.limites);
+        let compiled = compile(&case.source, &case.limits);
         match compiled.diagnostics.iter().find(|d| d.code == case.code) {
             Some(d) => {
                 let line = case
-                    .fonte
+                    .source
                     .lines()
                     .nth(d.line.unwrap_or(1) as usize - 1)
-                    .unwrap_or("<fora do texto>");
+                    .unwrap_or("<outside the text>");
                 println!(
                     "{} => {:?}:{:?} | {}\n    {}",
-                    case.code, d.line, d.column, d.mensagem, line
+                    case.code, d.line, d.column, d.message, line
                 );
             }
             None => println!(
-                "{} => AUSENTE (tem {:?})",
+                "{} => MISSING (has {:?})",
                 case.code,
                 compiled
                     .diagnostics
@@ -517,154 +516,161 @@ fn inventario() {
 
 #[test]
 fn three_examples_compile_to_golden_ir() {
-    for nome in [
-        "agendar_visita.star",
-        "triagem_suporte.star",
-        "confirmar_entrega.star",
+    for name in [
+        "schedule_visit.star",
+        "triage_support.star",
+        "confirm_delivery.star",
     ] {
-        let fonte = example(nome);
-        let compiled = compiles(&fonte);
+        let source = example(name);
+        let compiled = compiles(&source);
         assert!(
             compiled.diagnostics.is_empty(),
-            "{nome} tem diagnóstico: {:?}",
+            "{name} has a diagnostic: {:?}",
             compiled.diagnostics
         );
-        let ir = compiled.ir.expect("o exemplo tem de gerar IR");
+        let ir = compiled.ir.expect("the example has to generate IR");
         let path = format!(
-            "{}/../../tests/fluxos/ir/{}.json",
+            "{}/../../tests/flows/ir/{}.json",
             env!("CARGO_MANIFEST_DIR"),
-            nome.trim_end_matches(".star")
+            name.trim_end_matches(".star")
         );
         let golden = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-            panic!("{path}: {error} — rode `cargo test -p poph-flows -- --ignored gera_douradas`")
+            panic!("{path}: {error} — rode `cargo test -p poph-flows -- --ignored generate_golden`")
         });
-        let expected_ir = serde_json::from_str(&golden).expect("a dourada é JSON da IR");
-        assert_eq!(ir, expected_ir, "a IR de {nome} não bate com a dourada");
+        let expected_ir = serde_json::from_str(&golden).expect("the golden file is IR JSON");
+        assert_eq!(
+            ir, expected_ir,
+            "the IR of {name} does not match the golden file"
+        );
         assert_eq!(
             ir.to_json(),
             expected_json(&path),
-            "a forma compacta de {nome} não é a gravada"
+            "the compact form of {name} is not the stored one"
         );
     }
 }
 
 fn expected_json(path: &str) -> String {
-    let texto = std::fs::read_to_string(path).expect("dourada legível");
-    let ir: poph_flows::Ir = serde_json::from_str(&texto).expect("dourada é IR");
+    let text = std::fs::read_to_string(path).expect("readable golden file");
+    let ir: poph_flows::Ir = serde_json::from_str(&text).expect("the golden file is IR");
     ir.to_json()
 }
 
 #[test]
 #[ignore]
 fn generates_golden() {
-    for nome in [
-        "agendar_visita.star",
-        "triagem_suporte.star",
-        "confirmar_entrega.star",
+    for name in [
+        "schedule_visit.star",
+        "triage_support.star",
+        "confirm_delivery.star",
     ] {
-        let fonte = example(nome);
-        let compiled = compiles(&fonte);
+        let source = example(name);
+        let compiled = compiles(&source);
         assert!(
             compiled.diagnostics.is_empty(),
-            "{nome} tem diagnóstico: {:?}",
+            "{name} has a diagnostic: {:?}",
             compiled.diagnostics
         );
-        let ir = compiled.ir.expect("o exemplo tem de gerar IR");
+        let ir = compiled.ir.expect("the example has to generate IR");
         let path = format!(
-            "{}/../../tests/fluxos/ir/{}.json",
+            "{}/../../tests/flows/ir/{}.json",
             env!("CARGO_MANIFEST_DIR"),
-            nome.trim_end_matches(".star")
+            name.trim_end_matches(".star")
         );
         std::fs::create_dir_all(
             std::path::Path::new(&path)
                 .parent()
-                .expect("a dourada tem pasta"),
+                .expect("the golden folder exists"),
         )
-        .expect("criar a pasta das douradas");
+        .expect("create the golden folder");
         std::fs::write(&path, serde_json::to_string_pretty(&ir).unwrap() + "\n")
             .unwrap_or_else(|error| panic!("{path}: {error}"));
-        println!("gravada {path}");
+        println!("stored {path}");
     }
 }
 
 #[test]
 fn two_compilations_produce_same_ir_byte_for_byte() {
-    for nome in ["triagem_suporte.star", "confirmar_entrega.star"] {
-        let fonte = example(nome);
-        let first_pass = compiles(&fonte).ir.expect("IR").to_json();
-        let second_pass = compiles(&fonte).ir.expect("IR").to_json();
-        assert_eq!(first_pass, second_pass, "{nome} não é determinístico");
+    for name in ["triage_support.star", "confirm_delivery.star"] {
+        let source = example(name);
+        let first_pass = compiles(&source).ir.expect("IR").to_json();
+        let second_pass = compiles(&source).ir.expect("IR").to_json();
+        assert_eq!(first_pass, second_pass, "{name} is not deterministic");
     }
 }
 
 #[test]
 fn two_threads_compile_same_text_with_same_ir() {
-    let fonte = example("triagem_suporte.star");
-    let expected_json = compiles(&fonte).ir.expect("IR").to_json();
+    let source = example("triage_support.star");
+    let expected_json = compiles(&source).ir.expect("IR").to_json();
     let results: Vec<String> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..4)
             .map(|_| {
-                let fonte = fonte.clone();
-                scope.spawn(move || compiles(&fonte).ir.expect("IR").to_json())
+                let source = source.clone();
+                scope.spawn(move || compiles(&source).ir.expect("IR").to_json())
             })
             .collect();
         handles
             .into_iter()
-            .map(|h| h.join().expect("thread sem pânico"))
+            .map(|h| h.join().expect("thread without panic"))
             .collect()
     });
-    for resultado in results {
-        assert_eq!(resultado, expected_json, "a IR mudou entre threads");
+    for result in results {
+        assert_eq!(result, expected_json, "the IR changed between threads");
     }
 }
 
 #[test]
 fn pathological_script_ends_with_error_without_hanging() {
     let cases: Vec<(&str, String)> = vec![
-        ("load", format!("load(\"outro.star\", \"x\")\n{BASE}")),
+        ("load", format!("load(\"other.star\", \"x\")\n{BASE}")),
         (
             "while",
-            format!("{BASE}\ndef gira(dados):\n    while True:\n        pass\n    return True\n"),
-        ),
-        (
-            "recursao",
-            format!("{BASE}\ndef gira(dados):\n    return gira(dados)\n"),
-        ),
-        (
-            "alocacao monstro",
-            BASE.replace(
-                "    nome = \"Entrada\",\n",
-                "    nome = \"Entrada\",\n    instrucao = \"x\" * 1000000000,\n",
+            format!(
+                "{BASE}\ndef spins_forever(data):\n    while True:\n        pass\n    return True\n"
             ),
         ),
         (
-            "relogio",
-            format!("{BASE}\ndef agora(dados):\n    return time.time() > 0\n"),
+            "recursion",
+            format!("{BASE}\ndef spins(data):\n    return spins(data)\n"),
         ),
         (
-            "arquivo",
-            format!("{BASE}\ndef ler(dados):\n    return open(\"/etc/passwd\").read() != \"\"\n"),
+            "monster allocation",
+            BASE.replace(
+                "    name = \"Entry\",\n",
+                "    name = \"Entry\",\n    instruction = \"x\" * 1000000000,\n",
+            ),
         ),
         (
-            "rede",
-            format!("{BASE}\ndef baixar(dados):\n    return socket.gethostname() != \"\"\n"),
+            "clock",
+            format!("{BASE}\ndef now(data):\n    return time.time() > 0\n"),
         ),
         (
-            "aleatorio",
-            format!("{BASE}\ndef sorte(dados):\n    return random.random() > 0.5\n"),
+            "file",
+            format!(
+                "{BASE}\ndef read_file(data):\n    return open(\"/etc/passwd\").read() != \"\"\n"
+            ),
+        ),
+        (
+            "network",
+            format!("{BASE}\ndef download(data):\n    return socket.gethostname() != \"\"\n"),
+        ),
+        (
+            "random_value",
+            format!("{BASE}\ndef lucky(data):\n    return random.random() > 0.5\n"),
         ),
     ];
-    for (nome, fonte) in cases {
+    for (name, source) in cases {
         let beginning = Instant::now();
-        let compiled = compiles(&fonte);
-        let gasto = beginning.elapsed();
+        let compiled = compiles(&source);
+        let elapsed = beginning.elapsed();
         assert!(
             compiled.has_error(),
-            "o caso `{nome}` tinha de terminar com erro, e passou"
+            "case `{name}` had to end with an error, and it passed"
         );
         assert!(
-            gasto < Duration::from_secs(2),
-            "o caso `{nome}` demorou {gasto:?}"
+            elapsed < Duration::from_secs(2),
+            "case `{name}` took {elapsed:?}"
         );
     }
 }
@@ -674,21 +680,21 @@ fn foreign_input_does_not_crash_compiler() {
     let cases = [
         "",
         "   \n\n\t\n",
-        "# só comentário\n",
-        "def minha(dados):\n    return True\n",
-        "fluxo()\n",
-        "fluxo(gatilho = \"x\")\n",
-        "etapa()\n",
-        "decisao()\n",
-        "\\u{feff}fluxo(\n",
-        "fluxo(\n    id = \"abc\",\n    nome = \"A\",\n    inicio = \"et\",\n    gatilho = gatilho(quando = \"q\"),\n)\netapa(\n    id = \"et\",\n    nome = \"E\",\n    acoes = [acao(\"ir\", \"Ir\", vai_para = fim(\"fim_ok\"))],\n)\n",
+        "# comment only\n",
+        "def mine(data):\n    return True\n",
+        "flow()\n",
+        "flow(trigger = \"x\")\n",
+        "step()\n",
+        "decision()\n",
+        "\\u{feff}flow(\n",
+        "flow(\n    id = \"abc\",\n    name = \"A\",\n    start = \"et\",\n    trigger = trigger(when = \"q\"),\n)\nstep(\n    id = \"et\",\n    name = \"E\",\n    actions = [action(\"ir\", \"Ir\", goes_to = end(\"end_ok\"))],\n)\n",
     ];
-    for fonte in cases {
-        let compiled = compiles(fonte);
+    for source in cases {
+        let compiled = compiles(source);
         let _ = compiled.ir();
         if let Some(ir) = &compiled.ir {
-            let read = poph_flows::Ir::from_json(&ir.to_json()).expect("a IR volta do JSON");
-            assert_eq!(&read, ir, "ida e volta da IR em {fonte:?}");
+            let read = poph_flows::Ir::from_json(&ir.to_json()).expect("the IR returns from JSON");
+            assert_eq!(&read, ir, "IR round trip at {source:?}");
         }
     }
     assert!(compiles(cases[cases.len() - 1]).ir.is_some());
@@ -702,8 +708,8 @@ fn foreign_input_does_not_crash_compiler() {
 
 #[test]
 fn source_large_and_refused_before_compile() {
-    let fonte = format!("{BASE}\n{}", "#".repeat(MAX_FONTE_BYTES));
-    let compiled = compiles(&fonte);
+    let source = format!("{BASE}\n{}", "#".repeat(MAX_SOURCE_BYTES));
+    let compiled = compiles(&source);
     assert!(compiled.has_error());
     assert_eq!(compiled.diagnostics[0].code, Code::SourceTooLarge);
     assert!(compiled.ir.is_none());
@@ -711,9 +717,9 @@ fn source_large_and_refused_before_compile() {
 
 #[test]
 fn load_limits_are_really_enabled() {
-    let tight = Limites {
+    let tight = Limits {
         load_deadline: Duration::ZERO,
-        ..Limites::default()
+        ..Limits::default()
     };
     let compiled = compile(BASE, &tight);
     assert!(
@@ -721,7 +727,7 @@ fn load_limits_are_really_enabled() {
             .diagnostics
             .iter()
             .any(|d| d.code == Code::LoadLimit),
-        "prazo zero tinha de estourar o limite de carga: {:?}",
+        "a zero deadline had to blow the load limit: {:?}",
         compiled.diagnostics
     );
     assert!(compiles(BASE).ir.is_some());
@@ -729,102 +735,102 @@ fn load_limits_are_really_enabled() {
 
 #[test]
 fn load_accepts_ir_that_came_from_own_text() {
-    let fonte = example("agendar_visita.star");
-    let ir = compiles(&fonte).ir.expect("IR");
-    let loaded = load(&ir, &fonte, &limites()).expect("a IR do texto tem de carregar");
+    let source = example("schedule_visit.star");
+    let ir = compiles(&source).ir.expect("IR");
+    let loaded = load(&ir, &source, &limits()).expect("the IR of the text has to load");
     assert_eq!(loaded, ir);
 }
 
 #[test]
 fn load_refuses_tampered_ir_with_divergent_ir() {
-    let fonte = example("agendar_visita.star");
-    let mut ir = compiles(&fonte).ir.expect("IR");
-    ir.stages[1].actions[0].label = "Visita combinada (adulterado)".to_owned();
-    match load(&ir, &fonte, &limites()) {
-        Err(LoadFailure::Divergent { fluxo, motivo }) => {
-            assert_eq!(fluxo, "agendar_visita");
+    let source = example("schedule_visit.star");
+    let mut ir = compiles(&source).ir.expect("IR");
+    ir.steps[1].actions[0].label = "Visit agreed (adulterado)".to_owned();
+    match load(&ir, &source, &limits()) {
+        Err(LoadFailure::Divergent { flow, reason }) => {
+            assert_eq!(flow, "schedule_visit");
             assert!(
-                motivo.contains("as etapas"),
-                "o motivo tem de dizer o que divergiu: {motivo}"
+                reason.contains("the steps"),
+                "the reason has to say what diverged: {reason}"
             );
         }
-        other => panic!("devia falhar com ir_divergente, e voltou {other:?}"),
+        other => panic!("should fail with ir_divergent, and returned {other:?}"),
     }
 }
 
 #[test]
 fn load_refuses_text_that_does_not_compile() {
-    let fonte = example("agendar_visita.star");
-    let ir = compiles(&fonte).ir.expect("IR");
-    let quebrado = fonte.replace("inicio = \"coleta\",", "");
-    match load(&ir, &quebrado, &limites()) {
+    let source = example("schedule_visit.star");
+    let ir = compiles(&source).ir.expect("IR");
+    let quebrado = source.replace("start = \"collect\",", "");
+    match load(&ir, &quebrado, &limits()) {
         Err(LoadFailure::Form(diagnostics)) => {
             assert!(
                 diagnostics.iter().any(|d| d.code == Code::MissingArgument),
-                "esperava FLX11: {diagnostics:?}"
+                "expected FLX11: {diagnostics:?}"
             );
-            assert_eq!(LoadFailure::Form(diagnostics).code(), "fluxo_invalido");
+            assert_eq!(LoadFailure::Form(diagnostics).code(), "invalid_flow");
         }
-        other => panic!("devia falhar por forma, e voltou {other:?}"),
+        other => panic!("should fail on form, and returned {other:?}"),
     }
 }
 
 #[test]
 fn ir_ignores_unknown_field_on_read() {
-    let fonte = example("agendar_visita.star");
-    let ir = compiles(&fonte).ir.expect("IR");
+    let source = example("schedule_visit.star");
+    let ir = compiles(&source).ir.expect("IR");
     let mut json: serde_json::Value = serde_json::from_str(&ir.to_json()).expect("JSON");
-    json["campo_do_futuro"] = serde_json::json!({"qualquer": "coisa"});
-    let read = poph_flows::Ir::from_json(&json.to_string()).expect("campo desconhecido é ignorado");
+    json["future_field"] = serde_json::json!({"anything": "coisa"});
+    let read = poph_flows::Ir::from_json(&json.to_string()).expect("an unknown field is ignored");
     assert_eq!(read, ir);
 }
 
 fn schedule_flow() -> String {
-    r#"fluxo(
-    id = "agenda",
-    nome = "Agenda",
-    inicio = "entrada",
-    gatilho = gatilho(
-        quando = "O cliente quer agendar.",
-        nao_quando = "O cliente nao quer agendar.",
-        exemplos = ["quero agendar"],
+    r#"flow(
+    id = "schedule",
+    name = "Schedule",
+    start = "entry",
+    trigger = trigger(
+        when = "The customer wants to schedule.",
+        not_when = "The customer does not want to schedule.",
+        examples = ["I want to schedule"],
     ),
 )
 
-etapa(
-    id = "entrada",
-    nome = "Entrada",
-    campos = [
-        campo("data", "Data", obrigatorio = True),
-        campo("fim", "Fim"),
-        campo("endereco", "Endereço"),
-        campo("executor", "Executor"),
+step(
+    id = "entry",
+    name = "Entry",
+    fields = [
+        field("data", "Data", required = True),
+        field("end", "End"),
+        field("address", "Address"),
+        field("executor", "Executor"),
     ],
-    acoes = [acao(
-        "seguir",
-        "Seguir",
-        exige = ["data", "fim", "endereco", "executor"],
-        efeitos = [sincronizar_agenda(
+    actions = [action(
+        "next",
+        "Next",
+        requires = ["data", "end", "address", "executor"],
+        effects = [sync_calendar(
             "create",
-            inicio = "{entrada.data}",
-            fim = "{entrada.fim}",
-            titulo = "Visita {ficha.id}",
-            local = "{entrada.endereco}",
-            executor = "{entrada.executor}",
+            start = "{entry.data}",
+            end = "{entry.end}",
+            title = "Visit {case.id}",
+            location = "{entry.address}",
+            executor = "{entry.executor}",
         )],
-        vai_para = "remarcar",
+        goes_to = "reschedule",
     )],
 )
 
-etapa(
-    id = "remarcar",
-    nome = "Remarcar",
-    ao_entrar = [sincronizar_agenda("update", inicio = "{entrada.data}")],
-    acoes = [acao(
-        "fechar",
-        "Fechar",
-        efeitos = [sincronizar_agenda("remove")],
-        vai_para = fim("pronto"),
+step(
+    id = "reschedule",
+    name = "Reschedule",
+    on_enter = [sync_calendar("update", start = "{entry.data}")],
+    actions = [action(
+        "close",
+        "Close",
+        effects = [sync_calendar("remove")],
+        goes_to = end("ready"),
     )],
 )
 "#
@@ -836,45 +842,45 @@ fn calendar_effect_compiles_create_update_and_remove() {
     let compiled = compiles(&schedule_flow());
     assert!(
         compiled.diagnostics.is_empty(),
-        "o fluxo da agenda tem de passar limpo: {:?}",
+        "the schedule flow has to pass clean: {:?}",
         compiled.diagnostics
     );
-    let ir = compiled.ir.expect("IA da agenda");
-    let value: serde_json::Value = serde_json::from_str(&ir.to_json()).expect("JSON da IR");
+    let ir = compiled.ir.expect("Schedule IR");
+    let value: serde_json::Value = serde_json::from_str(&ir.to_json()).expect("IR JSON");
     assert_eq!(
-        value["etapas"][0]["acoes"][0]["efeitos"][0],
+        value["steps"][0]["actions"][0]["effects"][0],
         serde_json::json!({
-            "tipo": "sincronizar_agenda",
-            "operacao": "create",
-            "inicio": "{entrada.data}",
-            "fim": "{entrada.fim}",
-            "titulo": "Visita {ficha.id}",
-            "local": "{entrada.endereco}",
-            "executor": "{entrada.executor}",
+            "kind": "sync_calendar",
+            "operation": "create",
+            "start": "{entry.data}",
+            "end": "{entry.end}",
+            "title": "Visit {case.id}",
+            "location": "{entry.address}",
+            "executor": "{entry.executor}",
         })
     );
     assert_eq!(
-        value["etapas"][1]["ao_entrar"][0],
+        value["steps"][1]["on_enter"][0],
         serde_json::json!({
-            "tipo": "sincronizar_agenda",
-            "operacao": "update",
-            "inicio": "{entrada.data}",
-            "fim": null,
-            "titulo": null,
-            "local": null,
+            "kind": "sync_calendar",
+            "operation": "update",
+            "start": "{entry.data}",
+            "end": null,
+            "title": null,
+            "location": null,
             "executor": null,
         }),
-        "os argumentos opcionais ausentes saem como null no schema versão 1"
+        "missing optional arguments come out as null in schema version 1"
     );
     assert_eq!(
-        value["etapas"][1]["acoes"][0]["efeitos"][0],
+        value["steps"][1]["actions"][0]["effects"][0],
         serde_json::json!({
-            "tipo": "sincronizar_agenda",
-            "operacao": "remove",
-            "inicio": null,
-            "fim": null,
-            "titulo": null,
-            "local": null,
+            "kind": "sync_calendar",
+            "operation": "remove",
+            "start": null,
+            "end": null,
+            "title": null,
+            "location": null,
             "executor": null,
         })
     );
@@ -882,22 +888,22 @@ fn calendar_effect_compiles_create_update_and_remove() {
 
 fn schedule_with_effect(effect: &str) -> String {
     format!(
-        r#"fluxo(
-    id = "agenda",
-    nome = "Agenda",
-    inicio = "entrada",
-    gatilho = gatilho(
-        quando = "O cliente quer agendar.",
-        nao_quando = "O cliente nao quer agendar.",
-        exemplos = ["quero agendar"],
+        r#"flow(
+    id = "schedule",
+    name = "Schedule",
+    start = "entry",
+    trigger = trigger(
+        when = "The customer wants to schedule.",
+        not_when = "The customer does not want to schedule.",
+        examples = ["I want to schedule"],
     ),
 )
 
-etapa(
-    id = "entrada",
-    nome = "Entrada",
-    campos = [campo("data", "Data", obrigatorio = True)],
-    acoes = [acao("seguir", "Seguir", exige = ["data"], efeitos = [{effect}], vai_para = fim("pronto"))],
+step(
+    id = "entry",
+    name = "Entry",
+    fields = [field("data", "Data", required = True)],
+    actions = [action("next", "Next", requires = ["data"], effects = [{effect}], goes_to = end("ready"))],
 )
 "#
     )
@@ -907,29 +913,29 @@ etapa(
 fn calendar_effect_refuses_every_invalid_form() {
     for (effect, code) in [
         (
-            "sincronizar_agenda(\"delete\", inicio = \"2027-01-10T18:00:00-03:00\")",
+            "sync_calendar(\"delete\", start = \"2027-01-10T18:00:00-03:00\")",
             Code::InvalidEffect,
         ),
-        ("sincronizar_agenda()", Code::MissingArgument),
+        ("sync_calendar()", Code::MissingArgument),
         (
-            "sincronizar_agenda(\"remove\", inicio = \"2027-01-10T18:00:00-03:00\")",
+            "sync_calendar(\"remove\", start = \"2027-01-10T18:00:00-03:00\")",
             Code::UnknownArgument,
         ),
-        ("sincronizar_agenda(\"create\")", Code::MissingArgument),
+        ("sync_calendar(\"create\")", Code::MissingArgument),
         (
-            "sincronizar_agenda(\"create\", inicio = \"2027-01-10 18:00\")",
+            "sync_calendar(\"create\", start = \"2027-01-10 18:00\")",
             Code::InvalidEffect,
         ),
         (
-            "sincronizar_agenda(\"update\", inicio = \"2027-01-10T18:00:00-03:00\", fim = \"2027-01-10T17:00:00-03:00\")",
+            "sync_calendar(\"update\", start = \"2027-01-10T18:00:00-03:00\", end = \"2027-01-10T17:00:00-03:00\")",
             Code::InvalidEffect,
         ),
         (
-            "sincronizar_agenda(\"create\", inicio = \"2027-01-10T18:00:00-03:00\", quando = \"x\")",
+            "sync_calendar(\"create\", start = \"2027-01-10T18:00:00-03:00\", when = \"x\")",
             Code::UnknownArgument,
         ),
         (
-            "sincronizar_agenda(\"create\", inicio = \"{cliente.nome}\")",
+            "sync_calendar(\"create\", start = \"{client.name}\")",
             Code::InvalidVariable,
         ),
     ] {
@@ -948,11 +954,11 @@ fn calendar_effect_refuses_every_invalid_form() {
 #[test]
 fn calendar_effect_warns_but_compiles_with_unknown_field_variable() {
     let compiled = compiles(&schedule_with_effect(
-        "sincronizar_agenda(\"create\", inicio = \"{entrada.nao_existe}\")",
+        "sync_calendar(\"create\", start = \"{entry.does_not_exist}\")",
     ));
     assert!(
         compiled.ir.is_some(),
-        "variável desconhecida é aviso, não erro: {:?}",
+        "an unknown variable is a warning, not an error: {:?}",
         compiled.diagnostics
     );
     assert!(

@@ -1,31 +1,31 @@
 use serde::{Deserialize, Serialize};
 
-use crate::ir::{Acao, Campo, Decisao, Destination, Effect, Etapa, Fim, Ir, Rule};
+use crate::ir::{Action, Decision, Destination, Effect, End, Field, Ir, Rule, Step};
 use poph_types::{ActionActor, FieldKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Impact {
-    #[serde(rename = "nenhum")]
+    #[serde(rename = "none")]
     None,
-    #[serde(rename = "atendimentos_novos")]
+    #[serde(rename = "new_services")]
     NewServices,
-    #[serde(rename = "pede_dado_novo")]
+    #[serde(rename = "new_data_requested")]
     NewDataRequested,
-    #[serde(rename = "muda_rota")]
+    #[serde(rename = "route_changed")]
     RouteChanged,
-    #[serde(rename = "dispara_efeito")]
+    #[serde(rename = "effect_triggered")]
     EffectTriggered,
 }
 
 impl Impact {
     pub fn code(self) -> &'static str {
         match self {
-            Self::None => "nenhum",
-            Self::NewServices => "atendimentos_novos",
-            Self::NewDataRequested => "pede_dado_novo",
-            Self::RouteChanged => "muda_rota",
-            Self::EffectTriggered => "dispara_efeito",
+            Self::None => "none",
+            Self::NewServices => "new_services",
+            Self::NewDataRequested => "new_data_requested",
+            Self::RouteChanged => "route_changed",
+            Self::EffectTriggered => "effect_triggered",
         }
     }
 }
@@ -33,158 +33,155 @@ impl Impact {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChangeType {
-    #[serde(rename = "etapa_nova")]
+    #[serde(rename = "new_stage")]
     NewStage,
-    #[serde(rename = "etapa_removida")]
+    #[serde(rename = "removed_stage")]
     RemovedStage,
-    #[serde(rename = "instrucao_mudou")]
+    #[serde(rename = "instruction_changed")]
     InstructionChanged,
-    #[serde(rename = "atores_da_etapa_mudou")]
+    #[serde(rename = "stage_actors_changed")]
     StageActorsChanged,
-    #[serde(rename = "campo_novo")]
+    #[serde(rename = "new_field")]
     NewField,
-    #[serde(rename = "campo_removido")]
+    #[serde(rename = "removed_field")]
     RemovedField,
-    #[serde(rename = "campo_agora_obrigatorio")]
+    #[serde(rename = "field_now_required")]
     FieldNowRequired,
-    #[serde(rename = "campo_deixou_de_ser_obrigatorio")]
+    #[serde(rename = "field_no_longer_required")]
     FieldNoLongerRequired,
-    #[serde(rename = "campo_mudou_tipo")]
+    #[serde(rename = "field_type_changed")]
     FieldTypeChanged,
-    #[serde(rename = "campo_mudou_opcoes")]
+    #[serde(rename = "field_options_changed")]
     FieldOptionsChanged,
-    #[serde(rename = "acao_passou_a_exigir")]
+    #[serde(rename = "action_now_requires")]
     ActionNowRequires,
-    #[serde(rename = "acao_deixou_de_exigir")]
+    #[serde(rename = "action_no_longer_requires")]
     ActionNoLongerRequires,
-    #[serde(rename = "acao_nova")]
+    #[serde(rename = "new_action")]
     NewAction,
-    #[serde(rename = "acao_removida")]
+    #[serde(rename = "removed_action")]
     RemovedAction,
-    #[serde(rename = "destino_mudou")]
+    #[serde(rename = "destination_changed")]
     DestinationChanged,
-    #[serde(rename = "ator_da_acao_mudou")]
+    #[serde(rename = "action_actor_changed")]
     ActionActorChanged,
-    #[serde(rename = "regra_mudou")]
+    #[serde(rename = "rule_changed")]
     RuleChanged,
-    #[serde(rename = "decisao_nova")]
+    #[serde(rename = "new_decision")]
     NewDecision,
-    #[serde(rename = "decisao_removida")]
+    #[serde(rename = "removed_decision")]
     RemovedDecision,
-    #[serde(rename = "fim_novo")]
+    #[serde(rename = "new_end")]
     NewEnd,
-    #[serde(rename = "fim_removido")]
+    #[serde(rename = "removed_end")]
     RemovedEnd,
-    #[serde(rename = "fim_mudou")]
+    #[serde(rename = "end_changed")]
     EndChanged,
-    #[serde(rename = "efeito_novo")]
+    #[serde(rename = "new_effect")]
     NewEffect,
-    #[serde(rename = "efeito_removido")]
+    #[serde(rename = "removed_effect")]
     RemovedEffect,
-    #[serde(rename = "gatilho_mudou")]
+    #[serde(rename = "trigger_changed")]
     TriggerChanged,
-    #[serde(rename = "inicio_mudou")]
+    #[serde(rename = "start_changed")]
     StartChanged,
-    #[serde(rename = "texto_mudou")]
+    #[serde(rename = "text_changed")]
     TextChanged,
 }
 
 impl ChangeType {
     pub fn code(self) -> &'static str {
         match self {
-            Self::NewStage => "etapa_nova",
-            Self::RemovedStage => "etapa_removida",
-            Self::InstructionChanged => "instrucao_mudou",
-            Self::StageActorsChanged => "atores_da_etapa_mudou",
-            Self::NewField => "campo_novo",
-            Self::RemovedField => "campo_removido",
-            Self::FieldNowRequired => "campo_agora_obrigatorio",
-            Self::FieldNoLongerRequired => "campo_deixou_de_ser_obrigatorio",
-            Self::FieldTypeChanged => "campo_mudou_tipo",
-            Self::FieldOptionsChanged => "campo_mudou_opcoes",
-            Self::ActionNowRequires => "acao_passou_a_exigir",
-            Self::ActionNoLongerRequires => "acao_deixou_de_exigir",
-            Self::NewAction => "acao_nova",
-            Self::RemovedAction => "acao_removida",
-            Self::DestinationChanged => "destino_mudou",
-            Self::ActionActorChanged => "ator_da_acao_mudou",
-            Self::RuleChanged => "regra_mudou",
-            Self::NewDecision => "decisao_nova",
-            Self::RemovedDecision => "decisao_removida",
-            Self::NewEnd => "fim_novo",
-            Self::RemovedEnd => "fim_removido",
-            Self::EndChanged => "fim_mudou",
-            Self::NewEffect => "efeito_novo",
-            Self::RemovedEffect => "efeito_removido",
-            Self::TriggerChanged => "gatilho_mudou",
-            Self::StartChanged => "inicio_mudou",
-            Self::TextChanged => "texto_mudou",
+            Self::NewStage => "new_stage",
+            Self::RemovedStage => "removed_stage",
+            Self::InstructionChanged => "instruction_changed",
+            Self::StageActorsChanged => "stage_actors_changed",
+            Self::NewField => "new_field",
+            Self::RemovedField => "removed_field",
+            Self::FieldNowRequired => "field_now_required",
+            Self::FieldNoLongerRequired => "field_no_longer_required",
+            Self::FieldTypeChanged => "field_type_changed",
+            Self::FieldOptionsChanged => "field_options_changed",
+            Self::ActionNowRequires => "action_now_requires",
+            Self::ActionNoLongerRequires => "action_no_longer_requires",
+            Self::NewAction => "new_action",
+            Self::RemovedAction => "removed_action",
+            Self::DestinationChanged => "destination_changed",
+            Self::ActionActorChanged => "action_actor_changed",
+            Self::RuleChanged => "rule_changed",
+            Self::NewDecision => "new_decision",
+            Self::RemovedDecision => "removed_decision",
+            Self::NewEnd => "new_end",
+            Self::RemovedEnd => "removed_end",
+            Self::EndChanged => "end_changed",
+            Self::NewEffect => "new_effect",
+            Self::RemovedEffect => "removed_effect",
+            Self::TriggerChanged => "trigger_changed",
+            Self::StartChanged => "start_changed",
+            Self::TextChanged => "text_changed",
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
-    pub tipo: ChangeType,
-    #[serde(rename = "impacto")]
+    pub kind: ChangeType,
     pub impact: Impact,
-    #[serde(rename = "alvo")]
     pub target: String,
-    pub texto: String,
+    pub text: String,
 }
 
 impl Change {
-    fn new(tipo: ChangeType, impact: Impact, target: &str, texto: String) -> Self {
+    fn new(kind: ChangeType, impact: Impact, target: &str, text: String) -> Self {
         Self {
-            tipo,
+            kind,
             impact,
             target: target.to_owned(),
-            texto,
+            text,
         }
     }
 }
 
 pub fn diff(old_ir: &Ir, new_ir: &Ir) -> Vec<Change> {
-    let mut saida = Vec::new();
-    header(old_ir, new_ir, &mut saida);
-    stages(old_ir, new_ir, &mut saida);
-    decisions(old_ir, new_ir, &mut saida);
-    ends(old_ir, new_ir, &mut saida);
-    defs(old_ir, new_ir, &mut saida);
-    saida
+    let mut output = Vec::new();
+    header(old_ir, new_ir, &mut output);
+    steps(old_ir, new_ir, &mut output);
+    decisions(old_ir, new_ir, &mut output);
+    ends(old_ir, new_ir, &mut output);
+    defs(old_ir, new_ir, &mut output);
+    output
 }
 
 fn header(a: &Ir, b: &Ir, out: &mut Vec<Change>) {
-    if a.fluxo.nome != b.fluxo.nome {
+    if a.flow.name != b.flow.name {
         out.push(Change::new(
             ChangeType::TextChanged,
             Impact::None,
-            "fluxo",
+            "flow",
             format!(
-                "o nome do fluxo mudou de \"{}\" para \"{}\".",
-                a.fluxo.nome, b.fluxo.nome
+                "the flow name changed from \"{}\" to \"{}\".",
+                a.flow.name, b.flow.name
             ),
         ));
     }
-    if a.fluxo.descricao != b.fluxo.descricao {
+    if a.flow.description != b.flow.description {
         out.push(Change::new(
             ChangeType::TextChanged,
             Impact::None,
-            "fluxo",
+            "flow",
             format!(
-                "a descrição do fluxo mudou de {} para {}.",
-                text_or_empty(a.fluxo.descricao.as_deref()),
-                text_or_empty(b.fluxo.descricao.as_deref())
+                "the flow description changed from {} to {}.",
+                text_or_empty(a.flow.description.as_deref()),
+                text_or_empty(b.flow.description.as_deref())
             ),
         ));
     }
-    if a.gatilho != b.gatilho {
+    if a.trigger != b.trigger {
         out.push(Change::new(
             ChangeType::TriggerChanged,
             Impact::NewServices,
-            "gatilho",
-            "o critério para iniciar este fluxo mudou: nos atendimentos novos, o Jev passa a \
-             usar o novo critério."
+            "trigger",
+            "the criteria for starting this flow changed: in new conversations, Jev now uses the new criteria."
                 .to_owned(),
         ));
     }
@@ -192,105 +189,97 @@ fn header(a: &Ir, b: &Ir, out: &mut Vec<Change>) {
         out.push(Change::new(
             ChangeType::StartChanged,
             Impact::NewServices,
-            "fluxo",
+            "flow",
             format!(
-                "os atendimentos novos passam a começar na etapa `{}`, e não mais na etapa `{}`.",
+                "new conversations now start at step `{}` instead of step `{}`.",
                 b.start, a.start
             ),
         ));
     }
 }
 
-fn stages(a: &Ir, b: &Ir, out: &mut Vec<Change>) {
-    for new in &b.stages {
-        match a.stages.iter().find(|old| old.id == new.id) {
+fn steps(a: &Ir, b: &Ir, out: &mut Vec<Change>) {
+    for new in &b.steps {
+        match a.steps.iter().find(|old| old.id == new.id) {
             Some(old) => compare_stage(a, b, old, new, out),
             None => new_stage(b, new, out),
         }
     }
-    for old in &a.stages {
-        if !b.stages.iter().any(|new| new.id == old.id) {
+    for old in &a.steps {
+        if !b.steps.iter().any(|new| new.id == old.id) {
             removed_stage(a, old, out);
         }
     }
 }
 
-fn new_stage(b: &Ir, etapa: &Etapa, out: &mut Vec<Change>) {
-    let target = stage_target(&etapa.id);
-    let reaches = reachable(b, &etapa.id);
-    let (impact, texto) = if reaches {
+fn new_stage(b: &Ir, step: &Step, out: &mut Vec<Change>) {
+    let target = stage_target(&step.id);
+    let reaches = reachable(b, &step.id);
+    let (impact, text) = if reaches {
         (
             Impact::RouteChanged,
             format!(
-                "a etapa `{}`{} é nova e já é destino de alguma ação ou decisão: os atendimentos \
-                 novos passam por ela.",
-                etapa.id,
-                parenthesize(&etapa.nome)
+                "step `{}`{} is new and is already the destination of some action or decision: new conversations go through it.",
+                step.id,
+                parenthesize(&step.name)
             ),
         )
     } else {
         (
             Impact::None,
             format!(
-                "a etapa `{}`{} é nova, mas nenhuma ação ou decisão leva a ela: nada muda no \
-                 atendimento.",
-                etapa.id,
-                parenthesize(&etapa.nome)
+                "step `{}`{} is new, but no action or decision leads to it: nothing changes in the conversation.",
+                step.id,
+                parenthesize(&step.name)
             ),
         )
     };
-    out.push(Change::new(ChangeType::NewStage, impact, &target, texto));
+    out.push(Change::new(ChangeType::NewStage, impact, &target, text));
     if reaches {
-        stage_effects(out, etapa, true);
+        stage_effects(out, step, true);
     }
 }
 
-fn removed_stage(a: &Ir, etapa: &Etapa, out: &mut Vec<Change>) {
-    let target = stage_target(&etapa.id);
-    let reached = reachable(a, &etapa.id);
-    let (impact, texto) = if reached {
+fn removed_stage(a: &Ir, step: &Step, out: &mut Vec<Change>) {
+    let target = stage_target(&step.id);
+    let reached = reachable(a, &step.id);
+    let (impact, text) = if reached {
         (
             Impact::RouteChanged,
             format!(
-                "a etapa `{}`{} foi removida: os atendimentos novos não passam mais por ela.",
-                etapa.id,
-                parenthesize(&etapa.nome)
+                "step `{}`{} was removed: new conversations no longer go through it.",
+                step.id,
+                parenthesize(&step.name)
             ),
         )
     } else {
         (
             Impact::None,
             format!(
-                "a etapa `{}`{} foi removida, mas nenhuma ação ou decisão a usava: nada muda no \
-                 atendimento.",
-                etapa.id,
-                parenthesize(&etapa.nome)
+                "step `{}`{} was removed, but no action or decision used it: nothing changes in the conversation.",
+                step.id,
+                parenthesize(&step.name)
             ),
         )
     };
-    out.push(Change::new(
-        ChangeType::RemovedStage,
-        impact,
-        &target,
-        texto,
-    ));
+    out.push(Change::new(ChangeType::RemovedStage, impact, &target, text));
     if reached {
-        stage_effects(out, etapa, false);
+        stage_effects(out, step, false);
     }
 }
 
-fn compare_stage(a: &Ir, b: &Ir, ea: &Etapa, eb: &Etapa, out: &mut Vec<Change>) {
+fn compare_stage(a: &Ir, b: &Ir, ea: &Step, eb: &Step, out: &mut Vec<Change>) {
     let et = eb.id.as_str();
     let target = stage_target(et);
 
-    if ea.nome != eb.nome {
+    if ea.name != eb.name {
         out.push(Change::new(
             ChangeType::TextChanged,
             Impact::None,
             &target,
             format!(
-                "o nome da etapa `{et}` mudou de \"{}\" para \"{}\".",
-                ea.nome, eb.nome
+                "the name of step `{et}` changed from \"{}\" to \"{}\".",
+                ea.name, eb.name
             ),
         ));
     }
@@ -300,7 +289,7 @@ fn compare_stage(a: &Ir, b: &Ir, ea: &Etapa, eb: &Etapa, out: &mut Vec<Change>) 
             Impact::NewServices,
             &target,
             format!(
-                "a instrução da etapa `{et}` mudou de {} para {}: vale para os atendimentos novos.",
+                "the instruction of step `{et}` changed from {} to {}: it applies to new conversations.",
                 text_or_empty(ea.instruction.as_deref()),
                 text_or_empty(eb.instruction.as_deref())
             ),
@@ -312,20 +301,20 @@ fn compare_stage(a: &Ir, b: &Ir, ea: &Etapa, eb: &Etapa, out: &mut Vec<Change>) 
             Impact::RouteChanged,
             &target,
             format!(
-                "as ações da etapa `{et}` passam a ser feitas por {}.",
+                "the actions of step `{et}` are now performed by {}.",
                 actors_text(&eb.action_actors)
             ),
         ));
     }
 
-    for cb in &eb.campos {
-        match ea.campos.iter().find(|ca| ca.id == cb.id) {
+    for cb in &eb.fields {
+        match ea.fields.iter().find(|ca| ca.id == cb.id) {
             Some(ca) => compare_field(et, ca, cb, out),
             None => new_field(et, cb, out),
         }
     }
-    for ca in &ea.campos {
-        if !eb.campos.iter().any(|cb| cb.id == ca.id) {
+    for ca in &ea.fields {
+        if !eb.fields.iter().any(|cb| cb.id == ca.id) {
             removed_field(et, ca, out);
         }
     }
@@ -350,9 +339,9 @@ fn compare_stage(a: &Ir, b: &Ir, ea: &Etapa, eb: &Etapa, out: &mut Vec<Change>) 
     }
 }
 
-fn compare_field(et: &str, ca: &Campo, cb: &Campo, out: &mut Vec<Change>) {
+fn compare_field(et: &str, ca: &Field, cb: &Field, out: &mut Vec<Change>) {
     let cid = cb.id.as_str();
-    let target = format!("etapa:{et}/campo:{cid}");
+    let target = format!("step:{et}/field:{cid}");
 
     if ca.label != cb.label {
         out.push(Change::new(
@@ -360,22 +349,20 @@ fn compare_field(et: &str, ca: &Campo, cb: &Campo, out: &mut Vec<Change>) {
             Impact::None,
             &target,
             format!(
-                "o rótulo do campo `{cid}` na etapa `{et}` mudou de \"{}\" para \"{}\": o agente \
-                 passa a usar o novo nome ao perguntar.",
+                "the label of field `{cid}` in step `{et}` changed from \"{}\" to \"{}\": the agent now uses the new name when asking.",
                 ca.label, cb.label
             ),
         ));
     }
-    if ca.tipo != cb.tipo {
+    if ca.kind != cb.kind {
         out.push(Change::new(
             ChangeType::FieldTypeChanged,
             Impact::NewDataRequested,
             &target,
             format!(
-                "o campo `{cid}` da etapa `{et}` mudou de {} para {}: o agente passará a pedir o \
-                 dado do novo jeito.",
-                field_type_text(ca.tipo),
-                field_type_text(cb.tipo)
+                "field `{cid}` of step `{et}` changed from {} to {}: the agent will now ask for the data in the new way.",
+                field_type_text(ca.kind),
+                field_type_text(cb.kind)
             ),
         ));
     }
@@ -385,7 +372,7 @@ fn compare_field(et: &str, ca: &Campo, cb: &Campo, out: &mut Vec<Change>) {
             Impact::NewDataRequested,
             &target,
             format!(
-                "as opções do campo `{cid}` da etapa `{et}` mudaram de {} para {}.",
+                "the options of field `{cid}` in step `{et}` changed from {} to {}.",
                 options_text(&ca.options),
                 options_text(&cb.options)
             ),
@@ -397,8 +384,7 @@ fn compare_field(et: &str, ca: &Campo, cb: &Campo, out: &mut Vec<Change>) {
             Impact::NewDataRequested,
             &target,
             format!(
-                "o campo `{cid}` da etapa `{et}` agora é obrigatório: o agente vai pedi-lo antes \
-                 de concluir a etapa."
+                "field `{cid}` of step `{et}` is now required: the agent will ask for it before completing the step."
             ),
         ));
     }
@@ -408,8 +394,7 @@ fn compare_field(et: &str, ca: &Campo, cb: &Campo, out: &mut Vec<Change>) {
             Impact::NewServices,
             &target,
             format!(
-                "o campo `{cid}` da etapa `{et}` deixou de ser obrigatório: nos atendimentos \
-                 novos, a etapa pode ser concluída sem ele."
+                "field `{cid}` of step `{et}` is no longer required: in new conversations, the step can be completed without it."
             ),
         ));
     }
@@ -419,50 +404,47 @@ fn compare_field(et: &str, ca: &Campo, cb: &Campo, out: &mut Vec<Change>) {
             Impact::None,
             &target,
             format!(
-                "a dica do campo `{cid}` na etapa `{et}` mudou: ela é só para quem edita o \
-                 fluxo, o atendimento segue igual."
+                "the help of field `{cid}` in step `{et}` changed: it is only for whoever edits the flow, the conversation stays the same."
             ),
         ));
     }
 }
 
-fn new_field(et: &str, campo: &Campo, out: &mut Vec<Change>) {
-    let cid = campo.id.as_str();
-    let required = if campo.required {
-        " Ele é obrigatório."
+fn new_field(et: &str, field: &Field, out: &mut Vec<Change>) {
+    let cid = field.id.as_str();
+    let required = if field.required {
+        " It is required."
     } else {
         ""
     };
     out.push(Change::new(
         ChangeType::NewField,
         Impact::NewDataRequested,
-        &format!("etapa:{et}/campo:{cid}"),
+        &format!("step:{et}/field:{cid}"),
         format!(
-            "a etapa `{et}` passa a coletar o campo `{cid}`{}: o agente pedirá esse dado nos \
-             atendimentos novos.{required}",
-            parenthesize(&campo.label)
+            "step `{et}` now collects field `{cid}`{}: the agent will ask for this data in new conversations.{required}",
+            parenthesize(&field.label)
         ),
     ));
 }
 
-fn removed_field(et: &str, campo: &Campo, out: &mut Vec<Change>) {
-    let cid = campo.id.as_str();
+fn removed_field(et: &str, field: &Field, out: &mut Vec<Change>) {
+    let cid = field.id.as_str();
     out.push(Change::new(
         ChangeType::RemovedField,
         Impact::NewServices,
-        &format!("etapa:{et}/campo:{cid}"),
+        &format!("step:{et}/field:{cid}"),
         format!(
-            "a etapa `{et}` deixa de coletar o campo `{cid}`{}: nos atendimentos novos, o agente \
-             não pedirá esse dado.",
-            parenthesize(&campo.label)
+            "step `{et}` no longer collects field `{cid}`{}: in new conversations, the agent will not ask for this data.",
+            parenthesize(&field.label)
         ),
     ));
 }
 
-fn compare_action(a: &Ir, b: &Ir, et_b: &Etapa, aa: &Acao, ab: &Acao, out: &mut Vec<Change>) {
+fn compare_action(a: &Ir, b: &Ir, et_b: &Step, aa: &Action, ab: &Action, out: &mut Vec<Change>) {
     let et = et_b.id.as_str();
     let ac = ab.id.as_str();
-    let target = format!("etapa:{et}/acao:{ac}");
+    let target = format!("step:{et}/action:{ac}");
 
     if aa.label != ab.label {
         out.push(Change::new(
@@ -470,53 +452,51 @@ fn compare_action(a: &Ir, b: &Ir, et_b: &Etapa, aa: &Acao, ab: &Acao, out: &mut 
             Impact::None,
             &target,
             format!(
-                "o rótulo da ação `{ac}` da etapa `{et}` mudou de \"{}\" para \"{}\".",
+                "the label of action `{ac}` in step `{et}` changed from \"{}\" to \"{}\".",
                 aa.label, ab.label
             ),
         ));
     }
-    for campo in &ab.requires {
-        if !aa.requires.contains(campo) {
+    for field in &ab.requires {
+        if !aa.requires.contains(field) {
             out.push(Change::new(
                 ChangeType::ActionNowRequires,
                 Impact::NewDataRequested,
                 &target,
                 format!(
-                    "a ação `{ac}` da etapa `{et}` agora exige o campo `{campo}`{}: o agente \
-                     passará a pedir esse dado antes de avançar.",
-                    parenthesize(field_label(et_b, campo))
+                    "action `{ac}` of step `{et}` now requires field `{field}`{}: the agent will ask for this data before moving on.",
+                    parenthesize(field_label(et_b, field))
                 ),
             ));
         }
     }
-    for campo in &aa.requires {
-        if !ab.requires.contains(campo) {
+    for field in &aa.requires {
+        if !ab.requires.contains(field) {
             out.push(Change::new(
                 ChangeType::ActionNoLongerRequires,
                 Impact::NewServices,
                 &target,
                 format!(
-                    "a ação `{ac}` da etapa `{et}` deixou de exigir o campo `{campo}`: nos \
-                     atendimentos novos, o agente pode avançar sem ele."
+                    "action `{ac}` of step `{et}` no longer requires field `{field}`: in new conversations, the agent can move on without it."
                 ),
             ));
         }
     }
     if aa.actor != ab.actor {
-        let texto = match ab.actor {
+        let text = match ab.actor {
             Some(actor) => format!(
-                "a ação `{ac}` da etapa `{et}` passa a ser feita só pelo {}.",
+                "action `{ac}` of step `{et}` is now performed only by the {}.",
                 actor.as_text()
             ),
             None => format!(
-                "a ação `{ac}` da etapa `{et}` passa a poder ser feita por qualquer ator da etapa."
+                "action `{ac}` of step `{et}` can now be performed by any actor of the step."
             ),
         };
         out.push(Change::new(
             ChangeType::ActionActorChanged,
             Impact::RouteChanged,
             &target,
-            texto,
+            text,
         ));
     }
     if destination_key(&aa.goes_to) != destination_key(&ab.goes_to) {
@@ -525,87 +505,85 @@ fn compare_action(a: &Ir, b: &Ir, et_b: &Etapa, aa: &Acao, ab: &Acao, out: &mut 
             Impact::RouteChanged,
             &target,
             format!(
-                "a ação `{ac}` da etapa `{et}` agora leva para {}, e antes levava para {}.",
+                "action `{ac}` of step `{et}` now leads to {}, and before it led to {}.",
                 destination_phrase(b, &ab.goes_to),
                 destination_phrase(a, &aa.goes_to)
             ),
         ));
     }
     for effect in leftovers(&ab.effects, &aa.effects) {
-        effect_changed(out, Location::Acao(et, ac), effect, true);
+        effect_changed(out, Location::Action(et, ac), effect, true);
     }
     for effect in leftovers(&aa.effects, &ab.effects) {
-        effect_changed(out, Location::Acao(et, ac), effect, false);
+        effect_changed(out, Location::Action(et, ac), effect, false);
     }
 }
 
-fn new_action(b: &Ir, etapa: &Etapa, acao: &Acao, out: &mut Vec<Change>) {
-    let et = etapa.id.as_str();
-    let ac = acao.id.as_str();
+fn new_action(b: &Ir, step: &Step, action: &Action, out: &mut Vec<Change>) {
+    let et = step.id.as_str();
+    let ac = action.id.as_str();
     let reaches = reachable(b, et);
-    let (impact, texto) = if reaches {
+    let (impact, text) = if reaches {
         (
             Impact::RouteChanged,
             format!(
-                "a etapa `{et}` ganhou a ação `{ac}`{}, que leva para {}.",
-                parenthesize(&acao.label),
-                destination_phrase(b, &acao.goes_to)
+                "step `{et}` gained action `{ac}`{}, which leads to {}.",
+                parenthesize(&action.label),
+                destination_phrase(b, &action.goes_to)
             ),
         )
     } else {
         (
             Impact::None,
             format!(
-                "a etapa `{et}` ganhou a ação `{ac}`{}, mas a etapa não é alcançada por nenhuma \
-                 ação ou decisão: nada muda no atendimento.",
-                parenthesize(&acao.label)
+                "step `{et}` gained action `{ac}`{}, but the step is not reached by any action or decision: nothing changes in the conversation.",
+                parenthesize(&action.label)
             ),
         )
     };
     out.push(Change::new(
         ChangeType::NewAction,
         impact,
-        &format!("etapa:{et}/acao:{ac}"),
-        texto,
+        &format!("step:{et}/action:{ac}"),
+        text,
     ));
     if reaches {
-        for effect in &acao.effects {
-            effect_changed(out, Location::Acao(et, ac), effect, true);
+        for effect in &action.effects {
+            effect_changed(out, Location::Action(et, ac), effect, true);
         }
     }
 }
 
-fn removed_action(a: &Ir, etapa: &Etapa, acao: &Acao, out: &mut Vec<Change>) {
-    let et = etapa.id.as_str();
-    let ac = acao.id.as_str();
+fn removed_action(a: &Ir, step: &Step, action: &Action, out: &mut Vec<Change>) {
+    let et = step.id.as_str();
+    let ac = action.id.as_str();
     let reached = reachable(a, et);
-    let (impact, texto) = if reached {
+    let (impact, text) = if reached {
         (
             Impact::RouteChanged,
             format!(
-                "a etapa `{et}` perdeu a ação `{ac}`{}: o agente não poderá mais usá-la.",
-                parenthesize(&acao.label)
+                "step `{et}` lost action `{ac}`{}: the agent can no longer use it.",
+                parenthesize(&action.label)
             ),
         )
     } else {
         (
             Impact::None,
             format!(
-                "a etapa `{et}` perdeu a ação `{ac}`{}, mas a etapa não era alcançada por nenhuma \
-                 ação ou decisão: nada muda no atendimento.",
-                parenthesize(&acao.label)
+                "step `{et}` lost action `{ac}`{}, but the step was not reached by any action or decision: nothing changes in the conversation.",
+                parenthesize(&action.label)
             ),
         )
     };
     out.push(Change::new(
         ChangeType::RemovedAction,
         impact,
-        &format!("etapa:{et}/acao:{ac}"),
-        texto,
+        &format!("step:{et}/action:{ac}"),
+        text,
     ));
     if reached {
-        for effect in &acao.effects {
-            effect_changed(out, Location::Acao(et, ac), effect, false);
+        for effect in &action.effects {
+            effect_changed(out, Location::Action(et, ac), effect, false);
         }
     }
 }
@@ -624,96 +602,91 @@ fn decisions(a: &Ir, b: &Ir, out: &mut Vec<Change>) {
     }
 }
 
-fn compare_decision(a: &Ir, b: &Ir, old: &Decisao, db: &Decisao, out: &mut Vec<Change>) {
+fn compare_decision(a: &Ir, b: &Ir, old: &Decision, db: &Decision, out: &mut Vec<Change>) {
     let id = db.id.as_str();
-    let target = format!("decisao:{id}");
-    if old.se != db.se {
+    let target = format!("decision:{id}");
+    if old.condition != db.condition {
         out.push(Change::new(
             ChangeType::RuleChanged,
             Impact::RouteChanged,
             &target,
             format!(
-                "a condição da decisão `{id}` mudou: agora é verdadeira quando {}.",
-                rule_text(&db.se)
+                "the condition of decision `{id}` changed: it is now true when {}.",
+                rule_text(&db.condition)
             ),
         ));
     }
-    if destination_key(&old.then_branch) != destination_key(&db.then_branch) {
+    if destination_key(&old.then) != destination_key(&db.then) {
         out.push(Change::new(
             ChangeType::DestinationChanged,
             Impact::RouteChanged,
-            &format!("{target}/ramo:entao"),
+            &format!("{target}/branch:then"),
             format!(
-                "o ramo verdadeiro da decisão `{id}` agora leva para {}, e antes levava para {}.",
-                destination_phrase(b, &db.then_branch),
-                destination_phrase(a, &old.then_branch)
+                "the true branch of decision `{id}` now leads to {}, and before it led to {}.",
+                destination_phrase(b, &db.then),
+                destination_phrase(a, &old.then)
             ),
         ));
     }
-    if destination_key(&old.else_branch) != destination_key(&db.else_branch) {
+    if destination_key(&old.otherwise) != destination_key(&db.otherwise) {
         out.push(Change::new(
             ChangeType::DestinationChanged,
             Impact::RouteChanged,
-            &format!("{target}/ramo:senao"),
+            &format!("{target}/branch:otherwise"),
             format!(
-                "o ramo falso da decisão `{id}` agora leva para {}, e antes levava para {}.",
-                destination_phrase(b, &db.else_branch),
-                destination_phrase(a, &old.else_branch)
+                "the false branch of decision `{id}` now leads to {}, and before it led to {}.",
+                destination_phrase(b, &db.otherwise),
+                destination_phrase(a, &old.otherwise)
             ),
         ));
     }
 }
 
-fn new_decision(b: &Ir, decisao: &Decisao, out: &mut Vec<Change>) {
-    let id = decisao.id.as_str();
-    let (impact, texto) = if reachable(b, id) {
+fn new_decision(b: &Ir, decision: &Decision, out: &mut Vec<Change>) {
+    let id = decision.id.as_str();
+    let (impact, text) = if reachable(b, id) {
         (
             Impact::RouteChanged,
             format!(
-                "a decisão `{id}` é nova e já é destino de alguma ação ou decisão: os atendimentos \
-                 novos passam por ela."
+                "decision `{id}` is new and is already the destination of some action or decision: new conversations go through it."
             ),
         )
     } else {
         (
             Impact::None,
             format!(
-                "a decisão `{id}` é nova, mas nenhuma ação ou decisão leva a ela: nada muda no \
-                 atendimento."
+                "decision `{id}` is new, but no action or decision leads to it: nothing changes in the conversation."
             ),
         )
     };
     out.push(Change::new(
         ChangeType::NewDecision,
         impact,
-        &format!("decisao:{id}"),
-        texto,
+        &format!("decision:{id}"),
+        text,
     ));
 }
 
-fn removed_decision(a: &Ir, decisao: &Decisao, out: &mut Vec<Change>) {
-    let id = decisao.id.as_str();
-    let (impact, texto) = if reachable(a, id) {
+fn removed_decision(a: &Ir, decision: &Decision, out: &mut Vec<Change>) {
+    let id = decision.id.as_str();
+    let (impact, text) = if reachable(a, id) {
         (
             Impact::RouteChanged,
-            format!(
-                "a decisão `{id}` foi removida: os atendimentos novos não passam mais por ela."
-            ),
+            format!("decision `{id}` was removed: new conversations no longer go through it."),
         )
     } else {
         (
             Impact::None,
             format!(
-                "a decisão `{id}` foi removida, mas nenhuma ação ou decisão a usava: nada muda no \
-                 atendimento."
+                "decision `{id}` was removed, but no action or decision used it: nothing changes in the conversation."
             ),
         )
     };
     out.push(Change::new(
         ChangeType::RemovedDecision,
         impact,
-        &format!("decisao:{id}"),
-        texto,
+        &format!("decision:{id}"),
+        text,
     ));
 }
 
@@ -731,169 +704,160 @@ fn ends(a: &Ir, b: &Ir, out: &mut Vec<Change>) {
     }
 }
 
-fn compare_end(old: &Fim, new: &Fim, out: &mut Vec<Change>) {
+fn compare_end(old: &End, new: &End, out: &mut Vec<Change>) {
     let id = new.id.as_str();
-    let target = format!("fim:{id}");
+    let target = format!("end:{id}");
     if old.ends_service != new.ends_service {
-        let texto = if new.ends_service {
+        let text = if new.ends_service {
             format!(
-                "o fim `{id}` agora também encerra o atendimento: a conversa e a Ficha são \
-                 fechadas ao chegar nele."
+                "end `{id}` now also closes the service: the conversation and the Case are closed when it is reached."
             )
         } else {
-            format!("o fim `{id}` deixou de encerrar o atendimento: a conversa continua aberta.")
+            format!("end `{id}` no longer closes the service: the conversation stays open.")
         };
         out.push(Change::new(
             ChangeType::EndChanged,
             Impact::RouteChanged,
             &target,
-            texto,
+            text,
         ));
     }
-    if old.resultado != new.resultado {
+    if old.result != new.result {
         out.push(Change::new(
             ChangeType::EndChanged,
             Impact::None,
             &target,
             format!(
-                "o resumo do fim `{id}` mudou de {} para {}.",
-                text_or_empty(old.resultado.as_deref()),
-                text_or_empty(new.resultado.as_deref())
+                "the result of end `{id}` changed from {} to {}.",
+                text_or_empty(old.result.as_deref()),
+                text_or_empty(new.result.as_deref())
             ),
         ));
     }
 }
 
-fn new_end(b: &Ir, fim: &Fim, out: &mut Vec<Change>) {
-    let id = fim.id.as_str();
-    let (impact, texto) = if reachable(b, id) {
+fn new_end(b: &Ir, end: &End, out: &mut Vec<Change>) {
+    let id = end.id.as_str();
+    let (impact, text) = if reachable(b, id) {
         (
             Impact::RouteChanged,
             format!(
-                "o fim `{id}` é novo e já é destino de alguma ação ou decisão: os atendimentos \
-                 novos podem terminar nele."
+                "end `{id}` is new and is already the destination of some action or decision: new conversations can end there."
             ),
         )
     } else {
         (
             Impact::None,
             format!(
-                "o fim `{id}` é novo, mas nenhuma ação ou decisão leva a ele: nada muda no \
-                 atendimento."
+                "end `{id}` is new, but no action or decision leads to it: nothing changes in the conversation."
             ),
         )
     };
     out.push(Change::new(
         ChangeType::NewEnd,
         impact,
-        &format!("fim:{id}"),
-        texto,
+        &format!("end:{id}"),
+        text,
     ));
 }
 
-fn removed_end(a: &Ir, fim: &Fim, out: &mut Vec<Change>) {
-    let id = fim.id.as_str();
-    let (impact, texto) = if reachable(a, id) {
+fn removed_end(a: &Ir, end: &End, out: &mut Vec<Change>) {
+    let id = end.id.as_str();
+    let (impact, text) = if reachable(a, id) {
         (
             Impact::RouteChanged,
-            format!("o fim `{id}` foi removido: os atendimentos novos não terminam mais nele."),
+            format!("end `{id}` was removed: new conversations no longer end there."),
         )
     } else {
         (
             Impact::None,
             format!(
-                "o fim `{id}` foi removido, mas nenhuma ação ou decisão o usava: nada muda no \
-                 atendimento."
+                "end `{id}` was removed, but no action or decision used it: nothing changes in the conversation."
             ),
         )
     };
     out.push(Change::new(
         ChangeType::RemovedEnd,
         impact,
-        &format!("fim:{id}"),
-        texto,
+        &format!("end:{id}"),
+        text,
     ));
 }
 
 fn defs(a: &Ir, b: &Ir, out: &mut Vec<Change>) {
     for new in &b.defs {
-        let target = format!("def:{}", new.nome);
-        match a.defs.iter().find(|old| old.nome == new.nome) {
+        let target = format!("def:{}", new.name);
+        match a.defs.iter().find(|old| old.name == new.name) {
             None => {
-                let used = used_by_decision(b, &new.nome);
-                let (impact, texto) = if used {
+                let used = used_by_decision(b, &new.name);
+                let (impact, text) = if used {
                     (
                         Impact::RouteChanged,
                         format!(
-                            "a regra especial `{}` é nova e já é usada por decisão: a condição \
-                             dessas decisões passa a usá-la.",
-                            new.nome
+                            "special rule `{}` is new and is already used by a decision: the condition of those decisions now uses it.",
+                            new.name
                         ),
                     )
                 } else {
                     (
                         Impact::None,
                         format!(
-                            "a regra especial `{}` é nova, mas nenhuma decisão a usa: nada muda \
-                             no atendimento.",
-                            new.nome
+                            "special rule `{}` is new, but no decision uses it: nothing changes in the conversation.",
+                            new.name
                         ),
                     )
                 };
-                out.push(Change::new(ChangeType::RuleChanged, impact, &target, texto));
+                out.push(Change::new(ChangeType::RuleChanged, impact, &target, text));
             }
-            Some(old) if old.fonte != new.fonte => {
-                let used = used_by_decision(b, &new.nome);
-                let (impact, texto) = if used {
+            Some(old) if old.source != new.source => {
+                let used = used_by_decision(b, &new.name);
+                let (impact, text) = if used {
                     (
                         Impact::RouteChanged,
                         format!(
-                            "o texto da regra especial `{}` mudou: as decisões que a usam passam \
-                             a decidir com a nova versão.",
-                            new.nome
+                            "the text of special rule `{}` changed: the decisions that use it now decide with the new version.",
+                            new.name
                         ),
                     )
                 } else {
                     (
                         Impact::None,
                         format!(
-                            "o texto da regra especial `{}` mudou, mas nenhuma decisão a usa: \
-                             nada muda no atendimento.",
-                            new.nome
+                            "the text of special rule `{}` changed, but no decision uses it: nothing changes in the conversation.",
+                            new.name
                         ),
                     )
                 };
-                out.push(Change::new(ChangeType::RuleChanged, impact, &target, texto));
+                out.push(Change::new(ChangeType::RuleChanged, impact, &target, text));
             }
             Some(_) => {}
         }
     }
     for old in &a.defs {
-        if !b.defs.iter().any(|new| new.nome == old.nome) {
-            let used = used_by_decision(a, &old.nome);
-            let (impact, texto) = if used {
+        if !b.defs.iter().any(|new| new.name == old.name) {
+            let used = used_by_decision(a, &old.name);
+            let (impact, text) = if used {
                 (
                     Impact::RouteChanged,
                     format!(
-                        "a regra especial `{}` foi removida: as decisões que a usavam deixam de \
-                         ter essa condição.",
-                        old.nome
+                        "special rule `{}` was removed: the decisions that used it lose that condition.",
+                        old.name
                     ),
                 )
             } else {
                 (
                     Impact::None,
                     format!(
-                        "a regra especial `{}` foi removida; nenhuma decisão a usava.",
-                        old.nome
+                        "special rule `{}` was removed; no decision used it.",
+                        old.name
                     ),
                 )
             };
             out.push(Change::new(
                 ChangeType::RuleChanged,
                 impact,
-                &format!("def:{}", old.nome),
-                texto,
+                &format!("def:{}", old.name),
+                text,
             ));
         }
     }
@@ -902,48 +866,48 @@ fn defs(a: &Ir, b: &Ir, out: &mut Vec<Change>) {
 #[derive(Clone, Copy)]
 enum Location<'a> {
     Entry(&'a str),
-    Acao(&'a str, &'a str),
+    Action(&'a str, &'a str),
 }
 
-fn stage_effects(out: &mut Vec<Change>, etapa: &Etapa, new: bool) {
-    for effect in &etapa.on_enter {
-        effect_changed(out, Location::Entry(&etapa.id), effect, new);
+fn stage_effects(out: &mut Vec<Change>, step: &Step, new: bool) {
+    for effect in &step.on_enter {
+        effect_changed(out, Location::Entry(&step.id), effect, new);
     }
-    for acao in &etapa.actions {
-        for effect in &acao.effects {
-            effect_changed(out, Location::Acao(&etapa.id, &acao.id), effect, new);
+    for action in &step.actions {
+        for effect in &action.effects {
+            effect_changed(out, Location::Action(&step.id, &action.id), effect, new);
         }
     }
 }
 
 fn effect_changed(out: &mut Vec<Change>, location: Location, effect: &Effect, new: bool) {
-    let (tipo, verbo) = if new {
-        (ChangeType::NewEffect, "passa a")
+    let (kind, verb) = if new {
+        (ChangeType::NewEffect, "will now")
     } else {
-        (ChangeType::RemovedEffect, "deixa de")
+        (ChangeType::RemovedEffect, "will no longer")
     };
-    let descricao = describe_effect(effect);
-    let (target, texto) = match location {
+    let description = describe_effect(effect);
+    let (target, text) = match location {
         Location::Entry(et) => (
             stage_target(et),
-            format!("ao entrar na etapa `{et}`, o fluxo {verbo} {descricao}."),
+            format!("on entering step `{et}`, the flow {verb} {description}."),
         ),
-        Location::Acao(et, ac) => (
-            format!("etapa:{et}/acao:{ac}"),
-            format!("a ação `{ac}` da etapa `{et}` {verbo} {descricao}."),
+        Location::Action(et, ac) => (
+            format!("step:{et}/action:{ac}"),
+            format!("action `{ac}` of step `{et}` {verb} {description}."),
         ),
     };
-    out.push(Change::new(tipo, Impact::EffectTriggered, &target, texto));
+    out.push(Change::new(kind, Impact::EffectTriggered, &target, text));
 }
 
 fn describe_effect(effect: &Effect) -> String {
     match effect {
-        Effect::MessageToCustomer { texto } => format!("enviar ao cliente: \"{texto}\""),
-        Effect::NotifyWhatsApp { para, mensagem } => {
-            format!("enviar à equipe, no número {para}: \"{mensagem}\"")
+        Effect::MessageToCustomer { text } => format!("send to the customer: \"{text}\""),
+        Effect::NotifyWhatsApp { to, message } => {
+            format!("send to the team, at number {to}: \"{message}\"")
         }
-        Effect::Encaminhar { departamento } => {
-            format!("encaminhar o atendimento ao departamento `{departamento}`")
+        Effect::Forward { department } => {
+            format!("forward the service to department `{department}`")
         }
         Effect::SyncCalendar {
             operation,
@@ -951,11 +915,11 @@ fn describe_effect(effect: &Effect) -> String {
             end,
             ..
         } => match operation.as_str() {
-            "remove" => "remover o evento da agenda".to_owned(),
+            "remove" => "remove the calendar event".to_owned(),
             other => format!(
-                "sincronizar a agenda ({other}) de `{}` a `{}`",
+                "sync the calendar ({other}) from `{}` to `{}`",
                 start.as_deref().unwrap_or(""),
-                end.as_deref().unwrap_or("duração do fluxo")
+                end.as_deref().unwrap_or("the flow duration")
             ),
         },
     }
@@ -978,59 +942,59 @@ fn leftovers<'a, T: PartialEq>(source: &'a [T], other: &[T]) -> Vec<&'a T> {
 fn reachable(ir: &Ir, id: &str) -> bool {
     ir.start == id
         || ir
-            .stages
+            .steps
             .iter()
-            .flat_map(|etapa| etapa.actions.iter())
-            .any(|acao| acao.goes_to.id() == id)
+            .flat_map(|step| step.actions.iter())
+            .any(|action| action.goes_to.id() == id)
         || ir
             .decisions
             .iter()
-            .any(|decisao| decisao.then_branch.id() == id || decisao.else_branch.id() == id)
+            .any(|decision| decision.then.id() == id || decision.otherwise.id() == id)
 }
 
-fn used_by_decision(ir: &Ir, nome: &str) -> bool {
+fn used_by_decision(ir: &Ir, name: &str) -> bool {
     ir.decisions
         .iter()
-        .any(|decisao| rule_calls(&decisao.se, nome))
+        .any(|decision| rule_calls(&decision.condition, name))
 }
 
-fn rule_calls(rule: &Rule, nome: &str) -> bool {
+fn rule_calls(rule: &Rule, name: &str) -> bool {
     match rule {
-        Rule::Funcao { nome: call } => call == nome,
-        Rule::E { args } | Rule::Ou { args } | Rule::Nao { args } => {
-            args.iter().any(|child| rule_calls(child, nome))
+        Rule::Function { name: call } => call == name,
+        Rule::AllOf { args } | Rule::AnyOf { args } | Rule::Not { args } => {
+            args.iter().any(|child| rule_calls(child, name))
         }
-        Rule::Igual { .. }
-        | Rule::Diferente { .. }
-        | Rule::Maior { .. }
-        | Rule::Menor { .. }
-        | Rule::Contem { .. }
-        | Rule::Vazio { .. } => false,
+        Rule::Equal { .. }
+        | Rule::Different { .. }
+        | Rule::Greater { .. }
+        | Rule::Less { .. }
+        | Rule::Contains { .. }
+        | Rule::Empty { .. } => false,
     }
 }
 
 fn destination_key(destination: &Destination) -> (&'static str, &str) {
     match destination {
-        Destination::Etapa { id } => ("etapa", id),
-        Destination::Decisao { id } => ("decisao", id),
-        Destination::Fim { id, .. } => ("fim", id),
+        Destination::Step { id } => ("step", id),
+        Destination::Decision { id } => ("decision", id),
+        Destination::End { id, .. } => ("end", id),
     }
 }
 
 fn destination_phrase(ir: &Ir, destination: &Destination) -> String {
     match destination {
-        Destination::Etapa { id } => match ir.stages.iter().find(|etapa| etapa.id == *id) {
-            Some(etapa) => format!("a etapa `{id}`{}", parenthesize(&etapa.nome)),
-            None => format!("a etapa `{id}`"),
+        Destination::Step { id } => match ir.steps.iter().find(|step| step.id == *id) {
+            Some(step) => format!("step `{id}`{}", parenthesize(&step.name)),
+            None => format!("step `{id}`"),
         },
-        Destination::Decisao { id } => format!("a decisão `{id}`"),
-        Destination::Fim {
+        Destination::Decision { id } => format!("decision `{id}`"),
+        Destination::End {
             id, ends_service, ..
         } => {
             if *ends_service {
-                format!("o fim `{id}`, que encerra o atendimento")
+                format!("end `{id}`, which closes the service")
             } else {
-                format!("o fim `{id}`")
+                format!("end `{id}`")
             }
         }
     }
@@ -1038,16 +1002,16 @@ fn destination_phrase(ir: &Ir, destination: &Destination) -> String {
 
 fn rule_text(rule: &Rule) -> String {
     match rule {
-        Rule::Igual { campo, value } => format!("`{campo}` é igual a \"{value}\""),
-        Rule::Diferente { campo, value } => format!("`{campo}` é diferente de \"{value}\""),
-        Rule::Maior { campo, value } => format!("`{campo}` é maior que {value}"),
-        Rule::Menor { campo, value } => format!("`{campo}` é menor que {value}"),
-        Rule::Contem { campo, value } => format!("`{campo}` contém \"{value}\""),
-        Rule::Vazio { campo } => format!("`{campo}` está vazio"),
-        Rule::E { args } => format!("({})", join(args, " e ")),
-        Rule::Ou { args } => format!("({})", join(args, " ou ")),
-        Rule::Nao { args } => format!("não ({})", join(args, " e ")),
-        Rule::Funcao { nome } => format!("a regra especial `{nome}` for verdadeira"),
+        Rule::Equal { field, value } => format!("`{field}` is equal to \"{value}\""),
+        Rule::Different { field, value } => format!("`{field}` is different from \"{value}\""),
+        Rule::Greater { field, value } => format!("`{field}` is greater than {value}"),
+        Rule::Less { field, value } => format!("`{field}` is less than {value}"),
+        Rule::Contains { field, value } => format!("`{field}` contains \"{value}\""),
+        Rule::Empty { field } => format!("`{field}` is empty"),
+        Rule::AllOf { args } => format!("({})", join(args, " and ")),
+        Rule::AnyOf { args } => format!("({})", join(args, " or ")),
+        Rule::Not { args } => format!("not ({})", join(args, " and ")),
+        Rule::Function { name } => format!("special rule `{name}` is true"),
     }
 }
 
@@ -1060,58 +1024,60 @@ fn join(rules: &[Rule], separador: &str) -> String {
 }
 
 fn stage_target(id: &str) -> String {
-    format!("etapa:{id}")
+    format!("step:{id}")
 }
 
-fn field_label<'a>(etapa: &'a Etapa, campo: &str) -> &'a str {
-    etapa
-        .campos
+fn field_label<'a>(step: &'a Step, field: &str) -> &'a str {
+    step.fields
         .iter()
-        .find(|candidate| candidate.id == campo)
+        .find(|candidate| candidate.id == field)
         .map_or("", |candidate| candidate.label.as_str())
 }
 
-fn parenthesize(texto: &str) -> String {
-    if texto.trim().is_empty() {
+fn parenthesize(text: &str) -> String {
+    if text.trim().is_empty() {
         String::new()
     } else {
-        format!(" ({texto})")
+        format!(" ({text})")
     }
 }
 
-fn text_or_empty(texto: Option<&str>) -> String {
-    match texto {
+fn text_or_empty(text: Option<&str>) -> String {
+    match text {
         Some(value) => format!("\"{value}\""),
-        None => "(vazio)".to_owned(),
+        None => "(empty)".to_owned(),
     }
 }
 
 fn actors_text(actors: &[ActionActor]) -> String {
     if actors.is_empty() {
-        return "ninguém (a etapa não define ator)".to_owned();
+        return "nobody (the step defines no actor)".to_owned();
     }
     actors
         .iter()
-        .map(|actor| actor.as_text())
+        .map(|actor| match actor {
+            ActionActor::Agent => "agent",
+            ActionActor::Attendant => "attendant",
+        })
         .collect::<Vec<_>>()
-        .join(" ou ")
+        .join(" or ")
 }
 
 fn options_text(options: &[String]) -> String {
     if options.is_empty() {
-        "(nenhuma)".to_owned()
+        "(none)".to_owned()
     } else {
         format!("({})", options.join(", "))
     }
 }
 
-fn field_type_text(tipo: FieldKind) -> &'static str {
-    match tipo {
-        FieldKind::Text => "texto",
-        FieldKind::Number => "número",
-        FieldKind::Data => "data",
-        FieldKind::Boolean => "sim ou não",
-        FieldKind::Attachment => "anexo",
-        FieldKind::Option => "opção",
+fn field_type_text(kind: FieldKind) -> &'static str {
+    match kind {
+        FieldKind::Text => "text",
+        FieldKind::Number => "number",
+        FieldKind::Data => "date",
+        FieldKind::Boolean => "yes or no",
+        FieldKind::Attachment => "attachment",
+        FieldKind::Option => "option",
     }
 }

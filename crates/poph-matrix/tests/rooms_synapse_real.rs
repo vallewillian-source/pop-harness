@@ -13,7 +13,7 @@ fn credential(name: &str) -> String {
     let path = std::env::var("HOME").expect("HOME") + "/.cache/poph-matrix/credenciais.env";
     let content = std::fs::read_to_string(&path).unwrap_or_else(|error| {
         panic!(
-            "não consegui ler {path} ({error}): suba o ambiente com \
+            "could not read {path} ({error}): bring the environment up with \
              `bash apps/pop-harness/scripts/matrix-dev.sh subir`"
         )
     });
@@ -22,7 +22,7 @@ fn credential(name: &str) -> String {
         .filter_map(|line| line.split_once('='))
         .find(|(key, _)| key.trim() == name)
         .map(|(_, value)| value.trim().trim_matches('"').to_owned())
-        .unwrap_or_else(|| panic!("{name} ausente em {path}"))
+        .unwrap_or_else(|| panic!("{name} missing in {path}"))
 }
 
 #[derive(Clone, Default)]
@@ -37,7 +37,7 @@ impl RoomsPort for MemoryPort {
         Ok(self
             .0
             .lock()
-            .expect("trava")
+            .expect("lock")
             .get(&(org, conversation))
             .cloned())
     }
@@ -48,7 +48,7 @@ impl RoomsPort for MemoryPort {
         conversation: ConversationId,
         room_id: &str,
     ) -> Result<RoomStored, PortError> {
-        let mut guard = self.0.lock().expect("trava");
+        let mut guard = self.0.lock().expect("lock");
         let room = guard
             .entry((org, conversation))
             .or_insert_with(|| RoomStored {
@@ -64,13 +64,13 @@ impl RoomsPort for MemoryPort {
         conversation: ConversationId,
         _mirrored_name: Option<&str>,
     ) -> Result<RoomStored, PortError> {
-        let mut guard = self.0.lock().expect("trava");
+        let mut guard = self.0.lock().expect("lock");
         match guard.get_mut(&(org, conversation)) {
             Some(room) => {
                 room.state = StoredState::Ready;
                 Ok(room.clone())
             }
-            None => Err(PortError::fresh("sala ausente na porta")),
+            None => Err(PortError::fresh("room missing in the port")),
         }
     }
 
@@ -85,7 +85,7 @@ impl RoomsPort for MemoryPort {
 }
 
 #[tokio::test]
-#[ignore = "precisa do Synapse de desenvolvimento da MX-01 no ar"]
+#[ignore = "needs the MX-01 development Synapse up"]
 async fn room_is_born_with_name_topic_metadata_and_final_agent_power() {
     let base = credential("POPH_MATRIX_DEV_BASE_URL");
     let server_name = credential("POPH_MATRIX_DEV_SERVER_NAME");
@@ -104,24 +104,24 @@ async fn room_is_born_with_name_topic_metadata_and_final_agent_power() {
             server_name.clone(),
             Secret::new(token),
         )
-        .expect("configuração do cliente"),
+        .expect("client configuration"),
     )
-    .expect("cliente");
+    .expect("client");
     let provisioner = Provisioner::of_config(client.clone(), MemoryPort::default(), &config)
-        .expect("provisionador");
+        .expect("provisioner");
 
     let mark = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .expect("relógio")
+        .expect("clock")
         .as_secs();
-    let client_name = format!("Cliente MX-31 {mark}");
+    let client_name = format!("Customer MX-31 {mark}");
     let givens = ConversationToRoom {
         org: OrgId::generate(),
         conversation: ConversationId::generate(),
         client: format!("5511{mark}"),
         client_name: Some(client_name.clone()),
         agent: AgentId::generate(),
-        agent_name: Some("Agente de Teste".to_owned()),
+        agent_name: Some("Test Agent".to_owned()),
         channel: "whatsapp".to_owned(),
         department: None,
         closed: false,
@@ -131,35 +131,35 @@ async fn room_is_born_with_name_topic_metadata_and_final_agent_power() {
     let ready = provisioner
         .provision(&givens)
         .await
-        .expect("sala criada contra o Synapse real");
+        .expect("room created against the real Synapse");
     let room = &ready.room_id;
     let agent = format!("@ph_ag_{}:{server_name}", givens.agent);
 
     let name = client
         .read_state(&agent, room, "m.room.name", None)
         .await
-        .expect("a sala precisa ter nome contra o Synapse real");
+        .expect("the room must have a name against the real Synapse");
     assert_eq!(name["name"], serde_json::json!(client_name));
 
     let topico = client
         .read_state(&agent, room, "m.room.topic", None)
         .await
-        .expect("a sala precisa ter tópico");
-    assert_eq!(topico["topic"], serde_json::json!("Atendimento · whatsapp"));
+        .expect("the room must have a topic");
+    assert_eq!(topico["topic"], serde_json::json!("Attendance · whatsapp"));
 
     let metadata = client
         .read_state(&agent, room, METADATA_KIND, None)
         .await
-        .expect("a sala precisa ter o metadata do frontend");
+        .expect("the room must have the frontend metadata");
     assert_eq!(metadata["client_name"], serde_json::json!(client_name));
 
     let powers = client
         .read_state(&agent, room, "m.room.power_levels", None)
         .await
-        .expect("a sala precisa ter poderes");
+        .expect("the room must have powers");
     assert_eq!(
         powers["users"][&agent],
         serde_json::json!(MIN_AGENT_POWER),
-        "o poder do agente desce para o configurado depois da criação"
+        "the agent power goes down to the configured one after creation"
     );
 }

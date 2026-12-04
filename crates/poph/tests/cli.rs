@@ -9,7 +9,7 @@ const JEV_SENTINEL: &str = "SENTINELA-JEV-204d";
 fn test_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("poph-cli-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("cria pasta de teste");
+    fs::create_dir_all(&dir).expect("creates test folder");
     dir
 }
 
@@ -25,10 +25,10 @@ fn poph(current_dir: &Path, args: &[&str], variables: &[(&str, &str)]) -> Output
 fn full_environment(dir: &Path) -> Vec<(&'static str, String)> {
     vec![
         (
-            "POPH_DADOS_DIRETORIO",
-            dir.join("dados").display().to_string(),
+            "POPH_DATA_DIRECTORY",
+            dir.join("data").display().to_string(),
         ),
-        ("POPH_CHAVE_CIFRA", CIPHER_SENTINEL.to_owned()),
+        ("POPH_CIPHER_KEY", CIPHER_SENTINEL.to_owned()),
         ("ANTIGRAVITY_API_KEY", LLM_SENTINEL.to_owned()),
     ]
 }
@@ -45,14 +45,14 @@ fn without_sentinels(output: &str) {
     for sentinel in [CIPHER_SENTINEL, LLM_SENTINEL, JEV_SENTINEL] {
         assert!(
             !output.contains(sentinel),
-            "segredo vazou na saída: {output}"
+            "secret leaked in the output: {output}"
         );
     }
 }
 
 #[test]
 fn version_and_help_keep_working() {
-    let dir = test_dir("versao");
+    let dir = test_dir("version");
     let version = poph(&dir, &["--version"], &[]);
     assert!(version.status.success());
     assert_eq!(text(&version.stdout).trim(), "poph 0.1.0");
@@ -64,7 +64,7 @@ fn version_and_help_keep_working() {
 
 #[test]
 fn missing_command_shows_help_and_exits_two() {
-    let dir = test_dir("sem-comando");
+    let dir = test_dir("no-command");
     let output = poph(&dir, &[], &[]);
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output.stderr).contains("doctor"));
@@ -77,8 +77,8 @@ fn doctor_with_correct_environment_exits_zero_and_shows_no_secret() {
     let output = poph(&dir, &["doctor"], &as_refs(&environment));
     let stdout = text(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
-    assert!(stdout.contains("Ambiente pronto"), "stdout: {stdout}");
-    assert!(stdout.contains("variável POPH_CHAVE_CIFRA: definida"));
+    assert!(stdout.contains("Environment ready"), "stdout: {stdout}");
+    assert!(stdout.contains("variable POPH_CIPHER_KEY: set"));
     without_sentinels(&stdout);
     without_sentinels(&text(&output.stderr));
 }
@@ -91,21 +91,21 @@ fn doctor_json_is_valid_and_shows_no_secret() {
     let stdout = text(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
     without_sentinels(&stdout);
-    let json: serde_json::Value = serde_json::from_str(&stdout).expect("stdout é JSON válido");
-    assert_eq!(json["versao_relatorio"], 1);
+    let json: serde_json::Value = serde_json::from_str(&stdout).expect("stdout is valid JSON");
+    assert_eq!(json["report_version"], 1);
     assert_eq!(json["status"], "ok");
 }
 
 #[test]
 fn missing_required_variable_exits_nonzero_and_names_it() {
-    let dir = test_dir("sem-cifra");
+    let dir = test_dir("no-cipher");
     let mut environment = full_environment(&dir);
-    environment.retain(|(k, _)| *k != "POPH_CHAVE_CIFRA");
+    environment.retain(|(k, _)| *k != "POPH_CIPHER_KEY");
     let output = poph(&dir, &["doctor"], &as_refs(&environment));
     let stdout = text(&output.stdout);
     assert_ne!(output.status.code(), Some(0));
-    assert!(stdout.contains("POPH_CHAVE_CIFRA"), "stdout: {stdout}");
-    assert!(stdout.contains("erro(s) a corrigir"), "stdout: {stdout}");
+    assert!(stdout.contains("POPH_CIPHER_KEY"), "stdout: {stdout}");
+    assert!(stdout.contains("error(s) to fix"), "stdout: {stdout}");
     without_sentinels(&stdout);
 }
 
@@ -114,18 +114,18 @@ fn secrets_do_not_leak_in_log_even_at_trace_level_and_json() {
     let dir = test_dir("log");
     let mut environment = full_environment(&dir);
     environment.push(("TYPESAFE_API_KEY", JEV_SENTINEL.to_owned()));
-    environment.push(("POPH_JEV_ATIVO", "true".to_owned()));
-    environment.push(("POPH_LOG_NIVEL", "trace".to_owned()));
-    environment.push(("POPH_LOG_FORMATO", "json".to_owned()));
+    environment.push(("POPH_JEV_ACTIVE", "true".to_owned()));
+    environment.push(("POPH_LOG_LEVEL", "trace".to_owned()));
+    environment.push(("POPH_LOG_FORMAT", "json".to_owned()));
     let output = poph(&dir, &["doctor", "--json"], &as_refs(&environment));
     let stderr = text(&output.stderr);
     assert!(
-        stderr.contains("verificacao"),
-        "o log em trace deveria ter eventos: {stderr}"
+        stderr.contains("doctor check"),
+        "the trace log should have events: {stderr}"
     );
     for line in stderr.lines().filter(|l| !l.trim().is_empty()) {
         serde_json::from_str::<serde_json::Value>(line)
-            .unwrap_or_else(|error| panic!("linha de log não é JSON ({error}): {line}"));
+            .unwrap_or_else(|error| panic!("log line is not JSON ({error}): {line}"));
     }
     without_sentinels(&stderr);
     without_sentinels(&text(&output.stdout));
@@ -135,45 +135,45 @@ fn secrets_do_not_leak_in_log_even_at_trace_level_and_json() {
 fn invalid_toml_names_file_and_key_and_exits_nonzero() {
     let dir = test_dir("toml");
     let file = dir.join("poph.toml");
-    fs::write(&file, "[servidor]\nportaa = 2000\n").expect("escreve");
+    fs::write(&file, "[server]\nportaa = 2000\n").expect("writes");
     let environment = full_environment(&dir);
     let path = file.display().to_string();
     let args = ["--config", path.as_str(), "doctor"];
     let output = poph(&dir, &args, &as_refs(&environment));
     let stdout = text(&output.stdout);
     assert_ne!(output.status.code(), Some(0));
-    assert!(stdout.contains(&path), "faltou o arquivo: {stdout}");
+    assert!(stdout.contains(&path), "missing the file: {stdout}");
     assert!(
-        stdout.contains("servidor.portaa"),
-        "faltou a chave: {stdout}"
+        stdout.contains("server.portaa"),
+        "missing the key: {stdout}"
     );
     without_sentinels(&stdout);
 }
 
 #[test]
 fn file_and_environment_precedence_shows_in_doctor() {
-    let dir = test_dir("precedencia");
+    let dir = test_dir("precedence");
     let file = dir.join("poph.toml");
-    fs::write(&file, "[dados]\ndiretorio = \"do-arquivo\"\n").expect("escreve");
+    fs::write(&file, "[data]\ndirectory = \"do-arquivo\"\n").expect("writes");
     let path = file.display().to_string();
     let args = ["--config", path.as_str(), "doctor", "--json"];
     let environment = full_environment(&dir);
     let output = poph(&dir, &args, &as_refs(&environment));
     let stdout = text(&output.stdout);
     let json: serde_json::Value = serde_json::from_str(&stdout).expect("JSON");
-    let data_dir = json["verificacoes"]
+    let data_dir = json["checks"]
         .as_array()
         .expect("lista")
         .iter()
-        .find(|v| v["nome"] == "pasta de dados")
-        .expect("tem pasta de dados")["detalhe"]
+        .find(|v| v["name"] == "data folder")
+        .expect("has a data folder")["detail"]
         .as_str()
         .expect("texto")
         .to_owned();
-    assert!(data_dir.contains("dados"), "detalhe: {data_dir}");
+    assert!(data_dir.contains("data"), "detail: {data_dir}");
     assert!(
         !data_dir.contains("do-arquivo"),
-        "arquivo venceu o ambiente: {data_dir}"
+        "file won over the environment: {data_dir}"
     );
 }
 
@@ -184,24 +184,24 @@ fn migrate_creates_databases_and_is_idempotent() {
 
     let first = poph(&dir, &["migrate"], &as_refs(&environment));
     let output = text(&first.stdout);
-    assert_eq!(first.status.code(), Some(0), "saída: {output}");
+    assert_eq!(first.status.code(), Some(0), "output: {output}");
     let target = poph_store::harness_target_version();
     assert!(
-        output.contains(&format!("versão 0 → {target}")),
-        "saída: {output}"
+        output.contains(&format!("version 0 → {target}")),
+        "output: {output}"
     );
-    assert!(output.contains("0001_esquema_inicial"), "saída: {output}");
+    assert!(output.contains("0001_schema_initial"), "output: {output}");
     assert!(
-        output.contains("0003_origem_autor_mensagens"),
-        "saída: {output}"
-    );
-    assert!(
-        output.contains("0002_entrada_proxima_tentativa"),
-        "saída: {output}"
+        output.contains("0003_message_origin_author"),
+        "output: {output}"
     );
     assert!(
-        dir.join("dados").join("harness.db").is_file(),
-        "harness.db não foi criado"
+        output.contains("0002_inbox_next_attempt"),
+        "output: {output}"
+    );
+    assert!(
+        dir.join("data").join("harness.db").is_file(),
+        "harness.db was not created"
     );
     without_sentinels(&output);
 
@@ -212,10 +212,10 @@ fn migrate_creates_databases_and_is_idempotent() {
     assert_eq!(json["ja_estava_em_dia"], true);
     let schema_version = poph_store::harness_target_version();
     assert_eq!(
-        json["harness"]["versao_depois"].as_u64(),
+        json["harness"]["version_after"].as_u64(),
         Some(u64::from(schema_version))
     );
-    assert_eq!(json["rag"]["versao_depois"], 0);
+    assert_eq!(json["rag"]["version_after"], 0);
     assert_eq!(
         json["harness"]["aplicadas"].as_array().map(Vec::len),
         Some(0)
@@ -223,10 +223,10 @@ fn migrate_creates_databases_and_is_idempotent() {
 
     let doctor = poph(&dir, &["doctor"], &as_refs(&environment));
     let output = text(&doctor.stdout);
-    assert_eq!(doctor.status.code(), Some(0), "saída: {output}");
+    assert_eq!(doctor.status.code(), Some(0), "output: {output}");
     assert!(
-        output.contains(&format!("esquema versão {schema_version}")),
-        "saída: {output}"
+        output.contains(&format!("schema version {schema_version}")),
+        "output: {output}"
     );
     without_sentinels(&output);
 }

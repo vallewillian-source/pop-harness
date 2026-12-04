@@ -17,8 +17,8 @@ import {
     listStructure,
     type AgentSummary,
     type Category,
-    type Departamento,
-    type Registro,
+    type Department,
+    type StructureRecord,
     type StructureType,
 } from "../api/structure";
 import { getOrg } from "../api/orgs";
@@ -28,23 +28,23 @@ import { ModalStructure } from "../components/ModalStructure";
 import { useI18n } from "../i18n";
 import "../styles/structure.css";
 
-type Estado = {
+type State = {
     loading: boolean;
     error: string | null;
-    items: Registro[];
+    items: StructureRecord[];
 };
 
-const STATE_INITIAL: Estado = { loading: true, error: null, items: [] };
+const STATE_INITIAL: State = { loading: true, error: null, items: [] };
 
-function classStatus(situacao: string): string {
-    return situacao === "active" ? "poph-status--active" : "poph-status--inactive";
+function classStatus(situation: string): string {
+    return situation === "active" ? "poph-status--active" : "poph-status--inactive";
 }
 
 function labelStatus(
-    situacao: string,
+    situation: string,
     translate: ReturnType<typeof useI18n>["translate"],
 ): string {
-    switch (situacao) {
+    switch (situation) {
         case "active":
             return translate("structure.statusActive");
         case "inactive":
@@ -52,7 +52,7 @@ function labelStatus(
         case "archived":
             return translate("structure.statusArchived");
         default:
-            return situacao;
+            return situation;
     }
 }
 
@@ -67,24 +67,24 @@ function textAgents(
 }
 
 type ColumnProps = {
-    tipo: StructureType;
+    kind: StructureType;
     org: string;
     agentCount?: (id: string) => number | null;
     onChange?: () => void;
 };
 
-function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
+function SectionStructure({ kind, org, agentCount, onChange }: ColumnProps) {
     const { translate } = useI18n();
-    const [estado, setState] = useState<Estado>(STATE_INITIAL);
-    const [edit, setEdit] = useState<{ opened: boolean; registro: Registro | null }>({
+    const [state, setState] = useState<State>(STATE_INITIAL);
+    const [edit, setEdit] = useState<{ opened: boolean; record: StructureRecord | null }>({
         opened: false,
-        registro: null,
+        record: null,
     });
-    const [toDelete, setToDelete] = useState<Departamento | null>(null);
+    const [toDelete, setToDelete] = useState<Department | null>(null);
     const [categoryDelete, setCategoryToDelete] = useState<Category | null>(null);
     const titleId = useId();
 
-    const isDepartment = tipo === "departamento";
+    const isDepartment = kind === "department";
     const title = isDepartment
         ? translate("structure.departmentsTitle")
         : translate("structure.categoriesTitle");
@@ -92,29 +92,29 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
     const load = useCallback(async () => {
         setState((current) => ({ ...current, loading: true, error: null }));
         try {
-            const items = await listStructure(tipo, org);
+            const items = await listStructure(kind, org);
             setState({ loading: false, error: null, items: items });
         } catch (failure) {
-            const mensagem =
+            const message =
                 failure instanceof Error
                     ? failure.message
                     : isDepartment
                       ? translate("structure.loadDepartmentsError")
                       : translate("structure.loadCategoriesError");
-            setState({ loading: false, error: mensagem, items: [] });
+            setState({ loading: false, error: message, items: [] });
         }
-    }, [tipo, org, isDepartment, translate]);
+    }, [kind, org, isDepartment, translate]);
 
     useEffect(() => {
         void load();
     }, [load]);
 
-    function onSaveRecord(registro: Registro) {
+    function onSaveRecord(record: StructureRecord) {
         setState((current) => {
-            const exists = current.items.some((item) => item.id === registro.id);
+            const exists = current.items.some((item) => item.id === record.id);
             const items = exists
-                ? current.items.map((item) => (item.id === registro.id ? registro : item))
-                : [...current.items, registro];
+                ? current.items.map((item) => (item.id === record.id ? record : item))
+                : [...current.items, record];
             return { ...current, items: items };
         });
         onChange?.();
@@ -125,7 +125,7 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
         <SofaButton
             variant="primary"
             icon={<IconPlus aria-hidden="true" />}
-            onClick={() => setEdit({ opened: true, registro: null })}
+            onClick={() => setEdit({ opened: true, record: null })}
         >
             {isDepartment
                 ? translate("structure.modalTitleNewDepartment")
@@ -134,7 +134,7 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
     );
 
     let content: ReactNode;
-    if (estado.loading && estado.items.length === 0) {
+    if (state.loading && state.items.length === 0) {
         content = (
             <div
                 aria-busy="true"
@@ -147,7 +147,7 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
                 <SofaSkeleton lines={3} />
             </div>
         );
-    } else if (estado.error) {
+    } else if (state.error) {
         content = (
             <SofaErrorState
                 title={
@@ -156,11 +156,11 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
                         : translate("structure.errorCategoriesTitle")
                 }
                 description={translate("structure.errorDescription")}
-                details={estado.error}
+                details={state.error}
                 retry={{ label: translate("structure.retry"), onClick: () => void load() }}
             />
         );
-    } else if (estado.items.length === 0) {
+    } else if (state.items.length === 0) {
         content = (
             <SofaEmptyState
                 icon={isDepartment ? <IconBuilding aria-hidden="true" /> : <IconGrid aria-hidden="true" />}
@@ -178,7 +178,7 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
                     <SofaButton
                         variant="primary"
                         icon={<IconPlus aria-hidden="true" />}
-                        onClick={() => setEdit({ opened: true, registro: null })}
+                        onClick={() => setEdit({ opened: true, record: null })}
                     >
                         {isDepartment
                             ? translate("structure.createFirstDepartment")
@@ -197,7 +197,7 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
                         : translate("structure.listCategoriesAria")
                 }
             >
-                {estado.items.map((item) => (
+                {state.items.map((item) => (
                     <li className="poph-structure__line" key={item.id}>
                         <div className="poph-structure__text">
                             <span className="poph-structure__name">{item.name}</span>
@@ -223,7 +223,7 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
                                         ? translate("structure.editDepartmentAria", { name: item.name })
                                         : translate("structure.editCategoryAria", { name: item.name })
                                 }
-                                onClick={() => setEdit({ opened: true, registro: item })}
+                                onClick={() => setEdit({ opened: true, record: item })}
                             >
                                 {translate("structure.edit")}
                             </SofaButton>
@@ -237,7 +237,7 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
                                 }
                                 onClick={() =>
                                     isDepartment
-                                        ? setToDelete(item as Departamento)
+                                        ? setToDelete(item as Department)
                                         : setCategoryToDelete(item as Category)
                                 }
                             >
@@ -269,7 +269,7 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
                         size="sm"
                         icon={<IconRefresh aria-hidden="true" />}
                         onClick={() => void load()}
-                        loading={estado.loading && estado.items.length > 0}
+                        loading={state.loading && state.items.length > 0}
                     >
                         {translate("structure.refresh")}
                     </SofaButton>
@@ -280,11 +280,11 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
             {content}
 
             <ModalStructure
-                tipo={tipo}
+                kind={kind}
                 org={org}
                 opened={edit.opened}
-                registro={edit.registro}
-                onClose={() => setEdit({ opened: false, registro: null })}
+                registration={edit.record}
+                onClose={() => setEdit({ opened: false, record: null })}
                 onSave={onSaveRecord}
             />
 
@@ -293,7 +293,7 @@ function SectionStructure({ tipo, org, agentCount, onChange }: ColumnProps) {
                     opened={toDelete !== null}
                     onClose={() => setToDelete(null)}
                     org={org}
-                    departamento={toDelete}
+                    department={toDelete}
                     onDelete={() => {
                         setToDelete(null);
                         onChange?.();
@@ -370,12 +370,12 @@ export function Structure() {
             </div>
 
             <SectionStructure
-                tipo="departamento"
+                kind="department"
                 org={orgId}
                 agentCount={count}
                 onChange={() => void loadAgents()}
             />
-            <SectionStructure tipo="categoria" org={orgId} />
+            <SectionStructure kind="category" org={orgId} />
         </div>
     );
 }

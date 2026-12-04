@@ -98,7 +98,7 @@ fn validation(field: &str, reason: &str) -> ApiError {
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "validation_error",
-        format!("campo `{field}` inválido"),
+        format!("field `{field}` is invalid"),
     )
     .with_details(json!({ "field": field, "reason": reason }))
 }
@@ -106,13 +106,13 @@ fn validation(field: &str, reason: &str) -> ApiError {
 fn body<T>(value: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
     value
         .map(|Json(data)| data)
-        .map_err(|_| validation("body", "envie um objeto JSON com os campos da rota"))
+        .map_err(|_| validation("body", "send a JSON object with the route fields"))
 }
 
 fn query<T>(value: Result<Query<T>, QueryRejection>) -> Result<T, ApiError> {
     value
         .map(|Query(data)| data)
-        .map_err(|_| validation("query", "parâmetros de consulta inválidos"))
+        .map_err(|_| validation("query", "invalid query parameters"))
 }
 
 fn scoped_org(identity: &Identity, raw: &str) -> Result<OrgId, ApiError> {
@@ -141,7 +141,7 @@ fn allowed_agent(state: &ServerState, org: OrgId, agent: AgentId) -> Result<(), 
     Err(ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "agent_not_public",
-        "este agente tem ferramentas indisponíveis para conversas do site",
+        "this agent has tools unavailable for site conversations",
     ))
 }
 
@@ -154,8 +154,8 @@ fn scoped_conversation(
     let org = scoped_org(identity, raw_org)?;
     let id = parse_path_id::<ConversationId>(raw_id)?;
     let conversation = state.store.conversations().get(org, id)?;
-    if conversation.canal != "site" {
-        return Err(ApiError::not_found("conversa", raw_id));
+    if conversation.channel != "site" {
+        return Err(ApiError::not_found("conversation", raw_id));
     }
     allowed_agent(state, org, conversation.agent_id)?;
     Ok((org, id))
@@ -170,7 +170,7 @@ fn scoped_turn(
     let turn = path
         .turn_id
         .parse::<TurnId>()
-        .map_err(|_| validation("turn_id", "informe um id de turno"))?;
+        .map_err(|_| validation("turn_id", "provide a turn id"))?;
     Ok(SiteTurnKey {
         org,
         conversation,
@@ -183,7 +183,7 @@ fn cursor(raw: Option<&str>, field: &str) -> Result<i64, ApiError> {
         raw.parse::<i64>()
             .ok()
             .filter(|value| *value >= 0)
-            .ok_or_else(|| validation(field, "informe um inteiro não negativo"))
+            .ok_or_else(|| validation(field, "provide a non-negative integer"))
     })
 }
 
@@ -192,11 +192,11 @@ fn limit(raw: Option<&str>, max: u32, default: u32) -> Result<u32, ApiError> {
         raw.parse::<u32>()
             .ok()
             .filter(|value| (1..=max).contains(value))
-            .ok_or_else(|| validation("limit", &format!("informe um inteiro de 1 a {max}")))
+            .ok_or_else(|| validation("limit", &format!("provide an integer from 1 to {max}")))
     })
 }
 
-#[utoipa::path(operation_id = "create", post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/site-conversations", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path)), request_body=CreateBody, responses((status=201, description="Conversa criada", body=Value), (status=200, description="Conversa existente", body=Value), (status=422, description="Agente ou dados recusados", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "create", post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/site-conversations", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path)), request_body=CreateBody, responses((status=201, description="Conversation created", body=Value), (status=200, description="Existing conversation", body=Value), (status=422, description="Agent or data refused", body=crate::ErrorResponse)))]
 pub async fn create(
     State(state): State<ServerState>,
     identity: Identity,
@@ -208,7 +208,7 @@ pub async fn create(
     allowed_agent(&state, org, agent)?;
     let data = body(json)?;
     if !(1..=128).contains(&data.external_ref.chars().count()) {
-        return Err(validation("external_ref", "informe de 1 a 128 caracteres"));
+        return Err(validation("external_ref", "provide 1 to 128 characters"));
     }
     let (conversation, created) = state
         .store
@@ -232,7 +232,7 @@ pub async fn create(
     Ok((status, Json(json!({"conversation_id": conversation}))).into_response())
 }
 
-#[utoipa::path(operation_id = "submit", post, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/messages", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), request_body=MessageBody, responses((status=202, description="Mensagem aceita", body=Value), (status=200, description="Repetição da mensagem", body=Value), (status=409, description="Turno ativo ou chave já usada para outro texto", body=crate::ErrorResponse), (status=422, description="Agente ou dados recusados", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "submit", post, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/messages", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), request_body=MessageBody, responses((status=202, description="Message accepted", body=Value), (status=200, description="Repetition of the message", body=Value), (status=409, description="Active turn or key already used for another text", body=crate::ErrorResponse), (status=422, description="Agent or data refused", body=crate::ErrorResponse)))]
 pub async fn submit(
     State(state): State<ServerState>,
     identity: Identity,
@@ -243,13 +243,10 @@ pub async fn submit(
     let data = body(json)?;
     let max = state.config.site_chat.max_text_bytes;
     if !(1..=max).contains(&data.text.len()) {
-        return Err(validation("text", &format!("informe de 1 a {max} bytes")));
+        return Err(validation("text", &format!("provide 1 to {max} bytes")));
     }
     if !(1..=128).contains(&data.idempotency_key.chars().count()) {
-        return Err(validation(
-            "idempotency_key",
-            "informe de 1 a 128 caracteres",
-        ));
+        return Err(validation("idempotency_key", "provide 1 to 128 characters"));
     }
     let (status, message_id, turn_id) =
         match state
@@ -281,14 +278,14 @@ pub async fn submit(
                 return Err(ApiError::new(
                     StatusCode::CONFLICT,
                     "idempotency_conflict",
-                    "a chave já foi usada para outro texto",
+                    "the key was already used for another text",
                 ));
             }
             SiteSubmission::Busy(turn) => {
                 return Err(ApiError::new(
                     StatusCode::CONFLICT,
                     "turn_in_progress",
-                    "esta conversa já tem um turno em andamento",
+                    "this conversation already has a turn in progress",
                 )
                 .with_details(json!({"turn_id": turn})));
             }
@@ -300,7 +297,7 @@ pub async fn submit(
         .into_response())
 }
 
-#[utoipa::path(operation_id = "turn", get, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/turns/{turn_id}", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("turn_id"=String, Path)), responses((status=200, description="Estado do turno", body=Value), (status=404, description="Turno não encontrado", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "turn", get, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/turns/{turn_id}", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("turn_id"=String, Path)), responses((status=200, description="Turn state", body=Value), (status=404, description="Turn not found", body=crate::ErrorResponse)))]
 pub async fn turn(
     State(state): State<ServerState>,
     identity: Identity,
@@ -310,7 +307,7 @@ pub async fn turn(
     Ok(Json(json!(state.store.site_chat().turn(key)?)))
 }
 
-#[utoipa::path(operation_id = "cancel", post, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/turns/{turn_id}/cancel", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("turn_id"=String, Path)), responses((status=200, description="Estado final do turno", body=Value), (status=404, description="Turno não encontrado", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "cancel", post, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/turns/{turn_id}/cancel", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("turn_id"=String, Path)), responses((status=200, description="Final turn state", body=Value), (status=404, description="Turn not found", body=crate::ErrorResponse)))]
 pub async fn cancel(
     State(state): State<ServerState>,
     identity: Identity,
@@ -336,7 +333,7 @@ pub async fn cancel(
     Ok(Json(json!(result)))
 }
 
-#[utoipa::path(operation_id = "history", get, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/messages", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("before"=Option<String>, Query), ("limit"=Option<u32>, Query)), responses((status=200, description="Mensagens de visitante e agente, da mais nova para a mais antiga", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "history", get, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/messages", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("before"=Option<String>, Query), ("limit"=Option<u32>, Query)), responses((status=200, description="Visitor and agent messages, from the newest to the oldest", body=Value), (status=404, description="Conversation not found", body=crate::ErrorResponse)))]
 pub async fn history(
     State(state): State<ServerState>,
     identity: Identity,
@@ -349,7 +346,7 @@ pub async fn history(
         .before
         .map(|raw| {
             raw.parse::<MessageId>()
-                .map_err(|_| validation("before", "informe um id de mensagem"))
+                .map_err(|_| validation("before", "provide a message id"))
         })
         .transpose()?;
     let limit = limit(options.limit.as_deref(), 100, 50)?;
@@ -358,7 +355,7 @@ pub async fn history(
     ))
 }
 
-#[utoipa::path(operation_id = "events", get, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/events", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("after"=Option<i64>, Query), ("limit"=Option<u32>, Query)), responses((status=200, description="Eventos ordenados após o cursor", body=Value), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "events", get, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/events", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("after"=Option<i64>, Query), ("limit"=Option<u32>, Query)), responses((status=200, description="Events ordered after the cursor", body=Value), (status=404, description="Conversation not found", body=crate::ErrorResponse)))]
 pub async fn events(
     State(state): State<ServerState>,
     identity: Identity,
@@ -374,7 +371,7 @@ pub async fn events(
     ))
 }
 
-#[utoipa::path(operation_id = "events_stream", get, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/events/stream", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("after"=Option<i64>, Query), ("Last-Event-ID"=Option<String>, Header)), responses((status=200, description="Eventos do site em SSE", body=String, content_type="text/event-stream"), (status=404, description="Conversa não encontrada", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "events_stream", get, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/events/stream", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("after"=Option<i64>, Query), ("Last-Event-ID"=Option<String>, Header)), responses((status=200, description="Site events over SSE", body=String, content_type="text/event-stream"), (status=404, description="Conversation not found", body=crate::ErrorResponse)))]
 pub async fn events_stream(
     State(state): State<ServerState>,
     identity: Identity,
@@ -388,9 +385,9 @@ pub async fn events_stream(
     let header = headers
         .get("last-event-id")
         .map(|header| {
-            header.to_str().map_err(|_| {
-                validation("Last-Event-ID", "use o identificador de um evento anterior")
-            })
+            header
+                .to_str()
+                .map_err(|_| validation("Last-Event-ID", "use the identifier of a previous event"))
         })
         .transpose()?;
     let after = after.max(cursor(header, "Last-Event-ID")?);
@@ -415,7 +412,7 @@ pub async fn events_stream(
                 {
                     Ok(page) => page,
                     Err(error) => {
-                        tracing::error!(%error, "falha ao ler eventos do site");
+                        tracing::error!(%error, "failed to read site events");
                         return None;
                     }
                 };

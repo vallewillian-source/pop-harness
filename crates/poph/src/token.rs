@@ -21,16 +21,16 @@ pub const GLOBAL_PREFIX: &str = "pophg_";
 
 #[derive(Debug, Subcommand)]
 pub enum TokenAction {
-    #[command(about = "Cria um token para a org. O valor aparece só nesta saída")]
+    #[command(about = "Creates a token for the org. The value appears only in this output")]
     Create(CreateToken),
-    #[command(about = "Lista os tokens da org (sem valor)")]
+    #[command(about = "Lists the org tokens (without the value)")]
     List(ListTokens),
-    #[command(about = "Mostra um token da org (sem valor)")]
+    #[command(about = "Shows an org token (without the value)")]
     Show(TokenRef),
-    #[command(about = "Revoga o token: ele deixa de funcionar; o registro fica para auditoria")]
+    #[command(about = "Revokes the token: it stops working; the record stays for auditing")]
     Delete(TokenRef),
     #[command(
-        about = "Gera um token global (para a configuração) e mostra o valor e o bloco TOML com o hash"
+        about = "Generates a global token (for the configuration) and prints the value and the TOML block with the hash"
     )]
     Global(GenerateGlobal),
 }
@@ -39,32 +39,36 @@ pub enum TokenAction {
 pub struct CreateToken {
     #[arg(
         long,
-        help = "Rótulo para reconhecer o token na lista (até 80 caracteres)"
+        help = "Label to recognise the token in the list (up to 80 characters)"
     )]
     pub label: String,
 
     #[arg(
         long,
-        help = "Saída em JSON (formato estável; o valor do token aparece só aqui)"
+        help = "JSON output (stable format; the token value appears only here)"
     )]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ListTokens {
-    #[arg(long, default_value_t = 50, help = "Quantos tokens trazer (1 a 200)")]
+    #[arg(
+        long,
+        default_value_t = 50,
+        help = "How many tokens to fetch (1 to 200)"
+    )]
     pub limit: u32,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct TokenRef {
-    #[arg(help = "Id (UUID v7) do token")]
+    #[arg(help = "Token id (UUID v7)")]
     pub token: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -73,11 +77,11 @@ pub struct GenerateGlobal {
     #[arg(
         long,
         default_value = "console",
-        help = "Rótulo do token (aparece na auditoria)"
+        help = "Token label (appears in the audit)"
     )]
     pub label: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -100,12 +104,12 @@ pub fn run(
         TokenAction::List(args) => list(&store, org, args),
         TokenAction::Show(args) => show(&store, org, args),
         TokenAction::Delete(args) => revoke(&store, org, args),
-        TokenAction::Global(_) => unreachable!("tratado acima"),
+        TokenAction::Global(_) => unreachable!("handled above"),
     }
 }
 
 fn create(store: &Store, org: OrgId, args: CreateToken) -> ExitCode {
-    let label = match validate_text("rótulo", &args.label, 80) {
+    let label = match validate_text("label", &args.label, 80) {
         Ok(label) => label,
         Err(error) => return failure(error),
     };
@@ -119,18 +123,18 @@ fn create(store: &Store, org: OrgId, args: CreateToken) -> ExitCode {
             let value = format!("{PREFIX}{}_{secret}", record.id);
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "token": token_json(&record),
                     "valor_do_token": value,
-                    "aviso": "guarde o valor agora: ele não é mostrado de novo",
+                    "aviso": "keep the value now: it is not shown again",
                 }));
             } else {
-                println!("token criado para a org {org}: {label}\n");
-                println!("valor do token (aparece só agora):\n  {value}\n");
+                println!("token created for org {org}: {label}\n");
+                println!("token value (shown only now):\n  {value}\n");
                 println!(
-                    "Ele não fica guardado em claro. Se você perder este valor, revogue o token \
-                     (`token delete`) e crie outro."
+                    "It is not stored in plain text. If you lose this value, revoke the token \
+                     (`token delete`) and create another one."
                 );
             }
             ExitCode::SUCCESS
@@ -140,7 +144,7 @@ fn create(store: &Store, org: OrgId, args: CreateToken) -> ExitCode {
 }
 
 fn generate_global(args: GenerateGlobal) -> ExitCode {
-    let label = match validate_text("rótulo", &args.label, 80) {
+    let label = match validate_text("label", &args.label, 80) {
         Ok(label) => label,
         Err(error) => return failure(error),
     };
@@ -149,26 +153,25 @@ fn generate_global(args: GenerateGlobal) -> ExitCode {
         Ok(hash) => hash,
         Err(error) => return failure(error),
     };
-    let block = format!(
-        "[admin]\ntokens_globais = [\n  {{ label = \"{label}\", hash = \"{hash}\" }},\n]\n"
-    );
+    let block =
+        format!("[admin]\nglobal_tokens = [\n  {{ label = \"{label}\", hash = \"{hash}\" }},\n]\n");
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "label": label,
             "valor_do_token": value,
             "hash": hash,
             "config_toml": block,
-            "aviso": "guarde o valor agora: a configuração guarda só o hash",
+            "aviso": "keep the value now: the configuration keeps only the hash",
         }));
     } else {
-        println!("token global gerado: {label}\n");
-        println!("valor do token (aparece só agora):\n  {value}\n");
-        println!("Guarde a configuração (o valor em claro não fica nela):\n");
+        println!("global token generated: {label}\n");
+        println!("token value (shown only now):\n  {value}\n");
+        println!("Keep the configuration (the plain value is not in it):\n");
         println!("{block}");
         println!(
-            "Cole o bloco em poph.toml e reinicie o servidor. Um token global enxerga todas as \
-             orgs; para um token de uma org só, use `poph token create --org ...`."
+            "Paste the block into poph.toml and restart the server. A global token sees every \
+             org; for a single-org token, use `poph token create --org ...`."
         );
     }
     ExitCode::SUCCESS
@@ -184,13 +187,13 @@ fn list(store: &Store, org: OrgId, args: ListTokens) -> ExitCode {
             if args.json {
                 let items: Vec<Value> = tokens.iter().map(token_json).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "tokens": items,
                 }));
             } else if tokens.is_empty() {
-                println!("Nenhum token na org.");
+                println!("No token in the org.");
             } else {
                 for token in &tokens {
                     println!("{}", summary_line(token));
@@ -210,14 +213,14 @@ fn show(store: &Store, org: OrgId, args: TokenRef) -> ExitCode {
     };
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org_id": org.to_string(),
             "token": token_json(&token),
             "valor_disponivel": false,
         }));
     } else {
         print!("{}", token_text(&token));
-        println!("  valor: não disponível (o valor só aparece na criação e não fica guardado)");
+        println!("  value: not available (the value appears only at creation and is not stored)");
     }
     ExitCode::SUCCESS
 }
@@ -233,17 +236,17 @@ fn revoke(store: &Store, org: OrgId, args: TokenRef) -> ExitCode {
     }
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org_id": org.to_string(),
             "token_id": token.id.to_string(),
             "revogado": true,
             "ja_estava_revogado": already_revoked,
         }));
     } else if already_revoked {
-        println!("token {} já estava revogado (nada mudou)", token.id);
+        println!("token {} was already revoked (nothing changed)", token.id);
     } else {
         println!(
-            "token {} revogado: ele não funciona mais. O registro fica na lista para auditoria.",
+            "token {} revoked: it no longer works. The record stays in the list for auditing.",
             token.id
         );
     }
@@ -254,7 +257,7 @@ fn fetch(store: &Store, org: OrgId, text: &str) -> Result<TokenAdmin, String> {
     let id: AdminTokenId = parse_id(text)?;
     match store.tokens().get(org, id) {
         Ok(token) => Ok(token),
-        Err(error) if error.is_not_found() => Err(format!("não existe token `{text}` nesta org")),
+        Err(error) if error.is_not_found() => Err(format!("no token `{text}` in this org")),
         Err(error) => Err(describe(&error)),
     }
 }
@@ -274,14 +277,14 @@ fn generate_hash(value: &str) -> Result<String, String> {
     Argon2::default()
         .hash_password(value.as_bytes(), &salt)
         .map(|hash| hash.to_string())
-        .map_err(|error| format!("não consegui guardar o token com segurança: {error}"))
+        .map_err(|error| format!("could not store the token securely: {error}"))
 }
 
 fn status(token: &TokenAdmin) -> &'static str {
     if token.revoked_at.is_some() {
-        "revogado"
+        "revoked"
     } else {
-        "ativo"
+        "active"
     }
 }
 
@@ -302,7 +305,7 @@ fn summary_line(token: &TokenAdmin) -> String {
 
 fn token_text(token: &TokenAdmin) -> String {
     format!(
-        "token {}\n  rótulo: {}\n  situação: {}\n",
+        "token {}\n  label: {}\n  status: {}\n",
         token.id,
         token.label,
         status(token)
@@ -325,7 +328,7 @@ mod tests {
         assert_ne!(
             generate_secret(),
             secret,
-            "dois segredos não podem sair iguais"
+            "two secrets cannot come out equal"
         );
     }
 
@@ -334,11 +337,14 @@ mod tests {
         let id = AdminTokenId::generate();
         let secret = generate_secret();
         let value = format!("{PREFIX}{id}_{secret}");
-        let rest = value.strip_prefix(PREFIX).expect("prefixo");
-        let (uuid, secret_part) = rest.split_once('_').expect("dois campos");
+        let rest = value.strip_prefix(PREFIX).expect("prefix");
+        let (uuid, secret_part) = rest.split_once('_').expect("two fields");
         assert_eq!(uuid, id.to_string());
         assert_eq!(secret_part, secret);
-        assert_eq!(uuid.parse::<AdminTokenId>().expect("uuid v7 no valor"), id);
+        assert_eq!(
+            uuid.parse::<AdminTokenId>().expect("uuid v7 in the value"),
+            id
+        );
     }
 
     #[test]
@@ -356,9 +362,9 @@ mod tests {
         assert!(hash.starts_with("$argon2id$"), "hash: {hash}");
         assert!(
             !hash.contains(&value),
-            "o hash não pode conter o valor em claro"
+            "the hash cannot contain the plain value"
         );
-        let parsed = argon2::password_hash::PasswordHash::new(&hash).expect("formato PHC");
+        let parsed = argon2::password_hash::PasswordHash::new(&hash).expect("PHC format");
         assert!(
             Argon2::default()
                 .verify_password(value.as_bytes(), &parsed)
@@ -366,7 +372,7 @@ mod tests {
         );
         assert!(
             Argon2::default()
-                .verify_password(b"outro", &parsed)
+                .verify_password(b"other", &parsed)
                 .is_err()
         );
         assert_ne!(generate_hash(&value).unwrap(), hash);

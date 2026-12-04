@@ -1,5 +1,5 @@
 
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -7,12 +7,11 @@ import type { Org } from "../api/client";
 import { SessionProvider } from "../session/Session";
 import { FakeServer } from "../testing/server";
 import { OrgPanel } from "./OrgPanel";
-import { setLocale } from "../i18n";
 
 const ORG: Org = {
     id: "org_1",
-    name: "Loja Antiga",
-    slug: "loja-antiga",
+    name: "Old Shop",
+    slug: "old-shop",
     status: "active",
     version: 3,
     config: { retention_days: 30 } as unknown as Org["config"],
@@ -28,12 +27,12 @@ function prepareSession(token: string, scope: "global" | "org") {
 }
 
 function serverWithOrg(org: Org = ORG) {
-    const servidor = new FakeServer();
-    servidor
+    const server = new FakeServer();
+    server
         .respond("GET", "/admin/v1/orgs/org_1", { status: 200, body: org })
         .respond("GET", "/admin/v1/orgs", { status: 200, body: { items: [org], next_cursor: null } })
         .install();
-    return servidor;
+    return server;
 }
 
 function build() {
@@ -42,27 +41,24 @@ function build() {
             <SessionProvider>
                 <Routes>
                     <Route path="/orgs/:orgId" element={<OrgPanel />} />
-                    <Route path="/orgs" element={<p>lista de organizações</p>} />
+                    <Route path="/orgs" element={<p>organization list</p>} />
                 </Routes>
             </SessionProvider>
         </MemoryRouter>,
     );
 }
 
-describe("OrgPainel em en-US", () => {
-    afterEach(() => setLocale("pt-BR"));
-
-    it("traduz cabeçalho, resumo, atalhos e a confirmação de exclusão", async () => {
+describe("Org panel", () => {
+    it("translates the header, the summary, the shortcuts and the delete confirmation", async () => {
         const user = userEvent.setup();
-        prepareSession("pophg_teste", "global");
+        prepareSession("pophg_test", "global");
         serverWithOrg();
-        setLocale("en-US");
 
         build();
 
-        expect(await screen.findByRole("heading", { level: 1, name: "Loja Antiga" })).toBeInTheDocument();
-        const cabeca = document.querySelector(".poph-org-panel__title-line") as HTMLElement;
-        expect(within(cabeca).getByText("Active")).toBeInTheDocument();
+        expect(await screen.findByRole("heading", { level: 1, name: "Old Shop" })).toBeInTheDocument();
+        const titleLine = document.querySelector(".poph-org-panel__title-line") as HTMLElement;
+        expect(within(titleLine).getByText("Active")).toBeInTheDocument();
         const summary = screen.getByRole("heading", { name: "Summary" }).closest("section");
         expect(within(summary!).getByText("Identifier")).toBeInTheDocument();
         expect(within(summary!).getByText("30 days")).toBeInTheDocument();
@@ -78,80 +74,80 @@ describe("OrgPainel em en-US", () => {
     });
 });
 
-describe("OrgPainel", () => {
-    it("mostra o nome e a situação da organização e o resumo de configuração", async () => {
+describe("Org panel", () => {
+    it("shows the organization name and status and the configuration summary", async () => {
         prepareSession("pophg_teste", "global");
         serverWithOrg();
 
         build();
 
-        expect(await screen.findByRole("heading", { level: 1, name: "Loja Antiga" })).toBeInTheDocument();
-        const cabeca = document.querySelector(".poph-org-panel__title-line") as HTMLElement;
-        expect(within(cabeca).getByText("Ativa")).toBeInTheDocument();
-        const summary = screen.getByRole("heading", { name: "Resumo" }).closest("section");
+        expect(await screen.findByRole("heading", { level: 1, name: "Old Shop" })).toBeInTheDocument();
+        const titleLine = document.querySelector(".poph-org-panel__title-line") as HTMLElement;
+        expect(within(titleLine).getByText("Active")).toBeInTheDocument();
+        const summary = screen.getByRole("heading", { name: "Summary" }).closest("section");
         expect(summary).not.toBeNull();
-        expect(within(summary!).getByText("loja-antiga")).toBeInTheDocument();
-        expect(within(summary!).getByText("30 dias")).toBeInTheDocument();
+        expect(within(summary!).getByText("old-shop")).toBeInTheDocument();
+        expect(within(summary!).getByText("30 days")).toBeInTheDocument();
         expect(document.querySelector(".sofa-card")).toBeNull();
     });
 
-    it("Editar abre o formulário de edição com os dados da organização", async () => {
+    it("Edit opens the edition form with the organization data", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global");
         serverWithOrg();
 
         build();
-        await screen.findByRole("heading", { level: 1, name: "Loja Antiga" });
+        await screen.findByRole("heading", { level: 1, name: "Old Shop" });
 
-        await user.click(screen.getByRole("button", { name: "Editar" }));
+        await user.click(screen.getByRole("button", { name: "Edit" }));
         const dialog = await screen.findByRole("dialog");
-        expect(dialog).toHaveAccessibleName("Editar organização");
-        expect(within(dialog).getByRole("textbox", { name: "Nome" })).toHaveValue("Loja Antiga");
-        expect(within(dialog).getByRole("textbox", { name: "Slug" })).toHaveValue("loja-antiga");
+        expect(dialog).toHaveAccessibleName("Edit organization");
+        expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveValue("Old Shop");
+        expect(within(dialog).getByRole("textbox", { name: "Slug" })).toHaveValue("old-shop");
     });
 
-    it("Excluir chega à confirmação com o slug da organização", async () => {
+    it("Delete reaches the confirmation with the organization slug", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global");
-        const servidor = serverWithOrg();
+        const server = serverWithOrg();
 
         build();
-        await screen.findByRole("heading", { level: 1, name: "Loja Antiga" });
+        await screen.findByRole("heading", { level: 1, name: "Old Shop" });
 
-        await user.click(screen.getByRole("button", { name: "Excluir" }));
+        await user.click(screen.getByRole("button", { name: "Delete" }));
         const dialog = await screen.findByRole("dialog");
-        expect(dialog).toHaveAccessibleName("Excluir organização?");
+        expect(dialog).toHaveAccessibleName("Delete organization?");
         expect(within(dialog).getByRole("textbox")).toBeInTheDocument();
-        expect(servidor.callsFor("DELETE", "/admin/v1/orgs/org_1")).toHaveLength(0);
+        expect(server.callsFor("DELETE", "/admin/v1/orgs/org_1")).toHaveLength(0);
     });
 
-    it("token de org não vê Editar nem Excluir, mas vê os atalhos", async () => {
+    it("an org token sees neither Edit nor Delete, but sees the shortcuts", async () => {
         prepareSession("poph_org_teste", "org");
         serverWithOrg();
 
         build();
-        await screen.findByRole("heading", { level: 1, name: "Loja Antiga" });
+        await screen.findByRole("heading", { level: 1, name: "Old Shop" });
 
-        expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Excluir" })).not.toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "Abrir estrutura" })).toHaveAttribute(
+        expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Open structure" })).toHaveAttribute(
             "href",
             "/orgs/org_1/structure",
         );
     });
 
-    it("os atalhos de estrutura, produtos e agentes são links, sem cartão", async () => {
+    it("the structure, products and agents shortcuts are links, with no card", async () => {
         prepareSession("pophg_teste", "global");
         serverWithOrg();
 
         build();
-        await screen.findByRole("heading", { level: 1, name: "Loja Antiga" });
+        await screen.findByRole("heading", { level: 1, name: "Old Shop" });
 
-        expect(screen.getByRole("link", { name: "Abrir produtos" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Open products" })).toHaveAttribute(
             "href",
             "/orgs/org_1/products",
         );
-        expect(screen.getByRole("link", { name: "Abrir agentes" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Open agents" })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents",
         );

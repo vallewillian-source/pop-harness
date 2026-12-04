@@ -1,16 +1,15 @@
 
-import { afterEach, describe, expect, it } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { GuardChangesProvider } from "../components/GuardChanges";
 import { waitForModalFocus } from "../testing/modal";
 import { FakeServer, apiError } from "../testing/server";
-import { setLocale } from "../i18n";
 import { AgentKnowledge } from "./AgentKnowledge";
 
 const ORG = "org_1";
-const AGENTE = "ag_1";
+const AGENT = "ag_1";
 
 type Group = {
     id: string;
@@ -54,8 +53,8 @@ function group(partial: Partial<Group> & { id: string; name: string }): Group {
 function item(partial: Partial<Item> & { id: string; title: string }): Item {
     return {
         org_id: ORG,
-        group_id: "grupo-1",
-        content: "O prazo de entrega para o interior é de até 8 dias úteis.",
+        group_id: "group-1",
+        content: "The delivery deadline for the countryside is up to 8 business days.",
         tags: [],
         position: 0,
         status: "active",
@@ -67,7 +66,7 @@ function item(partial: Partial<Item> & { id: string; title: string }): Item {
 }
 
 const AGENT_JSON = {
-    id: AGENTE,
+    id: AGENT,
     org_id: ORG,
     name: "Beatriz",
     slug: "beatriz",
@@ -82,14 +81,14 @@ const AGENT_JSON = {
 
 function build() {
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENTE}/knowledge-base`]}>
+        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/knowledge-base`]}>
             <GuardChangesProvider>
                 <Routes>
                     <Route
                         path="/orgs/:orgId/agents/:agentId/knowledge-base"
                         element={<AgentKnowledge />}
                     />
-                    <Route path="/orgs/:orgId/agents" element={<div>Tela de agentes</div>} />
+                    <Route path="/orgs/:orgId/agents" element={<div>Agents screen</div>} />
                 </Routes>
             </GuardChangesProvider>
         </MemoryRouter>,
@@ -103,28 +102,28 @@ type Scenario = {
 };
 
 function serverWith(scenario: Scenario): FakeServer {
-    const servidor = new FakeServer()
-        .respond("GET", `/agents/${AGENTE}`, { status: 200, body: AGENT_JSON })
+    const server = new FakeServer()
+        .respond("GET", `/agents/${AGENT}`, { status: 200, body: AGENT_JSON })
         .respond("GET", `/admin/v1/orgs/${ORG}/agents`, {
             status: 200,
             body: { items: [AGENT_JSON], next_cursor: null },
         });
 
-    servidor.respond("GET", "/items", (call) => {
+    server.respond("GET", "/items", (call) => {
         const groupId = call.url.split("/knowledge/")[1]?.split("/")[0] ?? "";
         return {
             status: 200,
             body: { items: scenario.items[groupId] ?? [], next_cursor: null },
         };
     });
-    servidor.respond("POST", "/items", (call) => {
+    server.respond("POST", "/items", (call) => {
         const body = call.body as {
             title: string;
             content: string;
             tags?: string[];
             position?: number;
         };
-        const groupId = call.url.split("/knowledge/")[1]?.split("/")[0] ?? "grupo-1";
+        const groupId = call.url.split("/knowledge/")[1]?.split("/")[0] ?? "group-1";
         const created = item({
             id: "item-novo",
             group_id: groupId,
@@ -137,15 +136,15 @@ function serverWith(scenario: Scenario): FakeServer {
         return { status: 201, body: created };
     });
 
-    servidor.respond("GET", "/knowledge/grupo-", (call) => {
+    server.respond("GET", "/knowledge/group-", (call) => {
         const id = call.url.split("/knowledge/")[1]?.split("?")[0] ?? "";
         const found = scenario.groups.find((current) => current.id === id);
         return found
             ? { status: 200, body: found }
-            : apiError(404, "not_found", "grupo não encontrado");
+            : apiError(404, "not_found", "group not found");
     });
 
-    servidor
+    server
         .respond("GET", `/admin/v1/orgs/${ORG}/knowledge`, () => ({
             status: 200,
             body: { items: scenario.groups, next_cursor: null },
@@ -154,48 +153,48 @@ function serverWith(scenario: Scenario): FakeServer {
             if (scenario.errorCreateGroup) return scenario.errorCreateGroup;
             const body = call.body as { name: string; description?: string };
             const created = group({
-                id: "grupo-novo",
+                id: "group-novo",
                 name: body.name,
                 description: body.description ?? "",
             });
             scenario.groups.push({ ...created, agents: [] });
             return { status: 201, body: created };
         })
-        .respond("POST", `/agents/${AGENTE}/knowledge/reindex`, {
+        .respond("POST", `/agents/${AGENT}/knowledge/reindex`, {
             status: 200,
             body: {
-                agent: AGENTE,
+                agent: AGENT,
                 indexed: {
-                    itens_novos: 2,
-                    itens_alterados: 1,
-                    itens_inalterados: 0,
-                    itens_removidos: 0,
-                    embeddings_gerados: 3,
-                    trechos_gravados: 3,
+                    items_new: 2,
+                    items_changed: 1,
+                    items_unchanged: 0,
+                    items_removed: 0,
+                    embeddings_generated: 3,
+                    passages_stored: 3,
                 },
             },
         })
-        .respond("DELETE", `/agents/${AGENTE}/knowledge/`, { status: 200, body: {} })
-        .respond("POST", `/agents/${AGENTE}/knowledge/`, { status: 200, body: {} })
-        .respond("DELETE", `/knowledge/grupo-1`, { status: 200, body: {} });
+        .respond("DELETE", `/agents/${AGENT}/knowledge/`, { status: 200, body: {} })
+        .respond("POST", `/agents/${AGENT}/knowledge/`, { status: 200, body: {} })
+        .respond("DELETE", `/knowledge/group-1`, { status: 200, body: {} });
 
-    servidor.respond("GET", `/admin/v1/orgs/${ORG}`, {
+    server.respond("GET", `/admin/v1/orgs/${ORG}`, {
         status: 200,
-        body: { id: ORG, name: "Exemplo Odontologia" },
+        body: { id: ORG, name: "Example Dentistry" },
     });
 
-    return servidor.install();
+    return server.install();
 }
 
 function scenarioDefault(): Scenario {
     return {
         groups: [
-            group({ id: "grupo-1", name: "Políticas da loja", description: "Entrega e frete", agents: [AGENTE] }),
-            group({ id: "grupo-2", name: "Perguntas frequentes", description: "Dúvidas gerais" }),
+            group({ id: "group-1", name: "Store policies", description: "Delivery and shipping", agents: [AGENT] }),
+            group({ id: "group-2", name: "Frequently asked questions", description: "General questions" }),
         ],
         items: {
-            "grupo-1": [item({ id: "item-1", title: "Prazo de entrega", tags: ["entrega"] })],
-            "grupo-2": [],
+            "group-1": [item({ id: "item-1", title: "Delivery deadline", tags: ["delivery"] })],
+            "group-2": [],
         },
     };
 }
@@ -204,143 +203,143 @@ function scenarioDefault(): Scenario {
 async function chooseInMenu(
     user: ReturnType<typeof userEvent.setup>,
     row: string,
-    acao: string,
+    action: string,
 ) {
     await user.click(screen.getByRole("button", { name: row }));
-    await user.click(await screen.findByRole("menuitem", { name: acao }));
+    await user.click(await screen.findByRole("menuitem", { name: action }));
 }
 
-describe("AgenteConhecimento", () => {
-    it("carrega grupos e trechos e marca o grupo usado pelo agente", async () => {
+describe("AgentKnowledge", () => {
+    it("loads the groups and the entries and marks the group used by the agent", async () => {
         serverWith(scenarioDefault());
         build();
 
-        expect(await screen.findByText("Políticas da loja")).toBeInTheDocument();
-        expect(screen.getByText("Perguntas frequentes")).toBeInTheDocument();
-        expect(await screen.findByText("Prazo de entrega")).toBeInTheDocument();
-        expect(screen.getByText("usado por este agente")).toBeInTheDocument();
-        expect(screen.getByText("sem vínculo")).toBeInTheDocument();
-        expect(screen.getByText("Índice não verificado")).toBeInTheDocument();
+        expect(await screen.findByText("Store policies")).toBeInTheDocument();
+        expect(screen.getByText("Frequently asked questions")).toBeInTheDocument();
+        expect(await screen.findByText("Delivery deadline")).toBeInTheDocument();
+        expect(screen.getByText("used by this agent")).toBeInTheDocument();
+        expect(screen.getByText("not linked")).toBeInTheDocument();
+        expect(screen.getByText("Index not verified")).toBeInTheDocument();
     });
 
-    it("mostra grupos e trechos em tabelas contínuas, sem cartão", async () => {
+    it("shows the groups and the entries in continuous tables, with no card", async () => {
         serverWith(scenarioDefault());
         build();
 
-        await screen.findByText("Políticas da loja");
+        await screen.findByText("Store policies");
 
-        const groups = screen.getByRole("table", { name: "Grupos da base" });
-        expect(within(groups).getByRole("columnheader", { name: "Grupo" })).toBeInTheDocument();
-        expect(within(groups).getByRole("columnheader", { name: "Vínculo" })).toBeInTheDocument();
+        const groups = screen.getByRole("table", { name: "Knowledge groups" });
+        expect(within(groups).getByRole("columnheader", { name: "Group" })).toBeInTheDocument();
+        expect(within(groups).getByRole("columnheader", { name: "Link" })).toBeInTheDocument();
         expect(
-            within(groups).getByRole("button", { name: "Ações de Políticas da loja" }),
+            within(groups).getByRole("button", { name: "Actions for Store policies" }),
         ).toBeInTheDocument();
-        expect(await screen.findByRole("table", { name: "Trechos do grupo" })).toBeInTheDocument();
+        expect(await screen.findByRole("table", { name: "Group entries" })).toBeInTheDocument();
         expect(document.querySelector(".sofa-card")).toBeNull();
         expect(document.querySelector(".sofa-content-shell")).toBeNull();
     });
 
-    it("trocar o grupo da lista troca os trechos mostrados", async () => {
+    it("changing the group in the list changes the entries shown", async () => {
         const user = userEvent.setup();
         serverWith(scenarioDefault());
         build();
 
-        await screen.findByText("Prazo de entrega");
-        expect(screen.getByText("Trechos · Políticas da loja")).toBeInTheDocument();
+        await screen.findByText("Delivery deadline");
+        expect(screen.getByText("Entries · Store policies")).toBeInTheDocument();
 
-        await user.click(screen.getByRole("button", { name: "Perguntas frequentes" }));
+        await user.click(screen.getByRole("button", { name: "Frequently asked questions" }));
 
-        expect(await screen.findByText("Grupo sem trechos")).toBeInTheDocument();
-        expect(screen.getByText("Trechos · Perguntas frequentes")).toBeInTheDocument();
+        expect(await screen.findByText("Group without entries")).toBeInTheDocument();
+        expect(screen.getByText("Entries · Frequently asked questions")).toBeInTheDocument();
     });
 
-    it("seleciona o grupo pelo teclado e abre o menu da linha pelo teclado", async () => {
+    it("selects the group with the keyboard and opens the row menu with the keyboard", async () => {
         const user = userEvent.setup();
         serverWith(scenarioDefault());
         build();
 
-        await screen.findByText("Prazo de entrega");
-        const nome = screen.getByRole("button", { name: "Perguntas frequentes" });
-        nome.focus();
-        expect(nome).toHaveFocus();
+        await screen.findByText("Delivery deadline");
+        const name = screen.getByRole("button", { name: "Frequently asked questions" });
+        name.focus();
+        expect(name).toHaveFocus();
         await user.keyboard("{Enter}");
-        expect(await screen.findByText("Grupo sem trechos")).toBeInTheDocument();
+        expect(await screen.findByText("Group without entries")).toBeInTheDocument();
 
-        const gatilho = screen.getByRole("button", { name: "Ações de Políticas da loja" });
-        gatilho.focus();
+        const trigger = screen.getByRole("button", { name: "Actions for Store policies" });
+        trigger.focus();
         await user.keyboard("{Enter}");
         const menu = await screen.findByRole("menu");
-        expect(within(menu).getByRole("menuitem", { name: "Editar" })).toBeInTheDocument();
-        expect(within(menu).getByRole("menuitem", { name: "Desvincular" })).toBeInTheDocument();
-        expect(within(menu).getByRole("menuitem", { name: "Excluir" })).toBeInTheDocument();
+        expect(within(menu).getByRole("menuitem", { name: "Edit" })).toBeInTheDocument();
+        expect(within(menu).getByRole("menuitem", { name: "Unlink" })).toBeInTheDocument();
+        expect(within(menu).getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
     });
 
-    it("cria grupo enviando o nome e o corpo que a API espera", async () => {
+    it("creates the group sending the name and the body the API expects", async () => {
         const user = userEvent.setup();
         const scenario = scenarioDefault();
-        const servidor = serverWith(scenario);
+        const server = serverWith(scenario);
         build();
 
-        await screen.findByText("Políticas da loja");
-        await user.click(screen.getByRole("button", { name: "Novo grupo" }));
+        await screen.findByText("Store policies");
+        await user.click(screen.getByRole("button", { name: "New group" }));
         await waitForModalFocus();
-        await user.type(screen.getByRole("textbox", { name: /^Nome/ }), "Horários");
-        await user.click(screen.getByRole("button", { name: "Criar grupo" }));
+        await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Opening hours");
+        await user.click(screen.getByRole("button", { name: "Create group" }));
 
-        await waitFor(() => expect(screen.getByText("Horários")).toBeInTheDocument());
-        const [order] = servidor.callsFor("POST", `/admin/v1/orgs/${ORG}/knowledge`);
-        expect(order?.body).toEqual({ name: "Horários" });
+        await waitFor(() => expect(screen.getByText("Opening hours")).toBeInTheDocument());
+        const [order] = server.callsFor("POST", `/admin/v1/orgs/${ORG}/knowledge`);
+        expect(order?.body).toEqual({ name: "Opening hours" });
     });
 
-    it("cria trecho no grupo aberto, com o contador de caracteres e as tags em lista", async () => {
+    it("creates an entry in the open group, with the character counter and the tags as a list", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         build();
 
-        await screen.findByText("Prazo de entrega");
-        await user.click(screen.getByRole("button", { name: "Novo trecho" }));
+        await screen.findByText("Delivery deadline");
+        await user.click(screen.getByRole("button", { name: "New entry" }));
         await waitForModalFocus();
         await user.type(
-            screen.getByRole("textbox", { name: /^Título/ }),
-            "Frete grátis",
+            screen.getByRole("textbox", { name: /^Title/ }),
+            "Free shipping",
         );
         await user.type(
-            screen.getByRole("textbox", { name: /^Conteúdo/ }),
-            "Acima de R$ 199,00 o frete é grátis.",
+            screen.getByRole("textbox", { name: /^Content/ }),
+            "Above R$ 199,00 shipping is free.",
         );
-        await user.type(screen.getByRole("textbox", { name: /^Tags/ }), "frete, preço, frete");
-        expect(screen.getByText(/36 \/ 1000 caracteres/)).toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "Criar trecho" }));
+        await user.type(screen.getByRole("textbox", { name: /^Tags/ }), "shipping, price, shipping");
+        expect(screen.getByText(/33 \/ 1000 characters/)).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Create entry" }));
 
-        await waitFor(() => expect(screen.getByText("Frete grátis")).toBeInTheDocument());
-        const [order] = servidor.callsFor(
+        await waitFor(() => expect(screen.getByText("Free shipping")).toBeInTheDocument());
+        const [order] = server.callsFor(
             "POST",
-            `/admin/v1/orgs/${ORG}/knowledge/grupo-1/items`,
+            `/admin/v1/orgs/${ORG}/knowledge/group-1/items`,
         );
         expect(order?.body).toEqual({
-            title: "Frete grátis",
-            content: "Acima de R$ 199,00 o frete é grátis.",
-            tags: ["frete", "preço"],
+            title: "Free shipping",
+            content: "Above R$ 199,00 shipping is free.",
+            tags: ["shipping", "price"],
             position: 0,
         });
     });
 
-    it("valida o trecho antes de chamar a API e põe o erro no campo", async () => {
+    it("validates the entry before calling the API and puts the error on the field", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         build();
 
-        await screen.findByText("Prazo de entrega");
-        await user.click(screen.getByRole("button", { name: "Novo trecho" }));
+        await screen.findByText("Delivery deadline");
+        await user.click(screen.getByRole("button", { name: "New entry" }));
         await waitForModalFocus();
-        await user.click(screen.getByRole("button", { name: "Criar trecho" }));
+        await user.click(screen.getByRole("button", { name: "Create entry" }));
 
-        expect(await screen.findByText("informe o título do trecho")).toBeInTheDocument();
-        expect(screen.getByText("informe o conteúdo do trecho")).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/items")).toHaveLength(0);
+        expect(await screen.findByText("enter the entry title")).toBeInTheDocument();
+        expect(screen.getByText("enter the entry content")).toBeInTheDocument();
+        expect(server.callsFor("POST", "/items")).toHaveLength(0);
     });
 
-    it("mostra no campo o nome repetido que a API devolve", async () => {
+    it("shows on the field the repeated name the API returns", async () => {
         const user = userEvent.setup();
         const scenario: Scenario = {
             ...scenarioDefault(),
@@ -348,180 +347,180 @@ describe("AgenteConhecimento", () => {
                 status: 400,
                 body: {
                     code: "validation_error",
-                    message: "nome já existe",
-                    details: { field: "name", reason: "já existe um grupo com este nome" },
+                    message: "name already exists",
+                    details: { field: "name", reason: "a group with this name already exists" },
                 },
             },
         };
         serverWith(scenario);
         build();
 
-        await screen.findByText("Políticas da loja");
-        await user.click(screen.getByRole("button", { name: "Novo grupo" }));
+        await screen.findByText("Store policies");
+        await user.click(screen.getByRole("button", { name: "New group" }));
         await waitForModalFocus();
-        await user.type(screen.getByRole("textbox", { name: /^Nome/ }), "Políticas da loja");
-        await user.click(screen.getByRole("button", { name: "Criar grupo" }));
+        await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Store policies");
+        await user.click(screen.getByRole("button", { name: "Create group" }));
 
         expect(
-            await screen.findByText("já existe um grupo com este nome"),
+            await screen.findByText("a group with this name already exists"),
         ).toBeInTheDocument();
-        expect(screen.getByDisplayValue("Políticas da loja")).toBeInTheDocument();
+        expect(screen.getByDisplayValue("Store policies")).toBeInTheDocument();
     });
 
-    it("exclui o grupo só depois de digitar o nome e manda force=true", async () => {
+    it("deletes the group only after typing the name and sends force=true", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         build();
 
-        await screen.findByText("Políticas da loja");
-        await chooseInMenu(user, "Ações de Políticas da loja", "Excluir");
+        await screen.findByText("Store policies");
+        await chooseInMenu(user, "Actions for Store policies", "Delete");
         await waitForModalFocus();
 
         const dialog = await screen.findByRole("dialog");
-        expect(await within(dialog).findByText(/O grupo tem 1 trecho/)).toBeInTheDocument();
-        expect(await within(dialog).findByText(/agente usa este grupo/)).toBeInTheDocument();
+        expect(await within(dialog).findByText(/The group has 1 entry/)).toBeInTheDocument();
+        expect(await within(dialog).findByText(/1 agent uses this group and will be left without it/)).toBeInTheDocument();
 
-        const button = within(dialog).getByRole("button", { name: "Excluir grupo" });
+        const button = within(dialog).getByRole("button", { name: "Delete group" });
         expect(button).toBeDisabled();
         await user.type(
-            within(dialog).getByRole("textbox", { name: /Digite/ }),
-            "Políticas da loja",
+            within(dialog).getByRole("textbox", { name: /Type/ }),
+            "Store policies",
         );
         await user.click(button);
 
         await waitFor(() =>
-            expect(servidor.callsFor("DELETE", "/knowledge/grupo-1")).toHaveLength(1),
+            expect(server.callsFor("DELETE", "/knowledge/group-1")).toHaveLength(1),
         );
-        const [order] = servidor.callsFor("DELETE", "/knowledge/grupo-1");
+        const [order] = server.callsFor("DELETE", "/knowledge/group-1");
         expect(order?.url).toContain("force=true");
     });
 
-    it("desvincula o grupo do agente pela linha da lista", async () => {
+    it("unlinks the group from the agent from the list row", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         build();
 
-        await screen.findByText("Políticas da loja");
-        await chooseInMenu(user, "Ações de Políticas da loja", "Desvincular");
+        await screen.findByText("Store policies");
+        await chooseInMenu(user, "Actions for Store policies", "Unlink");
 
         await waitFor(() =>
             expect(
-                servidor.callsFor("DELETE", `/agents/${AGENTE}/knowledge/grupo-1`),
+                server.callsFor("DELETE", `/agents/${AGENT}/knowledge/group-1`),
             ).toHaveLength(1),
         );
     });
 
-    it("no 412 do grupo relê, adota a versão nova e mantém o nome digitado", async () => {
+    it("on the group 412 re-reads, adopts the new version and keeps the typed name", async () => {
         const user = userEvent.setup();
         const scenario = scenarioDefault();
         scenario.groups[0]!.version = 2;
-        const servidor = serverWith(scenario);
-        servidor.respond("PATCH", "/knowledge/grupo-1", () => {
+        const server = serverWith(scenario);
+        server.respond("PATCH", "/knowledge/group-1", () => {
             scenario.groups[0]!.version = 3;
-            return apiError(412, "version_conflict", "versão desatualizada", {
+            return apiError(412, "version_conflict", "outdated version", {
                 expected_version: 2,
                 current_version: 3,
             });
         });
         build();
 
-        await screen.findByText("Políticas da loja");
-        await chooseInMenu(user, "Ações de Políticas da loja", "Editar");
+        await screen.findByText("Store policies");
+        await chooseInMenu(user, "Actions for Store policies", "Edit");
         await waitForModalFocus();
-        const campo = screen.getByRole("textbox", { name: /^Nome/ });
-        await user.clear(campo);
-        await user.type(campo, "Políticas novas");
-        await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+        const field = screen.getByRole("textbox", { name: /^Name/ });
+        await user.clear(field);
+        await user.type(field, "New policies");
+        await user.click(screen.getByRole("button", { name: "Save changes" }));
 
         expect(
-            await screen.findByText(/Outra pessoa salvou este grupo antes de você \(agora na versão 3\)/),
+            await screen.findByText(/Someone else saved this group before you \(now at version 3\)/),
         ).toBeInTheDocument();
-        expect(screen.getByDisplayValue("Políticas novas")).toBeInTheDocument();
-        const [order] = servidor.callsFor("PATCH", "/knowledge/grupo-1");
+        expect(screen.getByDisplayValue("New policies")).toBeInTheDocument();
+        const [order] = server.callsFor("PATCH", "/knowledge/group-1");
         expect(order?.headers["if-match"]).toBe("2");
     });
 
-    it("no 412 do trecho mantém o texto digitado e passa a usar a versão nova", async () => {
+    it("on the entry 412 keeps the typed text and starts using the new version", async () => {
         const user = userEvent.setup();
         const scenario = scenarioDefault();
-        const servidor = serverWith(scenario);
-        servidor.respond("PATCH", "/items/item-1", () => {
-            scenario.items["grupo-1"] = [
-                { ...scenario.items["grupo-1"]![0]!, version: 2 },
+        const server = serverWith(scenario);
+        server.respond("PATCH", "/items/item-1", () => {
+            scenario.items["group-1"] = [
+                { ...scenario.items["group-1"]![0]!, version: 2 },
             ];
-            return apiError(412, "version_conflict", "versão desatualizada", {
+            return apiError(412, "version_conflict", "outdated version", {
                 expected_version: 1,
                 current_version: 2,
             });
         });
         build();
 
-        await screen.findByText("Prazo de entrega");
-        await chooseInMenu(user, "Ações de Prazo de entrega", "Editar");
+        await screen.findByText("Delivery deadline");
+        await chooseInMenu(user, "Actions for Delivery deadline", "Edit");
         await waitForModalFocus();
-        const content = screen.getByRole("textbox", { name: /^Conteúdo/ });
+        const content = screen.getByRole("textbox", { name: /^Content/ });
         await user.clear(content);
-        await user.type(content, "O prazo mudou: 10 dias úteis.");
-        await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+        await user.type(content, "The deadline changed: 10 business days.");
+        await user.click(screen.getByRole("button", { name: "Save changes" }));
 
         expect(
-            await screen.findByText(/Outra pessoa salvou este trecho antes de você \(agora na versão 2\)/),
+            await screen.findByText(/Someone else saved this entry before you \(now at version 2\)/),
         ).toBeInTheDocument();
-        expect(screen.getByDisplayValue("O prazo mudou: 10 dias úteis.")).toBeInTheDocument();
+        expect(screen.getByDisplayValue("The deadline changed: 10 business days.")).toBeInTheDocument();
     });
 
-    it("exclui trecho só depois da confirmação pelo título", async () => {
+    it("deletes the entry only after confirmation by title", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
-        servidor.respond("DELETE", "/items/item-1", { status: 200, body: { removido: true } });
+        const server = serverWith(scenarioDefault());
+        server.respond("DELETE", "/items/item-1", { status: 200, body: { removed: true } });
         build();
 
-        await screen.findByText("Prazo de entrega");
-        await chooseInMenu(user, "Ações de Prazo de entrega", "Excluir");
+        await screen.findByText("Delivery deadline");
+        await chooseInMenu(user, "Actions for Delivery deadline", "Delete");
         await waitForModalFocus();
 
         const dialog = await screen.findByRole("dialog");
-        const button = within(dialog).getByRole("button", { name: "Excluir trecho" });
+        const button = within(dialog).getByRole("button", { name: "Delete entry" });
         expect(button).toBeDisabled();
         await user.type(
-            within(dialog).getByRole("textbox", { name: /Digite/ }),
-            "Prazo de entrega",
+            within(dialog).getByRole("textbox", { name: /Type/ }),
+            "Delivery deadline",
         );
         await user.click(button);
 
         await waitFor(() =>
-            expect(servidor.callsFor("DELETE", "/items/item-1")).toHaveLength(1),
+            expect(server.callsFor("DELETE", "/items/item-1")).toHaveLength(1),
         );
-        await waitFor(() => expect(screen.queryByText("Prazo de entrega")).not.toBeInTheDocument());
+        await waitFor(() => expect(screen.queryByText("Delivery deadline")).not.toBeInTheDocument());
     });
 
-    it("mostra o vazio do grupo sem trechos com o CTA de criar", async () => {
+    it("shows the empty state of a group with no entries with the create CTA", async () => {
         const scenario = scenarioDefault();
-        scenario.items["grupo-1"] = [];
+        scenario.items["group-1"] = [];
         serverWith(scenario);
         build();
 
-        expect(await screen.findByText("Grupo sem trechos")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Criar primeiro trecho" })).toBeInTheDocument();
+        expect(await screen.findByText("Group without entries")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Create first entry" })).toBeInTheDocument();
     });
 
-    it("mostra o vazio de organização sem grupos com o CTA de criar o primeiro", async () => {
+    it("shows the empty state of an organization with no groups with the create first CTA", async () => {
         const scenario = scenarioDefault();
         scenario.groups = [];
         scenario.items = {};
         serverWith(scenario);
         build();
 
-        expect(await screen.findByText("Nenhum grupo de conhecimento")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Criar primeiro grupo" })).toBeInTheDocument();
+        expect(await screen.findByText("No knowledge group")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Create first group" })).toBeInTheDocument();
     });
 
-    it("mostra o erro de carga dos trechos com tentar de novo", async () => {
+    it("shows the entry load error with try again", async () => {
         const user = userEvent.setup();
         const scenario = scenarioDefault();
         let fail = true;
         new FakeServer()
-            .respond("GET", `/agents/${AGENTE}`, { status: 200, body: AGENT_JSON })
+            .respond("GET", `/agents/${AGENT}`, { status: 200, body: AGENT_JSON })
             .respond("GET", `/admin/v1/orgs/${ORG}/agents`, {
                 status: 200,
                 body: { items: [AGENT_JSON], next_cursor: null },
@@ -532,12 +531,12 @@ describe("AgenteConhecimento", () => {
                     : {
                           status: 200,
                           body: {
-                              items: scenario.items["grupo-1"] ?? [],
+                              items: scenario.items["group-1"] ?? [],
                               next_cursor: null,
                           },
                       },
             )
-            .respond("GET", "/knowledge/grupo-", {
+            .respond("GET", "/knowledge/group-", {
                 status: 200,
                 body: scenario.groups[0],
             })
@@ -547,84 +546,79 @@ describe("AgenteConhecimento", () => {
             })
             .respond("GET", `/admin/v1/orgs/${ORG}`, {
                 status: 200,
-                body: { id: ORG, name: "Exemplo Odontologia" },
+                body: { id: ORG, name: "Example Dentistry" },
             })
             .install();
         build();
 
-        expect(await screen.findByText("Não consegui carregar os trechos")).toBeInTheDocument();
+        expect(await screen.findByText("Could not load the entries")).toBeInTheDocument();
         fail = false;
-        await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
-        expect(await screen.findByText("Prazo de entrega")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Try again" }));
+        expect(await screen.findByText("Delivery deadline")).toBeInTheDocument();
     });
 
-    it("reindexa o agente e mostra o relatório do índice", async () => {
+    it("reindexes the agent and shows the index report", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
+        const server = serverWith(scenarioDefault());
         build();
 
-        await screen.findByText("Índice não verificado");
-        await user.click(screen.getByRole("button", { name: "Reindexar agente" }));
+        await screen.findByText("Index not verified");
+        await user.click(screen.getByRole("button", { name: "Reindex agent" }));
 
-        expect(await screen.findByText("Índice atualizado")).toBeInTheDocument();
-        expect(await screen.findByText(/2 novos/)).toBeInTheDocument();
-        expect(screen.getByText(/3 embeddings gerados/)).toBeInTheDocument();
+        expect(await screen.findByText("Index updated")).toBeInTheDocument();
+        expect(await screen.findByText(/2 new/)).toBeInTheDocument();
+        expect(screen.getByText(/3 embeddings generated/)).toBeInTheDocument();
         expect(
-            servidor.callsFor("POST", `/agents/${AGENTE}/knowledge/reindex`),
+            server.callsFor("POST", `/agents/${AGENT}/knowledge/reindex`),
         ).toHaveLength(1);
     });
 
-    it("explica quando o modelo de embedding não está instalado", async () => {
+    it("explains when the embedding model is not installed", async () => {
         const user = userEvent.setup();
-        const servidor = new FakeServer()
-            .respond("GET", `/agents/${AGENTE}`, { status: 200, body: AGENT_JSON })
+        const server = new FakeServer()
+            .respond("GET", `/agents/${AGENT}`, { status: 200, body: AGENT_JSON })
             .respond("GET", `/admin/v1/orgs/${ORG}/agents`, {
                 status: 200,
                 body: { items: [AGENT_JSON], next_cursor: null },
             })
             .respond("GET", "/items", { status: 200, body: { items: [], next_cursor: null } })
-            .respond("GET", `/knowledge/grupo-1`, {
+            .respond("GET", `/knowledge/group-1`, {
                 status: 200,
-                body: group({ id: "grupo-1", name: "Políticas da loja", agents: [AGENTE] }),
+                body: group({ id: "group-1", name: "Store policies", agents: [AGENT] }),
             })
             .respond("GET", `/admin/v1/orgs/${ORG}/knowledge`, {
                 status: 200,
                 body: {
-                    items: [group({ id: "grupo-1", name: "Políticas da loja", agents: [AGENTE] })],
+                    items: [group({ id: "group-1", name: "Store policies", agents: [AGENT] })],
                     next_cursor: null,
                 },
             })
-            .respond("POST", `/agents/${AGENTE}/knowledge/reindex`, () =>
-                apiError(503, "embedding_unavailable", "modelo de embedding indisponível; instale o modelo"),
+            .respond("POST", `/agents/${AGENT}/knowledge/reindex`, () =>
+                apiError(503, "embedding_unavailable", "embedding model unavailable; install the model"),
             )
             .respond("GET", `/admin/v1/orgs/${ORG}`, {
                 status: 200,
-                body: { id: ORG, name: "Exemplo Odontologia" },
+                body: { id: ORG, name: "Example Dentistry" },
             })
             .install();
         build();
 
-        await screen.findByText("Políticas da loja");
-        await user.click(screen.getByRole("button", { name: "Reindexar agente" }));
+        await screen.findByText("Store policies");
+        await user.click(screen.getByRole("button", { name: "Reindex agent" }));
 
         expect(
-            await screen.findByText(/O índice não mudou\. Instale o modelo de embedding/),
+            await screen.findByText(/The index did not change\. Install the embedding model/),
         ).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/reindex")).toHaveLength(1);
+        expect(server.callsFor("POST", "/reindex")).toHaveLength(1);
     });
 });
 
-describe("I18N-08: Base de conhecimento em en-US", () => {
-    afterEach(() => {
-        act(() => setLocale("pt-BR"));
-    });
-
-    it("mostra grupos e trechos em inglês, com vínculo, situação e detalhes", async () => {
+describe("Knowledge base labels", () => {
+    it("shows the groups and the entries with the link, the status and the details", async () => {
         serverWith(scenarioDefault());
-        setLocale("en-US");
         build();
 
-        expect(await screen.findByText("Políticas da loja")).toBeInTheDocument();
+        expect(await screen.findByText("Store policies")).toBeInTheDocument();
         expect(screen.getByText("Index not verified")).toBeInTheDocument();
         expect(screen.getByText("used by this agent")).toBeInTheDocument();
         expect(screen.getByText("not linked")).toBeInTheDocument();
@@ -636,23 +630,22 @@ describe("I18N-08: Base de conhecimento em en-US", () => {
         expect(within(groups).getByRole("columnheader", { name: "Version" })).toBeInTheDocument();
         expect(within(groups).getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
         expect(
-            within(groups).getByRole("button", { name: "Actions for Políticas da loja" }),
+            within(groups).getByRole("button", { name: "Actions for Store policies" }),
         ).toBeInTheDocument();
         expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
 
         const excerpts = await screen.findByRole("table", { name: "Group entries" });
         expect(within(excerpts).getByRole("columnheader", { name: "Entry" })).toBeInTheDocument();
         expect(within(excerpts).getByRole("columnheader", { name: "Details" })).toBeInTheDocument();
-        expect(screen.getByText("Entries · Políticas da loja")).toBeInTheDocument();
+        expect(screen.getByText("Entries · Store policies")).toBeInTheDocument();
         expect(screen.getByText("1 entry")).toBeInTheDocument();
         expect(screen.getByText(/characters · order 0 · v1/)).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "New entry" })).toBeInTheDocument();
     });
 
-    it("reindexa em inglês e mostra o relatório do índice", async () => {
+    it("reindexes and shows the index report", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
-        setLocale("en-US");
+        const server = serverWith(scenarioDefault());
         build();
 
         await screen.findByText("Index not verified");
@@ -662,17 +655,16 @@ describe("I18N-08: Base de conhecimento em en-US", () => {
         expect(await screen.findByText(/2 new/)).toBeInTheDocument();
         expect(screen.getByText(/3 embeddings generated/)).toBeInTheDocument();
         expect(
-            servidor.callsFor("POST", `/agents/${AGENTE}/knowledge/reindex`),
+            server.callsFor("POST", `/agents/${AGENT}/knowledge/reindex`),
         ).toHaveLength(1);
     });
 
-    it("valida o trecho em inglês antes de chamar a API", async () => {
+    it("validates the entry before calling the API", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
-        setLocale("en-US");
+        const server = serverWith(scenarioDefault());
         build();
 
-        await screen.findByText("Prazo de entrega");
+        await screen.findByText("Delivery deadline");
         await user.click(screen.getByRole("button", { name: "New entry" }));
         await waitForModalFocus();
         await user.click(screen.getByRole("button", { name: "Create entry" }));
@@ -680,18 +672,17 @@ describe("I18N-08: Base de conhecimento em en-US", () => {
         expect(await screen.findByText("enter the entry title")).toBeInTheDocument();
         expect(screen.getByText("enter the entry content")).toBeInTheDocument();
         expect(screen.getByText(/0 \/ 1000 characters/)).toBeInTheDocument();
-        expect(servidor.callsFor("POST", "/items")).toHaveLength(0);
+        expect(server.callsFor("POST", "/items")).toHaveLength(0);
     });
 
-    it("exclui o grupo em inglês com a consequência e a confirmação pelo nome", async () => {
+    it("deletes the group with the consequence and the confirmation by name", async () => {
         const user = userEvent.setup();
-        const servidor = serverWith(scenarioDefault());
-        setLocale("en-US");
+        const server = serverWith(scenarioDefault());
         build();
 
-        await screen.findByText("Políticas da loja");
+        await screen.findByText("Store policies");
         await user.click(
-            screen.getByRole("button", { name: "Actions for Políticas da loja" }),
+            screen.getByRole("button", { name: "Actions for Store policies" }),
         );
         await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
         await waitForModalFocus();
@@ -705,24 +696,23 @@ describe("I18N-08: Base de conhecimento em en-US", () => {
 
         const button = within(dialog).getByRole("button", { name: "Delete group" });
         expect(button).toBeDisabled();
-        await user.type(within(dialog).getByRole("textbox"), "Políticas da loja");
+        await user.type(within(dialog).getByRole("textbox"), "Store policies");
         await user.click(button);
 
         await waitFor(() =>
-            expect(servidor.callsFor("DELETE", "/knowledge/grupo-1")).toHaveLength(1),
+            expect(server.callsFor("DELETE", "/knowledge/group-1")).toHaveLength(1),
         );
-        expect(servidor.callsFor("DELETE", "/knowledge/grupo-1")[0]?.url).toContain(
+        expect(server.callsFor("DELETE", "/knowledge/group-1")[0]?.url).toContain(
             "force=true",
         );
     });
 
-    it("abre o formulário do trecho em inglês com as dicas do idioma", async () => {
+    it("opens the entry form with the hints", async () => {
         const user = userEvent.setup();
         serverWith(scenarioDefault());
-        setLocale("en-US");
         build();
 
-        await screen.findByText("Prazo de entrega");
+        await screen.findByText("Delivery deadline");
         await user.click(screen.getByRole("button", { name: "New entry" }));
         await waitForModalFocus();
 

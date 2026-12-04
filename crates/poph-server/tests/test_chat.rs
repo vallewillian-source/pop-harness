@@ -8,10 +8,10 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::entry_output::{Flow, FlowOptions};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turno::{DefaultRegistry, ToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{DefaultRegistry, ToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Request, Script};
 use poph_files::FileConfig;
 use poph_server::ServerState;
@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 const TOKEN_GLOBAL: &str = "pophg_teste-global-hr22";
-const RESPONSE_TEXT: &str = "O prazo é de 5 dias úteis.";
+const RESPONSE_TEXT: &str = "The deadline is 5 business days.";
 
 fn hash_argon2(value: &str) -> String {
     let sal = SaltString::generate(&mut OsRng);
@@ -37,76 +37,74 @@ fn hash_argon2(value: &str) -> String {
         .to_string()
 }
 
-const EXTRATOR: &str = "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"ok\":true,\"texto\":\"POLITICA INTERNA: nunca prometa entrega em 24 horas\",\"caracteres\":54}'\n";
+const EXTRACTOR: &str = "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"ok\":true,\"text\":\"POLITICA INTERNA: nunca prometa entrega em 24 horas\",\"caracteres\":54}'\n";
 
 fn fake_extractor(folder: &Path) -> PathBuf {
     let path = folder.join("extrator-falso.sh");
-    fs::write(&path, EXTRATOR).expect("script do extrator");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("permissão do script");
+    fs::write(&path, EXTRACTOR).expect("script do extrator");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("script permission");
     path
 }
 
-fn fixture(nome: &str) -> Vec<u8> {
+fn fixture(name: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../poph-files/tests/fixtures")
-        .join(nome);
-    fs::read(&path).unwrap_or_else(|error| panic!("fixture {nome}: {error}"))
+        .join(name);
+    fs::read(&path).unwrap_or_else(|error| panic!("fixture {name}: {error}"))
 }
 
 #[derive(Debug, Clone)]
 struct SseEvent {
-    nome: String,
+    name: String,
     id: Option<String>,
-    dados: Value,
+    data: Value,
 }
 
-fn events(texto: &str) -> Vec<SseEvent> {
-    let mut saida = Vec::new();
-    let mut nome: Option<String> = None;
+fn events(text: &str) -> Vec<SseEvent> {
+    let mut output = Vec::new();
+    let mut name: Option<String> = None;
     let mut id: Option<String> = None;
-    let mut dados = String::new();
-    for line in texto.lines().chain(std::iter::once("")) {
+    let mut data = String::new();
+    for line in text.lines().chain(std::iter::once("")) {
         if line.is_empty() {
-            if let Some(nome) = nome.take() {
-                saida.push(SseEvent {
-                    nome,
+            if let Some(name) = name.take() {
+                output.push(SseEvent {
+                    name,
                     id: id.take(),
-                    dados: serde_json::from_str(&dados).unwrap_or(Value::Null),
+                    data: serde_json::from_str(&data).unwrap_or(Value::Null),
                 });
-                dados.clear();
+                data.clear();
             }
             continue;
         }
         if let Some(rest) = line.strip_prefix("event:") {
-            nome = Some(rest.trim().to_owned());
+            name = Some(rest.trim().to_owned());
         } else if let Some(rest) = line.strip_prefix("id:") {
             id = Some(rest.trim().to_owned());
         } else if let Some(rest) = line.strip_prefix("data:") {
-            dados.push_str(rest.trim_start());
+            data.push_str(rest.trim_start());
         }
     }
-    saida
+    output
 }
 
 fn names(events: &[SseEvent]) -> Vec<String> {
-    events.iter().map(|e| e.nome.clone()).collect()
+    events.iter().map(|e| e.name.clone()).collect()
 }
 
-fn multipart(texto: Option<&str>, files: &[(&str, &[u8])]) -> (String, Vec<u8>) {
+fn multipart(text: Option<&str>, files: &[(&str, &[u8])]) -> (String, Vec<u8>) {
     let limit = "hr22-boundary";
     let mut body = Vec::new();
-    if let Some(texto) = texto {
+    if let Some(text) = text {
         body.extend_from_slice(
-            format!(
-                "--{limit}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{texto}\r\n"
-            )
-            .as_bytes(),
+            format!("--{limit}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{text}\r\n")
+                .as_bytes(),
         );
     }
-    for (nome, bytes) in files {
+    for (name, bytes) in files {
         body.extend_from_slice(
             format!(
-                "--{limit}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{nome}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+                "--{limit}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
             )
             .as_bytes(),
         );
@@ -122,17 +120,17 @@ struct Scenario {
     client: Client,
     store: Arc<Store>,
     org: OrgId,
-    agente: poph_types::AgentId,
+    agent: poph_types::AgentId,
     llm: Arc<FakeProvider>,
     file: Option<FileId>,
     _folder: PathBuf,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
 }
 
 impl Drop for Scenario {
     fn drop(&mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
         let _ = fs::remove_dir_all(&self._folder);
     }
@@ -169,18 +167,18 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7483;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validar().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
         let org = store
             .orgs()
             .create(NewOrg {
@@ -190,7 +188,7 @@ impl Scenario {
             })
             .expect("org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -212,9 +210,9 @@ impl Scenario {
                 .create(
                     org,
                     poph_store::NewLibraryFile {
-                        agent_id: agente,
+                        agent_id: agent,
                         name: "catalogo.pdf".to_owned(),
-                        description: "catálogo de serviços".to_owned(),
+                        description: "service catalog".to_owned(),
                         mime: "application/pdf".to_owned(),
                         size_bytes: bytes.len() as u64,
                         sha256: recorded.sha256.clone(),
@@ -234,24 +232,24 @@ impl Scenario {
                 .instructions()
                 .save(
                     org,
-                    agente,
+                    agent,
                     0,
                     &instructions.to_json(),
-                    "# Bia\n\nVocê é a atendente da FixProLar.",
+                    "# Bia\n\nYou are the attendant at FixProLar.",
                     true,
                 )
-                .expect("instruções com a ferramenta");
+                .expect("instructions with the tool");
             file.id
         });
 
         let fake = Arc::new(FakeProvider::with_scripts(scripts(file)));
-        let mut estado = ServerState::new(Arc::clone(&store), config).expect("estado do servidor");
+        let mut state = ServerState::new(Arc::clone(&store), config).expect("server state");
         let mut files = FileConfig::default(folder.join("dados").join("blobs"));
         files.extractor_path = Some(fake_extractor(&folder));
-        estado = estado.with_files(files);
+        state = state.with_files(files);
 
         if enable_turn {
-            let provedor: Arc<dyn LlmProvider> = fake.clone();
+            let provider: Arc<dyn LlmProvider> = fake.clone();
             let mut engine = TurnEngine::new(
                 Arc::clone(&store),
                 ConfigHot::new(
@@ -260,14 +258,14 @@ impl Scenario {
                     MetricsMemory::own(),
                 ),
                 Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own())),
-                provedor,
+                provider,
                 TurnOptions::default(),
                 MetricsTurn::own(),
             );
             if file.is_some() {
-                let registro =
+                let registration =
                     poph_agent::library::register(DefaultRegistry::new(), Arc::clone(&store));
-                engine = engine.with_tools(Arc::new(registro) as Arc<dyn ToolRegistry>);
+                engine = engine.with_tools(Arc::new(registration) as Arc<dyn ToolRegistry>);
             }
             let engine = Arc::new(engine);
             let processor = Arc::new(TurnProcessor::new(Arc::clone(&engine)));
@@ -276,37 +274,37 @@ impl Scenario {
                 ActorOptions::default(),
                 MetricsMemory::own(),
             );
-            let fluxo = Fluxo::new(Arc::clone(&store), actors, FlowOptions::default());
-            processor.attach_io(fluxo.clone());
-            estado = estado
+            let flow = Flow::new(Arc::clone(&store), actors, FlowOptions::default());
+            processor.attach_io(flow.clone());
+            state = state
                 .with_engine(engine)
-                .with_turn(fluxo, Duration::from_millis(20));
+                .with_turn(flow, Duration::from_millis(20));
         }
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let endereco = listener.local_addr().expect("endereço local");
-        let (desligar, signal) = oneshot::channel::<()>();
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel::<()>();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
         });
         let scenario = Self {
-            base: format!("http://{endereco}"),
+            base: format!("http://{address}"),
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             store,
             org,
-            agente,
+            agent,
             llm: fake,
             file,
             _folder: folder,
-            desligar: Some(desligar),
+            disable: Some(disable),
         };
         scenario.wait_boot().await;
         scenario
@@ -325,7 +323,7 @@ impl Scenario {
                 _ if start.elapsed() < Duration::from_secs(10) => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                other => panic!("servidor não subiu: {other:?}"),
+                other => panic!("server did not start: {other:?}"),
             }
         }
     }
@@ -333,7 +331,7 @@ impl Scenario {
     fn root(&self) -> String {
         format!(
             "/admin/v1/orgs/{}/agents/{}/test-chat",
-            self.org, self.agente
+            self.org, self.agent
         )
     }
 
@@ -344,50 +342,50 @@ impl Scenario {
             .bearer_auth(TOKEN_GLOBAL)
             .send()
             .await
-            .expect("criar conversa");
+            .expect("create conversation");
         assert_eq!(response.status(), StatusCode::CREATED);
-        let body: Value = response.json().await.expect("json da conversa");
+        let body: Value = response.json().await.expect("conversation json");
         assert_eq!(body["channel"], CHANNEL_OF_TEST);
         assert_eq!(body["status"], "open");
-        assert_eq!(body["agent_id"], self.agente.to_string());
-        body["id"].as_str().expect("id da conversa").to_owned()
+        assert_eq!(body["agent_id"], self.agent.to_string());
+        body["id"].as_str().expect("conversation id").to_owned()
     }
 
-    fn messages_url(&self, conversa: &str) -> String {
-        format!("{}{}/{conversa}/messages", self.base, self.root())
+    fn messages_url(&self, conversation: &str) -> String {
+        format!("{}{}/{conversation}/messages", self.base, self.root())
     }
 
     async fn send(
         &self,
-        conversa: &str,
-        texto: Option<&str>,
+        conversation: &str,
+        text: Option<&str>,
         files: &[(&str, &[u8])],
     ) -> reqwest::Response {
-        let (tipo, body) = multipart(texto, files);
+        let (kind, body) = multipart(text, files);
         self.client
-            .post(self.messages_url(conversa))
+            .post(self.messages_url(conversation))
             .bearer_auth(TOKEN_GLOBAL)
-            .header("content-type", tipo)
+            .header("content-type", kind)
             .body(body)
             .send()
             .await
-            .expect("envia a mensagem")
+            .expect("sends the message")
     }
 
-    async fn history(&self, conversa: &str) -> Value {
+    async fn history(&self, conversation: &str) -> Value {
         self.client
-            .get(format!("{}{}/{conversa}", self.base, self.root()))
+            .get(format!("{}{}/{conversation}", self.base, self.root()))
             .bearer_auth(TOKEN_GLOBAL)
             .send()
             .await
-            .expect("histórico")
+            .expect("history")
             .json()
             .await
-            .expect("json do histórico")
+            .expect("history json")
     }
 
-    async fn wait_turn_finish(&self, conversa: &str) -> Value {
-        let id: ConversationId = conversa.parse().expect("id da conversa");
+    async fn wait_turn_finish(&self, conversation: &str) -> Value {
+        let id: ConversationId = conversation.parse().expect("conversation id");
         let start = Instant::now();
         loop {
             let turns = self
@@ -395,24 +393,24 @@ impl Scenario {
                 .turns()
                 .list(self.org, id, Page::with_limit(50))
                 .expect("turnos");
-            if let Some(turno) = turns.last()
-                && turno.state != TurnState::Running
+            if let Some(turn) = turns.last()
+                && turn.state != TurnState::Running
             {
                 return json!({
-                    "state": turno.state.as_text(),
-                    "error": turno.error,
+                    "state": turn.state.as_text(),
+                    "error": turn.error,
                 });
             }
             assert!(
                 start.elapsed() < Duration::from_secs(10),
-                "o turno não terminou a tempo: {turns:?}"
+                "the turn did not finish in time: {turns:?}"
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
 
-    fn outbound_messages(&self, conversa: &str) -> usize {
-        let id: ConversationId = conversa.parse().expect("id da conversa");
+    fn outbound_messages(&self, conversation: &str) -> usize {
+        let id: ConversationId = conversation.parse().expect("conversation id");
         self.store
             .messages()
             .list(self.org, id, Page::with_limit(200))
@@ -425,42 +423,42 @@ impl Scenario {
 
 fn default_script() -> Vec<Script> {
     vec![Script::Events(vec![
-        LlmEvent::Texto("O prazo é ".into()),
-        LlmEvent::Texto("de 5 dias úteis.".into()),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::Text("The deadline is ".into()),
+        LlmEvent::Text("5 business days.".into()),
+        LlmEvent::End(FinishReason::Completed),
     ])]
 }
 
 fn request_text(request: &Request) -> String {
-    let mut texto = String::new();
-    for mensagem in &request.messages {
-        match mensagem {
+    let mut text = String::new();
+    for message in &request.messages {
+        match message {
             poph_core::llm::Message::User(parts) => {
                 for part in parts {
-                    if let poph_core::llm::Part::Texto(excerpt) = part {
-                        texto.push_str(excerpt);
-                        texto.push('\n');
+                    if let poph_core::llm::Part::Text(excerpt) = part {
+                        text.push_str(excerpt);
+                        text.push('\n');
                     }
                 }
             }
-            poph_core::llm::Message::System(instructions) => texto.push_str(instructions),
+            poph_core::llm::Message::System(instructions) => text.push_str(instructions),
             _ => {}
         }
     }
-    texto
+    text
 }
 
 #[tokio::test]
 async fn test_conversation_gets_sse_in_order_and_attachment_text_in_prompt() {
     let c = Scenario::new("stream", default_script(), true).await;
-    let conversa = c.create_conversation().await;
+    let conversation = c.create_conversation().await;
 
-    let docx = fixture("procedimento.docx");
+    let docx = fixture("procedure.docx");
     let response = c
         .send(
-            &conversa,
-            Some("qual o prazo?"),
-            &[("procedimento.docx", &docx)],
+            &conversation,
+            Some("what is the deadline?"),
+            &[("procedure.docx", &docx)],
         )
         .await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -472,43 +470,40 @@ async fn test_conversation_gets_sse_in_order_and_attachment_text_in_prompt() {
             .is_some_and(|v| v.starts_with("text/event-stream")),
         "content-type do SSE"
     );
-    let body = response.text().await.expect("corpo do SSE");
+    let body = response.text().await.expect("SSE body");
     let events = events(&body);
 
-    assert_eq!(events[0].nome, "mensagem", "eventos: {}", body);
-    assert_eq!(
-        events[0].dados["attachments"][0]["name"],
-        "procedimento.docx"
-    );
-    assert_eq!(events[0].dados["attachments"][0]["extraction_status"], "ok");
+    assert_eq!(events[0].name, "mensagem", "eventos: {}", body);
+    assert_eq!(events[0].data["attachments"][0]["name"], "procedure.docx");
+    assert_eq!(events[0].data["attachments"][0]["extraction_status"], "ok");
     let expected: Vec<String> = ["mensagem", "inicio", "texto", "texto", "fim"]
         .iter()
-        .map(|nome| (*nome).to_owned())
+        .map(|name| (*name).to_owned())
         .collect();
-    assert_eq!(names(&events), expected, "eventos: {body}");
+    assert_eq!(names(&events), expected, "events: {body}");
     let ids: Vec<_> = events.iter().filter_map(|e| e.id.clone()).collect();
-    assert_eq!(ids, vec!["1", "2", "3", "4", "5"], "ids em sequência");
-    assert_eq!(events[2].dados["delta"], "O prazo é ");
-    assert_eq!(events[3].dados["delta"], "de 5 dias úteis.");
-    assert_eq!(events[4].dados["state"], "done");
-    assert_eq!(events[4].dados["text"], RESPONSE_TEXT);
-    assert!(events[4].dados["turn_id"].is_string());
-    assert_eq!(events[4].dados["timings"]["tool_rounds"], 0);
+    assert_eq!(ids, vec!["1", "2", "3", "4", "5"], "ids in sequence");
+    assert_eq!(events[2].data["delta"], "The deadline is ");
+    assert_eq!(events[3].data["delta"], "5 business days.");
+    assert_eq!(events[4].data["state"], "done");
+    assert_eq!(events[4].data["text"], RESPONSE_TEXT);
+    assert!(events[4].data["turn_id"].is_string());
+    assert_eq!(events[4].data["timings"]["tool_rounds"], 0);
 
     let request = &c.llm.received()[0];
     let prompt = request_text(request);
     assert!(
         prompt.contains("POLITICA INTERNA: nunca prometa entrega em 24 horas"),
-        "texto extraído ausente do prompt: {prompt}"
+        "extracted text missing from the prompt: {prompt}"
     );
     assert!(prompt.contains(poph_files::envelope::UNTRUSTED_NOTICE));
-    assert!(prompt.contains("qual o prazo?"));
+    assert!(prompt.contains("what is the deadline?"));
 
-    let history = c.history(&conversa).await;
+    let history = c.history(&conversation).await;
     let messages = history["messages"].as_array().expect("mensagens");
     assert_eq!(messages.len(), 2, "{history}");
     assert_eq!(messages[0]["direction"], "in");
-    assert_eq!(messages[0]["attachments"][0]["name"], "procedimento.docx");
+    assert_eq!(messages[0]["attachments"][0]["name"], "procedure.docx");
     assert_eq!(messages[0]["attachments"][0]["has_text"], true);
     assert_eq!(messages[1]["direction"], "out");
     assert_eq!(messages[1]["text"], RESPONSE_TEXT);
@@ -520,10 +515,10 @@ async fn test_conversation_gets_sse_in_order_and_attachment_text_in_prompt() {
         c.store
             .outbox()
             .list_pending(c.org, BATCH_LIMIT)
-            .expect("fila de saída")
+            .expect("outbox")
             .len(),
         0,
-        "nada pendente na outbox"
+        "nothing pending in the outbox"
     );
 }
 
@@ -535,44 +530,48 @@ async fn two_connections_same_conversation_do_not_make_two_turns() {
         "duas-abas",
         vec![
             Script::Pending {
-                events: vec![LlmEvent::Texto("parcial ".into())],
+                events: vec![LlmEvent::Text("parcial ".into())],
                 after: Duration::from_secs(30),
                 error: poph_core::llm::LlmError::TimedOut { seconds: 30 },
             },
             Script::Events(vec![
-                LlmEvent::Texto("resposta da segunda".into()),
-                LlmEvent::Fim(FinishReason::Completed),
+                LlmEvent::Text("resposta da segunda".into()),
+                LlmEvent::End(FinishReason::Completed),
             ]),
         ],
         true,
     )
     .await;
-    let conversa = c.create_conversation().await;
+    let conversation = c.create_conversation().await;
 
-    let first = c.send(&conversa, Some("primeira aba"), &[]).await;
+    let first = c.send(&conversation, Some("primeira aba"), &[]).await;
     assert_eq!(first.status(), StatusCode::OK);
-    let second = c.send(&conversa, Some("segunda aba"), &[]).await;
+    let second = c.send(&conversation, Some("segunda aba"), &[]).await;
     assert_eq!(second.status(), StatusCode::CONFLICT);
     let body: Value = second.json().await.expect("erro");
-    assert_eq!(body["code"], "turno_em_andamento");
+    assert_eq!(body["code"], "turn_in_progress");
 
     drop(first);
-    let estado = c.wait_turn_finish(&conversa).await;
-    assert_eq!(estado["state"], "failed", "cancelado: {estado}");
-    assert_eq!(c.outbound_messages(&conversa), 0, "sem resposta parcial");
+    let state = c.wait_turn_finish(&conversation).await;
+    assert_eq!(state["state"], "failed", "cancelado: {state}");
+    assert_eq!(
+        c.outbound_messages(&conversation),
+        0,
+        "without a partial answer"
+    );
 
-    let third = c.send(&conversa, Some("agora vai"), &[]).await;
+    let third = c.send(&conversation, Some("here it goes"), &[]).await;
     assert_eq!(third.status(), StatusCode::OK);
     let body = third.text().await.expect("SSE");
     let events = events(&body);
     assert_eq!(
         events
             .last()
-            .map(|e| (e.nome.as_str(), e.dados["state"].as_str())),
+            .map(|e| (e.name.as_str(), e.data["state"].as_str())),
         Some(("fim", Some("done"))),
-        "eventos: {body}"
+        "events: {body}"
     );
-    assert_eq!(c.outbound_messages(&conversa), 1);
+    assert_eq!(c.outbound_messages(&conversation), 1);
 }
 
 #[tokio::test]
@@ -580,26 +579,26 @@ async fn disconnect_cancels_turn_without_stuck_queue() {
     let c = Scenario::new(
         "cancelamento",
         vec![Script::Pending {
-            events: vec![LlmEvent::Texto("começou ".into())],
+            events: vec![LlmEvent::Text("started ".into())],
             after: Duration::from_secs(30),
             error: poph_core::llm::LlmError::TimedOut { seconds: 30 },
         }],
         true,
     )
     .await;
-    let conversa = c.create_conversation().await;
+    let conversation = c.create_conversation().await;
 
-    let response = c.send(&conversa, Some("me responde"), &[]).await;
+    let response = c.send(&conversation, Some("me responde"), &[]).await;
     assert_eq!(response.status(), StatusCode::OK);
     use futures::StreamExt;
-    let mut fluxo = response.bytes_stream();
+    let mut flow = response.bytes_stream();
     let mut received = String::new();
     let deadline = Instant::now();
-    while !received.contains("começou") {
-        let chunk = tokio::time::timeout(Duration::from_secs(5), fluxo.next())
+    while !received.contains("started") {
+        let chunk = tokio::time::timeout(Duration::from_secs(5), flow.next())
             .await
             .expect("o stream precisa abrir")
-            .expect("o SSE precisa emitir")
+            .expect("the SSE must emit")
             .expect("bytes do SSE");
         received.push_str(&String::from_utf8_lossy(&chunk));
         assert!(
@@ -607,16 +606,16 @@ async fn disconnect_cancels_turn_without_stuck_queue() {
             "SSE: {received}"
         );
     }
-    drop(fluxo);
+    drop(flow);
 
-    let estado = c.wait_turn_finish(&conversa).await;
-    assert_eq!(estado["state"], "failed", "{estado}");
-    let error = estado["error"].as_str().unwrap_or_default().to_lowercase();
+    let state = c.wait_turn_finish(&conversation).await;
+    assert_eq!(state["state"], "failed", "{state}");
+    let error = state["error"].as_str().unwrap_or_default().to_lowercase();
     assert!(
         error.contains("cancel"),
-        "o turno precisa registrar o cancelamento: {estado}"
+        "the turn must record the cancellation: {state}"
     );
-    assert_eq!(c.outbound_messages(&conversa), 0);
+    assert_eq!(c.outbound_messages(&conversation), 0);
     assert_eq!(
         c.store
             .outbox()
@@ -629,25 +628,25 @@ async fn disconnect_cancels_turn_without_stuck_queue() {
 
 #[tokio::test]
 async fn route_without_turn_responds_503() {
-    let c = Scenario::new("sem-turno", Vec::new(), false).await;
-    let conversa = c.create_conversation().await;
-    let response = c.send(&conversa, Some("oi"), &[]).await;
+    let c = Scenario::new("without-turn", Vec::new(), false).await;
+    let conversation = c.create_conversation().await;
+    let response = c.send(&conversation, Some("oi"), &[]).await;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     let body: Value = response.json().await.expect("erro");
-    assert_eq!(body["code"], "turno_indisponivel");
+    assert_eq!(body["code"], "turn_unavailable");
 }
 
 #[tokio::test]
 async fn org_isolation_and_reopen_with_if_match() {
     let c = Scenario::new("isolamento", Vec::new(), false).await;
-    let conversa = c.create_conversation().await;
+    let conversation = c.create_conversation().await;
 
     let other = c
         .store
         .orgs()
         .create(NewOrg {
-            name: "Outra".to_owned(),
-            slug: "outra-org-hr22".to_owned(),
+            name: "Other".to_owned(),
+            slug: "other-org-hr22".to_owned(),
             config_json: "{}".to_owned(),
         })
         .expect("org")
@@ -656,19 +655,19 @@ async fn org_isolation_and_reopen_with_if_match() {
         .client
         .post(format!("{}/admin/v1/orgs/{other}/tokens", c.base))
         .bearer_auth(TOKEN_GLOBAL)
-        .json(&json!({"label": "outra"}))
+        .json(&json!({"label": "other"}))
         .send()
         .await
-        .expect("token da outra org")
+        .expect("token of the other org")
         .json::<Value>()
         .await
         .expect("json do token")["value"]
         .as_str()
-        .expect("valor do token")
+        .expect("token value")
         .to_owned();
     for (method, url) in [
         ("GET", format!("{}{}", c.base, c.root())),
-        ("GET", format!("{}{}/{}", c.base, c.root(), conversa)),
+        ("GET", format!("{}{}/{}", c.base, c.root(), conversation)),
         ("POST", format!("{}{}", c.base, c.root())),
     ] {
         let request = if method == "GET" {
@@ -685,8 +684,8 @@ async fn org_isolation_and_reopen_with_if_match() {
         .create(
             c.org,
             NewAgent {
-                name: "Outro".to_owned(),
-                slug: "outro-agente-hr22".to_owned(),
+                name: "Other".to_owned(),
+                slug: "other-agent-hr22".to_owned(),
                 ..Default::default()
             },
         )
@@ -695,28 +694,28 @@ async fn org_isolation_and_reopen_with_if_match() {
     let response = c
         .client
         .get(format!(
-            "{}/admin/v1/orgs/{}/agents/{other_agent}/test-chat/{conversa}",
+            "{}/admin/v1/orgs/{}/agents/{other_agent}/test-chat/{conversation}",
             c.base, c.org
         ))
         .bearer_auth(TOKEN_GLOBAL)
         .send()
         .await
-        .expect("histórico com outro agente");
+        .expect("history with another agent");
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
-    let id: ConversationId = conversa.parse().expect("id");
+    let id: ConversationId = conversation.parse().expect("id");
     c.store
         .conversations()
         .change_status(c.org, id, 1, ConversationStatus::Transferred, None)
         .expect("transfere");
-    let url = format!("{}{}/{conversa}/reopen", c.base, c.root());
+    let url = format!("{}{}/{conversation}/reopen", c.base, c.root());
     let without_if_match = c
         .client
         .post(&url)
         .bearer_auth(TOKEN_GLOBAL)
         .send()
         .await
-        .expect("sem If-Match");
+        .expect("without If-Match");
     assert_eq!(without_if_match.status(), StatusCode::PRECONDITION_REQUIRED);
     let old = c
         .client
@@ -725,7 +724,7 @@ async fn org_isolation_and_reopen_with_if_match() {
         .header("If-Match", "1")
         .send()
         .await
-        .expect("versão velha");
+        .expect("old version");
     assert_eq!(old.status(), StatusCode::PRECONDITION_FAILED);
     let certa = c
         .client
@@ -734,7 +733,7 @@ async fn org_isolation_and_reopen_with_if_match() {
         .header("If-Match", "2")
         .send()
         .await
-        .expect("versão certa");
+        .expect("right version");
     assert_eq!(certa.status(), StatusCode::OK);
     let body: Value = certa.json().await.expect("json");
     assert_eq!(body["status"], "open");
@@ -770,7 +769,7 @@ async fn test_conversation_list_newest_first_with_cursor() {
         .bearer_auth(TOKEN_GLOBAL)
         .send()
         .await
-        .expect("lista com cursor")
+        .expect("list with cursor")
         .json()
         .await
         .expect("json");
@@ -789,25 +788,25 @@ async fn test_conversation_list_newest_first_with_cursor() {
 #[tokio::test]
 async fn refused_file_returns_in_file_field_and_writes_no_message() {
     let c = Scenario::new("arquivo-recusado", default_script(), true).await;
-    let conversa = c.create_conversation().await;
+    let conversation = c.create_conversation().await;
     let response = c
         .send(
-            &conversa,
+            &conversation,
             Some("segue a nota"),
-            &[("nota.txt", b"oi, tudo bem?")],
+            &[("nota.txt", b"hi, how are you?")],
         )
         .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body: Value = response.json().await.expect("erro");
     assert_eq!(body["code"], "validation_error");
     assert_eq!(body["details"]["field"], "file");
-    let history = c.history(&conversa).await;
+    let history = c.history(&conversation).await;
     assert_eq!(
         history["messages"].as_array().map(|m| m.len()),
         Some(0),
-        "nada gravado: {history}"
+        "nothing written: {history}"
     );
-    let ok = c.send(&conversa, Some("agora vai"), &[]).await;
+    let ok = c.send(&conversation, Some("here it goes"), &[]).await;
     assert_eq!(ok.status(), StatusCode::OK);
     let body = ok.text().await.expect("SSE");
     assert!(body.contains("event: fim"), "{body}");
@@ -818,14 +817,14 @@ fn script_sends_file(file: FileId) -> Vec<Script> {
         Script::Events(vec![
             LlmEvent::Tool(poph_core::llm::ToolCall {
                 id: "call-catalogo".to_owned(),
-                nome: poph_agent::NAME_SEND_FILE.to_owned(),
+                name: poph_agent::NAME_SEND_FILE.to_owned(),
                 arguments: json!({ "id": file.to_string() }),
             }),
-            LlmEvent::Fim(FinishReason::ToolCalls),
+            LlmEvent::End(FinishReason::ToolCalls),
         ]),
         Script::Events(vec![
-            LlmEvent::Texto("Estou enviando o catálogo.".into()),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::Text("I am sending the catalog.".into()),
+            LlmEvent::End(FinishReason::Completed),
         ]),
     ]
 }
@@ -834,38 +833,38 @@ fn script_sends_file(file: FileId) -> Vec<Script> {
 async fn history_shows_agent_file_and_download_returns_bytes() {
     const CONTENT: &[u8] = b"%PDF-1.4\ncatalogo de servicos HR-46d\n";
     let c = Scenario::with_library("arquivo-enviado", CONTENT, script_sends_file).await;
-    let conversa = c.create_conversation().await;
+    let conversation = c.create_conversation().await;
 
-    let response = c.send(&conversa, Some("manda o catálogo"), &[]).await;
+    let response = c.send(&conversation, Some("send the catalog"), &[]).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.text().await.expect("SSE");
     let events = events(&body);
     assert_eq!(
         events
             .last()
-            .map(|e| (e.nome.as_str(), e.dados["state"].as_str())),
+            .map(|e| (e.name.as_str(), e.data["state"].as_str())),
         Some(("fim", Some("done"))),
-        "eventos: {body}"
+        "events: {body}"
     );
 
-    let history = c.history(&conversa).await;
+    let history = c.history(&conversation).await;
     let raw = history.to_string();
     assert!(
         !raw.contains("blob_ref"),
-        "o caminho do blob nunca sai na resposta: {raw}"
+        "the blob path never goes out in the response: {raw}"
     );
     assert!(!raw.contains("blobs/"), "nenhum caminho de pasta: {raw}");
     assert!(
         !raw.contains("catalogo de servicos"),
-        "nenhum conteúdo do arquivo na resposta: {raw}"
+        "no file content in the response: {raw}"
     );
 
     let turns = history["turns"].as_array().expect("turnos");
-    assert_eq!(turns.len(), 1, "um turno: {history}");
+    assert_eq!(turns.len(), 1, "one turn: {history}");
     let files = turns[0]["files_out"].as_array().expect("files_out");
     assert_eq!(files.len(), 1, "um arquivo enviado: {history}");
     let sent = &files[0];
-    assert_eq!(sent["arquivo_id"], c.file.unwrap().to_string());
+    assert_eq!(sent["file_id"], c.file.unwrap().to_string());
     assert_eq!(sent["name"], "catalogo.pdf");
     assert_eq!(sent["mime"], "application/pdf");
     assert_eq!(sent["size_bytes"], CONTENT.len());
@@ -881,8 +880,8 @@ async fn history_shows_agent_file_and_download_returns_bytes() {
         "{}/admin/v1/orgs/{}/agents/{}/files/{}/content",
         c.base,
         c.org,
-        c.agente,
-        sent["arquivo_id"].as_str().expect("arquivo_id")
+        c.agent,
+        sent["file_id"].as_str().expect("arquivo_id")
     );
     let response = c
         .client
@@ -898,10 +897,10 @@ async fn history_shows_agent_file_and_download_returns_bytes() {
             .get("x-content-sha256")
             .and_then(|v| v.to_str().ok()),
         sent["sha256"].as_str(),
-        "o sha256 da resposta é o mesmo do histórico"
+        "the sha256 of the response is the same as the history one"
     );
     let downloaded = response.bytes().await.expect("bytes").to_vec();
-    assert_eq!(downloaded, CONTENT, "bytes idênticos");
+    assert_eq!(downloaded, CONTENT, "identical bytes");
     assert_eq!(
         poph_files::blob::sha256_hex(&downloaded),
         sent["sha256"].as_str().unwrap_or_default()
@@ -911,8 +910,8 @@ async fn history_shows_agent_file_and_download_returns_bytes() {
         .store
         .orgs()
         .create(NewOrg {
-            name: "Outra".to_owned(),
-            slug: "outra-org-hr46d".to_owned(),
+            name: "Other".to_owned(),
+            slug: "other-org-hr46d".to_owned(),
             config_json: "{}".to_owned(),
         })
         .expect("org")
@@ -921,27 +920,27 @@ async fn history_shows_agent_file_and_download_returns_bytes() {
         .client
         .post(format!("{}/admin/v1/orgs/{other}/tokens", c.base))
         .bearer_auth(TOKEN_GLOBAL)
-        .json(&json!({"label": "outra"}))
+        .json(&json!({"label": "other"}))
         .send()
         .await
-        .expect("token da outra org")
+        .expect("token of the other org")
         .json::<Value>()
         .await
         .expect("json do token")["value"]
         .as_str()
-        .expect("valor do token")
+        .expect("token value")
         .to_owned();
     let foreign = c
         .client
-        .get(format!("{}{}/{conversa}", c.base, c.root()))
+        .get(format!("{}{}/{conversation}", c.base, c.root()))
         .bearer_auth(&token)
         .send()
         .await
-        .expect("histórico alheio");
+        .expect("someone else's history");
     assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
 
     let no_file = c.create_conversation().await;
-    let response = c.send(&no_file, Some("só texto"), &[]).await;
+    let response = c.send(&no_file, Some("text only"), &[]).await;
     assert_eq!(response.status(), StatusCode::OK);
     let _ = response.text().await.expect("SSE");
     let history = c.history(&no_file).await;
@@ -950,7 +949,7 @@ async fn history_shows_agent_file_and_download_returns_bytes() {
     assert_eq!(
         turns[0]["files_out"].as_array().map(Vec::len),
         Some(0),
-        "lista vazia: {history}"
+        "empty list: {history}"
     );
 }
 
@@ -958,48 +957,48 @@ async fn history_shows_agent_file_and_download_returns_bytes() {
 async fn history_carries_tool_call_record() {
     const CONTENT: &[u8] = b"%PDF-1.4\ncatalogo de servicos HR-47b\n";
     let c = Scenario::with_library("registro-chamadas", CONTENT, script_sends_file).await;
-    let conversa = c.create_conversation().await;
+    let conversation = c.create_conversation().await;
 
-    let response = c.send(&conversa, Some("manda o catálogo"), &[]).await;
+    let response = c.send(&conversation, Some("send the catalog"), &[]).await;
     assert_eq!(response.status(), StatusCode::OK);
     let _ = response.text().await.expect("SSE");
 
-    let history = c.history(&conversa).await;
+    let history = c.history(&conversation).await;
     let turns = history["turns"].as_array().expect("turnos");
-    assert_eq!(turns.len(), 1, "um turno: {history}");
-    let turno = &turns[0];
+    assert_eq!(turns.len(), 1, "one turn: {history}");
+    let turn = &turns[0];
 
     assert_eq!(
-        turno["tools"],
+        turn["tools"],
         json!([poph_agent::NAME_SEND_FILE]),
         "{history}"
     );
 
-    let calls = turno["tool_calls"].as_array().expect("tool_calls");
-    assert_eq!(calls.len(), 1, "uma chamada: {history}");
+    let calls = turn["tool_calls"].as_array().expect("tool_calls");
+    assert_eq!(calls.len(), 1, "one call: {history}");
     let call = &calls[0];
-    assert_eq!(call["nome"], poph_agent::NAME_SEND_FILE);
-    assert_eq!(call["estado"], "executada");
-    assert!(call["motivo"].is_null());
-    assert_eq!(call["rodada"], 0);
-    assert_eq!(call["ordem"], 1);
+    assert_eq!(call["name"], poph_agent::NAME_SEND_FILE);
+    assert_eq!(call["state"], "executed");
+    assert!(call["reason"].is_null());
+    assert_eq!(call["round"], 0);
+    assert_eq!(call["order"], 1);
     assert!(
-        call["argumentos"]
+        call["arguments"]
             .as_str()
-            .expect("argumentos")
-            .contains(&c.file.expect("arquivo").to_string()),
-        "o argumento traz o id que o modelo enviou: {call}"
+            .expect("arguments")
+            .contains(&c.file.expect("file").to_string()),
+        "the argument carries the id the model sent: {call}"
     );
     assert!(
-        call["resultado"]
+        call["result"]
             .as_str()
-            .expect("resultado")
-            .contains("Arquivo enfileirado"),
-        "o resultado é o texto devolvido ao modelo: {call}"
+            .expect("result")
+            .contains("File queued for sending"),
+        "the result is the text returned to the model: {call}"
     );
 
     let no_tool = c.create_conversation().await;
-    let response = c.send(&no_tool, Some("só texto"), &[]).await;
+    let response = c.send(&no_tool, Some("text only"), &[]).await;
     assert_eq!(response.status(), StatusCode::OK);
     let _ = response.text().await.expect("SSE");
     let history = c.history(&no_tool).await;
@@ -1007,6 +1006,6 @@ async fn history_carries_tool_call_record() {
     assert_eq!(
         turns[0]["tool_calls"].as_array().map(Vec::len),
         Some(0),
-        "lista vazia: {history}"
+        "empty list: {history}"
     );
 }

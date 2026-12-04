@@ -17,25 +17,25 @@ use crate::auth::ORG_PREFIX;
 use crate::error::{ApiError, id_from_url as parse_path_id};
 use crate::state::ServerState;
 
-#[doc = " Token na resposta da API (nunca traz o segredo)."]
+#[doc = " Token in the API response (it never brings the secret)."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct TokenJson {
     #[doc = " Id (UUID v7)."]
     pub id: String,
-    #[doc = " Org dona (`null` para token global)."]
+    #[doc = " Owning org (`null` for a global token)."]
     pub org_id: Option<String>,
-    #[doc = " Rótulo."]
+    #[doc = " Label."]
     pub label: String,
-    #[doc = " `active` ou `revoked`."]
+    #[doc = " `active` or `revoked`."]
     pub status: String,
-    #[doc = " Criação (ms)."]
+    #[doc = " Creation (ms)."]
     pub created_at: i64,
-    #[doc = " Revogação (ms), quando houve."]
+    #[doc = " Revocation (ms), when there was one."]
     pub revoked_at: Option<i64>,
 }
 
 impl TokenJson {
-    fn de(token: &TokenAdmin) -> Self {
+    fn of(token: &TokenAdmin) -> Self {
         Self {
             id: token.id.to_string(),
             org_id: token.org_id.map(|org| org.to_string()),
@@ -51,21 +51,21 @@ impl TokenJson {
     }
 }
 
-#[doc = " Corpo de criação de token."]
+#[doc = " Token creation body."]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-#[schema(as = CriarToken)]
+#[schema(as = CreateToken)]
 pub struct CreateToken {
-    #[doc = " Rótulo para reconhecer o token (1 a 80 caracteres)."]
+    #[doc = " Label to recognize the token (1 to 80 characters)."]
     pub label: String,
 }
 
-#[doc = " Resposta da criação: o token e o valor em claro (só aparece aqui)."]
+#[doc = " Creation response: the token and the clear value (it only appears here)."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = TokenCriadoJson)]
+#[schema(as = TokenCreatedJson)]
 pub struct TokenCreatedJson {
-    #[doc = " O registro criado (sem segredo)."]
+    #[doc = " The created record (without the secret)."]
     pub token: TokenJson,
-    #[doc = " Valor do token, no formato `poph_<uuid>_<segredo>`. **Só aparece nesta resposta.**"]
+    #[doc = " Token value, in the `poph_<uuid>_<secret>` format. **It only appears in this response.**"]
     pub value: String,
 }
 
@@ -80,16 +80,16 @@ pub struct TokenPath {
     get,
     path = "/admin/v1/orgs/{org_id}/tokens",
     tag = "tokens",
-    operation_id = "tokens_listar",
+    operation_id = "tokens_list",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
-        ("limit" = Option<u32>, Query, description = "Registros por página (1 a 200)"),
-        ("cursor" = Option<String>, Query, description = "Último id da página anterior")
+        ("org_id" = String, Path, description = "Org id"),
+        ("limit" = Option<u32>, Query, description = "Records per page (1 to 200)"),
+        ("cursor" = Option<String>, Query, description = "Last id of the previous page")
     ),
     responses(
-        (status = 200, description = "Página de tokens", body = ListJson<TokenJson>),
-        (status = 403, description = "Org de outro token", body = crate::error::ErrorResponse)
+        (status = 200, description = "Page of tokens", body = ListJson<TokenJson>),
+        (status = 403, description = "Org of another token", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn list(
@@ -102,24 +102,24 @@ pub async fn list(
     identity.require_org(org)?;
     let page = query.page()?;
     let tokens = state.store.tokens().list(org, page)?;
-    let items: Vec<TokenJson> = tokens.iter().map(TokenJson::de).collect();
+    let items: Vec<TokenJson> = tokens.iter().map(TokenJson::of).collect();
     let next_cursor = next_cursor(&items, page.limit, |item| item.id.clone());
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[doc = " `POST /admin/v1/orgs/{org_id}/tokens` (só token global)."]
+#[doc = " `POST /admin/v1/orgs/{org_id}/tokens` (global token only)."]
 #[utoipa::path(
     post,
     path = "/admin/v1/orgs/{org_id}/tokens",
     tag = "tokens",
-    operation_id = "tokens_criar",
+    operation_id = "tokens_create",
     security(("bearer" = [])),
-    params(("org_id" = String, Path, description = "Id da org")),
+    params(("org_id" = String, Path, description = "Org id")),
     request_body = CreateToken,
     responses(
-        (status = 201, description = "Token criado (valor aparece só aqui)", body = TokenCreatedJson),
-        (status = 403, description = "Só token global cria token", body = crate::error::ErrorResponse),
-        (status = 404, description = "Org não encontrada", body = crate::error::ErrorResponse)
+        (status = 201, description = "Token created (the value appears only here)", body = TokenCreatedJson),
+        (status = 403, description = "Only a global token creates a token", body = crate::error::ErrorResponse),
+        (status = 404, description = "Org not found", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn create(
@@ -132,10 +132,7 @@ pub async fn create(
     identity.require_global()?;
     let label = body.label.trim();
     if label.is_empty() || label.chars().count() > 80 {
-        return Err(ApiError::validation(
-            "label",
-            "deve ter de 1 a 80 caracteres",
-        ));
+        return Err(ApiError::validation("label", "must be 1 to 80 characters"));
     }
     state.store.orgs().get(org)?;
     let secret = generate_secret();
@@ -153,7 +150,7 @@ pub async fn create(
     Ok((
         StatusCode::CREATED,
         Json(TokenCreatedJson {
-            token: TokenJson::de(&token),
+            token: TokenJson::of(&token),
             value,
         }),
     ))
@@ -164,15 +161,15 @@ pub async fn create(
     get,
     path = "/admin/v1/orgs/{org_id}/tokens/{token_id}",
     tag = "tokens",
-    operation_id = "tokens_mostrar",
+    operation_id = "tokens_show",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
+        ("org_id" = String, Path, description = "Org id"),
         ("token_id" = String, Path, description = "Id do token")
     ),
     responses(
         (status = 200, description = "Token", body = TokenJson),
-        (status = 404, description = "Token não encontrado", body = crate::error::ErrorResponse)
+        (status = 404, description = "Token not found", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn show(
@@ -184,23 +181,23 @@ pub async fn show(
     let token = parse_path_id::<AdminTokenId>(&path.token_id)?;
     identity.require_org(org)?;
     let record = state.store.tokens().get(org, token)?;
-    Ok(Json(TokenJson::de(&record)))
+    Ok(Json(TokenJson::of(&record)))
 }
 
-#[doc = " `DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revoga (só token global)."]
+#[doc = " `DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revokes (global token only)."]
 #[utoipa::path(
     delete,
     path = "/admin/v1/orgs/{org_id}/tokens/{token_id}",
     tag = "tokens",
-    operation_id = "tokens_revogar",
+    operation_id = "tokens_revoke",
     security(("bearer" = [])),
     params(
-        ("org_id" = String, Path, description = "Id da org"),
+        ("org_id" = String, Path, description = "Org id"),
         ("token_id" = String, Path, description = "Id do token")
     ),
     responses(
-        (status = 204, description = "Token revogado"),
-        (status = 403, description = "Só token global revoga", body = crate::error::ErrorResponse)
+        (status = 204, description = "Token revoked"),
+        (status = 403, description = "Only a global token revokes", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn revoke(
@@ -240,7 +237,7 @@ fn generate_hash(value: &str) -> Result<String, ApiError> {
         .hash_password(value.as_bytes(), &salt)
         .map(|hash| hash.to_string())
         .map_err(|error| {
-            tracing::error!(error = %error, "falha ao gerar o hash do token");
+            tracing::error!(error = %error, "failed to generate the token hash");
             ApiError::internal()
         })
 }

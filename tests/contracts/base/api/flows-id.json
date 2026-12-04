@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "body": {
+    "id": "<uuid>",
+    "slug": "schedule_visit",
+    "name": "Schedule visit",
+    "description": "Schedules the technical visit",
+    "status": "active",
+    "current_revision": 2,
+    "version": 3,
+    "draft_source": "# Example 1 — the simplest possible: two steps and two ends, no decision.\n# It shows the minimal shape of a valid flow.\nflow(\n    id = \"schedule_visit\",\n    name = \"Schedule a visit\",\n    description = \"Books a technical visit at the customer's address.\",\n    start = \"collect\",\n    trigger = trigger(\n        when = \"The customer wants to book, reschedule or cancel a technical visit.\",\n        not_when = \"The customer only wants to know the price or the deadline, without asking for a visit.\",\n        examples = [\"I wanted to book a visit\", \"can you come here tomorrow?\"],\n    ),\n)\n\nstep(\n    id = \"collect\",\n    name = \"Collect the details\",\n    instruction = \"Ask for the address and the preferred period. One question at a time.\",\n    fields = [\n        field(\"address\", \"Full address\", kind = \"text\", required = True),\n        field(\"period\", \"Period\", kind = \"option\", options = [\"morning\", \"afternoon\"], required = True),\n    ],\n    actions = [\n        action(\"confirm\", \"Details complete\", requires = [\"address\", \"period\"], goes_to = \"confirmation\"),\n        action(\"withdraw\", \"Customer gave up\", goes_to = end(\"withdrawal\", result = \"Customer gave up\")),\n    ],\n)\n\nstep(\n    id = \"confirmation\",\n    name = \"Confirm the visit\",\n    instruction = \"Repeat the agreed address and period and ask the customer to confirm.\",\n    actions = [\n        action(\"ok\", \"Visit agreed\", goes_to = end(\"completed\", result = \"Visit scheduled\")),\n    ],\n)\n",
+    "revision": {
+      "id": "<uuid>",
+      "flow_id": "<uuid>",
+      "number": 2,
+      "schema_version": 1,
+      "source_sha256": "475ed28d8f9e2f4bb521cc401e424deeeb3bea2ebdbcb6f0f3562d85008a23e6",
+      "published_at": 1700000000000,
+      "published_by": "cli",
+      "resolutions": {}
+    }
+  }
+}

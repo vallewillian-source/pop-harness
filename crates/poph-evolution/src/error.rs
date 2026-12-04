@@ -3,28 +3,28 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum EvolutionError {
-    #[error("configuração da integração inválida: {0}")]
+    #[error("invalid integration configuration: {0}")]
     InvalidConfiguration(String),
 
-    #[error("a Evolution respondeu {status}: {message}")]
+    #[error("Evolution answered {status}: {message}")]
     Response { status: u16, message: String },
 
-    #[error("falha de rede ao falar com a Evolution: {0}")]
+    #[error("network failure talking to Evolution: {0}")]
     Network(String),
 
-    #[error("mídia de {bytes} bytes passa do limite de {cap} bytes")]
+    #[error("media of {bytes} bytes exceeds the limit of {cap} bytes")]
     AttachmentTooLarge { bytes: u64, cap: u64 },
 
-    #[error("mídia expirada na Evolution: {0}")]
+    #[error("media expired in Evolution: {0}")]
     AttachmentExpired(String),
 
-    #[error("resposta inesperada da Evolution: {0}")]
+    #[error("unexpected response from Evolution: {0}")]
     InvalidResponse(String),
 
-    #[error("a resposta da Evolution passou de {cap} bytes")]
+    #[error("the Evolution response exceeded {cap} bytes")]
     ResponseTooLarge { cap: u64 },
 
-    #[error("não consegui ler o `{blob}` da biblioteca: {reason}")]
+    #[error("could not read the library `{blob}`: {reason}")]
     BlobUnreadable { blob: String, reason: String },
 }
 
@@ -69,7 +69,7 @@ impl EvolutionError {
             }
             EvolutionError::AttachmentExpired(reason) => IntegrationError::Refused {
                 operation: operation.to_owned(),
-                code: "midia_expirada".to_owned(),
+                code: "expired_media".to_owned(),
                 message: reason.clone(),
                 transient: false,
             },
@@ -77,14 +77,14 @@ impl EvolutionError {
             | EvolutionError::InvalidResponse(reason)
             | EvolutionError::BlobUnreadable { reason, .. } => IntegrationError::Refused {
                 operation: operation.to_owned(),
-                code: "integracao_invalida".to_owned(),
+                code: "invalid_integration_action".to_owned(),
                 message: reason.clone(),
                 transient: false,
             },
             EvolutionError::ResponseTooLarge { cap } => IntegrationError::Refused {
                 operation: operation.to_owned(),
-                code: "resposta_grande".to_owned(),
-                message: format!("a resposta passou de {cap} bytes"),
+                code: "response_too_large".to_owned(),
+                message: format!("the response exceeded {cap} bytes"),
                 transient: false,
             },
         }

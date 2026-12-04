@@ -11,94 +11,92 @@ use serde_json::{Value, json};
 
 use crate::config;
 use crate::support::{
-    describe, failure, parse_id, parse_status, print_json, status_in_portuguese, validate_limit,
+    describe, failure, parse_id, parse_status, print_json, status_label, validate_limit,
     validate_text,
 };
 
 #[derive(Debug, Subcommand)]
 pub enum ProductAction {
-    #[command(about = "Cria um produto na org")]
+    #[command(about = "Creates a product in the org")]
     Create(CreateProduct),
-    #[command(about = "Lista os produtos da org (primeira página, por id)")]
+    #[command(about = "Lists the org products (first page, by id)")]
     List(ListProducts),
-    #[command(about = "Mostra um produto")]
+    #[command(about = "Shows a product")]
     Show(ProductReference),
-    #[command(about = "Altera um produto com `--if-match`")]
+    #[command(about = "Updates a product with `--if-match`")]
     Update(UpdateProduct),
-    #[command(about = "Exclui o produto. Exige `--force`")]
+    #[command(about = "Deletes the product. Requires `--force`")]
     Delete(DeleteProduct),
-    #[command(
-        about = "Reconstrói o índice de produtos de um agente (ou de todos os agentes da org)"
-    )]
+    #[command(about = "Rebuilds the product index of an agent (or of every agent in the org)")]
     Reindex(ReindexProducts),
 }
 
 #[derive(Debug, Args)]
 pub struct CreateProduct {
-    #[arg(long, help = "Nome comercial (até 160 caracteres)")]
+    #[arg(long, help = "Commercial name (up to 160 characters)")]
     pub name: String,
 
-    #[arg(long, help = "Categoria dona: id (UUID v7) ou nome exato")]
+    #[arg(long, help = "Owning category: id (UUID v7) or exact name")]
     pub category: String,
 
     #[arg(
         long,
         default_value_t = 0,
-        help = "Preço em centavos (ex.: 32000 = R$ 320,00)"
+        help = "Price in cents (e.g.: 32000 = R$ 320.00)"
     )]
     pub price: i64,
 
     #[arg(
         long,
         default_value = "",
-        help = "Preço como o cliente vê (ex.: \"R$ 320,00\"). Vazio = formatado a partir dos centavos"
+        help = "Price as the customer sees it (e.g.: \"R$ 320.00\"). Empty = formatted from the cents"
     )]
     pub price_text: String,
 
-    #[arg(long, help = "Slug (vazio deriva do nome)")]
+    #[arg(long, help = "Slug (empty derives from the name)")]
     pub slug: Option<String>,
 
     #[arg(
         long = "alias",
-        help = "Outro nome pelo qual o cliente chama o produto (pode repetir)"
+        help = "Another name the customer calls the product by (may repeat)"
     )]
     pub alias: Vec<String>,
 
-    #[arg(long = "tag", help = "Etiqueta de busca (pode repetir)")]
+    #[arg(long = "tag", help = "Search tag (may repeat)")]
     pub tag: Vec<String>,
 
-    #[arg(long, default_value = "", help = "Descrição")]
+    #[arg(long, default_value = "", help = "Description")]
     pub description: String,
 
-    #[arg(
-        long,
-        default_value = "",
-        help = "Unidade (\"por m²\", \"por visita\")"
-    )]
+    #[arg(long, default_value = "", help = "Unit (\"per m²\", \"per visit\")")]
     pub unit: String,
 
-    #[arg(long, default_value = "", help = "O que está incluso")]
+    #[arg(long, default_value = "", help = "What is included")]
     pub includes: String,
 
-    #[arg(long, default_value = "", help = "O que não está incluso")]
+    #[arg(long, default_value = "", help = "What is not included")]
     pub excludes: String,
 
-    #[arg(long, default_value = "", help = "Condições (prazo, pagamento)")]
+    #[arg(long, default_value = "", help = "Conditions (term, payment)")]
     pub conditions: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ListProducts {
-    #[arg(long, default_value_t = 50, help = "Quantos produtos trazer (1 a 200)")]
+    #[arg(
+        long,
+        default_value_t = 50,
+        help = "How many products to fetch (1 to 200)"
+    )]
     pub limit: u32,
 
-    #[arg(long, help = "Inclui inativos e arquivados")]
+    #[arg(long, help = "Includes inactive and archived")]
     pub all: bool,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -106,12 +104,12 @@ pub struct ListProducts {
 pub struct ProductReference {
     #[arg(
         id = "produto",
-        value_name = "PRODUTO",
-        help = "Id (UUID v7) ou slug do produto"
+        value_name = "PRODUCT",
+        help = "Product id (UUID v7) or slug"
     )]
     pub product: String,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -119,57 +117,57 @@ pub struct ProductReference {
 pub struct UpdateProduct {
     #[arg(
         id = "produto",
-        value_name = "PRODUTO",
-        help = "Id (UUID v7) ou slug do produto"
+        value_name = "PRODUCT",
+        help = "Product id (UUID v7) or slug"
     )]
     pub product: String,
 
-    #[arg(long, help = "Versão lida com `show` (`If-Match`). Obrigatória")]
+    #[arg(long, help = "Version read with `show` (`If-Match`). Required")]
     pub if_match: u64,
 
-    #[arg(long, help = "Nova categoria (id ou nome exato)")]
+    #[arg(long, help = "New category (id or exact name)")]
     pub category: Option<String>,
 
-    #[arg(long, help = "Novo nome")]
+    #[arg(long, help = "New name")]
     pub name: Option<String>,
 
-    #[arg(long, help = "Novo slug")]
+    #[arg(long, help = "New slug")]
     pub slug: Option<String>,
 
-    #[arg(long, help = "Novo preço em centavos")]
+    #[arg(long, help = "New price in cents")]
     pub price: Option<i64>,
 
-    #[arg(long, help = "Novo texto de preço")]
+    #[arg(long, help = "New price text")]
     pub price_text: Option<String>,
 
-    #[arg(long = "alias", help = "Novos aliases (substitui a lista)")]
+    #[arg(long = "alias", help = "New aliases (replace the list)")]
     pub alias: Vec<String>,
 
-    #[arg(long = "tag", help = "Novas tags (substitui a lista)")]
+    #[arg(long = "tag", help = "New tags (replace the list)")]
     pub tag: Vec<String>,
 
-    #[arg(long, help = "Nova descrição")]
+    #[arg(long, help = "New description")]
     pub description: Option<String>,
 
-    #[arg(long, help = "Nova unidade")]
+    #[arg(long, help = "New unit")]
     pub unit: Option<String>,
 
-    #[arg(long, help = "Novo inclui")]
+    #[arg(long, help = "New includes")]
     pub includes: Option<String>,
 
-    #[arg(long, help = "Novo exclui")]
+    #[arg(long, help = "New excludes")]
     pub excludes: Option<String>,
 
-    #[arg(long, help = "Novas condições")]
+    #[arg(long, help = "New conditions")]
     pub conditions: Option<String>,
 
     #[arg(
         long,
-        help = "Nova situação: `active`, `inactive` ou `archived` (inativo sai da busca, D-05)"
+        help = "New status: `active`, `inactive` or `archived` (inactive leaves the search, D-05)"
     )]
     pub status: Option<String>,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -177,15 +175,15 @@ pub struct UpdateProduct {
 pub struct DeleteProduct {
     #[arg(
         id = "produto",
-        value_name = "PRODUTO",
-        help = "Id (UUID v7) ou slug do produto"
+        value_name = "PRODUCT",
+        help = "Product id (UUID v7) or slug"
     )]
     pub product: String,
 
-    #[arg(long, help = "Confirma a exclusão")]
+    #[arg(long, help = "Confirms the deletion")]
     pub force: bool,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -193,11 +191,11 @@ pub struct DeleteProduct {
 pub struct ReindexProducts {
     #[arg(
         long,
-        help = "Só este agente (id ou slug). Sem ele, todos os agentes da org"
+        help = "Only this agent (id or slug). Without it, every agent in the org"
     )]
     pub agent: Option<String>,
 
-    #[arg(long, help = "Saída em JSON (formato estável)")]
+    #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
 }
 
@@ -230,14 +228,14 @@ fn open(
     environment: &config::Environment,
     org: Option<&str>,
 ) -> Result<(Arc<Store>, OrgId, HarnessConfig), String> {
-    let text = org.ok_or_else(|| "informe --org com o id (UUID v7) ou o slug da org".to_owned())?;
+    let text = org.ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())?;
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
     let configuration =
         config::load(file.as_deref(), environment).map_err(|error| format!("{error}"))?;
     let store = Arc::new(
         Store::open(&configuration)
-            .map_err(|error| format!("não consegui abrir o banco: {error}"))?,
+            .map_err(|error| format!("could not open the database: {error}"))?,
     );
     let org = crate::support::resolve_org(&store, text)?;
     Ok((store, org, configuration))
@@ -249,7 +247,7 @@ fn create(
     org: OrgId,
     args: CreateProduct,
 ) -> ExitCode {
-    let name = match validate_text("nome", &args.name, 160) {
+    let name = match validate_text("name", &args.name, 160) {
         Ok(name) => name,
         Err(error) => return failure(error),
     };
@@ -274,7 +272,7 @@ fn create(
     match store.products().create(org, new) {
         Ok(product) => {
             print_index_notice(reindex_org(configuration, store, org));
-            output(&product, args.json, "produto criado")
+            output(&product, args.json, "product created")
         }
         Err(error) => failure(describe(&error)),
     }
@@ -295,24 +293,24 @@ fn list(store: &Arc<Store>, org: OrgId, args: ListProducts) -> ExitCode {
             if args.json {
                 let items: Vec<Value> = products.iter().map(product_json).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "products": items,
                 }));
             } else if products.is_empty() {
-                println!("Nenhum produto na org.");
+                println!("No product in the org.");
             } else {
                 for product in &products {
                     println!(
                         "{}  {:<9} {:>12}  {}",
                         product.id,
-                        status_in_portuguese(product.status),
+                        status_label(product.status),
                         price_text(product),
                         product.name
                     );
                 }
-                println!("\n{} produto(s).", products.len());
+                println!("\n{} products.", products.len());
             }
             ExitCode::SUCCESS
         }
@@ -373,7 +371,7 @@ fn update(
     {
         Ok(product) => {
             print_index_notice(reindex_org(configuration, store, org));
-            output(&product, args.json, "produto alterado")
+            output(&product, args.json, "product updated")
         }
         Err(error) => failure(describe(&error)),
     }
@@ -396,11 +394,11 @@ fn delete(
     if !args.force {
         return failure(if refs.cart_items > 0 {
             format!(
-                "a exclusão apaga o produto do catálogo e deixa {} item(ns) de {} carrinho(s) como \"produto removido do catálogo\"; confirme com --force",
+                "the deletion removes the product from the catalog and leaves {} item(s) of {} cart(s) as \"product removed from the catalog\"; confirm with --force",
                 refs.cart_items, refs.carts
             )
         } else {
-            "a exclusão apaga o produto do catálogo; confirme com --force".to_owned()
+            "the deletion removes the product from the catalog; confirm with --force".to_owned()
         });
     }
     match store.products().delete(org, product.id) {
@@ -408,16 +406,16 @@ fn delete(
             print_index_notice(reindex_org(configuration, store, org));
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "deleted": product.id.to_string(),
                     "name": product.name,
                 }));
             } else {
-                println!("produto excluído: {} ({})", product.name, product.id);
+                println!("product deleted: {} ({})", product.name, product.id);
                 if refs.cart_items > 0 {
                     println!(
-                        "{} item(ns) de {} carrinho(s) ficaram como \"produto removido do catálogo\" (o preço gravado continua)",
+                        "{} item(s) of {} cart(s) were left as \"product removed from the catalog\" (the recorded price remains)",
                         refs.cart_items, refs.carts
                     );
                 }
@@ -443,7 +441,7 @@ fn reindex(
         .build()
     {
         Ok(runtime) => runtime,
-        Err(error) => return failure(format!("não consegui iniciar o runtime: {error}")),
+        Err(error) => return failure(format!("could not start the runtime: {error}")),
     };
     let result = runtime.block_on(async {
         match args.agent.as_deref() {
@@ -478,16 +476,16 @@ fn reindex(
                     })
                     .collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "agents": items,
                 }));
             } else if reports.is_empty() {
-                println!("Nenhum agente na org para indexar.");
+                println!("No agent in the org to index.");
             } else {
                 for (agent, report) in &reports {
                     println!(
-                        "{}: novos {}, alterados {}, inalterados {}, removidos {}",
+                        "{}: new {}, changed {}, unchanged {}, removed {}",
                         agent,
                         report.new_items,
                         report.changed_items,
@@ -512,7 +510,7 @@ fn reindex_org(configuration: &HarnessConfig, store: &Arc<Store>, org: OrgId) ->
         .build()
     {
         Ok(runtime) => runtime,
-        Err(error) => return Some(format!("não consegui iniciar o runtime: {error}")),
+        Err(error) => return Some(format!("could not start the runtime: {error}")),
     };
     runtime
         .block_on(catalog.synchronise_org(org))
@@ -523,8 +521,8 @@ fn reindex_org(configuration: &HarnessConfig, store: &Arc<Store>, org: OrgId) ->
 fn print_index_notice(error: Option<String>) {
     if let Some(reason) = error {
         eprintln!(
-            "[aviso] o índice de produtos não foi atualizado ({reason}); a escrita valeu. \
-             Rode `poph product reindex` quando o modelo estiver disponível."
+            "[warning] the product index was not updated ({reason}); the write went through. \
+             Run `poph product reindex` when the model is available."
         );
     }
 }
@@ -553,7 +551,7 @@ fn get(store: &Store, org: OrgId, text: &str) -> Result<Product, String> {
 fn resolve_category(store: &Store, org: OrgId, text: &str) -> Result<ProductCategoryId, String> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
-        return Err("informe --category com o id (UUID v7) ou o nome da categoria".to_owned());
+        return Err("pass --category with the category id (UUID v7) or name".to_owned());
     }
     if uuid::Uuid::parse_str(trimmed).is_ok() {
         let id: ProductCategoryId = parse_id(trimmed)?;
@@ -570,7 +568,7 @@ fn resolve_category(store: &Store, org: OrgId, text: &str) -> Result<ProductCate
             .list(org, page)
             .map_err(|error| describe(&error))?;
         if batch.is_empty() {
-            return Err(format!("não existe categoria `{trimmed}` na org"));
+            return Err(format!("no category `{trimmed}` in the org"));
         }
         if let Some(category) = batch
             .iter()
@@ -601,7 +599,7 @@ fn resolve_agent(store: &Store, org: OrgId, text: &str) -> Result<AgentId, Strin
 fn output(product: &Product, json_output: bool, notice: &str) -> ExitCode {
     if json_output {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "product": product_json(product),
         }));
     } else {
@@ -610,21 +608,21 @@ fn output(product: &Product, json_output: bool, notice: &str) -> ExitCode {
         }
         println!("{}  {}", product.id, product.name);
         println!("  slug: {}", product.slug);
-        println!("  categoria: {}", product.category_id);
+        println!("  category: {}", product.category_id);
         println!(
-            "  preço: {} ({} centavos)",
+            "  price: {} ({} cents)",
             price_text(product),
             product.price_cents
         );
         if !product.unit.is_empty() {
-            println!("  unidade: {}", product.unit);
+            println!("  unit: {}", product.unit);
         }
         if !product.conditions.is_empty() {
-            println!("  condições: {}", product.conditions);
+            println!("  conditions: {}", product.conditions);
         }
         println!(
-            "  situação: {} · versão {}",
-            status_in_portuguese(product.status),
+            "  status: {} · version {}",
+            status_label(product.status),
             product.version
         );
     }

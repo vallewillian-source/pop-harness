@@ -1,0 +1,11 @@
+Generates a global token (for the configuration) and prints the value and the TOML block with the hash
+
+Usage: poph token global [OPTIONS]
+
+Options:
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --label <LABEL>  Token label (appears in the audit) [default: console]
+      --json           JSON output (stable format)
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

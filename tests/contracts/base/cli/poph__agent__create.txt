@@ -1,0 +1,49 @@
+Creates the agent in the org
+
+Usage: poph agent create [OPTIONS] --name <NAME>
+
+Options:
+      --config <FILE>
+          TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --name <NAME>
+          Display name (3 to 120 characters)
+      --org <ORG>
+          Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --slug <SLUG>
+          Unique slug in the org (`^[a-z0-9-]{3,64}$`). Without it, it is derived from the name
+      --description <DESCRIPTION>
+          Short description [default: ""]
+      --offline
+          Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --type <TYPE>
+          Type: `custom` (default) or `standard` (parity with POP Atende) [default: custom]
+      --category <CATEGORY>
+          POP Atende category (metadata; `generic` by default) [default: generic]
+      --department <DEPARTMENT>
+          Default department (id): where new conversations enter
+      --handoff-department <HANDOFF_DEPARTMENT>
+          Human department of gate G4
+      --provider <PROVIDER>
+          LLM provider [default: antigravity2api]
+      --model <MODEL>
+          LLM model (per agent) [default: gemini-3.8-flash-tiered]
+      --temperature <TEMPERATURE>
+          LLM temperature (without a value, uses the provider default)
+      --max-output-tokens <MAX_OUTPUT_TOKENS>
+          Output token cap (without a value, uses the configuration default)
+      --max-context-tokens <MAX_CONTEXT_TOKENS>
+          Context budget in tokens [default: 64000]
+      --grouping-window-ms <GROUPING_WINDOW_MS>
+          Grouping window in ms (0 to 8000) [default: 2000]
+      --max-tool-rounds <MAX_TOOL_ROUNDS>
+          Maximum tool rounds per turn [default: 4]
+      --max-tool-calls <MAX_TOOL_CALLS>
+          Maximum tool calls per message [default: 10]
+      --rag-top-k <RAG_TOP_K>
+          How many snippets RAG returns [default: 3]
+      --rag-min-score <RAG_MIN_SCORE>
+          Minimum RAG relevance cutoff (0 to 1) [default: 0]
+      --json
+          JSON output (stable format)
+  -h, --help
+          Print help

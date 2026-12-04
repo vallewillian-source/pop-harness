@@ -8,14 +8,14 @@ import {
     SofaInput,
     SofaSelect,
 } from "@sofacoding/sofa-ui";
-import type { Departamento } from "../../../api/structure";
+import type { Department } from "../../../api/structure";
 import { useI18n } from "../../../i18n";
 import { initialsOf, type WizardDraft, type WizardErrors } from "./wizardTypes";
 
 export type StepIdentityProps = {
     draft: WizardDraft;
     errors: WizardErrors;
-    departments: Departamento[];
+    departments: Department[];
     departmentsLoading: boolean;
     departmentsError: boolean;
     onRetryDepartments: () => void;

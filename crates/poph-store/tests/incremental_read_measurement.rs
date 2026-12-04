@@ -16,10 +16,10 @@ const QUERY_CONVERSATIONS: &str = "SELECT id, org_id, agent_id, integration_id, 
     ORDER BY updated_at, id LIMIT ?3";
 
 const INDEX_CONVERSATIONS: &str =
-    "CREATE INDEX ix_conversations_atualizada ON conversations (updated_at, id)";
+    "CREATE INDEX ix_conversations_updated ON conversations (updated_at, id)";
 
-fn env_usize(nome: &str, default: usize) -> usize {
-    std::env::var(nome)
+fn env_usize(name: &str, default: usize) -> usize {
+    std::env::var(name)
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
@@ -42,13 +42,13 @@ fn prepare(
     messages_n: usize,
 ) -> (Store, OrgId, Vec<ConversationId>) {
     let _ = fs::remove_dir_all(folder);
-    fs::create_dir_all(folder).expect("pasta");
+    fs::create_dir_all(folder).expect("folder");
     let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db")).expect("abre");
     let org = store
         .orgs()
         .create(NewOrg {
-            name: "Medição".to_owned(),
-            slug: "medicao-mx05".to_owned(),
+            name: "Measurement".to_owned(),
+            slug: "measurement-mx05".to_owned(),
             config_json: String::new(),
         })
         .expect("org")
@@ -58,20 +58,20 @@ fn prepare(
         .create(
             org,
             NewAgent {
-                name: "Agente".to_owned(),
-                slug: "agente-medicao".to_owned(),
+                name: "Agent".to_owned(),
+                slug: "measurement-agent".to_owned(),
                 ..NewAgent::default()
             },
         )
-        .expect("agente")
+        .expect("agent")
         .id;
 
     let path = store.harness_path().to_path_buf();
-    let mut con = Connection::open(&path).expect("conexão de carga");
+    let mut con = Connection::open(&path).expect("load connection");
     let now: i64 = 1_800_000_000_000;
     let org_txt = org.to_string();
     let agent_txt = agent.to_string();
-    let tx = con.transaction().expect("transação");
+    let tx = con.transaction().expect("transaction");
     let mut conversations = Vec::with_capacity(conversations_n);
     {
         let mut insere = tx
@@ -80,7 +80,7 @@ fn prepare(
                     version, created_at, updated_at, last_message_at)
                  VALUES (?1, ?2, ?3, 'whatsapp', ?4, 'open', 1, ?5, ?5, ?5)",
             )
-            .expect("prepara conversas");
+            .expect("prepares conversations");
         for i in 0..conversations_n {
             let id = ConversationId::generate();
             insere
@@ -91,7 +91,7 @@ fn prepare(
                     format!("peer-{i}"),
                     now + i as i64
                 ])
-                .expect("conversa");
+                .expect("conversation");
             conversations.push(id);
         }
     }
@@ -102,7 +102,7 @@ fn prepare(
                     attachments_json, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7)",
             )
-            .expect("prepara mensagens");
+            .expect("prepares messages");
         for i in 0..messages_n {
             let conversation = conversations[i % conversations_n].to_string();
             let (direction, role) = match i % 10 {
@@ -118,13 +118,13 @@ fn prepare(
                     conversation,
                     direction,
                     role,
-                    "texto sintético da medição da leitura incremental",
+                    "synthetic text for the incremental read measurement",
                     now + i as i64
                 ])
-                .expect("mensagem");
+                .expect("message");
         }
     }
-    tx.commit().expect("commit da carga");
+    tx.commit().expect("load commit");
     (store, org, conversations)
 }
 
@@ -134,55 +134,55 @@ fn prints_plan(con: &Connection, label: &str, sql: &str, parameters: &[&dyn rusq
         .expect("explain");
     let rows = statement
         .query_map(parameters, |row| row.get::<_, String>(3))
-        .expect("plano");
-    println!("plano · {label}:");
+        .expect("plan");
+    println!("plan · {label}:");
     for row in rows {
-        println!("    {}", row.expect("linha do plano"));
+        println!("    {}", row.expect("plan row"));
     }
 }
 
 #[test]
-#[ignore = "medição de minutos; rodar com --ignored --nocapture (de preferência com --release)"]
+#[ignore = "measurement of minutes; run with --ignored --nocapture (preferably with --release)"]
 fn incremental_read_measurement_and_index_cost() {
-    let messages_n = env_usize("POPH_MX05_MENSAGENS", 1_000_000);
-    let conversations_n = env_usize("POPH_MX05_CONVERSAS", 5_000);
-    let folder = std::env::temp_dir().join(format!("poph-mx05-medicao-{}", std::process::id()));
+    let messages_n = env_usize("POPH_MX05_MESSAGES", 1_000_000);
+    let conversations_n = env_usize("POPH_MX05_CONVERSATIONS", 5_000);
+    let folder = std::env::temp_dir().join(format!("poph-mx05-measurement-{}", std::process::id()));
 
     let beginning = Instant::now();
     let (store, org, conversations) = prepare(&folder, conversations_n, messages_n);
     println!(
-        "carga: {messages_n} mensagens em {conversations_n} conversas, preparadas em {:.1} s",
+        "load: {messages_n} messages in {conversations_n} conversations, prepared in {:.1} s",
         beginning.elapsed().as_secs_f64()
     );
 
     let path = store.harness_path().to_path_buf();
-    let con = Connection::open(&path).expect("conexão de leitura");
+    let con = Connection::open(&path).expect("read connection");
     let middle = (messages_n as i64) / 2;
     prints_plan(
         &con,
-        "mensagens desde(rowid)",
+        "messages since(rowid)",
         QUERY_MESSAGES,
         &[&middle, &200_i64],
     );
     prints_plan(
         &con,
-        "conversas alteradas_desde",
+        "conversations changed_since",
         QUERY_CONVERSATIONS,
         &[&0_i64, &"", &200_i64],
     );
 
     let repetitions = 300;
-    for (label, after) in [("início", 0_u64), ("meio", middle as u64)] {
+    for (label, after) in [("start", 0_u64), ("middle", middle as u64)] {
         let mut times = Vec::with_capacity(repetitions);
         for _ in 0..repetitions {
             let t = Instant::now();
-            let page = store.messages().since(after, 200).expect("desde");
+            let page = store.messages().since(after, 200).expect("since");
             times.push(t.elapsed());
             assert!(page.len() <= 200);
         }
         let (median, p95) = median_and_p95(times);
         println!(
-            "página de 200 mensagens desde o {label}: mediana {:.0} µs, p95 {:.0} µs",
+            "page of 200 messages since {label}: median {:.0} µs, p95 {:.0} µs",
             micros(median),
             micros(p95)
         );
@@ -193,13 +193,13 @@ fn incremental_read_measurement_and_index_cost() {
         let page = store
             .conversations()
             .changed_since(Some((1_800_000_000_000, conversations[0])), 200)
-            .expect("alteradas");
+            .expect("changed");
         times.push(t.elapsed());
         assert!(page.len() <= 200);
     }
     let (median, p95) = median_and_p95(times);
     println!(
-        "página de 200 conversas alteradas_desde: mediana {:.0} µs, p95 {:.0} µs",
+        "page of 200 conversations changed_since: median {:.0} µs, p95 {:.0} µs",
         micros(median),
         micros(p95)
     );
@@ -219,38 +219,38 @@ fn incremental_read_measurement_and_index_cost() {
                         conversation_id: conversation,
                         direction: Direction::Inbound,
                         role: Role::User,
-                        origin: Origin::Agente,
+                        origin: Origin::Agent,
                         author_name: None,
-                        texto: "turno de medição".to_owned(),
+                        text: "measurement turn".to_owned(),
                         attachments_json: "[]".to_owned(),
                         external_id: None,
                         turn_id: None,
                     },
                 )
-                .expect("grava");
+                .expect("records");
             store
                 .conversations()
                 .touch(org, conversation, 1_900_000_000_000 + i as i64)
-                .expect("toca");
+                .expect("touches");
             times.push(t.elapsed());
         }
         let total = beginning.elapsed().as_secs_f64();
         let (median, p95) = median_and_p95(times);
         println!(
-            "escrita do turno · {label}: {:.0} turnos/s; mediana {:.0} µs, p95 {:.0} µs",
+            "turn write · {label}: {:.0} turns/s; median {:.0} µs, p95 {:.0} µs",
             turns as f64 / total,
             micros(median),
             micros(p95)
         );
     };
 
-    let ddl = Connection::open(&path).expect("conexão de DDL");
+    let ddl = Connection::open(&path).expect("DDL connection");
     for cycle in 1..=3 {
-        ddl.execute_batch("DROP INDEX IF EXISTS ix_conversations_atualizada;")
-            .expect("sem índice");
-        round(&format!("sem o índice ({cycle}ª)"));
-        ddl.execute_batch(INDEX_CONVERSATIONS).expect("com índice");
-        round(&format!("com o índice ({cycle}ª)"));
+        ddl.execute_batch("DROP INDEX IF EXISTS ix_conversations_updated;")
+            .expect("without the index");
+        round(&format!("without the index ({cycle})"));
+        ddl.execute_batch(INDEX_CONVERSATIONS).expect("with index");
+        round(&format!("with the index ({cycle})"));
     }
 
     drop(con);

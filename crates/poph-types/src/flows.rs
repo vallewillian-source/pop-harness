@@ -13,7 +13,7 @@ macro_rules! define_text_enum {
         $name:ident, field: $field:literal,
         $(
             $(#[$vmeta:meta])*
-            $variante:ident => $text:literal
+            $variant:ident => $text:literal
         ),+ $(,)?
     ) => {
         $(#[$meta])*
@@ -21,29 +21,29 @@ macro_rules! define_text_enum {
         pub enum $name {
             $(
                 $(#[$vmeta])*
-                $variante,
+                $variant,
             )+
         }
 
         impl $name {
-            pub const ALL: &'static [Self] = &[$(Self::$variante),+];
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
 
             pub fn as_text(self) -> &'static str {
                 match self {
-                    $(Self::$variante => $text,)+
+                    $(Self::$variant => $text,)+
                 }
             }
 
             pub fn from_text(value: &str) -> DomainResult<Self> {
                 match value {
-                    $($text => Ok(Self::$variante),)+
+                    $($text => Ok(Self::$variant),)+
                     other => Err(DomainError::Validation {
                         field: $field,
                         reason: format!(
-                            "valor desconhecido `{other}`; aceitos: {}",
+                            "unknown value `{other}`; accepted: {}",
                             Self::ALL
                                 .iter()
-                                .map(|variante| variante.as_text())
+                                .map(|variant| variant.as_text())
                                 .collect::<Vec<_>>()
                                 .join(", ")
                         ),
@@ -67,14 +67,14 @@ macro_rules! define_text_enum {
         }
 
         impl Serialize for $name {
-            fn serialize<S: Serializer>(&self, serializador: S) -> Result<S::Ok, S::Error> {
-                serializador.serialize_str(self.as_text())
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_str(self.as_text())
             }
         }
 
         impl<'de> Deserialize<'de> for $name {
-            fn deserialize<D: Deserializer<'de>>(deserializador: D) -> Result<Self, D::Error> {
-                let text = String::deserialize(deserializador)?;
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let text = String::deserialize(deserializer)?;
                 Self::from_text(&text).map_err(D::Error::custom)
             }
         }
@@ -82,100 +82,97 @@ macro_rules! define_text_enum {
 }
 
 define_text_enum!(
-    RecordStatus, field: "status_ficha",
+    RecordStatus, field: "case_status",
     Open => "open",
     Closed => "closed",
 );
 
 define_text_enum!(
-    ClosedBy, field: "fechada_por",
-    Customer => "cliente",
-    Agent => "agente",
-    Attendant => "atendente",
+    ClosedBy, field: "closed_by",
+    Customer => "customer",
+    Agent => "agent",
+    Attendant => "attendant",
     Admin => "admin",
-    Flow => "fluxo",
-    System => "sistema",
-    Migration => "migracao",
+    Flow => "flow",
+    System => "system",
+    Migration => "migration",
 );
 
 define_text_enum!(
-    ExecutionStatus, field: "status_execucao",
-    Active => "ativa",
-    Completed => "concluida",
-    Abandoned => "abandonada",
-    Failed => "falha",
+    ExecutionStatus, field: "execution_status",
+    Active => "active",
+    Completed => "completed",
+    Abandoned => "abandoned",
+    Failed => "failed",
 );
 
 define_text_enum!(
-    StepStatus, field: "status_etapa",
-    Pending => "pendente",
-    Partial => "parcial",
-    Completed => "concluida",
+    StepStatus, field: "step_status",
+    Pending => "pending",
+    Partial => "partial",
+    Completed => "completed",
 );
 
 define_text_enum!(
-    ActionActor, field: "ator_acao",
-    Agent => "agente",
-    Attendant => "atendente",
+    ActionActor, field: "action_actor",
+    Agent => "agent",
+    Attendant => "attendant",
 );
 
 define_text_enum!(
-    EventActor, field: "ator_evento",
-    Agent => "agente",
-    Attendant => "atendente",
-    System => "sistema",
+    EventActor, field: "event_actor",
+    Agent => "agent",
+    Attendant => "attendant",
+    System => "system",
     Jev => "jev",
     Admin => "admin",
 );
 
 define_text_enum!(
-    RecordEventKind, field: "tipo_evento_ficha",
-    RecordOpened => "ficha_aberta",
-    FlowStarted => "fluxo_iniciado",
-    StepEntered => "etapa_entrou",
-    FieldsFilled => "campos_preenchidos",
-    ActionExecuted => "acao_executada",
-    DecisionResolved => "decisao_resolvida",
-    StepCompleted => "etapa_concluida",
-    EffectCreated => "efeito_criado",
-    EffectSent => "efeito_enviado",
-    EffectFailed => "efeito_falhou",
-    ExecutionCompleted => "execucao_concluida",
-    ExecutionAbandoned => "execucao_abandonada",
-    ExecutionFailed => "execucao_falhou",
-    ServiceTransferred => "atendimento_transferido",
-    RecordClosed => "ficha_fechada",
+    RecordEventKind, field: "case_event_kind",
+    RecordOpened => "case_opened",
+    FlowStarted => "flow_started",
+    StepEntered => "step_entered",
+    FieldsFilled => "fields_filled",
+    ActionExecuted => "action_executed",
+    DecisionResolved => "decision_resolved",
+    StepCompleted => "step_completed",
+    EffectCreated => "effect_created",
+    EffectSent => "effect_sent",
+    EffectFailed => "effect_failed",
+    ExecutionCompleted => "execution_completed",
+    ExecutionAbandoned => "execution_abandoned",
+    ExecutionFailed => "execution_failed",
+    ServiceTransferred => "service_transferred",
+    RecordClosed => "case_closed",
 );
 
 define_text_enum!(
-    EffectState, field: "estado_efeito",
-    Pending => "pendente",
-    Sending => "enviando",
-    Sent => "enviado",
-    Failed => "falhou",
+    EffectState, field: "effect_state",
+    Pending => "pending",
+    Sending => "sending",
+    Sent => "sent",
+    Failed => "failed",
 );
 
 define_text_enum!(
-    FieldKind, field: "tipo_campo",
-    Text => "texto",
-    Number => "numero",
+    FieldKind, field: "field_kind",
+    Text => "text",
+    Number => "number",
     Data => "data",
-    Boolean => "booleano",
-    Option => "opcao",
-    Attachment => "anexo",
+    Boolean => "boolean",
+    Option => "option",
+    Attachment => "attachment",
 );
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlowTrigger {
     pub id: FlowId,
     pub slug: String,
-    #[serde(rename = "quando")]
     pub when: String,
     #[serde(default)]
-    #[serde(rename = "nao_quando")]
     pub not_when: Option<String>,
     #[serde(default)]
-    #[serde(rename = "exemplos")]
     pub examples: Vec<String>,
 }
 
@@ -204,17 +201,17 @@ impl FlowTrigger {
         self
     }
 
-    pub fn validar(&self) -> DomainResult<()> {
+    pub fn validate(&self) -> DomainResult<()> {
         if self.slug.trim().is_empty() {
             return Err(DomainError::Validation {
-                field: "gatilho.slug",
-                reason: "o fluxo precisa de um slug para o Jev escolher".to_owned(),
+                field: "trigger.slug",
+                reason: "the flow needs a slug for Jev to choose it".to_owned(),
             });
         }
         if self.when.trim().is_empty() {
             return Err(DomainError::Validation {
-                field: "gatilho.quando",
-                reason: "sem o critério positivo o Jev não tem como escolher este fluxo".to_owned(),
+                field: "trigger.when",
+                reason: "without the positive criterion Jev cannot choose this flow".to_owned(),
             });
         }
         if self
@@ -223,8 +220,8 @@ impl FlowTrigger {
             .any(|example| example.trim().is_empty())
         {
             return Err(DomainError::Validation {
-                field: "gatilho.exemplos",
-                reason: "exemplo em branco não ajuda o Jev: remova ou escreva a fala".to_owned(),
+                field: "trigger.examples",
+                reason: "a blank example does not help Jev: remove it or write the line".to_owned(),
             });
         }
         Ok(())
@@ -244,20 +241,20 @@ mod tests {
 
     macro_rules! checks_round_trip {
         ($name:ident) => {{
-            assert!(!$name::ALL.is_empty(), "lista fechada vazia");
-            for variante in $name::ALL {
-                let text = variante.as_text();
+            assert!(!$name::ALL.is_empty(), "empty closed list");
+            for variant in $name::ALL {
+                let text = variant.as_text();
                 let read_back = $name::from_text(text)
-                    .unwrap_or_else(|error| panic!("`{text}` recusado: {error}"));
+                    .unwrap_or_else(|error| panic!("`{text}` refused: {error}"));
                 assert_eq!(
-                    read_back, *variante,
-                    "texto `{text}` voltou como outra variante"
+                    read_back, *variant,
+                    "text `{text}` came back as another variant"
                 );
-                assert_eq!(variante.to_string(), text, "Display diverge de como_texto");
+                assert_eq!(variant.to_string(), text, "Display diverges from as_text");
                 assert_eq!(
                     text.parse::<$name>()
-                        .expect("FromStr aceita o texto canônico"),
-                    *variante
+                        .expect("FromStr accepts the canonical text"),
+                    *variant
                 );
             }
             let mut texts: Vec<&str> = $name::ALL.iter().map(|v| v.as_text()).collect();
@@ -267,7 +264,7 @@ mod tests {
             assert_eq!(
                 texts.len(),
                 total,
-                "texto repetido na lista de {}",
+                "repeated text in the list of {}",
                 stringify!($name)
             );
         }};
@@ -288,52 +285,55 @@ mod tests {
 
     macro_rules! checks_rejection {
         ($name:ident, $field:literal) => {{
-            let error = $name::from_text("valor_que_nao_existe")
-                .expect_err("valor desconhecido deve ser recusado");
+            let error = $name::from_text("value_that_does_not_exist")
+                .expect_err("an unknown value must be refused");
             match &error {
                 DomainError::Validation { field, reason } => {
-                    assert_eq!(field, &$field, "campo do erro");
+                    assert_eq!(field, &$field, "error field");
                     assert!(
-                        reason.contains("valor_que_nao_existe"),
-                        "motivo sem o valor: {reason}"
+                        reason.contains("value_that_does_not_exist"),
+                        "reason without the value: {reason}"
                     );
                     assert!(
                         reason.contains($name::ALL[0].as_text()),
-                        "motivo sem a lista de aceitos: {reason}"
+                        "reason without the accepted list: {reason}"
                     );
                 }
-                other => panic!("erro inesperado: {other:?}"),
+                other => panic!("unexpected error: {other:?}"),
             }
             assert!(
-                "valor_que_nao_existe".parse::<$name>().is_err(),
-                "FromStr deve recusar como de_texto"
+                "value_that_does_not_exist".parse::<$name>().is_err(),
+                "FromStr must refuse it like from_text"
             );
         }};
     }
 
     #[test]
     fn each_enum_rejects_unknown_with_accepted_list() {
-        checks_rejection!(RecordStatus, "status_ficha");
-        checks_rejection!(ClosedBy, "fechada_por");
-        checks_rejection!(ExecutionStatus, "status_execucao");
-        checks_rejection!(StepStatus, "status_etapa");
-        checks_rejection!(ActionActor, "ator_acao");
-        checks_rejection!(EventActor, "ator_evento");
-        checks_rejection!(RecordEventKind, "tipo_evento_ficha");
-        checks_rejection!(EffectState, "estado_efeito");
-        checks_rejection!(FieldKind, "tipo_campo");
+        checks_rejection!(RecordStatus, "case_status");
+        checks_rejection!(ClosedBy, "closed_by");
+        checks_rejection!(ExecutionStatus, "execution_status");
+        checks_rejection!(StepStatus, "step_status");
+        checks_rejection!(ActionActor, "action_actor");
+        checks_rejection!(EventActor, "event_actor");
+        checks_rejection!(RecordEventKind, "case_event_kind");
+        checks_rejection!(EffectState, "effect_state");
+        checks_rejection!(FieldKind, "field_kind");
     }
 
     macro_rules! checks_json {
-        ($name:ident, $text:literal, $variante:ident) => {{
-            let json = serde_json::to_value($name::$variante).expect("serializa");
+        ($name:ident, $text:literal, $variant:ident) => {{
+            let json = serde_json::to_value($name::$variant).expect("serializes");
             assert_eq!(json, serde_json::json!($text));
 
-            let read_back: $name = serde_json::from_value(json).expect("desserializa");
-            assert_eq!(read_back, $name::$variante);
+            let read_back: $name = serde_json::from_value(json).expect("deserializes");
+            assert_eq!(read_back, $name::$variant);
 
-            let wrong: Result<$name, _> = serde_json::from_value(serde_json::json!("outro"));
-            assert!(wrong.is_err(), "JSON com valor fora da lista deve falhar");
+            let wrong: Result<$name, _> = serde_json::from_value(serde_json::json!("other"));
+            assert!(
+                wrong.is_err(),
+                "JSON with a value outside the list must fail"
+            );
         }};
     }
 
@@ -341,36 +341,36 @@ mod tests {
     fn json_uses_the_same_column_text() {
         checks_json!(RecordStatus, "open", Open);
         checks_json!(RecordStatus, "closed", Closed);
-        checks_json!(ExecutionStatus, "ativa", Active);
-        checks_json!(StepStatus, "concluida", Completed);
-        checks_json!(ClosedBy, "migracao", Migration);
-        checks_json!(ActionActor, "atendente", Attendant);
+        checks_json!(ExecutionStatus, "active", Active);
+        checks_json!(StepStatus, "completed", Completed);
+        checks_json!(ClosedBy, "migration", Migration);
+        checks_json!(ActionActor, "attendant", Attendant);
         checks_json!(EventActor, "jev", Jev);
-        checks_json!(RecordEventKind, "decisao_resolvida", DecisionResolved);
-        checks_json!(EffectState, "enviando", Sending);
-        checks_json!(FieldKind, "booleano", Boolean);
+        checks_json!(RecordEventKind, "decision_resolved", DecisionResolved);
+        checks_json!(EffectState, "sending", Sending);
+        checks_json!(FieldKind, "boolean", Boolean);
     }
 
     #[test]
     fn deserialize_rejects_unknown_text() {
-        let inbound: StrDeserializer<'_, ValueError> = "aberta".into_deserializer();
-        let error = RecordStatus::deserialize(inbound).expect_err("`aberta` é rótulo, não texto");
+        let inbound: StrDeserializer<'_, ValueError> = "opened".into_deserializer();
+        let error = RecordStatus::deserialize(inbound).expect_err("`opened` is a label, not text");
         assert!(
-            error.to_string().contains("valor desconhecido"),
-            "erro: {error}"
+            error.to_string().contains("unknown value"),
+            "error: {error}"
         );
     }
 
     #[test]
     fn actors_do_not_accept_customer() {
-        for text in ["cliente", "client", "provider", "operator", "system"] {
+        for text in ["cliente", "client", "provider", "operator", "customer"] {
             assert!(
                 ActionActor::from_text(text).is_err(),
-                "AtorAcao aceitou `{text}`"
+                "ActionActor accepted `{text}`"
             );
             assert!(
                 EventActor::from_text(text).is_err(),
-                "AtorEvento aceitou `{text}`"
+                "EventActor accepted `{text}`"
             );
         }
     }
@@ -381,15 +381,15 @@ mod tests {
             ($name:ident) => {{
                 let id = $name::generate();
                 let text = id.to_string();
-                assert_eq!(text.parse::<$name>().expect("ida e volta"), id);
-                assert_eq!(text.len(), 36, "forma textual de UUID");
+                assert_eq!(text.parse::<$name>().expect("round trip"), id);
+                assert_eq!(text.len(), 36, "textual form of a UUID");
 
                 let error = UUID_V4
                     .parse::<$name>()
-                    .expect_err("UUID v4 deve ser recusado");
+                    .expect_err("UUID v4 must be refused");
                 assert!(
                     matches!(error, DomainError::InvalidId { .. }),
-                    "erro inesperado: {error:?}"
+                    "unexpected error: {error:?}"
                 );
             }};
         }
@@ -405,7 +405,7 @@ mod tests {
         assert!(RecordId::from_uuid(uuid).is_ok());
         assert_eq!(
             FlowId::from_uuid(uuid)
-                .expect("mesmo UUID, tipo certo")
+                .expect("same UUID, right type")
                 .as_uuid(),
             uuid
         );
@@ -413,30 +413,30 @@ mod tests {
 
     #[test]
     fn trigger_round_trips_json() {
-        let gatilho = FlowTrigger::new(
+        let trigger = FlowTrigger::new(
             FlowId::generate(),
-            "agendar_visita",
-            "cliente quer marcar visita",
+            "schedule_visit",
+            "customer wants to book a visit",
         )
-        .with_not_when("cliente já tem visita marcada")
-        .with_examples(["queria marcar uma visita", "tem horário amanhã?"]);
-        gatilho.validar().expect("gatilho bem formado");
+        .with_not_when("customer already has a visit booked")
+        .with_examples(["I wanted to book a visit", "do you have a slot tomorrow?"]);
+        trigger.validate().expect("well-formed trigger");
 
-        let json = serde_json::to_value(&gatilho).expect("serializa");
-        assert_eq!(json["slug"], serde_json::json!("agendar_visita"));
+        let json = serde_json::to_value(&trigger).expect("serializes");
+        assert_eq!(json["slug"], serde_json::json!("schedule_visit"));
         assert_eq!(
-            json["nao_quando"],
-            serde_json::json!("cliente já tem visita marcada")
+            json["not_when"],
+            serde_json::json!("customer already has a visit booked")
         );
-        let read_back: FlowTrigger = serde_json::from_value(json).expect("desserializa");
-        assert_eq!(read_back, gatilho);
+        let read_back: FlowTrigger = serde_json::from_value(json).expect("deserializes");
+        assert_eq!(read_back, trigger);
 
         let min = serde_json::json!({
-            "id": gatilho.id,
-            "slug": "agendar_visita",
-            "quando": "cliente quer marcar visita"
+            "id": trigger.id,
+            "slug": "schedule_visit",
+            "when": "customer wants to book a visit"
         });
-        let read_back: FlowTrigger = serde_json::from_value(min).expect("desserializa mínimo");
+        let read_back: FlowTrigger = serde_json::from_value(min).expect("deserializes the minimum");
         assert_eq!(read_back.not_when, None);
         assert!(read_back.examples.is_empty());
     }
@@ -445,31 +445,31 @@ mod tests {
     fn trigger_rejects_empty_shape() {
         let id = FlowId::generate();
 
-        let without_slug = FlowTrigger::new(id, "  ", "cliente quer marcar visita");
+        let without_slug = FlowTrigger::new(id, "  ", "customer wants to book a visit");
         assert!(matches!(
-            without_slug.validar(),
+            without_slug.validate(),
             Err(DomainError::Validation {
-                field: "gatilho.slug",
+                field: "trigger.slug",
                 ..
             })
         ));
 
-        let without_criterion = FlowTrigger::new(id, "agendar_visita", "\t");
+        let without_criterion = FlowTrigger::new(id, "schedule_visit", "\t");
         assert!(matches!(
-            without_criterion.validar(),
+            without_criterion.validate(),
             Err(DomainError::Validation {
-                field: "gatilho.quando",
+                field: "trigger.when",
                 ..
             })
         ));
 
         let with_empty_example =
-            FlowTrigger::new(id, "agendar_visita", "cliente quer marcar visita")
-                .with_examples(["queria marcar uma visita", " "]);
+            FlowTrigger::new(id, "schedule_visit", "customer wants to book a visit")
+                .with_examples(["I wanted to book a visit", " "]);
         assert!(matches!(
-            with_empty_example.validar(),
+            with_empty_example.validate(),
             Err(DomainError::Validation {
-                field: "gatilho.exemplos",
+                field: "trigger.examples",
                 ..
             })
         ));

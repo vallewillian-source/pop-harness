@@ -9,22 +9,22 @@ use poph_jev::{
 };
 use poph_types::JevGates;
 
-const APPROVED_INGESTION: &str = "⚠️ Se alguém engoliu ou teve contato com o produto, procure \
-atendimento médico agora ou ligue para o SAMU (192) ou para o Disque-Intoxicação \
-(0800 722 6001). Leve a embalagem do produto. Não provoque vômito e não dê nada para beber ou \
-comer sem orientação médica.";
-const APPROVED_ANIMAL: &str = "⚠️ Não toque nem tente pegar o animal. Mantenha crianças e outras \
-pessoas longe dele e, se puder, feche a porta do cômodo. Se alguém foi picado, vá agora a um \
-pronto-socorro ou ligue para o SAMU (192).";
-const APPROVED_OTHER: &str = "⚠️ Se alguém corre risco de saúde agora, ligue para o SAMU (192) ou \
-vá a um pronto-socorro sem esperar a nossa resposta.";
-const APPROVED_AUTO_MESSAGE: &str = "Sua conversa foi transferida para um atendente humano da nossa \
-equipe, que já irá respondê-la por aqui. 🙋";
+const APPROVED_INGESTION: &str = "⚠️ If someone swallowed or had contact with the product, seek \
+medical help now or call SAMU (192) or the poison control line (0800 722 6001). Bring the product \
+packaging. Do not induce vomiting and do not give anything to drink or eat without medical \
+guidance.";
+const APPROVED_ANIMAL: &str = "⚠️ Do not touch or try to catch the animal. Keep children and other \
+people away from it and, if you can, close the door of the room. If someone was bitten, go to an \
+emergency room now or call SAMU (192).";
+const APPROVED_OTHER: &str = "⚠️ If someone is at health risk right now, call SAMU (192) or go to \
+an emergency room without waiting for our answer.";
+const APPROVED_AUTO_MESSAGE: &str = "Your conversation has been transferred to a human attendant on \
+our team, who will answer it here. 🙋";
 
-fn estado() -> JevState {
+fn state() -> JevState {
     JevState::new("cli")
         .with_messages([JevMessage::from_customer(
-            "meu filho engoliu o veneno, o que eu faço?",
+            "my son swallowed the poison, what do I do?",
         )])
         .with_handoff(Vec::new(), true)
 }
@@ -67,11 +67,11 @@ fn risk_jev(choice: &'static str, certainty: f64) -> Arc<FakeJev> {
 #[test]
 fn default_texts_are_exactly_the_approved_ones() {
     let guidance = HandoffGuidance::default();
-    assert_eq!(guidance.texto(INGESTION_RISK), APPROVED_INGESTION);
-    assert_eq!(guidance.texto(ANIMAL_RISK), APPROVED_ANIMAL);
-    assert_eq!(guidance.texto(OTHER_RISK), APPROVED_OTHER);
-    assert_eq!(guidance.mensagem_automatica, APPROVED_AUTO_MESSAGE);
-    assert!(guidance.ativo);
+    assert_eq!(guidance.text(INGESTION_RISK), APPROVED_INGESTION);
+    assert_eq!(guidance.text(ANIMAL_RISK), APPROVED_ANIMAL);
+    assert_eq!(guidance.text(OTHER_RISK), APPROVED_OTHER);
+    assert_eq!(guidance.automatic_message, APPROVED_AUTO_MESSAGE);
+    assert!(guidance.active);
     assert!((guidance.confidence - 0.5).abs() < f64::EPSILON);
     assert_eq!(guidance.timeout, Duration::from_secs(4));
 }
@@ -86,7 +86,7 @@ fn composes_guidance_and_auto_message() {
     assert_eq!(guidance.compose(None), APPROVED_AUTO_MESSAGE);
     assert_eq!(guidance.compose(Some(NO_RISK)), APPROVED_AUTO_MESSAGE);
     assert_eq!(
-        guidance.compose(Some("tipo-desconhecido")),
+        guidance.compose(Some("unknown-type")),
         APPROVED_AUTO_MESSAGE
     );
     let without_text = HandoffGuidance::default().with_text(OTHER_RISK, "   ");
@@ -101,26 +101,26 @@ async fn risk_question_stays_out_of_the_batch() {
     let jev = risk_jev(INGESTION_RISK, 0.92);
     let evaluator = engine(Arc::clone(&jev));
 
-    let batch = evaluator.evaluate(estado(), None).await;
+    let batch = evaluator.evaluate(state(), None).await;
     let requests = jev.requests();
-    assert_eq!(requests.len(), 1, "o lote é uma chamada só");
+    assert_eq!(requests.len(), 1, "the batch is a single call");
     assert!(requests[0].questions.contains_key("g1_transferir"));
     assert!(
         !requests[0].questions.contains_key(RISK_QUESTION_ID),
-        "a pergunta de risco não pode ir no lote do turno"
+        "the risk question cannot go in the turn batch"
     );
     assert!(batch.failed() || batch.decision(poph_jev::IdGate::G1).is_some());
 
-    let risk = evaluator.orientar(estado(), Duration::from_secs(1)).await;
+    let risk = evaluator.orientar(state(), Duration::from_secs(1)).await;
     assert!(risk.queried);
-    assert_eq!(risk.tipo.as_deref(), Some(INGESTION_RISK));
+    assert_eq!(risk.kind.as_deref(), Some(INGESTION_RISK));
     assert!((risk.confidence - 0.92).abs() < 1e-9);
     assert_eq!(risk.tokens, 7);
     let requests = jev.requests();
     assert_eq!(
         requests.len(),
         2,
-        "a segunda pergunta é uma chamada própria"
+        "the second question is a call of its own"
     );
     assert_eq!(
         requests[1].questions.keys().collect::<Vec<_>>(),
@@ -133,8 +133,11 @@ fn question_has_the_four_options() {
     let question = poph_jev::risk_question();
     let options: Vec<&String> = question.rubric.keys().collect();
     assert_eq!(options.len(), 4);
-    for tipo in [NO_RISK, INGESTION_RISK, ANIMAL_RISK, OTHER_RISK] {
-        assert!(question.rubric.contains_key(tipo), "falta a opção {tipo}");
+    for kind in [NO_RISK, INGESTION_RISK, ANIMAL_RISK, OTHER_RISK] {
+        assert!(
+            question.rubric.contains_key(kind),
+            "missing the option {kind}"
+        );
     }
     assert!(!question.rubric[NO_RISK].trim().is_empty());
     assert_eq!(RISK_TYPES.len(), 3);
@@ -151,17 +154,15 @@ async fn second_question_deadline_becomes_failure() {
     );
     let evaluator = engine(Arc::clone(&jev));
     let start = std::time::Instant::now();
-    let risk = evaluator
-        .orientar(estado(), Duration::from_millis(40))
-        .await;
+    let risk = evaluator.orientar(state(), Duration::from_millis(40)).await;
     let elapsed = start.elapsed();
 
     assert!(risk.queried);
-    assert!(risk.failed(), "prazo estourado é falha, não tipo");
-    assert!(risk.tipo.is_none());
+    assert!(risk.failed(), "a missed deadline is a failure, not a type");
+    assert!(risk.kind.is_none());
     assert!(
         elapsed < Duration::from_millis(250),
-        "a pergunta tem de desistir no próprio prazo, levou {elapsed:?}"
+        "the question must give up at its own deadline, it took {elapsed:?}"
     );
 }
 
@@ -169,12 +170,12 @@ async fn second_question_deadline_becomes_failure() {
 async fn provider_error_becomes_failure() {
     let jev = Arc::new(FakeJev::failing(JevError::Status {
         code: 503,
-        motivo: "Service Unavailable".to_owned(),
+        reason: "Service Unavailable".to_owned(),
     }));
     let evaluator = engine(jev);
-    let risk = evaluator.orientar(estado(), Duration::from_secs(1)).await;
+    let risk = evaluator.orientar(state(), Duration::from_secs(1)).await;
     assert!(risk.failed());
-    assert!(risk.tipo.is_none());
+    assert!(risk.kind.is_none());
 }
 
 #[tokio::test]
@@ -183,25 +184,25 @@ async fn without_reliable_decision_gives_no_guidance() {
 
     let none = risk_jev(NO_RISK, 0.99);
     let risk = engine(Arc::clone(&none))
-        .orientar(estado(), Duration::from_secs(1))
+        .orientar(state(), Duration::from_secs(1))
         .await;
     assert_eq!(guidance.reliable_type(&risk), None);
 
-    let outside = risk_jev("risco_qualquer", 0.99);
+    let outside = risk_jev("any_risk", 0.99);
     let risk = engine(Arc::clone(&outside))
-        .orientar(estado(), Duration::from_secs(1))
+        .orientar(state(), Duration::from_secs(1))
         .await;
     assert_eq!(guidance.reliable_type(&risk), None);
 
     let low = risk_jev(INGESTION_RISK, 0.49);
     let risk = engine(Arc::clone(&low))
-        .orientar(estado(), Duration::from_secs(1))
+        .orientar(state(), Duration::from_secs(1))
         .await;
     assert_eq!(guidance.reliable_type(&risk), None);
 
     let reliable = risk_jev(INGESTION_RISK, 0.5);
     let risk = engine(Arc::clone(&reliable))
-        .orientar(estado(), Duration::from_secs(1))
+        .orientar(state(), Duration::from_secs(1))
         .await;
     assert_eq!(
         guidance.reliable_type(&risk),
@@ -210,11 +211,11 @@ async fn without_reliable_decision_gives_no_guidance() {
 
     let disabled = HandoffGuidance::default();
     let disabled = HandoffGuidance {
-        ativo: false,
+        active: false,
         ..disabled
     };
     assert_eq!(disabled.reliable_type(&risk), None);
 
-    let not_queried = GuidanceResult::not_queried("Jev desligado");
+    let not_queried = GuidanceResult::not_queried("Jev off");
     assert_eq!(guidance.reliable_type(&not_queried), None);
 }

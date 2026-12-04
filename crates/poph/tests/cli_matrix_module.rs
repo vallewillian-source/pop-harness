@@ -12,13 +12,13 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
-const AS_TOKEN: &str = "CANARIO-AS-mx23-nao-pode-vazar";
-const HS_TOKEN: &str = "CANARIO-HS-mx23-nao-pode-vazar";
-const SERVIDOR: &str = "matrix-dev.local";
+const AS_TOKEN: &str = "CANARY-AS-mx23-cannot-leak";
+const HS_TOKEN: &str = "CANARY-HS-mx23-cannot-leak";
+const SERVER: &str = "matrix-dev.local";
 
 #[derive(Default, Clone)]
 struct FakeRoom {
-    tipo: Option<String>,
+    kind: Option<String>,
     members: Vec<String>,
     guests: Vec<String>,
     state: BTreeMap<(String, String), Value>,
@@ -36,7 +36,7 @@ struct FakeState {
 
 fn respond(status: u16, body: Value) -> Response {
     (
-        StatusCode::from_u16(status).expect("status válido"),
+        StatusCode::from_u16(status).expect("valid status"),
         [("content-type", "application/json")],
         body.to_string(),
     )
@@ -45,27 +45,27 @@ fn respond(status: u16, body: Value) -> Response {
 
 fn decode(segment: &str) -> String {
     let bytes = segment.as_bytes();
-    let mut saida = Vec::with_capacity(bytes.len());
+    let mut output = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
             let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
             if let Ok(byte) = u8::from_str_radix(hex, 16) {
-                saida.push(byte);
+                output.push(byte);
                 i += 3;
                 continue;
             }
         }
-        saida.push(bytes[i]);
+        output.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&saida).into_owned()
+    String::from_utf8_lossy(&output).into_owned()
 }
 
 fn query_argument(raw: &str, name: &str) -> Option<String> {
     raw.split('&').find_map(|pair| {
-        let (chave, value) = pair.split_once('=')?;
-        (chave == name).then(|| decode(value))
+        let (key, value) = pair.split_once('=')?;
+        (key == name).then(|| decode(value))
     })
 }
 
@@ -87,7 +87,7 @@ async fn handle(
     if authorization != format!("Bearer {AS_TOKEN}") {
         return respond(
             401,
-            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Token inválido" }),
+            json!({ "errcode": "M_UNKNOWN_TOKEN", "error": "Invalid token" }),
         );
     }
     if uri.path() == "/_matrix/client/versions" {
@@ -105,9 +105,9 @@ async fn handle(
     let who = query_argument(&raw_query, "user_id").unwrap_or_default();
 
     match (method.as_str(), parts.as_slice()) {
-        ("POST", [registro]) if registro == "register" => {
+        ("POST", [registration]) if registration == "register" => {
             let localpart = body["username"].as_str().unwrap_or_default();
-            let id = format!("@{localpart}:{SERVIDOR}");
+            let id = format!("@{localpart}:{SERVER}");
             if guard.users.contains_key(&id) {
                 return respond(
                     400,
@@ -127,10 +127,10 @@ async fn handle(
             }
             None => respond(
                 404,
-                json!({ "errcode": "M_NOT_FOUND", "error": "Usuário não existe" }),
+                json!({ "errcode": "M_NOT_FOUND", "error": "User does not exist" }),
             ),
         },
-        ("PUT", [profile, id, campo]) if profile == "profile" && campo == "displayname" => {
+        ("PUT", [profile, id, field]) if profile == "profile" && field == "displayname" => {
             guard
                 .users
                 .insert(id.clone(), body["displayname"].as_str().map(str::to_owned));
@@ -139,7 +139,7 @@ async fn handle(
         ("POST", [creation]) if creation == "createRoom" => {
             let alias = body["room_alias_name"]
                 .as_str()
-                .map(|localpart| format!("#{localpart}:{SERVIDOR}"));
+                .map(|localpart| format!("#{localpart}:{SERVER}"));
             if let Some(alias) = &alias
                 && guard.aliases.contains_key(alias)
             {
@@ -149,7 +149,7 @@ async fn handle(
                 );
             }
             guard.next_room += 1;
-            let room = format!("!{}:{SERVIDOR}", guard.next_room);
+            let room = format!("!{}:{SERVER}", guard.next_room);
             let mut members = Vec::new();
             if !who.is_empty() {
                 members.push(who.clone());
@@ -157,7 +157,7 @@ async fn handle(
             guard.rooms.insert(
                 room.clone(),
                 FakeRoom {
-                    tipo: body["creation_content"]["type"].as_str().map(str::to_owned),
+                    kind: body["creation_content"]["type"].as_str().map(str::to_owned),
                     members,
                     ..FakeRoom::default()
                 },
@@ -167,12 +167,12 @@ async fn handle(
             }
             respond(200, json!({ "room_id": room }))
         }
-        ("GET", [diretorio, room, alias]) if diretorio == "directory" && room == "room" => {
+        ("GET", [directory, room, alias]) if directory == "directory" && room == "room" => {
             match guard.aliases.get(alias) {
                 Some(room) => respond(200, json!({ "room_id": room })),
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias não encontrado" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Alias not found" }),
                 ),
             }
         }
@@ -187,7 +187,7 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -206,7 +206,7 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
@@ -222,56 +222,56 @@ async fn handle(
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
-        ("PUT", [rooms, room, state, tipo, chave @ ..]) if rooms == "rooms" && state == "state" => {
-            let chave = chave.join("/");
+        ("PUT", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
+            let key = key.join("/");
             match guard.rooms.get_mut(room) {
                 Some(target) => {
-                    target.state.insert((tipo.clone(), chave), body);
+                    target.state.insert((kind.clone(), key), body);
                     respond(200, json!({ "event_id": "$estado" }))
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
-        ("GET", [rooms, room, state, tipo, chave @ ..]) if rooms == "rooms" && state == "state" => {
-            let chave = chave.join("/");
+        ("GET", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
+            let key = key.join("/");
             match guard.rooms.get(room) {
-                Some(target) => match target.state.get(&(tipo.clone(), chave)) {
+                Some(target) => match target.state.get(&(kind.clone(), key)) {
                     Some(body) => respond(200, body.clone()),
                     None => respond(
                         404,
-                        json!({ "errcode": "M_NOT_FOUND", "error": "Evento não existe" }),
+                        json!({ "errcode": "M_NOT_FOUND", "error": "Event does not exist" }),
                     ),
                 },
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
-        ("PUT", [rooms, room, send, tipo, txn]) if rooms == "rooms" && send == "send" => {
+        ("PUT", [rooms, room, send, kind, txn]) if rooms == "rooms" && send == "send" => {
             match guard.rooms.get_mut(room) {
                 Some(target) => {
-                    if !target.messages.iter().any(|(ja, _, _)| ja == txn) {
-                        target.messages.push((txn.clone(), tipo.clone(), body));
+                    if !target.messages.iter().any(|(already, _, _)| already == txn) {
+                        target.messages.push((txn.clone(), kind.clone(), body));
                     }
                     respond(200, json!({ "event_id": format!("$msg_{txn}") }))
                 }
                 None => respond(
                     404,
-                    json!({ "errcode": "M_NOT_FOUND", "error": "Sala não existe" }),
+                    json!({ "errcode": "M_NOT_FOUND", "error": "Room does not exist" }),
                 ),
             }
         }
         _ => respond(
             404,
-            json!({ "errcode": "M_UNRECOGNIZED", "error": "Rota não existe no Synapse falso" }),
+            json!({ "errcode": "M_UNRECOGNIZED", "error": "Route does not exist in the fake Synapse" }),
         ),
     }
 }
@@ -293,8 +293,8 @@ impl Scenario {
         fs::write(
             &config,
             format!(
-                "[dados]\ndiretorio = \"{}\"\n\n[matrix]\nhabilitado = {enabled}\n\
-                 homeserver_url = \"{homeserver}\"\nserver_name = \"{SERVIDOR}\"\nprefixo = \"ph\"\n",
+                "[data]\ndirectory = \"{}\"\n\n[matrix]\nenabled = {enabled}\n\
+                 homeserver_url = \"{homeserver}\"\nserver_name = \"{SERVER}\"\nprefix = \"ph\"\n",
                 dir.join("dados").display()
             ),
         )
@@ -318,7 +318,7 @@ impl Scenario {
     }
 
     fn create_org(&self, slug: &str) -> String {
-        let saida = self.poph(
+        let output = self.poph(
             &[
                 "--offline",
                 "org",
@@ -331,15 +331,15 @@ impl Scenario {
             ],
             false,
         );
-        assert_eq!(code(&saida), 0, "{}", text(&saida.stderr));
-        json_output(&saida)["org"]["id"]
+        assert_eq!(code(&output), 0, "{}", text(&output.stderr));
+        json_output(&output)["org"]["id"]
             .as_str()
             .expect("id da org")
             .to_owned()
     }
 
     fn create_department(&self, slug: &str, name: &str) -> String {
-        let saida = self.poph(
+        let output = self.poph(
             &[
                 "--offline",
                 "--org",
@@ -352,8 +352,8 @@ impl Scenario {
             ],
             false,
         );
-        assert_eq!(code(&saida), 0, "{}", text(&saida.stderr));
-        json_output(&saida)["department"]["id"]
+        assert_eq!(code(&output), 0, "{}", text(&output.stderr));
+        json_output(&output)["department"]["id"]
             .as_str()
             .expect("id do departamento")
             .to_owned()
@@ -366,27 +366,28 @@ impl Drop for Scenario {
     }
 }
 
-fn code(saida: &Output) -> i32 {
-    saida.status.code().unwrap_or(-1)
+fn code(output: &Output) -> i32 {
+    output.status.code().unwrap_or(-1)
 }
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn json_output(saida: &Output) -> Value {
-    serde_json::from_slice(&saida.stdout)
-        .unwrap_or_else(|error| panic!("a saída não é JSON ({error}): {}", text(&saida.stdout)))
+fn json_output(output: &Output) -> Value {
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!("the output is not JSON ({error}): {}", text(&output.stdout))
+    })
 }
 
-fn without_tokens(saida: &Output) {
+fn without_tokens(output: &Output) {
     for canary in [AS_TOKEN, HS_TOKEN] {
         assert!(
-            !text(&saida.stdout).contains(canary),
+            !text(&output.stdout).contains(canary),
             "token vazou no stdout"
         );
         assert!(
-            !text(&saida.stderr).contains(canary),
+            !text(&output.stderr).contains(canary),
             "token vazou no stderr"
         );
     }
@@ -399,7 +400,7 @@ fn spaces_in_synapse(synapse: &Synapse) -> usize {
         .expect("trava do Synapse falso")
         .rooms
         .values()
-        .filter(|room| room.tipo.as_deref() == Some("m.space"))
+        .filter(|room| room.kind.as_deref() == Some("m.space"))
         .count()
 }
 
@@ -414,7 +415,7 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
             "--org",
             "loja-mx23",
             "matrix",
-            "estado",
+            "state",
             "--json",
         ],
         false,
@@ -422,16 +423,16 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
     assert_eq!(code(&before), 0, "{}", text(&before.stderr));
     without_tokens(&before);
     let before = json_output(&before);
-    assert_eq!(before["versao_relatorio"], 1);
+    assert_eq!(before["report_version"], 1);
     assert_eq!(before["ligado"], false);
     assert!(before["corte_do_backfill_ms"].is_null());
     assert!(
         before["conectado"].is_null(),
-        "a CLI não sabe se o Synapse responde"
+        "the CLI does not know whether Synapse answers"
     );
     assert!(
         before["versao"].is_i64(),
-        "a versão é o updated_at (o ETag da API)"
+        "the version is updated_at (the API ETag)"
     );
 
     let turned_on = scenario.poph(
@@ -440,7 +441,7 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
             "--org",
             "loja-mx23",
             "matrix",
-            "ligar",
+            "enable",
             "--json",
         ],
         false,
@@ -459,7 +460,7 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
             "--org",
             "loja-mx23",
             "matrix",
-            "ligar",
+            "enable",
             "--json",
         ],
         false,
@@ -473,7 +474,7 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
             "--org",
             "loja-mx23",
             "matrix",
-            "desligar",
+            "disable",
             "--json",
         ],
         false,
@@ -487,16 +488,16 @@ fn state_turn_on_and_off_through_the_cli_preserve_the_cutoff() {
     );
 
     let state_text = scenario.poph(
-        &["--offline", "--org", "loja-mx23", "matrix", "estado"],
+        &["--offline", "--org", "loja-mx23", "matrix", "state"],
         false,
     );
     assert_eq!(code(&state_text), 0, "{}", text(&state_text.stderr));
-    let saida = text(&state_text.stdout);
+    let output = text(&state_text.stdout);
     assert!(
-        saida.contains("ligado:                 não"),
-        "saída: {saida}"
+        output.contains("enabled:                no"),
+        "output: {output}"
     );
-    assert!(saida.contains("desconhecido pela CLI"), "saída: {saida}");
+    assert!(output.contains("unknown to the CLI"), "output: {output}");
     without_tokens(&state_text);
 }
 
@@ -506,23 +507,23 @@ fn org_and_usage_without_the_flags_give_a_clear_error() {
     scenario.create_org("existe-mx23");
 
     let missing = scenario.poph(
-        &["--offline", "--org", "nao-existe", "matrix", "estado"],
+        &["--offline", "--org", "nao-existe", "matrix", "state"],
         false,
     );
     assert_eq!(code(&missing), 1);
     assert!(
-        text(&missing.stderr).contains("não existe org com o slug `nao-existe`"),
+        text(&missing.stderr).contains("no org with slug `nao-existe`"),
         "stderr: {}",
         text(&missing.stderr)
     );
 
-    let without_offline = scenario.poph(&["--org", "existe-mx23", "matrix", "ligar"], false);
+    let without_offline = scenario.poph(&["--org", "existe-mx23", "matrix", "enable"], false);
     assert_eq!(code(&without_offline), 1);
     assert!(text(&without_offline.stderr).contains("--offline"));
 
-    let without_org = scenario.poph(&["--offline", "matrix", "desligar"], false);
+    let without_org = scenario.poph(&["--offline", "matrix", "disable"], false);
     assert_eq!(code(&without_org), 1);
-    assert!(text(&without_org.stderr).contains("informe --org"));
+    assert!(text(&without_org.stderr).contains("pass --org"));
 
     let state = json_output(&scenario.poph(
         &[
@@ -530,7 +531,7 @@ fn org_and_usage_without_the_flags_give_a_clear_error() {
             "--org",
             "existe-mx23",
             "matrix",
-            "estado",
+            "state",
             "--json",
         ],
         false,
@@ -541,7 +542,7 @@ fn org_and_usage_without_the_flags_give_a_clear_error() {
 #[test]
 fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
     let synapse = start_synapse();
-    let scenario = Scenario::new("espaco", &synapse.endereco, true);
+    let scenario = Scenario::new("espaco", &synapse.address, true);
     scenario.create_org("vendas-mx23");
     let department = scenario.create_department("vendas-mx23", "Vendas");
 
@@ -551,8 +552,8 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
             "--org",
             "vendas-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &department,
             "--json",
         ],
@@ -561,8 +562,8 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
     assert_eq!(code(&created), 0, "{}", text(&created.stderr));
     without_tokens(&created);
     let created = json_output(&created);
-    let space = created["espaco"].as_str().expect("id do espaço").to_owned();
-    assert!(space.starts_with('!'), "o espaço é um id de sala: {space}");
+    let space = created["espaco"].as_str().expect("space id").to_owned();
+    assert!(space.starts_with('!'), "the space is a room id: {space}");
     assert_eq!(created["origem"], "auto");
     assert_eq!(spaces_in_synapse(&synapse), 1);
 
@@ -572,8 +573,8 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
             "--org",
             "vendas-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &department,
             "--json",
         ],
@@ -584,7 +585,7 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
     assert_eq!(
         spaces_in_synapse(&synapse),
         1,
-        "repetir não cria segundo espaço"
+        "repeating does not create a second space"
     );
 
     let listing = scenario.poph(
@@ -593,14 +594,14 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
             "--org",
             "vendas-mx23",
             "matrix",
-            "espaco",
+            "space",
             "--json",
         ],
         true,
     );
     assert_eq!(code(&listing), 0, "{}", text(&listing.stderr));
     let listing = json_output(&listing);
-    let items = listing["espacos"].as_array().expect("lista de espaços");
+    let items = listing["espacos"].as_array().expect("list of spaces");
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["departamento_nome"], "Vendas");
     assert_eq!(items[0]["espaco"], space);
@@ -611,9 +612,9 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
             "--org",
             "vendas-mx23",
             "matrix",
-            "espaco",
-            "desligar",
-            "--departamento",
+            "space",
+            "disable",
+            "--department",
             &department,
             "--json",
         ],
@@ -625,53 +626,53 @@ fn space_creates_once_lists_and_turns_off_without_deleting_in_element() {
     assert_eq!(
         spaces_in_synapse(&synapse),
         1,
-        "desligar não apaga o espaço no Element"
+        "turning it off does not delete the space in Element"
     );
 
-    let vazio = json_output(&scenario.poph(
+    let empty = json_output(&scenario.poph(
         &[
             "--offline",
             "--org",
             "vendas-mx23",
             "matrix",
-            "espaco",
+            "space",
             "--json",
         ],
         true,
     ));
-    assert_eq!(vazio["espacos"].as_array().expect("lista").len(), 0);
+    assert_eq!(empty["espacos"].as_array().expect("lista").len(), 0);
 }
 
 #[test]
 fn space_without_tokens_names_the_variable_and_writes_nothing() {
-    let scenario = Scenario::new("sem-tokens", "http://127.0.0.1:9", true);
-    scenario.create_org("sem-token-mx23");
-    let department = scenario.create_department("sem-token-mx23", "Suporte");
+    let scenario = Scenario::new("without-tokens", "http://127.0.0.1:9", true);
+    scenario.create_org("without-token-mx23");
+    let department = scenario.create_department("without-token-mx23", "Suporte");
 
-    let saida = scenario.poph(
+    let output = scenario.poph(
         &[
             "--offline",
             "--org",
-            "sem-token-mx23",
+            "without-token-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &department,
         ],
         false,
     );
-    assert_eq!(code(&saida), 1);
-    let stderr = text(&saida.stderr);
+    assert_eq!(code(&output), 1);
+    let stderr = text(&output.stderr);
     assert!(stderr.contains("POPH_MATRIX_AS_TOKEN"), "stderr: {stderr}");
-    without_tokens(&saida);
+    without_tokens(&output);
 
     let listing = json_output(&scenario.poph(
         &[
             "--offline",
             "--org",
-            "sem-token-mx23",
+            "without-token-mx23",
             "matrix",
-            "espaco",
+            "space",
             "--json",
         ],
         false,
@@ -685,76 +686,76 @@ fn space_with_module_off_refuses_with_the_instruction() {
     scenario.create_org("desligado-mx23");
     let department = scenario.create_department("desligado-mx23", "Vendas");
 
-    let saida = scenario.poph(
+    let output = scenario.poph(
         &[
             "--offline",
             "--org",
             "desligado-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &department,
         ],
         true,
     );
-    assert_eq!(code(&saida), 1);
+    assert_eq!(code(&output), 1);
     assert!(
-        text(&saida.stderr).contains("habilitado = true"),
+        text(&output.stderr).contains("habilitado = true"),
         "stderr: {}",
-        text(&saida.stderr)
+        text(&output.stderr)
     );
-    without_tokens(&saida);
+    without_tokens(&output);
 }
 
 #[test]
 fn department_space_from_another_org_does_not_exist_for_this_org() {
     let synapse = start_synapse();
-    let scenario = Scenario::new("outra-org", &synapse.endereco, true);
+    let scenario = Scenario::new("other-org", &synapse.address, true);
     scenario.create_org("dona-mx23");
-    scenario.create_org("outra-mx23");
-    let other_org_department = scenario.create_department("outra-mx23", "Financeiro");
+    scenario.create_org("other-mx23");
+    let other_org_department = scenario.create_department("other-mx23", "Financeiro");
 
-    let saida = scenario.poph(
+    let output = scenario.poph(
         &[
             "--offline",
             "--org",
             "dona-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &other_org_department,
         ],
         true,
     );
-    assert_eq!(code(&saida), 1);
+    assert_eq!(code(&output), 1);
     assert!(
-        text(&saida.stderr).contains("não existe nesta org"),
+        text(&output.stderr).contains("does not exist in this org"),
         "stderr: {}",
-        text(&saida.stderr)
+        text(&output.stderr)
     );
     assert_eq!(spaces_in_synapse(&synapse), 0, "nada foi criado no Synapse");
 
-    let desligar = scenario.poph(
+    let disable = scenario.poph(
         &[
             "--offline",
             "--org",
             "dona-mx23",
             "matrix",
-            "espaco",
-            "desligar",
-            "--departamento",
+            "space",
+            "disable",
+            "--department",
             &other_org_department,
         ],
         true,
     );
-    assert_eq!(code(&desligar), 1);
-    assert!(text(&desligar.stderr).contains("não existe nesta org"));
+    assert_eq!(code(&disable), 1);
+    assert!(text(&disable.stderr).contains("does not exist in this org"));
 }
 
 #[test]
 fn space_refuses_combinations_and_invalid_space() {
     let synapse = start_synapse();
-    let scenario = Scenario::new("combinacoes", &synapse.endereco, true);
+    let scenario = Scenario::new("combinacoes", &synapse.address, true);
     scenario.create_org("combina-mx23");
     let department = scenario.create_department("combina-mx23", "Vendas");
 
@@ -764,14 +765,14 @@ fn space_refuses_combinations_and_invalid_space() {
             "--org",
             "combina-mx23",
             "matrix",
-            "espaco",
-            "--espaco",
+            "space",
+            "--space",
             "!abc:matrix-dev.local",
         ],
         true,
     );
     assert_eq!(code(&sozinho), 1);
-    assert!(text(&sozinho.stderr).contains("junto com --departamento"));
+    assert!(text(&sozinho.stderr).contains("together with --department"));
 
     let misturado = scenario.poph(
         &[
@@ -779,17 +780,17 @@ fn space_refuses_combinations_and_invalid_space() {
             "--org",
             "combina-mx23",
             "matrix",
-            "espaco",
-            "--espaco",
+            "space",
+            "--space",
             "!abc:matrix-dev.local",
-            "desligar",
-            "--departamento",
+            "disable",
+            "--department",
             &department,
         ],
         true,
     );
     assert_eq!(code(&misturado), 1);
-    assert!(text(&misturado.stderr).contains("sozinho"));
+    assert!(text(&misturado.stderr).contains("alone"));
 
     let invalid = scenario.poph(
         &[
@@ -797,17 +798,17 @@ fn space_refuses_combinations_and_invalid_space() {
             "--org",
             "combina-mx23",
             "matrix",
-            "espaco",
-            "--departamento",
+            "space",
+            "--department",
             &department,
-            "--espaco",
-            "sem-prefixo",
+            "--space",
+            "without-prefix",
         ],
         true,
     );
     assert_eq!(code(&invalid), 1);
     assert!(
-        text(&invalid.stderr).contains("espaço informado inválido"),
+        text(&invalid.stderr).contains("invalid space informed"),
         "stderr: {}",
         text(&invalid.stderr)
     );
@@ -816,14 +817,14 @@ fn space_refuses_combinations_and_invalid_space() {
 }
 
 struct Synapse {
-    endereco: String,
+    address: String,
     state: Arc<Mutex<FakeState>>,
 }
 
 fn start_synapse() -> Synapse {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("porta efêmera");
-    listener.set_nonblocking(true).expect("não bloqueante");
-    let endereco = format!("http://{}", listener.local_addr().expect("endereço"));
+    let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
+    listener.set_nonblocking(true).expect("non-blocking");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
     let state = Arc::new(Mutex::new(FakeState::default()));
     let for_thread = Arc::clone(&state);
     std::thread::spawn(move || {
@@ -837,5 +838,5 @@ fn start_synapse() -> Synapse {
             let _ = axum::serve(listener, app).await;
         });
     });
-    Synapse { endereco, state }
+    Synapse { address, state }
 }

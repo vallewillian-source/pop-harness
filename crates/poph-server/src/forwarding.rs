@@ -20,7 +20,7 @@ pub const INSTANCE_HEADER: &str = "x-poph-instance";
 pub const TIMESTAMP_HEADER: &str = "x-poph-timestamp";
 pub const SIGNATURE_HEADER: &str = "x-poph-signature";
 pub const HOP_HEADER: &str = "x-poph-hop";
-pub const MAP_HEADER: &str = "x-poph-mapa";
+pub const MAP_HEADER: &str = "x-poph-map";
 pub const NONCE_HEADER: &str = "x-poph-nonce";
 
 const PEER_HEADERS: [&str; 6] = [
@@ -229,29 +229,28 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::UNAUTHORIZED,
-                "assinatura_invalida",
-                format!("cabeçalho `{name}` ausente ou ilegível no encaminhamento"),
+                "invalid_signature",
+                format!("header `{name}` missing or unreadable in the forwarding"),
             )
         })
 }
 
 fn invalid_signature(reason: impl Into<String>) -> ApiError {
-    ApiError::new(StatusCode::UNAUTHORIZED, "assinatura_invalida", reason)
+    ApiError::new(StatusCode::UNAUTHORIZED, "invalid_signature", reason)
 }
 
 fn routing_loop(reason: impl Into<String>, details: serde_json::Value) -> ApiError {
-    ApiError::new(StatusCode::MISDIRECTED_REQUEST, "rota_em_laco", reason).with_details(details)
+    ApiError::new(StatusCode::MISDIRECTED_REQUEST, "forwarding_loop", reason).with_details(details)
 }
 
 fn map_mismatch(received: &str, local: &str) -> ApiError {
     ApiError::new(
         StatusCode::MISDIRECTED_REQUEST,
-        "mapa_divergente",
-        "o mapa do cluster de quem encaminhou não é o mesmo desta instância; \
-         atualize o cluster.toml dos dois lados e recarregue",
+        "map_divergent",
+        "the cluster map of whoever forwarded is not the same as this instance; update the cluster.toml on both sides and reload",
     )
     .with_details(json!({
-        "fingerprint_recebido": received,
+        "fingerprint_received": received,
         "fingerprint_local": local,
     }))
 }
@@ -259,10 +258,10 @@ fn map_mismatch(received: &str, local: &str) -> ApiError {
 fn instance_unavailable(instance: &str, url: &str, reason: &str) -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
-        "instancia_fora",
-        format!("a instância `{instance}` não respondeu: {reason}"),
+        "instance_outside",
+        format!("the instance `{instance}` did not answer: {reason}"),
     )
-    .with_details(json!({ "instancia": instance, "url": url }))
+    .with_details(json!({ "instance": instance, "url": url }))
 }
 
 pub async fn middleware(
@@ -308,7 +307,7 @@ async fn handle_peer_request(
     };
     let timestamp = match header(&parts.headers, TIMESTAMP_HEADER).and_then(|text| {
         text.parse::<i64>()
-            .map_err(|_| invalid_signature("carimbo de tempo do encaminhamento inválido"))
+            .map_err(|_| invalid_signature("invalid forwarding timestamp"))
     }) {
         Ok(value) => value,
         Err(error) => return error.into_response(),
@@ -319,7 +318,7 @@ async fn handle_peer_request(
     };
     let hop = match header(&parts.headers, HOP_HEADER).and_then(|text| {
         text.parse::<u32>()
-            .map_err(|_| invalid_signature("salto do encaminhamento inválido"))
+            .map_err(|_| invalid_signature("invalid forwarding hop"))
     }) {
         Ok(value) => value,
         Err(error) => return error.into_response(),
@@ -332,7 +331,7 @@ async fn handle_peer_request(
         Ok(value) if is_valid_nonce(value) => value.to_owned(),
         Ok(_) => {
             return invalid_signature(
-                "nonce do encaminhamento malformado (esperado: 32 caracteres hexadecimais)",
+                "malformed forwarding nonce (expected: 32 hexadecimal characters)",
             )
             .into_response();
         }
@@ -341,8 +340,7 @@ async fn handle_peer_request(
 
     let Some(secret) = cluster.secret.as_ref() else {
         return invalid_signature(
-            "esta instância não tem segredo compartilhado configurado e não aceita pedido \
-             encaminhado",
+            "this instance has no shared secret configured and does not accept a forwarded request",
         )
         .into_response();
     };
@@ -353,17 +351,15 @@ async fn handle_peer_request(
         .any(|declared| declared.id.trim() == instance)
     {
         return invalid_signature(format!(
-            "a instância `{instance}` não está declarada no mapa desta instância"
+            "the instance `{instance}` is not declared in this instance map"
         ))
         .into_response();
     }
     let now = now_in_seconds();
     let window = i64::try_from(SIGNATURE_WINDOW.as_secs()).unwrap_or(i64::MAX);
     if now.abs_diff(timestamp) > u64::try_from(window).unwrap_or(u64::MAX) {
-        return invalid_signature(
-            "carimbo de tempo do encaminhamento fora da janela aceita (60 s)",
-        )
-        .into_response();
+        return invalid_signature("forwarding timestamp outside the accepted window (60 s)")
+            .into_response();
     }
 
     let target = request_target(&parts.uri);
@@ -374,7 +370,7 @@ async fn handle_peer_request(
             return ApiError::new(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "payload_too_large",
-                "o corpo do pedido encaminhado passa do limite desta rota",
+                "the forwarded request body passes this route limit",
             )
             .into_response();
         }
@@ -391,20 +387,20 @@ async fn handle_peer_request(
         &nonce,
         &signature,
     ) {
-        return invalid_signature("assinatura do encaminhamento inválida").into_response();
+        return invalid_signature("invalid forwarding signature").into_response();
     }
 
     if !state.register_nonce(&nonce) {
         return invalid_signature(
-            "nonce repetido dentro da janela aceita (proteção contra repetição)",
+            "nonce repeated inside the accepted window (protection against replay)",
         )
         .into_response();
     }
 
     if hop > 1 {
         return routing_loop(
-            "o pedido chegou encaminhado e precisaria ser encaminhado de novo",
-            json!({ "hop": hop, "instancia": cluster.config.instance_id.trim() }),
+            "the request arrived forwarded and would need forwarding again",
+            json!({ "hop": hop, "instance": cluster.config.instance_id.trim() }),
         )
         .into_response();
     }
@@ -424,13 +420,12 @@ async fn handle_peer_request(
         if destination != local {
             return routing_loop(
                 format!(
-                    "a org `{org}` não vive nesta instância (`{local}`); a dona é `{destination}` — \
-                     o pedido foi encaminhado para a instância errada"
+                    "the org `{org}` does not live in this instance (`{local}`); the owner is `{destination}` — the request was forwarded to the wrong instance"
                 ),
                 json!({
                     "org": org,
-                    "instancia_local": local,
-                    "instancia_dona": destination,
+                    "local_instance": local,
+                    "owner_instance": destination,
                     "hop": hop,
                 }),
             )
@@ -470,7 +465,7 @@ async fn forward(
         return instance_unavailable(
             destination,
             "",
-            "a instância não está declarada no mapa desta instância",
+            "the instance is not declared in this instance map",
         )
         .into_response();
     };
@@ -478,8 +473,7 @@ async fn forward(
         return ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
-            "o cluster não tem segredo compartilhado configurado; reinicie com \
-             POPH_CLUSTER_SECRET",
+            "the cluster has no shared secret configured; restart with POPH_CLUSTER_SECRET",
         )
         .into_response();
     };
@@ -493,7 +487,7 @@ async fn forward(
             return ApiError::new(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "payload_too_large",
-                "o corpo do pedido passa do limite desta rota",
+                "the request body passes this route limit",
             )
             .into_response();
         }
@@ -554,7 +548,7 @@ async fn forward(
                 instance = %destination,
                 url = %base_url,
                 error = %error,
-                "encaminhamento recusado: a instância dona não respondeu"
+                "forwarding refused: the owning instance did not answer"
             );
             return instance_unavailable(destination, &base_url, &error.to_string())
                 .into_response();
@@ -565,12 +559,12 @@ async fn forward(
                 org = %org,
                 instance = %destination,
                 url = %base_url,
-                "encaminhamento recusado: a instância dona não respondeu no prazo"
+                "forwarding refused: the owning instance did not answer in time"
             );
             return instance_unavailable(
                 destination,
                 &base_url,
-                &format!("sem resposta em {} s", RESPONSE_TIMEOUT.as_secs().max(1)),
+                &format!("no answer in {} s", RESPONSE_TIMEOUT.as_secs().max(1)),
             )
             .into_response();
         }
@@ -583,7 +577,7 @@ async fn forward(
         method = %parts.method,
         path = %parts.uri.path(),
         status = response.status().as_u16(),
-        "pedido encaminhado para a instância dona"
+        "request forwarded to the owning instance"
     );
 
     forwarded_response(response)
@@ -604,7 +598,7 @@ fn forwarded_response(response: reqwest::Response) -> Response {
         ApiError::new(
             StatusCode::BAD_GATEWAY,
             "internal",
-            "não consegui montar a resposta encaminhada",
+            "could not build the forwarded response",
         )
         .into_response()
     })
@@ -621,7 +615,7 @@ mod tests {
     use poph_types::config::{ClusterConfig, ClusterInstance};
 
     fn secret() -> Secret {
-        Secret::new("segredo-compartilhado-da-hr50b".to_owned())
+        Secret::new("shared-secret-of-hr50b".to_owned())
     }
 
     fn map(local: &str) -> ClusterConfig {
@@ -647,7 +641,7 @@ mod tests {
     #[test]
     fn extracts_org_only_from_org_routes() {
         assert_eq!(
-            org_from_path("/webhook/evolution/org_01/loja"),
+            org_from_path("/webhook/evolution/org_01/store"),
             Some("org_01")
         );
         assert_eq!(
@@ -669,7 +663,7 @@ mod tests {
     #[test]
     fn body_limit_matches_the_route() {
         assert_eq!(
-            body_limit_for_path("/webhook/evolution/org_01/loja"),
+            body_limit_for_path("/webhook/evolution/org_01/store"),
             poph_evolution::DEFAULT_BODY_CAP as usize
         );
         assert_eq!(
@@ -697,8 +691,8 @@ mod tests {
             "http://host:7480/base/admin/v1/orgs/org_01"
         );
         assert_eq!(
-            join_url("https://harness.exemplo", "webhook/evolution/org_01/loja"),
-            "https://harness.exemplo/webhook/evolution/org_01/loja"
+            join_url("https://harness.exemplo", "webhook/evolution/org_01/store"),
+            "https://harness.exemplo/webhook/evolution/org_01/store"
         );
         assert_eq!(
             join_url("http://host:7480", "/x?y=1"),
@@ -709,7 +703,7 @@ mod tests {
     #[test]
     fn signature_round_trips_and_covers_each_part() {
         let target = "/admin/v1/orgs/org_01/agents?limit=2";
-        let body = bytes("{\"nome\":\"Loja\"}");
+        let body = bytes("{\"nome\":\"Store\"}");
         let nonce = "0123456789abcdef0123456789abcdef";
         let other_nonce = "fedcba9876543210fedcba9876543210";
         let signature = sign(
@@ -743,7 +737,7 @@ mod tests {
         };
         assert!(valid(&body, Method::POST, target, 1_800, "a", 1, nonce));
         assert!(!valid(
-            b"{\"nome\":\"Outra\"}",
+            b"{\"nome\":\"Other\"}",
             Method::POST,
             target,
             1_800,
@@ -774,7 +768,7 @@ mod tests {
             other_nonce
         ));
         assert!(!verify(
-            &Secret::new("outro".to_owned()),
+            &Secret::new("other".to_owned()),
             &Method::POST,
             target,
             &body,
@@ -816,7 +810,7 @@ mod tests {
         assert!(is_valid_nonce(&first));
         assert_ne!(
             first, second,
-            "dois pedidos seguidos não podem ter o mesmo nonce"
+            "two consecutive requests cannot have the same nonce"
         );
         assert!(!is_valid_nonce(""));
         assert!(!is_valid_nonce("abc"));

@@ -72,7 +72,7 @@ enum Delivery {
     },
     Whatsapp {
         channel: Arc<WhatsAppEvolution>,
-        para: String,
+        to: String,
         message: String,
     },
     Transfer {
@@ -158,7 +158,7 @@ impl FlowEffects {
                     target: "poph_server::fluxos_efeitos",
                     effect_id = %id,
                     reason = %error,
-                    "efeito de fluxo não pôde ser atualizado; segue no próximo ciclo"
+                    "flow effect could not be updated; it goes on in the next cycle"
                 );
             }
         }
@@ -174,7 +174,7 @@ impl FlowEffects {
         let id = effect.id;
         if effect.state == poph_types::EffectState::Pending
             && effect.attempts == 0
-            && effect.proxima_tentativa.is_none()
+            && effect.next_attempt.is_none()
         {
             self.increment(&|metrics| &metrics.pending_effects);
         }
@@ -195,10 +195,10 @@ impl FlowEffects {
                 tracing::debug!(
                     target: "poph_server::fluxos_efeitos",
                     effect_id = %id,
-                    effect_type = %effect.tipo,
+                    effect_type = %effect.kind,
                     reason,
                     delay_ms = u64::try_from(delay).unwrap_or(u64::MAX),
-                    "efeito de fluxo esperando: nada a fazer agora"
+                    "flow effect waiting: nothing to do now"
                 );
             }
             Plan::Fail(reason) => {
@@ -230,9 +230,9 @@ impl FlowEffects {
                         tracing::info!(
                             target: "poph_server::fluxos_efeitos",
                             effect_id = %id,
-                            effect_type = %effect.tipo,
+                            effect_type = %effect.kind,
                             attempt,
-                            "efeito de fluxo entregue"
+                            "flow effect delivered"
                         );
                     }
                     Err(DeliveryFailure::Transient(reason)) => {
@@ -248,10 +248,10 @@ impl FlowEffects {
                         tracing::warn!(
                             target: "poph_server::fluxos_efeitos",
                             effect_id = %id,
-                            effect_type = %effect.tipo,
+                            effect_type = %effect.kind,
                             attempt,
                             reason = %reason,
-                            "efeito de fluxo adiado: falha transitória, nova tentativa depois"
+                            "flow effect deferred: transient failure, new attempt later"
                         );
                     }
                     Err(DeliveryFailure::Permanent(reason)) => {
@@ -268,7 +268,7 @@ impl FlowEffects {
             Ok(payload) => payload,
             Err(error) => {
                 return Ok(Plan::Fail(format!(
-                    "o efeito está gravado com JSON inválido: {error}"
+                    "the effect is stored with invalid JSON: {error}"
                 )));
             }
         };
@@ -280,87 +280,89 @@ impl FlowEffects {
                 .filter(|value| !value.is_empty())
                 .map(str::to_owned)
         };
-        match effect.tipo.as_str() {
-            "mensagem_ao_cliente" => {
-                let Some(text) = text("texto") else {
+        match effect.kind.as_str() {
+            "message_to_customer" => {
+                let Some(text) = text("text") else {
                     return Ok(Plan::Fail(
-                        "mensagem ao cliente sem `texto` no efeito".to_owned(),
+                        "customer message without `text` in the effect".to_owned(),
                     ));
                 };
-                let case = self.store.cases().get(org, effect.ficha_id)?;
+                let case = self.store.cases().get(org, effect.case_id)?;
                 let Some(conversation_id) = case.conversation_id else {
                     return Ok(Plan::Fail(
-                        "a Ficha do efeito não tem conversa (apagada pela retenção)".to_owned(),
+                        "the Case of the effect has no conversation (deleted by retention)"
+                            .to_owned(),
                     ));
                 };
                 let current = self.store.conversations().get(org, conversation_id)?;
                 if current.status != poph_store::ConversationStatus::Open {
                     return Ok(Plan::Fail(format!(
-                        "a conversa está {} e não recebe mensagem do fluxo",
+                        "the conversation is {} and does not receive a flow message",
                         conversation_status_label(current.status)
                     )));
                 }
                 if self.store.adapter_chat().is_adapter(org, conversation_id)? {
                     return Ok(Plan::Wait(
-                        "a conversa é de adaptador e a entrega não passa pela outbox",
+                        "the conversation is from an adapter and the delivery does not go through the outbox",
                     ));
                 }
                 if self.store.turns().in_progress(org, conversation_id)? {
-                    return Ok(Plan::Wait("o turno da conversa ainda está em andamento"));
+                    return Ok(Plan::Wait("the conversation turn is still in progress"));
                 }
                 Ok(Plan::Deliver(Delivery::CustomerText {
                     conversation_id,
                     text,
                 }))
             }
-            "notificar_whatsapp" => {
-                let (Some(para), Some(message)) = (text("para"), text("mensagem")) else {
+            "notify_whatsapp" => {
+                let (Some(to), Some(message)) = (text("to"), text("message")) else {
                     return Ok(Plan::Fail(
-                        "notificação sem `para` ou sem `mensagem` no efeito".to_owned(),
+                        "notification without `to` or without `message` in the effect".to_owned(),
                     ));
                 };
-                let case = self.store.cases().get(org, effect.ficha_id)?;
+                let case = self.store.cases().get(org, effect.case_id)?;
                 let Some(conversation_id) = case.conversation_id else {
                     return Ok(Plan::Fail(
-                        "a Ficha do efeito não tem conversa: não há integração para notificar"
+                        "the Case of the effect has no conversation: there is no integration to notify"
                             .to_owned(),
                     ));
                 };
                 let current = self.store.conversations().get(org, conversation_id)?;
                 let Some(integration) = current.integration_id else {
                     return Ok(Plan::Wait(
-                        "a conversa não tem integração de WhatsApp (console ou CLI)",
+                        "the conversation has no WhatsApp integration (console or CLI)",
                     ));
                 };
                 let Some(channel) = self.channel_for(org, integration) else {
                     return Ok(Plan::Wait(
-                        "a integração da conversa não está configurada nesta instância",
+                        "the conversation integration is not configured in this instance",
                     ));
                 };
                 let Some(channel) = channel.channel.as_ref().map(Arc::clone) else {
-                    return Ok(Plan::Wait("a chave da Evolution não está no ambiente"));
+                    return Ok(Plan::Wait("the Evolution key is not in the environment"));
                 };
                 Ok(Plan::Deliver(Delivery::Whatsapp {
                     channel,
-                    para,
+                    to,
                     message,
                 }))
             }
-            "encaminhar" => {
-                let Some(name) = text("departamento") else {
+            "forward" => {
+                let Some(name) = text("department") else {
                     return Ok(Plan::Fail(
-                        "encaminhamento sem `departamento` no efeito".to_owned(),
+                        "handoff without `department` in the effect".to_owned(),
                     ));
                 };
-                let case = self.store.cases().get(org, effect.ficha_id)?;
+                let case = self.store.cases().get(org, effect.case_id)?;
                 let Some(conversation_id) = case.conversation_id else {
                     return Ok(Plan::Fail(
-                        "a Ficha do efeito não tem conversa: não há o que encaminhar".to_owned(),
+                        "the Case of the effect has no conversation: there is nothing to hand off"
+                            .to_owned(),
                     ));
                 };
                 let Some(department) = self.store.departments().by_name(org, &name)? else {
                     return Ok(Plan::Fail(format!(
-                        "o departamento `{name}` não existe na organização"
+                        "the department `{name}` does not exist in the organization"
                     )));
                 };
                 Ok(Plan::Deliver(Delivery::Transfer {
@@ -372,20 +374,22 @@ impl FlowEffects {
             CALENDAR_KIND => {
                 let Some(endpoint) = self.http_effects.get(org, CALENDAR_KIND) else {
                     return Ok(Plan::Wait(
-                        "a agenda não tem endereço configurado para esta organização",
+                        "the schedule has no address configured for this organization",
                     ));
                 };
                 if !endpoint.is_authorized() {
-                    return Ok(Plan::Wait("a credencial da agenda não está no ambiente"));
+                    return Ok(Plan::Wait(
+                        "the schedule credential is not in the environment",
+                    ));
                 }
-                let execution = self.store.executions().get(org, effect.execucao_id)?;
+                let execution = self.store.executions().get(org, effect.execution_id)?;
                 let context = CalendarContext {
                     org,
-                    ficha: effect.ficha_id,
-                    execution: effect.execucao_id,
+                    case: effect.case_id,
+                    execution: effect.execution_id,
                     effect: effect.id,
                     key: &effect.key,
-                    flow: execution.fluxo_id,
+                    flow: execution.flow_id,
                 };
                 match calendar_body(&context, &payload) {
                     Ok(body) => Ok(Plan::Deliver(Delivery::Http {
@@ -397,7 +401,7 @@ impl FlowEffects {
                 }
             }
             other => Ok(Plan::Fail(format!(
-                "tipo de efeito desconhecido na fila: `{other}`"
+                "unknown effect type in the queue: `{other}`"
             ))),
         }
     }
@@ -417,24 +421,24 @@ impl FlowEffects {
                     conversation_id,
                     turn_id: TurnId::generate(),
                     seq: 0,
-                    tipo: "text".to_owned(),
-                    content_json: serde_json::json!({ "texto": text }).to_string(),
+                    kind: "text".to_owned(),
+                    content_json: serde_json::json!({ "text": text }).to_string(),
                 };
                 self.store.outbox().enqueue(org, new).map_err(|error| {
                     DeliveryFailure::Transient(format!(
-                        "não consegui enfileirar a mensagem ao cliente: {error}"
+                        "could not queue the customer message: {error}"
                     ))
                 })?;
                 Ok(None)
             }
             Delivery::Whatsapp {
                 channel,
-                para,
+                to,
                 message,
             } => {
                 let command = poph_types::SendText {
                     idempotency: format!("fluxo-efeito-{}", effect.id),
-                    peer: para,
+                    peer: to,
                     text: message,
                 };
                 match channel.send_text_receipt(command).await {
@@ -451,9 +455,9 @@ impl FlowEffects {
                 name,
             } => {
                 let detail = serde_json::json!({
-                    "origem": "fluxo",
-                    "departamento": name,
-                    "efeito": effect.id.to_string(),
+                    "origin": "fluxo",
+                    "department": name,
+                    "effect": effect.id.to_string(),
                 })
                 .to_string();
                 self.store
@@ -467,7 +471,7 @@ impl FlowEffects {
                     )
                     .map_err(|error| {
                         DeliveryFailure::Transient(format!(
-                            "não consegui transferir a conversa: {error}"
+                            "could not transfer the conversation: {error}"
                         ))
                     })?;
                 Ok(Some(name))
@@ -507,10 +511,10 @@ impl FlowEffects {
         tracing::warn!(
             target: "poph_server::fluxos_efeitos",
             effect_id = %effect.id,
-            effect_type = %effect.tipo,
+            effect_type = %effect.kind,
             attempts = effect.attempts,
             reason,
-            "efeito de fluxo falhou de vez: a transição continua valendo"
+            "flow effect failed for good: the transition still holds"
         );
         Ok(())
     }
@@ -525,28 +529,28 @@ impl FlowEffects {
     ) {
         let idempotency_key = format!("efeito:{}:{}", effect.id, kind.as_text());
         let payload = serde_json::json!({
-            "efeito": effect.id.to_string(),
-            "chave": effect.key,
-            "tipo": effect.tipo,
-            "tentativa": attempt,
-            "detalhe": detail,
+            "effect": effect.id.to_string(),
+            "key": effect.key,
+            "kind": effect.kind,
+            "attempt": attempt,
+            "detail": detail,
         })
         .to_string();
         let new = poph_store::NewRecordEvent {
-            execucao_id: Some(effect.execucao_id),
-            tipo: kind,
-            ator_tipo: EventActor::System,
-            ator_ref: Some("fluxo"),
+            execution_id: Some(effect.execution_id),
+            kind,
+            actor_kind: EventActor::System,
+            actor_ref: Some("fluxo"),
             payload_json: payload,
-            chave_idempotencia: Some(&idempotency_key),
+            idempotency_key: Some(&idempotency_key),
         };
-        if let Err(error) = self.store.cases().register_event(org, effect.ficha_id, new) {
+        if let Err(error) = self.store.cases().register_event(org, effect.case_id, new) {
             tracing::warn!(
                 target: "poph_server::fluxos_efeitos",
                 effect_id = %effect.id,
                 effect_type = kind.as_text(),
                 reason = %error,
-                "não consegui registrar o desfecho do efeito na Ficha"
+                "could not record the effect outcome in the Case"
             );
         }
     }
@@ -561,12 +565,12 @@ pub(crate) enum DeliveryFailure {
     Permanent(String),
 }
 
-pub const RETRY_LIMIT_REASON: &str = "tentativas de entrega do efeito esgotadas";
+pub const RETRY_LIMIT_REASON: &str = "effect delivery attempts exhausted";
 
 fn conversation_status_label(status: poph_store::ConversationStatus) -> &'static str {
     match status {
         poph_store::ConversationStatus::Open => "aberta",
-        poph_store::ConversationStatus::Transferred => "transferida para um atendente",
+        poph_store::ConversationStatus::Transferred => "transferred to an attendant",
         poph_store::ConversationStatus::Closed => "encerrada",
     }
 }
@@ -598,7 +602,7 @@ pub fn start(state: &ServerState) -> Option<tokio::task::JoinHandle<()>> {
                 tracing::warn!(
                     target: "poph_server::fluxos_efeitos",
                     reason = %error,
-                    "ciclo da fila de efeitos falhou; segue no próximo"
+                    "effect queue cycle failed; it goes on in the next one"
                 );
             }
             tokio::time::sleep(interval).await;

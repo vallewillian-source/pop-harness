@@ -5,26 +5,26 @@ use serde::{Deserialize, Serialize};
 use poph_types::FieldKind;
 
 use crate::diagnostics::{Code, Diagnostic};
-use crate::ir::{Destination, Effect, Etapa, Ir, Rule};
+use crate::ir::{Destination, Effect, Ir, Rule, Step};
 
-pub const MAX_NOS: usize = crate::compilador::form::MAX_NOS;
+pub const MAX_NODES: usize = crate::compiler::form::MAX_NODES;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Departamento {
+pub struct Department {
     pub id: String,
-    pub nome: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Resolution {
-    pub nome: String,
-    #[serde(rename = "departamento_id")]
+    pub name: String,
+    #[serde(rename = "department_id")]
     pub department_id: Option<String>,
 }
 
-pub fn validar(ir: &Ir) -> Vec<Diagnostic> {
+pub fn validate(ir: &Ir) -> Vec<Diagnostic> {
     let mut validator = Validator::new(ir);
-    validator.check_stages();
+    validator.check_steps();
     validator.check_decisions();
     validator.check_ends();
     validator.check_start();
@@ -38,29 +38,29 @@ pub fn validar(ir: &Ir) -> Vec<Diagnostic> {
 
 pub fn resolve_departments(
     ir: &Ir,
-    departments: &[Departamento],
+    departments: &[Department],
 ) -> (Vec<Resolution>, Vec<Diagnostic>) {
     let mut citations: Vec<(String, String)> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut citar = |nome: &str, path: String| {
-        let chave = same_key(nome);
-        if seen.insert(chave) {
-            citations.push((nome.trim().to_owned(), path));
+    let mut citar = |name: &str, path: String| {
+        let key = same_key(name);
+        if seen.insert(key) {
+            citations.push((name.trim().to_owned(), path));
         }
     };
 
-    for (i, etapa) in ir.stages.iter().enumerate() {
-        let base = stage_path(i, etapa);
-        for (j, effect) in etapa.on_enter.iter().enumerate() {
-            if let Effect::Encaminhar { departamento } = effect {
-                citar(departamento, sub(&base, &format!("ao_entrar[{j}]")));
+    for (i, step) in ir.steps.iter().enumerate() {
+        let base = stage_path(i, step);
+        for (j, effect) in step.on_enter.iter().enumerate() {
+            if let Effect::Forward { department } = effect {
+                citar(department, sub(&base, &format!("on_enter[{j}]")));
             }
         }
-        for (j, acao) in etapa.actions.iter().enumerate() {
-            let path_action = sub(&base, &format!("acoes[{j}]"));
-            for (k, effect) in acao.effects.iter().enumerate() {
-                if let Effect::Encaminhar { departamento } = effect {
-                    citar(departamento, sub(&path_action, &format!("efeitos[{k}]")));
+        for (j, action) in step.actions.iter().enumerate() {
+            let path_action = sub(&base, &format!("actions[{j}]"));
+            for (k, effect) in action.effects.iter().enumerate() {
+                if let Effect::Forward { department } = effect {
+                    citar(department, sub(&path_action, &format!("effects[{k}]")));
                 }
             }
         }
@@ -68,26 +68,26 @@ pub fn resolve_departments(
 
     let mut resolutions = Vec::with_capacity(citations.len());
     let mut diagnostics = Vec::new();
-    for (nome, path) in citations {
-        let findings: Vec<&Departamento> = departments
+    for (name, path) in citations {
+        let findings: Vec<&Department> = departments
             .iter()
-            .filter(|departamento| same_key(&departamento.nome) == same_key(&nome))
+            .filter(|department| same_key(&department.name) == same_key(&name))
             .collect();
         let resolution = match findings.as_slice() {
             [single] => Resolution {
-                nome,
+                name,
                 department_id: Some(single.id.clone()),
             },
             [] => {
                 diagnostics.push(Diagnostic::warning_at(
                     Code::UnknownDepartment,
                     format!(
-                        "O encaminhamento manda o atendimento para o departamento `{nome}`, que não existe nesta organização: o efeito vai falhar no atendimento. Confira o nome do departamento."
+                        "The forwarding sends the service to department `{name}`, which does not exist in this organisation: the effect will fail in the conversation. Check the department name."
                     ),
                     path,
                 ));
                 Resolution {
-                    nome,
+                    name,
                     department_id: None,
                 }
             }
@@ -95,13 +95,13 @@ pub fn resolve_departments(
                 diagnostics.push(Diagnostic::warning_at(
                     Code::UnknownDepartment,
                     format!(
-                        "O encaminhamento manda o atendimento para `{nome}`, mas há {} departamentos com esse nome na organização: renomeie um deles para o encaminhamento ter destino. O efeito vai falhar no atendimento.",
+                        "The forwarding sends the service to `{name}`, but there are {} departments with that name in the organisation: rename one of them so the forwarding has a destination. The effect will fail in the conversation.",
                         several.len()
                     ),
                     path,
                 ));
                 Resolution {
-                    nome,
+                    name,
                     department_id: None,
                 }
             }
@@ -112,12 +112,12 @@ pub fn resolve_departments(
     (resolutions, diagnostics)
 }
 
-fn stage_path(index: usize, etapa: &Etapa) -> String {
-    format!("etapas[{index}] (id \"{}\")", etapa.id)
+fn stage_path(index: usize, step: &Step) -> String {
+    format!("steps[{index}] (id \"{}\")", step.id)
 }
 
-fn decision_path(index: usize, decisao: &crate::ir::Decisao) -> String {
-    format!("decisoes[{index}] (id \"{}\")", decisao.id)
+fn decision_path(index: usize, decision: &crate::ir::Decision) -> String {
+    format!("decisions[{index}] (id \"{}\")", decision.id)
 }
 
 fn sub(base: &str, piece: &str) -> String {
@@ -128,13 +128,13 @@ fn sub(base: &str, piece: &str) -> String {
     }
 }
 
-fn same_key(nome: &str) -> String {
-    nome.trim().to_lowercase()
+fn same_key(name: &str) -> String {
+    name.trim().to_lowercase()
 }
 
 struct Validator<'a> {
     ir: &'a Ir,
-    stages: BTreeMap<&'a str, usize>,
+    steps: BTreeMap<&'a str, usize>,
     decisions: BTreeMap<&'a str, usize>,
     ends: BTreeMap<&'a str, usize>,
     defs: BTreeMap<&'a str, usize>,
@@ -148,7 +148,7 @@ impl<'a> Validator<'a> {
     fn new(ir: &'a Ir) -> Self {
         let mut validator = Self {
             ir,
-            stages: BTreeMap::new(),
+            steps: BTreeMap::new(),
             decisions: BTreeMap::new(),
             ends: BTreeMap::new(),
             defs: BTreeMap::new(),
@@ -157,135 +157,140 @@ impl<'a> Validator<'a> {
             used: BTreeSet::new(),
             diagnostics: Vec::new(),
         };
-        for (i, etapa) in ir.stages.iter().enumerate() {
-            validator.stages.entry(etapa.id.as_str()).or_insert(i);
+        for (i, step) in ir.steps.iter().enumerate() {
+            validator.steps.entry(step.id.as_str()).or_insert(i);
         }
-        for (i, decisao) in ir.decisions.iter().enumerate() {
-            validator.decisions.entry(decisao.id.as_str()).or_insert(i);
+        for (i, decision) in ir.decisions.iter().enumerate() {
+            validator.decisions.entry(decision.id.as_str()).or_insert(i);
         }
-        for (i, fim) in ir.ends.iter().enumerate() {
-            validator.ends.entry(fim.id.as_str()).or_insert(i);
+        for (i, end) in ir.ends.iter().enumerate() {
+            validator.ends.entry(end.id.as_str()).or_insert(i);
         }
         for (i, def) in ir.defs.iter().enumerate() {
-            validator.defs.entry(def.nome.as_str()).or_insert(i);
+            validator.defs.entry(def.name.as_str()).or_insert(i);
         }
         validator
     }
 
-    fn error_at(&mut self, code: Code, mensagem: impl Into<String>, path: impl Into<String>) {
+    fn error_at(&mut self, code: Code, message: impl Into<String>, path: impl Into<String>) {
         self.diagnostics
-            .push(Diagnostic::error_at(code, mensagem, path));
+            .push(Diagnostic::error_at(code, message, path));
     }
 
-    fn warning_at(&mut self, code: Code, mensagem: impl Into<String>, path: impl Into<String>) {
+    fn warning_at(&mut self, code: Code, message: impl Into<String>, path: impl Into<String>) {
         self.diagnostics
-            .push(Diagnostic::warning_at(code, mensagem, path));
+            .push(Diagnostic::warning_at(code, message, path));
     }
 
-    fn check_stages(&mut self) {
+    fn check_steps(&mut self) {
         let ir = self.ir;
-        for (i, etapa) in ir.stages.iter().enumerate() {
-            let base = stage_path(i, etapa);
-            if self.stages.get(etapa.id.as_str()) != Some(&i) {
+        for (i, step) in ir.steps.iter().enumerate() {
+            let base = stage_path(i, step);
+            if self.steps.get(step.id.as_str()) != Some(&i) {
                 self.error_at(
                     Code::DuplicateId,
                     format!(
-                        "O id `{}` está declarado duas vezes. Cada etapa, decisão, campo e ação tem id único no seu escopo.",
-                        etapa.id
+                        "The id `{}` is declared twice. Every step, decision, field and action has a unique id in its scope.",
+                        step.id
                     ),
                     base.clone(),
                 );
-            } else if self.decisions.contains_key(etapa.id.as_str()) {
+            } else if self.decisions.contains_key(step.id.as_str()) {
                 self.error_at(
                     Code::DuplicateId,
                     format!(
-                        "O id `{}` é de uma etapa e de uma decisão ao mesmo tempo: um destino não saberia para onde ir. Use ids diferentes.",
-                        etapa.id
+                        "The id `{}` is both a step and a decision: a destination would not know where to go. Use different ids.",
+                        step.id
                     ),
                     base.clone(),
                 );
             }
 
-            self.check_fields(etapa, &base);
-            self.check_actions(etapa, &base);
-            self.check_variables(etapa, &base);
+            self.check_fields(step, &base);
+            self.check_actions(step, &base);
+            self.check_variables(step, &base);
 
-            if etapa.actions.is_empty() {
+            if step.actions.is_empty() {
                 self.warning_at(
                     Code::StageWithoutAction,
                     format!(
-                        "A etapa `{}` não tem nenhuma `acao(...)`: o atendimento não sai dela. Acrescente uma ação com `vai_para`.",
-                        etapa.id
+                        "Step `{}` has no `action(...)`: the conversation does not leave it. Add an action with `goes_to`.",
+                        step.id
                     ),
                     base.clone(),
                 );
             }
 
-            if !etapa.actions.is_empty() && etapa.actions.iter().all(|acao| acao.actor.is_some()) {
-                for actor in &etapa.action_actors {
-                    if etapa.actions.iter().any(|acao| acao.actor == Some(*actor)) {
+            if !step.actions.is_empty() && step.actions.iter().all(|action| action.actor.is_some())
+            {
+                for actor in &step.action_actors {
+                    if step
+                        .actions
+                        .iter()
+                        .any(|action| action.actor == Some(*actor))
+                    {
                         continue;
                     }
                     self.warning_at(
                         Code::ActorWithoutAction,
                         format!(
-                            "A etapa `{}` permite o `{}`, mas nenhuma ação é dele: na prática ele não tem o que fazer aqui.",
-                            etapa.id,
+                            "Step `{}` allows `{}`, but no action belongs to it: in practice it has nothing to do here.",
+                            step.id,
                             actor.as_text()
                         ),
-                        sub(&base, "atores_acao"),
+                        sub(&base, "actors_action"),
                     );
                 }
             }
         }
     }
 
-    fn check_fields(&mut self, etapa: &'a Etapa, base: &str) {
+    fn check_fields(&mut self, step: &'a Step, base: &str) {
         let mut ids: BTreeSet<&str> = BTreeSet::new();
-        for (j, campo) in etapa.campos.iter().enumerate() {
-            let path = sub(base, &format!("campos[{j}]"));
-            if !ids.insert(campo.id.as_str()) {
+        for (j, field) in step.fields.iter().enumerate() {
+            let path = sub(base, &format!("fields[{j}]"));
+            if !ids.insert(field.id.as_str()) {
                 self.error_at(
                     Code::DuplicateId,
                     format!(
-                        "O campo `{}` está declarado duas vezes na etapa `{}`.",
-                        campo.id, etapa.id
+                        "The field `{}` is declared twice in step `{}`.",
+                        field.id, step.id
                     ),
                     path.clone(),
                 );
             }
-            match campo.tipo {
+            match field.kind {
                 FieldKind::Option => {
-                    if campo.options.len() < 2 {
+                    if field.options.len() < 2 {
                         self.error_at(
                             Code::InvalidOptions,
                             format!(
-                                "O campo `{}.{}` é do tipo `opcao` e precisa de pelo menos duas opções; hoje tem {}.",
-                                etapa.id,
-                                campo.id,
-                                campo.options.len()
+                                "Field `{}.{}` has kind `option` and needs at least two options; it has {}.",
+                                step.id,
+                                field.id,
+                                field.options.len()
                             ),
                             path,
                         );
-                    } else if duplicates(&campo.options) {
+                    } else if duplicates(&field.options) {
                         self.error_at(
                             Code::InvalidOptions,
                             format!(
-                                "O campo `{}.{}` repete uma opção: as opções precisam ser diferentes entre si.",
-                                etapa.id, campo.id
+                                "Field `{}.{}` repeats an option: the options must be different from each other.",
+                                step.id, field.id
                             ),
                             path,
                         );
                     }
                 }
-                _ if !campo.options.is_empty() => {
+                _ if !field.options.is_empty() => {
                     self.error_at(
                         Code::InvalidOptions,
                         format!(
-                            "O campo `{}.{}` é do tipo `{}` e não aceita `opcoes`: isso só vale no tipo `opcao`.",
-                            etapa.id,
-                            campo.id,
-                            campo.tipo.as_text()
+                            "Field `{}.{}` has kind `{}` and does not accept `options`: that only applies to kind `option`.",
+                            step.id,
+                            field.id,
+                            field.kind.as_text()
                         ),
                         path,
                     );
@@ -295,74 +300,74 @@ impl<'a> Validator<'a> {
         }
     }
 
-    fn check_actions(&mut self, etapa: &'a Etapa, base: &str) {
+    fn check_actions(&mut self, step: &'a Step, base: &str) {
         let mut ids: BTreeSet<&str> = BTreeSet::new();
-        for (j, acao) in etapa.actions.iter().enumerate() {
-            let path = sub(base, &format!("acoes[{j}]"));
-            if !ids.insert(acao.id.as_str()) {
+        for (j, action) in step.actions.iter().enumerate() {
+            let path = sub(base, &format!("actions[{j}]"));
+            if !ids.insert(action.id.as_str()) {
                 self.error_at(
                     Code::DuplicateId,
                     format!(
-                        "A ação `{}` está declarada duas vezes na etapa `{}`.",
-                        acao.id, etapa.id
+                        "The action `{}` is declared twice in step `{}`.",
+                        action.id, step.id
                     ),
                     path.clone(),
                 );
             }
-            let context = format!("A ação `{}.{}`", etapa.id, acao.id);
+            let context = format!("Action `{}.{}`", step.id, action.id);
 
-            for required in &acao.requires {
-                if etapa.campos.iter().any(|campo| campo.id == *required) {
+            for required in &action.requires {
+                if step.fields.iter().any(|field| field.id == *required) {
                     self.required
-                        .entry(etapa.id.as_str())
+                        .entry(step.id.as_str())
                         .or_default()
                         .insert(required.as_str());
                 } else {
                     self.error_at(
                         Code::UnknownRequirement,
                         format!(
-                            "{context} exige `{required}`, que não é campo da etapa `{}`.",
-                            etapa.id
+                            "{context} requires `{required}`, which is not a field of step `{}`.",
+                            step.id
                         ),
-                        sub(&path, "exige"),
+                        sub(&path, "requires"),
                     );
                 }
             }
 
-            if let Some(actor) = acao.actor
-                && !etapa.action_actors.contains(&actor)
+            if let Some(actor) = action.actor
+                && !step.action_actors.contains(&actor)
             {
-                let allowed: Vec<&str> = etapa.action_actors.iter().map(|a| a.as_text()).collect();
+                let allowed: Vec<&str> = step.action_actors.iter().map(|a| a.as_text()).collect();
                 self.error_at(
                     Code::InvalidRuleOrActor,
                     format!(
-                        "{context} é do ator `{}`, que não está em `atores` da etapa `{}` (lá estão: {}).",
+                        "{context} belongs to actor `{}`, which is not in `actors` of step `{}` (there are: {}).",
                         actor.as_text(),
-                        etapa.id,
+                        step.id,
                         if allowed.is_empty() {
-                            "nenhum".to_owned()
+                            "none".to_owned()
                         } else {
                             allowed.join(", ")
                         }
                     ),
-                    sub(&path, "ator"),
+                    sub(&path, "actor"),
                 );
             }
 
-            self.check_destination(&acao.goes_to, &sub(&path, "vai_para"), &context);
+            self.check_destination(&action.goes_to, &sub(&path, "goes_to"), &context);
         }
     }
 
-    fn check_variables(&mut self, etapa: &'a Etapa, base: &str) {
-        for (j, effect) in etapa.on_enter.iter().enumerate() {
-            let path = sub(base, &format!("ao_entrar[{j}]"));
+    fn check_variables(&mut self, step: &'a Step, base: &str) {
+        for (j, effect) in step.on_enter.iter().enumerate() {
+            let path = sub(base, &format!("on_enter[{j}]"));
             self.check_effect_shape(effect, &path);
-            self.check_effect_variables(effect, &path, Some(etapa));
+            self.check_effect_variables(effect, &path, Some(step));
         }
-        for (j, acao) in etapa.actions.iter().enumerate() {
-            let path_action = sub(base, &format!("acoes[{j}]"));
-            for (k, effect) in acao.effects.iter().enumerate() {
-                let path = sub(&path_action, &format!("efeitos[{k}]"));
+        for (j, action) in step.actions.iter().enumerate() {
+            let path_action = sub(base, &format!("actions[{j}]"));
+            for (k, effect) in action.effects.iter().enumerate() {
+                let path = sub(&path_action, &format!("effects[{k}]"));
                 self.check_effect_shape(effect, &path);
                 self.check_effect_variables(effect, &path, None);
             }
@@ -386,18 +391,18 @@ impl<'a> Validator<'a> {
             self.error_at(
                 Code::InvalidEffect,
                 format!(
-                    "`sincronizar_agenda` não tem a operação `{operation}`: use `create`, `update` ou `remove`."
+                    "`sync_calendar` does not have operation `{operation}`: use `create`, `update` or `remove`."
                 ),
-                sub(path, "operacao"),
+                sub(path, "operation"),
             );
             return;
         }
         if operation == "remove" {
             let extras: Vec<&str> = [
-                ("inicio", start),
-                ("fim", end),
-                ("titulo", title),
-                ("local", location),
+                ("start", start),
+                ("end", end),
+                ("title", title),
+                ("location", location),
                 ("executor", executor),
             ]
             .into_iter()
@@ -413,7 +418,7 @@ impl<'a> Validator<'a> {
                 self.error_at(
                     Code::InvalidEffect,
                     format!(
-                        "`sincronizar_agenda(\"remove\")` não aceita outros argumentos (veio {}): a remoção do evento usa só a operação.",
+                        "`sync_calendar(\"remove\")` does not accept other arguments (got {}): removing the event uses only the operation.",
                         extras.join(", ")
                     ),
                     path,
@@ -427,34 +432,34 @@ impl<'a> Validator<'a> {
             Some(CalendarIssue::MissingStart) => self.error_at(
                 Code::InvalidEffect,
                 format!(
-                    "`sincronizar_agenda(\"{operation}\")` precisa de `inicio`, que é obrigatório em create e update."
+                    "`sync_calendar(\"{operation}\")` needs `start`, which is required in create and update."
                 ),
-                sub(path, "inicio"),
+                sub(path, "start"),
             ),
             Some(CalendarIssue::MalformedStart) => self.error_at(
                 Code::InvalidEffect,
                 format!(
-                    "O `inicio` de `sincronizar_agenda` é `{}`, que não é ISO 8601 com fuso: use `AAAA-MM-DDTHH:MM:SS-03:00` (ou uma variável que resolva nesse formato).",
+                    "The `start` of `sync_calendar` is `{}`, which is not ISO 8601 with an offset: use `YYYY-MM-DDTHH:MM:SS-03:00` (or a variable that resolves to that format).",
                     start.as_deref().unwrap_or_default().trim()
                 ),
-                sub(path, "inicio"),
+                sub(path, "start"),
             ),
             Some(CalendarIssue::MalformedEnd) => self.error_at(
                 Code::InvalidEffect,
                 format!(
-                    "O `fim` de `sincronizar_agenda` é `{}`, que não é ISO 8601 com fuso: use `AAAA-MM-DDTHH:MM:SS-03:00` ou deixe vazio.",
+                    "The `end` of `sync_calendar` is `{}`, which is not ISO 8601 with an offset: use `YYYY-MM-DDTHH:MM:SS-03:00` or leave it empty.",
                     end.as_deref().unwrap_or_default().trim()
                 ),
-                sub(path, "fim"),
+                sub(path, "end"),
             ),
             Some(CalendarIssue::EndNotAfterStart) => self.error_at(
                 Code::InvalidEffect,
                 format!(
-                    "O `fim` de `sincronizar_agenda` (`{}`) não é depois do `inicio` (`{}`): corrija a janela do evento.",
+                    "The `end` of `sync_calendar` (`{}`) is not after the `start` (`{}`): fix the event window.",
                     end.as_deref().unwrap_or_default().trim(),
                     start.as_deref().unwrap_or_default().trim()
                 ),
-                sub(path, "fim"),
+                sub(path, "end"),
             ),
         }
     }
@@ -463,7 +468,7 @@ impl<'a> Validator<'a> {
         &mut self,
         effect: &Effect,
         path: &str,
-        to_enter_of_stage: Option<&'a Etapa>,
+        to_enter_of_stage: Option<&'a Step>,
     ) {
         for (field, text, what) in effect_texts(effect) {
             self.check_text_variables(field, text, what, path, to_enter_of_stage);
@@ -476,49 +481,49 @@ impl<'a> Validator<'a> {
         text: &str,
         what: &str,
         path: &str,
-        to_enter_of_stage: Option<&'a Etapa>,
+        to_enter_of_stage: Option<&'a Step>,
     ) {
         let path = sub(path, field);
         let ir = self.ir;
-        for variable in crate::compilador::form::variables(text) {
+        for variable in crate::compiler::form::variables(text) {
             let Some((prefix, name)) = variable.split_once('.') else {
                 self.error_at(
                     Code::InvalidVariable,
                     format!(
-                        "A {what} usa `{{{variable}}}`, que não existe. As variáveis são `{{etapa.campo}}`, `{{ficha.id}}` e `{{cliente.peer}}`."
+                        "The {what} uses `{{{variable}}}`, which does not exist. The variables are `{{step.field}}`, `{{case.id}}` and `{{client.peer}}`."
                     ),
                     path.clone(),
                 );
                 continue;
             };
-            if variable == "ficha.id" || variable == "cliente.peer" {
+            if variable == "case.id" || variable == "client.peer" {
                 continue;
             }
-            if prefix == "ficha" || prefix == "cliente" {
+            if prefix == "case" || prefix == "client" {
                 self.error_at(
                     Code::InvalidVariable,
                     format!(
-                        "A {what} usa `{{{variable}}}`, que não existe. As variáveis são `{{etapa.campo}}`, `{{ficha.id}}` e `{{cliente.peer}}`."
+                        "The {what} uses `{{{variable}}}`, which does not exist. The variables are `{{step.field}}`, `{{case.id}}` and `{{client.peer}}`."
                     ),
                     path.clone(),
                 );
                 continue;
             }
-            let Some(index) = self.stages.get(prefix).copied() else {
+            let Some(index) = self.steps.get(prefix).copied() else {
                 self.warning_at(
                     Code::VariableWithoutField,
                     format!(
-                        "A {what} usa `{{{variable}}}`, mas a etapa `{prefix}` não existe: no atendimento sai vazio."
+                        "The {what} uses `{{{variable}}}`, but step `{prefix}` does not exist: it comes out empty in the conversation."
                     ),
                     path.clone(),
                 );
                 continue;
             };
-            if !ir.stages[index].campos.iter().any(|c| c.id == name) {
+            if !ir.steps[index].fields.iter().any(|c| c.id == name) {
                 self.warning_at(
                     Code::VariableWithoutField,
                     format!(
-                        "A {what} usa `{{{variable}}}`, mas a etapa `{prefix}` não tem o campo `{name}`: no atendimento sai vazio."
+                        "The {what} uses `{{{variable}}}`, but step `{prefix}` does not have field `{name}`: it comes out empty in the conversation."
                     ),
                     path.clone(),
                 );
@@ -530,7 +535,7 @@ impl<'a> Validator<'a> {
                 self.warning_at(
                     Code::VariableFromOwnStep,
                     format!(
-                        "`ao_entrar` da etapa `{}` usa `{{{variable}}}`, que só é preenchido dentro da própria etapa: a mensagem sai com o texto vazio.",
+                        "`on_enter` of step `{}` uses `{{{variable}}}`, which is only filled inside the step itself: the message comes out with empty text.",
                         current.id
                     ),
                     path.clone(),
@@ -541,88 +546,88 @@ impl<'a> Validator<'a> {
 
     fn check_decisions(&mut self) {
         let ir = self.ir;
-        for (i, decisao) in ir.decisions.iter().enumerate() {
-            let base = decision_path(i, decisao);
-            if self.decisions.get(decisao.id.as_str()) != Some(&i) {
+        for (i, decision) in ir.decisions.iter().enumerate() {
+            let base = decision_path(i, decision);
+            if self.decisions.get(decision.id.as_str()) != Some(&i) {
                 self.error_at(
                     Code::DuplicateId,
                     format!(
-                        "O id `{}` está declarado duas vezes entre as decisões do fluxo.",
-                        decisao.id
+                        "The id `{}` is declared twice among the flow decisions.",
+                        decision.id
                     ),
                     base.clone(),
                 );
-            } else if self.stages.contains_key(decisao.id.as_str()) {
+            } else if self.steps.contains_key(decision.id.as_str()) {
                 self.error_at(
                     Code::DuplicateId,
                     format!(
-                        "O id `{}` é de uma decisão e de uma etapa ao mesmo tempo: um destino não saberia para onde ir. Use ids diferentes.",
-                        decisao.id
+                        "The id `{}` is both a decision and a step: a destination would not know where to go. Use different ids.",
+                        decision.id
                     ),
                     base.clone(),
                 );
             }
-            let context = format!("A decisão `{}`", decisao.id);
-            self.check_destination(&decisao.then_branch, &sub(&base, "entao"), &context);
-            self.check_destination(&decisao.else_branch, &sub(&base, "senao"), &context);
-            self.check_rule(&decisao.se, &sub(&base, "se"), &context);
+            let context = format!("Decision `{}`", decision.id);
+            self.check_destination(&decision.then, &sub(&base, "then"), &context);
+            self.check_destination(&decision.otherwise, &sub(&base, "otherwise"), &context);
+            self.check_rule(&decision.condition, &sub(&base, "condition"), &context);
         }
     }
 
     fn check_rule(&mut self, rule: &'a Rule, path: &str, context: &str) {
         match rule {
-            Rule::Igual { campo, value } => {
-                self.check_leaf(campo, Some(value), "igual", path, context)
+            Rule::Equal { field, value } => {
+                self.check_leaf(field, Some(value), "equal", path, context)
             }
-            Rule::Diferente { campo, value } => {
-                self.check_leaf(campo, Some(value), "diferente", path, context)
+            Rule::Different { field, value } => {
+                self.check_leaf(field, Some(value), "different", path, context)
             }
-            Rule::Maior { campo, value } => {
-                self.check_leaf(campo, Some(value), "maior", path, context)
+            Rule::Greater { field, value } => {
+                self.check_leaf(field, Some(value), "greater", path, context)
             }
-            Rule::Menor { campo, value } => {
-                self.check_leaf(campo, Some(value), "menor", path, context)
+            Rule::Less { field, value } => {
+                self.check_leaf(field, Some(value), "less", path, context)
             }
-            Rule::Contem { campo, value } => {
-                self.check_leaf(campo, Some(value), "contem", path, context)
+            Rule::Contains { field, value } => {
+                self.check_leaf(field, Some(value), "contains", path, context)
             }
-            Rule::Vazio { campo } => self.check_leaf(campo, None, "vazio", path, context),
-            Rule::Funcao { nome } => {
-                self.used.insert(nome.as_str());
-                if !self.defs.contains_key(nome.as_str()) {
+            Rule::Empty { field } => self.check_leaf(field, None, "empty", path, context),
+            Rule::Function { name } => {
+                self.used.insert(name.as_str());
+                if !self.defs.contains_key(name.as_str()) {
                     self.error_at(
                         Code::InvalidRuleOrActor,
-                        format!("{context} usa `funcao(\"{nome}\")`, mas não existe `def {nome}(dados)` neste fluxo."),
+                        format!("{context} uses `function(\"{name}\")`, but there is no `def {name}(data)` in this flow."),
                         path,
                     );
                 }
             }
-            Rule::E { args } | Rule::Ou { args } | Rule::Nao { args } => {
+            Rule::AllOf { args } | Rule::AnyOf { args } | Rule::Not { args } => {
                 self.check_group(rule, args, path, context);
             }
         }
     }
 
     fn check_group(&mut self, rule: &'a Rule, args: &'a [Rule], path: &str, context: &str) {
-        if matches!(rule, Rule::Nao { .. }) && args.len() != 1 {
+        if matches!(rule, Rule::Not { .. }) && args.len() != 1 {
             self.error_at(
                 Code::MalformedCombinator,
                 format!(
-                    "`nao` recebe exatamente uma condição; {context} usa {}.",
+                    "`not_` receives exactly one condition; {context} uses {}.",
                     args.len()
                 ),
                 path,
             );
         }
-        if matches!(rule, Rule::E { .. } | Rule::Ou { .. }) && args.len() < 2 {
+        if matches!(rule, Rule::AllOf { .. } | Rule::AnyOf { .. }) && args.len() < 2 {
             self.error_at(
                 Code::MalformedCombinator,
                 format!(
-                    "`{}` precisa de pelo menos duas condições; {context} usa {}.",
-                    if matches!(rule, Rule::E { .. }) {
-                        "e"
+                    "`{}` needs at least two conditions; {context} uses {}.",
+                    if matches!(rule, Rule::AllOf { .. }) {
+                        "all_of"
                     } else {
-                        "ou"
+                        "any_of"
                     },
                     args.len()
                 ),
@@ -631,16 +636,16 @@ impl<'a> Validator<'a> {
         }
 
         let leaves: Vec<(&str, Option<&str>, &str)> = args.iter().filter_map(leaf_key).collect();
-        if matches!(rule, Rule::E { .. }) {
+        if matches!(rule, Rule::AllOf { .. }) {
             for (i, a) in leaves.iter().enumerate() {
                 for b in leaves.iter().skip(i + 1) {
                     let opostas =
-                        matches!((a.2, b.2), ("igual", "diferente") | ("diferente", "igual"));
+                        matches!((a.2, b.2), ("equal", "different") | ("different", "equal"));
                     if a.0 == b.0 && a.1 == b.1 && opostas {
                         self.warning_at(
                             Code::ContradictoryCondition,
                             format!(
-                                "{context} não pode ser verdadeira com `{}` igual e diferente de `{}` ao mesmo tempo.",
+                                "{context} cannot be true with `{}` equal and different from `{}` at the same time.",
                                 a.0,
                                 a.1.unwrap_or("")
                             ),
@@ -651,13 +656,13 @@ impl<'a> Validator<'a> {
                 }
             }
         }
-        if matches!(rule, Rule::Ou { .. }) {
+        if matches!(rule, Rule::AnyOf { .. }) {
             for (i, a) in args.iter().enumerate() {
                 if args.iter().skip(i + 1).any(|b| b == a) {
                     self.warning_at(
                         Code::ContradictoryCondition,
                         format!(
-                            "{context} repete o mesmo teste duas vezes na mesma disjunção (`ou`)."
+                            "{context} repeats the same test twice in the same disjunction (`any_of`)."
                         ),
                         path,
                     );
@@ -673,17 +678,17 @@ impl<'a> Validator<'a> {
 
     fn check_leaf(
         &mut self,
-        campo: &str,
+        field: &str,
         value: Option<&str>,
-        tipo: &str,
+        kind: &str,
         path: &str,
         context: &str,
     ) {
-        let Some((stage_id, field_id)) = campo.split_once('.') else {
+        let Some((stage_id, field_id)) = field.split_once('.') else {
             self.error_at(
                 Code::MalformedCombinator,
                 format!(
-                    "{context} compara `{campo}`; use `etapa.campo`, por exemplo `coleta.endereco`."
+                    "{context} compares `{field}`; use `step.field`, for example `collect.address`."
                 ),
                 path,
             );
@@ -693,39 +698,39 @@ impl<'a> Validator<'a> {
             self.error_at(
                 Code::MalformedCombinator,
                 format!(
-                    "{context} compara `{campo}`; use `etapa.campo`, com ids em minúsculas (por exemplo `coleta.endereco`)."
+                    "{context} compares `{field}`; use `step.field`, with lowercase ids (for example `collect.address`)."
                 ),
                 path,
             );
             return;
         }
         let ir = self.ir;
-        let Some(index) = self.stages.get(stage_id).copied() else {
+        let Some(index) = self.steps.get(stage_id).copied() else {
             self.error_at(
                 Code::UnknownField,
-                format!("{context} compara `{campo}`, mas a etapa `{stage_id}` não existe."),
+                format!("{context} compares `{field}`, but step `{stage_id}` does not exist."),
                 path,
             );
             return;
         };
-        let Some(field_info) = ir.stages[index].campos.iter().find(|c| c.id == field_id) else {
+        let Some(field_info) = ir.steps[index].fields.iter().find(|c| c.id == field_id) else {
             self.error_at(
                 Code::UnknownField,
                 format!(
-                    "{context} compara `{campo}`, mas a etapa `{stage_id}` não tem o campo `{field_id}`."
+                    "{context} compares `{field}`, but step `{stage_id}` does not have field `{field_id}`."
                 ),
                 path,
             );
             return;
         };
-        let (field_kind, options) = (field_info.tipo, field_info.options.clone());
+        let (field_kind, options) = (field_info.kind, field_info.options.clone());
         self.read
-            .entry(ir.stages[index].id.as_str())
+            .entry(ir.steps[index].id.as_str())
             .or_default()
             .insert(field_info.id.as_str());
 
-        match tipo {
-            "igual" | "diferente" => {
+        match kind {
+            "equal" | "different" => {
                 if let Some(value) = value
                     && !options.is_empty()
                     && !options.iter().any(|o| o == value)
@@ -733,18 +738,18 @@ impl<'a> Validator<'a> {
                     self.warning_at(
                         Code::OutsideOptions,
                         format!(
-                            "{context} compara `{campo}` com `{value}`, que não é uma das opções ({}): o teste nunca casa.",
+                            "{context} compares `{field}` with `{value}`, which is not one of the options ({}): the test never matches.",
                             options.join(", ")
                         ),
                         path,
                     );
                 }
             }
-            "maior" | "menor" if field_kind != FieldKind::Number => {
+            "greater" | "less" if field_kind != FieldKind::Number => {
                 self.warning_at(
                     Code::TextComparison,
                     format!(
-                        "{context} usa `{tipo}` com `{campo}`, mas o campo é `{}`: mude o tipo para `numero` ou use `igual`.",
+                        "{context} uses `{kind}` with `{field}`, but the field is `{}`: change the kind to `number` or use `equal`.",
                         field_kind.as_text()
                     ),
                     path,
@@ -756,53 +761,53 @@ impl<'a> Validator<'a> {
 
     fn check_destination(&mut self, destination: &Destination, path: &str, context: &str) {
         match destination {
-            Destination::Etapa { id } => {
-                if !self.stages.contains_key(id.as_str()) {
+            Destination::Step { id } => {
+                if !self.steps.contains_key(id.as_str()) {
                     self.error_at(
                         Code::UnknownDestination,
                         format!(
-                            "{context} vai para a etapa `{id}`, que não existe. Use o id de uma etapa ou de uma decisão."
+                            "{context} goes to step `{id}`, which does not exist. Use the id of a step or a decision."
                         ),
                         path,
                     );
                 }
             }
-            Destination::Decisao { id } => {
+            Destination::Decision { id } => {
                 if !self.decisions.contains_key(id.as_str()) {
                     self.error_at(
                         Code::UnknownDestination,
                         format!(
-                            "{context} vai para a decisão `{id}`, que não existe. Use o id de uma etapa ou de uma decisão."
+                            "{context} goes to decision `{id}`, which does not exist. Use the id of a step or a decision."
                         ),
                         path,
                     );
                 }
             }
-            Destination::Fim {
+            Destination::End {
                 id,
-                resultado,
+                result,
                 ends_service,
             } => match self.ends.get(id.as_str()).copied() {
                 None => self.error_at(
                     Code::UnknownDestination,
                     format!(
-                        "{context} termina no fim `{id}`, que não está declarado em `fins` deste fluxo."
+                        "{context} ends at end `{id}`, which is not declared in `ends` of this flow."
                     ),
                     path,
                 ),
                 Some(index) => {
-                    let fim = &self.ir.ends[index];
-                    if fim.resultado != *resultado
-                        || fim.ends_service != *ends_service
+                    let end = &self.ir.ends[index];
+                    if end.result != *result
+                        || end.ends_service != *ends_service
                     {
                         self.error_at(
                             Code::DivergentEnd,
                             format!(
-                                "O fim `{id}` diz uma coisa aqui e outra em `fins[{index}]` ({}): use a mesma declaração de `fim(...)` nos dois lugares.",
-                                if fim.resultado != *resultado {
-                                    "o resultado é diferente"
+                                "End `{id}` says one thing here and another in `ends[{index}]` ({}): use the same `end(...)` declaration in both places.",
+                                if end.result != *result {
+                                    "the result is different"
                                 } else {
-                                    "o `encerra_atendimento` é diferente"
+                                    "the `ends_service` is different"
                                 }
                             ),
                             path.to_owned(),
@@ -816,15 +821,15 @@ impl<'a> Validator<'a> {
     fn check_ends(&mut self) {
         let ir = self.ir;
         let mut seen: BTreeSet<&str> = BTreeSet::new();
-        for (i, fim) in ir.ends.iter().enumerate() {
-            if !seen.insert(fim.id.as_str()) {
+        for (i, end) in ir.ends.iter().enumerate() {
+            if !seen.insert(end.id.as_str()) {
                 self.error_at(
                     Code::DuplicateId,
                     format!(
-                        "O fim `{}` está declarado duas vezes em `fins`; use a mesma declaração nos dois lugares.",
-                        fim.id
+                        "End `{}` is declared twice in `ends`; use the same declaration in both places.",
+                        end.id
                     ),
-                    format!("fins[{i}] (id \"{}\")", fim.id),
+                    format!("ends[{i}] (id \"{}\")", end.id),
                 );
             }
         }
@@ -834,17 +839,17 @@ impl<'a> Validator<'a> {
         if self.ir.start.is_empty() {
             self.error_at(
                 Code::UnknownDestination,
-                "O fluxo não declara a etapa de início. Indique o id da etapa em que o atendimento começa.",
-                "inicio",
+                "The flow does not declare the start step. Give the id of the step where the conversation starts.",
+                "start",
             );
-        } else if !self.stages.contains_key(self.ir.start.as_str()) {
+        } else if !self.steps.contains_key(self.ir.start.as_str()) {
             self.error_at(
                 Code::UnknownDestination,
                 format!(
-                    "O fluxo começa em `{}`, que não é uma etapa deste fluxo. Use o id de uma etapa.",
+                    "The flow starts at `{}`, which is not a step of this flow. Use the id of a step.",
                     self.ir.start
                 ),
-                "inicio",
+                "start",
             );
         }
     }
@@ -852,14 +857,14 @@ impl<'a> Validator<'a> {
     fn check_cycle(&mut self) {
         let ir = self.ir;
         let mut graph: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for decisao in &ir.decisions {
+        for decision in &ir.decisions {
             let mut arestas: Vec<&str> = Vec::new();
-            for destination in [&decisao.then_branch, &decisao.else_branch] {
-                if let Destination::Decisao { id } = destination {
+            for destination in [&decision.then, &decision.otherwise] {
+                if let Destination::Decision { id } = destination {
                     arestas.push(id.as_str());
                 }
             }
-            graph.insert(decisao.id.as_str(), arestas);
+            graph.insert(decision.id.as_str(), arestas);
         }
         let Some(cycle) = find_cycle(&graph) else {
             return;
@@ -869,12 +874,12 @@ impl<'a> Validator<'a> {
         let path = ir
             .decisions
             .get(index)
-            .map(|decisao| decision_path(index, decisao))
-            .unwrap_or_else(|| "decisoes".to_owned());
+            .map(|decision| decision_path(index, decision))
+            .unwrap_or_else(|| "decisions".to_owned());
         self.error_at(
             Code::DecisionCycle,
             format!(
-                "As decisões formam um ciclo ({}): um fluxo não pode voltar a uma decisão já avaliada.",
+                "The decisions form a cycle ({}): a flow cannot go back to a decision already evaluated.",
                 cycle.join(" → ")
             ),
             path,
@@ -884,21 +889,21 @@ impl<'a> Validator<'a> {
     fn check_reachability(&mut self) {
         let ir = self.ir;
         let start = ir.start.as_str();
-        if start.is_empty() || !self.stages.contains_key(start) {
+        if start.is_empty() || !self.steps.contains_key(start) {
             return;
         }
         let mut graph: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for etapa in &ir.stages {
-            let arestas = graph.entry(etapa.id.as_str()).or_default();
-            for acao in &etapa.actions {
-                if let Some(id) = acao.goes_to.is_open() {
+        for step in &ir.steps {
+            let arestas = graph.entry(step.id.as_str()).or_default();
+            for action in &step.actions {
+                if let Some(id) = action.goes_to.is_open() {
                     arestas.push(id);
                 }
             }
         }
-        for decisao in &ir.decisions {
-            let arestas = graph.entry(decisao.id.as_str()).or_default();
-            for destination in [&decisao.then_branch, &decisao.else_branch] {
+        for decision in &ir.decisions {
+            let arestas = graph.entry(decision.id.as_str()).or_default();
+            for destination in [&decision.then, &decision.otherwise] {
                 if let Some(id) = destination.is_open() {
                     arestas.push(id);
                 }
@@ -918,68 +923,68 @@ impl<'a> Validator<'a> {
             }
         }
 
-        for (i, etapa) in ir.stages.iter().enumerate() {
-            if !reached.contains(etapa.id.as_str()) {
+        for (i, step) in ir.steps.iter().enumerate() {
+            if !reached.contains(step.id.as_str()) {
                 self.warning_at(
                     Code::Unreachable,
                     format!(
-                        "A etapa `{}` não é alcançável a partir de `inicio = \"{start}\"`. Confira os `vai_para`.",
-                        etapa.id
+                        "Step `{}` is not reachable from `start = \"{start}\"`. Check the `goes_to`.",
+                        step.id
                     ),
-                    stage_path(i, etapa),
+                    stage_path(i, step),
                 );
             }
         }
-        for (i, decisao) in ir.decisions.iter().enumerate() {
-            if !reached.contains(decisao.id.as_str()) {
+        for (i, decision) in ir.decisions.iter().enumerate() {
+            if !reached.contains(decision.id.as_str()) {
                 self.warning_at(
                     Code::Unreachable,
                     format!(
-                        "A decisão `{}` não é alcançável a partir de `inicio = \"{start}\"`. Confira os `vai_para` e os ramos `entao`/`senao`.",
-                        decisao.id
+                        "Decision `{}` is not reachable from `start = \"{start}\"`. Check the `goes_to` and the `then`/`otherwise` branches.",
+                        decision.id
                     ),
-                    decision_path(i, decisao),
+                    decision_path(i, decision),
                 );
             }
         }
     }
 
     fn check_limit(&mut self) {
-        let nodes = self.ir.stages.len() + self.ir.decisions.len() + self.ir.ends.len();
-        if nodes > MAX_NOS {
+        let nodes = self.ir.steps.len() + self.ir.decisions.len() + self.ir.ends.len();
+        if nodes > MAX_NODES {
             self.error_at(
                 Code::NodeLimit,
                 format!(
-                    "O fluxo tem {nodes} nós e o limite é {MAX_NOS}. Junte etapas parecidas ou divida o fluxo."
+                    "The flow has {nodes} nodes and the limit is {MAX_NODES}. Merge similar steps or split the flow."
                 ),
-                format!("fluxo (id \"{}\")", self.ir.fluxo.id),
+                format!("flow (id \"{}\")", self.ir.flow.id),
             );
         }
     }
 
     fn check_field_usage(&mut self) {
         let ir = self.ir;
-        for (i, etapa) in ir.stages.iter().enumerate() {
-            let base = stage_path(i, etapa);
-            for (j, campo) in etapa.campos.iter().enumerate() {
+        for (i, step) in ir.steps.iter().enumerate() {
+            let base = stage_path(i, step);
+            for (j, field) in step.fields.iter().enumerate() {
                 let required = self
                     .required
-                    .get(etapa.id.as_str())
-                    .is_some_and(|required| required.contains(campo.id.as_str()));
+                    .get(step.id.as_str())
+                    .is_some_and(|required| required.contains(field.id.as_str()));
                 let read = self
                     .read
-                    .get(etapa.id.as_str())
-                    .is_some_and(|read| read.contains(campo.id.as_str()));
+                    .get(step.id.as_str())
+                    .is_some_and(|read| read.contains(field.id.as_str()));
                 if required || read {
                     continue;
                 }
                 self.warning_at(
                     Code::UnusedField,
                     format!(
-                        "O campo `{}.{}` não é exigido por nenhuma ação nem lido por nenhuma regra: ninguém usa o valor.",
-                        etapa.id, campo.id
+                        "Field `{}.{}` is not required by any action or read by any rule: nobody uses the value.",
+                        step.id, field.id
                     ),
-                    sub(&base, &format!("campos[{j}]")),
+                    sub(&base, &format!("fields[{j}]")),
                 );
             }
         }
@@ -991,18 +996,18 @@ impl<'a> Validator<'a> {
             .defs
             .iter()
             .enumerate()
-            .map(|(i, def)| (def.nome.as_str(), i))
+            .map(|(i, def)| (def.name.as_str(), i))
             .collect();
-        for (nome, index) in defs {
-            if self.used.contains(nome) {
+        for (name, index) in defs {
+            if self.used.contains(name) {
                 continue;
             }
             self.warning_at(
                 Code::UnusedDef,
                 format!(
-                    "A função `{nome}` está definida e nenhuma decisão usa `funcao(\"{nome}\")`. Chame ou apague."
+                    "Function `{name}` is defined and no decision uses `function(\"{name}\")`. Call it or delete it."
                 ),
-                format!("defs[{index}] (nome \"{nome}\")"),
+                format!("defs[{index}] (name \"{name}\")"),
             );
         }
     }
@@ -1010,11 +1015,11 @@ impl<'a> Validator<'a> {
 
 fn effect_texts(effect: &Effect) -> Vec<(&'static str, &str, &'static str)> {
     match effect {
-        Effect::MessageToCustomer { texto } => {
-            vec![("texto", texto.as_str(), "mensagem ao cliente")]
+        Effect::MessageToCustomer { text } => {
+            vec![("text", text.as_str(), "message to the customer")]
         }
-        Effect::NotifyWhatsApp { mensagem, .. } => {
-            vec![("mensagem", mensagem.as_str(), "notificação para a equipe")]
+        Effect::NotifyWhatsApp { message, .. } => {
+            vec![("message", message.as_str(), "notification to the team")]
         }
         Effect::SyncCalendar {
             start,
@@ -1024,10 +1029,10 @@ fn effect_texts(effect: &Effect) -> Vec<(&'static str, &str, &'static str)> {
             executor,
             ..
         } => [
-            ("inicio", start),
-            ("fim", end),
-            ("titulo", title),
-            ("local", location),
+            ("start", start),
+            ("end", end),
+            ("title", title),
+            ("location", location),
             ("executor", executor),
         ]
         .into_iter()
@@ -1036,22 +1041,22 @@ fn effect_texts(effect: &Effect) -> Vec<(&'static str, &str, &'static str)> {
                 .as_deref()
                 .map(str::trim)
                 .filter(|text| !text.is_empty())?;
-            Some((field, value, "sincronização de agenda"))
+            Some((field, value, "calendar sync"))
         })
         .collect(),
-        Effect::Encaminhar { .. } => Vec::new(),
+        Effect::Forward { .. } => Vec::new(),
     }
 }
 
 fn leaf_key(rule: &Rule) -> Option<(&str, Option<&str>, &'static str)> {
     match rule {
-        Rule::Igual { campo, value } => Some((campo, Some(value), "igual")),
-        Rule::Diferente { campo, value } => Some((campo, Some(value), "diferente")),
-        Rule::Maior { campo, value } => Some((campo, Some(value), "maior")),
-        Rule::Menor { campo, value } => Some((campo, Some(value), "menor")),
-        Rule::Contem { campo, value } => Some((campo, Some(value), "contem")),
-        Rule::Vazio { campo } => Some((campo, None, "vazio")),
-        Rule::E { .. } | Rule::Ou { .. } | Rule::Nao { .. } | Rule::Funcao { .. } => None,
+        Rule::Equal { field, value } => Some((field, Some(value), "equal")),
+        Rule::Different { field, value } => Some((field, Some(value), "different")),
+        Rule::Greater { field, value } => Some((field, Some(value), "greater")),
+        Rule::Less { field, value } => Some((field, Some(value), "less")),
+        Rule::Contains { field, value } => Some((field, Some(value), "contains")),
+        Rule::Empty { field } => Some((field, None, "empty")),
+        Rule::AllOf { .. } | Rule::AnyOf { .. } | Rule::Not { .. } | Rule::Function { .. } => None,
     }
 }
 
@@ -1064,14 +1069,14 @@ fn find_cycle(graph: &BTreeMap<&str, Vec<&str>>) -> Option<Vec<String>> {
     fn visit(
         no: &str,
         graph: &BTreeMap<&str, Vec<&str>>,
-        estado: &mut BTreeMap<String, u8>,
+        state: &mut BTreeMap<String, u8>,
         path: &mut Vec<String>,
         found: &mut Option<Vec<String>>,
     ) {
         if found.is_some() || !graph.contains_key(no) {
             return;
         }
-        match estado.get(no).copied().unwrap_or(0) {
+        match state.get(no).copied().unwrap_or(0) {
             1 => {
                 let mut cycle: Vec<String> = path
                     .iter()
@@ -1085,25 +1090,25 @@ fn find_cycle(graph: &BTreeMap<&str, Vec<&str>>) -> Option<Vec<String>> {
             2 => return,
             _ => {}
         }
-        estado.insert(no.to_owned(), 1);
+        state.insert(no.to_owned(), 1);
         path.push(no.to_owned());
         if let Some(destinations) = graph.get(no) {
             for destination in destinations {
-                visit(destination, graph, estado, path, found);
+                visit(destination, graph, state, path, found);
             }
         }
         path.pop();
-        estado.insert(no.to_owned(), 2);
+        state.insert(no.to_owned(), 2);
     }
 
-    let mut estado: BTreeMap<String, u8> = BTreeMap::new();
+    let mut state: BTreeMap<String, u8> = BTreeMap::new();
     let mut path: Vec<String> = Vec::new();
     let mut found: Option<Vec<String>> = None;
     for root in graph.keys() {
         if found.is_some() {
             break;
         }
-        visit(root, graph, &mut estado, &mut path, &mut found);
+        visit(root, graph, &mut state, &mut path, &mut found);
     }
     found
 }

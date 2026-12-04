@@ -29,80 +29,80 @@ impl MetricsMatrix {
     pub fn register(registry: &Registry) -> DomainResult<Self> {
         Ok(Self {
             cursor_age_seconds: registry.gauge(
-                "poph_matrix_atraso_cursor_segundos",
-                "Idade, em segundos, da mensagem mais antiga ainda não espelhada para o Matrix.",
+                "poph_matrix_cursor_age_seconds",
+                "Age, in seconds, of the oldest message not mirrored to Matrix yet.",
             )?,
             ready_rooms: registry.counter(
-                "poph_matrix_salas_prontas_total",
-                "Salas do Matrix que ficaram prontas nesta passagem (criadas ou concluídas).",
+                "poph_matrix_ready_rooms_total",
+                "Matrix rooms that became ready in this pass (created or completed).",
             )?,
             mirrored_messages: registry.counter(
-                "poph_matrix_mensagens_espelhadas_total",
-                "Mensagens do Harness entregues ao Synapse pelo espelhamento.",
+                "poph_matrix_mirrored_messages_total",
+                "Harness messages delivered to Synapse by the mirror.",
             )?,
             mirrored_assets: registry.counter(
-                "poph_matrix_midias_espelhadas_total",
-                "Mídia do cliente entregue à sala pelo espelhamento (imagem ou arquivo).",
+                "poph_matrix_mirrored_assets_total",
+                "Customer media delivered to the room by the mirror (image or file).",
             )?,
             responses_queued: registry.counter(
-                "poph_matrix_respostas_enfileiradas_total",
-                "Respostas do atendente gravadas para envio ao cliente.",
+                "poph_matrix_responses_queued_total",
+                "Attendant replies written for sending to the customer.",
             )?,
             responses_duplicated: registry.counter(
-                "poph_matrix_respostas_duplicadas_total",
-                "Reenvios do Synapse de uma resposta do atendente que já estava gravada.",
+                "poph_matrix_responses_duplicated_total",
+                "Synapse resends of an attendant reply that was already written.",
             )?,
             responses_conversation_closed: registry.counter(
-                "poph_matrix_respostas_conversa_encerrada_total",
-                "Respostas do atendente cuja conversa estava encerrada: não enviadas ao cliente.",
+                "poph_matrix_responses_conversation_closed_total",
+                "Attendant replies whose conversation was closed: not sent to the customer.",
             )?,
             rooms_unknown: registry.counter(
-                "poph_matrix_salas_desconhecidas_total",
-                "Eventos de uma sala que este Harness não reconhece: nada foi gravado.",
+                "poph_matrix_rooms_unknown_total",
+                "Room events this Harness does not recognize: nothing was written.",
             )?,
             asset_notices: registry.counter(
-                "poph_matrix_avisos_de_midia_total",
-                "Avisos de mídia do atendente escritos na sala (envio de arquivo fora da fase 1).",
+                "poph_matrix_asset_notices_total",
+                "Attendant media notices written in the room (file sending outside phase 1).",
             )?,
             transient_errors: registry.counter(
-                "poph_matrix_erros_transitorios_total",
-                "Chamadas ao Synapse que falharam de forma transitória.",
+                "poph_matrix_transient_errors_total",
+                "Synapse calls that failed transiently.",
             )?,
             definitive_errors: registry.counter(
-                "poph_matrix_erros_definitivos_total",
-                "Chamadas ao Synapse que falharam de forma definitiva.",
+                "poph_matrix_definitive_errors_total",
+                "Synapse calls that failed for good.",
             )?,
             responses_429: registry.counter(
-                "poph_matrix_respostas_429_total",
-                "Respostas 429 (limite de taxa) do Synapse.",
+                "poph_matrix_responses_429_total",
+                "429 responses (rate limit) from Synapse.",
             )?,
             attempts: registry.counter(
-                "poph_matrix_tentativas_total",
-                "Chamadas ao Synapse feitas pelo espelhamento, inclusive as que falharam.",
+                "poph_matrix_attempts_total",
+                "Synapse calls made by the mirror, including the ones that failed.",
             )?,
             isolated_messages: registry.counter(
-                "poph_matrix_mensagens_isoladas_total",
-                "Mensagens isoladas em matrix_falhas depois de falhas definitivas ou formato inválido.",
+                "poph_matrix_isolated_messages_total",
+                "Messages isolated in matrix_failures after final failures or invalid format.",
             )?,
             redacted_assets: registry.counter(
-                "poph_matrix_midias_redigidas_total",
-                "Mídias cujo evento foi redigido na sala depois do prazo de retenção.",
+                "poph_matrix_redacted_assets_total",
+                "Media whose event was redacted in the room after the retention deadline.",
             )?,
             assets_deleted: registry.counter(
-                "poph_matrix_midias_apagadas_total",
-                "Mídias cujo arquivo foi apagado do repositório do Synapse depois do prazo.",
+                "poph_matrix_assets_deleted_total",
+                "Media whose file was deleted from the Synapse repository after the deadline.",
             )?,
             assets_expiry_deferred: registry.counter(
-                "poph_matrix_midias_expiracao_adiadas_total",
-                "Mídias que a expiração adiou por falha e vai tentar de novo mais tarde.",
+                "poph_matrix_assets_expiry_deferred_total",
+                "Media the expiry deferred due to failure and will try again later.",
             )?,
             assets_pending_expiry: registry.gauge(
-                "poph_matrix_midias_pendentes_expiracao",
-                "Mídias vencidas que ainda têm etapa pendente (arquivo no Synapse ou evento sem redação).",
+                "poph_matrix_assets_pending_expiry",
+                "Expired media that still have a pending step (file in Synapse or event without redaction).",
             )?,
             latency_synapse_seconds: registry.histogram(
-                "poph_matrix_latencia_synapse_segundos",
-                "Duração de cada operação do espelho contra o Synapse, em segundos.",
+                "poph_matrix_latency_synapse_seconds",
+                "Duration of each mirror operation against Synapse, in seconds.",
                 &[0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0],
             )?,
         })
@@ -111,7 +111,7 @@ impl MetricsMatrix {
     pub fn unregistered() -> Arc<Self> {
         let registry = Registry::new();
         let metrics = Self::register(&registry).unwrap_or_else(|error| {
-            unreachable!("o catálogo do módulo Matrix registra em registro vazio: {error}")
+            unreachable!("the Matrix module catalog records in an empty record: {error}")
         });
         Arc::new(metrics)
     }
@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn catalog_registers_once_and_refuses_repeat_in_same_registry() {
         let registry = Registry::new();
-        MetricsMatrix::register(&registry).expect("primeiro registro");
+        MetricsMatrix::register(&registry).expect("first record");
         assert!(MetricsMatrix::register(&registry).is_err());
     }
 
@@ -135,16 +135,16 @@ mod tests {
         metrics.mirrored_messages.increment(2);
         let text = registry.render();
         for name in [
-            "poph_matrix_atraso_cursor_segundos",
-            "poph_matrix_mensagens_espelhadas_total",
-            "poph_matrix_latencia_synapse_segundos",
+            "poph_matrix_cursor_age_seconds",
+            "poph_matrix_mirrored_messages_total",
+            "poph_matrix_latency_synapse_seconds",
         ] {
             assert_eq!(
                 text.matches(&format!("# HELP {name} ")).count(),
                 1,
-                "{name} deve aparecer uma vez"
+                "{name} must appear once"
             );
         }
-        assert!(text.contains("poph_matrix_mensagens_espelhadas_total 2\n"));
+        assert!(text.contains("poph_matrix_mirrored_messages_total 2\n"));
     }
 }

@@ -28,12 +28,13 @@ pub const MAX_DELAY: Duration = Duration::from_secs(60);
 pub const DEFAULT_SENDER_CAP: usize = 1024;
 
 pub const NOTICE_TRANSFERRED: &str =
-    "Atendimento humano assumiu a conversa: o agente automático está pausado até ela ser reaberta.";
+    "A human took over the conversation: the automatic agent is paused until it is reopened.";
 
-pub const NOTICE_REOPENED: &str = "O agente automático retomou o atendimento desta conversa.";
+pub const NOTICE_REOPENED: &str =
+    "The automatic agent resumed the interaction of this conversation.";
 
 pub const NOTICE_CLOSED: &str =
-    "Conversa encerrada. Uma nova mensagem do cliente abre uma conversa nova.";
+    "Conversation closed. A new customer message opens a new conversation.";
 
 const MSGTYPE_NOTICE: &str = "m.notice";
 
@@ -249,7 +250,7 @@ impl StatePort for StateStorePort {
                 status: read.status,
                 agent: read.agent_id,
                 agent_name: agent.as_ref().map(|agent| agent.name.clone()),
-                channel: read.canal.clone(),
+                channel: read.channel.clone(),
                 client: identifier,
                 client_name: read.customer_name.clone(),
                 department_target: read.target_department.and_then(department),
@@ -432,7 +433,7 @@ impl<P: SpacesPort + Send + Sync> StateTarget for SynapseTarget<P> {
     ) -> Result<(), CallError> {
         let Some(sender) = self.sender(room, agent).await else {
             return Err(CallError::Configuration(
-                "id de agente fora do padrão do módulo Matrix".to_owned(),
+                "agent id outside the Matrix module pattern".to_owned(),
             ));
         };
         let body = json!({ "msgtype": MSGTYPE_NOTICE, "body": text });
@@ -450,12 +451,12 @@ impl<P: SpacesPort + Send + Sync> StateTarget for SynapseTarget<P> {
     ) -> Result<(), CallError> {
         let Ok(ghost) = self.ids.agent(&agent.to_string()) else {
             return Err(CallError::Configuration(
-                "id de agente fora do padrão do módulo Matrix".to_owned(),
+                "agent id outside the Matrix module pattern".to_owned(),
             ));
         };
         let body = serde_json::to_value(metadata).map_err(|error| CallError::InvalidResponse {
             operation: "state (metadata)",
-            reason: format!("o metadata da sala não serializou: {error}"),
+            reason: format!("the room metadata did not serialize: {error}"),
         })?;
         self.client
             .send_state(ghost.user_id(), room, METADATA_KIND, None, &body)
@@ -470,7 +471,7 @@ impl<P: SpacesPort + Send + Sync> StateTarget for SynapseTarget<P> {
     async fn rename(&self, room: &str, agent: AgentId, name: &str) -> Result<(), CallError> {
         let Ok(ghost) = self.ids.agent(&agent.to_string()) else {
             return Err(CallError::Configuration(
-                "id de agente fora do padrão do módulo Matrix".to_owned(),
+                "agent id outside the Matrix module pattern".to_owned(),
             ));
         };
         let body = json!({ "name": name });
@@ -545,7 +546,7 @@ pub fn notice_of_status(
     match status {
         ConversationStatus::Transferred => match department {
             Some(department) => format!(
-                "Atendimento humano assumiu a conversa (departamento {}): o agente automático está pausado até ela ser reaberta.",
+                "A human took over the conversation (department {}): the automatic agent is paused until it is reopened.",
                 department.space_name()
             ),
             None => NOTICE_TRANSFERRED.to_owned(),
@@ -596,7 +597,7 @@ fn space_reason(error: &SpaceError) -> &'static str {
 
 #[derive(Debug, thiserror::Error)]
 pub enum StateError {
-    #[error("armazenamento do estado do Matrix falhou: {0}")]
+    #[error("Matrix state storage failed: {0}")]
     Armazenamento(#[from] StoreError),
 }
 
@@ -694,11 +695,11 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
             let failures = match self.cycle().await {
                 Ok(report) => {
                     tracing::debug!(
-                        target: "poph_server::matrix_estado",
+                        target: "poph_server::matrix_state",
                         checked = report.checked,
                         notified = report.notified,
                         deferred = report.deferred,
-                        "passagem do estado das conversas no Matrix"
+                        "conversation state pass in Matrix"
                     );
                     if report.deferred > 0 {
                         self.consecutive_failures.fetch_add(1, Ordering::Relaxed) + 1
@@ -709,9 +710,9 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                 }
                 Err(error) => {
                     tracing::warn!(
-                        target: "poph_server::matrix_estado",
+                        target: "poph_server::matrix_state",
                         reason = error.code(),
-                        "passagem do estado das conversas no Matrix falhou; segue na próxima"
+                        "conversation state pass in Matrix failed; it goes on in the next one"
                     );
                     self.consecutive_failures.fetch_add(1, Ordering::Relaxed) + 1
                 }
@@ -879,11 +880,11 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                 .await?;
             report.notified += 1;
             tracing::info!(
-                target: "poph_server::matrix_estado",
+                target: "poph_server::matrix_state",
                 org = %current.org,
                 conversation = %current.conversation,
                 status = current.status.as_text(),
-                "estado da conversa espelhado na sala"
+                "conversation state mirrored in the room"
             );
             fresca = Some(current);
         } else {
@@ -939,7 +940,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
             .rename(&room.room_id, current.agent, &name)
             .await;
         self.measure_synapse(beginning.elapsed().as_secs_f64());
-        if let Some(outcome) = self.handle(result, &current, "nome da sala", report) {
+        if let Some(outcome) = self.handle(result, &current, "room name", report) {
             return Ok(Some(outcome));
         }
 
@@ -951,7 +952,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                 .write_metadata(&room.room_id, current.agent, &metadata)
                 .await;
             self.measure_synapse(beginning.elapsed().as_secs_f64());
-            if let Some(outcome) = self.handle(result, &current, "metadata do nome", report) {
+            if let Some(outcome) = self.handle(result, &current, "name metadata", report) {
                 return Ok(Some(outcome));
             }
         }
@@ -959,7 +960,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
         let beginning = Instant::now();
         let result = self.destination.rename_ghost(&current.client, &name).await;
         self.measure_synapse(beginning.elapsed().as_secs_f64());
-        if let Some(outcome) = self.handle(result, &current, "nome do fantasma", report) {
+        if let Some(outcome) = self.handle(result, &current, "ghost name", report) {
             return Ok(Some(outcome));
         }
 
@@ -968,10 +969,10 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
             .await?;
         report.renamed += 1;
         tracing::info!(
-            target: "poph_server::matrix_estado",
+            target: "poph_server::matrix_state",
             org = %current.org,
             conversation = %current.conversation,
-            "nome do cliente atualizado na sala (sala, metadata e fantasma)"
+            "customer name updated in the room (room, metadata and ghost)"
         );
         Ok(None)
     }
@@ -993,12 +994,12 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                 }
                 report.deferred += 1;
                 tracing::warn!(
-                    target: "poph_server::matrix_estado",
+                    target: "poph_server::matrix_state",
                     org = %conversation.org,
                     conversation = %conversation.conversation,
                     step,
                     reason,
-                    "estado não espelhado agora; a passagem seguinte tenta de novo"
+                    "state not mirrored now; the next pass tries again"
                 );
                 Some(DeliveryOutcome::Deferred)
             }
@@ -1006,12 +1007,12 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                 self.metrics.definitive_errors.increment(1);
                 report.skipped += 1;
                 tracing::warn!(
-                    target: "poph_server::matrix_estado",
+                    target: "poph_server::matrix_state",
                     org = %conversation.org,
                     conversation = %conversation.conversation,
                     step,
                     reason,
-                    "estado recusado pelo Synapse; a conversa volta na próxima alteração"
+                    "state refused by Synapse; the conversation comes back on the next change"
                 );
                 Some(DeliveryOutcome::Done)
             }
@@ -1030,11 +1031,11 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
         }
         let Ok(agent) = self.ids.agent(&conversation.agent.to_string()) else {
             tracing::warn!(
-                target: "poph_server::matrix_estado",
+                target: "poph_server::matrix_state",
                 org = %conversation.org,
                 conversation = %conversation.conversation,
                 reason = "id_de_agente_invalido",
-                "sala não posicionada no espaço do departamento"
+                "room not placed in the department space"
             );
             return;
         };
@@ -1053,22 +1054,22 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
             Ok(Position::Positioned { moved, .. }) if moved => {
                 report.positioned += 1;
                 tracing::info!(
-                    target: "poph_server::matrix_estado",
+                    target: "poph_server::matrix_state",
                     org = %conversation.org,
                     conversation = %conversation.conversation,
-                    "sala moved para o espaço do departamento novo"
+                    "room moved to the new department space"
                 );
             }
             Ok(Position::Positioned {
                 failed_invitations, ..
             }) if failed_invitations > 0 => {
                 tracing::warn!(
-                    target: "poph_server::matrix_estado",
+                    target: "poph_server::matrix_state",
                     org = %conversation.org,
                     conversation = %conversation.conversation,
                     failed_invitations,
                     reason = "convite_pendente_no_espaco",
-                    "sala não ficou gravada no espaço porque há convite pendente; tenta na próxima alteração"
+                    "the room was not recorded in the space because there is a pending invitation; it tries on the next change"
                 );
             }
             Ok(_) => {}
@@ -1078,11 +1079,11 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                     Classification::Definitive => self.metrics.definitive_errors.increment(1),
                 }
                 tracing::warn!(
-                    target: "poph_server::matrix_estado",
+                    target: "poph_server::matrix_state",
                     org = %conversation.org,
                     conversation = %conversation.conversation,
                     reason = space_reason(&error),
-                    "sala não entrou no espaço do departamento; tenta na próxima alteração"
+                    "the room did not enter the department space; it tries on the next change"
                 );
             }
         }
@@ -1149,9 +1150,9 @@ mod tests {
         );
         let with_department = notice_of_status(
             ConversationStatus::Transferred,
-            Some(&department("Suporte técnico")),
+            Some(&department("Technical support")),
         );
-        assert!(with_department.contains("departamento Suporte técnico"));
+        assert!(with_department.contains("department Technical support"));
         for text in [NOTICE_REOPENED, NOTICE_TRANSFERRED, NOTICE_CLOSED] {
             assert!(!text.contains('@'), "{text}");
             assert!(!text.chars().any(|c| c.is_ascii_digit()), "{text}");
@@ -1162,15 +1163,19 @@ mod tests {
     fn notice_txn_changes_with_instant_and_situation() {
         let mut a = conversation(ConversationStatus::Transferred, 1_000);
         let first = notice_txn(&a);
-        assert_eq!(first, notice_txn(&a), "repetir dá a mesma chave");
+        assert_eq!(first, notice_txn(&a), "repeating gives the same key");
         assert!(first.starts_with("ph_est_"));
         assert!(!first.contains('-'), "{first}");
         a.updated_at = 2_000;
-        assert_ne!(first, notice_txn(&a), "outra transição, outra chave");
+        assert_ne!(first, notice_txn(&a), "another transition, another key");
         a.status = ConversationStatus::Closed;
         assert_ne!(first, notice_txn(&a));
         let another = conversation(ConversationStatus::Transferred, 1_000);
-        assert_ne!(first, notice_txn(&another), "outra conversa, outra chave");
+        assert_ne!(
+            first,
+            notice_txn(&another),
+            "another conversation, another key"
+        );
     }
 
     #[test]
@@ -1186,8 +1191,8 @@ mod tests {
 
     #[test]
     fn department_picks_target_before_default() {
-        let default = department("Geral");
-        let target = department("Suporte");
+        let default = department("General");
+        let target = department("Support");
         let mut a = conversation(ConversationStatus::Open, 1);
         a.department_default = Some(default.clone());
         assert_eq!(a.department(), Some(default));
@@ -1227,7 +1232,7 @@ mod tests {
         cache.keep("!a", "@bot");
         cache.keep("!b", "@bot");
         cache.keep("!c", "@bot");
-        assert_eq!(cache.get("!a"), None, "o mais antigo saiu");
+        assert_eq!(cache.get("!a"), None, "the oldest one went out");
         assert_eq!(cache.get("!b").as_deref(), Some("@bot"));
         assert_eq!(cache.get("!c").as_deref(), Some("@bot"));
     }
@@ -1243,7 +1248,8 @@ mod tests {
             interval_ms: 1_000,
             ..MatrixConfig::default()
         };
-        let worker = ConversationStates::new(NullPort, NullTarget, &config).expect("monta o laço");
+        let worker =
+            ConversationStates::new(NullPort, NullTarget, &config).expect("builds the loop");
         assert_eq!(worker.delay_after(0), Duration::from_secs(1));
         assert_eq!(worker.delay_after(1), Duration::from_secs(2));
         assert_eq!(worker.delay_after(3), Duration::from_secs(8));

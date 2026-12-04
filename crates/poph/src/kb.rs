@@ -13,194 +13,203 @@ use poph_types::{AgentId, HarnessConfig, KnowledgeGroupId, KnowledgeItemId, OrgI
 use serde_json::{Value, json};
 
 use crate::config;
-use crate::support::{
-    describe, failure, parse_id, parse_status, status_in_portuguese, validate_text,
-};
+use crate::support::{describe, failure, parse_id, parse_status, status_label, validate_text};
 
 const CONTENT_LIMIT: usize = 1000;
 
 #[derive(Debug, Subcommand)]
 pub enum KbAction {
-    #[command(about = "Grupos de conhecimento: criar, listar, mostrar, alterar e excluir")]
+    #[command(about = "Knowledge groups: create, list, show, update and delete")]
     #[command(subcommand)]
     Group(GroupAction),
-    #[command(about = "Itens da base: criar, listar, mostrar, alterar e excluir")]
+    #[command(about = "Base items: create, list, show, update and delete")]
     #[command(subcommand)]
     Item(ItemAction),
-    #[command(about = "Liga um grupo a um agente (o agente passa a consultar os itens dele)")]
+    #[command(about = "Links a group to an agent (the agent starts querying its items)")]
     Link(LinkArgs),
-    #[command(about = "Desliga um grupo de um agente")]
+    #[command(about = "Unlinks a group from an agent")]
     Unlink(LinkArgs),
-    #[command(about = "Reconstrói o índice de um agente (ou de todos os agentes da org)")]
+    #[command(about = "Rebuilds the index of an agent (or of every agent in the org)")]
     Reindex(ReindexArgs),
-    #[command(about = "Consulta a base como o agente faria (busca híbrida)")]
+    #[command(about = "Queries the base the way the agent would (hybrid search)")]
     Search(SearchArgs),
-    #[command(about = "Mostra o estado do índice dos itens (geral ou de um grupo)")]
+    #[command(about = "Shows the index state of the items (overall or of one group)")]
     Status(StatusArgs),
 }
 
 #[derive(Debug, Subcommand)]
 pub enum GroupAction {
-    #[command(about = "Cria um grupo")]
+    #[command(about = "Creates a group")]
     Create(CreateGroupArgs),
-    #[command(about = "Lista os grupos da org")]
+    #[command(about = "Lists the org groups")]
     List(ListGroupsArgs),
-    #[command(about = "Mostra um grupo e os agentes que o usam")]
+    #[command(about = "Shows a group and the agents that use it")]
     Show(GroupRef),
-    #[command(about = "Altera um grupo com `--if-match`")]
+    #[command(about = "Updates a group with `--if-match`")]
     Update(UpdateGroupArgs),
-    #[command(about = "Exclui o grupo e os itens dele. Exige `--force`")]
+    #[command(about = "Deletes the group and its items. Requires `--force`")]
     Delete(DeleteGroupArgs),
 }
 
 #[derive(Debug, Subcommand)]
 pub enum ItemAction {
-    #[command(about = "Cria um item (conteúdo até 1000 caracteres)")]
+    #[command(about = "Creates an item (content up to 1000 characters)")]
     Create(CreateItemArgs),
-    #[command(about = "Lista os itens de um grupo, com o estado no índice")]
+    #[command(about = "Lists the items of a group, with the index state")]
     List(ListItemsArgs),
-    #[command(about = "Mostra um item, com a fonte e o estado no índice")]
+    #[command(about = "Shows an item, with the source and the index state")]
     Show(RefItem),
-    #[command(about = "Altera um item com `--if-match`")]
+    #[command(about = "Updates an item with `--if-match`")]
     Update(UpdateItemArgs),
-    #[command(about = "Exclui o item")]
+    #[command(about = "Deletes the item")]
     Delete(DeleteItemArgs),
 }
 
 #[derive(Debug, Args)]
 pub struct CreateGroupArgs {
-    #[arg(long, help = "Nome (até 120 caracteres; não repete na org)")]
+    #[arg(
+        long,
+        help = "Name (up to 120 characters; it does not repeat in the org)"
+    )]
     pub name: String,
-    #[arg(long, default_value = "", help = "Descrição curta")]
+    #[arg(long, default_value = "", help = "Short description")]
     pub description: String,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ListGroupsArgs {
-    #[arg(long, default_value_t = 50, help = "Quantos grupos trazer (1 a 200)")]
+    #[arg(
+        long,
+        default_value_t = 50,
+        help = "How many groups to fetch (1 to 200)"
+    )]
     pub limit: u32,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct GroupRef {
-    #[arg(value_name = "GRUPO", help = "Id (UUID v7) do grupo")]
+    #[arg(value_name = "GROUP", help = "Group id (UUID v7)")]
     pub group: String,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct UpdateGroupArgs {
-    #[arg(value_name = "GRUPO", help = "Id (UUID v7) do grupo")]
+    #[arg(value_name = "GROUP", help = "Group id (UUID v7)")]
     pub group: String,
-    #[arg(long, help = "Versão lida com `show` (`If-Match`). Obrigatória")]
+    #[arg(long, help = "Version read with `show` (`If-Match`). Required")]
     pub if_match: u64,
-    #[arg(long, help = "Novo nome")]
+    #[arg(long, help = "New name")]
     pub name: Option<String>,
-    #[arg(long, help = "Nova descrição")]
+    #[arg(long, help = "New description")]
     pub description: Option<String>,
     #[arg(
         long,
-        help = "Nova situação: `active`, `inactive` ou `archived` (inativo sai do índice, D-05)"
+        help = "New status: `active`, `inactive` or `archived` (inactive leaves the index, D-05)"
     )]
     pub status: Option<String>,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct DeleteGroupArgs {
-    #[arg(value_name = "GRUPO", help = "Id (UUID v7) do grupo")]
+    #[arg(value_name = "GROUP", help = "Group id (UUID v7)")]
     pub group: String,
-    #[arg(long, help = "Confirma: os itens do grupo saem junto")]
+    #[arg(long, help = "Confirms: the group items go with it")]
     pub force: bool,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct CreateItemArgs {
-    #[arg(long, help = "Grupo dono (id UUID v7)")]
+    #[arg(long, help = "Owning group (UUID v7 id)")]
     pub group: String,
-    #[arg(long, help = "Título (vira a fonte mostrada ao modelo)")]
+    #[arg(long, help = "Title (becomes the source shown to the model)")]
     pub title: String,
-    #[arg(long, conflicts_with = "content_file", help = "Conteúdo do item")]
+    #[arg(long, conflicts_with = "content_file", help = "Item content")]
     pub content: Option<String>,
-    #[arg(long, value_name = "ARQUIVO", help = "Arquivo com o conteúdo do item")]
+    #[arg(long, value_name = "FILE", help = "File with the item content")]
     pub content_file: Option<PathBuf>,
-    #[arg(long, value_delimiter = ',', help = "Etiquetas separadas por vírgula")]
+    #[arg(long, value_delimiter = ',', help = "Comma-separated tags")]
     pub tag: Vec<String>,
-    #[arg(long, default_value_t = 0, help = "Posição dentro do grupo")]
+    #[arg(long, default_value_t = 0, help = "Position inside the group")]
     pub position: i64,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ListItemsArgs {
-    #[arg(long, help = "Grupo dono (id UUID v7)")]
+    #[arg(long, help = "Owning group (UUID v7 id)")]
     pub group: String,
-    #[arg(long, default_value_t = 50, help = "Quantos itens trazer (1 a 200)")]
+    #[arg(
+        long,
+        default_value_t = 50,
+        help = "How many items to fetch (1 to 200)"
+    )]
     pub limit: u32,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct RefItem {
-    #[arg(value_name = "ITEM", help = "Id (UUID v7) do item")]
+    #[arg(value_name = "ITEM", help = "Item id (UUID v7)")]
     pub item: String,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct UpdateItemArgs {
-    #[arg(value_name = "ITEM", help = "Id (UUID v7) do item")]
+    #[arg(value_name = "ITEM", help = "Item id (UUID v7)")]
     pub item: String,
-    #[arg(long, help = "Versão lida com `show` (`If-Match`). Obrigatória")]
+    #[arg(long, help = "Version read with `show` (`If-Match`). Required")]
     pub if_match: u64,
-    #[arg(long, help = "Move para outro grupo")]
+    #[arg(long, help = "Moves it to another group")]
     pub group: Option<String>,
-    #[arg(long, help = "Novo título")]
+    #[arg(long, help = "New title")]
     pub title: Option<String>,
-    #[arg(long, conflicts_with = "content_file", help = "Novo conteúdo")]
+    #[arg(long, conflicts_with = "content_file", help = "New content")]
     pub content: Option<String>,
-    #[arg(long, value_name = "ARQUIVO", help = "Arquivo com o novo conteúdo")]
+    #[arg(long, value_name = "FILE", help = "File with the new content")]
     pub content_file: Option<PathBuf>,
     #[arg(
         long,
         value_delimiter = ',',
-        help = "Novas etiquetas separadas por vírgula (substitui as anteriores)"
+        help = "New comma-separated tags (replaces the previous ones)"
     )]
     pub tag: Vec<String>,
-    #[arg(long, help = "Nova posição")]
+    #[arg(long, help = "New position")]
     pub position: Option<i64>,
-    #[arg(long, help = "Nova situação: `active`, `inactive` ou `archived`")]
+    #[arg(long, help = "New status: `active`, `inactive` or `archived`")]
     pub status: Option<String>,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct DeleteItemArgs {
-    #[arg(value_name = "ITEM", help = "Id (UUID v7) do item")]
+    #[arg(value_name = "ITEM", help = "Item id (UUID v7)")]
     pub item: String,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct LinkArgs {
-    #[arg(value_name = "GRUPO", help = "Grupo (id UUID v7)")]
+    #[arg(value_name = "GROUP", help = "Group (UUID v7 id)")]
     pub group: String,
-    #[arg(long, help = "Agente (id UUID v7 ou slug)")]
+    #[arg(long, help = "Agent (UUID v7 id or slug)")]
     pub agent: String,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
@@ -208,30 +217,30 @@ pub struct LinkArgs {
 pub struct ReindexArgs {
     #[arg(
         long,
-        help = "Agente (id UUID v7 ou slug). Sem ele, reindexa todos os agentes da org"
+        help = "Agent (UUID v7 id or slug). Without it, reindexes every agent in the org"
     )]
     pub agent: Option<String>,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct SearchArgs {
-    #[arg(value_name = "CONSULTA", help = "Texto da consulta")]
+    #[arg(value_name = "QUERY", help = "Query text")]
     pub query: String,
-    #[arg(long, help = "Agente cuja base será consultada (id UUID v7 ou slug)")]
+    #[arg(long, help = "Agent whose base will be queried (UUID v7 id or slug)")]
     pub agent: String,
-    #[arg(long, help = "Quantos trechos trazer (padrão: o top-k do agente)")]
+    #[arg(long, help = "How many snippets to fetch (default: the agent top-k)")]
     pub top_k: Option<usize>,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct StatusArgs {
-    #[arg(long, help = "Limita a um grupo (id UUID v7)")]
+    #[arg(long, help = "Limits it to one group (UUID v7 id)")]
     pub group: Option<String>,
-    #[arg(long, help = "Saída em JSON")]
+    #[arg(long, help = "JSON output")]
     pub json: bool,
 }
 
@@ -240,37 +249,37 @@ pub fn run(
     environment: &config::Environment,
     offline: bool,
     org: Option<&str>,
-    acao: KbAction,
+    action: KbAction,
 ) -> ExitCode {
     if !offline {
         return failure(
-            "use `--offline`: a base de conhecimento é mantida direto no banco enquanto o modo \
-             com servidor não existe",
+            "use `--offline`: the knowledge base is kept directly in the database while \
+             server mode does not exist",
         );
     }
-    let (store, org, configuracao) = match open_base(flag, environment, org) {
+    let (store, org, configuration) = match open_base(flag, environment, org) {
         Ok(trio) => trio,
         Err(error) => return failure(error),
     };
     let context = Context {
         store,
         org,
-        configuracao,
+        configuration,
     };
-    match acao {
+    match action {
         KbAction::Group(GroupAction::Create(args)) => context.create_group(args),
         KbAction::Group(GroupAction::List(args)) => context.list_groups(args),
         KbAction::Group(GroupAction::Show(args)) => context.show_group(args),
         KbAction::Group(GroupAction::Update(args)) => context.update_group(args),
         KbAction::Group(GroupAction::Delete(args)) => context.delete_group(args),
-        KbAction::Item(ItemAction::Create(args)) => context.criar_item(args),
-        KbAction::Item(ItemAction::List(args)) => context.listar_itens(args),
-        KbAction::Item(ItemAction::Show(args)) => context.mostrar_item(args),
-        KbAction::Item(ItemAction::Update(args)) => context.atualizar_item(args),
-        KbAction::Item(ItemAction::Delete(args)) => context.excluir_item(args),
-        KbAction::Link(args) => context.vincular(args, true),
-        KbAction::Unlink(args) => context.vincular(args, false),
-        KbAction::Reindex(args) => context.reindexar(args),
+        KbAction::Item(ItemAction::Create(args)) => context.create_item(args),
+        KbAction::Item(ItemAction::List(args)) => context.list_items(args),
+        KbAction::Item(ItemAction::Show(args)) => context.show_item(args),
+        KbAction::Item(ItemAction::Update(args)) => context.update_item(args),
+        KbAction::Item(ItemAction::Delete(args)) => context.delete_item(args),
+        KbAction::Link(args) => context.link(args, true),
+        KbAction::Unlink(args) => context.link(args, false),
+        KbAction::Reindex(args) => context.reindex(args),
         KbAction::Search(args) => context.search(args),
         KbAction::Status(args) => context.status(args),
     }
@@ -281,18 +290,17 @@ fn open_base(
     environment: &config::Environment,
     org: Option<&str>,
 ) -> Result<(Arc<Store>, OrgId, HarnessConfig), String> {
-    let texto =
-        org.ok_or_else(|| "informe --org com o id (UUID v7) ou o slug da org".to_owned())?;
+    let text = org.ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())?;
     let dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &dir);
-    let configuracao =
+    let configuration =
         config::load(file.as_deref(), environment).map_err(|error| format!("{error}"))?;
     let store = Arc::new(
-        Store::open(&configuracao)
-            .map_err(|error| format!("não consegui abrir o banco: {error}"))?,
+        Store::open(&configuration)
+            .map_err(|error| format!("could not open the database: {error}"))?,
     );
-    let org = crate::support::resolve_org(&store, texto)?;
-    Ok((store, org, configuracao))
+    let org = crate::support::resolve_org(&store, text)?;
+    Ok((store, org, configuration))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,11 +315,11 @@ enum IndexState {
 impl IndexState {
     fn as_text(self) -> &'static str {
         match self {
-            IndexState::Indexed => "indexado",
-            IndexState::Pending => "pendente",
-            IndexState::Inactive => "inativo",
-            IndexState::NotLinked => "nao_vinculado",
-            IndexState::Error => "erro",
+            IndexState::Indexed => "indexed",
+            IndexState::Pending => "pending",
+            IndexState::Inactive => "inactive",
+            IndexState::NotLinked => "not_linked",
+            IndexState::Error => "error",
         }
     }
 }
@@ -319,32 +327,32 @@ impl IndexState {
 struct Context {
     store: Arc<Store>,
     org: OrgId,
-    configuracao: HarnessConfig,
+    configuration: HarnessConfig,
 }
 
 impl Context {
     fn create_group(&self, args: CreateGroupArgs) -> ExitCode {
-        let nome = match validate_text("nome do grupo", &args.name, 120) {
-            Ok(nome) => nome,
+        let name = match validate_text("group name", &args.name, 120) {
+            Ok(name) => name,
             Err(error) => return failure(error),
         };
         match self.store.knowledge().create_group(
             self.org,
             NewKnowledgeGroup {
-                name: nome,
+                name,
                 description: args.description.trim().to_owned(),
             },
         ) {
             Ok(group) => {
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group": group_json(&group),
                     }));
                 } else {
                     println!(
-                        "grupo criado: {}  {}  (versão {})\nuse `poph kb item create --group {}` \
-                         para adicionar itens",
+                        "group created: {}  {}  (version {})\nuse `poph kb item create --group {}` \
+                         to add items",
                         group.id, group.name, group.version, group.id
                     );
                 }
@@ -361,23 +369,23 @@ impl Context {
                 if args.json {
                     let items: Vec<Value> = groups.iter().map(group_json).collect();
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "org_id": self.org.to_string(),
                         "total": items.len(),
                         "groups": items,
                     }));
                 } else if groups.is_empty() {
-                    println!("Nenhum grupo de conhecimento na org.");
+                    println!("No knowledge group in the org.");
                 } else {
                     for group in &groups {
                         println!(
                             "{}  {:<9} {}",
                             group.id,
-                            status_in_portuguese(group.status),
+                            status_label(group.status),
                             group.name
                         );
                     }
-                    println!("\n{} grupo(s).", groups.len());
+                    println!("\n{} groups.", groups.len());
                 }
                 ExitCode::SUCCESS
             }
@@ -399,21 +407,21 @@ impl Context {
                     .unwrap_or_default();
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group": group_json(&group),
                         "agents": agents.iter().map(AgentId::to_string).collect::<Vec<_>>(),
                     }));
                 } else {
                     println!("id:          {}", group.id);
-                    println!("nome:        {}", group.name);
-                    println!("descrição:   {}", group.description);
-                    println!("situação:    {}", status_in_portuguese(group.status));
-                    println!("versão:      {}", group.version);
-                    println!("itens:       {}", self.total_items(id));
+                    println!("name:        {}", group.name);
+                    println!("description: {}", group.description);
+                    println!("status:      {}", status_label(group.status));
+                    println!("version:     {}", group.version);
+                    println!("items:       {}", self.total_items(id));
                     println!(
-                        "agentes:     {}",
+                        "agents:      {}",
                         if agents.is_empty() {
-                            "nenhum (use `poph kb link`)".to_owned()
+                            "none (use `poph kb link`)".to_owned()
                         } else {
                             agents
                                 .iter()
@@ -452,17 +460,17 @@ impl Context {
                 let notice = self.sync_group(id);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group": group_json(&group),
                         "index": notice,
                     }));
                 } else {
                     println!(
-                        "grupo atualizado: {}  {}  (versão {})",
+                        "group updated: {}  {}  (version {})",
                         group.id, group.name, group.version
                     );
                     if let Some(notice) = notice {
-                        println!("[aviso] índice não atualizado: {notice}");
+                        println!("[warning] index not updated: {notice}");
                     }
                 }
                 ExitCode::SUCCESS
@@ -478,7 +486,7 @@ impl Context {
         };
         if !args.force {
             return failure(format!(
-                "o grupo {id} pode ter itens e agentes ligados; confirme com --force"
+                "group {id} may have items and linked agents; confirm with --force"
             ));
         }
         let agents = self
@@ -491,14 +499,14 @@ impl Context {
                 let notice = self.reindex_agents(&agents);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "deleted": id.to_string(),
                         "index": notice,
                     }));
                 } else {
-                    println!("grupo {id} excluído (itens e vínculos saíram junto)");
+                    println!("group {id} deleted (items and links went with it)");
                     if let Some(notice) = notice {
-                        println!("[aviso] índice não atualizado: {notice}");
+                        println!("[warning] index not updated: {notice}");
                     }
                 }
                 ExitCode::SUCCESS
@@ -507,7 +515,7 @@ impl Context {
         }
     }
 
-    fn criar_item(&self, args: CreateItemArgs) -> ExitCode {
+    fn create_item(&self, args: CreateItemArgs) -> ExitCode {
         let group: KnowledgeGroupId = match parse_id(&args.group) {
             Ok(id) => id,
             Err(error) => return failure(error),
@@ -516,7 +524,7 @@ impl Context {
             Ok(content) => content,
             Err(error) => return failure(error),
         };
-        let title = match validate_text("título do item", &args.title, 200) {
+        let title = match validate_text("item title", &args.title, 200) {
             Ok(title) => title,
             Err(error) => return failure(error),
         };
@@ -529,14 +537,14 @@ impl Context {
         };
         match self.store.knowledge().create_item(self.org, new_item) {
             Ok(item) => {
-                let estado = self.sync_group(group);
-                self.output_item(&item, args.json, "item criado", estado)
+                let state = self.sync_group(group);
+                self.output_item(&item, args.json, "item created", state)
             }
             Err(error) => failure(describe(&error)),
         }
     }
 
-    fn listar_itens(&self, args: ListItemsArgs) -> ExitCode {
+    fn list_items(&self, args: ListItemsArgs) -> ExitCode {
         let group: KnowledgeGroupId = match parse_id(&args.group) {
             Ok(id) => id,
             Err(error) => return failure(error),
@@ -549,37 +557,37 @@ impl Context {
                     let list: Vec<Value> = items
                         .iter()
                         .map(|item| {
-                            let estado = base
+                            let state = base
                                 .as_ref()
                                 .map(|base| self.item_state(base, item))
                                 .unwrap_or(IndexState::Error);
-                            json_item(item, estado)
+                            json_item(item, state)
                         })
                         .collect();
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group_id": group.to_string(),
                         "total": list.len(),
                         "items": list,
                     }));
                 } else if items.is_empty() {
-                    println!("Nenhum item neste grupo.");
+                    println!("No item in this group.");
                 } else {
                     let base = self.base().ok();
                     for item in &items {
-                        let estado = base
+                        let state = base
                             .as_ref()
                             .map(|base| self.item_state(base, item))
                             .unwrap_or(IndexState::Error);
                         println!(
                             "{}  {:<9} {:<14} {}",
                             item.id,
-                            status_in_portuguese(item.status),
-                            estado.as_text(),
+                            status_label(item.status),
+                            state.as_text(),
                             item.title
                         );
                     }
-                    println!("\n{} item(s).", items.len());
+                    println!("\n{} items.", items.len());
                 }
                 ExitCode::SUCCESS
             }
@@ -587,7 +595,7 @@ impl Context {
         }
     }
 
-    fn mostrar_item(&self, args: RefItem) -> ExitCode {
+    fn show_item(&self, args: RefItem) -> ExitCode {
         let id: KnowledgeItemId = match parse_id(&args.item) {
             Ok(id) => id,
             Err(error) => return failure(error),
@@ -595,22 +603,22 @@ impl Context {
         match self.store.knowledge().get_item(self.org, id) {
             Ok(item) => {
                 let base = self.base().ok();
-                let estado = base
+                let state = base
                     .as_ref()
                     .map(|base| self.item_state(base, &item))
                     .unwrap_or(IndexState::Error);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
-                        "item": json_item(&item, estado),
+                        "report_version": 1,
+                        "item": json_item(&item, state),
                     }));
                 } else {
                     println!("id:        {}", item.id);
-                    println!("grupo:     {}", item.group_id);
-                    println!("título:    {}", item.title);
-                    println!("situação:  {}", status_in_portuguese(item.status));
-                    println!("índice:    {}", estado.as_text());
-                    println!("versão:    {}", item.version);
+                    println!("group:     {}", item.group_id);
+                    println!("title:     {}", item.title);
+                    println!("status:    {}", status_label(item.status));
+                    println!("index:     {}", state.as_text());
+                    println!("version:   {}", item.version);
                     println!("tags:      {}", item.tags.join(", "));
                     println!("\n{}\n", item.content);
                 }
@@ -620,7 +628,7 @@ impl Context {
         }
     }
 
-    fn atualizar_item(&self, args: UpdateItemArgs) -> ExitCode {
+    fn update_item(&self, args: UpdateItemArgs) -> ExitCode {
         let id: KnowledgeItemId = match parse_id(&args.item) {
             Ok(id) => id,
             Err(error) => return failure(error),
@@ -660,14 +668,14 @@ impl Context {
             .update_item(self.org, id, args.if_match, change)
         {
             Ok(item) => {
-                let estado = self.sync_group(item.group_id);
-                self.output_item(&item, args.json, "item atualizado", estado)
+                let state = self.sync_group(item.group_id);
+                self.output_item(&item, args.json, "item updated", state)
             }
             Err(error) => failure(describe(&error)),
         }
     }
 
-    fn excluir_item(&self, args: DeleteItemArgs) -> ExitCode {
+    fn delete_item(&self, args: DeleteItemArgs) -> ExitCode {
         let id: KnowledgeItemId = match parse_id(&args.item) {
             Ok(id) => id,
             Err(error) => return failure(error),
@@ -683,14 +691,14 @@ impl Context {
                 let notice = group.and_then(|group| self.sync_group(group));
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "deleted": id.to_string(),
                         "index": notice,
                     }));
                 } else {
-                    println!("item {id} excluído");
+                    println!("item {id} deleted");
                     if let Some(notice) = notice {
-                        println!("[aviso] índice não atualizado: {notice}");
+                        println!("[warning] index not updated: {notice}");
                     }
                 }
                 ExitCode::SUCCESS
@@ -699,45 +707,45 @@ impl Context {
         }
     }
 
-    fn vincular(&self, args: LinkArgs, ligar: bool) -> ExitCode {
+    fn link(&self, args: LinkArgs, enable: bool) -> ExitCode {
         let group: KnowledgeGroupId = match parse_id(&args.group) {
             Ok(id) => id,
             Err(error) => return failure(error),
         };
-        let agente = match self.resolve_agent(&args.agent) {
-            Ok(agente) => agente,
+        let agent = match self.resolve_agent(&args.agent) {
+            Ok(agent) => agent,
             Err(error) => return failure(error),
         };
-        let resultado = if ligar {
+        let result = if enable {
             self.store
                 .knowledge()
-                .link_agent(self.org, agente, group)
+                .link_agent(self.org, agent, group)
                 .map(|()| true)
         } else {
-            self.store.knowledge().unlink_agent(self.org, agente, group)
+            self.store.knowledge().unlink_agent(self.org, agent, group)
         };
-        match resultado {
+        match result {
             Ok(changed) => {
-                let notice = self.reindex_agents(&[agente]);
+                let notice = self.reindex_agents(&[agent]);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
-                        "agent": agente.to_string(),
+                        "report_version": 1,
+                        "agent": agent.to_string(),
                         "group": group.to_string(),
-                        "linked": ligar,
+                        "linked": enable,
                         "changed": changed,
                         "index": notice,
                     }));
                 } else {
                     println!(
-                        "{}: grupo {} {} agente {}",
-                        if ligar { "vínculo" } else { "desvínculo" },
+                        "{}: group {} {} agent {}",
+                        if enable { "link" } else { "unlink" },
                         group,
-                        if ligar { "ligado ao" } else { "desligado do" },
-                        agente
+                        if enable { "linked to" } else { "unlinked from" },
+                        agent
                     );
                     if let Some(notice) = notice {
-                        println!("[aviso] índice não atualizado: {notice}");
+                        println!("[warning] index not updated: {notice}");
                     }
                 }
                 ExitCode::SUCCESS
@@ -746,14 +754,14 @@ impl Context {
         }
     }
 
-    fn reindexar(&self, args: ReindexArgs) -> ExitCode {
+    fn reindex(&self, args: ReindexArgs) -> ExitCode {
         let base = match self.base() {
             Ok(base) => base,
             Err(error) => return failure(error),
         };
         let agents = match &args.agent {
             Some(reference) => match self.resolve_agent(reference) {
-                Ok(agente) => vec![agente],
+                Ok(agent) => vec![agent],
                 Err(error) => return failure(error),
             },
             None => match self.all_agents() {
@@ -762,10 +770,10 @@ impl Context {
             },
         };
         let mut reports = Vec::new();
-        for agente in agents {
-            match self.sync(&base, agente) {
+        for agent in agents {
+            match self.sync(&base, agent) {
                 Ok(report) => reports.push(json!({
-                    "agent": agente.to_string(),
+                    "agent": agent.to_string(),
                     "indexed": index_json(&report),
                 })),
                 Err(error) => return failure(error),
@@ -773,20 +781,20 @@ impl Context {
         }
         if args.json {
             print_json(&json!({
-                "versao_relatorio": 1,
+                "report_version": 1,
                 "agents": reports,
             }));
         } else if reports.is_empty() {
-            println!("Nenhum agente na org para reindexar.");
+            println!("No agent in the org to reindex.");
         } else {
             for report in &reports {
                 println!(
-                    "agente {}: novos {}, alterados {}, removidos {}, trechos {}",
+                    "agent {}: new {}, changed {}, removed {}, chunks {}",
                     report["agent"].as_str().unwrap_or("?"),
-                    report["indexed"]["itens_novos"],
-                    report["indexed"]["itens_alterados"],
-                    report["indexed"]["itens_removidos"],
-                    report["indexed"]["trechos_gravados"],
+                    report["indexed"]["items_new"],
+                    report["indexed"]["items_changed"],
+                    report["indexed"]["items_removed"],
+                    report["indexed"]["chunks"],
                 );
             }
         }
@@ -798,12 +806,12 @@ impl Context {
             Ok(base) => base,
             Err(error) => return failure(error),
         };
-        let agente = match self.resolve_agent(&args.agent) {
-            Ok(agente) => agente,
+        let agent = match self.resolve_agent(&args.agent) {
+            Ok(agent) => agent,
             Err(error) => return failure(error),
         };
-        let agent_record = match self.store.agents().get(self.org, agente) {
-            Ok(agente) => agente,
+        let agent_record = match self.store.agents().get(self.org, agent) {
+            Ok(agent) => agent,
             Err(error) => return failure(describe(&error)),
         };
         let top_k = args
@@ -819,7 +827,7 @@ impl Context {
             searcher
                 .search(
                     self.org,
-                    agente,
+                    agent,
                     args.query.clone(),
                     SearchParameters {
                         top_k,
@@ -832,35 +840,35 @@ impl Context {
             Ok(chunks) => {
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
-                        "agent": agente.to_string(),
+                        "report_version": 1,
+                        "agent": agent.to_string(),
                         "query": args.query,
                         "total": chunks.len(),
                         "chunks": chunks,
                     }));
                 } else if chunks.is_empty() {
-                    println!("Nenhum trecho acima do corte de relevância.");
+                    println!("No snippet above the relevance cutoff.");
                 } else {
                     for (index, chunk) in chunks.iter().enumerate() {
                         println!(
-                            "[{}] {:.3}  fonte: {} ({})",
+                            "[{}] {:.3}  source: {} ({})",
                             index + 1,
                             chunk.similarity,
                             chunk.title,
                             chunk.group
                         );
-                        println!("    {}\n", chunk.texto.replace('\n', " "));
+                        println!("    {}\n", chunk.text.replace('\n', " "));
                     }
                 }
                 ExitCode::SUCCESS
             }
-            Err(error) => failure(format!("a busca falhou: {error}")),
+            Err(error) => failure(format!("the search failed: {error}")),
         }
     }
 
     fn status(&self, args: StatusArgs) -> ExitCode {
         let groups = match &args.group {
-            Some(texto) => match parse_id::<KnowledgeGroupId>(texto) {
+            Some(text) => match parse_id::<KnowledgeGroupId>(text) {
                 Ok(id) => match self.store.knowledge().get_group(self.org, id) {
                     Ok(group) => vec![group],
                     Err(error) => return failure(describe(&error)),
@@ -885,7 +893,7 @@ impl Context {
                 .list_items(self.org, group.id, Page::with_limit(200))
                 .unwrap_or_default();
             for item in items {
-                let estado = base
+                let state = base
                     .as_ref()
                     .map(|base| self.item_state(base, &item))
                     .unwrap_or(IndexState::Error);
@@ -894,18 +902,18 @@ impl Context {
                     "group": group.name,
                     "title": item.title,
                     "status": item.status.as_text(),
-                    "index": estado.as_text(),
+                    "index": state.as_text(),
                 }));
             }
         }
         if args.json {
             print_json(&json!({
-                "versao_relatorio": 1,
+                "report_version": 1,
                 "groups": groups.len(),
                 "items": lines,
             }));
         } else if lines.is_empty() {
-            println!("Nenhum item na base.");
+            println!("No item in the base.");
         } else {
             for line in &lines {
                 println!(
@@ -917,24 +925,24 @@ impl Context {
                     line["group"].as_str().unwrap_or("?"),
                 );
             }
-            println!("\n{} item(s).", lines.len());
+            println!("\n{} items.", lines.len());
         }
         ExitCode::SUCCESS
     }
 
     fn base(&self) -> Result<Arc<KnowledgeBase>, String> {
         crate::rag::open_queued_knowledge_base(
-            &self.configuracao,
+            &self.configuration,
             Arc::clone(&self.store),
             self.org,
         )
     }
 
-    fn sync(&self, base: &KnowledgeBase, agente: AgentId) -> Result<poph_rag::IndexReport, String> {
+    fn sync(&self, base: &KnowledgeBase, agent: AgentId) -> Result<poph_rag::IndexReport, String> {
         let runtime = runtime()?;
         runtime
-            .block_on(base.synchronise_agent(self.org, agente))
-            .map_err(|error| format!("não consegui reindexar o agente {agente}: {error}"))
+            .block_on(base.synchronise_agent(self.org, agent))
+            .map_err(|error| format!("could not reindex agent {agent}: {error}"))
     }
 
     fn sync_group(&self, group: KnowledgeGroupId) -> Option<String> {
@@ -952,11 +960,11 @@ impl Context {
         }
         let base = match self.base() {
             Ok(base) => base,
-            Err(error) => return Some(format!("{error}; rode `poph kb reindex` depois")),
+            Err(error) => return Some(format!("{error}; run `poph kb reindex` later")),
         };
-        for agente in agents {
-            if let Err(error) = self.sync(&base, *agente) {
-                return Some(format!("{error}; rode `poph kb reindex` depois"));
+        for agent in agents {
+            if let Err(error) = self.sync(&base, *agent) {
+                return Some(format!("{error}; run `poph kb reindex` later"));
             }
         }
         None
@@ -974,8 +982,8 @@ impl Context {
             if batch.is_empty() {
                 return Ok(agents);
             }
-            page.after = batch.last().map(|agente| agente.id.as_uuid());
-            agents.extend(batch.into_iter().map(|agente| agente.id));
+            page.after = batch.last().map(|agent| agent.id.as_uuid());
+            agents.extend(batch.into_iter().map(|agent| agent.id));
         }
     }
 
@@ -1001,8 +1009,8 @@ impl Context {
             return IndexState::NotLinked;
         }
         let expected = source_hash(base.index().identity(), &item.title, &item.content);
-        for agente in agents {
-            let Ok(map) = base.index().indexed_items(self.org, agente) else {
+        for agent in agents {
+            let Ok(map) = base.index().indexed_items(self.org, agent) else {
                 return IndexState::Error;
             };
             if map.get(&item.id) != Some(&expected) {
@@ -1020,20 +1028,20 @@ impl Context {
             .unwrap_or(0)
     }
 
-    fn resolve_agent(&self, texto: &str) -> Result<AgentId, String> {
-        if uuid::Uuid::parse_str(texto).is_ok() {
-            let id: AgentId = parse_id(texto)?;
+    fn resolve_agent(&self, text: &str) -> Result<AgentId, String> {
+        if uuid::Uuid::parse_str(text).is_ok() {
+            let id: AgentId = parse_id(text)?;
             return self
                 .store
                 .agents()
                 .get(self.org, id)
-                .map(|agente| agente.id)
+                .map(|agent| agent.id)
                 .map_err(|error| describe(&error));
         }
         self.store
             .agents()
-            .by_slug(self.org, texto)
-            .map(|agente| agente.id)
+            .by_slug(self.org, text)
+            .map(|agent| agent.id)
             .map_err(|error| describe(&error))
     }
 
@@ -1044,28 +1052,28 @@ impl Context {
         label: &str,
         notice: Option<String>,
     ) -> ExitCode {
-        let estado = self
+        let state = self
             .base()
             .ok()
             .map(|base| self.item_state(&base, item))
             .unwrap_or(IndexState::Error);
         if json_output {
             print_json(&json!({
-                "versao_relatorio": 1,
-                "item": json_item(item, estado),
+                "report_version": 1,
+                "item": json_item(item, state),
                 "index": notice,
             }));
         } else {
             println!(
-                "{label}: {}  {}\n  grupo: {}\n  versão: {}\n  índice: {}",
+                "{label}: {}  {}\n  group: {}\n  version: {}\n  index: {}",
                 item.id,
                 item.title,
                 item.group_id,
                 item.version,
-                estado.as_text()
+                state.as_text()
             );
             if let Some(notice) = notice {
-                println!("[aviso] índice não atualizado: {notice}");
+                println!("[warning] index not updated: {notice}");
             }
         }
         ExitCode::SUCCESS
@@ -1073,32 +1081,32 @@ impl Context {
 }
 
 fn read_content(inline: Option<&str>, file: Option<&std::path::Path>) -> Result<String, String> {
-    let texto = match (inline, file) {
-        (Some(texto), None) => texto.to_owned(),
+    let text = match (inline, file) {
+        (Some(text), None) => text.to_owned(),
         (None, Some(path)) => std::fs::read_to_string(path)
-            .map_err(|error| format!("não consegui ler {}: {error}", path.display()))?,
+            .map_err(|error| format!("could not read {}: {error}", path.display()))?,
         (None, None) => {
-            return Err("informe o conteúdo com --content ou --content-file".to_owned());
+            return Err("pass the content with --content or --content-file".to_owned());
         }
-        (Some(_), Some(_)) => unreachable!("o clap impede --content com --content-file"),
+        (Some(_), Some(_)) => unreachable!("clap blocks --content with --content-file"),
     };
-    let char_count = texto.trim().chars().count();
+    let char_count = text.trim().chars().count();
     if char_count == 0 {
-        return Err("o conteúdo do item não pode ficar vazio".to_owned());
+        return Err("the item content cannot be empty".to_owned());
     }
     if char_count > CONTENT_LIMIT {
         return Err(format!(
-            "o conteúdo do item passa de {CONTENT_LIMIT} caracteres (vieram {char_count})"
+            "the item content is longer than {CONTENT_LIMIT} characters ({char_count} came)"
         ));
     }
-    Ok(texto.trim().to_owned())
+    Ok(text.trim().to_owned())
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("não consegui iniciar o runtime: {error}"))
+        .map_err(|error| format!("could not start the runtime: {error}"))
 }
 
 fn print_json(value: &Value) {
@@ -1131,7 +1139,7 @@ fn index_json(report: &poph_rag::IndexReport) -> Value {
     })
 }
 
-fn json_item(item: &KnowledgeItem, estado: IndexState) -> Value {
+fn json_item(item: &KnowledgeItem, state: IndexState) -> Value {
     json!({
         "id": item.id.to_string(),
         "group_id": item.group_id.to_string(),
@@ -1140,7 +1148,7 @@ fn json_item(item: &KnowledgeItem, estado: IndexState) -> Value {
         "tags": item.tags,
         "position": item.position,
         "status": item.status.as_text(),
-        "index": estado.as_text(),
+        "index": state.as_text(),
         "version": item.version,
         "created_at": item.created_at,
         "updated_at": item.updated_at,

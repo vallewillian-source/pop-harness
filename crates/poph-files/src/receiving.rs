@@ -7,7 +7,7 @@ use crate::config::FileConfig;
 use crate::envelope::{UNTRUSTED_NOTICE, envelopar};
 use crate::error::FileError;
 use crate::extraction;
-use crate::file_type::{Tipo, classify};
+use crate::file_type::{Kind, classify};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileMetadata {
@@ -15,7 +15,7 @@ pub struct FileMetadata {
     pub size_bytes: u64,
     pub sha256: String,
     pub mime_real: String,
-    pub tipo: Tipo,
+    pub kind: Kind,
     pub blob_path: PathBuf,
     pub blob_already_existed: bool,
 }
@@ -26,7 +26,7 @@ pub enum Content {
         mime: String,
         bytes: Vec<u8>,
     },
-    Texto {
+    Text {
         envelopado: String,
         original_characters: usize,
         truncated: bool,
@@ -36,13 +36,13 @@ pub enum Content {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FilePart {
-    Texto(String),
+    Text(String),
     Image { mime: String, bytes: Vec<u8> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivedFile {
-    pub metadados: FileMetadata,
+    pub metadata: FileMetadata,
     pub content: Content,
 }
 
@@ -50,22 +50,22 @@ impl ReceivedFile {
     pub fn for_llm(self) -> Vec<FilePart> {
         match self.content {
             Content::Image { mime, bytes } => vec![FilePart::Image { mime, bytes }],
-            Content::Texto {
+            Content::Text {
                 envelopado,
                 original_characters,
                 truncated,
             } => {
-                let mut parts = vec![FilePart::Texto(UNTRUSTED_NOTICE.to_owned())];
+                let mut parts = vec![FilePart::Text(UNTRUSTED_NOTICE.to_owned())];
                 if truncated {
-                    parts.push(FilePart::Texto(format!(
-                        "Aviso: o texto do arquivo tinha {original_characters} caracteres e foi cortado no limite; parte dele não está visível."
+                    parts.push(FilePart::Text(format!(
+                        "Warning: the file text had {original_characters} characters and was cut at the limit; part of it is not visible."
                     )));
                 }
-                parts.push(FilePart::Texto(envelopado));
+                parts.push(FilePart::Text(envelopado));
                 parts
             }
-            Content::NoText => vec![FilePart::Texto(
-                "Não consegui ler o texto do arquivo enviado. Ele pode ser uma imagem digitalizada, sem texto selecionável. Diga ao cliente que não foi possível ler o arquivo e peça outro formato ou o texto digitado. Não invente o conteúdo.".to_owned(),
+            Content::NoText => vec![FilePart::Text(
+                "I could not read the text of the sent file. It may be a scanned image, with no selectable text. Tell the customer the file could not be read and ask for another format or the typed text. Do not invent the content.".to_owned(),
             )],
         }
     }
@@ -74,13 +74,13 @@ impl ReceivedFile {
 pub fn receive(
     config: &FileConfig,
     org: OrgId,
-    nome: &str,
+    name: &str,
     bytes: &[u8],
 ) -> Result<ReceivedFile, FileError> {
-    config.validar()?;
+    config.validate()?;
 
     if bytes.is_empty() {
-        return Err(FileError::Vazio);
+        return Err(FileError::Empty);
     }
     let size = bytes.len() as u64;
     if size > config.byte_limit {
@@ -90,22 +90,22 @@ pub fn receive(
         });
     }
 
-    let tipo = classify(bytes, nome)?;
-    let content = if tipo.is_image() {
+    let kind = classify(bytes, name)?;
+    let content = if kind.is_image() {
         Content::Image {
-            mime: tipo.mime().to_owned(),
+            mime: kind.mime().to_owned(),
             bytes: bytes.to_vec(),
         }
     } else {
-        let formato = tipo
+        let format = kind
             .reader_format()
-            .ok_or_else(|| FileError::Reading("formato sem leitor".to_owned()))?;
-        let extracted = extraction::extrair(config, formato, bytes)?;
+            .ok_or_else(|| FileError::Reading("format without a reader".to_owned()))?;
+        let extracted = extraction::extrair(config, format, bytes)?;
         if extracted.characters == 0 {
             Content::NoText
         } else {
-            Content::Texto {
-                envelopado: envelopar(&extracted.texto),
+            Content::Text {
+                envelopado: envelopar(&extracted.text),
                 original_characters: extracted.characters,
                 truncated: extracted.characters > config.character_limit,
             }
@@ -114,12 +114,12 @@ pub fn receive(
 
     let stored = blob::write(&config.blob_folder, org, bytes)?;
     Ok(ReceivedFile {
-        metadados: FileMetadata {
-            original_name: display_name(nome),
+        metadata: FileMetadata {
+            original_name: display_name(name),
             size_bytes: size,
             sha256: stored.sha256,
-            mime_real: tipo.mime().to_owned(),
-            tipo,
+            mime_real: kind.mime().to_owned(),
+            kind,
             blob_path: stored.path,
             blob_already_existed: stored.already_existed,
         },
@@ -127,8 +127,8 @@ pub fn receive(
     })
 }
 
-pub fn display_name(nome: &str) -> String {
-    let name_only = nome.rsplit(['/', '\\']).next().unwrap_or(nome);
+pub fn display_name(name: &str) -> String {
+    let name_only = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let clean: String = name_only
         .chars()
         .filter(|c| !c.is_control())
@@ -136,7 +136,7 @@ pub fn display_name(nome: &str) -> String {
         .collect();
     let clean = clean.trim().to_owned();
     if clean.is_empty() {
-        "arquivo".to_owned()
+        "file".to_owned()
     } else {
         clean
     }
@@ -153,8 +153,8 @@ mod tests {
     #[test]
     fn name_drops_folder_and_controls() {
         assert_eq!(display_name("../../etc/passwd"), "passwd");
-        assert_eq!(display_name("C:\\docs\\contrato.pdf"), "contrato.pdf");
+        assert_eq!(display_name("C:\\docs\\contract.pdf"), "contract.pdf");
         assert_eq!(display_name("a\u{0007}b.pdf"), "ab.pdf");
-        assert_eq!(display_name("   "), "arquivo");
+        assert_eq!(display_name("   "), "file");
     }
 }

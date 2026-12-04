@@ -9,12 +9,12 @@ fn test_dir(label: &str) -> PathBuf {
     dir
 }
 
-fn write_config(dir: &Path, porta: u16) {
-    let texto = format!(
-        "[dados]\ndiretorio = \"{}\"\n\n[servidor]\nporta = {porta}\n",
+fn write_config(dir: &Path, port: u16) {
+    let text = format!(
+        "[data]\ndirectory = \"{}\"\n\n[server]\nport = {port}\n",
         dir.join("dados").display()
     );
-    fs::write(dir.join("poph.toml"), texto).expect("configuração");
+    fs::write(dir.join("poph.toml"), text).expect("configuration");
 }
 
 fn poph(current_dir: &Path, args: &[&str]) -> Output {
@@ -27,8 +27,8 @@ fn serve(current_dir: &Path) -> Output {
     poph(current_dir, &["serve", "--config", "poph.toml"])
 }
 
-fn texto(saida: &[u8]) -> String {
-    String::from_utf8_lossy(saida).into_owned()
+fn text(output: &[u8]) -> String {
+    String::from_utf8_lossy(output).into_owned()
 }
 
 #[test]
@@ -37,11 +37,11 @@ fn serve_refuses_database_not_from_harness() {
     write_config(&dir, 7487);
     fs::write(dir.join("dados").join("harness.db"), b"nao sou sqlite").expect("arquivo");
 
-    let saida = serve(&dir);
-    assert_eq!(saida.status.code(), Some(1), "saída: {saida:?}");
-    let error = texto(&saida.stderr);
+    let output = serve(&dir);
+    assert_eq!(output.status.code(), Some(1), "output: {output:?}");
+    let error = text(&output.stderr);
     assert!(
-        error.contains("não consegui ler a versão do banco"),
+        error.contains("could not read the database version"),
         "mensagem inesperada: {error}"
     );
 }
@@ -58,19 +58,19 @@ fn serve_refuses_database_behind_migrations() {
     let connection = rusqlite::Connection::open(&path).expect("abre o harness.db");
     connection
         .execute("DELETE FROM schema_migrations", [])
-        .expect("esvazia o registro de versão");
+        .expect("empties the version record");
     drop(connection);
 
-    let saida = serve(&dir);
-    assert_eq!(saida.status.code(), Some(1), "saída: {saida:?}");
-    let error = texto(&saida.stderr);
+    let output = serve(&dir);
+    assert_eq!(output.status.code(), Some(1), "output: {output:?}");
+    let error = text(&output.stderr);
     let expected = format!(
-        "está na versão 0 e o código espera a {}",
+        "is at version 0 and the code expects {}",
         poph_store::harness_target_version()
     );
     assert!(error.contains(&expected), "mensagem inesperada: {error}");
     assert!(
         error.contains("poph migrate"),
-        "a mensagem precisa dizer o que fazer: {error}"
+        "the message must say what to do: {error}"
     );
 }

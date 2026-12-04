@@ -17,7 +17,7 @@ import { ApiError } from "../api/client";
 import { translate, useI18n } from "../i18n";
 import type { TranslationKey } from "../i18n/catalog";
 import { formatDateTime, formatNumber } from "../i18n/format";
-import { listStructure, type Departamento } from "../api/structure";
+import { listStructure, type Department } from "../api/structure";
 import {
     updateMatrixModule,
     unlinkMatrixSpace,
@@ -26,7 +26,7 @@ import {
     listMatrixSpaces,
     stateVersion,
     type MatrixState,
-    type Espaco,
+    type Space,
 } from "../api/matrix";
 import { formatUptime, messageFailure } from "./Operation";
 import "../styles/matrix.css";
@@ -37,25 +37,25 @@ export function conflictMessage(): string {
 
 type TextSource =
     | { key: TranslationKey }
-    | { error: unknown; what: TranslationKey; espaco?: true };
+    | { error: unknown; what: TranslationKey; space?: true };
 
-function textNotice(fonte: TextSource): string {
-    if ("key" in fonte) return translate(fonte.key);
-    const what = translate(fonte.what);
-    return fonte.espaco ? messageSpace(fonte.error, what) : messageFailure(fonte.error, what);
+function textNotice(source: TextSource): string {
+    if ("key" in source) return translate(source.key);
+    const what = translate(source.what);
+    return source.space ? messageSpace(source.error, what) : messageFailure(source.error, what);
 }
 
-type Load<T> = { loading: boolean; dados: T | null; error: TextSource | null };
-type Notice = { tom: "ok" | "error"; fonte: TextSource } | null;
+type Load<T> = { loading: boolean; data: T | null; error: TextSource | null };
+type Notice = { tone: "ok" | "error"; source: TextSource } | null;
 
 export type RowSpace = {
     id: string;
-    nome: string;
-    espaco: Espaco | null;
+    name: string;
+    space: Space | null;
     archived: boolean;
 };
 
-const loadInitial = <T,>(): Load<T> => ({ loading: true, dados: null, error: null });
+const loadInitial = <T,>(): Load<T> => ({ loading: true, data: null, error: null });
 
 export function statusConnection(connected: boolean | null | undefined): { value: string; detail?: string } {
     if (connected === true) return { value: translate("matrix.connectionConnected") };
@@ -89,20 +89,20 @@ export function textOrigin(source: string): string {
     return source;
 }
 
-export function buildRows(departments: Departamento[] | null, spaces: Espaco[]): RowSpace[] {
-    const activeList = (departments ?? []).filter((departamento) => departamento.status === "active");
-    const rows: RowSpace[] = activeList.map((departamento) => ({
-        id: departamento.id,
-        nome: departamento.name,
-        espaco: spaces.find((espaco) => espaco.department_id === departamento.id) ?? null,
+export function buildRows(departments: Department[] | null, spaces: Space[]): RowSpace[] {
+    const activeList = (departments ?? []).filter((department) => department.status === "active");
+    const rows: RowSpace[] = activeList.map((department) => ({
+        id: department.id,
+        name: department.name,
+        space: spaces.find((space) => space.department_id === department.id) ?? null,
         archived: false,
     }));
-    for (const espaco of spaces) {
-        if (activeList.some((departamento) => departamento.id === espaco.department_id)) continue;
+    for (const space of spaces) {
+        if (activeList.some((department) => department.id === space.department_id)) continue;
         rows.push({
-            id: espaco.department_id,
-            nome: espaco.department_name ?? translate("matrix.departmentUnnamed"),
-            espaco,
+            id: space.department_id,
+            name: space.department_name ?? translate("matrix.departmentUnnamed"),
+            space,
             archived: departments !== null,
         });
     }
@@ -153,8 +153,8 @@ export function Matrix() {
     const { translate: t } = useI18n();
 
     const [module, setModule] = useState<Load<MatrixState>>(loadInitial);
-    const [spaces, setSpaces] = useState<Load<Espaco[]>>(loadInitial);
-    const [departments, setDepartments] = useState<Load<Departamento[]>>(loadInitial);
+    const [spaces, setSpaces] = useState<Load<Space[]>>(loadInitial);
+    const [departments, setDepartments] = useState<Load<Department[]>>(loadInitial);
 
     const [sendingModule, setSendingModule] = useState(false);
     const [noticeModule, setModuleNotice] = useState<Notice>(null);
@@ -162,10 +162,10 @@ export function Matrix() {
 
     const [creating, setCreatingFor] = useState<string | null>(null);
     const [noticeSpace, setSpaceNotice] = useState<Notice>(null);
-    const [spaceTurnOff, setSpaceToTurnOff] = useState<Espaco | null>(null);
+    const [spaceTurnOff, setSpaceToTurnOff] = useState<Space | null>(null);
     const [turningOffSpace, setTurningOffSpace] = useState(false);
 
-    const [turningOn, setCallingA] = useState<{ id: string; nome: string } | null>(null);
+    const [turningOn, setCallingA] = useState<{ id: string; name: string } | null>(null);
     const [typedSpace, setSpaceTyped] = useState("");
     const [sendingCall, setSendingCall] = useState(false);
     const [errorDialog, setDialogError] = useState<TextSource | null>(null);
@@ -194,27 +194,27 @@ export function Matrix() {
         const [resModule, resSpaces, resDepartments] = await Promise.allSettled([
             readMatrixState(orgId),
             listMatrixSpaces(orgId),
-            listStructure("departamento", orgId),
+            listStructure("department", orgId),
         ]);
         inProgress.current = false;
         if (!alive.current) return;
 
         if (resModule.status === "fulfilled") {
-            setModule({ loading: false, dados: resModule.value, error: null });
+            setModule({ loading: false, data: resModule.value, error: null });
         } else {
             setModule((current) => ({
                 loading: false,
-                dados: current.dados,
+                data: current.data,
                 error: { error: resModule.reason, what: "operation.whatMatrixModule" },
             }));
         }
 
         if (resSpaces.status === "fulfilled") {
-            setSpaces({ loading: false, dados: resSpaces.value, error: null });
+            setSpaces({ loading: false, data: resSpaces.value, error: null });
         } else {
             setSpaces((current) => ({
                 loading: false,
-                dados: current.dados,
+                data: current.data,
                 error: { error: resSpaces.reason, what: "operation.whatSpaces" },
             }));
         }
@@ -222,13 +222,13 @@ export function Matrix() {
         if (resDepartments.status === "fulfilled") {
             setDepartments({
                 loading: false,
-                dados: resDepartments.value as Departamento[],
+                data: resDepartments.value as Department[],
                 error: null,
             });
         } else {
             setDepartments((current) => ({
                 loading: false,
-                dados: current.dados,
+                data: current.data,
                 error: { error: resDepartments.reason, what: "operation.whatDepartments" },
             }));
         }
@@ -241,7 +241,7 @@ export function Matrix() {
     const reloadSpaces = useCallback(async () => {
         try {
             const list = await listMatrixSpaces(orgId);
-            if (alive.current) setSpaces({ loading: false, dados: list, error: null });
+            if (alive.current) setSpaces({ loading: false, data: list, error: null });
         } catch (error) {
             if (alive.current) {
                 setSpaces((current) => ({
@@ -253,29 +253,29 @@ export function Matrix() {
     }, [orgId]);
 
     async function toggleModule(on: boolean) {
-        const current = module.dados;
+        const current = module.data;
         if (!current || sendingModule) return;
         setSendingModule(true);
         setModuleNotice(null);
         try {
             const fresh = await updateMatrixModule(orgId, on, stateVersion(current));
             if (!alive.current) return;
-            setModule({ loading: false, dados: fresh, error: null });
+            setModule({ loading: false, data: fresh, error: null });
             setModuleNotice({
-                tom: "ok",
-                fonte: {
+                tone: "ok",
+                source: {
                     key: on ? "matrix.moduleEnabledNotice" : "matrix.moduleDisabledNotice",
                 },
             });
         } catch (error) {
             if (!alive.current) return;
             if (error instanceof ApiError && error.status === 412) {
-                setModuleNotice({ tom: "error", fonte: { key: "matrix.conflict" } });
+                setModuleNotice({ tone: "error", source: { key: "matrix.conflict" } });
                 void load();
             } else {
                 setModuleNotice({
-                    tom: "error",
-                    fonte: { error: error, what: "operation.whatMatrixModule" },
+                    tone: "error",
+                    source: { error: error, what: "operation.whatMatrixModule" },
                 });
             }
         } finally {
@@ -290,13 +290,13 @@ export function Matrix() {
         try {
             await linkMatrixSpace(orgId, { department_id: row.id, space: null });
             if (!alive.current) return;
-            setSpaceNotice({ tom: "ok", fonte: { key: "matrix.spaceCreated" } });
+            setSpaceNotice({ tone: "ok", source: { key: "matrix.spaceCreated" } });
             await reloadSpaces();
         } catch (error) {
             if (alive.current) {
                 setSpaceNotice({
-                    tom: "error",
-                    fonte: { error: error, what: "operation.whatDepartment", espaco: true },
+                    tone: "error",
+                    source: { error: error, what: "operation.whatDepartment", space: true },
                 });
             }
         } finally {
@@ -305,7 +305,7 @@ export function Matrix() {
     }
 
     function openCall(row: RowSpace) {
-        setCallingA({ id: row.id, nome: row.nome });
+        setCallingA({ id: row.id, name: row.name });
         setSpaceTyped("");
         setDialogError(null);
     }
@@ -317,59 +317,59 @@ export function Matrix() {
         setDialogError(null);
     }
 
-    async function linkExisting(evento: FormEvent) {
-        evento.preventDefault();
-        const espaco = typedSpace.trim();
-        if (!turningOn || !espaco || sendingCall) return;
+    async function linkExisting(event: FormEvent) {
+        event.preventDefault();
+        const space = typedSpace.trim();
+        if (!turningOn || !space || sendingCall) return;
         setSendingCall(true);
         setDialogError(null);
         try {
-            await linkMatrixSpace(orgId, { department_id: turningOn.id, space: espaco });
+            await linkMatrixSpace(orgId, { department_id: turningOn.id, space: space });
             if (!alive.current) return;
             setCallingA(null);
             setSpaceTyped("");
-            setSpaceNotice({ tom: "ok", fonte: { key: "matrix.spaceLinked" } });
+            setSpaceNotice({ tone: "ok", source: { key: "matrix.spaceLinked" } });
             await reloadSpaces();
         } catch (error) {
             if (alive.current) {
-                setDialogError({ error: error, what: "operation.whatDepartment", espaco: true });
+                setDialogError({ error: error, what: "operation.whatDepartment", space: true });
             }
         } finally {
             if (alive.current) setSendingCall(false);
         }
     }
 
-    async function turnOffSpace(espaco: Espaco) {
+    async function turnOffSpace(space: Space) {
         if (turningOffSpace) return;
         setTurningOffSpace(true);
         setSpaceNotice(null);
         try {
-            await unlinkMatrixSpace(orgId, espaco.department_id);
+            await unlinkMatrixSpace(orgId, space.department_id);
             if (!alive.current) return;
             setSpaceToTurnOff(null);
             setSpaceNotice({
-                tom: "ok",
-                fonte: { key: "matrix.spaceDisconnected" },
+                tone: "ok",
+                source: { key: "matrix.spaceDisconnected" },
             });
             await reloadSpaces();
         } catch (error) {
             if (!alive.current) return;
             setSpaceToTurnOff(null);
             setSpaceNotice({
-                tom: "error",
-                fonte: { error: error, what: "operation.whatSpace", espaco: true },
+                tone: "error",
+                source: { error: error, what: "operation.whatSpace", space: true },
             });
         } finally {
             if (alive.current) setTurningOffSpace(false);
         }
     }
 
-    const m = module.dados;
-    const list = spaces.dados;
-    const deptos = departments.dados;
+    const m = module.data;
+    const list = spaces.data;
+    const deptos = departments.data;
     const rows = list ? buildRows(deptos, list) : [];
     const loadingAny = module.loading || spaces.loading || departments.loading;
-    const nameSpace = (espaco: Espaco) => espaco.department_name ?? t("matrix.departmentUnnamed");
+    const nameSpace = (space: Space) => space.department_name ?? t("matrix.departmentUnnamed");
     const connection = statusConnection(m?.connected);
     const mirroring = m?.enabled === true;
 
@@ -471,8 +471,8 @@ export function Matrix() {
                         ) : null}
 
                         {noticeModule ? (
-                            <SofaBanner tone={noticeModule.tom === "ok" ? "success" : "danger"}>
-                                {textNotice(noticeModule.fonte)}
+                            <SofaBanner tone={noticeModule.tone === "ok" ? "success" : "danger"}>
+                                {textNotice(noticeModule.source)}
                             </SofaBanner>
                         ) : null}
 
@@ -586,8 +586,8 @@ export function Matrix() {
                         ) : null}
 
                         {noticeSpace ? (
-                            <SofaBanner tone={noticeSpace.tom === "ok" ? "success" : "danger"}>
-                                {textNotice(noticeSpace.fonte)}
+                            <SofaBanner tone={noticeSpace.tone === "ok" ? "success" : "danger"}>
+                                {textNotice(noticeSpace.source)}
                             </SofaBanner>
                         ) : null}
 
@@ -614,18 +614,18 @@ export function Matrix() {
                                     </span>
                                 </div>
                                 {rows.map((row) => {
-                                    const { espaco } = row;
+                                    const { space } = row;
                                     return (
                                         <div className="poph-table__line" role="row" key={row.id}>
                                             <span role="cell" className="poph-table__cell poph-matrix__department">
-                                                <strong>{row.nome}</strong>
+                                                <strong>{row.name}</strong>
                                                 <span className="poph-matrix__small">{row.id}</span>
                                             </span>
                                             <span role="cell" className="poph-table__cell">
-                                                {espaco ? (
+                                                {space ? (
                                                     <>
-                                                        <span className="poph-matrix__alias">{espaco.alias}</span>
-                                                        <span className="poph-matrix__small">{espaco.space_room_id}</span>
+                                                        <span className="poph-matrix__alias">{space.alias}</span>
+                                                        <span className="poph-matrix__small">{space.space_room_id}</span>
                                                     </>
                                                 ) : (
                                                     <>
@@ -639,15 +639,15 @@ export function Matrix() {
                                                 )}
                                             </span>
                                             <span role="cell" className="poph-table__cell">
-                                                {espaco ? (
+                                                {space ? (
                                                     <span
                                                         className={
-                                                            espaco.origin === "auto"
+                                                            space.origin === "auto"
                                                                 ? "poph-matrix__origin poph-matrix__origin--auto"
                                                                 : "poph-matrix__origin poph-matrix__origin--linked"
                                                         }
                                                     >
-                                                        {textOrigin(espaco.origin)}
+                                                        {textOrigin(space.origin)}
                                                     </span>
                                                 ) : (
                                                     <span className="poph-matrix__origin poph-matrix__origin--none">
@@ -656,12 +656,12 @@ export function Matrix() {
                                                 )}
                                             </span>
                                             <span role="cell" className="poph-table__cell">
-                                                {espaco && !row.archived ? (
+                                                {space && !row.archived ? (
                                                     <span className="poph-status poph-status--active">
                                                         <span className="poph-status__point" aria-hidden="true" />
                                                         {t("matrix.statusActive")}
                                                     </span>
-                                                ) : espaco ? (
+                                                ) : space ? (
                                                     <span className="poph-status poph-status--inactive">
                                                         <span className="poph-status__point" aria-hidden="true" />
                                                         {t("matrix.statusArchivedDepartment")}
@@ -674,14 +674,14 @@ export function Matrix() {
                                                 )}
                                             </span>
                                             <span role="cell" className="poph-table__cell poph-table__cell--actions">
-                                                {espaco ? (
+                                                {space ? (
                                                     <SofaButton
                                                         variant="subtle"
                                                         aria-label={t("matrix.disconnectAria", {
-                                                            name: row.nome,
+                                                            name: row.name,
                                                         })}
                                                         disabled={turningOffSpace}
-                                                        onClick={() => setSpaceToTurnOff(espaco)}
+                                                        onClick={() => setSpaceToTurnOff(space)}
                                                     >
                                                         {t("matrix.disconnect")}
                                                     </SofaButton>
@@ -691,7 +691,7 @@ export function Matrix() {
                                                             variant="primary"
                                                             size="sm"
                                                             aria-label={t("matrix.createAutoAria", {
-                                                                name: row.nome,
+                                                                name: row.name,
                                                             })}
                                                             loading={creating === row.id}
                                                             disabled={creating !== null}
@@ -703,7 +703,7 @@ export function Matrix() {
                                                             variant="secondary"
                                                             size="sm"
                                                             aria-label={t("matrix.linkExistingAria", {
-                                                                name: row.nome,
+                                                                name: row.name,
                                                             })}
                                                             disabled={creating !== null}
                                                             onClick={() => openCall(row)}
@@ -751,10 +751,10 @@ export function Matrix() {
                     </>
                 }
             >
-                <form id={callFormId} className="poph-matrix__form" onSubmit={(evento) => void linkExisting(evento)} noValidate>
+                <form id={callFormId} className="poph-matrix__form" onSubmit={(event) => void linkExisting(event)} noValidate>
                     <div className="poph-matrix__department-chosen">
                         <span className="poph-matrix__small">{t("matrix.selectedDepartment")}</span>
-                        <strong>{turningOn ? `${turningOn.nome} (${turningOn.id})` : ""}</strong>
+                        <strong>{turningOn ? `${turningOn.name} (${turningOn.id})` : ""}</strong>
                     </div>
                     {errorDialog ? (
                         <SofaBanner tone="danger">{textNotice(errorDialog)}</SofaBanner>
@@ -775,7 +775,7 @@ export function Matrix() {
                                 autoFocus
                                 disabled={sendingCall}
                                 placeholder={t("matrix.spaceFieldPlaceholder")}
-                                onChange={(evento) => setSpaceTyped(evento.target.value)}
+                                onChange={(event) => setSpaceTyped(event.target.value)}
                             />
                         )}
                     </SofaField>

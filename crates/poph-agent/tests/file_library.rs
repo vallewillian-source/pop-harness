@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo, ReceivedMessage};
+use poph_agent::entry_output::{Flow, FlowOptions, ReceivedMessage};
 use poph_agent::library::{self, NAME_TOOL};
-use poph_agent::limites::{LimitOptions, Limiter};
+use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
-use poph_agent::turno::{
+use poph_agent::turn::{
     DefaultRegistry, FuturePause, InternalTool, NoopObserver, Pause, ToolContext, ToolRegistry,
     TurnEngine, TurnOptions, TurnProcessor, UseTools,
 };
@@ -36,9 +36,9 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
     other_agent: AgentId,
-    conversa: ConversationId,
+    conversation: ConversationId,
     catalog: FileId,
     proposta: FileId,
 }
@@ -65,18 +65,18 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = Self::create_agent(&store, org, label, tools);
+        let agent = Self::create_agent(&store, org, label, tools);
         let other_agent = Self::create_agent(&store, org, &format!("{label}-2"), &[]);
-        let catalog = Self::file(&store, org, agente, "catalogo.pdf", "catálogo de serviços");
-        let proposta = Self::file(&store, org, agente, "proposta.pdf", "modelo de proposta");
-        let conversa = Self::open_conversation(&store, org, agente);
+        let catalog = Self::file(&store, org, agent, "catalogo.pdf", "service catalog");
+        let proposta = Self::file(&store, org, agent, "proposta.pdf", "modelo de proposta");
+        let conversation = Self::open_conversation(&store, org, agent);
         Self {
             folder,
             store,
             org,
-            agente,
+            agent,
             other_agent,
-            conversa,
+            conversation,
             catalog,
             proposta,
         }
@@ -84,7 +84,7 @@ impl Scenario {
 
     fn create_agent(store: &Store, org: OrgId, label: &str, tools: &[&str]) -> AgentId {
         let suffix = AgentId::generate().to_string();
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -100,8 +100,8 @@ impl Scenario {
         let structured = StructuredInstructions {
             tools: tools
                 .iter()
-                .map(|nome| ToolConfig {
-                    name: (*nome).to_owned(),
+                .map(|name| ToolConfig {
+                    name: (*name).to_owned(),
                     enabled: true,
                     when_to_use: String::new(),
                 })
@@ -112,45 +112,45 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 &structured.to_json(),
-                "# Bia\n\nVocê é a atendente da FixProLar.",
+                "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
-            .expect("grava as instruções");
-        agente
+            .expect("writes the instructions");
+        agent
     }
 
-    fn file(store: &Store, org: OrgId, agente: AgentId, nome: &str, descricao: &str) -> FileId {
+    fn file(store: &Store, org: OrgId, agent: AgentId, name: &str, description: &str) -> FileId {
         store
             .library()
             .create(
                 org,
                 NewLibraryFile {
-                    agent_id: agente,
-                    name: nome.to_owned(),
-                    description: descricao.to_owned(),
+                    agent_id: agent,
+                    name: name.to_owned(),
+                    description: description.to_owned(),
                     mime: "application/pdf".to_owned(),
                     size_bytes: 4_096,
                     sha256: "b".repeat(64),
-                    blob_path: format!("{org}/{nome}"),
+                    blob_path: format!("{org}/{name}"),
                 },
             )
-            .expect("põe o arquivo na biblioteca")
+            .expect("puts the file in the library")
             .id
     }
 
-    fn open_conversation(store: &Store, org: OrgId, agente: AgentId) -> ConversationId {
+    fn open_conversation(store: &Store, org: OrgId, agent: AgentId) -> ConversationId {
         store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente,
+                    agent_id: agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -158,43 +158,43 @@ impl Scenario {
             .id
     }
 
-    fn context(&self, turno: TurnId) -> ToolContext {
+    fn context(&self, turn: TurnId) -> ToolContext {
         ToolContext {
             org: self.org,
-            conversa: self.conversa,
-            agente: self.agente,
-            turno,
+            conversation: self.conversation,
+            agent: self.agent,
+            turn,
             usage: UseTools::new(),
         }
     }
 
-    fn registro(&self) -> DefaultRegistry {
+    fn registration(&self) -> DefaultRegistry {
         library::register(DefaultRegistry::new(), Arc::clone(&self.store))
     }
 
     fn tool(&self) -> Arc<dyn InternalTool> {
-        self.registro()
+        self.registration()
             .tool(NAME_TOOL)
             .expect("ferramenta registrada")
     }
 
-    async fn invoke(&self, turno: TurnId, arguments: Value) -> Result<String, String> {
-        self.tool().run(self.context(turno), arguments).await
+    async fn invoke(&self, turn: TurnId, arguments: Value) -> Result<String, String> {
+        self.tool().run(self.context(turn), arguments).await
     }
 
-    fn outputs(&self, turno: TurnId) -> Vec<OutboxItem> {
+    fn outputs(&self, turn: TurnId) -> Vec<OutboxItem> {
         self.store
             .outbox()
             .list_pending(self.org, 50)
-            .expect("lê a outbox")
+            .expect("reads the outbox")
             .into_iter()
-            .filter(|item| item.turn_id == turno)
+            .filter(|item| item.turn_id == turn)
             .collect()
     }
 
     fn engine(&self, scripts: Vec<Script>) -> (TurnEngine, Arc<FakeProvider>) {
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
-        let provedor: Arc<dyn LlmProvider> = fake.clone();
+        let provider: Arc<dyn LlmProvider> = fake.clone();
         let config = ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
@@ -205,29 +205,29 @@ impl Scenario {
             Arc::clone(&self.store),
             config,
             limiter,
-            provedor,
+            provider,
             TurnOptions::default(),
             MetricsTurn::own(),
         )
         .with_pause(Arc::new(FakePause));
-        let engine = engine.with_tools(Arc::new(self.registro()) as Arc<dyn ToolRegistry>);
+        let engine = engine.with_tools(Arc::new(self.registration()) as Arc<dyn ToolRegistry>);
         (engine, fake)
     }
 
-    fn say(&self, texto: &str) -> poph_types::MessageId {
+    fn say(&self, text: &str) -> poph_types::MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 poph_store::NewMessage {
-                    conversation_id: self.conversa,
+                    conversation_id: self.conversation,
                     direction: poph_store::Direction::Inbound,
                     role: poph_store::Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -235,11 +235,11 @@ impl Scenario {
             .id
     }
 
-    async fn run_turn(&self, engine: &TurnEngine) -> poph_agent::turno::TurnSummary {
-        let mensagem = self.say("manda o catálogo por favor");
+    async fn run_turn(&self, engine: &TurnEngine) -> poph_agent::turn::TurnSummary {
+        let message = self.say("please send the catalog");
         engine
             .run(
-                poph_agent::turno::TurnInput::new(self.org, self.conversa, mensagem),
+                poph_agent::turn::TurnInput::new(self.org, self.conversation, message),
                 &mut NoopObserver,
             )
             .await
@@ -253,10 +253,10 @@ impl Drop for Scenario {
     }
 }
 
-fn response(texto: &str) -> Script {
+fn response(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::Text(text.to_owned()),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -264,10 +264,10 @@ fn call(id: &str, arguments: Value) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: id.to_owned(),
-            nome: NAME_TOOL.to_owned(),
+            name: NAME_TOOL.to_owned(),
             arguments,
         }),
-        LlmEvent::Fim(FinishReason::ToolCalls),
+        LlmEvent::End(FinishReason::ToolCalls),
     ])
 }
 
@@ -277,7 +277,7 @@ fn file_item(item: &OutboxItem) -> Option<Value> {
 
 #[tokio::test]
 async fn id_other_agent_same_org_refused() {
-    let scenario = Scenario::new("outro-agente", &[NAME_TOOL]);
+    let scenario = Scenario::new("other-agent", &[NAME_TOOL]);
     let foreign = Scenario::file(
         &scenario.store,
         scenario.org,
@@ -285,52 +285,52 @@ async fn id_other_agent_same_org_refused() {
         "interno.pdf",
         "documento interno",
     );
-    let turno = TurnId::generate();
+    let turn = TurnId::generate();
     let error = scenario
-        .invoke(turno, json!({"id": foreign.to_string()}))
+        .invoke(turn, json!({"id": foreign.to_string()}))
         .await
-        .expect_err("id de outro agente é recusado");
-    assert!(error.contains("não existe arquivo"), "{error}");
-    assert!(scenario.outputs(turno).is_empty(), "nada foi enfileirado");
+        .expect_err("another agent id is refused");
+    assert!(error.contains("there is no file"), "{error}");
+    assert!(scenario.outputs(turn).is_empty(), "nada foi enfileirado");
 }
 
 #[tokio::test]
 async fn id_other_org_refused_same_with_org_forged() {
-    let scenario = Scenario::new("outra-org", &[NAME_TOOL]);
+    let scenario = Scenario::new("other-org", &[NAME_TOOL]);
     let other_org = scenario
         .store
         .orgs()
         .create(NewOrg {
-            name: "Outra".to_owned(),
-            slug: format!("outra-{}", AgentId::generate()),
+            name: "Other".to_owned(),
+            slug: format!("other-{}", AgentId::generate()),
             config_json: "{}".to_owned(),
         })
-        .expect("cria a outra org");
+        .expect("creates the other org");
     let agent_foreign = Scenario::create_agent(&scenario.store, other_org.id, "fora", &[]);
     let file_foreign = Scenario::file(
         &scenario.store,
         other_org.id,
         agent_foreign,
         "segredo.pdf",
-        "não é desta org",
+        "is not from this org",
     );
 
     let error = scenario
         .invoke(TurnId::generate(), json!({"id": file_foreign.to_string()}))
         .await
-        .expect_err("arquivo de outra org é recusado");
-    assert!(error.contains("não existe arquivo"), "{error}");
+        .expect_err("a file from another org is refused");
+    assert!(error.contains("there is no file"), "{error}");
 
-    let turno = TurnId::generate();
+    let turn = TurnId::generate();
     let tool = scenario.tool();
-    let mut context = scenario.context(turno);
+    let mut context = scenario.context(turn);
     context.org = other_org.id;
     let error = tool
         .run(context, json!({"id": scenario.catalog.to_string()}))
         .await
-        .expect_err("id do próprio agente não vale com a org trocada");
-    assert!(error.contains("não existe arquivo"), "{error}");
-    assert!(scenario.outputs(turno).is_empty());
+        .expect_err("the own agent id does not count with the org swapped");
+    assert!(error.contains("there is no file"), "{error}");
+    assert!(scenario.outputs(turn).is_empty());
 }
 
 #[tokio::test]
@@ -342,19 +342,19 @@ async fn id_missing_returns_error_readable_turn_follows() {
             json!({"id": FileId::generate().to_string()}),
         )
         .await
-        .expect_err("id inexistente é recusado");
-    assert!(error.starts_with("erro:"), "{error}");
-    assert!(error.contains("lista de arquivos"), "{error}");
+        .expect_err("a missing id is refused");
+    assert!(error.starts_with("error:"), "{error}");
+    assert!(error.contains("list of available files"), "{error}");
 
     let (engine, _fake) = scenario.engine(vec![
         call("c1", json!({"id": FileId::generate().to_string()})),
-        response("Não achei esse arquivo; posso te mandar o catálogo."),
+        response("I did not find that file; I can send you the catalog."),
     ]);
     let summary = scenario.run_turn(&engine).await;
-    assert!(summary.texto.contains("catálogo"), "{}", summary.texto);
-    let outputs = scenario.outputs(summary.turno);
+    assert!(summary.text.contains("catalog"), "{}", summary.text);
+    let outputs = scenario.outputs(summary.turn);
     assert!(
-        outputs.iter().all(|item| item.tipo == "text"),
+        outputs.iter().all(|item| item.kind == "text"),
         "nenhum arquivo enfileirado: {outputs:?}"
     );
 }
@@ -362,37 +362,37 @@ async fn id_missing_returns_error_readable_turn_follows() {
 #[tokio::test]
 async fn send_enqueues_file_outbox_repeat_not_duplicates() {
     let scenario = Scenario::new("envio", &[NAME_TOOL]);
-    let turno = TurnId::generate();
+    let turn = TurnId::generate();
     let first = scenario
-        .invoke(turno, json!({"id": scenario.catalog.to_string()}))
+        .invoke(turn, json!({"id": scenario.catalog.to_string()}))
         .await
         .expect("enfileira");
-    assert!(first.contains("enfileirado"), "{first}");
+    assert!(first.contains("queued for sending"), "{first}");
 
-    let outputs = scenario.outputs(turno);
+    let outputs = scenario.outputs(turn);
     assert_eq!(outputs.len(), 1);
     let item = &outputs[0];
-    assert_eq!(item.tipo, "file");
-    let payload = file_item(item).expect("conteúdo em JSON");
+    assert_eq!(item.kind, "file");
+    let payload = file_item(item).expect("content in JSON");
     assert_eq!(
         payload["blob_ref"],
         json!(format!("{}/catalogo.pdf", scenario.org))
     );
-    assert_eq!(payload["arquivo_id"], json!(scenario.catalog.to_string()));
+    assert_eq!(payload["file_id"], json!(scenario.catalog.to_string()));
     assert_eq!(payload["mime"], json!("application/pdf"));
 
     let second = scenario
-        .invoke(turno, json!({"id": scenario.catalog.to_string()}))
+        .invoke(turn, json!({"id": scenario.catalog.to_string()}))
         .await
-        .expect("repetição é aceita");
-    assert!(second.contains("já estava enfileirado"), "{second}");
-    assert_eq!(scenario.outputs(turno).len(), 1);
+        .expect("repetition is accepted");
+    assert!(second.contains("was already queued"), "{second}");
+    assert_eq!(scenario.outputs(turn).len(), 1);
 
     scenario
-        .invoke(turno, json!({"id": scenario.proposta.to_string()}))
+        .invoke(turn, json!({"id": scenario.proposta.to_string()}))
         .await
         .expect("enfileira o segundo");
-    assert_eq!(scenario.outputs(turno).len(), 2);
+    assert_eq!(scenario.outputs(turn).len(), 2);
 }
 
 #[tokio::test]
@@ -400,53 +400,53 @@ async fn turn_complete_sends_file_answers() {
     let scenario = Scenario::new("turno", &[NAME_TOOL]);
     let (engine, _fake) = scenario.engine(vec![
         call("c1", json!({"id": scenario.catalog.to_string()})),
-        response("Estou enviando o catálogo."),
+        response("I am sending the catalog."),
     ]);
     let summary = scenario.run_turn(&engine).await;
-    let outputs = scenario.outputs(summary.turno);
-    let kinds: Vec<&str> = outputs.iter().map(|item| item.tipo.as_str()).collect();
+    let outputs = scenario.outputs(summary.turn);
+    let kinds: Vec<&str> = outputs.iter().map(|item| item.kind.as_str()).collect();
     assert!(kinds.contains(&"file"), "{kinds:?}");
     assert!(kinds.contains(&"text"), "{kinds:?}");
 }
 
 #[tokio::test]
 async fn agent_without_tool_not_receives() {
-    let scenario = Scenario::new("sem-ferramenta", &[]);
+    let scenario = Scenario::new("without-tool", &[]);
     let (engine, fake) = scenario.engine(vec![response("ok")]);
     scenario.run_turn(&engine).await;
     let names: Vec<String> = fake.received()[0]
         .tools
         .iter()
-        .map(|tool| tool.nome.clone())
+        .map(|tool| tool.name.clone())
         .collect();
     assert!(names.is_empty(), "{names:?}");
 }
 
 #[tokio::test]
 async fn agent_with_tool_sees_description_files() {
-    let scenario = Scenario::new("com-ferramenta", &[NAME_TOOL]);
+    let scenario = Scenario::new("with-tool", &[NAME_TOOL]);
     let (engine, fake) = scenario.engine(vec![response("ok")]);
     scenario.run_turn(&engine).await;
     let request = &fake.received()[0];
     let tool = request
         .tools
         .iter()
-        .find(|tool| tool.nome == NAME_TOOL)
+        .find(|tool| tool.name == NAME_TOOL)
         .expect("a ferramenta vai no pedido");
     assert!(
-        tool.descricao.contains(&scenario.catalog.to_string()),
-        "a descrição traz o id do arquivo: {}",
-        tool.descricao
+        tool.description.contains(&scenario.catalog.to_string()),
+        "the description brings the file id: {}",
+        tool.description
     );
     assert!(
-        tool.descricao.contains("catálogo de serviços"),
+        tool.description.contains("service catalog"),
         "{}",
-        tool.descricao
+        tool.description
     );
     assert!(
-        tool.descricao.contains("modelo de proposta"),
+        tool.description.contains("modelo de proposta"),
         "{}",
-        tool.descricao
+        tool.description
     );
     assert_eq!(
         tool.parameters["properties"]
@@ -463,7 +463,7 @@ async fn library_empty_appears_as_such_not_breaks_turn() {
         scenario
             .store
             .library()
-            .delete(scenario.org, scenario.agente, file)
+            .delete(scenario.org, scenario.agent, file)
             .expect("apaga o arquivo");
     }
     let (engine, fake) = scenario.engine(vec![response("ok")]);
@@ -472,29 +472,29 @@ async fn library_empty_appears_as_such_not_breaks_turn() {
     let tool = received[0]
         .tools
         .iter()
-        .find(|tool| tool.nome == NAME_TOOL)
+        .find(|tool| tool.name == NAME_TOOL)
         .expect("a ferramenta continua no pedido");
     assert!(
-        tool.descricao.contains("biblioteca de arquivos está vazia"),
+        tool.description.contains("file library is empty"),
         "{}",
-        tool.descricao
+        tool.description
     );
 }
 
 #[tokio::test]
 async fn argument_beyond_id_refused() {
-    let scenario = Scenario::new("argumentos", &[NAME_TOOL]);
-    let turno = TurnId::generate();
+    let scenario = Scenario::new("arguments", &[NAME_TOOL]);
+    let turn = TurnId::generate();
     let error = scenario
         .invoke(
-            turno,
+            turn,
             json!({"id": scenario.catalog.to_string(), "caminho": "/etc/passwd"}),
         )
         .await
-        .expect_err("caminho não é aceito");
-    assert!(error.contains("não existe nesta ferramenta"), "{error}");
-    assert!(scenario.outputs(turno).is_empty());
-    assert!(scenario.invoke(turno, json!({"id": "  "})).await.is_err());
+        .expect_err("path is not accepted");
+    assert!(error.contains("does not exist in this tool"), "{error}");
+    assert!(scenario.outputs(turn).is_empty());
+    assert!(scenario.invoke(turn, json!({"id": "  "})).await.is_err());
 }
 
 #[test]
@@ -518,13 +518,13 @@ fn file_library_brings_path_relative_blob() {
 async fn failure_model_after_file_enqueued_not_repeats_send() {
     let scenario = Scenario::new("falha-arquivo", &[NAME_TOOL]);
     let failure = Script::Failure(LlmError::Unavailable {
-        tentativas: 3,
+        attempts: 3,
         last_error: "503".to_owned(),
     });
     let (engine, fake) = scenario.engine(vec![
         call("c1", json!({"id": scenario.catalog.to_string()})),
         failure,
-        response("não deveria sair"),
+        response("should not leave"),
     ]);
     let engine = Arc::new(engine);
     let processor = Arc::new(TurnProcessor::new(Arc::clone(&engine)));
@@ -533,27 +533,26 @@ async fn failure_model_after_file_enqueued_not_repeats_send() {
         ActorOptions::default(),
         MetricsMemory::own(),
     );
-    let fluxo = Fluxo::with_metrics(
+    let flow = Flow::with_metrics(
         Arc::clone(&scenario.store),
         actors,
         FlowOptions::default().with_failure_model(3, Duration::from_millis(50)),
         MetricsFlow::own(),
     );
-    processor.attach_io(fluxo.clone());
+    processor.attach_io(flow.clone());
 
-    fluxo
-        .receive_message(
-            scenario.org,
-            ReceivedMessage {
-                integration_id: poph_types::IntegrationId::generate(),
-                id_externo: "ext-arquivo-falha-1".to_owned(),
-                conversa: scenario.conversa,
-                texto: "manda o catálogo".to_owned(),
-                attachments_json: "[]".to_owned(),
-            },
-        )
-        .expect("grava a entrada");
-    fluxo.dispatch(scenario.org).expect("despacha");
+    flow.receive_message(
+        scenario.org,
+        ReceivedMessage {
+            integration_id: poph_types::IntegrationId::generate(),
+            external_id: "ext-arquivo-falha-1".to_owned(),
+            conversation: scenario.conversation,
+            text: "send the catalog".to_owned(),
+            attachments_json: "[]".to_owned(),
+        },
+    )
+    .expect("records the entry");
+    flow.dispatch(scenario.org).expect("despacha");
 
     for _ in 0..500 {
         let pending = scenario
@@ -566,39 +565,39 @@ async fn failure_model_after_file_enqueued_not_repeats_send() {
             .turns()
             .list(
                 scenario.org,
-                scenario.conversa,
+                scenario.conversation,
                 poph_store::Page::with_limit(10),
             )
             .expect("turnos")
             .iter()
-            .any(|turno| turno.state == poph_store::TurnState::Running);
+            .any(|turn| turn.state == poph_store::TurnState::Running);
         if pending == 0 && !running {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     tokio::time::sleep(Duration::from_millis(150)).await;
-    fluxo.dispatch(scenario.org).expect("despacha de novo");
+    flow.dispatch(scenario.org).expect("dispatches again");
     tokio::time::sleep(Duration::from_millis(100)).await;
 
-    assert_eq!(fake.received().len(), 2, "sem repetição do turno");
+    assert_eq!(fake.received().len(), 2, "without repeating the turn");
     let turns = scenario
         .store
         .turns()
         .list(
             scenario.org,
-            scenario.conversa,
+            scenario.conversation,
             poph_store::Page::with_limit(10),
         )
         .expect("turnos");
-    assert_eq!(turns.len(), 1, "um turno só");
+    assert_eq!(turns.len(), 1, "a single turn");
     let outputs = scenario
         .store
         .outbox()
         .list_pending(scenario.org, 50)
-        .expect("saída");
-    let files = outputs.iter().filter(|item| item.tipo == "file").count();
-    assert_eq!(files, 1, "o arquivo sai uma vez");
+        .expect("output");
+    let files = outputs.iter().filter(|item| item.kind == "file").count();
+    assert_eq!(files, 1, "the file leaves once");
     assert_eq!(
         scenario
             .store
@@ -606,6 +605,6 @@ async fn failure_model_after_file_enqueued_not_repeats_send() {
             .count_pending(scenario.org)
             .expect("pendentes"),
         0,
-        "a entrada saiu da fila (concluída com o motivo)"
+        "the entry left the queue (finished with the reason)"
     );
 }

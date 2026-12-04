@@ -23,13 +23,13 @@ export function retentionDays(org: Pick<Org, "config">): number | undefined {
 
 export function withRetention(
     config: Record<string, unknown> | undefined,
-    dias: number | null,
+    days: number | null,
 ): Record<string, unknown> {
     const copy: Record<string, unknown> = { ...(config ?? {}) };
-    if (dias === null) {
+    if (days === null) {
         delete copy[RETENTION_KEY];
     } else {
-        copy[RETENTION_KEY] = dias;
+        copy[RETENTION_KEY] = days;
     }
     return copy;
 }
@@ -54,7 +54,7 @@ export async function listOrgs(): Promise<OrgInList[]> {
 
 export async function updateOrg(
     id: string,
-    versao: number,
+    version: number,
     change: OrgChange,
 ): Promise<Org> {
     const body: Record<string, unknown> = {};
@@ -63,7 +63,7 @@ export async function updateOrg(
     if (change.config !== undefined) body["config"] = change.config;
     return request<Org>(`/admin/v1/orgs/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        headers: { "if-match": String(versao) },
+        headers: { "if-match": String(version) },
         body: JSON.stringify(body),
     });
 }

@@ -48,14 +48,14 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
         config.server.port = 7483;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(GLOBAL_TOKEN),
         }];
-        config.validar().expect("valid configuration");
+        config.validate().expect("valid configuration");
 
         let store = Arc::new(Store::open(&config).expect("opens the database"));
-        let estado = ServerState::new(Arc::clone(&store), config).expect("server state");
+        let state = ServerState::new(Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -63,7 +63,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (shutdown, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -193,10 +193,10 @@ fn path(org: &str) -> String {
 #[tokio::test]
 async fn aggregate_filter_and_isolate() {
     let scenario = Scenario::new("conversation-analytics").await;
-    let org = scenario.create_org("primeira").await;
+    let org = scenario.create_org("first").await;
     let token = scenario.create_token(&org).await;
     let agent = scenario.create_agent(&org, &token, "agente").await;
-    let other = scenario.create_org("segunda").await;
+    let other = scenario.create_org("second").await;
     let other_token = scenario.create_token(&other).await;
     let other_agent = scenario.create_agent(&other, &other_token, "agente").await;
     let base = path(&org);
@@ -206,7 +206,7 @@ async fn aggregate_filter_and_isolate() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         empty["summary"],
-        json!({"total":0,"open":0,"transferred":0,"closed":0,"avg_messages_per_conversation":null,"conversation_to_ficha_rate":null})
+        json!({"total":0,"open":0,"transferred":0,"closed":0,"avg_messages_per_conversation":null,"conversation_to_case_rate":null})
     );
     let conn = scenario.connection();
     for (id, owner, who, channel, status, created) in [
@@ -237,7 +237,7 @@ async fn aggregate_filter_and_isolate() {
     {
         conn.execute("INSERT INTO messages (id,org_id,conversation_id,direction,role,created_at) VALUES (?1,?2,?3,'in','user',?4)", rusqlite::params![id,org,conversation,created]).expect("message");
     }
-    conn.execute("INSERT INTO fichas(id,org_id,conversation_id,agent_id,canal,status,aberta_em) VALUES ('f',?1,'a',?2,'whatsapp','open',0)",rusqlite::params![org,agent]).expect("ficha");
+    conn.execute("INSERT INTO cases(id,org_id,conversation_id,agent_id,channel,status,opened_at) VALUES ('f',?1,'a',?2,'whatsapp','open',0)",rusqlite::params![org,agent]).expect("ficha");
     let (_, body) = scenario
         .get(
             &format!("{base}?from=0&to=86400000&tz_offset_minutes=-180"),
@@ -246,7 +246,7 @@ async fn aggregate_filter_and_isolate() {
         .await;
     assert_eq!(
         body["summary"],
-        json!({"total":3,"open":1,"transferred":1,"closed":1,"avg_messages_per_conversation":1.5,"conversation_to_ficha_rate":1.0/3.0})
+        json!({"total":3,"open":1,"transferred":1,"closed":1,"avg_messages_per_conversation":1.5,"conversation_to_case_rate":1.0/3.0})
     );
     assert_eq!(body["by_day"][0]["date"], "1969-12-31");
     assert_eq!(body["by_agent"][0]["agent_id"], agent);

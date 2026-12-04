@@ -48,14 +48,14 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
         config.server.port = 7483;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(GLOBAL_TOKEN),
         }];
-        config.validar().expect("valid configuration");
+        config.validate().expect("valid configuration");
 
         let store = Arc::new(Store::open(&config).expect("opens the database"));
-        let estado = ServerState::new(Arc::clone(&store), config).expect("server state");
+        let state = ServerState::new(Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -63,7 +63,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (shutdown, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -181,8 +181,8 @@ impl Scenario {
         let id = uuid::Uuid::now_v7().to_string();
         self.connection()
             .execute(
-                "INSERT INTO fichas (id, org_id, conversation_id, agent_id, canal, peer_externo,
-                                     status, aberta_em, fechada_em, fechada_por, fechada_motivo,
+                "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, external_peer,
+                                     status, opened_at, closed_at, closed_by, closed_reason,
                                      version)
                  VALUES (?1, ?2, NULL, ?3, 'whatsapp', 'cliente-ficticio', 'open', ?4, NULL, NULL,
                          NULL, 1)",
@@ -196,11 +196,11 @@ impl Scenario {
         let id = uuid::Uuid::now_v7().to_string();
         self.connection()
             .execute(
-                "INSERT INTO fichas (id, org_id, conversation_id, agent_id, canal, peer_externo,
-                                     status, aberta_em, fechada_em, fechada_por, fechada_motivo,
+                "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, external_peer,
+                                     status, opened_at, closed_at, closed_by, closed_reason,
                                      version)
                  VALUES (?1, ?2, NULL, ?3, 'whatsapp', 'cliente-ficticio', 'closed', ?4, ?5,
-                         'cliente', 'atendimento encerrado', 1)",
+                         'customer', 'atendimento encerrado', 1)",
                 rusqlite::params![id, org, agent, opened_at, closed_at],
             )
             .expect("inserts the closed case");
@@ -231,12 +231,12 @@ impl Scenario {
         started: i64,
     ) -> String {
         let id = uuid::Uuid::now_v7().to_string();
-        let finished = (situation != "ativa").then_some(started + 1000);
+        let finished = (situation != "active").then_some(started + 1000);
         self.connection()
             .execute(
-                "INSERT INTO fluxo_execucoes (id, org_id, ficha_id, fluxo_id, revisao_id, status,
-                                              no_atual, dados_json, resultado, motivo_fim,
-                                              iniciada_em, finalizada_em, version)
+                "INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, status,
+                                              current_node, data_json, result, end_reason,
+                                              started_at, completed_at, version)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '{}', NULL, NULL, ?8, ?9, 1)",
                 rusqlite::params![
                     id,
@@ -284,8 +284,8 @@ async fn empty_org_answers_zeros() {
         .get(&format!("{}?from=1000&to=2000", summary_path(&org)), &token)
         .await;
     assert_eq!(status, StatusCode::OK, "summary: {body}");
-    assert_eq!(as_integer(&body, "open_fichas"), 0);
-    assert_eq!(as_integer(&body, "closed_fichas"), 0);
+    assert_eq!(as_integer(&body, "open_cases"), 0);
+    assert_eq!(as_integer(&body, "closed_cases"), 0);
     assert_eq!(as_integer(&body, "open_conversations"), 0);
     assert_eq!(body["avg_resolution_ms"], Value::Null);
     assert_eq!(
@@ -315,12 +315,12 @@ async fn the_window_cuts_open_and_closed_cases() {
         .await;
     assert_eq!(status, StatusCode::OK, "summary: {body}");
     assert_eq!(
-        as_integer(&body, "open_fichas"),
+        as_integer(&body, "open_cases"),
         2,
         "opened before `to`, not cut by `from`: {body}"
     );
     assert_eq!(
-        as_integer(&body, "closed_fichas"),
+        as_integer(&body, "closed_cases"),
         2,
         "`[from, to)`: the ones closed at 1000 and 1200 are in; 900 and 2000 are out: {body}"
     );
@@ -344,7 +344,7 @@ async fn the_mean_comes_from_the_cases_closed_in_the_window() {
         .get(&format!("{}?from=0&to=2000000", summary_path(&org)), &token)
         .await;
     assert_eq!(status, StatusCode::OK, "summary: {body}");
-    assert_eq!(as_integer(&body, "closed_fichas"), 2);
+    assert_eq!(as_integer(&body, "closed_cases"), 2);
     assert_eq!(body["avg_resolution_ms"], 900_000.0, "mean: {body}");
 }
 
@@ -360,10 +360,10 @@ async fn active_flow_runs_are_counted_per_node() {
     let closed = scenario.insert_closed_case(&org, &agent, 100, 400);
     let later = scenario.insert_open_case(&org, &agent, 2500);
 
-    scenario.insert_flow_run(&org, &open, "ativa", "aprovacao_orcamento", 700);
-    scenario.insert_flow_run(&org, &other_open, "ativa", "aprovacao_orcamento", 800);
-    scenario.insert_flow_run(&org, &closed, "concluida", "aprovacao_orcamento", 200);
-    scenario.insert_flow_run(&org, &later, "ativa", "aprovacao_orcamento", 2600);
+    scenario.insert_flow_run(&org, &open, "active", "aprovacao_orcamento", 700);
+    scenario.insert_flow_run(&org, &other_open, "active", "aprovacao_orcamento", 800);
+    scenario.insert_flow_run(&org, &closed, "completed", "aprovacao_orcamento", 200);
+    scenario.insert_flow_run(&org, &later, "active", "aprovacao_orcamento", 2600);
 
     let (status, body) = scenario
         .get(&format!("{}?from=1000&to=2000", summary_path(&org)), &token)
@@ -379,12 +379,12 @@ async fn active_flow_runs_are_counted_per_node() {
 #[tokio::test]
 async fn two_orgs_do_not_leak_into_each_other() {
     let scenario = Scenario::new("orgs").await;
-    let first = scenario.create_org("primeira").await;
+    let first = scenario.create_org("first").await;
     let first_token = scenario.create_token(&first).await;
     let first_agent = scenario
         .create_agent(&first, &first_token, "agente-um")
         .await;
-    let second = scenario.create_org("segunda").await;
+    let second = scenario.create_org("second").await;
     let second_token = scenario.create_token(&second).await;
     let second_agent = scenario
         .create_agent(&second, &second_token, "agente-dois")
@@ -407,8 +407,8 @@ async fn two_orgs_do_not_leak_into_each_other() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "first summary: {body}");
-    assert_eq!(as_integer(&body, "open_fichas"), 2);
-    assert_eq!(as_integer(&body, "closed_fichas"), 1);
+    assert_eq!(as_integer(&body, "open_cases"), 2);
+    assert_eq!(as_integer(&body, "closed_cases"), 1);
     assert_eq!(
         as_integer(&body, "open_conversations"),
         2,
@@ -422,8 +422,8 @@ async fn two_orgs_do_not_leak_into_each_other() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "second summary: {body}");
-    assert_eq!(as_integer(&body, "open_fichas"), 0);
-    assert_eq!(as_integer(&body, "closed_fichas"), 1);
+    assert_eq!(as_integer(&body, "open_cases"), 0);
+    assert_eq!(as_integer(&body, "closed_cases"), 1);
     assert_eq!(as_integer(&body, "open_conversations"), 0);
 }
 
@@ -464,7 +464,7 @@ async fn isolation_and_authentication() {
     let scenario = Scenario::new("isolation").await;
     let org = scenario.create_org("isolamento").await;
     let token = scenario.create_token(&org).await;
-    let other = scenario.create_org("outra").await;
+    let other = scenario.create_org("other").await;
     let other_token = scenario.create_token(&other).await;
 
     let path = format!("{}?from=0&to=1000", summary_path(&org));

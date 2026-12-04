@@ -1,0 +1,61 @@
+{
+  "report_version": 1,
+  "status": "error",
+  "binary": {
+    "name": "poph",
+    "version": "0.1.0",
+    "rustc": "rustc <version>"
+  },
+  "checks": [
+    {
+      "name": "binary and toolchain",
+      "level": "ok",
+      "detail": "poph 0.1.0, compiled with rustc <version>"
+    },
+    {
+      "name": "configuration file",
+      "level": "ok",
+      "detail": "no file given; using defaults and environment"
+    },
+    {
+      "name": "configuration",
+      "level": "ok",
+      "detail": "valid values"
+    },
+    {
+      "name": "data folder",
+      "level": "ok",
+      "detail": "<data_dir>/data exists and accepts writes"
+    },
+    {
+      "name": "database harness.db",
+      "level": "ok",
+      "detail": "SQLite format, schema version 26"
+    },
+    {
+      "name": "database rag.db",
+      "level": "ok",
+      "detail": "SQLite format, schema version 0"
+    },
+    {
+      "name": "flows.active",
+      "level": "ok",
+      "detail": "yes: the flow engine runs"
+    },
+    {
+      "name": "flows.caps",
+      "level": "ok",
+      "detail": "flows per org 100; script 32768 bytes; nodes 60; data 65536 bytes; rule steps 10000; rule memory 1048576 bytes; decision hops 10; revision cache 16 MB"
+    },
+    {
+      "name": "variable POPH_CIPHER_KEY",
+      "level": "error",
+      "detail": "missing; set POPH_CIPHER_KEY in the environment"
+    },
+    {
+      "name": "variable ANTIGRAVITY_API_KEY",
+      "level": "error",
+      "detail": "missing; set ANTIGRAVITY_API_KEY in the environment"
+    }
+  ]
+}

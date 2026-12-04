@@ -4,7 +4,6 @@ export type TranslationParams = Record<string, string | number>;
 
 export type LocaleMeta = {
     short: string;
-    label: string;
 };
 
 export type I18n = {

@@ -19,8 +19,8 @@ export type RecordGuard = {
 };
 
 type Context = {
-    register: (registro: RecordGuard | null) => void;
-    tryNavigate: (para: string) => boolean;
+    register: (registration: RecordGuard | null) => void;
+    tryNavigate: (to: string) => boolean;
 };
 
 const GuardContext = createContext<Context | null>(null);
@@ -33,11 +33,11 @@ export function useGuardChanges(): Context {
     return context;
 }
 
-function targetLink(evento: MouseEvent): string | null {
-    if (evento.defaultPrevented || evento.button !== 0) return null;
-    if (evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return null;
+function targetLink(event: MouseEvent): string | null {
+    if (event.defaultPrevented || event.button !== 0) return null;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
 
-    const target = evento.target as HTMLElement | null;
+    const target = event.target as HTMLElement | null;
     const link = target?.closest?.("a[href]") as HTMLAnchorElement | null;
     if (!link || link.target === "_blank" || link.hasAttribute("download")) return null;
 
@@ -58,46 +58,46 @@ function targetLink(evento: MouseEvent): string | null {
 export function GuardChangesProvider({ children }: { children: ReactNode }) {
     const { translate } = useI18n();
     const navigate = useNavigate();
-    const registro = useRef<RecordGuard | null>(null);
+    const registration = useRef<RecordGuard | null>(null);
     const [destination, setTarget] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
 
     const register = useCallback((fresh: RecordGuard | null) => {
-        registro.current = fresh;
+        registration.current = fresh;
     }, []);
 
-    const dirty = destination === null ? (registro.current?.dirty ?? false) : true;
+    const dirty = destination === null ? (registration.current?.dirty ?? false) : true;
 
     useEffect(() => {
-        const onExit = (evento: BeforeUnloadEvent) => {
-            if (!registro.current?.dirty) return;
-            evento.preventDefault();
-            evento.returnValue = "";
+        const onExit = (event: BeforeUnloadEvent) => {
+            if (!registration.current?.dirty) return;
+            event.preventDefault();
+            event.returnValue = "";
         };
         window.addEventListener("beforeunload", onExit);
         return () => window.removeEventListener("beforeunload", onExit);
     }, []);
 
     useEffect(() => {
-        const onClick = (evento: MouseEvent) => {
-            if (!registro.current?.dirty) return;
-            const para = targetLink(evento);
-            if (!para) return;
-            evento.preventDefault();
-            evento.stopPropagation();
-            setTarget(para);
+        const onClick = (event: MouseEvent) => {
+            if (!registration.current?.dirty) return;
+            const to = targetLink(event);
+            if (!to) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setTarget(to);
         };
         document.addEventListener("click", onClick, true);
         return () => document.removeEventListener("click", onClick, true);
     }, []);
 
     const tryNavigate = useCallback(
-        (para: string) => {
-            if (registro.current?.dirty) {
-                setTarget(para);
+        (to: string) => {
+            if (registration.current?.dirty) {
+                setTarget(to);
                 return false;
             }
-            navigate(para);
+            navigate(to);
             return true;
         },
         [navigate],
@@ -107,15 +107,15 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
 
     async function saveExit() {
         const target = destination;
-        if (!target || !registro.current) return;
+        if (!target || !registration.current) return;
         setSaving(true);
         try {
-            const canExit = await registro.current.save();
+            const canExit = await registration.current.save();
             if (!canExit) {
                 setTarget(null);
                 return;
             }
-            registro.current = null;
+            registration.current = null;
             setTarget(null);
             navigate(target);
         } finally {
@@ -149,7 +149,7 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
                             variant="danger"
                             disabled={saving}
                             onClick={() => {
-                                registro.current = null;
+                                registration.current = null;
                                 const target = destination;
                                 setTarget(null);
                                 if (target) navigate(target);

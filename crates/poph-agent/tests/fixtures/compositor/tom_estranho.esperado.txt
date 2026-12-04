@@ -1,8 +1,0 @@
-
-## Tom e Comunicacao
-
-- Idioma: fr
-- Tom: poetico
-- Emojis: 
-- Formato: markdown
-- Sem gírias.

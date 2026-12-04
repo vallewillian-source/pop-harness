@@ -88,7 +88,7 @@ struct Scenario {
     client: Client,
     folder: PathBuf,
     cluster_path: PathBuf,
-    desligar: Option<oneshot::Sender<()>>,
+    disable: Option<oneshot::Sender<()>>,
 }
 
 impl Scenario {
@@ -102,23 +102,23 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("dados")).expect("pasta de dados");
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
         let cluster_path = folder.join("cluster.toml");
         fs::write(&cluster_path, MAP_ORIGINAL).expect("cluster.toml");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
-        config.validar().expect("configuração válida");
+        config.validate().expect("valid configuration");
 
-        let store = Arc::new(Store::open(&config).expect("abre o banco"));
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
         let secret = Secret::new(SECRET.to_owned());
-        let map = load(&cluster_path, Some(&secret)).expect("mapa inicial válido");
-        let estado = ServerState::new(Arc::clone(&store), config)
-            .expect("estado do servidor")
+        let map = load(&cluster_path, Some(&secret)).expect("valid initial map");
+        let state = ServerState::new(Arc::clone(&store), config)
+            .expect("server state")
             .with_cluster(LiveCluster {
                 path: cluster_path.clone(),
                 config: map,
@@ -126,24 +126,24 @@ impl Scenario {
             });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("porta efêmera");
-        let endereco = listener.local_addr().expect("endereço local");
-        let (desligar, signal) = oneshot::channel();
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
         });
         let scenario = Self {
-            base: format!("http://{endereco}"),
+            base: format!("http://{address}"),
             client: Client::builder()
                 .timeout(Duration::from_secs(30))
                 .build()
-                .expect("cliente HTTP"),
+                .expect("HTTP client"),
             folder,
             cluster_path,
-            desligar: Some(desligar),
+            disable: Some(disable),
         };
         scenario.wait_boot().await;
         scenario
@@ -162,11 +162,11 @@ impl Scenario {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        panic!("servidor não subiu");
+        panic!("server did not start");
     }
 
-    fn write_map(&self, texto: &str) {
-        fs::write(&self.cluster_path, texto).expect("escreve cluster.toml");
+    fn write_map(&self, text: &str) {
+        fs::write(&self.cluster_path, text).expect("escreve cluster.toml");
     }
 
     async fn reload(&self, token: &str) -> Response {
@@ -182,7 +182,7 @@ impl Scenario {
         if let Some(value) = body {
             request = request.json(&value);
         }
-        let response = request.send().await.expect("pedido HTTP");
+        let response = request.send().await.expect("HTTP request");
         let status = response.status();
         let raw = response.text().await.unwrap_or_default();
         let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
@@ -211,15 +211,15 @@ impl Scenario {
         assert_eq!(token.status, StatusCode::CREATED, "{}", token.raw);
         token.body["value"]
             .as_str()
-            .expect("valor do token")
+            .expect("token value")
             .to_owned()
     }
 }
 
 impl Drop for Scenario {
     fn drop(&mut self) {
-        if let Some(desligar) = self.desligar.take() {
-            let _ = desligar.send(());
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
         }
         let _ = fs::remove_dir_all(&self.folder);
     }
@@ -231,15 +231,15 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
 
     let first = c.reload(TOKEN_GLOBAL).await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
-    assert_eq!(first.body["mudou"], json!(false));
+    assert_eq!(first.body["changed"], json!(false));
     assert_eq!(
-        first.body["fingerprint_antes"],
-        first.body["fingerprint_depois"]
+        first.body["fingerprint_before"],
+        first.body["fingerprint_after"]
     );
-    assert_eq!(first.body["depois"]["modo"], json!("cluster"));
-    assert_eq!(first.body["depois"]["instance_id"], json!("a"));
-    assert_eq!(first.body["depois"]["segredo_configurado"], json!(true));
-    let fingerprint_original = first.body["fingerprint_depois"]
+    assert_eq!(first.body["after"]["mode"], json!("cluster"));
+    assert_eq!(first.body["after"]["instance_id"], json!("a"));
+    assert_eq!(first.body["after"]["secret_configured"], json!(true));
+    let fingerprint_original = first.body["fingerprint_after"]
         .as_str()
         .expect("fingerprint")
         .to_owned();
@@ -247,22 +247,22 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
     c.write_map(MAP_SWAPPED);
     let second = c.reload(TOKEN_GLOBAL).await;
     assert_eq!(second.status, StatusCode::OK, "{}", second.raw);
-    assert_eq!(second.body["mudou"], json!(true));
+    assert_eq!(second.body["changed"], json!(true));
     assert_eq!(
-        second.body["fingerprint_antes"],
+        second.body["fingerprint_before"],
         json!(fingerprint_original),
-        "a impressão anterior é a do mapa que estava em uso"
+        "the previous fingerprint is the one of the map that was in use"
     );
     assert_ne!(
-        second.body["fingerprint_depois"],
+        second.body["fingerprint_after"],
         json!(fingerprint_original)
     );
-    let trocas = second.body["orgs_que_trocaram"].as_array().expect("trocas");
-    assert_eq!(trocas.len(), 1, "só org_01 trocou: {trocas:?}");
+    let trocas = second.body["orgs_that_swapped"].as_array().expect("trocas");
+    assert_eq!(trocas.len(), 1, "only org_01 switched: {trocas:?}");
     assert_eq!(trocas[0]["org"], json!("org_01"));
-    assert_eq!(trocas[0]["de"], json!("a"));
-    assert_eq!(trocas[0]["para"], json!("b"));
-    let fingerprint_changed = second.body["fingerprint_depois"]
+    assert_eq!(trocas[0]["from"], json!("a"));
+    assert_eq!(trocas[0]["to"], json!("b"));
+    let fingerprint_changed = second.body["fingerprint_after"]
         .as_str()
         .expect("fingerprint")
         .to_owned();
@@ -270,37 +270,37 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
     c.write_map(MAP_INVALID);
     let invalid = c.reload(TOKEN_GLOBAL).await;
     assert_eq!(invalid.status, StatusCode::BAD_REQUEST, "{}", invalid.raw);
-    assert_eq!(invalid.body["code"], json!("cluster_invalido"));
-    let problems = invalid.body["details"]["problemas"]
+    assert_eq!(invalid.body["code"], json!("invalid_cluster"));
+    let problems = invalid.body["details"]["problems"]
         .as_array()
         .expect("problemas");
     assert!(
         problems
             .iter()
             .any(|p| p.as_str().is_some_and(|p| p.contains("orgs.org_01"))),
-        "o problema aponta a chave: {problems:?}"
+        "the problem points to the key: {problems:?}"
     );
 
     c.write_map(MAP_SWAPPED);
     let restore = c.reload(TOKEN_GLOBAL).await;
     assert_eq!(restore.status, StatusCode::OK, "{}", restore.raw);
     assert_eq!(
-        restore.body["fingerprint_antes"],
+        restore.body["fingerprint_before"],
         json!(fingerprint_changed),
-        "o arquivo inválido não trocou o mapa em uso"
+        "the invalid file did not switch the map in use"
     );
-    assert_eq!(restore.body["mudou"], json!(false));
+    assert_eq!(restore.body["changed"], json!(false));
 
     fs::remove_file(&c.cluster_path).expect("remove cluster.toml");
     let no_file = c.reload(TOKEN_GLOBAL).await;
     assert_eq!(no_file.status, StatusCode::OK, "{}", no_file.raw);
-    assert_eq!(no_file.body["depois"]["modo"], json!("instancia_unica"));
-    assert_eq!(no_file.body["mudou"], json!(true));
+    assert_eq!(no_file.body["after"]["mode"], json!("single_instance"));
+    assert_eq!(no_file.body["changed"], json!(true));
 
     for body in [first.raw, second.raw, invalid.raw, restore.raw, no_file.raw] {
         assert!(
             !body.contains(SECRET),
-            "segredo do cluster vazou na resposta: {body}"
+            "the cluster secret leaked in the response: {body}"
         );
     }
 }

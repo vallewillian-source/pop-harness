@@ -24,14 +24,14 @@ import {
 
 export const LIMIT_NAME_PRODUCT = 160;
 
-const SITUATIONS: { value: ProductStatus; chave: "products.statusActive" | "products.statusInactive" | "products.statusArchived" }[] = [
-    { value: "active", chave: "products.statusActive" },
-    { value: "inactive", chave: "products.statusInactive" },
-    { value: "archived", chave: "products.statusArchived" },
+const SITUATIONS: { value: ProductStatus; key: "products.statusActive" | "products.statusInactive" | "products.statusArchived" }[] = [
+    { value: "active", key: "products.statusActive" },
+    { value: "inactive", key: "products.statusInactive" },
+    { value: "archived", key: "products.statusArchived" },
 ];
 
-export function centsOf(texto: string): number | null {
-    const clean = texto.replace(/R\$/gi, "").replace(/\s/g, "");
+export function centsOf(text: string): number | null {
+    const clean = text.replace(/R\$/gi, "").replace(/\s/g, "");
     if (clean === "") return 0;
     let normal = clean;
     if (normal.includes(",")) {
@@ -54,8 +54,8 @@ export function formatBRL(cents: number): string {
     return `${signal}R$ ${brl},${String(absoluto % 100).padStart(2, "0")}`;
 }
 
-export function listOf(texto: string): string[] {
-    return texto
+export function listOf(text: string): string[] {
+    return text
         .split(",")
         .map((item) => item.trim())
         .filter((item) => item.length > 0);
@@ -63,38 +63,35 @@ export function listOf(texto: string): string[] {
 
 type Errors = {
     category?: string;
-    nome?: string;
+    name?: string;
     slug?: string;
     price?: string;
     priceText?: string;
     aliases?: string;
-    etiquetas?: string;
+    tags?: string;
     unit?: string;
-    descricao?: string;
+    description?: string;
     includes?: string;
-    exclui?: string;
+    excludes?: string;
     conditions?: string;
-    situacao?: string;
+    situation?: string;
 };
 
 const FIELDS_API: Record<string, keyof Errors> = {
     category_id: "category",
-    "categoria": "category",
-    name: "nome",
-    nome: "nome",
+    name: "name",
     slug: "slug",
     price_cents: "price",
     price: "price",
     price_text: "priceText",
     aliases: "aliases",
-    tags: "etiquetas",
+    tags: "tags",
     unit: "unit",
-    description: "descricao",
+    description: "description",
     includes: "includes",
-    excludes: "exclui",
+    excludes: "excludes",
     conditions: "conditions",
-    status: "situacao",
-    situacao: "situacao",
+    status: "situation",
 };
 
 function withoutDescribedBy(control: SofaFieldControlProps) {
@@ -122,7 +119,7 @@ export function ModalProduct({
     const { translate } = useI18n();
     const editing = product !== null;
     const [category, setCategory] = useState("");
-    const [nome, setName] = useState("");
+    const [name, setName] = useState("");
     const [slug, setSlug] = useState("");
     const [aliases, setAliases] = useState("");
     const [price, setPrice] = useState("");
@@ -130,13 +127,13 @@ export function ModalProduct({
     const [textChanged, setTextChanged] = useState(false);
     const [base, setBase] = useState<Product | null>(product);
     const [unit, setUnit] = useState("");
-    const [descricao, setDescription] = useState("");
+    const [description, setDescription] = useState("");
     const [includes, setIncludes] = useState("");
-    const [exclui, setExclui] = useState("");
+    const [excludes, setExcludes] = useState("");
     const [conditions, setConditions] = useState("");
-    const [etiquetas, setEtiquetas] = useState("");
-    const [situacao, setSituation] = useState<ProductStatus>("active");
-    const [versao, setVersion] = useState(0);
+    const [tags, setTags] = useState("");
+    const [situation, setSituation] = useState<ProductStatus>("active");
+    const [version, setVersion] = useState(0);
     const [errors, setErrors] = useState<Errors>({});
     const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
     const [conflict, setConflict] = useState<string | null>(null);
@@ -155,9 +152,9 @@ export function ModalProduct({
         setUnit(product?.unit ?? "");
         setDescription(product?.description ?? "");
         setIncludes(product?.includes ?? "");
-        setExclui(product?.excludes ?? "");
+        setExcludes(product?.excludes ?? "");
         setConditions(product?.conditions ?? "");
-        setEtiquetas((product?.tags ?? []).join(", "));
+        setTags((product?.tags ?? []).join(", "));
         setSituation(product?.status ?? "active");
         setVersion(product?.version ?? 0);
         setErrors({});
@@ -187,15 +184,15 @@ export function ModalProduct({
         return calculado;
     }
 
-    function validar(): { errors: Errors; cents: number } {
+    function validate(): { errors: Errors; cents: number } {
         const freshItems: Errors = {};
         if (!category) {
             freshItems.category = translate("products.validationCategoryRequired");
         }
-        if (!nome.trim()) {
-            freshItems.nome = translate("products.validationNameRequired");
-        } else if (nome.trim().length > LIMIT_NAME_PRODUCT) {
-            freshItems.nome = translate("products.validationNameMaxLength", { limit: LIMIT_NAME_PRODUCT });
+        if (!name.trim()) {
+            freshItems.name = translate("products.validationNameRequired");
+        } else if (name.trim().length > LIMIT_NAME_PRODUCT) {
+            freshItems.name = translate("products.validationNameMaxLength", { limit: LIMIT_NAME_PRODUCT });
         }
         const cents = centsOf(price);
         if (cents === null) {
@@ -206,20 +203,20 @@ export function ModalProduct({
 
     function showErrorApi(failure: ApiError) {
         const details = failure.details as Record<string, unknown> | null | undefined;
-        const campo = typeof details?.["field"] === "string" ? details["field"] : undefined;
-        const motivo =
+        const field = typeof details?.["field"] === "string" ? details["field"] : undefined;
+        const reason =
             typeof details?.["reason"] === "string" ? details["reason"] : failure.message;
-        const target = campo ? FIELDS_API[campo] : undefined;
+        const target = field ? FIELDS_API[field] : undefined;
         if (target) {
-            setErrors({ [target]: motivo });
+            setErrors({ [target]: reason });
             return;
         }
         setErrorGeneral(failure.message);
     }
 
-    async function save(evento?: FormEvent) {
-        evento?.preventDefault();
-        const { errors: freshItems, cents } = validar();
+    async function save(event?: FormEvent) {
+        event?.preventDefault();
+        const { errors: freshItems, cents } = validate();
         setErrors(freshItems);
         setErrorGeneral(null);
         setConflict(null);
@@ -227,15 +224,15 @@ export function ModalProduct({
 
         const common = {
             category_id: category,
-            name: nome.trim(),
+            name: name.trim(),
             aliases: listOf(aliases),
-            description: descricao,
+            description: description,
             price_cents: cents,
             unit,
             includes,
-            excludes: exclui,
+            excludes: excludes,
             conditions,
-            tags: listOf(etiquetas),
+            tags: listOf(tags),
         };
         const sendText = textToSend();
 
@@ -252,14 +249,14 @@ export function ModalProduct({
                 return;
             }
 
-            const change: ProductChange = { ...common, status: situacao };
+            const change: ProductChange = { ...common, status: situation };
             if (sendText !== undefined) {
                 change.price_text = sendText;
             }
             if (slug.trim() !== product.slug) {
                 change.slug = slug.trim();
             }
-            const changed = await updateProduct(org, product.id, versao, change);
+            const changed = await updateProduct(org, product.id, version, change);
             onSave(changed);
             onClose();
         } catch (failure) {
@@ -337,7 +334,7 @@ export function ModalProduct({
                 id="poph-form-produto"
                 className="poph-stack"
                 style={{ gap: "var(--pop-spacing-lg)" }}
-                onSubmit={(evento) => void save(evento)}
+                onSubmit={(event) => void save(event)}
                 noValidate
             >
                 {conflict && (
@@ -367,7 +364,7 @@ export function ModalProduct({
                         <SofaSelect
                             {...withoutDescribedBy(control)}
                             value={category}
-                            onChange={(evento) => setCategory(evento.target.value)}
+                            onChange={(event) => setCategory(event.target.value)}
                         >
                             <option value="">{translate("products.fieldCategoryPlaceholder")}</option>
                             {categories.map((item) => (
@@ -382,16 +379,16 @@ export function ModalProduct({
                 <SofaField
                     label={translate("products.fieldNameLabel")}
                     hint={translate("products.fieldNameHint", { limit: LIMIT_NAME_PRODUCT })}
-                    error={errors.nome}
+                    error={errors.name}
                     required
                     htmlFor="poph-produto-nome"
                 >
                     {(control) => (
                         <SofaInput
                             {...withoutDescribedBy(control)}
-                            value={nome}
+                            value={name}
                             autoComplete="off"
-                            onChange={(evento) => setName(evento.target.value)}
+                            onChange={(event) => setName(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -407,7 +404,7 @@ export function ModalProduct({
                             {...withoutDescribedBy(control)}
                             value={slug}
                             autoComplete="off"
-                            onChange={(evento) => setSlug(evento.target.value)}
+                            onChange={(event) => setSlug(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -423,7 +420,7 @@ export function ModalProduct({
                             {...withoutDescribedBy(control)}
                             value={aliases}
                             autoComplete="off"
-                            onChange={(evento) => setAliases(evento.target.value)}
+                            onChange={(event) => setAliases(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -441,7 +438,7 @@ export function ModalProduct({
                                 value={price}
                                 inputMode="decimal"
                                 autoComplete="off"
-                                onChange={(evento) => setPrice(evento.target.value)}
+                                onChange={(event) => setPrice(event.target.value)}
                             />
                         )}
                     </SofaField>
@@ -457,9 +454,9 @@ export function ModalProduct({
                                 {...withoutDescribedBy(control)}
                                 value={textClient}
                                 autoComplete="off"
-                                onChange={(evento) => {
+                                onChange={(event) => {
                                     setTextChanged(true);
-                                    setTextClient(evento.target.value);
+                                    setTextClient(event.target.value);
                                 }}
                             />
                         )}
@@ -493,22 +490,22 @@ export function ModalProduct({
                             {...withoutDescribedBy(control)}
                             value={unit}
                             autoComplete="off"
-                            onChange={(evento) => setUnit(evento.target.value)}
+                            onChange={(event) => setUnit(event.target.value)}
                         />
                     )}
                 </SofaField>
 
                 <SofaField
                     label={translate("products.fieldDescriptionLabel")}
-                    error={errors.descricao}
+                    error={errors.description}
                     htmlFor="poph-produto-descricao"
                 >
                     {(control) => (
                         <SofaTextarea
                             {...withoutDescribedBy(control)}
-                            value={descricao}
+                            value={description}
                             rows={2}
-                            onChange={(evento) => setDescription(evento.target.value)}
+                            onChange={(event) => setDescription(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -520,17 +517,17 @@ export function ModalProduct({
                                 {...withoutDescribedBy(control)}
                                 value={includes}
                                 rows={2}
-                                onChange={(evento) => setIncludes(evento.target.value)}
+                                onChange={(event) => setIncludes(event.target.value)}
                             />
                         )}
                     </SofaField>
-                    <SofaField label={translate("products.fieldExcludesLabel")} error={errors.exclui} htmlFor="poph-produto-exclui">
+                    <SofaField label={translate("products.fieldExcludesLabel")} error={errors.excludes} htmlFor="poph-produto-exclui">
                         {(control) => (
                             <SofaTextarea
                                 {...withoutDescribedBy(control)}
-                                value={exclui}
+                                value={excludes}
                                 rows={2}
-                                onChange={(evento) => setExclui(evento.target.value)}
+                                onChange={(event) => setExcludes(event.target.value)}
                             />
                         )}
                     </SofaField>
@@ -547,7 +544,7 @@ export function ModalProduct({
                             {...withoutDescribedBy(control)}
                             value={conditions}
                             rows={2}
-                            onChange={(evento) => setConditions(evento.target.value)}
+                            onChange={(event) => setConditions(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -555,15 +552,15 @@ export function ModalProduct({
                 <SofaField
                     label={translate("products.fieldTagsLabel")}
                     hint={translate("products.fieldTagsHint")}
-                    error={errors.etiquetas}
+                    error={errors.tags}
                     htmlFor="poph-produto-etiquetas"
                 >
                     {(control) => (
                         <SofaInput
                             {...withoutDescribedBy(control)}
-                            value={etiquetas}
+                            value={tags}
                             autoComplete="off"
-                            onChange={(evento) => setEtiquetas(evento.target.value)}
+                            onChange={(event) => setTags(event.target.value)}
                         />
                     )}
                 </SofaField>
@@ -572,20 +569,20 @@ export function ModalProduct({
                     <SofaField
                         label={translate("products.fieldStatusLabel")}
                         hint={translate("products.fieldStatusHint")}
-                        error={errors.situacao}
+                        error={errors.situation}
                         htmlFor="poph-produto-situacao"
                     >
                         {(control) => (
                             <SofaSelect
                                 {...withoutDescribedBy(control)}
-                                value={situacao}
-                                onChange={(evento) =>
-                                    setSituation(evento.target.value as ProductStatus)
+                                value={situation}
+                                onChange={(event) =>
+                                    setSituation(event.target.value as ProductStatus)
                                 }
                             >
                                 {SITUATIONS.map((option) => (
                                     <option key={option.value} value={option.value}>
-                                        {translate(option.chave)}
+                                        {translate(option.key)}
                                     </option>
                                 ))}
                             </SofaSelect>

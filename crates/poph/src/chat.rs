@@ -4,9 +4,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::Args;
-use poph_agent::turno::{TransportConsole, TurnEvent, TurnInput, TurnObserver};
+use poph_agent::turn::{TransportConsole, TurnEvent, TurnInput, TurnObserver};
 use poph_core::llm::Cancellation;
-use poph_store::{Conversa, Direction, NewConversation, NewMessage, Role, Store};
+use poph_store::{Conversation, Direction, NewConversation, NewMessage, Role, Store};
 use poph_types::{AgentId, BaseMetrics, ConversationId, OrgId, Registry};
 use serde_json::json;
 
@@ -17,23 +17,23 @@ use crate::support;
 #[derive(Debug, Args)]
 pub struct ChatArgs {
     #[arg(
-        value_name = "AGENTE",
-        help = "Id (UUID v7) ou slug do agente que atende"
+        value_name = "AGENT",
+        help = "Agent that answers: id (UUID v7) or slug"
     )]
-    pub agente: String,
+    pub agent: String,
 
     #[arg(
         long,
-        help = "Saída em JSON: uma linha por evento (`usuario`, `inicio`, `texto`, `ferramenta`, `fim`, `erro`)"
+        help = "JSON output: one line per event (`user`, `start`, `text`, `tool`, `end`, `error`)"
     )]
     pub json: bool,
 
     #[arg(
-        long = "conversa",
-        value_name = "CONVERSA",
-        help = "Retoma uma conversa existente (id UUID v7) em vez de abrir uma nova com memória zerada"
+        long = "conversation",
+        value_name = "CONVERSATION",
+        help = "Resumes an existing conversation (UUID v7 id) instead of opening a new one with empty memory"
     )]
-    pub conversa: Option<String>,
+    pub conversation: Option<String>,
 }
 
 pub fn run(
@@ -44,7 +44,7 @@ pub fn run(
 ) -> ExitCode {
     match run_chat(flag, environment, org, args) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(mensagem) => support::failure(mensagem),
+        Err(message) => support::failure(message),
     }
 }
 
@@ -55,32 +55,32 @@ fn run_chat(
     args: ChatArgs,
 ) -> Result<(), String> {
     let org_text = org.ok_or_else(|| {
-        "informe --org com o id (UUID v7) ou o slug da org para abrir a conversa".to_owned()
+        "pass --org with the org id (UUID v7) or slug to open the conversation".to_owned()
     })?;
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
-    let configuracao =
+    let configuration =
         config::load(file.as_deref(), environment).map_err(|error| format!("{error}"))?;
     let store = Arc::new(
-        Store::open(&configuracao)
-            .map_err(|error| format!("não consegui abrir o banco: {error}"))?,
+        Store::open(&configuration)
+            .map_err(|error| format!("could not open the database: {error}"))?,
     );
     let org = support::resolve_org(&store, org_text)?;
-    let agente = resolve_agent(&store, org, &args.agente)?;
-    let conversa = resolve_conversation(&store, org, &agente.id, &args)?;
+    let agent = resolve_agent(&store, org, &args.agent)?;
+    let conversation = resolve_conversation(&store, org, &agent.id, &args)?;
 
-    let key_name = configuracao.llm.api_key_env.clone();
-    let chave = config::llm_key(environment, &key_name).ok_or_else(|| {
-        format!("defina {key_name} no ambiente desta sessão para conversar com o modelo")
+    let key_name = configuration.llm.api_key_env.clone();
+    let key = config::llm_key(environment, &key_name).ok_or_else(|| {
+        format!("set {key_name} in this session environment to talk to the model")
     })?;
-    let registro = Registry::new();
+    let registration = Registry::new();
     let base_metrics =
-        BaseMetrics::register(&registro).map_err(|error| format!("métricas base: {error}"))?;
+        BaseMetrics::register(&registration).map_err(|error| format!("base metrics: {error}"))?;
     let assembly = assembly::assemble(
-        &configuracao,
+        &configuration,
         Arc::clone(&store),
         assembly::Keys {
-            llm: chave,
+            llm: key,
             jev: config::secrets(environment).typesafe,
         },
         assembly::Metrics::own(base_metrics),
@@ -89,7 +89,7 @@ fn run_chat(
     )?;
     let assembly::Assembly {
         engine,
-        flow: fluxo,
+        flow,
         base,
         catalog,
         ..
@@ -98,94 +98,97 @@ fn run_chat(
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("não consegui iniciar o runtime: {error}"))?;
+        .map_err(|error| format!("could not start the runtime: {error}"))?;
 
     let transport = TransportConsole::silencioso();
     if args.json {
         println!(
             "{}",
             json!({
-                "tipo": "conversa",
-                "conversa": conversa.id.to_string(),
-                "agente": agente.id.to_string(),
-                "slug": agente.slug,
-                "canal": conversa.canal,
-                "modelo": agent_model(&agente, &configuracao.llm.model),
+                "tipo": "conversation",
+                "conversa": conversation.id.to_string(),
+                "agente": agent.id.to_string(),
+                "slug": agent.slug,
+                "channel": conversation.channel,
+                "modelo": agent_model(&agent, &configuration.llm.model),
             })
         );
     } else {
-        println!("POP Harness · {} · conversa {}", agente.name, conversa.id);
-        println!("Digite /sair para encerrar.\n");
+        println!(
+            "POP Harness · {} · conversation {}",
+            agent.name, conversation.id
+        );
+        println!("Type /exit to quit.\n");
     }
 
     let interativo = std::io::stdin().is_terminal();
     runtime.block_on(async {
         if let Some(base) = &base
-            && let Err(error) = base.synchronise_agent(org, agente.id).await
+            && let Err(error) = base.synchronise_agent(org, agent.id).await
         {
-            eprintln!("[aviso] não consegui sincronizar o índice da base: {error}");
+            eprintln!("[warning] could not synchronise the base index: {error}");
         }
         if let Some(catalog) = &catalog
-            && let Err(error) = catalog.synchronise_agent(org, agente.id).await
+            && let Err(error) = catalog.synchronise_agent(org, agent.id).await
         {
-            eprintln!("[aviso] não consegui sincronizar o índice de produtos: {error}");
+            eprintln!("[warning] could not synchronise the product index: {error}");
         }
         loop {
             if interativo && !args.json {
-                print!("você> ");
+                print!("you> ");
                 let _ = std::io::stdout().flush();
             }
             let Some(line) = read_line().await else {
                 break;
             };
-            let texto = line.trim();
-            if texto.is_empty() {
+            let text = line.trim();
+            if text.is_empty() {
                 continue;
             }
-            if texto == "/sair" || texto == "/exit" {
+            if text == "/exit" {
                 break;
             }
 
-            let mensagem = store
+            let message = store
                 .messages()
                 .write(
                     org,
                     NewMessage {
-                        conversation_id: conversa.id,
+                        conversation_id: conversation.id,
                         direction: Direction::Inbound,
                         role: Role::User,
-                        texto: texto.to_owned(),
+                        text: text.to_owned(),
                         attachments_json: "[]".to_owned(),
                         external_id: None,
                         turn_id: None,
-                        origin: poph_store::Origin::Agente,
+                        origin: poph_store::Origin::Agent,
                         author_name: None,
                     },
                 )
-                .map_err(|error| format!("não consegui gravar a mensagem: {error}"))?;
+                .map_err(|error| format!("could not write the message: {error}"))?;
             if args.json {
                 println!(
                     "{}",
                     json!({
-                        "tipo": "usuario",
-                        "conversa": conversa.id.to_string(),
-                        "mensagem": mensagem.id.to_string(),
+                        "tipo": "user",
+                        "conversa": conversation.id.to_string(),
+                        "mensagem": message.id.to_string(),
                     })
                 );
             }
 
-            let mut input = TurnInput::new(org, conversa.id, mensagem.id);
+            let mut input = TurnInput::new(org, conversation.id, message.id);
             let cancellation = Cancellation::new();
             input.cancellation = cancellation.clone();
             let mut observer = ChatObserver::new(args.json);
-            let turno = engine.run(input, &mut observer);
-            tokio::pin!(turno);
+            let turn = engine.run(input, &mut observer);
+            tokio::pin!(turn);
             let summary = loop {
                 tokio::select! {
-                    resultado = &mut turno => break resultado,
+                    result = &mut turn => break result,
                     _ = tokio::signal::ctrl_c() => {
                         if !args.json {
-                            eprintln!("\n[cancelando o turno…]");
+                            eprintln!("\n[cancelling the turn…]");
                         }
                         cancellation.cancel();
                     }
@@ -198,10 +201,10 @@ fn run_chat(
                         println!(
                             "{}",
                             json!({
-                                "tipo": "fim",
-                                "turno": summary.turno.to_string(),
-                                "estado": summary.estado.as_text(),
-                                "motivo": summary.motivo_fim,
+                                "tipo": "end",
+                                "turno": summary.turn.to_string(),
+                                "estado": summary.state.as_text(),
+                                "reason": summary.end_reason,
                                 "erro": summary.error,
                                 "tokens_entrada": summary.input_tokens,
                                 "tokens_saida": summary.output_tokens,
@@ -217,21 +220,24 @@ fn run_chat(
                 }
                 Err(error) => {
                     if args.json {
-                        println!("{}", json!({"tipo": "erro", "mensagem": error.to_string()}));
+                        println!(
+                            "{}",
+                            json!({"tipo": "error", "mensagem": error.to_string()})
+                        );
                     } else {
-                        eprintln!("\n[erro] {error}");
+                        eprintln!("\n[error] {error}");
                     }
                 }
             }
 
-            if let Err(error) = fluxo.send_pending_console(org, &transport).await {
+            if let Err(error) = flow.send_pending_console(org, &transport).await {
                 if args.json {
                     println!(
                         "{}",
-                        json!({"tipo": "erro", "mensagem": format!("saída: {error}")})
+                        json!({"tipo": "error", "mensagem": format!("output: {error}")})
                     );
                 } else {
-                    eprintln!("[aviso] a saída não foi confirmada: {error}");
+                    eprintln!("[warning] the output was not confirmed: {error}");
                 }
             }
         }
@@ -239,12 +245,12 @@ fn run_chat(
     })
 }
 
-fn agent_model(agente: &poph_store::Agente, default: &str) -> String {
-    let modelo = agente.modelo.trim();
-    if modelo.is_empty() {
+fn agent_model(agent: &poph_store::Agent, default: &str) -> String {
+    let model = agent.model.trim();
+    if model.is_empty() {
         default.to_owned()
     } else {
-        modelo.to_owned()
+        model.to_owned()
     }
 }
 
@@ -262,9 +268,9 @@ async fn read_line() -> Option<String> {
     .flatten()
 }
 
-fn resolve_agent(store: &Store, org: OrgId, texto: &str) -> Result<poph_store::Agente, String> {
-    if uuid::Uuid::parse_str(texto).is_ok() {
-        let id: AgentId = support::parse_id(texto)?;
+fn resolve_agent(store: &Store, org: OrgId, text: &str) -> Result<poph_store::Agent, String> {
+    if uuid::Uuid::parse_str(text).is_ok() {
+        let id: AgentId = support::parse_id(text)?;
         return store
             .agents()
             .get(org, id)
@@ -272,44 +278,44 @@ fn resolve_agent(store: &Store, org: OrgId, texto: &str) -> Result<poph_store::A
     }
     store
         .agents()
-        .by_slug(org, texto)
+        .by_slug(org, text)
         .map_err(|error| support::describe(&error))
 }
 
 fn resolve_conversation(
     store: &Store,
     org: OrgId,
-    agente: &AgentId,
+    agent: &AgentId,
     args: &ChatArgs,
-) -> Result<Conversa, String> {
-    match &args.conversa {
-        Some(texto) => {
-            let id: ConversationId = support::parse_id(texto)?;
-            let conversa = store
+) -> Result<Conversation, String> {
+    match &args.conversation {
+        Some(text) => {
+            let id: ConversationId = support::parse_id(text)?;
+            let conversation = store
                 .conversations()
                 .get(org, id)
                 .map_err(|error| support::describe(&error))?;
-            if conversa.agent_id != *agente {
+            if conversation.agent_id != *agent {
                 return Err(format!(
-                    "a conversa {id} é de outro agente; abra uma conversa nova ou passe o agente \
-                     dono dela"
+                    "conversation {id} belongs to another agent; open a new conversation or pass its \
+                     owning agent"
                 ));
             }
-            Ok(conversa)
+            Ok(conversation)
         }
         None => store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: *agente,
+                    agent_id: *agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: Some("cli".to_owned()),
+                    channel: "cli".to_owned(),
+                    external_peer: Some("cli".to_owned()),
                     target_department: None,
                 },
             )
-            .map_err(|error| format!("não consegui abrir a conversa: {error}")),
+            .map_err(|error| format!("could not open the conversation: {error}")),
     }
 }
 
@@ -328,16 +334,16 @@ impl ChatObserver {
 }
 
 impl TurnObserver for ChatObserver {
-    fn evento(&mut self, evento: TurnEvent) {
-        match evento {
-            TurnEvent::Started { turno, .. } => {
+    fn event(&mut self, event: TurnEvent) {
+        match event {
+            TurnEvent::Started { turn, .. } => {
                 if self.json {
-                    println!("{}", json!({"tipo": "inicio", "turno": turno.to_string()}));
+                    println!("{}", json!({"tipo": "start", "turno": turn.to_string()}));
                 }
             }
-            TurnEvent::Texto(piece) => {
+            TurnEvent::Text(piece) => {
                 if self.json {
-                    println!("{}", json!({"tipo": "texto", "delta": piece}));
+                    println!("{}", json!({"tipo": "text", "delta": piece}));
                 } else {
                     if !self.wrote_text {
                         println!();
@@ -357,18 +363,15 @@ impl TurnObserver for ChatObserver {
                     eprintln!("\n[base: {}]", sources.join("; "));
                 }
             }
-            TurnEvent::Tool { nome, round } => {
+            TurnEvent::Tool { name, round } => {
                 if self.json {
-                    println!(
-                        "{}",
-                        json!({"tipo": "ferramenta", "nome": nome, "rodada": round})
-                    );
+                    println!("{}", json!({"tipo": "tool", "nome": name, "round": round}));
                 } else {
-                    eprintln!("\n[ferramenta: {nome}]");
+                    eprintln!("\n[tool: {name}]");
                 }
             }
             TurnEvent::Handoff {
-                departamento,
+                department,
                 risk_kind,
                 guidance,
             } => {
@@ -376,27 +379,27 @@ impl TurnObserver for ChatObserver {
                     println!(
                         "{}",
                         json!({
-                            "tipo": "transferencia",
-                            "departamento": departamento.map(|dep| dep.to_string()),
+                            "tipo": "handoff",
+                            "departamento": department.map(|dep| dep.to_string()),
                             "tipo_risco": risk_kind,
                             "orientacao": guidance,
                         })
                     );
                 } else {
                     eprintln!(
-                        "\n[transferida para humano{}{}]",
-                        departamento
-                            .map(|dep| format!(" · departamento {dep}"))
+                        "\n[transferred to a human{}{}]",
+                        department
+                            .map(|dep| format!(" · department {dep}"))
                             .unwrap_or_default(),
                         if guidance {
-                            " · com orientação ao cliente"
+                            " · with guidance to the customer"
                         } else {
                             ""
                         }
                     );
                 }
             }
-            TurnEvent::Fim { .. } => {}
+            TurnEvent::End { .. } => {}
         }
     }
 }

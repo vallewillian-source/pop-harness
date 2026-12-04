@@ -2,7 +2,7 @@ use poph_types::{AgentId, CartId, ConversationId, OrgId, ProductId};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::repos::{belongs, id_optional};
 
 pub const LIMIT_QUANTITY: u32 = 999;
@@ -10,7 +10,7 @@ pub const LIMIT_QUANTITY: u32 = 999;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CartItem {
     pub product: Option<ProductId>,
-    pub nome: String,
+    pub name: String,
     pub quantity: u32,
     pub price_unit_cents: i64,
     pub subtotal_cents: i64,
@@ -36,7 +36,11 @@ impl CartSummary {
 pub struct Carts<'a>(pub(crate) &'a Store);
 
 impl Carts<'_> {
-    pub fn summary(&self, org: OrgId, conversation: ConversationId) -> Resultado<CartSummary> {
+    pub fn summary(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+    ) -> TransitionOutcome<CartSummary> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         self.0
@@ -50,7 +54,7 @@ impl Carts<'_> {
         agent: AgentId,
         product: ProductId,
         quantity: u32,
-    ) -> Resultado<CartSummary> {
+    ) -> TransitionOutcome<CartSummary> {
         validate_quantity(quantity)?;
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
@@ -63,7 +67,7 @@ impl Carts<'_> {
             belongs(
                 conn,
                 "conversations",
-                "conversa",
+                "conversation",
                 &text_org,
                 &text_conversation,
             )?;
@@ -82,7 +86,7 @@ impl Carts<'_> {
                 .map_err(StoreError::from)?;
             let Some(price) = price else {
                 return Err(StoreError::Domain(poph_types::DomainError::NotFound {
-                    entity: "produto disponível para este agente",
+                    entity: "product available for this agent",
                     id: text_product,
                 }));
             };
@@ -153,7 +157,7 @@ impl Carts<'_> {
         conversation: ConversationId,
         product: ProductId,
         quantity: Option<u32>,
-    ) -> Resultado<CartSummary> {
+    ) -> TransitionOutcome<CartSummary> {
         if let Some(quantity) = quantity {
             validate_quantity(quantity)?;
         }
@@ -165,13 +169,13 @@ impl Carts<'_> {
             belongs(
                 conn,
                 "conversations",
-                "conversa",
+                "conversation",
                 &text_org,
                 &text_conversation,
             )?;
             let cart = cart_open(conn, &text_org, &text_conversation)?.ok_or_else(|| {
                 StoreError::Domain(poph_types::DomainError::NotFound {
-                    entity: "item do carrinho",
+                    entity: "cart item",
                     id: text_product.clone(),
                 })
             })?;
@@ -186,7 +190,7 @@ impl Carts<'_> {
                 .map_err(StoreError::from)?
                 .ok_or_else(|| {
                     StoreError::Domain(poph_types::DomainError::NotFound {
-                        entity: "item do carrinho",
+                        entity: "cart item",
                         id: text_product.clone(),
                     })
                 })?;
@@ -212,7 +216,11 @@ impl Carts<'_> {
         })
     }
 
-    pub fn clean(&self, org: OrgId, conversation: ConversationId) -> Resultado<(u64, CartSummary)> {
+    pub fn clean(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+    ) -> TransitionOutcome<(u64, CartSummary)> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let now = self.0.now();
@@ -220,7 +228,7 @@ impl Carts<'_> {
             belongs(
                 conn,
                 "conversations",
-                "conversa",
+                "conversation",
                 &text_org,
                 &text_conversation,
             )?;
@@ -242,24 +250,28 @@ impl Carts<'_> {
     }
 }
 
-fn validate_quantity(quantity: u32) -> Resultado<()> {
+fn validate_quantity(quantity: u32) -> TransitionOutcome<()> {
     if (1..=LIMIT_QUANTITY).contains(&quantity) {
         return Ok(());
     }
     Err(StoreError::Domain(poph_types::DomainError::Validation {
-        field: "quantidade",
-        reason: format!("informe de 1 a {LIMIT_QUANTITY} unidades"),
+        field: "quantity",
+        reason: format!("enter from 1 to {LIMIT_QUANTITY} units"),
     }))
 }
 
 fn limit_exceeded() -> StoreError {
     StoreError::Domain(poph_types::DomainError::Validation {
-        field: "quantidade",
-        reason: format!("o carrinho passaria de {LIMIT_QUANTITY} unidades deste produto"),
+        field: "quantity",
+        reason: format!("the cart would exceed {LIMIT_QUANTITY} units of this product"),
     })
 }
 
-fn cart_open(conn: &Connection, org: &str, conversation: &str) -> Resultado<Option<String>> {
+fn cart_open(
+    conn: &Connection,
+    org: &str,
+    conversation: &str,
+) -> TransitionOutcome<Option<String>> {
     conn.query_row(
         "SELECT id FROM carts
           WHERE org_id = ?1 AND conversation_id = ?2 AND status = 'open'",
@@ -270,7 +282,7 @@ fn cart_open(conn: &Connection, org: &str, conversation: &str) -> Resultado<Opti
     .map_err(StoreError::from)
 }
 
-fn touch_cart(conn: &Connection, org: &str, cart: &str, now: i64) -> Resultado<()> {
+fn touch_cart(conn: &Connection, org: &str, cart: &str, now: i64) -> TransitionOutcome<()> {
     conn.execute(
         "UPDATE carts SET updated_at = ?1, version = version + 1
           WHERE org_id = ?2 AND id = ?3",
@@ -280,7 +292,7 @@ fn touch_cart(conn: &Connection, org: &str, cart: &str, now: i64) -> Resultado<(
     Ok(())
 }
 
-fn summary_at(conn: &Connection, org: &str, conversation: &str) -> Resultado<CartSummary> {
+fn summary_at(conn: &Connection, org: &str, conversation: &str) -> TransitionOutcome<CartSummary> {
     let Some(cart) = cart_open(conn, org, conversation)? else {
         return Ok(CartSummary::empty());
     };
@@ -304,16 +316,16 @@ fn summary_at(conn: &Connection, org: &str, conversation: &str) -> Resultado<Car
     let mut items = Vec::new();
     let mut total: i64 = 0;
     for row in rows {
-        let (product, nome, quantity, price) = row?;
+        let (product, name, quantity, price) = row?;
         let subtotal = quantity
             .checked_mul(price)
-            .ok_or_else(|| StoreError::Internal("subtotal do carrinho estourou".to_owned()))?;
+            .ok_or_else(|| StoreError::Internal("cart subtotal overflowed".to_owned()))?;
         total = total
             .checked_add(subtotal)
-            .ok_or_else(|| StoreError::Internal("total do carrinho estourou".to_owned()))?;
+            .ok_or_else(|| StoreError::Internal("cart total overflowed".to_owned()))?;
         items.push(CartItem {
             product,
-            nome: nome.unwrap_or_else(|| "produto removido do catálogo".to_owned()),
+            name: name.unwrap_or_else(|| "product removed from the catalogue".to_owned()),
             quantity: quantity.clamp(0, i64::from(u32::MAX)) as u32,
             price_unit_cents: price,
             subtotal_cents: subtotal,

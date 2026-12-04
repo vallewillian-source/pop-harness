@@ -2,7 +2,7 @@ use poph_types::{AgentId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{Instructions, Page};
 use crate::repos::{column_id, column_u64, conflict_or_missing};
 
@@ -11,7 +11,7 @@ const COLUMNS: &str = "agent_id, org_id, structured_json, markdown, derived_from
 pub struct InstructionsRepo<'a>(pub(crate) &'a Store);
 
 impl InstructionsRepo<'_> {
-    pub fn get(&self, org: OrgId, agent: AgentId) -> Resultado<Instructions> {
+    pub fn get(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<Instructions> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         let found_many = self.0.read(move |conn| {
@@ -25,10 +25,10 @@ impl InstructionsRepo<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        super::require(found_many, "instruções do agente", &agent.to_string())
+        super::require(found_many, "agent instructions", &agent.to_string())
     }
 
-    pub fn version(&self, org: OrgId, agent: AgentId) -> Resultado<Option<u64>> {
+    pub fn version(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<Option<u64>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
@@ -50,7 +50,7 @@ impl InstructionsRepo<'_> {
         structured_json: &str,
         markdown: &str,
         derived_from_json: bool,
-    ) -> Resultado<Instructions> {
+    ) -> TransitionOutcome<Instructions> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_agent = agent.to_string();
@@ -71,7 +71,7 @@ impl InstructionsRepo<'_> {
                     if current.max(0) as u64 != expected {
                         return Err(StoreError::Domain(
                             poph_types::DomainError::VersionConflict {
-                                entity: "instruções do agente",
+                                entity: "agent instructions",
                                 id: text_agent,
                                 expected,
                                 current: current.max(0) as u64,
@@ -98,7 +98,7 @@ impl InstructionsRepo<'_> {
                     if expected != 0 {
                         return Err(StoreError::Domain(
                             poph_types::DomainError::VersionConflict {
-                                entity: "instruções do agente",
+                                entity: "agent instructions",
                                 id: text_agent,
                                 expected,
                                 current: 0,
@@ -117,7 +117,7 @@ impl InstructionsRepo<'_> {
                         return Err(conflict_or_missing(
                             conn,
                             "agents",
-                            "agente",
+                            "agent",
                             &text_agent,
                             &text_org,
                             0,
@@ -145,7 +145,7 @@ impl InstructionsRepo<'_> {
         self.get(org, agent)
     }
 
-    pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<Instructions>> {
+    pub fn list(&self, org: OrgId, page: Page) -> TransitionOutcome<Vec<Instructions>> {
         let text_org = org.to_string();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
@@ -164,7 +164,7 @@ impl InstructionsRepo<'_> {
         })
     }
 
-    pub fn delete(&self, org: OrgId, agent: AgentId) -> Resultado<()> {
+    pub fn delete(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         let deleted = self.0.write(move |conn| {
@@ -176,7 +176,7 @@ impl InstructionsRepo<'_> {
         })?;
         if deleted == 0 {
             return Err(StoreError::Domain(poph_types::DomainError::NotFound {
-                entity: "instruções do agente",
+                entity: "agent instructions",
                 id: agent.to_string(),
             }));
         }

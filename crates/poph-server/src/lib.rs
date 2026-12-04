@@ -43,13 +43,13 @@ pub use state::ServerState;
 pub(crate) use whatsapp_output::RETRY_LIMIT_REASON as WHATSAPP_ATTEMPTS_EXHAUSTED;
 
 pub(crate) fn last_response_error(failure: &poph_store::HumanResponseFailure) -> Option<&str> {
-    failure.ultimo_erro.as_deref()
+    failure.last_error.as_deref()
 }
 
-pub const VERSAO: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub fn router(estado: ServerState) -> Router {
-    api::router(estado)
+pub fn router(state: ServerState) -> Router {
+    api::router(state)
 }
 
 pub fn openapi() -> utoipa::openapi::OpenApi {
@@ -58,45 +58,45 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 pub async fn serve_at<F>(
     listener: TcpListener,
-    mut estado: ServerState,
+    mut state: ServerState,
     desligamento: F,
 ) -> std::io::Result<()>
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    turn_input::recover_interrupted_turns(&estado);
-    site_chat::recover(&estado).map_err(std::io::Error::other)?;
-    adapter_chat::recover(&estado).map_err(std::io::Error::other)?;
-    let saida = whatsapp_output::start(&estado);
-    let effects = flow_effects::start(&estado);
-    let turno = turn_input::start(&estado);
-    let matrix = matrix_beginning::start(&mut estado);
-    let resultado = axum::serve(listener, router(estado))
+    turn_input::recover_interrupted_turns(&state);
+    site_chat::recover(&state).map_err(std::io::Error::other)?;
+    adapter_chat::recover(&state).map_err(std::io::Error::other)?;
+    let output = whatsapp_output::start(&state);
+    let effects = flow_effects::start(&state);
+    let turn = turn_input::start(&state);
+    let matrix = matrix_beginning::start(&mut state);
+    let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(desligamento)
         .await;
     if let Some(matrix) = matrix {
         matrix.stop().await;
     }
-    if let Some(saida) = saida {
-        saida.abort();
+    if let Some(output) = output {
+        output.abort();
     }
-    if let Some(turno) = turno {
-        turno.abort();
+    if let Some(turn) = turn {
+        turn.abort();
     }
     if let Some(effects) = effects {
         effects.abort();
     }
-    resultado
+    result
 }
 
 pub async fn serve<F>(
-    endereco: std::net::SocketAddr,
-    estado: ServerState,
+    address: std::net::SocketAddr,
+    state: ServerState,
     desligamento: F,
 ) -> std::io::Result<()>
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    let listener = TcpListener::bind(endereco).await?;
-    serve_at(listener, estado, desligamento).await
+    let listener = TcpListener::bind(address).await?;
+    serve_at(listener, state, desligamento).await
 }

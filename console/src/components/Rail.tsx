@@ -20,7 +20,7 @@ import {
 } from "../components/navigation";
 import { translate, useI18n } from "../i18n";
 import { ChipDoCluster, type SituationCluster } from "../components/ChipCluster";
-import type { Agente } from "../api/agents";
+import type { Agent } from "../api/agents";
 import { SelectorOrganization } from "../components/SelectorOrganization";
 import { SelectorAgent, ReturnAgents } from "../components/SelectorAgent";
 import { useHealth } from "../components/health";
@@ -53,7 +53,7 @@ function statusTone(status: string | undefined): string {
     return status === "active" ? "poph-rail__agent-dot--active" : "poph-rail__agent-dot--idle";
 }
 
-function AgentSubitems({ orgId, agents }: { orgId: string; agents: Agente[] }) {
+function AgentSubitems({ orgId, agents }: { orgId: string; agents: Agent[] }) {
     return (
         <>
             {agents.map((agent) => {
@@ -105,27 +105,27 @@ export function NavItemEntry({
     const routeActive = item.routeActive?.(context) ?? null;
     const { pathname } = useLocation();
     const cssClass = cockpit ? "poph-rail__item poph-rail__item--cockpit" : "poph-rail__item";
-    if (item.estado === "emBreve" || route === null) {
-        const emBreve = item.estado === "emBreve";
+    if (item.state === "soon" || route === null) {
+        const soonItem = item.state === "soon";
         const button = (
             <SofaRailItem
                 className={cssClass}
                 label={item.caption}
                 media={icon}
                 aside={aside}
-                description={emBreve ? t("navigation.comingSoon") : undefined}
+                description={soonItem ? t("navigation.comingSoon") : undefined}
                 compact={compact}
                 disabled
             />
         );
-        const motivo = emBreve
+        const reason = soonItem
             ? compact
                 ? item.caption
                 : undefined
             : reasonBlock(item, context, t);
-        if (!motivo) return button;
+        if (!reason) return button;
         return (
-            <div className="poph-rail__blocked" title={compact ? item.caption : motivo}>
+            <div className="poph-rail__blocked" title={compact ? item.caption : reason}>
                 {button}
             </div>
         );
@@ -160,13 +160,13 @@ export function Rail({
 }: {
     onOpenShortcuts: () => void;
     totalAgents?: number | null;
-    agents?: Agente[];
+    agents?: Agent[];
     compact?: boolean;
     onToggleCompact?: () => void;
 }) {
     const { translate: t } = useI18n();
     const { session } = useSession();
-    const { health: dados, disconnected: withoutConnection, degraded } = useHealth();
+    const { health: data, disconnected: withoutConnection, degraded } = useHealth();
     const { pathname } = useLocation();
     const buttonTop = useRef<HTMLButtonElement>(null);
     const buttonFooter = useRef<HTMLButtonElement>(null);
@@ -189,7 +189,7 @@ export function Rail({
         ? "offline"
         : degraded
           ? "degraded"
-          : dados
+          : data
             ? "ok"
             : "checking";
     const context: ContextNavigation = {
@@ -223,7 +223,7 @@ export function Rail({
                           )
                         : !compact && (
                               <span className="poph-rail__version">
-                                  POP Harness v{dados?.version ?? "—"} · Rust
+                                  POP Harness v{data?.version ?? "—"} · Rust
                               </span>
                           )}
                     <SofaButton
@@ -264,7 +264,7 @@ export function Rail({
                 </button>
             )}
             {listOrgs ? (
-                <ChipDoCluster situacao={situationCluster} compact={compact} />
+                <ChipDoCluster situation={situationCluster} compact={compact} />
             ) : routeAgent ? (
                 <>
                     <ReturnAgents orgId={orgOpen} compact={compact} />

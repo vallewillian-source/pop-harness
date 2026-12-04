@@ -15,7 +15,7 @@ import {
     SofaSwitch,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../api/client";
-import { getAgent, type Agente } from "../api/agents";
+import { getAgent, type Agent } from "../api/agents";
 import { getOrg } from "../api/orgs";
 import {
     PRESERVED_KEYS,
@@ -56,7 +56,7 @@ function calls(control: SofaFieldControlProps) {
 }
 
 function sameModel(a: TextModel, b: TextModel): boolean {
-    return (Object.keys(a) as ModelField[]).every((campo) => a[campo].trim() === b[campo].trim());
+    return (Object.keys(a) as ModelField[]).every((field) => a[field].trim() === b[field].trim());
 }
 
 function sameJev(a: JevValues, b: JevValues): boolean {
@@ -66,7 +66,7 @@ function sameJev(a: JevValues, b: JevValues): boolean {
 function statusGate(values: JevValues, gate: IdGate): string {
     const on = gateEffect(values, gate);
     if (values.jevOff) return translate("modelJev.gateStatusDisabledBySwitch");
-    if (values.gates[gate] === "herdar") {
+    if (values.gates[gate] === "inherit") {
         return translate("modelJev.gateStatusInherit", {
             state: on ? translate("modelJev.gateStateOnLower") : translate("modelJev.gateStateOffLower"),
         });
@@ -85,8 +85,8 @@ export function AgentModelJev() {
     const { orgId = "", agentId = "" } = useParams();
     const guard = useGuardChanges();
 
-    const [agente, setAgent] = useState<Agente | null>(null);
-    const [versao, setVersion] = useState<number>(0);
+    const [agent, setAgent] = useState<Agent | null>(null);
+    const [version, setVersion] = useState<number>(0);
     const [baseModel, setBaseModel] = useState<TextModel | null>(null);
     const [draftModel, setDraftModel] = useState<TextModel | null>(null);
     const [baseJev, setBaseJev] = useState<JevValues | null>(null);
@@ -100,13 +100,13 @@ export function AgentModelJev() {
     const [notice, setNotice] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
 
-    const applyAgent = useCallback((dados: Agente) => {
-        setAgent(dados);
-        setVersion(dados.version);
-        const modelo = agentModel(dados);
-        const jev = agentJev(dados.jev);
-        setBaseModel(modelo);
-        setDraftModel(modelo);
+    const applyAgent = useCallback((data: Agent) => {
+        setAgent(data);
+        setVersion(data.version);
+        const model = agentModel(data);
+        const jev = agentJev(data.jev);
+        setBaseModel(model);
+        setDraftModel(model);
         setBaseJev(jev);
         setDraftJev(jev);
     }, []);
@@ -148,7 +148,7 @@ export function AgentModelJev() {
     }, [orgId, agentId]);
 
     const save = useCallback(async (): Promise<boolean> => {
-        if (!agente || !baseModel || !draftModel || !baseJev || !draftJev) return true;
+        if (!agent || !baseModel || !draftModel || !baseJev || !draftJev) return true;
         const newErrors = validateModel(draftModel, baseModel);
         setErrors(newErrors);
         setGeneralError(null);
@@ -157,7 +157,7 @@ export function AgentModelJev() {
         if (Object.keys(newErrors).length > 0) return false;
 
         const modelChange = modelChanges(baseModel, draftModel);
-        const jevJson = jevChange(agente.jev, baseJev, draftJev);
+        const jevJson = jevChange(agent.jev, baseJev, draftJev);
         const change = jevJson === undefined ? modelChange : { ...modelChange, jev_json: jevJson };
         if (Object.keys(change).length === 0) {
             setNotice(t("modelJev.nothingToSave"));
@@ -166,7 +166,7 @@ export function AgentModelJev() {
 
         setSaving(true);
         try {
-            const recorded = await saveModelJev(orgId, agentId, versao, change);
+            const recorded = await saveModelJev(orgId, agentId, version, change);
             applyAgent(recorded);
             setNotice(t("modelJev.savedNotice", { version: recorded.version }));
             return true;
@@ -185,18 +185,18 @@ export function AgentModelJev() {
             }
             if (failure instanceof ApiError) {
                 const details = failure.details as Record<string, unknown> | null | undefined;
-                const campo = typeof details?.["field"] === "string" ? details["field"] : "";
-                const motivo = typeof details?.["reason"] === "string" ? details["reason"] : null;
-                const campos = baseModel ? (Object.keys(baseModel) as string[]) : [];
-                if (motivo && campos.includes(campo)) {
-                    setErrors((current) => ({ ...current, [campo]: motivo }));
+                const field = typeof details?.["field"] === "string" ? details["field"] : "";
+                const reason = typeof details?.["reason"] === "string" ? details["reason"] : null;
+                const fields = baseModel ? (Object.keys(baseModel) as string[]) : [];
+                if (reason && fields.includes(field)) {
+                    setErrors((current) => ({ ...current, [field]: reason }));
                     return false;
                 }
                 setGeneralError(
-                    motivo
+                    reason
                         ? t("modelJev.apiErrorWithReason", {
                               message: failure.message,
-                              reason: motivo,
+                              reason: reason,
                               code: failure.code,
                           })
                         : t("modelJev.apiErrorWithoutReason", {
@@ -211,7 +211,7 @@ export function AgentModelJev() {
         } finally {
             setSaving(false);
         }
-    }, [agente, baseModel, draftModel, baseJev, draftJev, versao, orgId, agentId, applyAgent, rereadAgent, t]);
+    }, [agent, baseModel, draftModel, baseJev, draftJev, version, orgId, agentId, applyAgent, rereadAgent, t]);
 
     useEffect(() => {
         if (!draftModel) return;
@@ -223,9 +223,9 @@ export function AgentModelJev() {
     }, [guard]);
 
     useEffect(() => {
-        function onKeyPress(evento: KeyboardEvent) {
-            if ((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === "s") {
-                evento.preventDefault();
+        function onKeyPress(event: KeyboardEvent) {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+                event.preventDefault();
                 if (dirty && !saving) void save();
             }
         }
@@ -233,15 +233,15 @@ export function AgentModelJev() {
         return () => window.removeEventListener("keydown", onKeyPress);
     }, [dirty, saving, save]);
 
-    function changeModel(campo: ModelField, value: string) {
-        setDraftModel((current) => (current ? { ...current, [campo]: value } : current));
-        setErrors((current) => ({ ...current, [campo]: undefined }));
+    function changeModel(field: ModelField, value: string) {
+        setDraftModel((current) => (current ? { ...current, [field]: value } : current));
+        setErrors((current) => ({ ...current, [field]: undefined }));
         setNotice(null);
     }
 
-    function changeGate(gate: IdGate, estado: GateState) {
+    function changeGate(gate: IdGate, state: GateState) {
         setDraftJev((current) =>
-            current ? { ...current, gates: { ...current.gates, [gate]: estado } } : current,
+            current ? { ...current, gates: { ...current.gates, [gate]: state } } : current,
         );
         setNotice(null);
     }
@@ -261,9 +261,9 @@ export function AgentModelJev() {
         setNotice(t("modelJev.discardedNotice"));
     }
 
-    const keysAgent = useMemo(() => definedKeys(agente?.jev), [agente]);
+    const keysAgent = useMemo(() => definedKeys(agent?.jev), [agent]);
 
-    if (!agente && errorLoad) {
+    if (!agent && errorLoad) {
         return (
             <div className="poph-page">
                 <SofaErrorState
@@ -285,7 +285,7 @@ export function AgentModelJev() {
         );
     }
 
-    if (!agente || !draftModel || !draftJev) {
+    if (!agent || !draftModel || !draftJev) {
         return (
             <div className="poph-page" aria-busy="true">
                 <div className="poph-page__top">
@@ -302,7 +302,7 @@ export function AgentModelJev() {
     }
 
     function fieldText(
-        campo: ModelField,
+        field: ModelField,
         label: string,
         options: { hint?: string; placeholder?: string; mode?: "decimal" | "numeric" } = {},
     ) {
@@ -310,17 +310,17 @@ export function AgentModelJev() {
             <SofaField
                 label={label}
                 hint={options.hint}
-                error={errors[campo]}
-                htmlFor={`poph-modelo-${campo}`}
+                error={errors[field]}
+                htmlFor={`poph-modelo-${field}`}
             >
                 {(control) => (
                     <SofaInput
                         {...calls(control)}
-                        value={draftModel![campo]}
+                        value={draftModel![field]}
                         placeholder={options.placeholder}
                         inputMode={options.mode}
                         autoComplete="off"
-                        onChange={(evento) => changeModel(campo, evento.target.value)}
+                        onChange={(event) => changeModel(field, event.target.value)}
                     />
                 )}
             </SofaField>
@@ -332,14 +332,14 @@ export function AgentModelJev() {
             <div className="poph-page poph-model-jev">
                 <HeaderAgent
                     org={orgId}
-                    nome={agente.name}
-                    slug={agente.slug}
-                    situacao={agente.status}
+                    name={agent.name}
+                    slug={agent.slug}
+                    situation={agent.status}
                     organization={nameOrg}
-                    descricao={t("modelJev.headerDescription")}
+                    description={t("modelJev.headerDescription")}
                 />
 
-                <TabsAgent org={orgId} agente={agentId} active="model-jev" nome={agente.name} model={agente.model ?? null} />
+                <TabsAgent org={orgId} agent={agentId} active="model-jev" name={agent.name} model={agent.model ?? null} />
 
                 {conflict && (
                     <SofaBanner tone="warn" title={t("modelJev.bannerOutdatedTitle")}>
@@ -360,15 +360,15 @@ export function AgentModelJev() {
                 <form
                     id="poph-form-modelo-jev"
                     className="poph-model-jev__form"
-                    onSubmit={(evento) => {
-                        evento.preventDefault();
+                    onSubmit={(event) => {
+                        event.preventDefault();
                         void save();
                     }}
                     noValidate
                 >
                     <SectionAgent
                         title={t("modelJev.sectionModelTitle")}
-                        descricao={t("modelJev.sectionModelDescription")}
+                        description={t("modelJev.sectionModelDescription")}
                     >
                         <div className="poph-model-jev__grid">
                             {fieldText("provider", t("modelJev.fieldProviderLabel"), {
@@ -380,7 +380,7 @@ export function AgentModelJev() {
                             {fieldText("temperature", t("modelJev.fieldTemperatureLabel"), {
                                 mode: "decimal",
                                 placeholder:
-                                    agente.temperature == null
+                                    agent.temperature == null
                                         ? t("modelJev.placeholderInheritsDefault")
                                         : undefined,
                                 hint: t("modelJev.fieldTemperatureHint", {
@@ -391,7 +391,7 @@ export function AgentModelJev() {
                             {fieldText("max_output_tokens", t("modelJev.fieldMaxOutputLabel"), {
                                 mode: "numeric",
                                 placeholder:
-                                    agente.max_output_tokens == null
+                                    agent.max_output_tokens == null
                                         ? t("modelJev.placeholderInheritsDefault")
                                         : undefined,
                                 hint: t("modelJev.fieldMaxOutputHint"),
@@ -405,7 +405,7 @@ export function AgentModelJev() {
 
                     <SectionAgent
                         title={t("modelJev.sectionServiceTitle")}
-                        descricao={t("modelJev.sectionServiceDescription")}
+                        description={t("modelJev.sectionServiceDescription")}
                     >
                         <div className="poph-model-jev__grid">
                             {fieldText("grouping_window_ms", t("modelJev.fieldGroupingWindowLabel"), {
@@ -425,7 +425,7 @@ export function AgentModelJev() {
 
                     <SectionAgent
                         title={t("modelJev.sectionRagTitle")}
-                        descricao={t("modelJev.sectionRagDescription")}
+                        description={t("modelJev.sectionRagDescription")}
                     >
                         <div className="poph-model-jev__grid">
                             {fieldText("rag_top_k", t("modelJev.fieldRagTopKLabel"), {
@@ -447,24 +447,24 @@ export function AgentModelJev() {
 
                     <SectionAgent
                         title={t("modelJev.sectionJevTitle")}
-                        descricao={t("modelJev.sectionJevDescription")}
+                        description={t("modelJev.sectionJevDescription")}
                     >
                         <SofaSwitch
                             label={t("modelJev.switchDisableJevLabel")}
                             description={t("modelJev.switchDisableJevDescription")}
                             checked={draftJev.jevOff}
-                            onChange={(evento) => changeSwitch(evento.target.checked)}
+                            onChange={(event) => changeSwitch(event.target.checked)}
                         />
 
                         <div className="poph-model-jev__grid">
                             {GATES.map((gate) => {
-                                const descricao = GATE_DESCRIPTION[gate];
+                                const description = GATE_DESCRIPTION[gate];
                                 return (
                                     <SofaField
                                         key={gate}
-                                        label={descricao.title}
+                                        label={description.title}
                                         hint={t("modelJev.gateHintToday", {
-                                            explanation: descricao.explanation,
+                                            explanation: description.explanation,
                                             status: statusGate(draftJev, gate),
                                         })}
                                         htmlFor={`poph-gate-${gate}`}
@@ -473,19 +473,19 @@ export function AgentModelJev() {
                                             <SofaSelect
                                                 {...calls(control)}
                                                 value={draftJev.gates[gate]}
-                                                onChange={(evento) =>
-                                                    changeGate(gate, evento.target.value as GateState)
+                                                onChange={(event) =>
+                                                    changeGate(gate, event.target.value as GateState)
                                                 }
                                             >
-                                                <option value="herdar">
+                                                <option value="inherit">
                                                     {t("modelJev.gateOptionInherit", {
                                                         defaultState: FACTORY_DEFAULTS[gate]
                                                             ? t("modelJev.gateStateOnLower")
                                                             : t("modelJev.gateStateOffLower"),
                                                     })}
                                                 </option>
-                                                <option value="ligado">{t("modelJev.gateOptionOn")}</option>
-                                                <option value="desligado">{t("modelJev.gateOptionOff")}</option>
+                                                <option value="enabled">{t("modelJev.gateOptionOn")}</option>
+                                                <option value="disabled">{t("modelJev.gateOptionOff")}</option>
                                             </SofaSelect>
                                         )}
                                     </SofaField>
@@ -496,13 +496,13 @@ export function AgentModelJev() {
 
                     <SectionAgent
                         title={t("modelJev.sectionOtherKeysTitle")}
-                        descricao={t("modelJev.sectionOtherKeysDescription")}
+                        description={t("modelJev.sectionOtherKeysDescription")}
                     >
                         <ul className="poph-model-jev__keys">
                             {PRESERVED_KEYS.map((item) => (
-                                <li key={item.chave}>
-                                    <code>{item.chave}</code> ·{" "}
-                                    {keysAgent.has(item.chave)
+                                <li key={item.key}>
+                                    <code>{item.key}</code> ·{" "}
+                                    {keysAgent.has(item.key)
                                         ? t("modelJev.keyDefined")
                                         : t("modelJev.keyUndefined")}
                                     <div className="poph-mono-muted">
@@ -524,7 +524,7 @@ export function AgentModelJev() {
                         <span className="poph-status__point" aria-hidden="true" />
                         {dirty
                             ? t("modelJev.statusUnsaved")
-                            : t("modelJev.statusSaved", { version: versao })}
+                            : t("modelJev.statusSaved", { version: version })}
                     </span>
                     <SofaButton variant="subtle" disabled={!dirty || saving} onClick={descartar}>
                         {t("modelJev.discardChanges")}

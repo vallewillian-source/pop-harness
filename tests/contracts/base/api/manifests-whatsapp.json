@@ -1,0 +1,10 @@
+{
+  "status": 404,
+  "body": {
+    "code": "not_found",
+    "message": "manifest `whatsapp` not found: this installation does not declare a manifest for this kind of integration; declare the plugin in `[plugins].integrations` of the configuration",
+    "details": {
+      "kind": "whatsapp"
+    }
+  }
+}

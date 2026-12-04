@@ -19,7 +19,7 @@ pub struct OrgPath {
     org_id: String,
 }
 
-#[utoipa::path(get,operation_id="listar_manifests",path="/admin/v1/orgs/{org_id}/manifests",tag="manifests",params(("org_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Plugins declarados na configuração da instância: um item por tipo (`kind`) com nome, versão e situação (`ok`/`indisponivel`); plugin que não responde sai marcado e não derruba a lista",body=Value)))]
+#[utoipa::path(get,operation_id="manifests_list",path="/admin/v1/orgs/{org_id}/manifests",tag="manifests",params(("org_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Plugins declared in the instance configuration: one item per type (`kind`) with name, version and status (`ok`/`unavailable`); a plugin that does not answer comes out marked and does not take the list down",body=Value)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -31,7 +31,7 @@ pub async fn list(
     Ok(Json(json!({ "items": items })))
 }
 
-#[utoipa::path(operation_id = "mostrar", get,path="/admin/v1/orgs/{org_id}/manifests/{kind}",tag="manifests",params(("org_id"=String,Path),("kind"=String,Path)),security(("bearer"=[])),responses((status=200,description="Manifesto do plugin (nome, versão, capacidades, limites e JSON Schema de configuração e segredos)",body=Value),(status=404,description="Tipo sem plugin declarado",body=crate::error::ErrorResponse),(status=503,description="Plugin declarado que não respondeu ao handshake",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "manifests_show", get,path="/admin/v1/orgs/{org_id}/manifests/{kind}",tag="manifests",params(("org_id"=String,Path),("kind"=String,Path)),security(("bearer"=[])),responses((status=200,description="Plugin manifest (name, version, capabilities, limits and the JSON Schema of configuration and secrets)",body=Value),(status=404,description="Type without a declared plugin",body=crate::error::ErrorResponse),(status=503,description="Declared plugin that did not answer the handshake",body=crate::error::ErrorResponse)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
@@ -41,21 +41,21 @@ pub async fn show(
     ident.require_org(org)?;
     let kind = c.kind.trim();
     if kind.is_empty() {
-        return Err(ApiError::validation("kind", "obrigatório"));
+        return Err(ApiError::validation("kind", "required"));
     }
     match e.manifests.manifest(kind).await {
-        Ok(manifesto) => Ok(Json(
-            serde_json::to_value(&manifesto).unwrap_or_else(|_| json!({ "kind": kind })),
+        Ok(manifest) => Ok(Json(
+            serde_json::to_value(&manifest).unwrap_or_else(|_| json!({ "kind": kind })),
         )),
         Err(failure @ crate::manifests::ManifestFailure::Undeclared) => Err(ApiError::new(
             StatusCode::NOT_FOUND,
             "not_found",
-            format!("manifesto `{kind}` não encontrado: {}", failure.message()),
+            format!("manifest `{kind}` not found: {}", failure.message()),
         )
         .with_details(json!({ "kind": kind }))),
         Err(failure @ crate::manifests::ManifestFailure::Unavailable { .. }) => Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "manifesto_indisponivel",
+            "manifest_unavailable",
             failure.message(),
         )
         .with_details(json!({ "kind": kind }))),

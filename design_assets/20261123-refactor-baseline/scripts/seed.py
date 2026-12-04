@@ -10,7 +10,7 @@ def find_binary(root):
     override = os.environ.get("POPH_BIN")
     if override:
         if not os.path.isfile(override) or not os.access(override, os.X_OK):
-            sys.stderr.write(f"POPH_BIN não é um executável: {override}\n")
+            sys.stderr.write(f"POPH_BIN is not an executable: {override}\n")
             sys.exit(1)
         return override
     try:
@@ -19,7 +19,7 @@ def find_binary(root):
             cwd=root, capture_output=True, text=True, check=True,
         )
     except (OSError, subprocess.CalledProcessError):
-        sys.stderr.write("cargo metadata falhou; não sei onde o Cargo guardou o poph\n")
+        sys.stderr.write("cargo metadata failed; cannot tell where Cargo stored poph\n")
         sys.exit(1)
     target = json.loads(meta.stdout)["target_directory"]
     for profile in ("debug", "release"):
@@ -27,8 +27,8 @@ def find_binary(root):
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     sys.stderr.write(
-        f"binário poph não encontrado em {target}/(debug|release); "
-        "rode `cargo build --locked -p poph` ou defina POPH_BIN\n"
+        f"poph binary not found in {target}/(debug|release); "
+        "run `cargo build --locked -p poph` or set POPH_BIN\n"
     )
     sys.exit(1)
 
@@ -42,20 +42,20 @@ def setup_demo_data(target_dir, port=17480):
         shutil.rmtree(target_dir)
     os.makedirs(data_dir, exist_ok=True)
 
-    model_src = os.path.join(root, "data/modelos")
+    model_src = os.path.join(root, "data/models")
     if os.path.exists(model_src):
-        shutil.copytree(model_src, os.path.join(data_dir, "modelos"))
+        shutil.copytree(model_src, os.path.join(data_dir, "models"))
 
     config_path = os.path.join(target_dir, "poph.toml")
-    toml_content = f"""[servidor]
-endereco = "127.0.0.1"
-porta = {port}
+    toml_content = f"""[server]
+address = "127.0.0.1"
+port = {port}
 
-[dados]
-diretorio = "{data_dir}"
+[data]
+directory = "{data_dir}"
 
 [admin]
-tokens_globais = [
+global_tokens = [
   {{ label = "demo", hash = "$argon2id$v=19$m=19456,t=2,p=1$4K6zKeDwBafMeJSyLp7lMg$XHfGn7qhg8i17nL8vYSmSoWhmuknuSC6MmzsgEVAAC4" }},
 ]
 """
@@ -63,9 +63,9 @@ tokens_globais = [
         f.write(toml_content)
 
     env = os.environ.copy()
-    env["POPH_CHAVE_CIFRA"] = "demo-cifra-123456789012345678901234"
+    env["POPH_CIPHER_KEY"] = "demo-cifra-123456789012345678901234"
     env["ANTIGRAVITY_API_KEY"] = "test"
-    env["POPH_DADOS_DIRETORIO"] = data_dir
+    env["POPH_DATA_DIRECTORY"] = data_dir
     env["POPH_CONFIG"] = config_path
 
     migrate_res = subprocess.run([binary, "migrate"], env=env, capture_output=True, text=True)
@@ -82,14 +82,14 @@ tokens_globais = [
     c.execute("""
     INSERT INTO orgs (id, name, slug, status, config_json, version, created_at, updated_at)
     VALUES 
-      ("01a20b31-0000-7000-8000-000000000001", "Acme Demonstração", "acme", "active", "{}", 1, ?, ?),
-      ("01a20b31-0000-7000-8000-000000000002", "Beta Serviços", "beta", "active", "{}", 1, ?, ?)
+      ("01a20b31-0000-7000-8000-000000000001", "Acme Demo", "acme", "active", "{}", 1, ?, ?),
+      ("01a20b31-0000-7000-8000-000000000002", "Beta Services", "beta", "active", "{}", 1, ?, ?)
     """, (ts, ts, ts, ts))
 
     c.execute("""
     INSERT INTO departments (id, org_id, name, description, created_at, updated_at)
     VALUES 
-      ("01a20b31-0000-7000-8000-000000000010", "01a20b31-0000-7000-8000-000000000001", "Suporte", "Atendimento Geral", ?, ?)
+      ("01a20b31-0000-7000-8000-000000000010", "01a20b31-0000-7000-8000-000000000001", "Support", "General support", ?, ?)
     """, (ts, ts))
 
     c.execute("""
@@ -101,7 +101,7 @@ tokens_globais = [
       rag_top_k, rag_min_score, jev_json, version, created_at, updated_at
     ) VALUES (
       "01a20b31-0000-7000-8000-000000000020", "01a20b31-0000-7000-8000-000000000001",
-      "Bia Atendente", "bia-atendente", "Agente virtual de suporte da Acme Demonstração",
+      "Bia Attendant", "bia-attendant", "Acme Demo virtual support agent",
       "active", "custom", "generic", "01a20b31-0000-7000-8000-000000000010",
       0, NULL, "antigravity2api", "gemini-3.8-flash-tiered",
       30, 64000, 2000, 4, 10, 3, 0.0, "{}", 1, ?, ?
@@ -111,47 +111,47 @@ tokens_globais = [
     inst_struct = {
         "identity": {
             "name": "Bia",
-            "role": "Atendente Virtual",
-            "company": "Acme Demonstração",
-            "company_description": "Fornecedora de suprimentos industriais"
+            "role": "Virtual Attendant",
+            "company": "Acme Demo",
+            "company_description": "Industrial supplies provider"
         },
         "scope": {
-            "does": "Tirar dúvidas sobre produtos, entregas e horário de atendimento",
-            "does_not": "Tratar de negociações financeiras complexas",
+            "does": "Answer questions about products, delivery and opening hours",
+            "does_not": "Handle complex financial negotiations",
             "handoff": {
                 "department_id": "01a20b31-0000-7000-8000-000000000010",
-                "reasons": ["Solicitação explícita do cliente", "Reclamações críticas"]
+                "reasons": ["Explicit customer request", "Critical complaints"]
             }
         },
         "tone": {
             "style": "professional",
             "format": "simple_lists",
-            "language": "pt-BR",
+            "language": "en",
             "emoji_policy": "moderate",
-            "extra_restrictions": "Nunca prometer prazos que não constem na base"
+            "extra_restrictions": "Never promise deadlines that are not in the knowledge base"
         },
         "principles": [
-            "Agir sempre com gentileza e brevidade.",
-            "Consultar a base de conhecimento antes de responder."
+            "Always act with kindness and brevity.",
+            "Check the knowledge base before answering."
         ],
         "flow_steps": [],
         "tools": [],
         "extra_instructions": ""
     }
-    inst_md = """# Bia, Atendente Virtual da Acme Demonstração
+    inst_md = """# Bia, Virtual Attendant at Acme Demo
 
-## Identidade e Papel
-Você é a Bia, atendente virtual da Acme Demonstração, responsável por orientar clientes com agilidade e cordialidade.
+## Identity and Role
+You are Bia, the Acme Demo virtual attendant, responsible for guiding customers quickly and kindly.
 
-## Diretrizes de Tom e Comunicação
-- Linguagem: Português do Brasil
-- Estilo: Profissional e acolhedor
-- Formatação: Mensagens curtas e listas simples ideais para leitura rápida no WhatsApp
-- Emojis: Uso moderado
+## Tone and Communication Guidelines
+- Language: English
+- Style: Professional and welcoming
+- Format: Short messages and simple lists, ideal for quick reading on WhatsApp
+- Emojis: Moderate use
 
-## Escopo
-- Responder sobre horários de funcionamento, catálogo e prazos de entrega.
-- Transferir para um atendente humano quando solicitado pelo cliente.
+## Scope
+- Answer about opening hours, catalog and delivery deadlines.
+- Transfer to a human attendant when the customer asks.
 """
 
     c.execute("""
@@ -168,7 +168,7 @@ Você é a Bia, atendente virtual da Acme Demonstração, responsável por orien
       id, org_id, name, description, status, version, created_at, updated_at
     ) VALUES (
       "01a20b31-0000-7000-8000-000000000030", "01a20b31-0000-7000-8000-000000000001",
-      "Políticas e Horários", "Informações operacionais e regras de atendimento",
+      "Policies and Opening hours", "Operational information and service rules",
       "active", 1, ?, ?
     )
     """, (ts, ts))
@@ -182,9 +182,9 @@ Você é a Bia, atendente virtual da Acme Demonstração, responsável por orien
     INSERT INTO knowledge_items (
       id, org_id, group_id, title, content, tags_json, source_type, position, status, version, created_at, updated_at
     ) VALUES 
-      ("01a20b31-0000-7000-8000-000000000031", "01a20b31-0000-7000-8000-000000000001", "01a20b31-0000-7000-8000-000000000030", "Horário de Funcionamento", "Nosso horário de atendimento é de segunda a sexta-feira, das 8h às 18h.", ?, "manual", 0, "active", 1, ?, ?),
-      ("01a20b31-0000-7000-8000-000000000032", "01a20b31-0000-7000-8000-000000000001", "01a20b31-0000-7000-8000-000000000030", "Política de Trocas e Devoluções", "Trocas podem ser solicitadas em até 7 dias corridos após o recebimento do produto.", ?, "manual", 1, "active", 1, ?, ?)
-    """, (json.dumps(["horario", "suporte"]), ts, ts, json.dumps(["trocas", "politica"]), ts, ts))
+      ("01a20b31-0000-7000-8000-000000000031", "01a20b31-0000-7000-8000-000000000001", "01a20b31-0000-7000-8000-000000000030", "Opening hours", "We are open Monday to Friday, from 8 am to 6 pm.", ?, "manual", 0, "active", 1, ?, ?),
+      ("01a20b31-0000-7000-8000-000000000032", "01a20b31-0000-7000-8000-000000000001", "01a20b31-0000-7000-8000-000000000030", "Returns and exchanges policy", "Exchanges can be requested within 7 calendar days of receiving the product.", ?, "manual", 1, "active", 1, ?, ?)
+    """, (json.dumps(["hours", "support"]), ts, ts, json.dumps(["returns", "policy"]), ts, ts))
 
     c.execute("""
     INSERT INTO conversations (
@@ -198,13 +198,13 @@ Você é a Bia, atendente virtual da Acme Demonstração, responsável por orien
     INSERT INTO messages (
       id, org_id, conversation_id, direction, role, text, attachments_json, origin, created_at
     ) VALUES 
-      ("01a20b31-0000-7000-8000-000000000041", "01a20b31-0000-7000-8000-000000000001", "01a20b31-0000-7000-8000-000000000040", "in", "user", "Olá! Qual é o horário de atendimento?", "[]", "device", ?),
-      ("01a20b31-0000-7000-8000-000000000042", "01a20b31-0000-7000-8000-000000000001", "01a20b31-0000-7000-8000-000000000040", "out", "assistant", "Olá! Nosso horário de atendimento é de segunda a sexta-feira, das 8h às 18h. Posso ajudar com mais alguma dúvida?", "[]", "agent", ?)
+      ("01a20b31-0000-7000-8000-000000000041", "01a20b31-0000-7000-8000-000000000001", "01a20b31-0000-7000-8000-000000000040", "in", "user", "Hello! What are your opening hours?", "[]", "device", ?),
+      ("01a20b31-0000-7000-8000-000000000042", "01a20b31-0000-7000-8000-000000000001", "01a20b31-0000-7000-8000-000000000040", "out", "assistant", "Hello! We are open Monday to Friday, from 8 am to 6 pm. Can I help with anything else?", "[]", "agent", ?)
     """, (ts, ts + 5000))
 
     conn.commit()
     conn.close()
-    print(f"Banco de demonstração semeado com sucesso em {data_dir}")
+    print(f"Demo database seeded successfully in {data_dir}")
 
 if __name__ == "__main__":
     target = sys.argv[1] if len(sys.argv) > 1 else "/tmp/poph-baseline-demo"

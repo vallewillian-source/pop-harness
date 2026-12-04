@@ -15,7 +15,7 @@ change to a gate's wording (such as the one in HR-29a) changes nothing here, and
 only be measured with the real Jev.
 
 Usage:
-    python3 scripts/fake-jev.py --porta 18099
+    python3 scripts/fake-jev.py --port 18099
     # in another terminal:
     TYPESAFE_API_KEY=ficticia POPH_CONFIG=/tmp/jev/poph.toml \
         cargo run -p poph -- jev eval g1 tests/jev/g1.jsonl
@@ -253,10 +253,10 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Local fake Jev (systemone contract)")
-    parser.add_argument("--porta", type=int, default=18099)
+    parser.add_argument("--port", type=int, default=18099)
     args = parser.parse_args()
-    server = ThreadingHTTPServer(("127.0.0.1", args.porta), Handler)
-    print(f"Fake Jev at http://127.0.0.1:{args.porta} (Ctrl-C to stop)")
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print(f"Fake Jev at http://127.0.0.1:{args.port} (Ctrl-C to stop)")
     server.serve_forever()
 
 

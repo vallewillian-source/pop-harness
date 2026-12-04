@@ -17,30 +17,30 @@ export const SEARCH_GROUP_KEYS: Record<
 
 export type ScreenSearchable = { label: string; path: string; keywords?: string[] };
 
-export type CommandSearchable = { texto: string; descricao: string };
+export type CommandSearchable = { text: string; description: string };
 
 export type OptionSearch = {
-    chave: string;
+    key: string;
     group: GroupSearch;
     label: string;
     detail?: string;
-    destination: { tipo: "caminho"; path: string } | { tipo: "comando"; texto: string };
+    destination: { kind: "caminho"; path: string } | { kind: "comando"; text: string };
 };
 
 export function pophCommands(): CommandSearchable[] {
     return [
-        { texto: "poph serve", descricao: translate("shell.cmdServeDesc") },
-        { texto: "poph org list", descricao: translate("shell.cmdOrgListDesc") },
+        { text: "poph serve", description: translate("shell.cmdServeDesc") },
+        { text: "poph org list", description: translate("shell.cmdOrgListDesc") },
         {
-            texto: translate("shell.cmdOrgCreate"),
-            descricao: translate("shell.cmdOrgCreateDesc"),
+            text: translate("shell.cmdOrgCreate"),
+            description: translate("shell.cmdOrgCreateDesc"),
         },
-        { texto: "poph doctor", descricao: translate("shell.cmdDoctorDesc") },
+        { text: "poph doctor", description: translate("shell.cmdDoctorDesc") },
     ];
 }
 
-export function normaliseSearch(texto: string): string {
-    return texto
+export function normaliseSearch(text: string): string {
+    return text
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
         .toLowerCase()
@@ -65,35 +65,35 @@ export function searchEverything(
     const target = normaliseSearch(term);
     if (target === "") return [];
     const home = (...texts: string[]) =>
-        texts.some((texto) => normaliseSearch(texto).includes(target));
+        texts.some((text) => normaliseSearch(text).includes(target));
 
     const options: OptionSearch[] = [];
     for (const org of filterOrgs(orgs, term)) {
         options.push({
-            chave: `org-${org.id}`,
+            key: `org-${org.id}`,
             group: "orgs",
             label: org.name,
             detail: org.slug,
-            destination: { tipo: "caminho", path: `/orgs/${org.id}` },
+            destination: { kind: "caminho", path: `/orgs/${org.id}` },
         });
     }
     for (const view of screens) {
         if (!home(view.label, ...(view.keywords ?? []))) continue;
         options.push({
-            chave: `tela-${view.path}`,
+            key: `tela-${view.path}`,
             group: "screens",
             label: view.label,
-            destination: { tipo: "caminho", path: view.path },
+            destination: { kind: "caminho", path: view.path },
         });
     }
     for (const command of commands) {
-        if (!home(command.texto, command.descricao)) continue;
+        if (!home(command.text, command.description)) continue;
         options.push({
-            chave: `comando-${command.texto}`,
+            key: `comando-${command.text}`,
             group: "commands",
-            label: command.texto,
-            detail: command.descricao,
-            destination: { tipo: "comando", texto: command.texto },
+            label: command.text,
+            detail: command.description,
+            destination: { kind: "comando", text: command.text },
         });
     }
     return options;

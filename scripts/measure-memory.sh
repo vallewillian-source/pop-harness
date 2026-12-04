@@ -75,30 +75,30 @@ SEED_MS=$(( (SEED_END - SEED_START) / 1000000 ))
 
 CONFIG="$DIR/poph.toml"
 {
-    echo "[servidor]"
-    echo "endereco = \"127.0.0.1\""
-    echo "porta = $PORT_SERVE"
+    echo "[server]"
+    echo "address = \"127.0.0.1\""
+    echo "port = $PORT_SERVE"
     echo ""
-    echo "[dados]"
-    echo "diretorio = \"$DIR/dados\""
+    echo "[data]"
+    echo "directory = \"$DIR/dados\""
     echo ""
     echo "[log]"
-    echo "nivel = \"info\""
-    echo "formato = \"legivel\""
+    echo "level = \"info\""
+    echo "format = \"readable\""
     if [ "$MODE" != off ]; then
         echo ""
         echo "[matrix]"
-        echo "habilitado = true"
+        echo "enabled = true"
         echo "homeserver_url = \"$HOMESERVER_URL\""
         echo "server_name = \"$SERVER_NAME\""
-        echo "prefixo = \"ph\""
+        echo "prefix = \"ph\""
     fi
 } >"$CONFIG"
 
 FAKE_PID=""
 if [ "$MODE" != real ]; then
     MX30_AS_TOKEN="$AS_TOKEN" python3 -I "$(pwd)/scripts/memory-measurement/fake_synapse.py" \
-        --porta "$PORT_FAKE" >"$ROOT/logs/falso-$MODE-$ROOMS-$MESSAGES-$ROUND.log" 2>&1 &
+        --port "$PORT_FAKE" >"$ROOT/logs/falso-$MODE-$ROOMS-$MESSAGES-$ROUND.log" 2>&1 &
     FAKE_PID=$!
     for _ in $(seq 1 50); do
         curl -fsS "http://127.0.0.1:$PORT_FAKE/_fake/estatisticas" >/dev/null 2>&1 && break
@@ -116,7 +116,7 @@ stats() {
 
 mirrored_messages() {
     curl -fsS "http://127.0.0.1:$PORT_SERVE/metrics" 2>/dev/null \
-        | awk '/^poph_matrix_mensagens_espelhadas_total/ {print $2; exit}' || true
+        | awk '/^poph_matrix_mirrored_messages_total/ {print $2; exit}' || true
 }
 
 rss_kb() { awk '/^VmRSS:/ {print $2}' "/proc/$1/status" 2>/dev/null || echo 0; }

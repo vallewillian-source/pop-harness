@@ -10,49 +10,49 @@ use utoipa::ToSchema;
 
 use crate::state::ServerState;
 
-#[doc = " Resposta do `/healthz`."]
+#[doc = " `/healthz` response."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct HealthJson {
-    #[doc = " `ok` quando os bancos respondem; `degraded` quando não."]
+    #[doc = " `ok` when the databases answer; `degraded` when they do not."]
     pub status: String,
-    #[doc = " Versão do binário."]
+    #[doc = " Binary version."]
     pub version: String,
-    #[doc = " Segundos desde a subida."]
+    #[doc = " Seconds since start."]
     pub uptime_seconds: u64,
-    #[doc = " Versão de esquema de cada banco."]
+    #[doc = " Schema version of each database."]
     pub databases: DatabaseVersions,
-    #[doc = " Nome desta instância no `cluster.toml` (HR-50b-2). Ausente no modo instância única."]
+    #[doc = " Name of this instance in `cluster.toml` (HR-50b-2). Absent in single-instance mode."]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instance_id: Option<String>,
-    #[doc = " Impressão digital do **mapa** do cluster em uso, sem a instância local (HR-50b-2): é o valor"]
-    #[doc = " que duas instâncias comparam entre si. Ausente no modo instância única."]
+    #[doc = " Fingerprint of the **cluster map** in use, without the local instance (HR-50b-2): it is the value"]
+    #[doc = " two instances compare with each other. Absent in single-instance mode."]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cluster_map_fingerprint: Option<String>,
 }
 
-#[doc = " Versões de esquema lidas do disco."]
+#[doc = " Schema versions read from disk."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = VersaoBancos)]
+#[schema(as = DatabasesVersion)]
 pub struct DatabaseVersions {
-    #[doc = " Versão do `harness.db`."]
+    #[doc = " Version of `harness.db`."]
     pub harness: u32,
-    #[doc = " Versão do `rag.db`."]
+    #[doc = " Version of `rag.db`."]
     pub rag: u32,
 }
 
-#[doc = " Resumo de métricas (forma JSON; o `/metrics` devolve texto Prometheus)."]
+#[doc = " Metrics summary (JSON form; `/metrics` returns Prometheus text)."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[schema(as = MetricasJson)]
+#[schema(as = MetricsJson)]
 pub struct MetricsJson {
-    #[doc = " RAM residente do processo, em bytes."]
+    #[doc = " Resident RAM of the process, in bytes."]
     pub memory_bytes: i64,
-    #[doc = " Turnos esperando na fila de entrada."]
+    #[doc = " Turns waiting in the input queue."]
     pub queued_turns: i64,
-    #[doc = " Mensagens esperando envio."]
+    #[doc = " Messages waiting to be sent."]
     pub queued_outbox: i64,
-    #[doc = " Agentes com configuração carregada na memória."]
+    #[doc = " Agents with configuration loaded in memory."]
     pub loaded_agents: i64,
-    #[doc = " Segundos desde a subida."]
+    #[doc = " Seconds since start."]
     pub uptime_seconds: u64,
 }
 
@@ -60,11 +60,11 @@ pub struct MetricsJson {
 #[utoipa::path(
     get,
     path = "/healthz",
-    tag = "operacao",
-    operation_id = "operacao_healthz",
+    tag = "operation",
+    operation_id = "operation_healthz",
     responses(
-        (status = 200, description = "Servidor e bancos ok", body = HealthJson),
-        (status = 503, description = "Banco indisponível", body = HealthJson)
+        (status = 200, description = "Server and databases ok", body = HealthJson),
+        (status = 503, description = "Database unavailable", body = HealthJson)
     )
 )]
 pub async fn healthz(State(state): State<ServerState>) -> Response {
@@ -88,7 +88,7 @@ pub async fn healthz(State(state): State<ServerState>) -> Response {
     };
     let body = HealthJson {
         status: if database_ok { "ok" } else { "degraded" }.to_owned(),
-        version: crate::VERSAO.to_owned(),
+        version: crate::VERSION.to_owned(),
         uptime_seconds: seconds_up(&state),
         databases: DatabaseVersions { harness, rag },
         instance_id,
@@ -102,13 +102,13 @@ pub async fn healthz(State(state): State<ServerState>) -> Response {
     (status, Json(body)).into_response()
 }
 
-#[doc = " `GET /metrics` (texto de exposição do Prometheus)."]
+#[doc = " `GET /metrics` (Prometheus exposition text)."]
 #[utoipa::path(
     get,
     path = "/metrics",
-    tag = "operacao",
-    operation_id = "operacao_metrics",
-    responses((status = 200, description = "Métricas em texto Prometheus", body = String))
+    tag = "operation",
+    operation_id = "operation_metrics",
+    responses((status = 200, description = "Metrics in Prometheus text", body = String))
 )]
 pub async fn metrics(State(state): State<ServerState>) -> Response {
     refresh_meters(&state);
@@ -124,26 +124,26 @@ pub async fn metrics(State(state): State<ServerState>) -> Response {
         .into_response()
 }
 
-#[doc = " `GET /openapi.json` — o mesmo documento que está em `/admin/v1/openapi.json`."]
+#[doc = " `GET /openapi.json` — the same document as `/admin/v1/openapi.json`."]
 #[utoipa::path(
     get,
     path = "/openapi.json",
-    tag = "operacao",
-    operation_id = "operacao_openapi",
-    responses((status = 200, description = "Documento OpenAPI 3.1", body = Object))
+    tag = "operation",
+    operation_id = "operation_openapi",
+    responses((status = 200, description = "OpenAPI 3.1 document", body = Object))
 )]
 pub async fn openapi() -> Response {
     let document = super::document();
     let json = serde_json::to_value(&document).unwrap_or_else(|error| {
-        tracing::error!(error = %error, "falha ao serializar o OpenAPI");
-        serde_json::json!({ "erro": "não consegui serializar o OpenAPI" })
+        tracing::error!(error = %error, "failed to serialize the OpenAPI");
+        serde_json::json!({ "error": "could not serialize the OpenAPI" })
     });
     (StatusCode::OK, Json(json)).into_response()
 }
 
 fn refresh_meters(state: &ServerState) {
-    if let Some(fluxos) = state.flow_metrics() {
-        fluxos.sync_cache(state.flow_cache.metrics());
+    if let Some(flows) = state.flow_metrics() {
+        flows.sync_cache(state.flow_cache.metrics());
     }
     state
         .metrics
@@ -163,7 +163,7 @@ fn refresh_meters(state: &ServerState) {
     for org in all_orgs(state) {
         match state.store.inbox().count_pending(org) {
             Ok(count) => pending_entry += count as i64,
-            Err(error) => tracing::warn!(error = %error, "métrica: não contei a entrada"),
+            Err(error) => tracing::warn!(error = %error, "metric: did not count the input"),
         }
         match state
             .store
@@ -171,7 +171,7 @@ fn refresh_meters(state: &ServerState) {
             .count_by_state(org, OutboxState::Pending)
         {
             Ok(count) => pending_output += count as i64,
-            Err(error) => tracing::warn!(error = %error, "métrica: não contei a saída"),
+            Err(error) => tracing::warn!(error = %error, "metric: did not count the output"),
         }
     }
     state.metrics.turn_queue.set(pending_entry);
@@ -197,7 +197,7 @@ fn all_orgs(state: &ServerState) -> Vec<poph_types::OrgId> {
                 }
             }
             Err(error) => {
-                tracing::warn!(error = %error, "métrica: não listei as orgs");
+                tracing::warn!(error = %error, "metric: did not list the orgs");
                 break;
             }
         }

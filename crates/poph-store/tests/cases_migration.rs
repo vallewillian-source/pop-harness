@@ -7,15 +7,15 @@ use poph_store::{HARNESS_MIGRATIONS, Store, file_version, harness_target_version
 use poph_types::{ClosedBy, EventActor, RecordEventKind, RecordId, RecordStatus};
 use rusqlite::Connection;
 
-const MIGRATION: &str = "0012_fichas_e_eventos";
+const MIGRATION: &str = "0012_cases_and_events";
 
 fn folder_new(label: &str) -> PathBuf {
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let folder =
-        std::env::temp_dir().join(format!("poph-fichas-{label}-{}-{n}", std::process::id()));
+        std::env::temp_dir().join(format!("poph-cases-{label}-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).expect("cria a pasta do teste");
+    fs::create_dir_all(&folder).expect("creates the test folder");
     folder
 }
 
@@ -23,11 +23,11 @@ fn index_of_migration() -> usize {
     HARNESS_MIGRATIONS
         .iter()
         .position(|migration| migration.name == MIGRATION)
-        .expect("a migração das Fichas está registrada em MIGRACOES_HARNESS")
+        .expect("the Case migration is registered in MIGRACOES_HARNESS")
 }
 
 fn connection(path: &std::path::Path) -> Connection {
-    let conn = Connection::open(path).expect("abre o banco para conferir");
+    let conn = Connection::open(path).expect("opens the database to check");
     conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2000;")
         .expect("pragmas");
     conn
@@ -47,11 +47,11 @@ fn seed_org_and_agent(conn: &Connection, label: &str) -> (String, String) {
         rusqlite::params![
             agent,
             org,
-            format!("Agente {label}"),
-            format!("agente-{label}")
+            format!("Agent {label}"),
+            format!("agent-{label}")
         ],
     )
-    .expect("agente");
+    .expect("agent");
     (org, agent)
 }
 
@@ -79,14 +79,14 @@ fn seed_conversation(
             updated_at
         ],
     )
-    .expect("conversa");
+    .expect("conversation");
     conversation
 }
 
 fn seed_message(conn: &Connection, org: &str, conversation: &str, created_at: i64) {
     conn.execute(
         "INSERT INTO messages (id, org_id, conversation_id, direction, role, text, created_at)
-         VALUES (?1, ?2, ?3, 'in', 'user', 'oi', ?4)",
+         VALUES (?1, ?2, ?3, 'in', 'user', 'hi', ?4)",
         rusqlite::params![
             uuid::Uuid::now_v7().to_string(),
             org,
@@ -94,7 +94,7 @@ fn seed_message(conn: &Connection, org: &str, conversation: &str, created_at: i6
             created_at
         ],
     )
-    .expect("mensagem");
+    .expect("message");
 }
 
 struct DatabaseOld {
@@ -109,7 +109,7 @@ impl DatabaseOld {
         let before = index_of_migration();
         let mut conversations = Vec::new();
         {
-            let conn = Connection::open(&harness).expect("abre o banco antigo");
+            let conn = Connection::open(&harness).expect("opens the old database");
             migrate(
                 &conn,
                 "harness.db",
@@ -117,7 +117,7 @@ impl DatabaseOld {
                 &HARNESS_MIGRATIONS[..before],
                 1,
             )
-            .expect("migra até a versão anterior");
+            .expect("migrates up to the previous version");
             conn.execute_batch("PRAGMA foreign_keys = ON;")
                 .expect("pragma");
 
@@ -171,11 +171,11 @@ impl DatabaseOld {
             );
 
             for (scenario, id, org) in [
-                ("aberta", &opened, &org_a),
-                ("transferida", &transferred, &org_a),
-                ("fechada", &closed, &org_a),
-                ("fechada-sem-mensagem", &closed_empty, &org_a),
-                ("outra-org", &of_other_org, &org_b),
+                ("open", &opened, &org_a),
+                ("transferred", &transferred, &org_a),
+                ("closed", &closed, &org_a),
+                ("closed-without-message", &closed_empty, &org_a),
+                ("other-org", &of_other_org, &org_b),
             ] {
                 conversations.push((scenario.to_owned(), id.clone(), org.clone()));
             }
@@ -194,8 +194,8 @@ impl DatabaseOld {
         &self
             .conversations
             .iter()
-            .find(|(nome, _, _)| nome == scenario)
-            .expect("cenário semeado")
+            .find(|(name, _, _)| name == scenario)
+            .expect("seeded scenario")
             .1
     }
 }
@@ -209,108 +209,108 @@ impl Drop for DatabaseOld {
 struct CaseStored {
     id: String,
     status: String,
-    aberta_em: i64,
-    fechada_em: Option<i64>,
-    fechada_por: Option<String>,
-    fechada_motivo: Option<String>,
+    opened_at: i64,
+    closed_at: Option<i64>,
+    closed_by: Option<String>,
+    closed_reason: Option<String>,
     agent_id: String,
-    canal: String,
-    peer_externo: Option<String>,
+    channel: String,
+    external_peer: Option<String>,
     version: i64,
 }
 
 fn case_of_conversation(conn: &Connection, conversation: &str) -> CaseStored {
     conn.query_row(
-        "SELECT id, status, aberta_em, fechada_em, fechada_por, fechada_motivo, agent_id, canal,
-                peer_externo, version
-           FROM fichas WHERE conversation_id = ?1",
+        "SELECT id, status, opened_at, closed_at, closed_by, closed_reason, agent_id, channel,
+                external_peer, version
+           FROM cases WHERE conversation_id = ?1",
         [conversation],
         |row| {
             Ok(CaseStored {
                 id: row.get(0)?,
                 status: row.get(1)?,
-                aberta_em: row.get(2)?,
-                fechada_em: row.get(3)?,
-                fechada_por: row.get(4)?,
-                fechada_motivo: row.get(5)?,
+                opened_at: row.get(2)?,
+                closed_at: row.get(3)?,
+                closed_by: row.get(4)?,
+                closed_reason: row.get(5)?,
                 agent_id: row.get(6)?,
-                canal: row.get(7)?,
-                peer_externo: row.get(8)?,
+                channel: row.get(7)?,
+                external_peer: row.get(8)?,
                 version: row.get(9)?,
             })
         },
     )
-    .expect("a conversa tem Ficha")
+    .expect("the conversation has a case")
 }
 
 fn count_rows(conn: &Connection, sql: &str) -> i64 {
-    conn.query_row(sql, [], |row| row.get(0)).expect("conta")
+    conn.query_row(sql, [], |row| row.get(0)).expect("counts")
 }
 
 #[test]
 fn migration_creates_two_tables_with_combined_indexes() {
-    let folder = folder_new("esquema");
+    let folder = folder_new("schema");
     let harness = folder.join("harness.db");
-    let store = Store::open_at(&harness, &folder.join("rag.db")).expect("abre e migra");
+    let store = Store::open_at(&harness, &folder.join("rag.db")).expect("opens and migrates");
 
-    for table in ["fichas", "ficha_eventos"] {
+    for table in ["cases", "case_events"] {
         assert!(
-            store.tables().expect("tabelas").iter().any(|t| t == table),
-            "tabela {table} não foi criada"
+            store.tables().expect("tables").iter().any(|t| t == table),
+            "table {table} was not created"
         );
     }
     assert_eq!(
-        file_version(&harness).expect("versão"),
+        file_version(&harness).expect("version"),
         Some(harness_target_version())
     );
 
-    let columns = store.columns("fichas").expect("colunas de fichas");
+    let columns = store.columns("cases").expect("case columns");
     for expected in [
         "id",
         "org_id",
         "conversation_id",
         "agent_id",
-        "canal",
-        "peer_externo",
+        "channel",
+        "external_peer",
         "status",
-        "aberta_em",
-        "fechada_em",
-        "fechada_por",
-        "fechada_motivo",
+        "opened_at",
+        "closed_at",
+        "closed_by",
+        "closed_reason",
         "version",
     ] {
         assert!(
             columns.iter().any(|column| column == expected),
-            "fichas sem a coluna {expected}; tem {columns:?}"
+            "cases without column {expected}; they have {columns:?}"
         );
     }
-    let columns = store.columns("ficha_eventos").expect("colunas de eventos");
+    let columns = store.columns("case_events").expect("event columns");
     for expected in [
         "id",
         "org_id",
-        "ficha_id",
-        "execucao_id",
+        "case_id",
+        "execution_id",
         "seq",
-        "tipo",
-        "ator_tipo",
-        "ator_ref",
+        "kind",
+        "actor_kind",
+        "actor_ref",
         "payload_json",
-        "chave_idempotencia",
+        "idempotency_key",
         "created_at",
     ] {
         assert!(
             columns.iter().any(|column| column == expected),
-            "ficha_eventos sem a coluna {expected}; tem {columns:?}"
+            "case_events without column {expected}; it has {columns:?}"
         );
     }
 
     let conn = connection(&harness);
     for index in [
-        "ux_fichas_conversa",
-        "ix_fichas_org_status",
-        "ux_fichas_org_id",
-        "ux_ficha_eventos_seq",
-        "ux_ficha_eventos_idem",
+        "ux_cases_conversation",
+        "ix_cases_org_status",
+        "ux_cases_org_id",
+        "ux_case_events_seq",
+        "ux_case_events_idem",
     ] {
         let exists = count_rows(
             &conn,
@@ -318,7 +318,7 @@ fn migration_creates_two_tables_with_combined_indexes() {
                 "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = '{index}'"
             ),
         );
-        assert_eq!(exists, 1, "índice {index} não foi criado");
+        assert_eq!(exists, 1, "index {index} was not created");
     }
 }
 
@@ -326,95 +326,96 @@ fn migration_creates_two_tables_with_combined_indexes() {
 fn backfill_creates_exactly_one_case_per_conversation() {
     let database = DatabaseOld::build("backfill");
     let harness = database.harness();
-    let store = Store::open_at(&harness, &database.folder.join("rag.db")).expect("abre e migra");
+    let store =
+        Store::open_at(&harness, &database.folder.join("rag.db")).expect("opens and migrates");
     assert_eq!(
-        file_version(&harness).expect("versão"),
+        file_version(&harness).expect("version"),
         Some(harness_target_version())
     );
     let conn = connection(&harness);
 
     assert_eq!(
-        count_rows(&conn, "SELECT count(*) FROM fichas"),
+        count_rows(&conn, "SELECT count(*) FROM cases"),
         count_rows(&conn, "SELECT count(*) FROM conversations"),
-        "o backfill tem que criar uma Ficha para cada conversa"
+        "the backfill must create a case for every conversation"
     );
     assert_eq!(
         count_rows(
             &conn,
             "SELECT count(*) FROM conversations c
-              WHERE NOT EXISTS (SELECT 1 FROM fichas f WHERE f.conversation_id = c.id)"
+              WHERE NOT EXISTS (SELECT 1 FROM cases f WHERE f.conversation_id = c.id)"
         ),
         0,
-        "sobrou conversa sem Ficha"
+        "a conversation was left without a case"
     );
     assert_eq!(
         count_rows(
             &conn,
-            "SELECT count(*) FROM (SELECT conversation_id FROM fichas
+            "SELECT count(*) FROM (SELECT conversation_id FROM cases
                 WHERE conversation_id IS NOT NULL
                 GROUP BY conversation_id HAVING count(*) > 1)"
         ),
         0,
-        "alguma conversa ficou com duas Fichas"
+        "some conversation ended up with two cases"
     );
 
     for (scenario, created_at) in [
-        ("aberta", 1_000),
-        ("transferida", 2_000),
-        ("outra-org", 5_000),
+        ("open", 1_000),
+        ("transferred", 2_000),
+        ("other-org", 5_000),
     ] {
         let case = case_of_conversation(&conn, database.id(scenario));
         assert_eq!(
-            case.status.parse::<RecordStatus>().expect("status válido"),
+            case.status.parse::<RecordStatus>().expect("valid status"),
             RecordStatus::Open,
-            "{scenario} deveria ficar aberta"
+            "{scenario} should stay open"
         );
         assert_eq!(
-            case.aberta_em, created_at,
-            "{scenario}: aberta_em é a criação da conversa"
+            case.opened_at, created_at,
+            "{scenario}: opened_at is the conversation creation"
         );
-        assert_eq!(case.fechada_em, None, "{scenario} não pode ter fechamento");
-        assert_eq!(case.fechada_por, None);
-        assert_eq!(case.canal, "whatsapp");
+        assert_eq!(case.closed_at, None, "{scenario} cannot have a closing");
+        assert_eq!(case.closed_by, None);
+        assert_eq!(case.channel, "whatsapp");
         assert_eq!(case.version, 1);
         assert!(
             !case.agent_id.is_empty(),
-            "{scenario} sem o agente do atendimento"
+            "{scenario} without the interaction agent"
         );
     }
 
-    for scenario in ["fechada", "fechada-sem-mensagem"] {
+    for scenario in ["closed", "closed-without-message"] {
         let case = case_of_conversation(&conn, database.id(scenario));
         assert_eq!(
-            case.status.parse::<RecordStatus>().expect("status válido"),
+            case.status.parse::<RecordStatus>().expect("valid status"),
             RecordStatus::Closed,
-            "{scenario} deveria ficar fechada"
+            "{scenario} should stay closed"
         );
         assert_eq!(
-            case.fechada_por.as_deref(),
+            case.closed_by.as_deref(),
             Some(ClosedBy::Migration.as_text())
         );
         assert_eq!(
-            case.fechada_em,
-            Some(if scenario == "fechada" { 3_900 } else { 4_050 }),
-            "fechada_em é o último instante conhecido da conversa"
+            case.closed_at,
+            Some(if scenario == "closed" { 3_900 } else { 4_050 }),
+            "closed_at is the last known instant of the conversation"
         );
         assert!(
-            case.fechada_motivo
+            case.closed_reason
                 .as_deref()
-                .is_some_and(|motivo| !motivo.is_empty()),
-            "{scenario} fechada sem motivo"
+                .is_some_and(|reason| !reason.is_empty()),
+            "{scenario} closed without a reason"
         );
     }
 
     assert_eq!(
-        case_of_conversation(&conn, database.id("aberta"))
-            .peer_externo
+        case_of_conversation(&conn, database.id("open"))
+            .external_peer
             .as_deref(),
         Some("5521900000001")
     );
     assert_eq!(
-        case_of_conversation(&conn, database.id("fechada-sem-mensagem")).peer_externo,
+        case_of_conversation(&conn, database.id("closed-without-message")).external_peer,
         None
     );
 
@@ -422,13 +423,13 @@ fn backfill_creates_exactly_one_case_per_conversation() {
         let case = case_of_conversation(&conn, conversation);
         case.id
             .parse::<RecordId>()
-            .unwrap_or_else(|error| panic!("id de Ficha inválido no backfill: {error}"));
+            .unwrap_or_else(|error| panic!("invalid case id in the backfill: {error}"));
     }
 
     assert_eq!(
         count_rows(&conn, "SELECT count(*) FROM messages"),
         3,
-        "o backfill não pode criar nem apagar mensagem"
+        "the backfill cannot create or delete a message"
     );
 
     drop(store);
@@ -436,71 +437,74 @@ fn backfill_creates_exactly_one_case_per_conversation() {
 
 #[test]
 fn running_migration_again_does_nothing() {
-    let database = DatabaseOld::build("idempotente");
+    let database = DatabaseOld::build("idempotent");
     let store = Store::open_at(&database.harness(), &database.folder.join("rag.db")).expect("abre");
     let before = {
         let conn = connection(&database.harness());
-        count_rows(&conn, "SELECT count(*) FROM fichas")
+        count_rows(&conn, "SELECT count(*) FROM cases")
     };
 
-    let reports = store.migrate().expect("migra de novo");
+    let reports = store.migrate().expect("migrates again");
     assert!(reports.already_up_to_date(), "{reports:?}");
 
     let conn = connection(&database.harness());
-    assert_eq!(count_rows(&conn, "SELECT count(*) FROM fichas"), before);
+    assert_eq!(count_rows(&conn, "SELECT count(*) FROM cases"), before);
 
     let sql = HARNESS_MIGRATIONS[index_of_migration()].sql;
     let beginning = sql
-        .find("INSERT INTO fichas")
-        .expect("o backfill está na migração");
+        .find("INSERT INTO cases")
+        .expect("the backfill is in the migration");
     conn.execute_batch(&sql[beginning..])
-        .expect("repetir o backfill não pode falhar");
-    assert_eq!(count_rows(&conn, "SELECT count(*) FROM fichas"), before);
+        .expect("repeating the backfill cannot fail");
+    assert_eq!(count_rows(&conn, "SELECT count(*) FROM cases"), before);
 }
 
 #[test]
 fn database_refuses_two_cases_for_same_conversation() {
-    let database = DatabaseOld::build("unica");
+    let database = DatabaseOld::build("single");
     let _store =
         Store::open_at(&database.harness(), &database.folder.join("rag.db")).expect("abre");
     let conn = connection(&database.harness());
-    let conversation = database.id("aberta");
+    let conversation = database.id("open");
     let org: String = conn
         .query_row(
             "SELECT org_id FROM conversations WHERE id = ?1",
             [conversation],
             |row| row.get(0),
         )
-        .expect("org da conversa");
+        .expect("conversation org");
 
     let error = conn
         .execute(
-            "INSERT INTO fichas (id, org_id, conversation_id, agent_id, canal, status, aberta_em)
+            "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, status, opened_at)
              VALUES (?1, ?2, ?3, 'ag', 'whatsapp', 'open', 1)",
             rusqlite::params![uuid::Uuid::now_v7().to_string(), org, conversation],
         )
-        .expect_err("a segunda Ficha da mesma conversa tem que ser recusada");
+        .expect_err("the second case of the same conversation must be refused");
     assert!(
         error.to_string().contains("UNIQUE"),
-        "erro inesperado: {error}"
+        "unexpected error: {error}"
     );
 
     conn.execute("DELETE FROM conversations WHERE id = ?1", [conversation])
-        .expect("apaga a conversa");
+        .expect("deletes the conversation");
     let without_owner: i64 = conn
         .query_row(
-            "SELECT count(*) FROM fichas WHERE conversation_id IS NULL",
+            "SELECT count(*) FROM cases WHERE conversation_id IS NULL",
             [],
             |row| row.get(0),
         )
-        .expect("conta");
-    assert_eq!(without_owner, 1, "a Ficha sobrevive à conversa apagada");
+        .expect("counts");
+    assert_eq!(
+        without_owner, 1,
+        "the case survives the deleted conversation"
+    );
     conn.execute(
-        "INSERT INTO fichas (id, org_id, conversation_id, agent_id, canal, status, aberta_em)
+        "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, status, opened_at)
          VALUES (?1, ?2, NULL, 'ag', 'whatsapp', 'open', 2)",
         rusqlite::params![uuid::Uuid::now_v7().to_string(), org],
     )
-    .expect("duas Fichas sem conversa não colidem");
+    .expect("two cases without a conversation do not collide");
 }
 
 #[test]
@@ -513,52 +517,52 @@ fn database_refuses_case_with_incoherent_status_and_closing() {
         .query_row("SELECT org_id FROM conversations LIMIT 1", [], |row| {
             row.get(0)
         })
-        .expect("org da conversa semeada");
+        .expect("org of the seeded conversation");
 
-    let inserir = |status: &str, fechada_em: Option<i64>, fechada_por: Option<&str>| {
+    let inserir = |status: &str, closed_at: Option<i64>, closed_by: Option<&str>| {
         conn.execute(
-            "INSERT INTO fichas (id, org_id, conversation_id, agent_id, canal, status, aberta_em,
-                                 fechada_em, fechada_por)
+            "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, status, opened_at,
+                                 closed_at, closed_by)
              VALUES (?1, ?2, NULL, 'ag', 'whatsapp', ?3, 1, ?4, ?5)",
             rusqlite::params![
                 uuid::Uuid::now_v7().to_string(),
                 org,
                 status,
-                fechada_em,
-                fechada_por
+                closed_at,
+                closed_by
             ],
         )
     };
 
     assert!(
-        inserir("closed", None, Some("agente")).is_err(),
-        "fechada sem instante de fechamento"
+        inserir("closed", None, Some("agent")).is_err(),
+        "closed without a closing instant"
     );
     assert!(
         inserir("closed", Some(10), None).is_err(),
-        "fechada sem autor do fechamento"
+        "closed without a closing author"
     );
     assert!(
-        inserir("open", Some(10), Some("agente")).is_err(),
-        "aberta com fechamento"
+        inserir("open", Some(10), Some("agent")).is_err(),
+        "open with a closing"
     );
     assert!(
-        inserir("aberto", None, None).is_err(),
-        "status fora da lista"
+        inserir("opened", None, None).is_err(),
+        "status outside the list"
     );
     assert!(
-        inserir("closed", Some(10), Some("cliente_qualquer")).is_err(),
-        "autor fora da lista"
+        inserir("closed", Some(10), Some("any_customer")).is_err(),
+        "author outside the list"
     );
     assert!(
-        inserir("closed", Some(10), Some("migracao")).is_ok(),
-        "o par coerente é aceito"
+        inserir("closed", Some(10), Some("migration")).is_ok(),
+        "the coherent pair is accepted"
     );
 }
 
 #[test]
 fn database_refuses_event_with_text_outside_list_and_across_orgs() {
-    let database = DatabaseOld::build("contexto");
+    let database = DatabaseOld::build("context");
     let _store =
         Store::open_at(&database.harness(), &database.folder.join("rag.db")).expect("abre");
     let conn = connection(&database.harness());
@@ -566,62 +570,62 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
         .query_row("SELECT org_id FROM conversations LIMIT 1", [], |row| {
             row.get(0)
         })
-        .expect("org da conversa semeada");
+        .expect("org of the seeded conversation");
 
-    let evento = |case: &str, seq: i64, tipo: &str, actor: &str, chave: Option<&str>| {
+    let event = |case: &str, seq: i64, kind: &str, actor: &str, key: Option<&str>| {
         conn.execute(
-            "INSERT INTO ficha_eventos
-                (id, org_id, ficha_id, seq, tipo, ator_tipo, chave_idempotencia, created_at)
+            "INSERT INTO case_events
+                (id, org_id, case_id, seq, kind, actor_kind, idempotency_key, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
             rusqlite::params![
                 uuid::Uuid::now_v7().to_string(),
                 org,
                 case,
                 seq,
-                tipo,
+                kind,
                 actor,
-                chave
+                key
             ],
         )
     };
 
-    let case = database.id("aberta").to_owned();
+    let case = database.id("open").to_owned();
     let case = case_of_conversation(&conn, &case).id;
 
     let mut seq = 1;
-    for tipo in RecordEventKind::ALL {
+    for kind in RecordEventKind::ALL {
         for actor in EventActor::ALL {
-            evento(&case, seq, tipo.as_text(), actor.as_text(), None)
-                .unwrap_or_else(|error| panic!("{tipo}/{actor} recusado pelo banco: {error}"));
+            event(&case, seq, kind.as_text(), actor.as_text(), None)
+                .unwrap_or_else(|error| panic!("{kind}/{actor} refused by the database: {error}"));
             seq += 1;
         }
     }
     assert!(
-        evento(&case, seq, "tipo_inventado", "sistema", None).is_err(),
-        "tipo fora da lista tem que ser recusado"
+        event(&case, seq, "invented_kind", "system", None).is_err(),
+        "kind outside the list must be refused"
     );
     assert!(
-        evento(&case, seq + 1, "ficha_aberta", "operador", None).is_err(),
-        "ator fora da lista tem que ser recusado"
+        event(&case, seq + 1, "case_opened", "operator", None).is_err(),
+        "actor outside the list must be refused"
     );
     assert!(
-        evento(&case, seq + 2, "ficha_aberta", "cliente", None).is_err(),
-        "o cliente não assina evento da Ficha"
+        event(&case, seq + 2, "case_opened", "customer", None).is_err(),
+        "the customer does not sign a case event"
     );
 
     let repeated_value = seq - 1;
     assert!(
-        evento(&case, repeated_value, "ficha_aberta", "sistema", None).is_err(),
-        "seq repetida na mesma Ficha tem que ser recusada"
+        event(&case, repeated_value, "case_opened", "system", None).is_err(),
+        "a repeated seq in the same case must be refused"
     );
 
-    assert!(evento(&case, seq + 10, "ficha_aberta", "sistema", Some("k1")).is_ok());
+    assert!(event(&case, seq + 10, "case_opened", "system", Some("k1")).is_ok());
     assert!(
-        evento(&case, seq + 11, "ficha_aberta", "sistema", Some("k1")).is_err(),
-        "chave de idempotência repetida tem que ser recusada"
+        event(&case, seq + 11, "case_opened", "system", Some("k1")).is_err(),
+        "a repeated idempotency key must be refused"
     );
-    assert!(evento(&case, seq + 12, "ficha_aberta", "sistema", None).is_ok());
-    assert!(evento(&case, seq + 13, "ficha_aberta", "sistema", None).is_ok());
+    assert!(event(&case, seq + 12, "case_opened", "system", None).is_ok());
+    assert!(event(&case, seq + 13, "case_opened", "system", None).is_ok());
 
     let other_org: String = conn
         .query_row(
@@ -629,17 +633,17 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
             [&org],
             |row| row.get(0),
         )
-        .expect("segunda org");
+        .expect("second org");
     let error = conn
         .execute(
-            "INSERT INTO ficha_eventos (id, org_id, ficha_id, seq, tipo, ator_tipo, created_at)
-             VALUES (?1, ?2, ?3, 9000, 'ficha_aberta', 'sistema', 1)",
+            "INSERT INTO case_events (id, org_id, case_id, seq, kind, actor_kind, created_at)
+             VALUES (?1, ?2, ?3, 9000, 'case_opened', 'system', 1)",
             rusqlite::params![uuid::Uuid::now_v7().to_string(), other_org, case],
         )
-        .expect_err("evento cruzando orgs tem que ser recusado pelo banco");
+        .expect_err("an event crossing orgs must be refused by the database");
     assert!(
         error.to_string().contains("FOREIGN KEY"),
-        "erro inesperado: {error}"
+        "unexpected error: {error}"
     );
 }
 
@@ -648,7 +652,7 @@ fn external_tenant_migration_applies_to_existing_database() {
     let folder = folder_new("external-tenant");
     let harness = folder.join("harness.db");
     {
-        let conn = Connection::open(&harness).expect("abre o banco antigo");
+        let conn = Connection::open(&harness).expect("opens the old database");
         migrate(
             &conn,
             "harness.db",
@@ -656,42 +660,42 @@ fn external_tenant_migration_applies_to_existing_database() {
             &HARNESS_MIGRATIONS[..HARNESS_MIGRATIONS.len() - 1],
             1,
         )
-        .expect("migra até a versão anterior");
+        .expect("migrates to the previous version");
         conn.execute(
             "INSERT INTO orgs (id, name, slug, created_at, updated_at)
-             VALUES ('org-antiga', 'Org antiga', 'org-antiga', 1, 1)",
+             VALUES ('org-old', 'Old org', 'org-old', 1, 1)",
             [],
         )
-        .expect("org anterior à migração");
+        .expect("org from before the migration");
     }
-    let conn = Connection::open(&harness).expect("abre o banco migrado");
+    let conn = Connection::open(&harness).expect("opens the migrated database");
     let report = migrate(&conn, "harness.db", &harness, HARNESS_MIGRATIONS, 2)
-        .expect("aplica a migração nova");
+        .expect("applies the new migration");
     assert_eq!(report.version_after, harness_target_version());
     let tenant: Option<String> = conn
         .query_row(
-            "SELECT external_tenant_id FROM orgs WHERE id = 'org-antiga'",
+            "SELECT external_tenant_id FROM orgs WHERE id = 'org-old'",
             [],
             |row| row.get(0),
         )
-        .expect("a coluna existe e a org antiga continua");
+        .expect("the column exists and the old org is still there");
     assert_eq!(tenant, None);
     conn.execute(
         "INSERT INTO orgs (id, name, slug, external_tenant_id, created_at, updated_at)
-         VALUES ('org-nova', 'Org nova', 'org-nova', 'acme', 1, 1)",
+         VALUES ('org-new', 'New org', 'org-new', 'acme', 1, 1)",
         [],
     )
-    .expect("org nova com identificador");
+    .expect("new org with identifier");
     let repeated = conn
         .execute(
             "INSERT INTO orgs (id, name, slug, external_tenant_id, created_at, updated_at)
-             VALUES ('org-repetida', 'Org repetida', 'org-repetida', 'acme', 1, 1)",
+             VALUES ('org-repeated', 'Repeated org', 'org-repeated', 'acme', 1, 1)",
             [],
         )
-        .expect_err("o índice único recusa identificador repetido");
+        .expect_err("the unique index refuses a repeated identifier");
     assert!(
         repeated.to_string().contains("UNIQUE"),
-        "erro inesperado: {repeated}"
+        "unexpected error: {repeated}"
     );
 }
 
@@ -701,18 +705,18 @@ fn events_survive_case_and_disappear_with_it() {
     let _store =
         Store::open_at(&database.harness(), &database.folder.join("rag.db")).expect("abre");
     let conn = connection(&database.harness());
-    let case = case_of_conversation(&conn, database.id("aberta"));
+    let case = case_of_conversation(&conn, database.id("open"));
     conn.execute(
-        "INSERT INTO ficha_eventos (id, org_id, ficha_id, seq, tipo, ator_tipo, created_at)
-         SELECT ?1, org_id, id, 1, 'ficha_aberta', 'sistema', 1 FROM fichas WHERE id = ?2",
+        "INSERT INTO case_events (id, org_id, case_id, seq, kind, actor_kind, created_at)
+         SELECT ?1, org_id, id, 1, 'case_opened', 'system', 1 FROM cases WHERE id = ?2",
         rusqlite::params![uuid::Uuid::now_v7().to_string(), case.id],
     )
-    .expect("evento");
-    conn.execute("DELETE FROM fichas WHERE id = ?1", [&case.id])
-        .expect("apaga a Ficha");
+    .expect("event");
+    conn.execute("DELETE FROM cases WHERE id = ?1", [&case.id])
+        .expect("deletes the case");
     assert_eq!(
-        count_rows(&conn, "SELECT count(*) FROM ficha_eventos"),
+        count_rows(&conn, "SELECT count(*) FROM case_events"),
         0,
-        "evento órfão ficou no banco"
+        "an orphan event was left in the database"
     );
 }

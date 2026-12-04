@@ -33,15 +33,15 @@ use clap::{Args, CommandFactory, Parser, Subcommand};
 #[command(
     name = "poph",
     version,
-    about = "POP Harness: motor de agentes multi-tenant",
+    about = "POP Harness: multi-tenant agent engine",
     arg_required_else_help = true
 )]
 struct Cli {
     #[arg(
         long,
         global = true,
-        value_name = "ARQUIVO",
-        help = "Arquivo de configuração TOML. Sem ele, usa POPH_CONFIG ou ./poph.toml, se existir"
+        value_name = "FILE",
+        help = "TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists"
     )]
     config: Option<PathBuf>,
 
@@ -49,14 +49,14 @@ struct Cli {
         long,
         global = true,
         value_name = "ORG",
-        help = "Org do contexto (id UUID v7 ou slug). Obrigatória nos comandos que mexem em dados de org"
+        help = "Context org (UUID v7 id or slug). Required by the commands that touch org data"
     )]
     org: Option<String>,
 
     #[arg(
         long,
         global = true,
-        help = "Opera direto no banco, sem servidor. Obrigatório em `org`, `token`, `category`, `department`, `kb` e `file` enquanto o modo com servidor não existe"
+        help = "Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist"
     )]
     offline: bool,
 
@@ -68,111 +68,111 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     #[command(
-        about = "Confere o ambiente: configuração, pasta de dados, bancos e variáveis obrigatórias"
+        about = "Checks the environment: configuration, data folder, databases and required variables"
     )]
     Doctor(DoctorArgs),
     #[command(
-        about = "Cria ou atualiza os bancos (`harness.db` e `rag.db`). Rode com o servidor parado"
+        about = "Creates or updates the databases (`harness.db` and `rag.db`). Run it with the server stopped"
     )]
     Migrate(MigrateArgs),
     #[command(
         subcommand,
-        about = "Gerencia o modelo de embedding (`poph model install` baixa e confere o modelo)"
+        about = "Manages the embedding model (`poph model install` downloads and checks the model)"
     )]
     Model(model::ModelAction),
     #[command(
         subcommand,
-        about = "Gerencia agentes: identidade, modelo, parâmetros, handoff e categorias"
+        about = "Manages agents: identity, model, parameters, handoff and categories"
     )]
     Agent(agent::AgentAction),
     #[command(
         subcommand,
-        about = "Gerencia as instruções estruturadas e o texto composto do agente"
+        about = "Manages the agent structured instructions and the composed text"
     )]
     Instructions(agent::InstructionsAction),
     #[command(
         subcommand,
-        about = "Gerencia as orgs (tenants): criar, listar, mostrar, alterar e excluir"
+        about = "Manages orgs (tenants): create, list, show, update and delete"
     )]
     Org(org::OrgAction),
     #[command(
         subcommand,
-        about = "Gerencia os tokens de administração de uma org (`--org`)"
+        about = "Manages the administration tokens of an org (`--org`)"
     )]
     Token(token::TokenAction),
     #[command(
         subcommand,
-        about = "Gerencia as categorias de produto de uma org (`--org`)"
+        about = "Manages the product categories of an org (`--org`)"
     )]
     Category(category::CategoryAction),
-    #[command(subcommand, about = "Gerencia os departamentos de uma org (`--org`)")]
+    #[command(subcommand, about = "Manages the departments of an org (`--org`)")]
     Department(department::DepartmentAction),
     #[command(
         subcommand,
-        about = "Base de conhecimento: grupos, itens, vínculo com agentes e índice (HR-17)"
+        about = "Knowledge base: groups, items, agent links and index (HR-17)"
     )]
     Kb(kb::KbAction),
     #[command(
         subcommand,
-        about = "Índice da busca semântica: `poph rag reindex` (mesmo comando do `poph kb reindex`)"
+        about = "Semantic search index: `poph rag reindex` (same command as `poph kb reindex`)"
     )]
     Rag(rag::RagAction),
     #[command(
         subcommand,
-        about = "Produtos do catálogo: criar, listar, alterar, excluir e reindexar (HR-18)"
+        about = "Catalog products: create, list, update, delete and reindex (HR-18)"
     )]
     Product(product::ProductAction),
     #[command(
         subcommand,
-        about = "Biblioteca de arquivos do agente: enviar, listar, mostrar e excluir (HR-24)"
+        about = "Agent file library: upload, list, show and delete (HR-24)"
     )]
     File(file::FileAction),
-    #[command(about = "Conversa com um agente pelo terminal (streaming; Ctrl-C cancela o turno)")]
+    #[command(about = "Chats with an agent from the terminal (streaming; Ctrl-C cancels the turn)")]
     Chat(chat::ChatArgs),
     #[command(
         subcommand,
-        about = "Jev (decisões rápidas): `eval` mede um gate sobre um conjunto rotulado (HR-28)"
+        about = "Jev (fast decisions): `eval` measures a gate over a labelled set (HR-28)"
     )]
     Jev(jev::JevAction),
     #[command(
         subcommand,
-        about = "Fluxos da org: validar, publicar, listar, mostrar, comparar, formatar e liberar a agentes"
+        about = "Org flows: validate, publish, list, show, diff, format and release to agents"
     )]
     Flow(flow::FlowAction),
     #[command(
         subcommand,
-        about = "Fichas da org (um atendimento por Ficha): listar e mostrar, com as execuções de fluxo"
+        about = "Org cases (one conversation per case): list and show, with the flow executions"
     )]
-    Ficha(case::CaseAction),
+    Case(case::CaseAction),
     #[command(
         subcommand,
-        about = "Retenção do histórico: apaga o que venceu (`run`) e mostra a configuração (`show`)"
+        about = "History retention: deletes what expired (`run`) and shows the configuration (`show`)"
     )]
     Retention(retention::RetentionAction),
     #[command(
         subcommand,
-        about = "Exporta uma org inteira num arquivo único e reconstrói a partir dele (HR-53)"
+        about = "Exports a whole org to a single file and rebuilds it from that file (HR-53)"
     )]
     Backup(backup::BackupAction),
     #[command(
         subcommand,
-        about = "Roteamento entre instâncias: mostra e confere o `cluster.toml` (HR-50a)"
+        about = "Routing between instances: shows and checks `cluster.toml` (HR-50a)"
     )]
     Cluster(cluster::ClusterAction),
     #[command(
         subcommand,
-        about = "Módulo Matrix: registro do Application Service (`registro`) e, por org (`--offline --org`), `estado`, `ligar`, `desligar` e `espaco`"
+        about = "Matrix module: Application Service registration (`registration`) and, per org (`--offline --org`), `state`, `enable`, `disable` and `space`"
     )]
     Matrix(matrix::MatrixAction),
-    #[command(about = "Sobe o servidor HTTP (API administrativa, `/healthz` e `/metrics`)")]
+    #[command(about = "Starts the HTTP server (admin API, `/healthz` and `/metrics`)")]
     Serve(server::ServeArgs),
-    #[command(about = "Imprime o documento OpenAPI (base do cliente TypeScript do Console)")]
+    #[command(about = "Prints the OpenAPI document (base of the Console TypeScript client)")]
     Openapi(server::OpenapiArgs),
 }
 
 #[derive(Debug, Args)]
 struct DoctorArgs {
-    #[arg(long, help = "Saída em JSON (formato estável, sem segredos)")]
+    #[arg(long, help = "JSON output (stable format, without secrets)")]
     json: bool,
 }
 
@@ -180,7 +180,7 @@ struct DoctorArgs {
 struct MigrateArgs {
     #[arg(
         long,
-        help = "Saída em JSON (versões antes/depois e migrações aplicadas)"
+        help = "JSON output (before/after versions and applied migrations)"
     )]
     json: bool,
 }
@@ -197,76 +197,76 @@ fn main() -> ExitCode {
         Command::Doctor(args) => run_doctor(cli.config, &environment, args),
         Command::Migrate(args) => run_migrate(cli.config, &environment, args),
         Command::Model(action) => model::run(cli.config, &environment, action),
-        Command::Agent(acao) => {
-            agent::run_agent(cli.config, &environment, cli.org.as_deref(), acao)
+        Command::Agent(action) => {
+            agent::run_agent(cli.config, &environment, cli.org.as_deref(), action)
         }
-        Command::Instructions(acao) => {
-            agent::run_instructions(cli.config, &environment, cli.org.as_deref(), acao)
+        Command::Instructions(action) => {
+            agent::run_instructions(cli.config, &environment, cli.org.as_deref(), action)
         }
-        Command::Org(acao) => org::run(cli.config, &environment, cli.offline, acao),
-        Command::Token(acao) => token::run(
+        Command::Org(action) => org::run(cli.config, &environment, cli.offline, action),
+        Command::Token(action) => token::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::Category(acao) => category::run(
+        Command::Category(action) => category::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::Department(acao) => department::run(
+        Command::Department(action) => department::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
         Command::Jev(action) => jev::run(cli.config, &environment, action),
-        Command::Flow(acao) => flow::run(cli.config, &environment, cli.org.as_deref(), acao),
-        Command::Ficha(acao) => case::run(cli.config, &environment, cli.org.as_deref(), acao),
+        Command::Flow(action) => flow::run(cli.config, &environment, cli.org.as_deref(), action),
+        Command::Case(action) => case::run(cli.config, &environment, cli.org.as_deref(), action),
         Command::Retention(action) => {
             retention::run(cli.config, &environment, cli.org.as_deref(), action)
         }
-        Command::Backup(acao) => backup::run(cli.config, &environment, cli.offline, acao),
-        Command::Cluster(acao) => cluster::run(cli.config, &environment, acao),
-        Command::Matrix(acao) => matrix::run(
+        Command::Backup(action) => backup::run(cli.config, &environment, cli.offline, action),
+        Command::Cluster(action) => cluster::run(cli.config, &environment, action),
+        Command::Matrix(action) => matrix::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::Kb(acao) => kb::run(
+        Command::Kb(action) => kb::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::Rag(acao) => rag::run(
+        Command::Rag(action) => rag::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::Product(acao) => product::run(
+        Command::Product(action) => product::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
-        Command::File(acao) => file::run(
+        Command::File(action) => file::run(
             cli.config,
             &environment,
             cli.offline,
             cli.org.as_deref(),
-            acao,
+            action,
         ),
         Command::Chat(args) => chat::run(cli.config, &environment, cli.org.as_deref(), args),
         Command::Serve(args) => server::run(cli.config, &environment, args),
@@ -276,9 +276,9 @@ fn main() -> ExitCode {
 
 fn process_environment() -> config::Environment {
     std::env::vars_os()
-        .map(|(chave, value)| {
+        .map(|(key, value)| {
             (
-                chave.to_string_lossy().into_owned(),
+                key.to_string_lossy().into_owned(),
                 value.to_string_lossy().into_owned(),
             )
         })
@@ -303,7 +303,7 @@ fn run_migrate(
     let reports = match poph_store::migrate_databases(&config.harness_db(), &config.rag_db()) {
         Ok(reports) => reports,
         Err(error) => {
-            eprintln!("não consegui migrar os bancos: {error}");
+            eprintln!("could not migrate the databases: {error}");
             return ExitCode::from(1);
         }
     };
@@ -311,13 +311,13 @@ fn run_migrate(
     if args.json {
         println!("{}", migration_json(&reports));
     } else {
-        println!("POP Harness: migração dos bancos\n");
+        println!("POP Harness: database migration\n");
         println!("{}", reports.harness.summary());
         println!("{}", reports.rag.summary());
         if reports.already_up_to_date() {
-            println!("\nNada a fazer: os dois bancos já estavam em dia.");
+            println!("\nNothing to do: both databases were already up to date.");
         } else {
-            println!("\nBancos prontos para uso.");
+            println!("\nDatabases ready to use.");
         }
     }
     ExitCode::SUCCESS
@@ -328,8 +328,8 @@ fn migration_json(reports: &poph_store::MigrationReports) -> String {
         serde_json::json!({
             "banco": report.database,
             "caminho": report.path.display().to_string(),
-            "versao_antes": report.version_before,
-            "versao_depois": report.version_after,
+            "version_before": report.version_before,
+            "version_after": report.version_after,
             "aplicadas": report.applied.iter().map(|m| serde_json::json!({
                 "versao": m.version,
                 "nome": m.name,
@@ -337,7 +337,7 @@ fn migration_json(reports: &poph_store::MigrationReports) -> String {
         })
     }
     let value = serde_json::json!({
-        "versao_relatorio": 1,
+        "report_version": 1,
         "harness": database_entry(&reports.harness),
         "rag": database_entry(&reports.rag),
         "ja_estava_em_dia": reports.already_up_to_date(),
@@ -366,7 +366,7 @@ fn run_doctor(
         return ExitCode::from(1);
     }
 
-    let segredos = config::secrets(environment);
+    let secrets = config::secrets(environment);
     let key_name = loaded
         .as_ref()
         .map(|config| config.llm.api_key_env.clone())
@@ -379,7 +379,7 @@ fn run_doctor(
     let report = doctor::generate(doctor::Input {
         config: loaded.as_ref(),
         file: file.as_deref(),
-        segredos: &segredos,
+        secrets: &secrets,
         llm_key: llm_key.as_ref(),
         environment: Some(environment),
         agents_by_provider: agents_by_provider.as_deref(),
@@ -388,7 +388,7 @@ fn run_doctor(
     if args.json {
         println!("{}", report.json());
     } else {
-        print!("{}", report.texto());
+        print!("{}", report.text());
     }
 
     if report.has_error() {

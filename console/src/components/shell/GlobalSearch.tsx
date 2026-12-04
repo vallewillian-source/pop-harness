@@ -23,15 +23,15 @@ export type GlobalSearchProps = {
 const DURATION_NOTICE_MS = 3000;
 
 const NAV_KEYWORDS: Record<ShellNavId, string[]> = {
-    home: ["home", "inicio", "start"],
-    assistants: ["agentes", "assistants", "agents"],
-    knowledge: ["knowledge", "base", "conhecimento", "trechos"],
-    channels: ["whatsapp", "channels", "canal", "canais", "site", "conectar"],
-    catalog: ["catalog", "produtos", "products", "categorias"],
-    team: ["team", "setores", "departments", "equipe", "atendimento"],
-    company: ["company", "empresa", "dados", "acesso", "backup", "chaves"],
-    help: ["help", "ajuda", "glossario", "atalhos", "shortcuts"],
-    diagnostics: ["diagnostico", "diagnostics", "operacao", "health", "saude", "plugins"],
+    home: ["home", "start", "overview"],
+    assistants: ["agents", "assistants"],
+    knowledge: ["knowledge", "base", "passages"],
+    channels: ["whatsapp", "channels", "channel", "site", "connect"],
+    catalog: ["catalog", "products", "categories"],
+    team: ["team", "departments", "service"],
+    company: ["company", "data", "access", "backup", "keys"],
+    help: ["help", "glossary", "shortcuts"],
+    diagnostics: ["diagnostics", "operation", "health", "plugins"],
 };
 
 function agentFromPath(pathname: string): string | null {
@@ -64,7 +64,7 @@ function screensFor(
     }));
     if (agentId === null) return screens;
     for (const item of ITEMS_COCKPIT_AGENT) {
-        if (item.estado !== "ativo") continue;
+        if (item.state !== "active") continue;
         const path = item.route({ orgId, agentId, totalOrgs: null, totalAgents: null });
         if (path !== null) screens.push({ label: item.caption, path });
     }
@@ -136,11 +136,11 @@ export function GlobalSearch({ orgs, orgId }: GlobalSearchProps) {
     }
 
     function run(option: OptionSearch) {
-        if (option.destination.tipo === "caminho") {
+        if (option.destination.kind === "caminho") {
             goTo(option.destination.path);
             return;
         }
-        copyCommand(option.destination.texto);
+        copyCommand(option.destination.text);
     }
 
     function onPress(event: KeyboardEvent<HTMLInputElement>) {
@@ -232,7 +232,7 @@ export function GlobalSearch({ orgs, orgId }: GlobalSearchProps) {
                                         const active = position === indexActive;
                                         return (
                                             <div
-                                                key={option.chave}
+                                                key={option.key}
                                                 id={idOption(position)}
                                                 role="option"
                                                 aria-selected={active}
