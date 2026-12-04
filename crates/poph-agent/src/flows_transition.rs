@@ -58,6 +58,19 @@ pub fn effect_of_transition(produced: &ProducedEffect) -> TransitionEffect {
             "local": location,
             "executor": executor,
         }),
+        poph_flows::ir::Effect::ScheduleTransition {
+            acao,
+            run_at,
+            campos,
+            expected_step,
+            to_step_key,
+        } => serde_json::json!({
+            "acao": acao,
+            "run_at": run_at,
+            "campos": campos,
+            "expected_step": expected_step,
+            "to_step_key": to_step_key,
+        }),
     };
     TransitionEffect {
         key: produced.chave.clone(),

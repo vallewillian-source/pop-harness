@@ -18,3 +18,5 @@
 19|0019_site_conversations
 20|0020_flow_http_effects
 21|0021_adapter_conversations
+22|0022_adapter_turns
+23|0023_adapter_events

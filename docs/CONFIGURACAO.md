@@ -163,15 +163,20 @@ Harness times out waiting for the response.
 ### Flow effect HTTP delivery
 
 Flow effects that go to an external service are declared per organization under
-`[http_effects."<organization UUID>".<effect kind>]`. The only kind delivered today is
-`sincronizar_agenda`, which sends the calendar effect of a Ficha to the cases service. The kind
-`agendar_transicao` is accepted in this section, but it has no producer and no delivery yet (PA-138b).
+`[http_effects."<organization UUID>".<effect kind>]`. Two kinds are delivered today:
+`sincronizar_agenda`, which sends the calendar effect of a Ficha to the cases service, and
+`agendar_transicao`, which sends a timed stage transition to the scheduling service (PA-138b).
 Any other kind is a configuration error.
 
 ~~~toml
 [http_effects."0199a11d-2000-7000-8000-000000000001".sincronizar_agenda]
 url = "https://pop-api-cases.internal/internal/v1/cases/calendar-effects"
 authorization_env = "POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION"
+timeout_ms = 5000
+
+[http_effects."0199a11d-2000-7000-8000-000000000001".agendar_transicao]
+url = "https://pop-api-scheduling.internal/internal/v1/scheduling/scheduled-transitions"
+authorization_env = "POPH_HTTP_EFFECT_SCHEDULE_AUTHORIZATION"
 timeout_ms = 5000
 ~~~
 

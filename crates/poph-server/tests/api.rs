@@ -1767,6 +1767,10 @@ async fn all_openapi_writes_require_audit_coverage() {
         ("post", "/admin/v1/orgs/{org_id}/flows/{flow_id}/publish"),
         ("post", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs"),
         ("post", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/actions"),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/timed-actions",
+        ),
         ("post", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon"),
         ("post", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close"),
         (
@@ -3580,6 +3584,10 @@ async fn org_isolation_covers_all_published_operations() {
         ),
         (
             "post",
+            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/timed-actions",
+        ),
+        (
+            "post",
             "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon",
         ),
         ("post", "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/close"),
@@ -4722,6 +4730,7 @@ async fn api_docs_cover_all_published_routes() {
             || line.route.ends_with("/flows/{flow_id}/publish")
             || (line.method == "post" && line.route.ends_with("/flow-runs"))
             || line.route.ends_with("/flow-runs/{run_id}/actions")
+            || line.route.ends_with("/flow-runs/{run_id}/timed-actions")
             || line.route.ends_with("/flow-runs/{run_id}/abandon");
         let expected = if write_with_if_match && !instance_global {
             "sim"

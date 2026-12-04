@@ -9,7 +9,7 @@ use axum::{
 use poph_flows::cache::RevisionKey;
 use poph_flows::engine::{
     Campos, Context, Estado as EngineState, abandon as abandon_run, entry_effects, execute_action,
-    start,
+    execute_timed_action, start,
 };
 use poph_flows::ir::Destination;
 use poph_flows::{Dados, Ir, Limites, RuleEvaluator, RuleLimits};
@@ -488,6 +488,137 @@ pub async fn apply_action(
             &ident,
             Some(org),
             "flow_run_action",
+            "execucao_fluxo",
+            run.to_string(),
+        )?;
+    }
+    Ok(Json(execution_response(
+        &e,
+        org,
+        &stored.execution,
+        stored.repeated,
+        &stored.events,
+    )?))
+}
+
+#[doc = " Corpo de `POST …/timed-actions`: a ação agendada, a etapa que a agendou, os campos que ela grava e"]
+#[doc = " a chave do agendamento."]
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = DadosAcaoAgendada)]
+pub struct TimedActionData {
+    #[serde(rename = "acao")]
+    action: String,
+    #[serde(rename = "etapa")]
+    step: String,
+    #[serde(default, rename = "campos")]
+    fields: Option<Value>,
+    #[serde(rename = "chave_idempotencia")]
+    idempotency_key: String,
+}
+
+#[doc = " `POST /fichas/{ficha_id}/flow-runs/{run_id}/timed-actions`: a ação que o tempo disparou."]
+#[doc = " "]
+#[doc = " Roda como sistema: o token de org é o único ator aceito, não há troca de ator no corpo, a ação não"]
+#[doc = " precisa de `agente` nem de `atendente` em `atores` e o histórico registra `sistema`. A chave do"]
+#[doc = " agendamento é a chave de idempotência: repetir a mesma chamada devolve `repetida: true` sem evento"]
+#[doc = " nem efeito novo."]
+#[utoipa::path(
+    post,
+    path = "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/timed-actions",
+    tag = "fichas",
+    operation_id = "fichas_acao_agendada",
+    security(("bearer" = [])),
+    params(
+        ("org_id" = String, Path),
+        ("ficha_id" = String, Path),
+        ("run_id" = String, Path),
+        ("If-Match" = String, Header, description = "Versão atual da Ficha ou da execução, como lida antes"),
+    ),
+    request_body = TimedActionData,
+    responses(
+        (status = 200, description = "Execução depois da ação agendada; chave repetida devolve a execução atual, com `repetida: true`", body = Value),
+        (status = 400, description = "Chave vazia ou campos inválidos (`campos_invalidos`)", body = crate::error::ErrorResponse),
+        (status = 404, description = "Execução fora da Ficha ou da org", body = crate::error::ErrorResponse),
+        (status = 409, description = "Ação fora da etapa esperada (`etapa_divergente`), ação inválida (`acao_invalida`) ou Ficha fechada (`ficha_encerrada`)", body = crate::error::ErrorResponse),
+        (status = 412, description = "Versão da execução diferente da atual", body = crate::error::ErrorResponse),
+        (status = 428, description = "Falta o `If-Match`", body = crate::error::ErrorResponse),
+    )
+)]
+pub async fn apply_timed_action(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<ExecutionPath>,
+    h: HeaderMap,
+    body: Result<Json<TimedActionData>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let org = parse_path_id::<OrgId>(&c.org_id)?;
+    ident.require_org(org)?;
+    let case_id = parse_path_id::<RecordId>(&c.case_id)?;
+    let run = execution_id(&c.run_id)?;
+    let version = if_match_version(&h, "execução de fluxo")?;
+    let Json(data) = body.map_err(|_| {
+        ApiError::invalid(
+            "corpo JSON inválido: use {\"acao\": ..., \"etapa\": ..., \"campos\": {...}, \
+             \"chave_idempotencia\": ...}",
+        )
+    })?;
+    let key = key_required(&data.idempotency_key)?;
+    let step = data.step.trim();
+    if step.is_empty() {
+        return Err(ApiError::validation(
+            "etapa",
+            "informe a etapa que agendou a ação",
+        ));
+    }
+    let fields = body_fields(data.fields)?;
+    let current = case_execution(&e, org, case_id, run)?;
+    if e.store
+        .executions()
+        .transition_already_applied(org, run, &key)?
+    {
+        return Ok(Json(execution_response(&e, org, &current, true, &[])?));
+    }
+    let case = e.store.cases().get(org, case_id)?;
+    if case.status == RecordStatus::Closed {
+        return Err(domain(DomainError::RecordClosed {
+            id: case_id.to_string(),
+        }));
+    }
+    if current.version != version {
+        return Err(ApiError::version_conflict(
+            "execução de fluxo",
+            &run.to_string(),
+            version,
+            current.version,
+        ));
+    }
+    let (ir, evaluator, state) = action_state(&e, org, &current)?;
+    let case_text = case_id.to_string();
+    let peer = case.peer_externo.clone().unwrap_or_default();
+    let context = Context::new(&evaluator)
+        .with_case(&case_text)
+        .with_client(&peer);
+    let result = execute_timed_action(&ir, &state, &data.action, step, &fields, &key, &context)
+        .map_err(domain)?;
+    let stored = e.store.executions().apply_transition(
+        org,
+        run,
+        version,
+        &transition_engine(&result),
+        &key,
+        TransitionExtras {
+            ator_ref: Some(&key),
+            fechada_por: Some(ClosedBy::System),
+            close_reason: None,
+        },
+    )?;
+    if !stored.repeated {
+        super::audit::register(
+            &e,
+            &ident,
+            Some(org),
+            "flow_run_timed_action",
             "execucao_fluxo",
             run.to_string(),
         )?;

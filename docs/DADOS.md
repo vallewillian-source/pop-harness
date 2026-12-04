@@ -385,9 +385,9 @@ Regras que o banco garante sozinho (teste `crates/poph-store/tests/flows_migrati
   Os tipos de efeito são `mensagem_ao_cliente`, `notificar_whatsapp` e `encaminhar` (migração `0013`), mais
   `sincronizar_agenda` e `agendar_transicao`, acrescentados pela migração `0020_flow_http_effects`. The `0020` migration
   rebuilds `fluxo_efeitos` in one transaction, keeps every id, state, payload and index, and only widens the `tipo` check.
-  `agendar_transicao` is accepted by the database but is not enabled (PA-138b not released).
+  `agendar_transicao` is produced by the flow language and delivered over HTTP (PA-138b); the row keeps the effect key `<no>/<índice>` and the payload `acao`, `run_at`, `campos`, `expected_step` and `to_step_key`.
 
-A entrega HTTP de `sincronizar_agenda` não cria tabela nem coluna. A configuração fica em
+A entrega HTTP de `sincronizar_agenda` e de `agendar_transicao` não cria tabela nem coluna. A configuração fica em
 `[http_effects]` ([CONFIGURACAO.md](CONFIGURACAO.md)) e o estado do efeito continua nas colunas
 acima (`estado`, `tentativas`, `ultimo_erro`, `proxima_tentativa`). O motivo gravado em `ultimo_erro`
 é fixo e pode trazer só o código de erro do serviço. O recibo que impede a segunda criação do evento

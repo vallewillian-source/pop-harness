@@ -16,6 +16,7 @@ pub const EFFECTS: &[&str] = &[
     "notificar_whatsapp",
     "encaminhar",
     "sincronizar_agenda",
+    "agendar_transicao",
 ];
 
 pub const COMBINATORS: &[&str] = &[
@@ -151,6 +152,13 @@ fn declarations(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
+    fn agendar_transicao<'v>(
+        _action: &str,
+        #[starlark(kwargs)] _kwargs: Value<'v>,
+    ) -> starlark::Result<NoneType> {
+        Ok(NoneType)
+    }
+
     fn igual(_field: &str, _value: &str) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
@@ -256,6 +264,7 @@ mod tests {
             "notificar_whatsapp",
             "encaminhar",
             "sincronizar_agenda",
+            "agendar_transicao",
             "igual",
             "diferente",
             "maior",
@@ -288,7 +297,7 @@ mod tests {
             "zip",
         ];
         assert_eq!(allowed_names(), expected.to_vec());
-        assert_eq!(allowed_names().len(), 42);
+        assert_eq!(allowed_names().len(), 43);
         for nome in [
             "time", "open", "random", "os", "socket", "print", "load", "eval", "fail",
         ] {

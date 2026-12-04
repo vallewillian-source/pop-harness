@@ -136,6 +136,10 @@ pub fn router(state: ServerState) -> Router {
             axum::routing::post(cases::apply_action),
         )
         .route(
+            "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/timed-actions",
+            axum::routing::post(cases::apply_timed_action),
+        )
+        .route(
             "/admin/v1/orgs/{org_id}/fichas/{ficha_id}/flow-runs/{run_id}/abandon",
             axum::routing::post(cases::abandon),
         )
@@ -511,7 +515,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         flows::delete, flows::publish, flows::list_revisions, flows::show_revision,
         flows::diff, flows::preview, flows::format,
         cases::list, cases::show, cases::events, cases::start_flow, cases::apply_action,
-        cases::abandon, cases::close,
+        cases::apply_timed_action, cases::abandon, cases::close,
         adapter_chat::create,
         adapter_chat::show,
         adapter_chat::write_message,

@@ -128,6 +128,69 @@ pub fn execute_action(
     chave_idempotencia: Option<&str>,
     context: &Context<'_>,
 ) -> DomainResult<Resultado> {
+    run_action(
+        ir,
+        estado,
+        acao,
+        campos,
+        Some(actor),
+        None,
+        chave_idempotencia,
+        context,
+    )
+}
+
+/// Runs an action on behalf of the flow itself: the timed-action entry point.
+///
+/// A system action does not impersonate an actor of the step. It skips the
+/// actor declarations of `atores` and of `ator`, records `sistema` in the
+/// history, and always advances the step once the fields are valid, because
+/// the schedule is the whole decision. Required fields, flow rules, effects
+/// and idempotency follow the same path as `execute_action`.
+pub fn execute_timed_action(
+    ir: &Ir,
+    estado: &Estado,
+    acao: &str,
+    etapa: &str,
+    campos: &Campos,
+    chave_idempotencia: &str,
+    context: &Context<'_>,
+) -> DomainResult<Resultado> {
+    let chave = chave_idempotencia.trim();
+    if chave.is_empty() {
+        return Err(DomainError::Validation {
+            field: "chave_idempotencia",
+            reason: "a ação agendada precisa da chave do agendamento: repetir a mesma tem de \
+                     devolver o mesmo desfecho"
+                .to_owned(),
+        });
+    }
+    run_action(
+        ir,
+        estado,
+        acao,
+        campos,
+        None,
+        Some(etapa.trim()),
+        Some(chave),
+        context,
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the two public entry points share one body; each argument is part of the action contract"
+)]
+fn run_action(
+    ir: &Ir,
+    estado: &Estado,
+    acao: &str,
+    campos: &Campos,
+    actor: Option<ActionActor>,
+    expected_step: Option<&str>,
+    chave_idempotencia: Option<&str>,
+    context: &Context<'_>,
+) -> DomainResult<Resultado> {
     if estado.status != ExecutionStatus::Active {
         return Err(rejection(
             acao,
@@ -150,6 +213,19 @@ pub fn execute_action(
             ends_service: false,
             rule_error: false,
         });
+    }
+
+    // INVARIANT: a replay answers before the step assertion, so repeating the same schedule after the first call moved the execution is still the same outcome.
+    if let Some(expected) = expected_step {
+        let current = estado.no_atual.id().to_owned();
+        let at_expected_step =
+            matches!(&estado.no_atual, Destination::Etapa { id } if id == expected);
+        if !at_expected_step {
+            return Err(DomainError::StepDiverged {
+                expected: expected.to_owned(),
+                current,
+            });
+        }
     }
 
     let mut work = estado.clone();
@@ -194,24 +270,26 @@ pub fn execute_action(
         ));
     };
 
-    if !etapa.action_actors.contains(&actor) {
-        return Err(rejection(
-            acao,
-            format!(
-                "o ator `{actor}` não age na etapa `{}`; atores: {}",
-                etapa.id,
-                actor_list(&etapa.action_actors)
-            ),
-        ));
-    }
+    if let Some(actor) = actor {
+        if !etapa.action_actors.contains(&actor) {
+            return Err(rejection(
+                acao,
+                format!(
+                    "o ator `{actor}` não age na etapa `{}`; atores: {}",
+                    etapa.id,
+                    actor_list(&etapa.action_actors)
+                ),
+            ));
+        }
 
-    if let Some(owner) = action_def.actor
-        && owner != actor
-    {
-        return Err(rejection(
-            acao,
-            format!("a ação `{acao}` é restrita ao ator `{owner}`"),
-        ));
+        if let Some(owner) = action_def.actor
+            && owner != actor
+        {
+            return Err(rejection(
+                acao,
+                format!("a ação `{acao}` é restrita ao ator `{owner}`"),
+            ));
+        }
     }
 
     let validated = match validate_fields(etapa, campos) {
@@ -246,21 +324,28 @@ pub fn execute_action(
     }
 
     let mut progress = work.actors_who_acted.clone();
-    if !progress.contains(&actor) {
+    if let Some(actor) = actor
+        && !progress.contains(&actor)
+    {
         progress.push(actor);
     }
     sort_actors(&mut progress);
 
-    let mut waiting: Vec<ActionActor> = required_actors(etapa)
-        .into_iter()
-        .filter(|required_actor| !progress.contains(required_actor))
-        .collect();
+    // INVARIANT: a timed action advances the step; it never counts as one of the declared actors, so the waiting list is empty for it.
+    let mut waiting: Vec<ActionActor> = if actor.is_some() {
+        required_actors(etapa)
+            .into_iter()
+            .filter(|required_actor| !progress.contains(required_actor))
+            .collect()
+    } else {
+        Vec::new()
+    };
     sort_actors(&mut waiting);
 
     let decisive = matches!(action_def.goes_to, Destination::Fim { .. });
-    let advances = decisive || waiting.is_empty();
+    let advances = actor.is_none() || decisive || waiting.is_empty();
 
-    let author = event_actor(actor);
+    let author = actor.map_or(EventActor::System, event_actor);
     if !validated.is_empty() {
         events.push(Evento {
             tipo: RecordEventKind::FieldsFilled,
@@ -289,8 +374,18 @@ pub fn execute_action(
     let mut rule_error = false;
     let result_waiting = if advances {
         let action_node = format!("acao:{}.{acao}", etapa.id);
-        for effect in declared_effects(&action_def.effects, action_node, &new_state.dados, context)
-        {
+        let expected_step = match &action_def.goes_to {
+            Destination::Etapa { id } => Some(id.as_str()),
+            Destination::Decisao { .. } | Destination::Fim { .. } => None,
+        };
+        for effect in declared_effects(
+            ir,
+            &action_def.effects,
+            action_node,
+            expected_step,
+            &new_state.dados,
+            context,
+        ) {
             events.push(effect_event(&effect));
             effects.push(effect);
         }
@@ -415,7 +510,7 @@ pub fn entry_effects(
     context: &Context<'_>,
 ) -> DomainResult<Vec<ProducedEffect>> {
     let etapa = step_by_id(ir, step_id)?;
-    Ok(step_effects(etapa, dados, context))
+    Ok(step_effects(ir, etapa, dados, context))
 }
 
 #[derive(Debug, Clone, Default)]
@@ -446,7 +541,7 @@ fn follow(
                     actor: EventActor::System,
                     payload: json!({ "etapa": id }),
                 });
-                let entered_effects = step_effects(etapa, &estado.dados, context);
+                let entered_effects = step_effects(ir, etapa, &estado.dados, context);
                 for effect in entered_effects {
                     events.push(effect_event(&effect));
                     effects.push(effect);
@@ -578,18 +673,27 @@ fn halted_result(
     }
 }
 
-fn step_effects(etapa: &Etapa, dados: &Dados, context: &Context<'_>) -> Vec<ProducedEffect> {
+fn step_effects(
+    ir: &Ir,
+    etapa: &Etapa,
+    dados: &Dados,
+    context: &Context<'_>,
+) -> Vec<ProducedEffect> {
     declared_effects(
+        ir,
         &etapa.on_enter,
         format!("etapa:{}", etapa.id),
+        Some(etapa.id.as_str()),
         dados,
         context,
     )
 }
 
 fn declared_effects(
+    ir: &Ir,
     declarations: &[Effect],
     no: String,
+    expected_step: Option<&str>,
     dados: &Dados,
     context: &Context<'_>,
 ) -> Vec<ProducedEffect> {
@@ -633,6 +737,22 @@ fn declared_effects(
                         .as_deref()
                         .map(|texto| interpolate(texto, dados, context)),
                 },
+                Effect::ScheduleTransition {
+                    acao,
+                    run_at,
+                    campos,
+                    ..
+                } => Effect::ScheduleTransition {
+                    acao: acao.clone(),
+                    run_at: interpolate(run_at, dados, context),
+                    campos: campos
+                        .iter()
+                        .map(|(campo, valor)| (campo.clone(), interpolate(valor, dados, context)))
+                        .collect(),
+                    expected_step: expected_step.map(str::to_owned),
+                    to_step_key: expected_step
+                        .and_then(|step| scheduled_destination(ir, step, acao)),
+                },
             };
             ProducedEffect {
                 chave: format!("{no}/{index}"),
@@ -642,6 +762,18 @@ fn declared_effects(
             }
         })
         .collect()
+}
+
+fn scheduled_destination(ir: &Ir, step: &str, acao: &str) -> Option<String> {
+    let etapa = ir.stages.iter().find(|candidate| candidate.id == step)?;
+    let action = etapa
+        .actions
+        .iter()
+        .find(|candidate| candidate.id == acao)?;
+    match &action.goes_to {
+        Destination::Etapa { id } => Some(id.clone()),
+        Destination::Decisao { .. } | Destination::Fim { .. } => None,
+    }
 }
 
 fn effect_event(effect: &ProducedEffect) -> Evento {
@@ -1005,6 +1137,13 @@ pub(crate) fn calendar_instant(text: &str) -> Option<i64> {
     let (seconds, offset) = calendar_time(rest)?;
     let days = days_from_civil(year, month, day);
     Some(days * 86_400 + seconds - offset)
+}
+
+/// A fixed `run_at` has to be ISO 8601 with an offset; an interpolated one is
+/// only known when the effect is produced.
+pub(crate) fn schedule_instant_issue(text: &str) -> bool {
+    let trimmed = text.trim();
+    !trimmed.contains('{') && calendar_instant(trimmed).is_none()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

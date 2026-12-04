@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::flow_effects::DeliveryFailure;
 
 pub const CALENDAR_KIND: &str = "sincronizar_agenda";
+pub const SCHEDULE_KIND: &str = "agendar_transicao";
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
 const MAX_ERROR_BODY_BYTES: usize = 4 * 1024;
 const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
@@ -202,6 +203,51 @@ async fn error_code(mut response: reqwest::Response) -> Option<String> {
     valid.then(|| code.to_owned())
 }
 
+fn context_json(context: &CalendarContext<'_>) -> Value {
+    json!({
+        "org_id": context.org.to_string(),
+        "ficha_id": context.ficha.to_string(),
+        "execution_id": context.execution.to_string(),
+        "effect_id": context.effect.to_string(),
+        "effect_key": context.key,
+        "flow_id": context.flow.to_string(),
+    })
+}
+
+pub fn schedule_body(context: &CalendarContext<'_>, payload: &Value) -> Result<Vec<u8>, String> {
+    let text = |field: &str| {
+        payload
+            .get(field)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    };
+    let action = text("acao").ok_or("agendar_transicao sem `acao` no efeito")?;
+    let run_at = text("run_at").ok_or("agendar_transicao sem `run_at` no efeito")?;
+    let expected_step =
+        text("expected_step").ok_or("agendar_transicao sem `expected_step` no efeito")?;
+    let to_step_key = text("to_step_key").ok_or("agendar_transicao sem `to_step_key` no efeito")?;
+    let fields = match payload.get("campos") {
+        Some(Value::Object(map)) => Value::Object(map.clone()),
+        None | Some(Value::Null) => json!({}),
+        Some(_) => return Err("agendar_transicao com `campos` que não é objeto".to_owned()),
+    };
+    let mut body = Map::new();
+    body.insert("context".to_owned(), context_json(context));
+    body.insert("action".to_owned(), json!(action));
+    body.insert("expected_step".to_owned(), json!(expected_step));
+    body.insert("to_step_key".to_owned(), json!(to_step_key));
+    body.insert("run_at".to_owned(), json!(run_at));
+    body.insert("fields".to_owned(), fields);
+    let bytes = serde_json::to_vec(&Value::Object(body))
+        .map_err(|_| "não consegui montar o corpo do agendamento".to_owned())?;
+    if bytes.len() > MAX_BODY_BYTES {
+        return Err("corpo do efeito de agendamento acima de 16 KiB".to_owned());
+    }
+    Ok(bytes)
+}
+
 pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<Vec<u8>, String> {
     let operation = payload
         .get("operacao")
@@ -219,17 +265,7 @@ pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<V
             .map(str::to_owned)
     };
     let mut body = Map::new();
-    body.insert(
-        "context".to_owned(),
-        json!({
-            "org_id": context.org.to_string(),
-            "ficha_id": context.ficha.to_string(),
-            "execution_id": context.execution.to_string(),
-            "effect_id": context.effect.to_string(),
-            "effect_key": context.key,
-            "flow_id": context.flow.to_string(),
-        }),
-    );
+    body.insert("context".to_owned(), context_json(context));
     body.insert("operation".to_owned(), json!(operation));
     if operation != "remove" {
         let start = optional("inicio").ok_or("sincronizar_agenda sem `inicio` no efeito")?;

@@ -970,6 +970,13 @@ fn cases() -> Vec<IsolationCase> {
         ),
         isolation_case(
             "post",
+            &format!("{FR}/timed-actions"),
+            Json(
+                r#"{"acao":"Invadido","etapa":"Invadido","campos":{},"chave_idempotencia":"Invadido"}"#,
+            ),
+        ),
+        isolation_case(
+            "post",
             &format!("{FR}/abandon"),
             Json(r#"{"motivo":"Invadido","chave_idempotencia":"Invadido"}"#),
         ),

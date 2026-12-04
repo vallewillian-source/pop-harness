@@ -964,3 +964,170 @@ fn calendar_effect_warns_but_compiles_with_unknown_field_variable() {
         compiled.diagnostics
     );
 }
+
+fn scheduled_flow() -> String {
+    r#"fluxo(
+    id = "execucao_por_tempo",
+    nome = "Execução por tempo",
+    inicio = "execucao",
+    gatilho = gatilho(
+        quando = "O cliente pede o serviço.",
+        nao_quando = "O cliente quer outra coisa.",
+        exemplos = ["quero o serviço"],
+    ),
+)
+
+etapa(
+    id = "execucao",
+    nome = "Execução",
+    campos = [campo("fim", "Fim", tipo = "texto")],
+    acoes = [acao(
+        "fechar",
+        "Fechar",
+        exige = ["fim"],
+        efeitos = [agendar_transicao(
+            "finalizar",
+            run_at = "{execucao.fim}",
+            campos = {"fim": "{execucao.fim}"},
+        )],
+        vai_para = "em_analise",
+    )],
+)
+
+etapa(
+    id = "em_analise",
+    nome = "Em análise",
+    acoes = [acao("finalizar", "Finalizar", vai_para = "encerrado")],
+)
+
+etapa(
+    id = "encerrado",
+    nome = "Encerrado",
+    acoes = [acao("ok", "Ok", vai_para = fim("pronto"))],
+)
+"#
+    .to_owned()
+}
+
+#[test]
+fn scheduled_transition_compiles_and_serializes() {
+    let compiled = compiles(&scheduled_flow());
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "o fluxo agendado tem de passar limpo: {:?}",
+        compiled.diagnostics
+    );
+    let ir = compiled.ir.expect("IR do fluxo agendado");
+    let value: serde_json::Value = serde_json::from_str(&ir.to_json()).expect("JSON da IR");
+    assert_eq!(
+        value["etapas"][0]["acoes"][0]["efeitos"][0],
+        serde_json::json!({
+            "tipo": "agendar_transicao",
+            "acao": "finalizar",
+            "run_at": "{execucao.fim}",
+            "campos": { "fim": "{execucao.fim}" },
+        }),
+        "a IR guarda só o que o autor declarou"
+    );
+    let read = poph_flows::Ir::from_json(&ir.to_json()).expect("a IR relê");
+    assert_eq!(read, ir);
+}
+
+fn schedule_error(effect: &str) -> String {
+    let extra = r#"
+etapa(
+    id = "em_analise",
+    nome = "Em análise",
+    acoes = [acao("finalizar", "Finalizar", vai_para = "encerrado")],
+)
+
+etapa(
+    id = "encerrado",
+    nome = "Encerrado",
+    acoes = [acao("ok", "Ok", vai_para = fim("pronto"))],
+)
+"#;
+    format!(
+        r#"fluxo(
+    id = "execucao_por_tempo",
+    nome = "Execução por tempo",
+    inicio = "execucao",
+    gatilho = gatilho(
+        quando = "O cliente pede o serviço.",
+        nao_quando = "O cliente quer outra coisa.",
+        exemplos = ["quero o serviço"],
+    ),
+)
+
+etapa(
+    id = "execucao",
+    nome = "Execução",
+    campos = [campo("fim", "Fim", tipo = "texto")],
+    acoes = [acao(
+        "fechar",
+        "Fechar",
+        efeitos = [{effect}],
+        vai_para = "em_analise",
+    )],
+)
+{extra}"#
+    )
+}
+
+#[test]
+fn scheduled_transition_refuses_invalid_forms() {
+    let cases = [
+        (
+            r#"agendar_transicao(run_at = "2027-01-10T18:00:00-03:00")"#,
+            Code::MissingArgument,
+        ),
+        (r#"agendar_transicao("finalizar")"#, Code::MissingArgument),
+        (
+            r#"agendar_transicao("finalizar", run_at = "10/01/2027 18:00")"#,
+            Code::InvalidEffect,
+        ),
+        (
+            r#"agendar_transicao("finalizar", run_at = "2027-01-10T18:00:00-03:00", outro = "x")"#,
+            Code::UnknownArgument,
+        ),
+    ];
+    for (effect, expected) in cases {
+        let compiled = compiles(&schedule_error(effect));
+        assert!(
+            compiled.diagnostics.iter().any(|d| d.code == expected),
+            "`{effect}` devia dar {expected:?}, diagnósticos: {:?}",
+            compiled.diagnostics
+        );
+    }
+}
+
+#[test]
+fn scheduled_transition_refuses_an_unknown_action_and_field_on_validation() {
+    for (effect, passage) in [
+        (
+            r#"agendar_transicao("nao_existe", run_at = "2027-01-10T18:00:00-03:00")"#,
+            "acao",
+        ),
+        (
+            r#"agendar_transicao("finalizar", run_at = "2027-01-10T18:00:00-03:00", campos = {"nao_existe": "x"})"#,
+            "campos",
+        ),
+    ] {
+        let compiled = compiles(&schedule_error(effect));
+        let ir = compiled.ir.unwrap_or_else(|| {
+            panic!(
+                "`{effect}` devia compilar para o validador julgar: {:?}",
+                compiled.diagnostics
+            )
+        });
+        let diagnostics = poph_flows::validar(&ir);
+        let found = diagnostics
+            .iter()
+            .find(|d| d.code == Code::InvalidEffect)
+            .unwrap_or_else(|| panic!("`{effect}` devia dar FLX29: {diagnostics:?}"));
+        assert!(
+            found.path.as_deref().unwrap_or_default().ends_with(passage),
+            "o diagnóstico tem de apontar o `{passage}`: {found:?}"
+        );
+    }
+}

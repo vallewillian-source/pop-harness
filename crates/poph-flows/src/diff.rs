@@ -945,6 +945,9 @@ fn describe_effect(effect: &Effect) -> String {
         Effect::Encaminhar { departamento } => {
             format!("encaminhar o atendimento ao departamento `{departamento}`")
         }
+        Effect::ScheduleTransition { acao, run_at, .. } => {
+            format!("agendar a ação `{acao}` para {run_at}")
+        }
         Effect::SyncCalendar {
             operation,
             start,

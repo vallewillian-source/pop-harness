@@ -1,9 +1,12 @@
 use poph_flows::engine::{
-    Campos, Context, Estado, execute_action, missing_fields, required_actors, start,
+    Campos, Context, Estado, execute_action, execute_timed_action, missing_fields, required_actors,
+    start,
 };
 use poph_flows::ir::{Acao, Campo, Destination, Etapa, Fim, Fluxo, Gatilho, Ir};
 use poph_flows::rules::RuleEvaluator;
-use poph_types::{ActionActor, DomainError, ExecutionStatus, FieldKind, RecordEventKind};
+use poph_types::{
+    ActionActor, DomainError, EventActor, ExecutionStatus, FieldKind, RecordEventKind,
+};
 use serde_json::{Value as Json, json};
 use std::sync::OnceLock;
 
@@ -1536,4 +1539,140 @@ fn state_survives_json_round_trip() {
     let json = serde_json::to_string(&resultado.new_state).expect("serializa");
     let returned: Estado = serde_json::from_str(&json).expect("lê");
     assert_eq!(returned, resultado.new_state);
+}
+
+fn flow_with_timed_action() -> Ir {
+    let mut finalizar = acao("finalizar", Some(ActionActor::Agent), &["fim"], "concluido");
+    finalizar.goes_to = Destination::Etapa {
+        id: "em_analise".to_owned(),
+    };
+    fluxo(vec![
+        etapa(
+            "execucao",
+            &[ActionActor::Agent],
+            vec![campo("fim", FieldKind::Text, false, &[])],
+            vec![finalizar.clone()],
+        ),
+        etapa(
+            "em_analise",
+            &[ActionActor::Agent],
+            Vec::new(),
+            vec![action_for_end("ok", None)],
+        ),
+    ])
+}
+
+#[test]
+fn timed_action_advances_and_records_the_system_actor() {
+    let ir = flow_with_timed_action();
+    let estado = start(&ir).expect("início");
+    assert_eq!(
+        estado.no_atual,
+        Destination::Etapa {
+            id: "execucao".to_owned()
+        }
+    );
+
+    let resultado = execute_timed_action(
+        &ir,
+        &estado,
+        "finalizar",
+        "execucao",
+        &campos(json!({ "fim": "2027-01-10T18:00:00-03:00" })),
+        "fst_0123456789abcdef",
+        &context(),
+    )
+    .expect("a ação agendada roda como sistema");
+
+    assert_eq!(
+        resultado.new_state.no_atual,
+        Destination::Etapa {
+            id: "em_analise".to_owned()
+        },
+        "a ação agendada move a etapa mesmo sem os atores da etapa terem agido"
+    );
+    let executed = resultado
+        .events
+        .iter()
+        .find(|evento| evento.tipo == RecordEventKind::ActionExecuted)
+        .expect("a ação entra no histórico");
+    assert_eq!(executed.actor, EventActor::System);
+    assert_eq!(executed.payload["acao"], json!("finalizar"));
+    assert!(
+        resultado
+            .events
+            .iter()
+            .filter(|evento| evento.tipo == RecordEventKind::FieldsFilled)
+            .all(|evento| evento.actor == EventActor::System),
+        "os campos gravados pela ação agendada também são do sistema"
+    );
+}
+
+#[test]
+fn timed_action_refuses_a_diverged_step() {
+    let ir = flow_with_timed_action();
+    let estado = start(&ir).expect("início");
+    let error = execute_timed_action(
+        &ir,
+        &estado,
+        "finalizar",
+        "em_analise",
+        &Campos::new(),
+        "fst_1",
+        &context(),
+    )
+    .expect_err("a etapa atual não é a esperada");
+    assert_eq!(error.api_code(), "etapa_divergente");
+    assert!(
+        matches!(error, DomainError::StepDiverged { .. }),
+        "esperava StepDiverged, veio {error:?}"
+    );
+}
+
+#[test]
+fn timed_action_replay_returns_the_same_outcome() {
+    let ir = flow_with_timed_action();
+    let estado = start(&ir).expect("início");
+    let first = execute_timed_action(
+        &ir,
+        &estado,
+        "finalizar",
+        "execucao",
+        &campos(json!({ "fim": "2027-01-10T18:00:00-03:00" })),
+        "fst_1",
+        &context(),
+    )
+    .expect("primeira execução");
+    let replay = execute_timed_action(
+        &ir,
+        &first.new_state,
+        "finalizar",
+        "execucao",
+        &campos(json!({ "fim": "2027-01-10T18:00:00-03:00" })),
+        "fst_1",
+        &context(),
+    )
+    .expect("repetir a chave devolve o desfecho");
+    assert!(replay.repeated, "a repetição não grava nada novo");
+    assert!(replay.events.is_empty());
+    assert!(replay.effects.is_empty());
+    assert_eq!(replay.new_state, first.new_state);
+}
+
+#[test]
+fn timed_action_on_a_closed_execution_is_refused() {
+    let ir = flow_with_timed_action();
+    let mut estado = start(&ir).expect("início");
+    estado.status = ExecutionStatus::Completed;
+    let error = execute_timed_action(
+        &ir,
+        &estado,
+        "finalizar",
+        "execucao",
+        &Campos::new(),
+        "fst_1",
+        &context(),
+    )
+    .expect_err("execução concluída não aceita ação");
+    assert_eq!(error.api_code(), "acao_invalida");
 }
