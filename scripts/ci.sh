@@ -16,7 +16,7 @@ run() {
         echo "<== OK: ${name}"
     else
         local rc=$?
-        echo "<== FALHOU: ${name} (código ${rc})"
+        echo "<== FAILED: ${name} (exit code ${rc})"
         failures=$((failures + 1))
     fi
 }
@@ -26,7 +26,7 @@ run "console (Console bundle embedded in the binary)" bash console/scripts/build
 run "console (OpenAPI client up to date)" bash console/scripts/verify-api.sh
 run "console (component tests)" bash console/scripts/test.sh
 
-run "comments (remover test)" python3 scripts/tests/test-strip-comments.py
+run "comments (removal test)" python3 scripts/tests/test-strip-comments.py
 run "comments (gate: allowlist and pending per module)" bash scripts/check-comments.sh
 run "glossary (domain terms defined in docs/GLOSSARY.md)" python3 scripts/glossary-terms.py --validate
 run "names (gate: allowlist of published names and pending per module)" bash scripts/check-names.sh
@@ -46,8 +46,8 @@ run "audit (vulnerabilities)" cargo audit
 
 echo
 if [ "$failures" -eq 0 ]; then
-    echo "CI LOCAL: OK (todas as checagens passaram)"
+    echo "LOCAL CI: OK (every check passed)"
     exit 0
 fi
-echo "CI LOCAL: FALHOU (${failures} checagem(ns) com erro)"
+echo "LOCAL CI: FAILED (${failures} check(s) with an error)"
 exit 1

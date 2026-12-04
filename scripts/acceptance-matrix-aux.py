@@ -25,7 +25,7 @@ def _record(directory, name, data):
 
 def _llm_response():
     return os.environ.get(
-        "ACCEPTANCE_REPLY", "Olá! Sou a Ana, do time Comercial. Como posso ajudar?"
+        "ACCEPTANCE_REPLY", "Hello! I am Ana, from the Comercial team. How can I help you?"
     )
 
 
@@ -239,7 +239,7 @@ class _Evo(BaseHTTPRequestHandler):
                 attachment_bytes = b""
             _record(
                 self.directory,
-                "evo_midia.jsonl",
+                "evo_media.jsonl",
                 {
                     "instancia": self.path.rsplit("/", 1)[-1],
                     "number": body.get("number"),
@@ -296,7 +296,7 @@ def fake_commands(directory, llm_port, evo_port):
     os.makedirs(directory, exist_ok=True)
     threading.Thread(target=_serve, args=(llm_port, _Llm, directory), daemon=True).start()
     threading.Thread(target=_serve, args=(evo_port, _Evo, directory), daemon=True).start()
-    print("falsos no ar", flush=True)
+    print("fakes up", flush=True)
     while True:
         time.sleep(3600)
 
@@ -349,8 +349,8 @@ def spaces(output, human_token, as_token, bot):
     human = who["user_id"]
     result = {}
     for key, alias, name in (
-        ("comercial", "aceite-comercial", "Comercial"),
-        ("suporte", "aceite-suporte", "Suporte"),
+        ("sales", "acceptance-sales", "Comercial"),
+        ("support", "acceptance-support", "Suporte"),
     ):
         status, d = _request(
             "POST",
@@ -360,7 +360,7 @@ def spaces(output, human_token, as_token, bot):
                 "room_alias_name": alias,
                 "preset": "private_chat",
                 "creation_content": {"type": "m.space"},
-                "topic": f"Departamento · {name}",
+                "topic": f"Department · {name}",
             },
             token=human_token,
         )
@@ -372,7 +372,7 @@ def spaces(output, human_token, as_token, bot):
         elif status == 200:
             room = d["room_id"]
         else:
-            raise SystemExit(f"createRoom do espaço {alias} falhou: {status} {d}")
+            raise SystemExit(f"createRoom of space {alias} failed: {status} {d}")
         _request("POST", f"/_matrix/client/v3/rooms/{_q(room)}/invite", {"user_id": bot}, token=human_token)
         _request("POST", f"/_matrix/client/v3/rooms/{_q(room)}/invite", {"user_id": human}, token=as_token)
         _request("POST", f"/_matrix/client/v3/rooms/{_q(room)}/join", {}, token=human_token)
@@ -388,12 +388,12 @@ def spaces(output, human_token, as_token, bot):
             _request("PUT", f"/_matrix/client/v3/rooms/{_q(room)}/state/m.room.power_levels", power, token=human_token)
         removed = _clear_space_children(room, as_token, bot)
         result[key] = {
-            "sala": room,
+            "room": room,
             "alias": f"#{alias}:matrix-dev.local",
-            "nome": name,
-            "filhos_removidos": removed,
+            "name": name,
+            "removed_children": removed,
         }
-    with open(os.path.join(output, "espacos.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(output, "spaces.json"), "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result, ensure_ascii=False))
 
@@ -403,7 +403,7 @@ def webhook(org, instance, secret, external_id, text, push_name):
     body = {
         "event": "messages.upsert",
         "instance": instance,
-        "apikey": "chave-falsa",
+        "apikey": "fake-key",
         "data": {
             "key": {"id": external_id, "remoteJid": os.environ.get("ACCEPTANCE_PHONE", "5521988887777") + "@s.whatsapp.net", "fromMe": False},
             "pushName": push_name,
@@ -472,7 +472,7 @@ def room_parent(room, token):
 def notices(room, token):
     status, d = _request("GET", f"/_matrix/client/v3/rooms/{_q(room)}/messages?dir=b&limit=100", token=token)
     if status != 200:
-        print(json.dumps({"status": status, "erro": d}, ensure_ascii=False))
+        print(json.dumps({"status": status, "error": d}, ensure_ascii=False))
         return
     kinds = [e for e in d.get("chunk", []) if e.get("type") == "m.notice"]
     print(
@@ -550,7 +550,7 @@ def webhook_attachment(org, instance, external_id, kind, caption, push_name):
     body = {
         "event": "messages.upsert",
         "instance": instance,
-        "apikey": "chave-falsa",
+        "apikey": "fake-key",
         "data": {
             "key": {
                 "id": external_id,
@@ -580,9 +580,9 @@ OUT_OF_SCOPE_KINDS = {
     "audio": ("audioMessage", {"ptt": True, "seconds": 4}),
     "video": ("videoMessage", {"seconds": 3}),
     "sticker": ("stickerMessage", {"isAnimated": False}),
-    "contact": ("contactMessage", {"displayName": "Contato de teste"}),
+    "contact": ("contactMessage", {"displayName": "Test contact"}),
     "location": ("locationMessage", {"degreesLatitude": -22.9, "degreesLongitude": -43.2}),
-    "poll": ("pollCreationMessage", {"name": "Enquete de teste", "selectableOptionsCount": 2}),
+    "poll": ("pollCreationMessage", {"name": "Test poll", "selectableOptionsCount": 2}),
 }
 
 
@@ -601,12 +601,12 @@ def webhook_type(org, instance, external_id, kind, push_name):
     base = os.environ.get("HARNESS", "http://127.0.0.1:18010")
     phone = os.environ.get("ACCEPTANCE_PHONE", "5521988887777")
     if kind not in OUT_OF_SCOPE_KINDS:
-        raise SystemExit(f"tipo fora do escopo desconhecido: {kind}")
+        raise SystemExit(f"unknown out-of-scope kind: {kind}")
     key, content = OUT_OF_SCOPE_KINDS[kind]
     body = {
         "event": "messages.upsert",
         "instance": instance,
-        "apikey": "chave-falsa",
+        "apikey": "fake-key",
         "data": {
             "key": {
                 "id": external_id,
@@ -638,7 +638,7 @@ def webhook_device(org, instance, external_id, text):
     body = {
         "event": "messages.upsert",
         "instance": instance,
-        "apikey": "chave-falsa",
+        "apikey": "fake-key",
         "data": {
             "key": {
                 "id": external_id,
@@ -712,7 +712,7 @@ def events(room, limit=80):
         token=token,
     )
     if status != 200:
-        print(json.dumps({"status": status, "erro": d}, ensure_ascii=False))
+        print(json.dumps({"status": status, "error": d}, ensure_ascii=False))
         return
     items = []
     for event in d.get("chunk", []):
@@ -726,10 +726,10 @@ def events(room, limit=80):
             if key.startswith("com.") and key.endswith(".attachment")
         }
         item = {
-            "evento": event.get("event_id"),
-            "remetente": event.get("sender"),
+            "event": event.get("event_id"),
+            "sender": event.get("sender"),
             "msgtype": content.get("msgtype"),
-            "corpo": content.get("body"),
+            "body": content.get("body"),
             "nome": content.get("filename") or file.get("filename"),
             "mxc": content.get("url") or file.get("url"),
             "bloco_de_anexo": block,
@@ -739,7 +739,7 @@ def events(room, limit=80):
         if redaction:
             redaction_content = redaction.get("content") or {}
             item["redigido_por"] = redaction.get("sender")
-            item["bloco_expirado"] = {
+            item["expired_block"] = {
                 key: value
                 for key, value in redaction_content.items()
                 if key.endswith(".attachment_expired")
@@ -755,7 +755,7 @@ def event_by_id(room, event_id):
         f"/_matrix/client/v3/rooms/{_q(room)}/event/{_q(event_id)}",
         token=token,
     )
-    print(json.dumps({"status": status, "corpo": d}, ensure_ascii=False, indent=2))
+    print(json.dumps({"status": status, "body": d}, ensure_ascii=False, indent=2))
 
 
 def attachment_exists(mxc):
@@ -875,7 +875,7 @@ def main(argv):
     elif command == "fixtures":
         write_fixtures(argv[2])
     else:
-        raise SystemExit(f"comando desconhecido: {command}")
+        raise SystemExit(f"unknown command: {command}")
 
 
 if __name__ == "__main__":

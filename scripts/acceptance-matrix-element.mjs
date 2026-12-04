@@ -5,8 +5,8 @@ import { join } from 'node:path';
 const [MODE, OUTPUT, ROOM, SPACE, DIR, ROOM2] = process.argv.slice(2);
 const CHROME = process.env.CHROME_BIN || 'google-chrome';
 const BASE = process.env.ACCEPTANCE_ELEMENT || 'http://127.0.0.1:18403';
-const PASSWORD = process.env.ACCEPTANCE_PASSWORD || readFileSync(join(DIR, 'atendente.senha'), 'utf8').trim();
-const USER = process.env.ACCEPTANCE_USER || readFileSync(join(DIR, 'atendente.usuario'), 'utf8').trim();
+const PASSWORD = process.env.ACCEPTANCE_PASSWORD || readFileSync(join(DIR, 'attendant.password'), 'utf8').trim();
+const USER = process.env.ACCEPTANCE_USER || readFileSync(join(DIR, 'attendant.user'), 'utf8').trim();
 const PROFILE = join(DIR, 'chrome-profile-' + MODE);
 mkdirSync(OUTPUT, { recursive: true });
 mkdirSync(PROFILE, { recursive: true });
@@ -191,18 +191,18 @@ try {
   await clearNotices();
 
   if (MODE === 'a1') {
-    await captureRoom(ROOM, 'a1-sala.png');
-    captured.push('a1-sala.png');
-    await captureSpace(SPACE, 'a1-espaco.png');
-    captured.push('a1-espaco.png');
+    await captureRoom(ROOM, 'a1-room.png');
+    captured.push('a1-room.png');
+    await captureSpace(SPACE, 'a1-space.png');
+    captured.push('a1-space.png');
   } else if (MODE === 'final') {
-    await captureRoom(ROOM, 'sala.png');
-    captured.push('sala.png');
-    await captureSpace(SPACE, 'espaco.png');
-    captured.push('espaco.png');
+    await captureRoom(ROOM, 'room.png');
+    captured.push('room.png');
+    await captureSpace(SPACE, 'space.png');
+    captured.push('space.png');
     if (ROOM2) {
-      await captureRoom(ROOM2, 'sala-nome-depois.png');
-      captured.push('sala-nome-depois.png');
+      await captureRoom(ROOM2, 'room-name-after.png');
+      captured.push('room-name-after.png');
     }
     await goTo(BASE + '/#/home');
     await sleep(4000);
@@ -212,11 +212,11 @@ try {
     throw new Error('unknown mode: ' + MODE);
   }
 
-  writeFileSync(join(OUTPUT, 'capturas.txt'), captured.join('\n') + '\n');
+  writeFileSync(join(OUTPUT, 'captures.txt'), captured.join('\n') + '\n');
   console.log('captures:', captured.join(', '));
 } catch (e) {
   console.error('ERROR', e.message);
-  try { await capture('falha.png'); } catch {}
+  try { await capture('failure.png'); } catch {}
   process.exitCode = 1;
 } finally {
   try { ws.close(); } catch {}

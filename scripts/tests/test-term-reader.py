@@ -21,7 +21,7 @@ def check(name, condition, detail=""):
         print(f"  ok: {name}")
         return
     failures.append(name if not detail else f"{name}: {detail}")
-    print(f"  FALHOU: {name} {detail}")
+    print(f"  FAILED: {name} {detail}")
 
 
 def tokens(directory, name, source):
@@ -81,50 +81,50 @@ CSS_AT_RULES = """\
 
 
 def main():
-    print("leitor de termos: texto de JSX, at-rule de CSS, chave e controles")
+    print("term reader: JSX text, CSS at-rule, key and controls")
     directory = Path(tempfile.mkdtemp(prefix="term-reader-"))
     try:
         jsx = tokens(directory, "jsx.tsx", JSX_TEXT)
-        check("texto de JSX não vira identificador", "Organizações" not in jsx and "Filtrar" not in jsx, str(jsx))
-        check("identificador dentro de {expressão} de JSX continua lido", "valor" in jsx, str(jsx))
+        check("JSX text does not become an identifier", "Organizações" not in jsx and "Filtrar" not in jsx, str(jsx))
+        check("an identifier inside a JSX {expression} is still read", "valor" in jsx, str(jsx))
 
-        nested = tokens(directory, "aninhado.tsx", JSX_NESTED_TEXT)
-        check("texto de JSX depois de atributo com texto é pulado", "apóstrofo" not in nested and "código" not in nested, str(nested))
-        check("atributo JSX com expressão é lido", "fechar" in nested, str(nested))
+        nested = tokens(directory, "nested.tsx", JSX_NESTED_TEXT)
+        check("JSX text after an attribute with text is skipped", "apóstrofo" not in nested and "código" not in nested, str(nested))
+        check("a JSX attribute with an expression is read", "fechar" in nested, str(nested))
 
-        fragment = tokens(directory, "fragmento.tsx", JSX_FRAGMENT)
-        check("texto dentro de fragmento <> é pulado", "Loja" not in fragment and "aberta" not in fragment, str(fragment))
-        check("prop depois de texto de fragmento é lida", "rotulo" in fragment, str(fragment))
+        fragment = tokens(directory, "fragment.tsx", JSX_FRAGMENT)
+        check("text inside a <> fragment is skipped", "Loja" not in fragment and "aberta" not in fragment, str(fragment))
+        check("a prop after fragment text is read", "rotulo" in fragment, str(fragment))
 
-        arrow = tokens(directory, "generico.tsx", GENERIC_ARROW)
-        check("<T,> de função genérica não é tratado como JSX", "valor" in arrow and "carregando" in arrow, str(arrow))
+        arrow = tokens(directory, "generic.tsx", GENERIC_ARROW)
+        check("<T,> of a generic function is not taken for JSX", "valor" in arrow and "carregando" in arrow, str(arrow))
 
-        comparison = tokens(directory, "comparacao.ts", COMPARISON)
-        check("comparação < não é JSX", "menor" in comparison and "lista" in comparison, str(comparison))
+        comparison = tokens(directory, "comparison.ts", COMPARISON)
+        check("the < comparison is not JSX", "menor" in comparison and "lista" in comparison, str(comparison))
 
-        template = tokens(directory, "modelo.ts", TEMPLATE)
-        check("identificador dentro de ${} de template é lido", "nomeDoUsuario" in template and "valor" in template, str(template))
+        template = tokens(directory, "template.ts", TEMPLATE)
+        check("an identifier inside a template ${} is read", "nomeDoUsuario" in template and "valor" in template, str(template))
 
-        quoted = tokens(directory, "chave.ts", QUOTED_KEY)
-        check("chave entre aspas de objeto continua sendo lida (controle)", "rotulo" in quoted and "corpo" in quoted, str(quoted))
+        quoted = tokens(directory, "quoted.ts", QUOTED_KEY)
+        check("a quoted object key is still read (control)", "rotulo" in quoted and "corpo" in quoted, str(quoted))
 
-        keyed = tokens(directory, "objeto.ts", OBJECT_KEY)
-        check("chave de objeto sem aspas continua sendo lida (controle)", "rotulo" in keyed and "corpo" in keyed, str(keyed))
+        keyed = tokens(directory, "object.ts", OBJECT_KEY)
+        check("an unquoted object key is still read (control)", "rotulo" in keyed and "corpo" in keyed, str(keyed))
 
-        code = tokens(directory, "codigo.ts", CODE)
-        check("identificador português em código continua sendo lido (controle)", "valorTotal" in code, str(code))
+        code = tokens(directory, "code.ts", CODE)
+        check("a Portuguese identifier in code is still read (control)", "valorTotal" in code, str(code))
 
-        css = tokens(directory, "estilo.css", CSS_AT_RULES)
-        check("palavra de at-rule de CSS não vira termo", not {"media", "supports", "keyframes", "face"} & set(css), str(css))
-        check("seletor de classe em CSS continua sendo lido", "poph" in css and "z" in css, str(css))
+        css = tokens(directory, "style.css", CSS_AT_RULES)
+        check("a CSS at-rule word does not become a term", not {"media", "supports", "keyframes", "face"} & set(css), str(css))
+        check("a CSS class selector is still read", "poph" in css and "z" in css, str(css))
     finally:
         shutil.rmtree(directory, ignore_errors=True)
     if failures:
-        print(f"\nteste do leitor de termos: FALHOU ({len(failures)} caso(s))")
+        print(f"\nterm reader test: FAILED ({len(failures)} case(s))")
         for failure in failures:
             print(f"  - {failure}")
         return 1
-    print("\nteste do leitor de termos: OK")
+    print("\nterm reader test: OK")
     return 0
 
 

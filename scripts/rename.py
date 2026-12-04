@@ -1068,8 +1068,8 @@ def main(argv):
         return EXIT_OK
     print(f"rename: done ({len(pairs)} rename(s), {total_edits} edit(s))")
     print(
-        "rename: next: bash scripts/check-names.sh --atualizar-pendentes and "
-        "bash scripts/check-comments.sh --atualizar-pendentes"
+        "rename: next: bash scripts/check-names.sh --update-pending and "
+        "bash scripts/check-comments.sh --update-pending"
     )
     return EXIT_OK
 
