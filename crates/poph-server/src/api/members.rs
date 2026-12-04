@@ -54,9 +54,10 @@ impl ActorVisibility {
     pub fn sees_department(&self, department: Option<DepartmentId>) -> bool {
         match self.authority {
             Authority::Viewer | Authority::Manager => true,
-            Authority::Operator => {
-                department.is_some_and(|department| self.departments.contains(&department))
-            }
+            Authority::Operator => match department {
+                None => true,
+                Some(department) => self.departments.contains(&department),
+            },
         }
     }
 }

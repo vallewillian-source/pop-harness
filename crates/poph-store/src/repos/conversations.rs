@@ -196,7 +196,9 @@ fn build_listing(
         values.push(ValueSql::Text(visibility.actor_id.clone()));
         let position = values.len();
         if visibility.departments.is_empty() {
-            conditions.push(format!("assignee_id = ?{position}"));
+            conditions.push(format!(
+                "(assignee_id = ?{position} OR target_department_id IS NULL)"
+            ));
         } else {
             let mut marks = Vec::with_capacity(visibility.departments.len());
             for department in &visibility.departments {
@@ -204,7 +206,8 @@ fn build_listing(
                 marks.push(format!("?{}", values.len()));
             }
             conditions.push(format!(
-                "(assignee_id = ?{position} OR target_department_id IN ({}))",
+                "(assignee_id = ?{position} OR target_department_id IS NULL
+                  OR target_department_id IN ({}))",
                 marks.join(", ")
             ));
         }

@@ -607,7 +607,11 @@ async fn operator_list_and_detail_follow_department_visibility() {
     assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.json);
     assert_eq!(
         ids(&listed),
-        BTreeSet::from([mine.id.to_string(), assigned.id.to_string()])
+        BTreeSet::from([
+            mine.id.to_string(),
+            assigned.id.to_string(),
+            no_department.id.to_string(),
+        ])
     );
 
     let detail = request(
@@ -620,21 +624,33 @@ async fn operator_list_and_detail_follow_department_visibility() {
     .await;
     assert_eq!(detail.status, reqwest::StatusCode::OK);
 
-    for conversation in [&hidden, &no_department] {
-        let response = request(
-            &base,
-            Method::GET,
-            &format!("{}/conversations/{}", org_path(org.id), conversation.id),
-            &token,
-            None,
-        )
-        .await;
-        assert_eq!(
-            response.status,
-            reqwest::StatusCode::NOT_FOUND,
-            "operator sees no conversation outside their departments"
-        );
-    }
+    let without_department = request(
+        &base,
+        Method::GET,
+        &format!("{}/conversations/{}", org_path(org.id), no_department.id),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        without_department.status,
+        reqwest::StatusCode::OK,
+        "a conversation without a department stays in the shared inbox"
+    );
+
+    let outside = request(
+        &base,
+        Method::GET,
+        &format!("{}/conversations/{}", org_path(org.id), hidden.id),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        outside.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "operator sees no conversation of a department they do not belong to"
+    );
 
     let assigned_detail = request(
         &base,
