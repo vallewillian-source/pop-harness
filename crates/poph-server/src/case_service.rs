@@ -60,7 +60,7 @@ pub fn execution_json(execution: &Execution, stages: &[ExecutionStep]) -> Value 
 
 pub fn stage_json(stage: &ExecutionStep) -> Value {
     json!({
-        "no_id": stage.no_id,
+        "node_id": stage.node_id,
         "order": stage.order,
         "status": stage.status,
         "data": parse_stored_json(&stage.data_json),

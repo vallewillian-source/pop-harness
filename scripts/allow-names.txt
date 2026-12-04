@@ -377,7 +377,6 @@ name	departments_list	published operation id: departments_list
 name	departments_show	published operation id: departments_show
 name	departments_update	published operation id: departments_update
 name	derived_from_json	published column: derived_from_json
-name	descricao	published column: descricao
 name	description	published column: description
 name	detail_json	published column: detail_json
 name	details	published json field: details
@@ -467,7 +466,6 @@ name	flows_show	published operation id: flows_show
 name	flows_show_revision	published operation id: flows_show_revision
 name	flows_update	published operation id: flows_update
 name	flows_validate	published operation id: flows_validate
-name	fonte	published column: fonte
 name	force	published cli flag: force
 name	format	published route: format
 name	format_version	published backup: format_version
@@ -691,10 +689,8 @@ name	mxc	published column: mxc
 name	name	published column: name
 name	next_attempt_at	published column: next_attempt_at
 name	next_cursor	published json field: next_cursor
-name	no_id	published column: no_id
-name	node_id	published json field: node_id
+name	node_id	published column: node_id
 name	NodeCountJson	published openapi schema: NodeCountJson
-name	nome	published column: nome
 name	None	flow language word, frozen by P6
 name	not_	flow language word, frozen by P6
 name	notify_whatsapp	flow language word, frozen by P6
@@ -887,7 +883,7 @@ name	rooms_forgotten	published json field: rooms_forgotten
 name	rounds	published cli flag: rounds
 name	run	published cli command: run
 name	runs	published route: runs
-name	schema_versao	published column: schema_versao
+name	schema_version	published column: schema_version
 name	score	published cli flag: score
 name	ScriptData	published openapi schema: ScriptData
 name	search	published cli command: search
@@ -919,7 +915,7 @@ name	sla_analytics	published operation id: sla_analytics
 name	SlaReportJson	published openapi schema: SlaReportJson
 name	slug	published column: slug
 name	sorted	flow language word, frozen by P6
-name	source	published json field: source
+name	source	published column: source
 name	source_org	published backup: source_org
 name	source_sha256	published column: source_sha256
 name	source_type	published column: source_type

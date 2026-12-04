@@ -702,7 +702,7 @@ pub struct ExecutionStep {
     pub id: String,
     pub org_id: OrgId,
     pub execution_id: ExecutionId,
-    pub no_id: String,
+    pub node_id: String,
     pub order: i64,
     pub status: StepStatus,
     pub data_json: String,

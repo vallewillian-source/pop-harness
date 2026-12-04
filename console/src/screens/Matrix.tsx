@@ -39,14 +39,14 @@ type TextSource =
     | { key: TranslationKey }
     | { error: unknown; what: TranslationKey; space?: true };
 
-function textNotice(fonte: TextSource): string {
-    if ("key" in fonte) return translate(fonte.key);
-    const what = translate(fonte.what);
-    return fonte.space ? messageSpace(fonte.error, what) : messageFailure(fonte.error, what);
+function textNotice(source: TextSource): string {
+    if ("key" in source) return translate(source.key);
+    const what = translate(source.what);
+    return source.space ? messageSpace(source.error, what) : messageFailure(source.error, what);
 }
 
 type Load<T> = { loading: boolean; data: T | null; error: TextSource | null };
-type Notice = { tone: "ok" | "error"; fonte: TextSource } | null;
+type Notice = { tone: "ok" | "error"; source: TextSource } | null;
 
 export type RowSpace = {
     id: string;
@@ -263,19 +263,19 @@ export function Matrix() {
             setModule({ loading: false, data: fresh, error: null });
             setModuleNotice({
                 tone: "ok",
-                fonte: {
+                source: {
                     key: on ? "matrix.moduleEnabledNotice" : "matrix.moduleDisabledNotice",
                 },
             });
         } catch (error) {
             if (!alive.current) return;
             if (error instanceof ApiError && error.status === 412) {
-                setModuleNotice({ tone: "error", fonte: { key: "matrix.conflict" } });
+                setModuleNotice({ tone: "error", source: { key: "matrix.conflict" } });
                 void load();
             } else {
                 setModuleNotice({
                     tone: "error",
-                    fonte: { error: error, what: "operation.whatMatrixModule" },
+                    source: { error: error, what: "operation.whatMatrixModule" },
                 });
             }
         } finally {
@@ -290,13 +290,13 @@ export function Matrix() {
         try {
             await linkMatrixSpace(orgId, { department_id: row.id, space: null });
             if (!alive.current) return;
-            setSpaceNotice({ tone: "ok", fonte: { key: "matrix.spaceCreated" } });
+            setSpaceNotice({ tone: "ok", source: { key: "matrix.spaceCreated" } });
             await reloadSpaces();
         } catch (error) {
             if (alive.current) {
                 setSpaceNotice({
                     tone: "error",
-                    fonte: { error: error, what: "operation.whatDepartment", space: true },
+                    source: { error: error, what: "operation.whatDepartment", space: true },
                 });
             }
         } finally {
@@ -328,7 +328,7 @@ export function Matrix() {
             if (!alive.current) return;
             setCallingA(null);
             setSpaceTyped("");
-            setSpaceNotice({ tone: "ok", fonte: { key: "matrix.spaceLinked" } });
+            setSpaceNotice({ tone: "ok", source: { key: "matrix.spaceLinked" } });
             await reloadSpaces();
         } catch (error) {
             if (alive.current) {
@@ -349,7 +349,7 @@ export function Matrix() {
             setSpaceToTurnOff(null);
             setSpaceNotice({
                 tone: "ok",
-                fonte: { key: "matrix.spaceDisconnected" },
+                source: { key: "matrix.spaceDisconnected" },
             });
             await reloadSpaces();
         } catch (error) {
@@ -357,7 +357,7 @@ export function Matrix() {
             setSpaceToTurnOff(null);
             setSpaceNotice({
                 tone: "error",
-                fonte: { error: error, what: "operation.whatSpace", space: true },
+                source: { error: error, what: "operation.whatSpace", space: true },
             });
         } finally {
             if (alive.current) setTurningOffSpace(false);
@@ -472,7 +472,7 @@ export function Matrix() {
 
                         {noticeModule ? (
                             <SofaBanner tone={noticeModule.tone === "ok" ? "success" : "danger"}>
-                                {textNotice(noticeModule.fonte)}
+                                {textNotice(noticeModule.source)}
                             </SofaBanner>
                         ) : null}
 
@@ -587,7 +587,7 @@ export function Matrix() {
 
                         {noticeSpace ? (
                             <SofaBanner tone={noticeSpace.tone === "ok" ? "success" : "danger"}>
-                                {textNotice(noticeSpace.fonte)}
+                                {textNotice(noticeSpace.source)}
                             </SofaBanner>
                         ) : null}
 

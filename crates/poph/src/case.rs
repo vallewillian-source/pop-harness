@@ -189,7 +189,7 @@ fn show(store: &Store, org: OrgId, args: ShowArgs) -> Result<ExitCode, String> {
                 .unwrap_or_default();
             println!(
                 "    step {} ({}): fields [{fields}]",
-                text_of(&step["no_id"]),
+                text_of(&step["node_id"]),
                 text_of(&step["status"]),
             );
         }

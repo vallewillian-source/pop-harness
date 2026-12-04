@@ -361,7 +361,7 @@ impl Scenario {
             .expect("reads the steps")
             .iter()
             .rev()
-            .find(|step| step.no_id == execution.current_node)
+            .find(|step| step.node_id == execution.current_node)
             .map(|step| step.acting_actors.clone())
             .unwrap_or_default();
         let state = EngineState {

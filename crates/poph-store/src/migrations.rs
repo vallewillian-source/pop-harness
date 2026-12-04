@@ -132,6 +132,11 @@ pub const HARNESS_MIGRATIONS: &[Migration] = &[
         name: "0025_org_external_tenant",
         sql: include_str!("../migrations/harness/0025_org_external_tenant.sql"),
     },
+    Migration {
+        version: 26,
+        name: "0026_english_columns",
+        sql: include_str!("../migrations/harness/0026_english_columns.sql"),
+    },
 ];
 
 pub const RAG_MIGRATIONS: &[Migration] = &[];

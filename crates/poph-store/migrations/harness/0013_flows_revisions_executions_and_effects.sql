@@ -4,8 +4,8 @@ CREATE TABLE flows (
     id             TEXT    PRIMARY KEY NOT NULL,
     org_id         TEXT    NOT NULL REFERENCES orgs (id) ON DELETE CASCADE,
     slug           TEXT    NOT NULL,
-    nome           TEXT    NOT NULL,
-    descricao      TEXT    NOT NULL DEFAULT '',
+    name           TEXT    NOT NULL,
+    description      TEXT    NOT NULL DEFAULT '',
     status         TEXT    NOT NULL DEFAULT 'active'
                    CHECK (status IN ('active', 'inactive')),
     draft_source TEXT    NOT NULL DEFAULT '',
@@ -23,10 +23,10 @@ CREATE TABLE flow_revisions (
     org_id          TEXT    NOT NULL REFERENCES orgs (id) ON DELETE CASCADE,
     flow_id        TEXT    NOT NULL,
     number          INTEGER NOT NULL CHECK (number >= 1),
-    fonte           TEXT    NOT NULL,
+    source           TEXT    NOT NULL,
     source_sha256    TEXT    NOT NULL,
     definition_json  TEXT    NOT NULL,
-    schema_versao   INTEGER NOT NULL DEFAULT 1 CHECK (schema_versao >= 1),
+    schema_version   INTEGER NOT NULL DEFAULT 1 CHECK (schema_version >= 1),
     published_at    INTEGER NOT NULL,
     published_by   TEXT    NOT NULL,
     resolutions_json TEXT    NOT NULL DEFAULT '{}',
@@ -75,7 +75,7 @@ CREATE TABLE flow_executions (
                   CHECK (status IN ('ativa', 'concluida', 'abandonada', 'falha')),
     current_node      TEXT    NOT NULL,
     data_json    TEXT    NOT NULL DEFAULT '{}',
-    resultado     TEXT,
+    result     TEXT,
     end_reason    TEXT,
     started_at   INTEGER NOT NULL,
     completed_at INTEGER,
@@ -95,7 +95,7 @@ CREATE TABLE flow_execution_steps (
     id                     TEXT    PRIMARY KEY NOT NULL,
     org_id                 TEXT    NOT NULL REFERENCES orgs (id) ON DELETE CASCADE,
     execution_id            TEXT    NOT NULL,
-    no_id                  TEXT    NOT NULL,
+    node_id                  TEXT    NOT NULL,
     [order]                  INTEGER NOT NULL CHECK ([order] >= 1),
     status                 TEXT    NOT NULL DEFAULT 'pendente'
                            CHECK (status IN ('pendente', 'parcial', 'concluida')),
@@ -117,8 +117,8 @@ CREATE TABLE flow_effects (
     case_id          TEXT    NOT NULL,
     execution_id       TEXT    NOT NULL,
     key             TEXT    NOT NULL,
-    tipo              TEXT    NOT NULL
-                      CHECK (tipo IN ('mensagem_ao_cliente', 'notificar_whatsapp',
+    kind              TEXT    NOT NULL
+                      CHECK (kind IN ('mensagem_ao_cliente', 'notificar_whatsapp',
                                       'encaminhar')),
     payload_json      TEXT    NOT NULL DEFAULT '{}',
     state            TEXT    NOT NULL DEFAULT 'pendente'

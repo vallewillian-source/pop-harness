@@ -5,8 +5,8 @@ CREATE TABLE flow_effects_new (
     case_id          TEXT    NOT NULL,
     execution_id       TEXT    NOT NULL,
     key             TEXT    NOT NULL,
-    tipo              TEXT    NOT NULL
-                      CHECK (tipo IN ('mensagem_ao_cliente', 'notificar_whatsapp',
+    kind              TEXT    NOT NULL
+                      CHECK (kind IN ('mensagem_ao_cliente', 'notificar_whatsapp',
                                       'encaminhar', 'sincronizar_agenda',
                                       'agendar_transicao')),
     payload_json      TEXT    NOT NULL DEFAULT '{}',
@@ -23,9 +23,9 @@ CREATE TABLE flow_effects_new (
 ) STRICT;
 
 INSERT INTO flow_effects_new
-    (id, org_id, case_id, execution_id, key, tipo, payload_json, state, attempts,
+    (id, org_id, case_id, execution_id, key, kind, payload_json, state, attempts,
      last_error, next_attempt_at, sent_at, created_at)
-SELECT id, org_id, case_id, execution_id, key, tipo, payload_json, state, attempts,
+SELECT id, org_id, case_id, execution_id, key, kind, payload_json, state, attempts,
        last_error, next_attempt_at, sent_at, created_at
   FROM flow_effects;
 

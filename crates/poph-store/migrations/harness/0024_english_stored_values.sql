@@ -71,7 +71,7 @@ SELECT id, org_id, case_id, flow_id, revision_id,
            WHEN 'falha' THEN 'failed'
            ELSE status
        END,
-       current_node, data_json, resultado, end_reason, started_at, completed_at, version
+       current_node, data_json, result, end_reason, started_at, completed_at, version
   FROM flow_executions_old;
 
 CREATE UNIQUE INDEX ux_flow_executions_org_id_tmp ON flow_executions (org_id, id);
@@ -80,7 +80,7 @@ CREATE TABLE flow_execution_steps_new (
     id                     TEXT    PRIMARY KEY NOT NULL,
     org_id                 TEXT    NOT NULL REFERENCES orgs (id) ON DELETE CASCADE,
     execution_id           TEXT    NOT NULL,
-    no_id                  TEXT    NOT NULL,
+    node_id                  TEXT    NOT NULL,
     [order]                INTEGER NOT NULL CHECK ([order] >= 1),
     status                 TEXT    NOT NULL DEFAULT 'pending'
                            CHECK (status IN ('pending', 'partial', 'completed')),
@@ -93,9 +93,9 @@ CREATE TABLE flow_execution_steps_new (
 ) STRICT;
 
 INSERT INTO flow_execution_steps_new
-    (id, org_id, execution_id, no_id, [order], status, data_json, actors_that_acted_json,
+    (id, org_id, execution_id, node_id, [order], status, data_json, actors_that_acted_json,
      entered_at, finished_at)
-SELECT id, org_id, execution_id, no_id, [order],
+SELECT id, org_id, execution_id, node_id, [order],
        CASE status
            WHEN 'pendente' THEN 'pending'
            WHEN 'parcial' THEN 'partial'
@@ -134,13 +134,13 @@ INSERT INTO flow_effects_new
     (id, org_id, case_id, execution_id, key, kind, payload_json, state, attempts, last_error,
      next_attempt_at, sent_at, created_at)
 SELECT id, org_id, case_id, execution_id, key,
-       CASE tipo
+       CASE kind
            WHEN 'mensagem_ao_cliente' THEN 'message_to_customer'
            WHEN 'notificar_whatsapp' THEN 'notify_whatsapp'
            WHEN 'encaminhar' THEN 'forward'
            WHEN 'sincronizar_agenda' THEN 'sync_calendar'
            WHEN 'agendar_transicao' THEN 'schedule_transition'
-           ELSE tipo
+           ELSE kind
        END,
        payload_json,
        CASE state
@@ -182,7 +182,7 @@ INSERT INTO case_events_new
     (id, org_id, case_id, execution_id, seq, kind, actor_kind, actor_ref, payload_json,
      idempotency_key, created_at)
 SELECT id, org_id, case_id, execution_id, seq,
-       CASE tipo
+       CASE kind
            WHEN 'ficha_aberta' THEN 'case_opened'
            WHEN 'fluxo_iniciado' THEN 'flow_started'
            WHEN 'etapa_entrou' THEN 'step_entered'
@@ -198,7 +198,7 @@ SELECT id, org_id, case_id, execution_id, seq,
            WHEN 'execucao_falhou' THEN 'execution_failed'
            WHEN 'atendimento_transferido' THEN 'service_transferred'
            WHEN 'ficha_fechada' THEN 'case_closed'
-           ELSE tipo
+           ELSE kind
        END,
        CASE actor_kind
            WHEN 'agente' THEN 'agent'

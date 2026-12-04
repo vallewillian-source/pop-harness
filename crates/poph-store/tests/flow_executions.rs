@@ -106,7 +106,7 @@ impl Scenario {
         let flow: FlowId = uuid::Uuid::now_v7().to_string().parse().expect("flow");
         let revision: RevisionId = uuid::Uuid::now_v7().to_string().parse().expect("revision");
         conn.execute(
-            "INSERT INTO flows (id, org_id, slug, nome, descricao, status, draft_source,
+            "INSERT INTO flows (id, org_id, slug, name, description, status, draft_source,
                                  current_revision, version)
              VALUES (?1, ?2, ?3, ?4, '', 'active', '', 1, 1)",
             rusqlite::params![
@@ -118,8 +118,8 @@ impl Scenario {
         )
         .expect("flow");
         conn.execute(
-            "INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256,
-                                        definition_json, schema_versao, published_at, published_by,
+            "INSERT INTO flow_revisions (id, org_id, flow_id, number, source, source_sha256,
+                                        definition_json, schema_version, published_at, published_by,
                                         resolutions_json)
              VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
             rusqlite::params![revision.to_string(), org.id.to_string(), flow.to_string()],
@@ -266,7 +266,7 @@ fn transition_completes(of: &str) -> FlowTransition {
             TransitionEvent {
                 kind: RecordEventKind::ExecutionCompleted,
                 actor_kind: EventActor::System,
-                payload_json: "{\"resultado\":\"Visit scheduled\"}".to_owned(),
+                payload_json: "{\"result\":\"Visit scheduled\"}".to_owned(),
             },
         ],
         effects: Vec::new(),
@@ -371,7 +371,7 @@ fn start_writes_execution_first_step_event_and_entry_effects() {
         .stages(org.id, stored.execution.id)
         .expect("stages");
     assert_eq!(stages.len(), 1);
-    assert_eq!(stages[0].no_id, "collection");
+    assert_eq!(stages[0].node_id, "collection");
     assert_eq!(stages[0].order, 1);
     assert_eq!(stages[0].status, StepStatus::Pending);
     assert_eq!(stages[0].completed_at, None);
@@ -459,13 +459,13 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
         .stages(org.id, opened.execution.id)
         .expect("stages");
     assert_eq!(stages.len(), 2, "the new stage opens an entry");
-    assert_eq!(stages[0].no_id, "collection");
+    assert_eq!(stages[0].node_id, "collection");
     assert_eq!(stages[0].status, StepStatus::Completed);
     assert!(
         stages[0].completed_at.is_some(),
         "completed stage has a stamp"
     );
-    assert_eq!(stages[1].no_id, "confirmation");
+    assert_eq!(stages[1].node_id, "confirmation");
     assert_eq!(stages[1].order, 2);
     assert_eq!(stages[1].status, StepStatus::Pending);
 

@@ -332,7 +332,7 @@ pub(crate) fn load_for_act(
         Ok(steps) => steps
             .iter()
             .rev()
-            .find(|step| step.no_id == execution.current_node)
+            .find(|step| step.node_id == execution.current_node)
             .map(|step| step.acting_actors.clone())
             .unwrap_or_default(),
         Err(error) => {

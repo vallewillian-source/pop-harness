@@ -7,7 +7,7 @@ has a repository. The content contract is PRD §7.2; what changed name or shape 
 
 | File | What it keeps | Situation |
 |---|---|---|
-| `data/harness.db` | everything durable: orgs, agents, instructions, base, products, integrations, conversations, messages, input/output, turns, audit, cases, flows and executions | **complete schema** (version 20: migrations 0001 to 0020) |
+| `data/harness.db` | everything durable: orgs, agents, instructions, base, products, integrations, conversations, messages, input/output, turns, audit, cases, flows and executions | **complete schema** (version 26: migrations 0001 to 0026) |
 | `data/rag.db` | excerpts, int8 vectors and text index (FTS5) | file created, **without tables** (HR-16 creates the migrations) |
 
 The paths come from the configuration (`data.directory`, `data.harness_db`, `data.rag_db`) — see
@@ -108,7 +108,9 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
 - `rag.db` has an empty list today; its version is `0` and the doctor shows `schema version 0`.
 - The numbering skips `0014`: the file does not exist in the repository and `migrations.rs` does not register it.
   The migrations of the Flows and Cases module are `0012` and `0013`; `0024_english_stored_values` translates the
-  stored values and renames the `tipo` and `resultado` columns; the next free number is `0025`.
+  stored values; `0026_english_columns` renames, in a database created by an older version, the last Portuguese
+  columns to their English names, keeping the rows. The files already create the English names; the next free
+  number is `0027`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -353,7 +355,7 @@ list, which was missing in 0012).
 | `flow_revisions` | `flow_id`, `number` (unique per flow), `source`, `source_sha256`, `definition_json` (the IR), `schema_version`, `published_at`, `published_by`, `resolutions_json`. **Immutable** |
 | `agent_flows` | `agent_id` + `flow_id` (primary key with `org_id`), `released_at` — the permission |
 | `flow_executions` | `case_id`, `flow_id`, `revision_id`, `status` (`active`/`completed`/`abandoned`/`failed`), `current_node`, `data_json`, `result`, `end_reason`, `started_at`, `completed_at`, `version` |
-| `flow_execution_steps` | `execution_id`, `no_id`, `order`, `status` (`pending`/`partial`/`completed`), `data_json`, `actors_that_acted_json`, `entered_at`, `finished_at` |
+| `flow_execution_steps` | `execution_id`, `node_id`, `order`, `status` (`pending`/`partial`/`completed`), `data_json`, `actors_that_acted_json`, `entered_at`, `finished_at` |
 | `flow_effects` | `case_id`, `execution_id`, `key` (unique per execution), `kind`, `payload_json`, `state`, `attempts`, `last_error`, `next_attempt_at`, `sent_at`, `created_at` |
 
 Rules that the database guarantees on its own (test `crates/poph-store/tests/flows_migration.rs`):
@@ -376,11 +378,12 @@ Rules that the database guarantees on its own (test `crates/poph-store/tests/flo
   transition generates no second message.
 - **Coherence between situation and instant**: `CHECK`s tie `flow_executions.status` to `completed_at`,
   `flow_execution_steps.status` to `finished_at` and `flow_effects.state` to `sent_at`, in both directions.
+- **The columns are English** since `0026_english_columns`: it renames the five remaining Portuguese
+  columns to `name`, `description`, `source`, `schema_version` and `node_id`, preserving every row, index
+  and trigger.
 - **The stored values are English** since migration `0024_english_stored_values`: it rebuilds `cases`,
   `case_events`, `flow_executions`, `flow_execution_steps`, `flow_effects` and `matrix_failure_notices`
-  with the English checks, renames `case_events.tipo` and `flow_effects.tipo` to `kind` and
-  `flow_executions.resultado` to `result`, and translates the stored texts (`ativa`→`active`, `pendente`→`pending`,
-  `mensagem_ao_cliente`→`message_to_customer`, `sem_sala`→`without_room`, and so on).
+  with the English checks and translates the stored texts (the stored texts become `active`, `pending`, `message_to_customer`, `without_room` and so on).
 - **The situation texts** (`status`, `state`) and the effect types (`kind`) are a closed list; the test crosses
   them with the `poph-types` vocabulary (FX-03) and confirms that an invented value is refused.
   The effect types are `message_to_customer`, `notify_whatsapp` and `forward` (migration `0013`), plus

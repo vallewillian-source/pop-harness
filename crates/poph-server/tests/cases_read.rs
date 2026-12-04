@@ -189,15 +189,15 @@ impl Scenario {
         let flow = uuid::Uuid::now_v7().to_string();
         let revision = uuid::Uuid::now_v7().to_string();
         conn.execute(
-            "INSERT INTO flows (id, org_id, slug, nome, descricao, status, draft_source,
+            "INSERT INTO flows (id, org_id, slug, name, description, status, draft_source,
                                  current_revision, version)
              VALUES (?1, ?2, ?3, ?4, '', 'active', '', 1, 1)",
             rusqlite::params![flow, org, slug, format!("Fluxo {slug}")],
         )
         .expect("grava o fluxo");
         conn.execute(
-            "INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256,
-                                        definition_json, schema_versao, published_at, published_by,
+            "INSERT INTO flow_revisions (id, org_id, flow_id, number, source, source_sha256,
+                                        definition_json, schema_version, published_at, published_by,
                                         resolutions_json)
              VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
             rusqlite::params![revision, org, flow],
@@ -757,7 +757,7 @@ async fn execution_with_stages_and_fields_appears_inside_case() {
         .as_array()
         .expect("steps in the execution");
     assert_eq!(stages.len(), 1, "{execution}");
-    assert_eq!(stages[0]["no_id"], "collect");
+    assert_eq!(stages[0]["node_id"], "collect");
     assert_eq!(stages[0]["order"], 1);
     assert_eq!(stages[0]["status"], "partial");
     assert_eq!(

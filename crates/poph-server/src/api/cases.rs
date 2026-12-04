@@ -762,7 +762,7 @@ fn action_state(
     let acting_actors = step
         .iter()
         .rev()
-        .find(|step| step.no_id == execution.current_node)
+        .find(|step| step.node_id == execution.current_node)
         .map(|step| step.acting_actors.clone())
         .unwrap_or_default();
     let data = serde_json::from_str::<Data>(&execution.data_json).map_err(|error| {

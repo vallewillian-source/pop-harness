@@ -1192,14 +1192,14 @@ mod tests {
             let org = org.to_string();
             let agent = agent.to_string();
             for (id, slug, current) in [("flow-a", "first", 2), ("flow-b", "second", 1)] {
-                conn.execute("INSERT INTO flows (id, org_id, slug, nome, current_revision) VALUES (?1, ?2, ?3, ?3, ?4)", rusqlite::params![id, org, slug, current])?;
+                conn.execute("INSERT INTO flows (id, org_id, slug, name, current_revision) VALUES (?1, ?2, ?3, ?3, ?4)", rusqlite::params![id, org, slug, current])?;
                 conn.execute("INSERT INTO agent_flows (org_id, agent_id, flow_id, released_at) VALUES (?1, ?2, ?3, 1)", rusqlite::params![org, agent, id])?;
             }
             for (id, flow, number) in [("rev-a1", "flow-a", 1), ("rev-a2", "flow-a", 2), ("rev-b1", "flow-b", 1)] {
-                conn.execute("INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256, definition_json, published_at, published_by) VALUES (?1, ?2, ?3, ?4, 'source', 'hash', '{}', 1, 'cli')", rusqlite::params![id, org, flow, number])?;
+                conn.execute("INSERT INTO flow_revisions (id, org_id, flow_id, number, source, source_sha256, definition_json, published_at, published_by) VALUES (?1, ?2, ?3, ?4, 'source', 'hash', '{}', 1, 'cli')", rusqlite::params![id, org, flow, number])?;
             }
             conn.execute("INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, current_node, started_at) VALUES ('exec', ?1, ?2, 'flow-a', 'rev-a1', 'step', 1)", rusqlite::params![org, case])?;
-            conn.execute("INSERT INTO flow_execution_steps (id, org_id, execution_id, no_id, [order], entered_at) VALUES ('step', ?1, 'exec', 'step', 1, 1)", [&org])?;
+            conn.execute("INSERT INTO flow_execution_steps (id, org_id, execution_id, node_id, [order], entered_at) VALUES ('step', ?1, 'exec', 'step', 1, 1)", [&org])?;
             conn.execute("INSERT INTO flow_effects (id, org_id, case_id, execution_id, key, kind, created_at) VALUES ('effect', ?1, ?2, 'exec', 'one', 'message_to_customer', 1)", rusqlite::params![org, case])?;
             Ok(())
         }).unwrap();
@@ -1240,7 +1240,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let mut adulterado = snapshot.clone();
-        adulterado.tables.get_mut("flow_revisions").unwrap()[0]["fonte"] = Value::from("altered");
+        adulterado.tables.get_mut("flow_revisions").unwrap()[0]["source"] = Value::from("altered");
         assert!(
             target
                 .import_protected_snapshot(adulterado, ImportTarget::Origin, true)

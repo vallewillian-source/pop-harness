@@ -811,7 +811,7 @@ fn deleting_flow_takes_revisions_with_it() {
     let conn = scenario.connection();
     conn.execute(
         "INSERT INTO flow_revisions
-            (id, org_id, flow_id, number, fonte, source_sha256, definition_json, published_at,
+            (id, org_id, flow_id, number, source, source_sha256, definition_json, published_at,
              published_by)
          VALUES (?1, ?2, ?3, 1, 'flow(id = \"schedule_visit\")', 'sha', '{}', 1, 'cli')",
         rusqlite::params![
