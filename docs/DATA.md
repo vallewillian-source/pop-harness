@@ -726,7 +726,7 @@ dispute with them:
 **Migration `0006` (MX-05): `ix_conversations_updated (updated_at, id)`.** Additive, it only creates the index.
 Reason: without it, `changed_since` does `SCAN conversations` and sorts in a temporary structure on every page
 (plan measured before the index). With it, the plan becomes `SEARCH conversations USING INDEX
-ix_conversations_atualizada`. The simpler index `(org_id, updated_at)`, suggested in the task, does not serve the
+ix_conversations_updated`. The simpler index `(org_id, updated_at)`, suggested in the task, does not serve the
 global query, which is why the key is `(updated_at, id)`.
 
 **Cursor by `rowid` and reuse (solved in MX-14).** The `rowid` may be reused when the row with the highest `rowid`
@@ -753,7 +753,7 @@ guarantee:
   one waits for a delay that doubles on each cycle with a failure, up to 60 s.
 - **Definitive failure** (4xx from Synapse): the attempt is counted in memory per message. Up to 3 attempts it stays
   pending; on the third it writes `matrix_failures` with the short code of the error (e.g. `M_FORBIDDEN`) and the
-  queue goes on. Without a code, `envio_rejeitado`; room failure, `sala_rejeitada`.
+  queue goes on. Without a code, `send_rejected`; room failure, `room_rejected`.
 - **Delivery in parallel between rooms**, up to `matrix.concurrency`; inside a room, in order.
 - **Limited memory.** It reads in pages of 200 rows and at most 25 pages per cycle. Measured: 50 thousand pending
   messages with Synapse down; the cycle reads only the first page and stops (~0.7 ms in release; test

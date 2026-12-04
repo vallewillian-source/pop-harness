@@ -149,22 +149,22 @@ fn agent_farewell_respects_missing_empty_invalid_and_long() {
         "invalid JSON does not bring down the turn"
     );
     assert_eq!(
-        farewell_from_agent(r#"{"despedida": 42}"#),
+        farewell_from_agent(r#"{"farewell": 42}"#),
         None,
         "a field with another type is ignored"
     );
     assert_eq!(
-        farewell_from_agent(r#"{"despedida": ""}"#),
+        farewell_from_agent(r#"{"farewell": ""}"#),
         Some(String::new()),
         "empty = end without a message"
     );
     assert_eq!(
-        farewell_from_agent(r#"{"despedida": "  See you!  "}"#),
+        farewell_from_agent(r#"{"farewell": "  See you!  "}"#),
         Some("See you!".to_owned())
     );
     let long_text = "x".repeat(900);
     let parsed =
-        farewell_from_agent(&format!(r#"{{"despedida": "{long_text}"}}"#)).unwrap_or_default();
+        farewell_from_agent(&format!(r#"{{"farewell": "{long_text}"}}"#)).unwrap_or_default();
     assert_eq!(parsed.chars().count(), poph_jev::flags::MAX_FAREWELL_CHARS);
     assert!(!G8_DEFAULT_FAREWELL.is_empty());
 }

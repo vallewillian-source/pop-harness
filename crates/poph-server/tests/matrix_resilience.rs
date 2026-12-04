@@ -1207,15 +1207,15 @@ async fn synapse_return_drains_queue_in_order_without_duplicates() {
 #[tokio::test]
 async fn poison_message_is_isolated_and_queue_continues() {
     let synapse = Synapse::no_ar();
-    synapse.configure(|g| g.reject_text = Some("VENENO".to_owned()));
+    synapse.configure(|g| g.reject_text = Some("POISON".to_owned()));
     let base = Base::new("veneno");
     base.enable();
 
     let mut expected = Vec::new();
     base.client(&format!("primeira {}", marker(0)));
     expected.push(marker(0));
-    base.client(&format!("VENENO {}", marker(1)));
-    base.client(&format!("depois {}", marker(2)));
+    base.client(&format!("POISON {}", marker(1)));
+    base.client(&format!("after {}", marker(2)));
     expected.push(marker(2));
     base.agent_speaks(&format!("resposta {}", marker(3)));
     expected.push(marker(3));
@@ -1237,7 +1237,7 @@ async fn poison_message_is_isolated_and_queue_continues() {
     let room = single_room(&synapse).expect("one room");
     let texts = room_texts(&synapse, &room);
     assert!(
-        texts.iter().all(|text| !text.contains("VENENO")),
+        texts.iter().all(|text| !text.contains("POISON")),
         "the poisoned message did not enter the room"
     );
     check_order(&texts, &expected).expect("as boas saem na ordem");
@@ -1250,7 +1250,7 @@ async fn poison_message_is_isolated_and_queue_continues() {
     assert_eq!(failures.len(), 1, "one isolated message");
     let reason = failures[0].reason.clone();
     assert!(
-        !reason.contains("VENENO") && !reason.contains("depois"),
+        !reason.contains("POISON") && !reason.contains("after"),
         "the isolated reason is a short code, without customer text"
     );
     process.crash();

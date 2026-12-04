@@ -1249,7 +1249,7 @@ fn touch_conversation(
 
 #[tokio::test]
 async fn late_name_renames_room_metadata_and_ghost_once_each() {
-    let scenario = Scenario::new("nome-depois");
+    let scenario = Scenario::new("name-after");
     let store = scenario.store();
     let org = create_org(&store, "a");
     let world = world(&store, org);

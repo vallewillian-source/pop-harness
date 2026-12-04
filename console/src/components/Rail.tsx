@@ -105,20 +105,20 @@ export function NavItemEntry({
     const routeActive = item.routeActive?.(context) ?? null;
     const { pathname } = useLocation();
     const cssClass = cockpit ? "poph-rail__item poph-rail__item--cockpit" : "poph-rail__item";
-    if (item.state === "emBreve" || route === null) {
-        const emBreve = item.state === "emBreve";
+    if (item.state === "soon" || route === null) {
+        const soonItem = item.state === "soon";
         const button = (
             <SofaRailItem
                 className={cssClass}
                 label={item.caption}
                 media={icon}
                 aside={aside}
-                description={emBreve ? t("navigation.comingSoon") : undefined}
+                description={soonItem ? t("navigation.comingSoon") : undefined}
                 compact={compact}
                 disabled
             />
         );
-        const reason = emBreve
+        const reason = soonItem
             ? compact
                 ? item.caption
                 : undefined

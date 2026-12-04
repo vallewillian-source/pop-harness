@@ -57,7 +57,7 @@ Rules that the server guarantees (proven in `crates/poph-server/tests/console.rs
 
 - the server routes never fall into the Console — including a nonexistent route inside `/admin/v1`, which remains a
   JSON `not_found` error with the path;
-- a path that looks like a file (`/assets/nao-existe.js`) and does not exist returns a **JSON 404**, never HTML in
+- a path that looks like a file (`/assets/missing.js`) and does not exist returns a **JSON 404**, never HTML in
   place of an asset (otherwise the browser gets the content type wrong);
 - `GET` and `HEAD` receive the Console; any other method on the Console path returns the JSON error of a nonexistent
   route;
@@ -133,7 +133,7 @@ exist, the same as the bundle build and the OpenAPI client check: the offline CI
 
 ## Departments and categories: screen and write (HR-39b)
 
-Route `/orgs/:id/structure`, with the **Estrutura** ("structure") item of the rail tied to the open organisation and a
+Route `/orgs/:id/structure`, with the **Structure** item of the rail tied to the open organisation and a
 shortcut in the organisation panel. They are two independent columns: **Departamentos** (create, edit, delete) and
 **Categorias de produtos** (create, edit). Each column has its own loading, empty with CTA and error with "tentar de
 novo"; a failure in one does not bring the other down.
@@ -307,7 +307,7 @@ groups) and the loading error with "try again". Console total: 49 tests.
 
 The `testing/modal.ts` helper started waiting for the **state** (dialogue open and focus inside it) instead of a fixed
 30 ms: under load, the initial focus of `FloatingFocusManager` lagged and the typing was lost in a field not focused
-yet — the `DialogoExclusao` test failed now and then without any defect in the product (measured: 1 failure in 8 runs
+yet — the `DialogExclusion` test failed now and then without any defect in the product (measured: 1 failure in 8 runs
 of the suite before; 0 in 6 runs with 12 CPU processes occupying the machine after). The server's `console.rs` gained a
 counter in the temporary folder for the same reason: two tests that opened a database at the same instant shared the
 folder and one brought the other down with "database is locked".
@@ -424,7 +424,7 @@ no-result and error states).
 
 The two tabs stay inside the agent, with the routes `/orgs/:org_id/agents/:agent_id/files` and
 `/orgs/:org_id/agents/:agent_id/routing`, in the same tab bar as Instructions and Knowledge base. Trail:
-`Organisations / <org> / Agents / Files` (or `Roteamento`).
+`Organisations / <org> / Agents / Files` (or Routing).
 
 **Files (library the agent may send to the customer)**
 
@@ -441,7 +441,7 @@ The two tabs stay inside the agent, with the routes `/orgs/:org_id/agents/:agent
 
 **Routing (where the conversation goes and when it goes to a human)**
 
-- **Default department**: where the conversation starts. It lists the departments of the organisation (`Estrutura`);
+- **Default department**: where the conversation starts. It lists the departments of the organisation (Structure);
   an inactive department appears with "(inactive)" ("inactive").
 - **Transfer to a human attendant** (on/off) and **destination human department** (required with the transfer on,
   validated before the call).
@@ -504,7 +504,7 @@ without a change, empty state of departments). The 67 previous tests remain gree
 
 | Spec | What was done | Why |
 |---|---|---|
-| Transfer reasons in `scope.handoff.reasons` of the instructions (UX_SPEC §3.x, Routing tab) | Written in `jev_json.handoff_situations` of the agent | The engine reads `handoff_situations` (`poph_jev::situations_do_agent`, called in the turn of `poph-agent`). `scope.handoff.reasons` exists in the contract, but the engine does not read it; writing there would change nothing in the service. |
+| Transfer reasons in `scope.handoff.reasons` of the instructions (UX_SPEC §3.x, Routing tab) | Written in `jev_json.handoff_situations` of the agent | The engine reads `handoff_situations` (`poph_jev::handoff_situations_from_agent`, called in the turn of `poph-agent`). `scope.handoff.reasons` exists in the contract, but the engine does not read it; writing there would change nothing in the service. |
 | Files tab with text extraction and a full SHA-256 column (UX_SPEC) | Type, size and the beginning of the SHA-256 | The API does not return text extraction; the full SHA-256 stays in the detail. |
 | Delete file with a generic confirmation | Confirmation by the file name, like the rest of the Console | Same lock as the other deletions; the library has no `force`. |
 
@@ -549,7 +549,7 @@ others. Trail: `Organisations / <org> / Agents / Integrations`.
 ### Plugin form (HR-44e)
 
 **The form comes from the plugin, not from the Console.** When choosing (or opening) a type, the screen reads
-`GET /admin/v1/orgs/{org}/manifests/{kind}` (HR-44c) and draws `FormularioEsquema` with the `configuration` and the
+`GET /admin/v1/orgs/{org}/manifests/{kind}` (HR-44c) and draws `FormSchema` with the `configuration` and the
 `secrets` that the manifest declares — no integration has a hand-written form. The same component already drew the
 real schema of `poph-plugin-eco`; now it receives the real source from the server.
 
@@ -792,7 +792,7 @@ reads and writes, in the same agent as the other tabs:
   and maximum output show "inherits the server default" while the agent has no value.
 - **Service and tools:** grouping window (0 to 8000 ms), tool rounds per turn and tools per message.
 - **Base search (RAG):** top-k (1 to 50) and minimum relevance cut (0 to 1).
-- **Jev:** the switch "Turn the Jev off in this agent" ("turn the Jev off in this agent", `ativo: false`) and the eight
+- **Jev:** the switch "Turn the Jev off in this agent" ("turn the Jev off in this agent", `active: false`) and the eight
   gates (G1 to G8). Each gate has three states: **inherit** (no key in the agent, the factory default applies), **on**
   and **off**. Each row says in one sentence what the gate decides and how it is today in the agent.
 - **Preserved keys:** `handoff_situations`, `farewell`, `response_safe`, `g7_action` and `g7_response` appear as
@@ -877,8 +877,8 @@ cannot read that configuration.
 (menu and tab bar). It talks to the agent through the same turn as WhatsApp, in a test conversation with memory reset
 (`channel = "test"`, without integration):
 
-- **List and new conversation.** List on the left, most recent first, with a short id, situation (Ativa or
-  Transferida), date and message count. "New conversation" creates a conversation with memory reset
+- **List and new conversation.** List on the left, most recent first, with a short id, situation (Active or
+  Transferred), date and message count. "New conversation" creates a conversation with memory reset
   and opens at once. "Load more conversations" appears when there is a next page.
 - **History.** Customer balloons (on the right) and agent balloons (on the left), with the attachments of each message
   (name, size and whether there is extracted text).
@@ -1151,7 +1151,7 @@ comes out 0).
 - End to end in HR-47c, with a real `poph serve` (own database, token reused from a previous round, fake
   OpenAI-compatible provider asking for `send_file`, which was enabled, and `cart_add_item`, which was not): the
   history brought the two calls with state, reason and the secrets redacted. In the browser, 22 of 22 checks:
-  send_file as Executada, cart_add_item as Recusada with the translated reason, arguments with `[redigido]`, no
+  send_file as Executed, cart_add_item as Refused with the translated reason, arguments with `[redacted]`, no
   secret in the panel text nor in the console, `Esc` closes and returns the focus. Capture of the panel shown in the
   chat.
 - End to end with a real `poph serve`, knowledge base indexed by the installed embedding model, product and category
@@ -1526,7 +1526,7 @@ Rules that used to be in the comments of `console/src/api`, `console/src/session
   list is refused (400). The normalisation discards unknown keys, because the contract is closed.
 - Model and Jev: the write goes only through the `PATCH` of the agent with `If-Match`. The `jev_json` preserves the keys
   the screen does not edit. The factory gates G3, G5 and G8 stay on; the server configuration may change that and the
-  screen does not read it. A switch off (`ativo: false`) leaves every gate without effect. Empty temperature and maximum
+  screen does not read it. A switch off (`active: false`) leaves every gate without effect. Empty temperature and maximum
   output inherit the server default when the agent does not have a value yet.
 - Routing: `reason-N` points at the row of the list (N starts at 0). Keys of `jev_json` outside `handoff_situations`
   come back as they were read.

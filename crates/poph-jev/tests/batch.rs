@@ -312,7 +312,7 @@ async fn agent_override_changes_only_what_it_declares() {
     assert!(effective.g2, "what it did not declare inherits the global");
     assert!(!effective.g3);
 
-    let disabled = GateOverrides::from_json(r#"{"ativo": false}"#).unwrap();
+    let disabled = GateOverrides::from_json(r#"{"active": false}"#).unwrap();
     assert_eq!(
         evaluator.effective_gates(Some(disabled)),
         JevGates::default()

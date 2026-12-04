@@ -1332,7 +1332,7 @@
             "type": "string"
           },
           "pending_failures": {
-            "description": "How many messages are isolated in `matrix_falhas`.",
+            "description": "How many messages are isolated in `matrix_failures`.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -1723,7 +1723,7 @@
         "description": "Space of a department.",
         "properties": {
           "alias": {
-            "description": "Department alias in the module (`#dep_<id>:<servidor>`). In a space linked to one that already\nexisted, it is the department name for the module — the one who set the alias in Element was the operator.",
+            "description": "Department alias in the module (`#dep_<id>:<server>`). In a space linked to one that already\nexisted, it is the department name for the module — the one who set the alias in Element was the operator.",
             "type": "string"
           },
           "created_at": {
@@ -1747,7 +1747,7 @@
             "type": "string"
           },
           "space_room_id": {
-            "description": "Space id in Synapse (`!…:servidor`).",
+            "description": "Space id in Synapse (`!…:server`).",
             "type": "string"
           },
           "updated_at": {
@@ -1917,7 +1917,7 @@
             "description": "The created record (without the secret)."
           },
           "value": {
-            "description": "Token value, in the `poph_<uuid>_<segredo>` format. **It only appears in this response.**",
+            "description": "Token value, in the `poph_<uuid>_<secret>` format. **It only appears in this response.**",
             "type": "string"
           }
         },
@@ -2181,7 +2181,7 @@
                 }
               }
             },
-            "description": "invalid cluster.toml: the previous map stays in use (detail in `details.problemas`)"
+            "description": "invalid cluster.toml: the previous map stays in use (detail in `details.problems`)"
           },
           "403": {
             "content": {
@@ -2229,7 +2229,7 @@
             }
           },
           {
-            "description": "With `true`, sums the orgs of the other instances of the map (global token) and returns the state of each instance in `instancias`; an instance that is down appears as `unreachable` without taking the list down",
+            "description": "With `true`, sums the orgs of the other instances of the map (global token) and returns the state of each instance in `instances`; an instance that is down appears as `unreachable` without taking the list down",
             "in": "query",
             "name": "cluster",
             "required": false,
@@ -2247,7 +2247,7 @@
                 }
               }
             },
-            "description": "Page of orgs. Each item brings `agents_active_count` (agents with `status = active`, `0` when there is none), in both forms of the listing. With `cluster=true`, `items` brings all the orgs of the cluster (each one with `instance`) and `instancias` brings the state of each instance; without the parameter it is the usual page"
+            "description": "Page of orgs. Each item brings `agents_active_count` (agents with `status = active`, `0` when there is none), in both forms of the listing. With `cluster=true`, `items` brings all the orgs of the cluster (each one with `instance`) and `instances` brings the state of each instance; without the parameter it is the usual page"
           },
           "401": {
             "content": {
@@ -5578,7 +5578,7 @@
                 }
               }
             },
-            "description": "invalid `com_conversas`"
+            "description": "invalid `with_conversations`"
           },
           "401": {
             "content": {
@@ -5680,7 +5680,7 @@
                 }
               }
             },
-            "description": "Corrupted file, unknown format or version, or `sobrescrever` that is not a boolean"
+            "description": "Corrupted file, unknown format or version, or `overwrite` that is not a boolean"
           },
           "401": {
             "content": {
@@ -5720,7 +5720,7 @@
                 }
               }
             },
-            "description": "`import_overwrites` (it would update existing rows without `sobrescrever=true`), natural key conflict or library file without content on disk; nothing was written"
+            "description": "`import_overwrites` (it would update existing rows without `overwrite=true`), natural key conflict or library file without content on disk; nothing was written"
           },
           "413": {
             "content": {
@@ -5833,7 +5833,7 @@
                 }
               }
             },
-            "description": "Invalid filter or cursor (`status`, `agente`, `canal`, `desde`, `limit` or `cursor`)"
+            "description": "Invalid filter or cursor (`status`, `agent`, `channel`, `since`, `limit` or `cursor`)"
           }
         },
         "security": [
@@ -5901,7 +5901,7 @@
     },
     "/admin/v1/orgs/{org_id}/cases/{case_id}/close": {
       "post": {
-        "description": "`If-Match` is the Case version. With no linked conversation (deleted by retention), it closes only the Case.\n Case already closed: `409`. It has no `chave_idempotencia`: repeating after closing answers `409`\nand generates nothing new.",
+        "description": "`If-Match` is the Case version. With no linked conversation (deleted by retention), it closes only the Case.\n Case already closed: `409`. It has no `idempotency_key`: repeating after closing answers `409`\nand generates nothing new.",
         "operationId": "cases_close",
         "parameters": [
           {
@@ -5937,7 +5937,7 @@
                 "schema": {}
               }
             },
-            "description": "Case closed (and the conversation, when there is one); the active execution goes to `abandonada`"
+            "description": "Case closed (and the conversation, when there is one); the active execution goes to `abandoned`"
           },
           "404": {
             "content": {
@@ -6123,7 +6123,7 @@
                 "schema": {}
               }
             },
-            "description": "Key already used: returns the execution the first call opened, with `repetida: true`"
+            "description": "Key already used: returns the execution the first call opened, with `repeated: true`"
           },
           "201": {
             "content": {
@@ -8121,7 +8121,7 @@
                 }
               }
             },
-            "description": "`de` or `para` that are not revision numbers"
+            "description": "`from` or `to` that are not revision numbers"
           },
           "404": {
             "content": {
@@ -8149,7 +8149,7 @@
             "bearer": []
           }
         ],
-        "summary": "`GET /flows/{flow_id}/diff?de=&para=`: what changed, and the interactions in each\nrevision.",
+        "summary": "`GET /flows/{flow_id}/diff?from=&to=`: what changed, and the interactions in each\nrevision.",
         "tags": [
           "flows"
         ]
@@ -8220,7 +8220,7 @@
             "bearer": []
           }
         ],
-        "summary": "`GET /flows/{flow_id}/preview?etapa=`: prompt block the agent would see at that step.",
+        "summary": "`GET /flows/{flow_id}/preview?step=`: prompt block the agent would see at that step.",
         "tags": [
           "flows"
         ]
@@ -9048,7 +9048,7 @@
                 "schema": {}
               }
             },
-            "description": "Plugins declared in the instance configuration: one item per type (`kind`) with name, version and status (`ok`/`indisponivel`); a plugin that does not answer comes out marked and does not take the list down"
+            "description": "Plugins declared in the instance configuration: one item per type (`kind`) with name, version and status (`ok`/`unavailable`); a plugin that does not answer comes out marked and does not take the list down"
           }
         },
         "security": [

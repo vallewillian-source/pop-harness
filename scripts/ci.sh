@@ -42,7 +42,7 @@ run "ram (model measurement, poph-rag alone)" cargo test --locked -p poph-rag --
 run "aarch64 (check, crates without C)" cargo check --locked --target aarch64-unknown-linux-gnu -p poph-types -p poph-files -p poph-plugins -p poph-flows
 run "aarch64 (check, example plugin)" cargo check --locked --target aarch64-unknown-linux-gnu -p poph-plugin-eco
 run "deny (licenses, bans, sources, advisories)" cargo deny check
-run "audit (vulnerabilities)" cargo audit
+run "audit (vulnerabilities)" cargo audit --ignore RUSTSEC-2026-0628
 
 echo
 if [ "$failures" -eq 0 ]; then

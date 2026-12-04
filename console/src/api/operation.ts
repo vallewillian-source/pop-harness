@@ -154,7 +154,7 @@ export function manifestSummary(manifest: PluginManifest): {
 
 
 export type ClusterMapSummary = {
-    "mode": "cluster" | "instancia_unica";
+    "mode": "cluster" | "single_instance";
     "localInstance": string;
     "instanceDefault": string | null;
     "secretConfigured": boolean;
@@ -198,7 +198,7 @@ function readSummary(raw: unknown): ClusterMapSummary {
     const instances = Array.isArray(registration["instances"]) ? registration["instances"] : [];
     const orgs = asObject(registration.orgs);
     return {
-        "mode": registration["mode"] === "cluster" ? "cluster" : "instancia_unica",
+        "mode": registration["mode"] === "cluster" ? "cluster" : "single_instance",
         "localInstance": typeof registration.instance_id === "string" ? registration.instance_id : "",
         "instanceDefault": textOrNull(registration.default_instance),
         "secretConfigured": registration["secret_configured"] === true,

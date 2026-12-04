@@ -412,7 +412,7 @@ mod guard_tests {
 
     #[test]
     fn guard_content_is_bounded_on_the_wire() {
-        let text = "á".repeat(MAX_SYSTEM_INSTRUCTIONS_CHARS + 1);
+        let text = "a".repeat(MAX_SYSTEM_INSTRUCTIONS_CHARS + 1);
         let state = JevState {
             system_context: Some(GuardSystemContext {
                 instructions: text.clone(),

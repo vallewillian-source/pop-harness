@@ -191,9 +191,9 @@ async fn wire_turn(
     let Some(key) = config::llm_key(environment, key_name) else {
         if !state.evolution_channels.is_empty() {
             tracing::warn!(
-                target: "poph_server::turno",
+                target: "poph_server::turn",
                 %key_name,
-                "turno desligado: chave do provedor não definida. As mensagens recebidas ficam na fila e são respondidas quando o servidor subir com a chave"
+                "turn off: the provider key is not set. Received messages stay in the queue and are answered when the server starts with the key"
             );
         }
         return Ok(state);

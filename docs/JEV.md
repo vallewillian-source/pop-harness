@@ -23,7 +23,7 @@
 ```json
 {
   "state": { "channel", "conversation": { "mensagens": [{"papel","text"}] },
-             "politica": { "handoff_situations", "transferencia_habilitada", "departamentos" },
+             "politica": { "situacoes_de_handoff", "transferencia_habilitada", "departamentos" },
              "capabilities": { "base_de_conhecimento", "products" } },
   "model": "jev-latest",
   "questions": { "g1_transferir": { "type": "choice", "instructions": "…", "criteria": {"option": "criterion"} } }
@@ -66,7 +66,7 @@ the conversation text** — phone, name and id of the customer are not added —
 | file text (G7) | 20,000 characters |
 | released flows (G9) | 20; each trigger at 400 characters and up to 5 examples |
 
-The names of the fields in the JSON remain the ones from before the refactor (`mensagens`, `handoff_situations`,
+The names of the fields in the JSON remain the ones from before the refactor (`mensagens`, `situacoes_de_handoff`,
 `transferencia_habilitada`, `base_disponivel`, …) through `#[serde(rename)]`: neither the format read in
 `tests/jev/*.jsonl` nor the state sent to the Jev changes when the Rust identifier changes.
 
@@ -139,12 +139,12 @@ message during the wait — then the state changed.
 - **Per agent**: `agents.jev_json`, adjusting only what it declares:
 
 ```json
-{"ativo": true, "gates": {"g1": true, "g4": false}}
+{"active": true, "gates": {"g1": true, "g4": false}}
 {"g1": true}
-{"ativo": false}
+{"active": false}
 ```
 
-`{"ativo": false}` turns off every gate of the agent. What the agent does not declare inherits the global one. While
+`{"active": false}` turns off every gate of the agent. What the agent does not declare inherits the global one. While
 HR-29 does not give the transfer policy a field of its own, the situations of the company go in the same JSON:
 `{"handoff_situations": ["client asks second via", …]}` (max. 15, 300 characters each).
 
@@ -535,7 +535,7 @@ the id into a product and injects it into the prompt is the code.
 | Candidates | the hybrid product search of the turn, with the customer message as query (top-k and cut of the agent, the same as the tool) |
 | Choice | the Jev, by the **id** of the candidate (the options of `criteria`), plus the option `none` |
 | Validation | **the code**, against the candidates **of that turn** — an id that is not in the list is discarded |
-| Effect | the product enters the volatile block (`<produtos_encontrados>`, with the price of the record) and `buscar_produto` **is not offered** in the turn |
+| Effect | the product enters the volatile block (`<found_products>`, with the price of the record) and `buscar_produto` **is not offered** in the turn |
 | Fallback | today's behaviour: nothing injected, `buscar_produto` offered, the LLM chooses by querying the tool |
 
 ### The question outside the batch
@@ -1313,7 +1313,7 @@ effect already validated by the code:
 "transferencia": {"department": "<id>", "origin": "g4", "jev_choice": "Financeiro", "reason": null}
 ```
 
-`origin` is `g4` when the choice passed the validation and `padrao` when it fell into the transfer department of the
+`origin` is `g4` when the choice passed the validation and `default` when it fell into the transfer department of the
 agent — in that case `reason` says why (a name that is not an active department, confidence below the threshold, no
 answer, gate off).
 

@@ -297,7 +297,7 @@ function ReportReload({ report, title }: { report: ReloadReport; title: string }
                     ? t("operation.clusterChangedText")
                     : t("operation.clusterUnchangedText")}
             </SofaBanner>
-            {report.after.mode === "instancia_unica" ? (
+            {report.after.mode === "single_instance" ? (
                 <p className="poph-operation__help">{t("operation.clusterSingleInstance")}</p>
             ) : null}
             <TableMap

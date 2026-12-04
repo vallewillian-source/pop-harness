@@ -356,7 +356,7 @@ async fn poison_message_isolated_counts_and_logs_org_and_conversation() {
     let conversation = create_conversation(&store, org, agent, "5521977770003");
     store.matrix().enable(org).expect("enables the module");
     customer_msg(&store, org, conversation, "POISON here");
-    customer_msg(&store, org, conversation, "depois");
+    customer_msg(&store, org, conversation, "after");
 
     let fake = Fake::new(Mode::Venenoso("POISON"), "recusado");
     let metrics = new_metrics();

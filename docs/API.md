@@ -967,7 +967,7 @@ to the owner, signed. From HR-50b on the map stopped being only a projection: an
 | `x-poph-timestamp` | instant of the send, in Unix seconds |
 | `x-poph-signature` | HMAC-SHA256 in hexadecimal |
 | `x-poph-hop` | `1` in the first (and only) hop |
-| `x-poph-mapa` | fingerprint **of the map** (without the local instance) of whoever forwards |
+| `x-poph-map` | fingerprint **of the map** (without the local instance) of whoever forwards |
 | `x-poph-nonce` | 16 random bytes in hexadecimal (32 characters), one per request |
 
 Signed text, with the `POPH_CLUSTER_SECRET` key (lines separated by `\n`, without a line at the end):
@@ -991,7 +991,7 @@ nonce
   assinatura_invalida`.
 - `x-poph-hop > 1` → `421 forwarding_loop`. An org that does not belong to this instance according to the map, in a
   request that already arrived forwarded → `421 forwarding_loop`.
-- `x-poph-mapa` different from the local map → `421 map_divergent`, with the two fingerprints in `details`. It is
+- `x-poph-map` different from the local map → `421 map_divergent`, with the two fingerprints in `details`. It is
   what prevents forwarding with outdated maps (loop through an old map).
 - Owner down (connection refused, 5 s deadline to connect or 60 s to start answering) → `503 instance_outside`, with
   `details.instance` and `details.url`, without an internal path nor secret.

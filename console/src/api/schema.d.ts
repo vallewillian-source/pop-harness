@@ -672,7 +672,7 @@ export interface paths {
          * `POST /cases/{case_id}/close`: ends the interaction. It closes the conversation and the Case together and
          *     abandons the active execution (reason `atendimento_encerrado`), like the conversation `close`.
          * @description `If-Match` is the Case version. With no linked conversation (deleted by retention), it closes only the Case.
-         *      Case already closed: `409`. It has no `chave_idempotencia`: repeating after closing answers `409`
+         *      Case already closed: `409`. It has no `idempotency_key`: repeating after closing answers `409`
          *     and generates nothing new.
          */
         post: operations["cases_close"];
@@ -1984,7 +1984,7 @@ export interface components {
             org_id: string;
             /**
              * Format: int64
-             * @description How many messages are isolated in `matrix_falhas`.
+             * @description How many messages are isolated in `matrix_failures`.
              */
             pending_failures: number;
             /**
@@ -2136,7 +2136,7 @@ export interface components {
         /** @description Space of a department. */
         SpaceJson: {
             /**
-             * @description Department alias in the module (`#dep_<id>:<servidor>`). In a space linked to one that already
+             * @description Department alias in the module (`#dep_<id>:<server>`). In a space linked to one that already
              *     existed, it is the department name for the module — the one who set the alias in Element was the operator.
              */
             alias: string;
@@ -2151,7 +2151,7 @@ export interface components {
             department_name?: string | null;
             /** @description `auto` (the module created it) or `linked` (it already existed in Element). */
             origin: string;
-            /** @description Space id in Synapse (`!…:servidor`). */
+            /** @description Space id in Synapse (`!…:server`). */
             space_room_id: string;
             /**
              * Format: int64
@@ -2213,7 +2213,7 @@ export interface components {
         TokenCreatedJson: {
             /** @description The created record (without the secret). */
             token: components["schemas"]["TokenJson"];
-            /** @description Token value, in the `poph_<uuid>_<segredo>` format. **It only appears in this response.** */
+            /** @description Token value, in the `poph_<uuid>_<secret>` format. **It only appears in this response.** */
             value: string;
         };
         /** @description Token in the API response (it never brings the secret). */
@@ -2313,7 +2313,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description invalid cluster.toml: the previous map stays in use (detail in `details.problemas`) */
+            /** @description invalid cluster.toml: the previous map stays in use (detail in `details.problems`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2340,7 +2340,7 @@ export interface operations {
                 limit?: number;
                 /** @description Last id of the previous page; ignored with `cluster=true` */
                 cursor?: string;
-                /** @description With `true`, sums the orgs of the other instances of the map (global token) and returns the state of each instance in `instancias`; an instance that is down appears as `unreachable` without taking the list down */
+                /** @description With `true`, sums the orgs of the other instances of the map (global token) and returns the state of each instance in `instances`; an instance that is down appears as `unreachable` without taking the list down */
                 cluster?: boolean;
             };
             header?: never;
@@ -2349,7 +2349,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Page of orgs. Each item brings `agents_active_count` (agents with `status = active`, `0` when there is none), in both forms of the listing. With `cluster=true`, `items` brings all the orgs of the cluster (each one with `instance`) and `instancias` brings the state of each instance; without the parameter it is the usual page */
+            /** @description Page of orgs. Each item brings `agents_active_count` (agents with `status = active`, `0` when there is none), in both forms of the listing. With `cluster=true`, `items` brings all the orgs of the cluster (each one with `instance`) and `instances` brings the state of each instance; without the parameter it is the usual page */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4308,7 +4308,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Corrupted file, unknown format or version, or `sobrescrever` that is not a boolean */
+            /** @description Corrupted file, unknown format or version, or `overwrite` that is not a boolean */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4344,7 +4344,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description `import_overwrites` (it would update existing rows without `sobrescrever=true`), natural key conflict or library file without content on disk; nothing was written */
+            /** @description `import_overwrites` (it would update existing rows without `overwrite=true`), natural key conflict or library file without content on disk; nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4397,7 +4397,7 @@ export interface operations {
                     "application/json": components["schemas"]["ListJson_Value"];
                 };
             };
-            /** @description Invalid filter or cursor (`status`, `agente`, `canal`, `desde`, `limit` or `cursor`) */
+            /** @description Invalid filter or cursor (`status`, `agent`, `channel`, `since`, `limit` or `cursor`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4455,7 +4455,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Case closed (and the conversation, when there is one); the active execution goes to `abandonada` */
+            /** @description Case closed (and the conversation, when there is one); the active execution goes to `abandoned` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4567,7 +4567,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Key already used: returns the execution the first call opened, with `repetida: true` */
+            /** @description Key already used: returns the execution the first call opened, with `repeated: true` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6317,7 +6317,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Plugins declared in the instance configuration: one item per type (`kind`) with name, version and status (`ok`/`indisponivel`); a plugin that does not answer comes out marked and does not take the list down */
+            /** @description Plugins declared in the instance configuration: one item per type (`kind`) with name, version and status (`ok`/`unavailable`); a plugin that does not answer comes out marked and does not take the list down */
             200: {
                 headers: {
                     [name: string]: unknown;

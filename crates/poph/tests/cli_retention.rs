@@ -402,7 +402,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
             .query_row("SELECT status, conversation_id FROM cases", [], |row| {
                 Ok((row.get(0)?, row.get(1)?))
             })
-            .expect("Ficha depois da varredura");
+            .expect("Case after the sweep");
         assert_eq!(situation, "open");
         assert_eq!(conversation, None, "the Case survives without the link");
         let without_link: Vec<(String, Vec<String>)> = snapshot(&connection, MODULE_TABLES)

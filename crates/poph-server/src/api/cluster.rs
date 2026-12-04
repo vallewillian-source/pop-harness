@@ -16,7 +16,7 @@ use crate::state::ServerState;
     security(("bearer" = [])),
     responses(
         (status = 200, description = "Map reloaded: fingerprint before and after, summary of both maps and what changed (orgs that switched instance, instances added and removed)", body = Value),
-        (status = 400, description = "invalid cluster.toml: the previous map stays in use (detail in `details.problemas`)", body = crate::error::ErrorResponse),
+        (status = 400, description = "invalid cluster.toml: the previous map stays in use (detail in `details.problems`)", body = crate::error::ErrorResponse),
         (status = 403, description = "org token (the reload requires a global token)", body = crate::error::ErrorResponse)
     )
 )]

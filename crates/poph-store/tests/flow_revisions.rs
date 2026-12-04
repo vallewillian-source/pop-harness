@@ -233,9 +233,9 @@ fn publication_audit_keeps_action_entity_and_detail() {
     assert_eq!(actor_kind, "admin_token");
     assert_eq!(actor_id.as_deref(), Some("tok_1"));
     for expected_value in [
-        "\"fonte_sha256\":\"0d88730353705d4d4896c6fc2c36d46eca3b146aa069b51be7cdd2a0bceac2b6\"",
+        "\"source_sha256\":\"0d88730353705d4d4896c6fc2c36d46eca3b146aa069b51be7cdd2a0bceac2b6\"",
         "\"revisao\":1",
-        "\"schema_versao\":1",
+        "\"schema_version\":1",
     ] {
         assert!(
             detail.contains(expected_value),
@@ -243,7 +243,7 @@ fn publication_audit_keeps_action_entity_and_detail() {
         );
     }
     assert!(
-        detail.contains(&format!("\"revisao_id\":\"{}\"", revision.id)),
+        detail.contains(&format!("\"revision_id\":\"{}\"", revision.id)),
         "the detail points to the published revision: {detail}"
     );
 }

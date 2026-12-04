@@ -62,7 +62,7 @@ What the demonstration does, step by step:
 3. enqueues a `text` item in the `outbox` (`{"text": "hello, world"}`), as the turn would;
 4. delivers the item through `SendByChannel` — the same transport WhatsApp will use;
 5. waits for the event to come back and shows the message recorded in the conversation (`"dlrow ,olleh"`);
-6. resends the same command and shows that the `inbox` counts it as `duplicado` instead of recording it again.
+6. resends the same command and shows that the `inbox` counts it as `duplicated` instead of recording it again.
 
 ## 3. The link with the queues (`poph-agent/src/queue_integration.rs`)
 
@@ -83,7 +83,7 @@ flow.send_pending(org, &transporte).await?;        // pending/sending → sent |
 |---|---|---|
 | `text` | `send_text` | `text` |
 | `file` | `send_file` | `blob_ref`, `name`, `mime`, `size_bytes`, `sha256`, `caption` |
-| `presence` | `set_presence` | `state` (`digitando`/`pausado`) |
+| `presence` | `set_presence` | `state` (`typing`/`paused`) |
 
 The destination (`peer`) comes from the conversation's `external_peer` of the item — the channel does not appear in the
 payload. A **transient** channel error (`unavailable`, `timeout`, a refusal marked as transient) puts the item
@@ -101,7 +101,7 @@ let entry = InboxChannel::start(flow, org, resolvedor);  // implements Receiver
 `InboxChannel` implements `Receiver` (HR-25): `Receiver::receive` only **enqueues** (the channel's read loop cannot
 wait for the database), and a separate task records it through the HR-12 path — `Flow::receive_message`, which records
 the message and the `inbox` item in the **same transaction**, with idempotency by `(integration, external id)`. A
-redelivery becomes `duplicado`, not another message.
+redelivery becomes `duplicated`, not another message.
 
 `ConversationChannel` decides the conversation: it looks for an org conversation with the same channel and the same
 `external_peer` (preferring the open one); if there is none, it opens a new one with the configured agent. Without this,
@@ -111,11 +111,11 @@ Counters (`InboxChannel::counters`) — per integration, never summed across org
 
 | Counter | Meaning |
 |---|---|
-| `gravados` | new event became a message |
-| `duplicados` | the `inbox` refused it for a repeated external id |
-| `recusados` | the internal queue (1024) was full — backpressure |
-| `falhas` | could not resolve the conversation or record |
-| `estados` | channel state notices (connected, QR, error) |
+| `stored` | new event became a message |
+| `duplicated` | the `inbox` refused it for a repeated external id |
+| `refused` | the internal queue (1024) was full — backpressure |
+| `failures` | could not resolve the conversation or record |
+| `states` | channel state notices (connected, QR, error) |
 | `with_attachment` | event carried an attachment (see limit 3 below) |
 
 ## 4. How to write a new plugin based on this one
@@ -167,6 +167,6 @@ plugin running on the machine:
    search by `peer`. It shows up in an org with a very large history; the right fix is for HR-26 to expose this search in
    the repository.
 5. **Input queue limited to 1024 events**: with the database locked and the channel delivering non-stop, the excess is
-   refused and counted (`recusados`) — the event is not recorded.
+   refused and counted (`refused`) — the event is not recorded.
 6. **The example plugin is not in the distribution package**: `poph` does not depend on `poph-plugin-eco`, and
    `scripts/build-dist.sh` only packages `poph` and `poph-extractor`.

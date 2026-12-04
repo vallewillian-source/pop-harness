@@ -1373,9 +1373,10 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
         "nothing went to the output because of the failure"
     );
 
-    flow.dispatch(scenario.org).expect("despacha antes da hora");
+    flow.dispatch(scenario.org)
+        .expect("dispatches before the time");
     leave_pass(60).await;
-    assert_eq!(scenario.turns().len(), 1, "nada roda antes do instante");
+    assert_eq!(scenario.turns().len(), 1, "nothing runs before the instant");
     assert_eq!(fake.received().len(), 1);
 
     scenario.advance(1_000);
@@ -1385,7 +1386,7 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
 
     scenario.advance(3_000);
     flow.dispatch(scenario.org)
-        .expect("despacha antes da segunda espera");
+        .expect("dispatches before the second wait");
     leave_pass(60).await;
     assert_eq!(fake.received().len(), 2, "growing wait: not due yet");
     scenario.advance(1_000);

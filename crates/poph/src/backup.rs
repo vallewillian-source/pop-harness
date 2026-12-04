@@ -148,14 +148,14 @@ fn export(flag: Option<PathBuf>, environment: &config::Environment, args: Export
     if args.json {
         print_json(&json!({
             "report_version": 1,
-            "arquivo": args.out.display().to_string(),
-            "tamanho_bytes": size,
-            "com_conversas": args.with_conversations,
+            "file": args.out.display().to_string(),
+            "size_bytes": size,
+            "with_conversations": args.with_conversations,
             "org": {
                 "id": snapshot.org.get("id").cloned().unwrap_or(Value::Null),
                 "slug": snapshot.org.get("slug").cloned().unwrap_or(Value::Null),
             },
-            "tabelas": counts,
+            "tables": counts,
             "blobs": blobs.len(),
         }));
         return ExitCode::SUCCESS;
@@ -283,18 +283,18 @@ fn import(flag: Option<PathBuf>, environment: &config::Environment, args: Import
     if args.json {
         print_json(&json!({
             "report_version": 1,
-            "arquivo": args.file.display().to_string(),
+            "file": args.file.display().to_string(),
             "org": {
                 "id": report.org.to_string(),
-                "criada": report.created_org,
+                "created": report.created_org,
             },
-            "tabelas": report.tables.iter().map(|(name, written)| {
-                (name.clone(), json!({"inseridas": written.inserted, "atualizadas": written.updated}))
+            "tables": report.tables.iter().map(|(name, written)| {
+                (name.clone(), json!({"inserted": written.inserted, "updated": written.updated}))
             }).collect::<Map<String, Value>>(),
             "total": report.total(),
-            "segredos_a_redigitar": report.secrets_to_reenter,
-            "indice": index,
-            "aviso": notice,
+            "secrets_to_reenter": report.secrets_to_reenter,
+            "index": index,
+            "notice": notice,
         }));
         return ExitCode::SUCCESS;
     }

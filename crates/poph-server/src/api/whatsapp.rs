@@ -73,7 +73,7 @@ fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, A
             ApiError::new(
                 StatusCode::CONFLICT,
                 "whatsapp_not_configured",
-                "this integration does not have the Evolution instance name: provide `evolution_instance_name` in the integration configuration (or declare it in `[evolution].instancias` on the server)",
+                "this integration does not have the Evolution instance name: provide `evolution_instance_name` in the integration configuration (or declare it in `[evolution].instances` on the server)",
             )
             .with_details(json!({ "integration_id": id.to_string() }))
         })?;

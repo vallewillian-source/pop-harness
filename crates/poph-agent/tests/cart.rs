@@ -390,7 +390,7 @@ async fn tool_refusal_price_not_records_nothing() {
     let product = scenario.products[0].to_string();
 
     for arguments in [
-        json!({"produto_id": product, "preco_centavos": 1}),
+        json!({"produto_id": product, "price_cents": 1}),
         json!({"produto_id": product, "quantidade": 1, "price": 1}),
         json!({"produto_id": product, "total": 1}),
     ] {
@@ -435,7 +435,7 @@ async fn llm_sends_price_turn_total_continues_catalog() {
         call(
             NAME_ADD,
             "c1",
-            json!({"produto_id": product, "quantidade": 1, "preco_centavos": 1}),
+            json!({"produto_id": product, "quantidade": 1, "price_cents": 1}),
         ),
         call(
             NAME_ADD,

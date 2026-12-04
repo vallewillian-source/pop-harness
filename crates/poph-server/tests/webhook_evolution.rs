@@ -558,7 +558,7 @@ async fn missing_integration_gives_404_for_message_and_200_without_creating_for_
         .webhook("orfa", &org, Some(WEBHOOK_SECRET), state_event("open"))
         .await;
     assert_eq!(state.status, StatusCode::OK, "{}", state.raw);
-    assert_eq!(state.body["effect"], "integracao_inexistente");
+    assert_eq!(state.body["effect"], "integration_missing");
 
     let integrations = c
         .store
@@ -580,11 +580,11 @@ async fn missing_integration_gives_404_for_message_and_200_without_creating_for_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connection_state_updates_integration_without_bumping_version() {
-    let c = Scenario::new("estado").await;
+    let c = Scenario::new("state").await;
 
     let open = c.deliver(state_event("open")).await;
     assert_eq!(open.status, StatusCode::OK, "{}", open.raw);
-    assert_eq!(open.body["effect"], "estado");
+    assert_eq!(open.body["effect"], "state");
     let after_open = c
         .store
         .get_integration(c.org, c.agent, c.integration)
@@ -770,7 +770,7 @@ async fn event_without_effect_gives_200_and_records_nothing() {
         .deliver(json!({"event": "send.message", "instance": "loja", "data": {}}))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["effect"], "nenhum");
+    assert_eq!(response.body["effect"], "none");
     assert_eq!(c.pending_count(), 0);
 }
 
@@ -815,7 +815,7 @@ async fn connection_state_leaves_one_log_line_with_new_state() {
     let c = Scenario::new("log-estado").await;
     let response = c.deliver(state_event("open")).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["effect"], "estado");
+    assert_eq!(response.body["effect"], "state");
 
     tokio::time::sleep(Duration::from_millis(50)).await;
     let registration = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
@@ -938,7 +938,7 @@ async fn real_evolution_223_bodies_change_right_state() {
         }))
         .await;
     assert_eq!(qr.status, StatusCode::OK, "{}", qr.raw);
-    assert_eq!(qr.body["effect"], "estado");
+    assert_eq!(qr.body["effect"], "state");
     let waiting = c
         .store
         .get_integration(c.org, c.agent, c.integration)
@@ -1069,7 +1069,7 @@ async fn group_and_device_echo_do_not_record_name() {
     );
     assert_eq!(conversations[0].customer_name, None);
 
-    let mut eco = event_with_name("MSG-ECO-1", "eco", json!("Dono da Loja"));
+    let mut eco = event_with_name("MSG-ECO-1", "echo", json!("Dono da Loja"));
     eco["data"]["key"]["fromMe"] = json!(true);
     c.deliver(eco).await;
     assert_eq!(
@@ -1271,7 +1271,7 @@ async fn echo_of_own_send_is_discarded() {
 
     let eco = c.deliver(device_event("EVO-ECO-1", "oi")).await;
     assert_eq!(eco.status, StatusCode::OK, "{}", eco.raw);
-    assert_eq!(eco.body["effect"], "eco");
+    assert_eq!(eco.body["effect"], "echo");
 
     assert_eq!(
         c.count("SELECT COUNT(*) FROM messages"),
@@ -1308,7 +1308,7 @@ async fn org_without_module_keeps_discarding_from_me() {
         .deliver(device_event("MSG-AP-2", "digitada no celular"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["effect"], "nenhum");
+    assert_eq!(response.body["effect"], "none");
 
     assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 0, "nada gravado");
     assert_eq!(c.count("SELECT COUNT(*) FROM conversations"), 0);

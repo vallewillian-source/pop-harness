@@ -725,14 +725,9 @@ async fn message_before_cutoff_is_not_mirrored() {
     let agent = create_agent(&store, org);
     let conversation = create_conversation(&store, org, agent, "+5511111");
 
-    client_message(&store, org, conversation, "antes de ligar");
+    client_message(&store, org, conversation, "before enabling");
     store.matrix().enable(org).expect("liga");
-    let after = txn_for(&client_message(
-        &store,
-        org,
-        conversation,
-        "depois de ligar",
-    ));
+    let after = txn_for(&client_message(&store, org, conversation, "after enabling"));
 
     let destination = Fake::new(Mode::Normal);
     let report = mirror(Arc::clone(&store), Arc::clone(&destination))

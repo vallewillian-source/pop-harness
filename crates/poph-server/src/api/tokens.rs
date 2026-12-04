@@ -65,7 +65,7 @@ pub struct CreateToken {
 pub struct TokenCreatedJson {
     #[doc = " The created record (without the secret)."]
     pub token: TokenJson,
-    #[doc = " Token value, in the `poph_<uuid>_<segredo>` format. **It only appears in this response.**"]
+    #[doc = " Token value, in the `poph_<uuid>_<secret>` format. **It only appears in this response.**"]
     pub value: String,
 }
 

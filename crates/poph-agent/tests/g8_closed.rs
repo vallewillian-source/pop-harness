@@ -429,9 +429,9 @@ async fn g8_ends_without_call_model_records_farewell_default() {
 #[tokio::test]
 async fn g8_uses_farewell_configured_agent() {
     let scenario = Scenario::with_delay(
-        "despedida",
+        "farewell",
         Duration::ZERO,
-        r#"{"despedida": "Thanks, see you next time!"}"#,
+        r#"{"farewell": "Thanks, see you next time!"}"#,
     );
     scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
@@ -453,7 +453,7 @@ async fn g8_uses_farewell_configured_agent() {
 
 #[tokio::test]
 async fn g8_farewell_empty_ends_without_send_message() {
-    let scenario = Scenario::with_delay("silencio", Duration::ZERO, r#"{"despedida": ""}"#);
+    let scenario = Scenario::with_delay("silencio", Duration::ZERO, r#"{"farewell": ""}"#);
     scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
     let (engine, provider) = scenario.engine(
@@ -510,8 +510,7 @@ async fn g8_message_next_reopens_conversation_return_model() {
 
 #[tokio::test]
 async fn g8_farewell_empty_not_swallows_message_next() {
-    let scenario =
-        Scenario::with_delay("silencio-seguinte", Duration::ZERO, r#"{"despedida": ""}"#);
+    let scenario = Scenario::with_delay("silencio-seguinte", Duration::ZERO, r#"{"farewell": ""}"#);
     scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[
         (ENDS, &[("g8_encerrada", "encerrada", 1.0)]),
@@ -625,11 +624,7 @@ async fn g8_disabled_not_question_nor_closes() {
         summary.text,
         "See you later, I am here if you need anything."
     );
-    assert_eq!(
-        provider.received().len(),
-        1,
-        "comportamento de antes da HR-36"
-    );
+    assert_eq!(provider.received().len(), 1, "behaviour from before HR-36");
 }
 
 #[tokio::test]

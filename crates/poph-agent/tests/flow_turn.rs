@@ -358,7 +358,7 @@ fn request(request: &poph_core::llm::Request, passage: &str) -> bool {
 
 #[tokio::test]
 async fn beginning_happens_before_call_model() {
-    let scenario = Scenario::new("antes");
+    let scenario = Scenario::new("before");
     let flow = scenario.flow(scenario.agent);
     let conversation = scenario.conversation(scenario.agent);
     let jev = Arc::new(FakeJev::with_choices(choices(&[(

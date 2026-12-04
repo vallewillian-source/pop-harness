@@ -88,7 +88,7 @@ export const GATE_DESCRIPTION: Record<IdGate, { "title": string; "explanation": 
 
 export const PRESERVED_KEYS: ReadonlyArray<{ key: string; "explanation": string; "editHint"?: string }> = [
     {
-        key: "situacoes_de_handoff",
+        key: "handoff_situations",
         get "explanation"() {
             return translate("modelJev.preservedHandoffDescription");
         },
@@ -97,25 +97,25 @@ export const PRESERVED_KEYS: ReadonlyArray<{ key: string; "explanation": string;
         },
     },
     {
-        key: "despedida",
+        key: "farewell",
         get "explanation"() {
             return translate("modelJev.preservedFarewellDescription");
         },
     },
     {
-        key: "resposta_segura",
+        key: "response_safe",
         get "explanation"() {
             return translate("modelJev.preservedSafeReplyDescription");
         },
     },
     {
-        key: "g7_acao",
+        key: "g7_action",
         get "explanation"() {
             return translate("modelJev.preservedG7ActionDescription");
         },
     },
     {
-        key: "g7_resposta",
+        key: "g7_response",
         get "explanation"() {
             return translate("modelJev.preservedG7ReplyDescription");
         },

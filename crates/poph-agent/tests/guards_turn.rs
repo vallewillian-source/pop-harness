@@ -512,7 +512,7 @@ async fn stage_three_regenerates_once_then_uses_safe_reply() {
     let stored = scenario.turn_jev_json(&summary);
     let review = &stored["revisao_guards"];
     assert_eq!(review["regenerou"], true);
-    assert_eq!(review["resposta_segura"], true);
+    assert_eq!(review["response_safe"], true);
     assert_eq!(review["reprovados"][0], "guard_4_commitment");
     assert_eq!(
         review["segunda_rodada"]["reprovados"][0],
@@ -567,7 +567,7 @@ async fn stage_three_approval_keeps_regenerated_reply() {
     assert_eq!(scenario.metrics.guard_safe_replies.value(), 0);
     let stored = scenario.turn_jev_json(&summary);
     assert_eq!(stored["revisao_guards"]["regenerou"], true);
-    assert_eq!(stored["revisao_guards"]["resposta_segura"], false);
+    assert_eq!(stored["revisao_guards"]["response_safe"], false);
     assert_eq!(
         stored["revisao_guards"]["segunda_rodada"]["reprovados"]
             .as_array()

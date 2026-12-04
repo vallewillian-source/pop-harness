@@ -156,7 +156,7 @@ fn sweep_one(warehouse: &dyn Warehouse, org: &OrgRetention, options: &Options) -
         "dias": days,
         "corte_ms": cutoff,
         "mensagens": database.messages,
-        "anexos": database.attachments,
+        "attachments": database.attachments,
         "turnos": database.turns,
         "inbox": database.inbox,
         "outbox": database.outbox,

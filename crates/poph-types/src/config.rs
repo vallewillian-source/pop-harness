@@ -691,7 +691,7 @@ impl HarnessConfig {
     }
 
     pub fn models(&self) -> PathBuf {
-        path_or_default(&self.data.models, &self.data.directory, "modelos")
+        path_or_default(&self.data.models, &self.data.directory, "models")
     }
 }
 
@@ -1747,7 +1747,7 @@ mod tests {
         assert_eq!(cfg.harness_db(), PathBuf::from("data/harness.db"));
         assert_eq!(cfg.rag_db(), PathBuf::from("data/rag.db"));
         assert_eq!(cfg.blobs(), PathBuf::from("data/blobs"));
-        assert_eq!(cfg.models(), PathBuf::from("data/modelos"));
+        assert_eq!(cfg.models(), PathBuf::from("data/models"));
     }
 
     #[test]

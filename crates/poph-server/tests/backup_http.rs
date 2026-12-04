@@ -54,7 +54,7 @@ impl Scenario {
         fs::create_dir_all(folder.join("dados")).expect("data folder");
         if with_model && model_installed() {
             #[cfg(unix)]
-            std::os::unix::fs::symlink(repo_models_folder(), folder.join("dados").join("modelos"))
+            std::os::unix::fs::symlink(repo_models_folder(), folder.join("dados").join("models"))
                 .expect("enables the models folder");
         }
 
@@ -261,7 +261,7 @@ impl Backups {
 }
 
 fn repo_models_folder() -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/modelos"))
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/models"))
 }
 
 fn model_installed() -> bool {
@@ -778,7 +778,7 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
         .patch(c.url(&format!("{root}/agents/{agent_id}")))
         .bearer_auth(&token)
         .header("if-match", version.to_string())
-        .json(&json!({"name": "Nome Depois Do Backup"}))
+        .json(&json!({"name": "Name After Backup"}))
         .send()
         .await
         .expect("altera o agente");
@@ -821,7 +821,7 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
         )
         .await;
     assert_eq!(
-        after["name"], "Nome Depois Do Backup",
+        after["name"], "Name After Backup",
         "the refusal must not have reverted the agent: {after}"
     );
 

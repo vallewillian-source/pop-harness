@@ -60,7 +60,7 @@ Message order:
 
 1. `system`: the markdown from the composer (HR-09), **byte-for-byte identical** between turns of the same agent.
    It comes from `agent_instructions.markdown` and is never recomposed during a turn (it may have been edited by hand).
-2. `system`: volatile block delimited by `<contexto_do_turno>`: time (UTC), channel, conversation id,
+2. `system`: volatile block delimited by `<turn_context>`: time (UTC), channel, conversation id,
    service state, and summary (when HR-14 writes one).
 3. history: the last messages, within the agent's token budget (HR-11).
 

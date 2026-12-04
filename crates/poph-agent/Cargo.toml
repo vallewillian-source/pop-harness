@@ -1,6 +1,6 @@
 [package]
 name = "poph-agent"
-description = "Estado quente e concorrência do POP Harness: cache de config do agente, atores por conversa, janela de contexto, limites e compositor das instruções."
+description = "POP Harness hot state and concurrency: agent configuration cache, per-conversation actors, context window, limits and the instructions composer."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

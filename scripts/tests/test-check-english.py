@@ -15,7 +15,7 @@ ENGLISH_SAMPLE = "The agent replies to the customer when the message arrives."
 RUST_STRING = 'fn main() {\n    let text = "Não é português";\n}\n'
 RUST_URL = 'fn main() {\n    let url = "https://example.com/para/com";\n}\n'
 RUST_IDENTIFIER = "fn contador() -> u8 {\n    1\n}\n"
-RUST_ALLOWED = "fn entrada() -> u8 {\n    1\n}\n"
+RUST_ALLOWED = "fn consultar_base() -> u8 {\n    1\n}\n"
 RUST_ENGLISH = "fn customer_message() -> u8 {\n    1\n}\n"
 
 failures = []
@@ -99,7 +99,7 @@ def test_baseline(root):
     print("baseline")
     write(root, "note.md", PORTUGUESE_SAMPLE + "\n")
     write(root, "source.rs", RUST_STRING)
-    baseline = root / "scripts" / "pendentes-ingles.txt"
+    baseline = root / "scripts" / "pending-english.txt"
     result = run(root, ["--baseline"])
     check("--baseline writes the baseline", result.returncode == 0, result.stderr)
     check("the baseline exists", baseline.is_file())

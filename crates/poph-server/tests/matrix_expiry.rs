@@ -450,7 +450,7 @@ impl Drop for Scenario {
 
 #[tokio::test]
 async fn nothing_happens_before_deadline() {
-    let scenario = Scenario::new("antes", 1_000 * DAY).await;
+    let scenario = Scenario::new("before", 1_000 * DAY).await;
     let id = scenario.publish("laudo.pdf", scenario.now() - 3 * DAY);
 
     let report = scenario.service().pass().await;
@@ -474,7 +474,7 @@ async fn nothing_happens_before_deadline() {
 
 #[tokio::test]
 async fn after_deadline_redacts_and_deletes_once() {
-    let scenario = Scenario::new("depois", 1_000 * DAY).await;
+    let scenario = Scenario::new("after", 1_000 * DAY).await;
     let sent_at = scenario.now() - 5 * DAY;
     let id = scenario.publish("laudo.pdf", sent_at);
     let service = scenario.service();

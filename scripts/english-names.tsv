@@ -171,7 +171,6 @@ docs/images/console-modelo-e-jev.png	docs/images/console-model-and-jev.png	file_
 docs/images/console-organizacoes.png	docs/images/console-orgs.png	file_path	file path
 docs/images/console-produtos.png	docs/images/console-products.png	file_path	file path
 scripts/pendentes-comentario.txt	scripts/pending-comment.txt	file_path	file path
-scripts/pendentes-ingles.txt	scripts/pendentes-ingles.txt	file_path	generated baseline; removed by EN-23 when the count reaches zero
 scripts/pendentes-nomes.txt	scripts/pending-names.txt	file_path	file path
 tests/contratos/base/LEIAME.md	tests/contracts/base/README.md	file_path	file path
 tests/contratos/base/api/agent-files-content.json	tests/contracts/base/api/agent-files-content.json	file_path	file path
@@ -2394,3 +2393,124 @@ with	with	term	name kept after the EN-25 rename
 with_conversations	with_conversations	json_field	name kept after the EN-25 rename
 withdraw	withdraw	term	name kept after the EN-25 rename
 write	write	term	name kept after the EN-25 rename
+transferir_agora	transferir_agora	term	kept by the mission: Jev wire value of the external service for gate G1
+continuar_agente	continuar_agente	term	kept by the mission: Jev wire value of the external service for gate G1
+esperar_mais	esperar_mais	term	kept by the mission: Jev wire value of the external service for gate G2
+processar_agora	processar_agora	term	kept by the mission: Jev wire value of the external service for gate G2
+nada	nada	term	kept by the mission: Jev wire value of the external service for gate G3
+tudo	tudo	term	kept by the mission: Jev wire value of the external service for gate G3
+base	base	term	kept by the mission: Jev wire value of the external service for gate G3
+ambos	ambos	term	kept by the mission: Jev wire value of the external service for gate G3
+aprovada	aprovada	term	kept by the mission: Jev wire value of the external service for gate G6
+revisar_preco	revisar_preco	term	kept by the mission: Jev wire value of the external service for gate G6
+revisar_transferencia	revisar_transferencia	term	kept by the mission: Jev wire value of the external service for gate G6
+revisar_escopo	revisar_escopo	term	kept by the mission: Jev wire value of the external service for gate G6
+revisar_longa	revisar_longa	term	kept by the mission: Jev wire value of the external service for gate G6
+revisar_tom	revisar_tom	term	kept by the mission: Jev wire value of the external service for gate G6
+encerrada	encerrada	term	kept by the mission: Jev wire value of the external service for gate G8
+continua	continua	term	kept by the mission: Jev wire value of the external service for gate G8
+responder_padrao	responder_padrao	term	kept by the mission: Jev wire value of the external service for gate G7
+registrar	registrar	term	kept by the mission: Jev wire value of the external service for gate G7
+risco_imediato	risco_imediato	term	kept by the mission: Jev wire value of the external risk question
+ingestao_contato_produto	ingestao_contato_produto	term	kept by the mission: Jev wire value of the external risk question
+animal_peconhento	animal_peconhento	term	kept by the mission: Jev wire value of the external risk question
+outro_risco_saude	outro_risco_saude	term	kept by the mission: Jev wire value of the external risk question
+nao_aplicavel	nao_aplicavel	term	kept by the mission: Jev wire value of the external service
+nao_transferir	nao_transferir	term	kept by the mission: Jev wire value of the external service
+nao_e_produto	nao_e_produto	term	kept by the mission: Jev wire value of the external service for gate G5
+pedido_explicito	pedido_explicito	term	kept by the mission: Jev wire value of the external service for gate G1
+situacao_configurada	situacao_configurada	term	kept by the mission: Jev wire value of the external service for gate G1
+ambiguo_dois_candidatos	ambiguo_dois_candidatos	term	kept by the mission: Jev wire value of the external service for gate G4
+afirmacao_sem_execucao	afirmacao_sem_execucao	term	kept by the mission: Jev wire value of the external service for the unexecuted claim guard
+baratas	baratas	term	kept by the mission: Jev candidate id of the external evaluation set
+abrir_chamado	abrir_chamado	term	kept by the mission: Jev candidate id of the external evaluation set
+agendar_visita	agendar_visita	term	kept by the mission: Jev candidate id of the external evaluation set
+armadilha_palavra_chave	armadilha_palavra_chave	term	kept by the mission: Jev candidate id of the external evaluation set
+confirmacao	confirmacao	term	kept by the mission: Jev candidate id of the external evaluation set
+g9_iniciar_fluxo	g9_iniciar_fluxo	term	kept by the mission: Jev question id of the external service for gate G9
+transferencia_realizada	transferencia_realizada	term	kept by the mission: Jev wire value of the external service
+risco	risco	term	kept by the mission: Jev state and evaluation field
+risco_saude	risco_saude	term	kept by the mission: Jev state and evaluation field
+veneno	veneno	term	kept by the mission: Jev wire value of the external risk question
+estado_restrito	estado_restrito	term	kept by the mission: Jev state and evaluation field
+aplicavel	aplicavel	term	kept by the mission: Jev state and evaluation field
+contexto	contexto	term	kept by the mission: Jev state and evaluation field
+detalhes	detalhes	term	kept by the mission: Jev state and evaluation field
+resposta	resposta	term	kept by the mission: Jev state and evaluation field
+resposta_candidata	resposta_candidata	term	kept by the mission: Jev state and evaluation field
+nome_cliente	nome_cliente	term	kept by the mission: Jev state and evaluation field
+nome_exato	nome_exato	term	kept by the mission: Jev state and evaluation field
+nome_generico	nome_generico	term	kept by the mission: Jev state and evaluation field
+execucoes_ferramentas	execucoes_ferramentas	term	kept by the mission: Jev state and evaluation field
+revisao_guards	revisao_guards	term	kept by the mission: Jev state and evaluation field
+saida_ferramenta	saida_ferramenta	term	kept by the mission: Jev state and evaluation field
+contexto_sistema	contexto_sistema	term	kept by the mission: Jev state and evaluation field
+fechada	fechada	term	kept by the mission: Jev wire value of the external service
+aberta	aberta	term	kept by the mission: Jev wire value of the external service
+mensagens	mensagens	term	kept by the mission: Jev state and evaluation field
+papel	papel	term	kept by the mission: Jev state and evaluation field
+cliente	cliente	term	kept by the mission: Jev state and evaluation field
+transferencia_habilitada	transferencia_habilitada	term	kept by the mission: Jev state and evaluation field
+base_disponivel	base_disponivel	term	kept by the mission: Jev state and evaluation field
+esperado	esperado	term	kept by the mission: Jev evaluation report field
+obtido	obtido	term	kept by the mission: Jev evaluation report field
+justificativa	justificativa	term	kept by the mission: Jev evaluation report field
+continuacao	continuacao	term	kept by the mission: Jev evaluation report field
+criteria	criteria	term	kept by the mission: Jev state and evaluation field
+departamento_motivo	departamento_motivo	term	kept by the mission: turn audit key shaped after the Jev decision
+politica	politica	term	kept by the mission: Jev state field
+departamentos	departamentos	term	kept by the mission: Jev state field
+catalogo	catalogo	term	kept by the mission: Jev state field
+candidatos	candidatos	term	kept by the mission: Jev state field
+orientacao	orientacao	term	kept by the mission: Jev state field
+consultar_base	consultar_base	term	kept by the mission: tool name published to the model
+buscar_produto	buscar_produto	term	kept by the mission: tool name published to the model
+transferir	transferir	term	kept by the mission: tool name published to the model
+fluxo_iniciar	fluxo_iniciar	term	kept by the mission: tool name published to the model
+fluxo_executar_acao	fluxo_executar_acao	term	kept by the mission: tool name published to the model
+fluxo_abandonar	fluxo_abandonar	term	kept by the mission: tool name published to the model
+atendimento_encerrar	atendimento_encerrar	term	kept by the mission: tool name published to the model
+liberar_credito	liberar_credito	term	kept by the mission: tool name published to the model
+termo	termo	term	kept by the mission: tool argument published to the model
+limite	limite	term	kept by the mission: tool argument published to the model
+ferramenta	ferramenta	term	kept by the mission: SSE event name of the test chat
+transferencia	transferencia	term	kept by the mission: SSE event name of the test chat
+atendimento	atendimento	term	kept by the mission: Matrix event type segment of the atendimento namespace
+atendimento_encerrado	atendimento_encerrado	term	kept by the mission: flow end reason stored by the code
+fluxo_excluido	fluxo_excluido	term	kept by the mission: flow end reason stored by the code
+recusado_pelo_canal	recusado_pelo_canal	term	kept by the mission: Matrix failure notice code stored by the code
+tentativas_esgotadas	tentativas_esgotadas	term	kept by the mission: Matrix failure notice code stored by the code
+nao_informado	nao_informado	term	kept by the mission: Matrix failure notice code stored by the code
+armazenamento_indisponivel	armazenamento_indisponivel	term	kept by the mission: Matrix reason code stored by the code
+convite_pendente_no_espaco	convite_pendente_no_espaco	term	kept by the mission: Matrix reason code stored by the code
+fantasma_do_agente_indisponivel	fantasma_do_agente_indisponivel	term	kept by the mission: Matrix reason code stored by the code
+token_ausente	token_ausente	term	kept by the mission: Matrix reason code stored by the code
+sem_permissao	sem_permissao	term	kept by the mission: Matrix space error code stored by the code
+departamento_escolhido_pelo_jev	departamento_escolhido_pelo_jev	term	kept by the mission: turn audit key shaped after the Jev decision
+redigido	redigido	term	kept by the mission: redaction mark of the tool call summary
+senha	senha	term	kept by the mission: secret field name recognized by the redaction
+credencial	credencial	term	kept by the mission: secret field name recognized by the redaction
+simulacao	simulacao	term	kept by the mission: retention report key
+turnos	turnos	term	kept by the mission: retention report key
+arquivos_sem_dono	arquivos_sem_dono	term	kept by the mission: retention report key
+arquivos_apagados	arquivos_apagados	term	kept by the mission: retention report key
+rag_produtos	rag_produtos	term	kept by the mission: RAG table name kept for the product index
+rag_produtos_trechos	rag_produtos_trechos	term	kept by the mission: RAG table name kept for the product index
+rag_produtos_fts	rag_produtos_fts	term	kept by the mission: RAG table name kept for the product index
+matrix_resposta	matrix_resposta	term	kept by the mission: tracing target of the Matrix reply
+matrix_midia_atendente	matrix_midia_atendente	term	kept by the mission: tracing target of the Matrix attendant media
+matrix_metricas	matrix_metricas	term	kept by the mission: tracing target of the Matrix metrics
+matrix_falhas_aviso	matrix_falhas_aviso	term	kept by the mission: tracing target of the Matrix failure notice
+matrix_espelho	matrix_espelho	term	kept by the mission: tracing target of the Matrix mirror
+matrix_inicio	matrix_inicio	term	kept by the mission: tracing target of the Matrix startup
+resumo_falhou	resumo_falhou	term	kept by the mission: summary audit action stored by the code
+modelos	modelos	term	kept by the mission: default model folder name
+credenciais	credenciais	term	kept by the mission: credential file name used by the local Matrix environment
+sim	sim	term	kept by the mission: frozen canonical text of the flow language boolean
+preco	preco	term	kept by the mission: price word accepted from the customer or the model
+custo	custo	term	kept by the mission: price word accepted from the customer or the model
+tabela	tabela	term	kept by the mission: old stored value quoted in the migration history
+fim_arquivo_nao_confiavel	fim_arquivo_nao_confiavel	term	kept by the mission: marker of the frozen document fixture
+table	table	json_field	published report field
+extractor	extractor	term	published binary name
+poph-extractor	poph-extractor	cli_command	published binary

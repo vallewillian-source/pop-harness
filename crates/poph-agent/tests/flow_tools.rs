@@ -580,7 +580,7 @@ async fn action_validates_advances_reply_says_step_new() {
 
 #[tokio::test]
 async fn field_missing_returns_list_nothing_changes() {
-    let scenario = Scenario::new("campo");
+    let scenario = Scenario::new("field");
     scenario.flow();
     let conversation = scenario.conversation();
     let (provider, _) = turn_with_flow(
@@ -703,7 +703,7 @@ async fn flow_start_appears_reservation_validates_as_g9() {
     )])));
     let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "schedule_visit"})),
+            call("fluxo_iniciar", json!({"flow_id": "schedule_visit"})),
             text("Certo."),
         ],
         Some(engine_judge(jev)),
@@ -727,7 +727,7 @@ async fn flow_start_appears_reservation_validates_as_g9() {
     let conversation = scenario.conversation();
     let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "schedule_visit"})),
+            call("fluxo_iniciar", json!({"flow_id": "schedule_visit"})),
             text("Perfeito, vou agendar."),
         ],
         None,
@@ -763,7 +763,7 @@ async fn flow_start_appears_reservation_validates_as_g9() {
     let conversation = scenario.conversation();
     let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "schedule_visit"})),
+            call("fluxo_iniciar", json!({"flow_id": "schedule_visit"})),
             text("I did not find that script."),
         ],
         None,
@@ -793,7 +793,7 @@ async fn flow_start_appears_reservation_validates_as_g9() {
     let conversation = scenario.conversation();
     let (engine, provider) = scenario.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id": "schedule_visit"})),
+            call("fluxo_iniciar", json!({"flow_id": "schedule_visit"})),
             text("That script is offline."),
         ],
         None,
@@ -822,7 +822,7 @@ async fn key_repeated_not_duplicates_event_nor_effect() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"action": "seguir", "fields": {"name": "Ana Teste"}, "chave_idempotencia": "acao-do-turno-1"}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}, "idempotency_key": "turn-action-1"}),
             ),
             text("Certo."),
         ],
@@ -839,7 +839,7 @@ async fn key_repeated_not_duplicates_event_nor_effect() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"action": "seguir", "fields": {"name": "Ana Teste"}, "chave_idempotencia": "acao-do-turno-1"}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}, "idempotency_key": "turn-action-1"}),
             ),
             text("De novo."),
         ],

@@ -38,8 +38,8 @@ pub const DEFINITIVE_ATTEMPTS: u32 = 3;
 pub const MAX_DELAY: Duration = Duration::from_secs(60);
 
 const FORMAT_REASON: &str = "mensagem_invalida";
-const ROOM_REASON: &str = "sala_rejeitada";
-const SEND_REASON: &str = "envio_rejeitado";
+const ROOM_REASON: &str = "room_rejected";
+const SEND_REASON: &str = "send_rejected";
 const DEVICE_REASON: &str = "aparelho_fora_da_sala";
 const ASSET_REASON: &str = "midia_invalida";
 const REASON_LIMIT: usize = 64;
@@ -823,7 +823,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                             org = %message.org_id,
                             conversation = %message.conversation_id,
                             reason,
-                            "message outside the mirror format: isolated in matrix_falhas"
+                            "message outside the mirror format: isolated in matrix_failures"
                         );
                     }
                     Err(_) => states[i] = MirrorProgress::Pending,

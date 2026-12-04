@@ -3,7 +3,7 @@
     "version": "0.1.0",
     "private": true,
     "type": "module",
-    "description": "Console administrativo do POP Harness (HR-38): SPA React embutida no binário poph.",
+    "description": "POP Harness administration Console (HR-38): a React SPA embedded in the poph binary.",
     "scripts": {
         "dev": "vite",
         "build": "tsc --noEmit -p tsconfig.json && vite build",

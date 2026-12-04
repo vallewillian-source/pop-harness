@@ -591,7 +591,7 @@ async fn overlapping_turns_cancel_and_resume_without_owning_the_subscription() {
             after: Duration::from_secs(50),
             error: LlmError::Cancelled,
         },
-        answer("Resposta depois do cancelamento."),
+        answer("Reply after the cancellation."),
     ]));
     let account = &fixture.account;
     let server = fixture.start(fake).await;

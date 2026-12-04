@@ -438,7 +438,7 @@ async fn department_other_org_falls_default() {
     assert_eq!(stored.status, poph_store::ConversationStatus::Transferred);
     assert_eq!(stored.target_department, Some(default));
     let detail = scenario.audit_transfer();
-    assert_eq!(detail["departamento_origem"], "padrao");
+    assert_eq!(detail["departamento_origem"], "default");
     assert!(
         detail["departamento_motivo"]
             .as_str()
@@ -543,7 +543,7 @@ async fn abstention_g4_falls_default_without_lock_turn() {
             "caso {label}"
         );
         let detail = scenario.audit_transfer();
-        assert_eq!(detail["departamento_origem"], "padrao", "caso {label}");
+        assert_eq!(detail["departamento_origem"], "default", "caso {label}");
         assert!(
             detail["departamento_motivo"].as_str().is_some(),
             "caso {label} precisa registrar o motivo da recusa"
@@ -620,7 +620,7 @@ async fn g4_disabled_behaviour_today() {
     );
     let detail = scenario.audit_transfer();
     assert_eq!(detail["departamento"], default.to_string());
-    assert_eq!(detail["departamento_origem"], "padrao");
+    assert_eq!(detail["departamento_origem"], "default");
     assert_eq!(
         detail["departamento_escolhido_pelo_jev"],
         serde_json::Value::Null
@@ -639,7 +639,7 @@ async fn g4_disabled_behaviour_today() {
         vec!["g1"],
         "only the G1 decides with the G4 disabled"
     );
-    assert_eq!(stored["transferencia"]["origem"], "padrao");
+    assert_eq!(stored["transferencia"]["origem"], "default");
     assert_eq!(stored["transferencia"]["departamento"], default.to_string());
     assert_eq!(
         stored["transferencia"]["reason"],

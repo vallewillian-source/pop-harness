@@ -82,7 +82,7 @@ impl MetricsMatrix {
             )?,
             isolated_messages: registry.counter(
                 "poph_matrix_isolated_messages_total",
-                "Messages isolated in matrix_falhas after final failures or invalid format.",
+                "Messages isolated in matrix_failures after final failures or invalid format.",
             )?,
             redacted_assets: registry.counter(
                 "poph_matrix_redacted_assets_total",

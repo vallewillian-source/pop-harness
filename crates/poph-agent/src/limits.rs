@@ -153,7 +153,7 @@ impl Limiter {
         Ok(ProviderSlot { _permit: permit })
     }
 
-    pub fn consumir_cota(&self, org: OrgId) -> TransitionOutcome<()> {
+    pub fn consume_quota(&self, org: OrgId) -> TransitionOutcome<()> {
         let limit = self.options.rate_per_org_per_minute;
         if limit == 0 {
             return Ok(());
@@ -176,7 +176,7 @@ impl Limiter {
         }
         let missing = 1.0 - balde.tokens;
         let wait_ms = (missing * 60.0 / f64::from(limit) * 1000.0).ceil() as u64;
-        Err(AgentError::CotaExhausted { limit, wait_ms })
+        Err(AgentError::QuotaExhausted { limit, wait_ms })
     }
 
     async fn acquire(

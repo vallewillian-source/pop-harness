@@ -778,8 +778,8 @@ async fn repeating_action_key_returns_same_without_new_event() {
 
 #[tokio::test]
 async fn repeating_open_after_closing_case_returns_same() {
-    let c = Scenario::new("inicio-depois-fechar").await;
-    let b = base(&c, "inicio-depois-fechar").await;
+    let c = Scenario::new("start-then-close").await;
+    let b = base(&c, "start-then-close").await;
     let case = c.standalone_case(&b.org, &b.agent);
     let version = c.case_version(&b.org, case);
 

@@ -59,7 +59,7 @@ fn history(request: &Request) -> Vec<String> {
 
 fn block_volatile(request: &Request) -> Option<String> {
     request.messages.iter().find_map(|message| match message {
-        Message::System(text) if text.starts_with("<contexto_do_turno>") => Some(text.clone()),
+        Message::System(text) if text.starts_with("<turn_context>") => Some(text.clone()),
         _ => None,
     })
 }

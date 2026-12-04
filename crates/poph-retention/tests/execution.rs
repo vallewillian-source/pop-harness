@@ -176,7 +176,7 @@ fn execution_deletes_only_the_orphan_and_audits_counts() {
     let json: serde_json::Value = serde_json::from_str(&detail).unwrap();
     assert_eq!(json["simulacao"], false);
     assert_eq!(json["mensagens"], 5);
-    assert_eq!(json["anexos"], 1);
+    assert_eq!(json["attachments"], 1);
     assert_eq!(json["turnos"], 3);
     assert_eq!(json["inbox"], 4);
     assert_eq!(json["outbox"], 6);

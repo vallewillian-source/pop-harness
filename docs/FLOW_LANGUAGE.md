@@ -931,54 +931,54 @@ The validator exists for the structure that did **not** go through the compiler 
 
 | Code | When it appears | Message the product prints |
 |---|---|---|
-| `FLX01` | invalid syntax; the parser points line and column | "Syntax error on line 12, column 5: the `[` list is not closed." |
-| `FLX02` | source above 32 KB | "The script is 41 KB and the limit is 32 KB. Shorten the instruction texts or split the flow in two." |
-| `FLX03` | construction outside the dialect: `load`, `while`, `lambda`, `class`, `try`, `import`, `raise`, f-string, `**` | "`load` is not part of the flow language. A flow does not import another file." |
-| `FLX04` | limit exceeded on the load (ticks, heap, depth, deadline) | "The script ran too long while being loaded (1 s deadline). Only declarations belong at the top of the file; check whether a `def` has a long loop." |
-| `FLX05` | item at the top that is not a declaration; unknown declaration; declaration inside `def` | "Only `flow(...)`, `step(...)` and `decision(...)` may appear at the top of the file; remove the assignment on line 3." |
-| `FLX03` (note) | `for` and `if` at the top are refused by the parser (they would not reach `FLX05`), and come out with `FLX03` | "`load` is not part of the flow language. A flow does not import another file." |
-| `FLX06` | value with the wrong type in an argument (list, text, boolean) | "`required` of field `collection.cep` has to be `True` or `False`, not text." |
-| `FLX07` | name that does not exist in the dialect (`open`, `time`, `print`, `getattr`…) | "`time` does not exist in the flow language: the script has no clock. Use the flow fields to decide." |
-| `FLX10` | `flow(...)` missing or more than one | "The file does not declare `flow(...)`. One file is one flow: start with `flow(id = ..., name = ..., start = ...)`." |
-| `FLX11` | required argument missing | "`flow` did not receive `start`: state the id of the step where the service starts." |
-| `FLX12` | unknown argument (catches typing errors) | "`field` has no argument `obligatorio`. Use `required`." |
-| `FLX13` | id outside the format (2 to 64, `[a-z][a-z0-9_]*`) | "The id `Schedule Visit` is not valid: use lowercase letters, digits and `_`, for example `schedule_visit`." |
+| `FLX01` | invalid syntax; the parser points line and column | "Syntax error in the script: line 12, column 5: the `[` list is not closed." |
+| `FLX02` | source above 32 KB | "The script has 41984 bytes and the limit is 32768 bytes (32 KB). Move long texts out of the instructions or split the flow in two." |
+| `FLX03` | construction outside the dialect: `load`, `while`, `lambda`, `class`, `try`, `import`, `raise`, f-string, `**` | "`load` is not part of the flow language: a flow does not import another file." |
+| `FLX04` | limit exceeded on the load (ticks, heap, depth, deadline) | "The script ran too much while loading (ticks, memory, depth or the 1 s deadline). The top of the file must hold only declarations; check whether a `def` has a long loop." |
+| `FLX05` | item at the top that is not a declaration; unknown declaration; declaration inside `def` | "There is no assignment at the top of the file (`x = ...`): only `flow(...)`, `step(...)`, `decision(...)` and `def`." |
+| `FLX03` (note) | `for` and `if` at the top are refused by the parser (they would not reach `FLX05`), and come out with `FLX03` | "`load` is not part of the flow language: a flow does not import another file." |
+| `FLX06` | value with the wrong type in an argument (list, text, boolean) | "`required` of field `collection.cep` must be `True` or `False`, not text." |
+| `FLX07` | name that does not exist in the dialect (`open`, `time`, `print`, `getattr`…) | "`time` does not exist in the flow language: the script has no clock, network, file or randomness. Use the flow steps, fields and combinators." |
+| `FLX10` | `flow(...)` missing or more than one | "The file does not declare `flow(...)`. One file is one flow: start with `flow(id = ..., name = ..., start = ..., trigger = trigger(...))`." |
+| `FLX11` | required argument missing | "`flow` did not receive `start`: give the id of the step where the conversation starts." |
+| `FLX12` | unknown argument (catches typing errors) | "`field` does not have argument `obligatorio`. The arguments are: id, label, kind, required, options, help. Check the spelling: a misspelled argument is refused instead of ignored." |
+| `FLX13` | id outside the format (2 to 64, `[a-z][a-z0-9_]*`) | "The id `Schedule Visit` is not valid: use lowercase letters, digits and `_`, from 2 to 64 characters, for example `schedule_visit`." |
 | `FLX14` | repeated id (step, decision, field in the step, action in the step) | "The id `collection` is declared twice. Every step, decision, field and action has a unique id in its scope." |
-| `FLX15` | destination that does not exist in `start`, `goes_to`, `then`, `otherwise` | "Action `collection.confirm` goes to `confirmation_final`, which does not exist. Use the id of a step or of a decision." |
-| `FLX16` | the same `end` declared with different arguments | "The end `completed` appears with a different `result` in two places; use the same `end(...)` in both actions." |
-| `FLX17` | `requires` cites a field that does not exist in the step | "Action `collection.confirm` requires `zip`, which is not a field of step `collection`." |
+| `FLX15` | destination that does not exist in `start`, `goes_to`, `then`, `otherwise` | "Action `collection.confirm` goes to step `confirmation_final`, which does not exist. Use the id of a step or a decision." |
+| `FLX16` | the same `end` declared with different arguments | "End `completed` appears with different arguments here and on line 12: use the same `end(...)` in both places." |
+| `FLX17` | `requires` cites a field that does not exist in the step | "Action `collection.confirm` requires field `zip`, which does not exist in step `collection`." |
 | `FLX18` | problem in the `options`: `option` with fewer than 2, repeated option, `options` in a field that is not `option` | "Field `collection.period` is `option` and needs at least two `options`." |
-| `FLX19` | invalid rule or actor: `condition` is not a combinator nor `function`; `function` cites a `def` that does not exist; actor outside `actors` of the step | "Action `collection.confirm` belongs to actor `attendant`, which is not in `actors` of step `collection`." |
-| `FLX20` | unknown field type | "Field `collection.cep` has type `phone`; use text, number, data, boolean, option or attachment." |
-| `FLX21` | malformed combinator: field outside `step.field`, wrong arity (`all_of`/`any_of` < 2, `not_` ≠ 1), unknown combinator | "`equal` needs `step.field` and a value: `equal("collection.period", "morning")`." |
-| `FLX22` | combinator cites a step or field that does not exist | "The rule compares `report.zip`, but step `report` has no field `zip`." |
-| `FLX23` | cycle between decisions (including a decision that points at itself) | "The decisions form a cycle: `a → b → a`. A flow cannot go back to a decision already evaluated." |
-| `FLX24` | `def` outside the format: it is not `def name(data)`, uses a reserved name of the dialect, or repeats the name of another `def` | "`def problem_grave(data, extra)` has to receive a single argument called `data`." |
-| `FLX25` | variable with an invalid format — including a reserved prefix with a field that does not exist (`{client.name}`, `{case.opened_at}`): only `{case.id}` and `{client.peer}` are valid | "`{client.name}` does not exist. The variables are `{step.field}`, `{case.id}` and `{client.peer}`." |
-| `FLX26` | `{...}` in text that does not interpolate | "The `instruction` of step `collection` contains `{...}`, but an instruction does not interpolate: the agent reads the text as it is. Use a variable only in `message_to_customer`, `notify_whatsapp` and `sync_calendar`." |
+| `FLX19` | invalid rule or actor: `condition` is not a combinator nor `function`; `function` cites a `def` that does not exist; actor outside `actors` of the step | "Action `collection.confirm` belongs to actor `attendant`, which is not in `actors` of step `collection`. Add `attendant` to `actors` or remove the action `actor`." |
+| `FLX20` | unknown field type | "Field `collection.cep` has kind `phone`; use `text`, `number`, `data`, `boolean`, `option` or `attachment`." |
+| `FLX21` | malformed combinator: field outside `step.field`, wrong arity (`all_of`/`any_of` < 2, `not_` ≠ 1), unknown combinator | "the rule of decision `classify` uses `equal` without the field and the value: `equal("step.field", "value")`." |
+| `FLX22` | combinator cites a step or field that does not exist | "Action `collection.confirm` compares `report.zip`, but step `report` does not have field `zip`." |
+| `FLX23` | cycle between decisions (including a decision that points at itself) | "The decisions form a cycle (`a → b → a`): a flow cannot go back to a decision already evaluated." |
+| `FLX24` | `def` outside the format: it is not `def name(data)`, uses a reserved name of the dialect, or repeats the name of another `def` | "`def problem_grave(data, extra)` must receive a single argument called `data`: `def problem_grave(data):`." |
+| `FLX25` | variable with an invalid format — including a reserved prefix with a field that does not exist (`{client.name}`, `{case.opened_at}`): only `{case.id}` and `{client.peer}` are valid | "The message uses `{client.name}`, which does not exist. The variables are `{step.field}`, `{case.id}` and `{client.peer}`." |
+| `FLX26` | `{...}` in text that does not interpolate | "The `instruction` of step `collection` has `{...}`, but an instruction does not interpolate: the agent reads the text as it is. Use a variable only in `message_to_customer`, `notify_whatsapp` and `sync_calendar`." |
 | `FLX27` | above 60 nodes (steps + decisions + ends) | "The flow has 72 nodes and the limit is 60. Merge similar steps or split the flow." |
-| `FLX28` | `notify_whatsapp` with an invalid number | "The number `123` does not work: use digits with a country code, for example `5521999990000`." |
-| `FLX29` | malformed `sync_calendar`: operation outside `create`/`update`/`remove`, fixed `start`/`end` outside ISO 8601 with a time zone, `end` that is not after `start` (the validator repeats it over the IR) | "`sync_calendar` has no operation `delete`: use `create`, `update` or `remove`." |
+| `FLX28` | `notify_whatsapp` with an invalid number | "The number `123` does not work: use digits with the country code, for example `5521999990000`." |
+| `FLX29` | malformed `sync_calendar`: operation outside `create`/`update`/`remove`, fixed `start`/`end` outside ISO 8601 with a time zone, `end` that is not after `start` (the validator repeats it over the IR) | "`sync_calendar` does not have operation `delete`: use `create`, `update` or `remove`." |
 
 ### 10.2 Warnings (they do not block)
 
 | Code | When it appears | Message the product prints |
 |---|---|---|
-| `FLX51` | step without any action | "Step `confirmation` has no action: the service does not leave it. Add an `action(...)` with `goes_to`." |
-| `FLX52` | step or decision unreachable from `start` | "Step `confirmation` is not reachable from `start = "collection"`. Check the `goes_to` entries." |
-| `FLX53` | field that no action requires and no rule reads | "Field `collection.period` is required by no action and read by no rule: nobody uses the value." |
+| `FLX51` | step without any action | "Step `confirmation` has no `action(...)`: the conversation does not leave it. Add an action with `goes_to`." |
+| `FLX52` | step or decision unreachable from `start` | "Step `confirmation` is not reachable from `start = "collection"`. Check the `goes_to`." |
+| `FLX53` | field that no action requires and no rule reads | "Field `collection.period` is not required by any action or read by any rule: nobody uses the value." |
 | `FLX54` | `equal`/`different` comparing with a value outside the `options` | "Decision `classify` compares `report.affects_now` with `maybe`, which is not one of the options (yes, no): the test never matches." |
-| `FLX55` | condition that always gives the same result (`equal` and `different` of the same field/value in the same conjunction; the same test repeated in a disjunction) | "Decision `classify` cannot be true and false at the same time for `report.affects_now`." |
-| `FLX56` | trigger without `examples` | "The trigger has no `examples`: with 2 or 3 typical lines the Jev gets it right more often." |
+| `FLX55` | condition that always gives the same result (`equal` and `different` of the same field/value in the same conjunction; the same test repeated in a disjunction) | "Decision `classify` cannot be true with `report.affects_now` equal and different from `maybe` at the same time." |
+| `FLX56` | trigger without `examples` | "The trigger has no `examples`: with 2 or 3 typical customer lines Jev is more accurate." |
 | `FLX57` | trigger without `not_when` | "The trigger has no `not_when`: say in which situation the flow must NOT start." |
-| `FLX58` | `notify_whatsapp` without any variable | "The notification to the team uses no variable: it will always receive the same text, without knowing which service it is about." |
-| `FLX59` | step/field variable that does not exist in the flow | "The message uses `{identification.order_number}`, but step `identification` has no such field: in the service it comes out empty." |
-| `FLX60` | `greater`/`less` on a field that is not `number` | "The rule compares `collection.period` with `greater`, but the field is text: change the type to `number` or use `equal`." |
-| `FLX61` | `def` defined and not used | "Function `serious_problem` is used by no decision: call it with `function("serious_problem")` or delete it." |
-| `FLX62` | actor listed in the step without any action of theirs | "Step `triagem` allows `attendant`, but no action belongs to that actor: in practice they have nothing to do here." |
-| `FLX63` | `on_enter` uses a variable of the step itself | "`on_enter` of step `confirmation` uses `{confirmation.received}`, which is only filled inside the step itself: the message goes out with empty text." |
-| `FLX64` | text above the recommended length (`when`/`not_when` > 400; `instruction` > 1000) | "The `instruction` of step `collection` has 1,240 characters; up to 1000 is recommended, because this enters the prompt on every turn." |
-| `FLX65` | `forward(...)` cites a department the organisation does not have, or a name that matches more than one department | "The forwarding sends the service to department `Logistics`, which does not exist in this organisation: the effect will fail in the service. Check the department name." |
+| `FLX58` | `notify_whatsapp` without any variable | "`effects` of action `collection.confirm` notifies the team without any variable: it always receives the same text, without knowing which conversation it is about." |
+| `FLX59` | step/field variable that does not exist in the flow | "The message uses `{identification.order_number}`, but step `identification` does not have field `order_number`: it comes out empty in the conversation." |
+| `FLX60` | `greater`/`less` on a field that is not `number` | "Action `collection.confirm` uses `greater`/`less` with `collection.period`, but the field is `text`: change the kind to `number` or use `equal`." |
+| `FLX61` | `def` defined and not used | "Function `serious_problem` is defined and no decision uses `function("serious_problem")`. Call it or delete it." |
+| `FLX62` | actor listed in the step without any action of theirs | "Step `triagem` allows `attendant`, but no action belongs to it: in practice it has nothing to do here." |
+| `FLX63` | `on_enter` uses a variable of the step itself | "`on_enter` of step `confirmation` uses `{confirmation.received}`, which is only filled inside the step itself: the message comes out with empty text." |
+| `FLX64` | text above the recommended length (`when`/`not_when` > 400; `instruction` > 1000) | "The `instruction` of step `collection` has 1240 characters; the recommended maximum is 1000, because it enters the prompt on every turn." |
+| `FLX65` | `forward(...)` cites a department the organisation does not have, or a name that matches more than one department | "The forwarding sends the service to department `Logistics`, which does not exist in this organisation: the effect will fail in the conversation. Check the department name." |
 
 `FLX65` is the only code that is born **only** over the IR, on publication: it depends on the list of departments of the organisation, which the script text does not know. See §4.9 and §10.4.
 

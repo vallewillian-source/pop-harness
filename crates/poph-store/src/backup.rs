@@ -657,7 +657,7 @@ fn natural_key_conflicts(
     created_org: bool,
 ) -> TransitionOutcome<Vec<String>> {
     let mut conflicts: Vec<String> = Vec::new();
-    'fora: for table in ALWAYS_TABLES.iter().chain(CONVERSATION_TABLES.iter()) {
+    'outer: for table in ALWAYS_TABLES.iter().chain(CONVERSATION_TABLES.iter()) {
         if table.key != ["id"] {
             continue;
         }
@@ -680,7 +680,7 @@ fn natural_key_conflicts(
                     "`{}` {id} (the file id already exists in this instance under another org)",
                     table.name
                 ));
-                break 'fora;
+                break 'outer;
             }
         }
     }

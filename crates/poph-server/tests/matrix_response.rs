@@ -987,7 +987,7 @@ async fn db_failure_gives_503_and_resend_processes() {
         "the same transaction is reprocessed"
     );
 
-    wait("o envio sair depois do reenvio", || {
+    wait("the send goes out after the resend", || {
         scenario.sent(scenario.org) == 1
     })
     .await;

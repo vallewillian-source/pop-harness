@@ -199,7 +199,7 @@ echo "== 4. database, org, departments, agent and token =="
 ORG="$(python3 -c "import json;print(json.load(open('$DIR/org.json'))['org']['id'])")"
 SALES_DEPT="$(python3 -c "import json;print(json.load(open('$DIR/dep-sales.json'))['department']['id'])")"
 SUPPORT_DEPT="$(python3 -c "import json;print(json.load(open('$DIR/dep-support.json'))['department']['id'])")"
-"$POPH" --offline --org "acceptance-matrix" agent create --name "Ana Comercial" --slug "ana" \
+"$POPH" --offline --org "acceptance-matrix" agent create --name "Alice Sales" --slug "alice" \
     --department "$SALES_DEPT" --grouping-window-ms 0 --json > "$DIR/agent.json"
 AGENT_ID="$(python3 -c "import json;print(json.load(open('$DIR/agent.json'))['agent']['id'])")"
 "$POPH" --offline --org "acceptance-matrix" token create --label "acceptance" --json > "$DIR/token.json"
@@ -346,7 +346,7 @@ start_element || true
 
 echo "== 9. A1: customer message, named room already in the space =="
 python3 "$AUX" webhook "$ORG" "acceptance" ACCEPTANCE-MSG-1 \
-    "Good morning! I would like to know the price of the annual plan." "Ana Souza" > "$DIR/webhook1.json" 2>&1
+    "Good morning! I would like to know the price of the annual plan." "Alice Smith" > "$DIR/webhook1.json" 2>&1
 CONVERSATION=""
 for _ in $(seq 1 60); do
     CONVERSATION="$(python3 - "$DIR/data/harness.db" <<'FIMSQL'
@@ -409,8 +409,8 @@ for k,v in d.items():
         print(v.get('client_name',''))
         break
 ")"
-if [ "$NAME" = "Ana Souza" ] && [ "$NAME_META" = "Ana Souza" ] && [ "$IN_SPACE" = 1 ]; then
-    note A1 "OK: room 'Ana Souza' (metadata idem) already in the Comercial space on creation, without transfer"
+if [ "$NAME" = "Alice Smith" ] && [ "$NAME_META" = "Alice Smith" ] && [ "$IN_SPACE" = 1 ]; then
+    note A1 "OK: room 'Alice Smith' (metadata idem) already in the Comercial space on creation, without transfer"
 else
     note A1 "FAILED: room name='$NAME' (metadata='$NAME_META'), in the Comercial space=$IN_SPACE"
 fi
@@ -492,7 +492,7 @@ FIMSQL
 [ "$STATUS" = "transferred" ] && note A2 "OK: conversation transferred (the agent stopped)" || note A2 "FAILED: conversation stayed '$STATUS'"
 
 BEFORE="$(wc -l < "$DIR/fakes/evo.jsonl" 2>/dev/null || echo 0)"
-python3 "$AUX" webhook "$ORG" "acceptance" ACCEPTANCE-MSG-2 "Perfect, I will close it! Can you send the link?" "Ana Souza" >/dev/null 2>&1
+python3 "$AUX" webhook "$ORG" "acceptance" ACCEPTANCE-MSG-2 "Perfect, I will close it! Can you send the link?" "Alice Smith" >/dev/null 2>&1
 sleep 5
 AFTER="$(wc -l < "$DIR/fakes/evo.jsonl" 2>/dev/null || echo 0)"
 [ "$BEFORE" = "$AFTER" ] && note A2 "OK: the next customer message generated no reply" || note A2 "FAILED: the agent replied after the transfer"
@@ -514,7 +514,7 @@ curl -sS -o "$DIR/close.json" -w '%{http_code}' -X POST \
 sleep 4
 STATUS_META="$(python3 "$AUX" room-state "$ROOM" | python3 -c "import json,sys;print(json.load(sys.stdin)['com.sofacoding.atendimento.metadata'].get('status'))")"
 [ "$STATUS_META" = "closed" ] && note A7 "OK: metadata closed" || note A7 "FAILED: metadata '$STATUS_META'"
-python3 "$AUX" webhook "$ORG" "acceptance" ACCEPTANCE-MSG-4 "Hi again, new conversation." "Ana Souza" >/dev/null 2>&1
+python3 "$AUX" webhook "$ORG" "acceptance" ACCEPTANCE-MSG-4 "Hi again, new conversation." "Alice Smith" >/dev/null 2>&1
 NEW_COUNT=0
 for _ in $(seq 1 40); do
     NEW_COUNT="$(python3 - "$DIR/data/harness.db" <<'PY'
@@ -607,7 +607,7 @@ for k,v in d.items():
 fi
 
 echo "== 13. A11: two registrations, no crossed event =="
-BEFORE_TX="$(grep -c 'transação do Application Service processada' "$DIR/serve.log" 2>/dev/null || echo 0)"
+BEFORE_TX="$(grep -c 'Application Service transaction processed' "$DIR/serve.log" 2>/dev/null || echo 0)"
 ROOM_PY="$(SYNAPSE="$SYNAPSE" python3 - "$PY_AS_TOKEN" <<'PY'
 import json, os, sys, urllib.request
 base = os.environ["SYNAPSE"]; token = sys.argv[1]
@@ -629,7 +629,7 @@ print(room)
 PY
 )"
 sleep 5
-AFTER_TX="$(grep -c 'transação do Application Service processada' "$DIR/serve.log" 2>/dev/null || echo 0)"
+AFTER_TX="$(grep -c 'Application Service transaction processed' "$DIR/serve.log" 2>/dev/null || echo 0)"
 if [ -n "$ROOM_PY" ] && [ "$BEFORE_TX" = "$AFTER_TX" ]; then
     note A11 "OK: old registration active (it created $ROOM_PY) and the Harness did not receive its transaction"
 else
@@ -716,9 +716,9 @@ FIMSQL
     done
 
     python3 "$AUX" webhook-media "$ORG" "acceptance" ACCEPTANCE-F2-IMG image \
-        "Here is the photo of the shop front." "Ana Souza" > "$DIR/f2-img.json" 2>&1 || true
+        "Here is the photo of the shop front." "Alice Smith" > "$DIR/f2-img.json" 2>&1 || true
     python3 "$AUX" webhook-media "$ORG" "acceptance" ACCEPTANCE-F2-PDF document \
-        "Here is the signed report." "Ana Souza" > "$DIR/f2-pdf.json" 2>&1 || true
+        "Here is the signed report." "Alice Smith" > "$DIR/f2-pdf.json" 2>&1 || true
     for _ in $(seq 1 60); do
         python3 "$AUX" events "$ROOM3" 80 > "$DIR/events-f2.json"
         if python3 - "$DIR/events-f2.json" <<'PY'
@@ -770,7 +770,7 @@ PY
 
     echo "== 17. A14/MX-45: audio, video, sticker, contact, location and poll =="
     for media_kind in audio video sticker contact location poll; do
-        python3 "$AUX" webhook-type "$ORG" "acceptance" "ACCEPTANCE-F2-${media_kind^^}" "$media_kind" "Ana Souza" \
+        python3 "$AUX" webhook-type "$ORG" "acceptance" "ACCEPTANCE-F2-${media_kind^^}" "$media_kind" "Alice Smith" \
             > "$DIR/f2-$media_kind.json" 2>&1 || true
     done
     for _ in $(seq 1 60); do

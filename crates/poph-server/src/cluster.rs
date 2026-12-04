@@ -73,7 +73,7 @@ impl LiveCluster {
         if self.declares_cluster() {
             "cluster"
         } else {
-            "instancia_unica"
+            "single_instance"
         }
     }
 

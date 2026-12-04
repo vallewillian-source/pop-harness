@@ -106,12 +106,12 @@ impl ConfigHot {
             return Ok(hot);
         }
         if self.cache.contains_key(&key) {
-            self.metrics.config_invalidadas.increment(1);
+            self.metrics.config_invalidated.increment(1);
         }
         self.reload(key)
     }
 
-    pub fn invalidar(&self, org: OrgId, agent: AgentId) {
+    pub fn invalidate(&self, org: OrgId, agent: AgentId) {
         self.cache.invalidate(&Key { org, agent });
         self.update_size();
     }

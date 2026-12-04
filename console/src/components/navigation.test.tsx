@@ -1391,8 +1391,8 @@ describe("CF-09: agent cockpit in the rail", () => {
             "title",
             "Instructions & Prompts",
         );
-        const emBreve = screen.getByRole("button", { name: /Turn Inspection/ });
-        expect(emBreve.closest(".poph-rail__blocked")).toHaveAttribute(
+        const soonItem = screen.getByRole("button", { name: /Turn Inspection/ });
+        expect(soonItem.closest(".poph-rail__blocked")).toHaveAttribute(
             "title",
             "Turn Inspection",
         );

@@ -708,7 +708,11 @@ async fn device_message_is_not_answered_by_agent() {
         0,
         "a conversation transferred by the device does not call the model"
     );
-    assert_eq!(scenario.evo.sends().len(), 0, "nada sai depois da pausa");
+    assert_eq!(
+        scenario.evo.sends().len(),
+        0,
+        "nothing goes out after the pause"
+    );
     let turns = scenario.turns();
     let last = turns.last().expect("there is a turn");
     assert_eq!(last.state, TurnState::Skipped);

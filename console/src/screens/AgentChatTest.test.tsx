@@ -656,7 +656,7 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
         expect(createdUrls).toHaveLength(0);
     });
 
-    it("Download PDF usa o nome do Content-Disposition e solta a URL do download depois", async () => {
+    it("Download PDF uses the Content-Disposition name and releases the download URL afterwards", async () => {
         const user = userEvent.setup();
         build();
 

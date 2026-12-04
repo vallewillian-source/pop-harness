@@ -22,7 +22,7 @@ export type RoutingChange = {
 };
 
 export function agentRouting(agent: Agent): Routing {
-    const raw = agent.jev?.["situacoes_de_handoff"];
+    const raw = agent.jev?.["handoff_situations"];
     const reasons = Array.isArray(raw)
         ? raw.filter((reason): reason is string => typeof reason === "string")
         : [];
@@ -61,7 +61,7 @@ export function validateRouting(value: Routing): Record<string, string> {
 }
 
 export function jevWithReasons(jev: Record<string, unknown> | undefined, reasons: string[]): string {
-    return JSON.stringify({ ...(jev ?? {}), "situacoes_de_handoff": reasons });
+    return JSON.stringify({ ...(jev ?? {}), "handoff_situations": reasons });
 }
 
 export async function saveRouting(

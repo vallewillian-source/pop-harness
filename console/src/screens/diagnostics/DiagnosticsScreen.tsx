@@ -159,7 +159,7 @@ function ClusterReport({ report }: { report: ReloadReport }) {
                     ? t("operation.clusterChangedText")
                     : t("operation.clusterUnchangedText")}
             </SofaBanner>
-            {report.after.mode === "instancia_unica" && (
+            {report.after.mode === "single_instance" && (
                 <p className="poph-dg-muted">{t("operation.clusterSingleInstance")}</p>
             )}
             <div className="poph-dg-diff">
