@@ -1641,6 +1641,10 @@ async fn write_audit_identifies_actor_and_redacts_secrets() {
 
 const INBOX_ROUTES_AWAITING_DOCS: &[(&str, &str)] = &[
     (
+        "get",
+        "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}",
+    ),
+    (
         "post",
         "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages",
     ),
