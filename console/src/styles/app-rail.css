@@ -86,6 +86,12 @@
     font-variant-numeric: tabular-nums;
 }
 
+.poph-navrail .poph-navrail__count--attention {
+    border-color: var(--pop-warn-line);
+    background: var(--pop-accent-soft);
+    color: var(--pop-warn-text);
+}
+
 .poph-navrail__divider {
     flex: none;
     height: 1px;

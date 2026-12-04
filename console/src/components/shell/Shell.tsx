@@ -11,6 +11,7 @@ import { AppFooter } from "./AppFooter";
 import { AccountMenu } from "./AccountMenu";
 import { ModeChip } from "./ModeChip";
 import { useHealth } from "../health";
+import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { LegacyShell } from "../Shell";
 import { BrandMark } from "../../ui/BrandMark";
 import { useUiConfig } from "../../ui/UiConfigProvider";
@@ -68,6 +69,7 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
 function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const { session } = useSession();
     const { data, updatedAt } = useHomeData(orgId);
+    const events = useOrgEvents(orgId, { actorId: session?.user?.id ?? null });
     const [shortcuts, setShortcuts] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
     const { translate } = useI18n();
@@ -93,7 +95,12 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                     onOpenNav={() => setNavOpen(true)}
                 />
                 <div className={`poph-app__body ${navOpen ? "poph-app__body--nav-open" : ""}`}>
-                    <AppSidebarRail orgId={orgId} counts={counts} onOpenShortcuts={openShortcuts} />
+                    <AppSidebarRail
+                        orgId={orgId}
+                        counts={counts}
+                        unreadCount={events.unreadTotal}
+                        onOpenShortcuts={openShortcuts}
+                    />
                     {navOpen && (
                         <button
                             type="button"

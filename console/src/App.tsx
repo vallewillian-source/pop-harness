@@ -35,6 +35,9 @@ import { CatalogScreen } from "./screens/catalog/CatalogScreen";
 import { CompanyScreen } from "./screens/company/CompanyScreen";
 import { DiagnosticsScreen } from "./screens/diagnostics/DiagnosticsScreen";
 import { CompaniesScreen } from "./screens/companies/CompaniesScreen";
+import { InboxList } from "./screens/inbox/InboxList";
+import { ConversationView } from "./screens/inbox/ConversationView";
+import { InternalChat } from "./screens/inbox/InternalChat";
 
 function RememberLastOrg() {
     const { session } = useSession();
@@ -147,6 +150,13 @@ export function App() {
                     }
                 />
                 <Route path="/orgs/:orgId/knowledge" element={<KnowledgeScreen />} />
+                <Route path="/orgs/:orgId/inbox" element={<InboxList />} />
+                <Route path="/orgs/:orgId/inbox/internal" element={<InternalChat />} />
+                <Route
+                    path="/orgs/:orgId/inbox/internal/:conversationId"
+                    element={<InternalChat />}
+                />
+                <Route path="/orgs/:orgId/inbox/:conversationId" element={<ConversationView />} />
                 <Route path="/orgs/:orgId/channels" element={<ChannelsScreen />} />
                 <Route
                     path="/orgs/:orgId/channels/whatsapp/connect"

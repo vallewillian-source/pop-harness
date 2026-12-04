@@ -240,10 +240,10 @@ describe("catalog parity", () => {
         }
     });
 
-    it("covers the forty domains", async () => {
+    it("covers every catalog domain", async () => {
         const { ptBR } = await import("./catalog");
 
-        expect(Object.keys(ptBR)).toHaveLength(40);
+        expect(Object.keys(ptBR)).toHaveLength(43);
     });
 
     it("mirrors every domain without orphan or empty keys", async () => {
