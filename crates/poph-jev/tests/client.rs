@@ -129,7 +129,7 @@ async fn sends_the_contract_and_reads_the_answer() {
     let (url, received) = server(vec![ok(
         r#"{"answers":{"g1_transferir":{"type":"choice","choice":"transferir_agora","probabilities":{"transferir_agora":0.9,"continuar_agente":0.1},"confidence":0.9}},"usage":{"input_tokens":21}}"#,
     )]);
-    let client = JevClient::new(config(&url, 2_000, 1), metrics()).expect("cliente");
+    let client = JevClient::new(config(&url, 2_000, 1), metrics()).expect("client");
 
     let batch = client.judge(sample_request()).await.expect("resposta");
 
@@ -159,7 +159,7 @@ async fn retries_once_on_transient_error() {
         status(429),
         ok(r#"{"answers":{"g1_transferir":{"choice":"continuar_agente","confidence":1.0}}}"#),
     ]);
-    let client = JevClient::new(config(&url, 2_000, 1), metrics()).expect("cliente");
+    let client = JevClient::new(config(&url, 2_000, 1), metrics()).expect("client");
 
     let batch = client
         .judge(sample_request())
@@ -179,7 +179,7 @@ async fn retries_once_on_transient_error() {
 #[tokio::test]
 async fn does_not_retry_definitive_error_and_does_not_leak_key() {
     let (url, received) = server(vec![status(400)]);
-    let client = JevClient::new(config(&url, 2_000, 1), metrics()).expect("cliente");
+    let client = JevClient::new(config(&url, 2_000, 1), metrics()).expect("client");
 
     let error = client
         .judge(sample_request())
@@ -199,7 +199,7 @@ async fn per_attempt_deadline_returns_timeout_error() {
         body: "{}".to_owned(),
         delay: Duration::from_secs(3),
     }]);
-    let client = JevClient::new(config(&url, 200, 0), metrics()).expect("cliente");
+    let client = JevClient::new(config(&url, 200, 0), metrics()).expect("client");
 
     let error = client
         .judge(sample_request())

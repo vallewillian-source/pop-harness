@@ -73,7 +73,7 @@ fn action_for_end(
         actor,
         &[],
         Destination::End {
-            id: "concluido".to_owned(),
+            id: "completed".to_owned(),
             result: Some(result.to_owned()),
             ends_service: closes_service,
         },
@@ -122,27 +122,27 @@ fn flow(beginning: &str, steps: Vec<Step>, decisions: Vec<Decision>) -> Ir {
     Ir {
         schema_version: poph_flows::ir::SCHEMA_VERSION,
         flow: Flow {
-            id: "teste_paridade".to_owned(),
-            name: "Teste da paridade".to_owned(),
+            id: "test_parity".to_owned(),
+            name: "Parity test".to_owned(),
             description: None,
         },
         trigger: Trigger {
-            when: "o client pede um orçamento".to_owned(),
+            when: "the customer asks for a quote".to_owned(),
             not_when: None,
-            examples: vec!["quero um orçamento".to_owned()],
+            examples: vec!["I want a quote".to_owned()],
         },
         start: beginning.to_owned(),
         steps,
         decisions,
         ends: vec![
             End {
-                id: "concluido".to_owned(),
-                result: Some("Concluído".to_owned()),
+                id: "completed".to_owned(),
+                result: Some("Completed".to_owned()),
                 ends_service: false,
             },
             End {
-                id: "encerrado".to_owned(),
-                result: Some("Atendimento encerrado".to_owned()),
+                id: "closed".to_owned(),
+                result: Some("Service closed".to_owned()),
                 ends_service: true,
             },
         ],
@@ -153,7 +153,7 @@ fn flow(beginning: &str, steps: Vec<Step>, decisions: Vec<Decision>) -> Ir {
 fn fields(value: Json) -> Fields {
     value
         .as_object()
-        .expect("o caso informa um objeto de fields")
+        .expect("the case supplies a fields object")
         .clone()
 }
 
@@ -164,7 +164,7 @@ fn without_fields() -> Fields {
 fn data(value: Json) -> Data {
     value
         .as_object()
-        .expect("o caso informa um objeto de dados")
+        .expect("the case supplies a data object")
         .clone()
 }
 
@@ -174,25 +174,30 @@ fn kinds(result: &poph_flows::engine::TransitionOutcome) -> Vec<RecordEventKind>
 
 fn flow_two_actors() -> Ir {
     flow(
-        "execucao",
+        "execution",
         vec![
             step(
-                "execucao",
+                "execution",
                 &[ActionActor::Agent, ActionActor::Attendant],
                 Vec::new(),
                 vec![
-                    action_for_step("agente_conclui", Some(ActionActor::Agent), &[], "pos"),
-                    action_for_step("atendente_valida", Some(ActionActor::Attendant), &[], "pos"),
+                    action_for_step("agent_completes", Some(ActionActor::Agent), &[], "after"),
+                    action_for_step(
+                        "attendant_approves",
+                        Some(ActionActor::Attendant),
+                        &[],
+                        "after",
+                    ),
                 ],
             ),
             step(
-                "pos",
+                "after",
                 &[ActionActor::Agent],
                 Vec::new(),
                 vec![action_for_end(
-                    "fechar",
+                    "close",
                     Some(ActionActor::Agent),
-                    "Feito",
+                    "Done",
                     false,
                 )],
             ),
@@ -204,50 +209,45 @@ fn flow_two_actors() -> Ir {
 #[test]
 fn auto_advances_when_only_required_actor_is_who_acted() {
     let ir = flow(
-        "abertura",
+        "opening",
         vec![
             step(
-                "abertura",
+                "opening",
                 &[ActionActor::Agent],
-                vec![field("relato", FieldKind::Text, true)],
-                vec![action_for_step(
-                    "registrar_relato",
-                    None,
-                    &["relato"],
-                    "orcamento",
-                )],
+                vec![field("report", FieldKind::Text, true)],
+                vec![action_for_step("record_report", None, &["report"], "quote")],
             ),
             step(
-                "orcamento",
+                "quote",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Feito", false)],
+                vec![action_for_end("close", None, "Done", false)],
             ),
         ],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let result = execute_action(
         &ir,
         &state,
-        "registrar_relato",
-        &fields(json!({ "relato": "Chuveiro queimado" })),
+        "record_report",
+        &fields(json!({ "report": "Burnt shower" })),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("a ação é aceita");
+    .expect("the action is accepted");
 
-    assert_eq!(result.new_state.current_node, goes_for("orcamento"));
+    assert_eq!(result.new_state.current_node, goes_for("quote"));
     assert_eq!(result.new_state.status, ExecutionStatus::Active);
     assert_eq!(
-        result.new_state.data["abertura"]["relato"],
-        json!("Chuveiro queimado")
+        result.new_state.data["opening"]["report"],
+        json!("Burnt shower")
     );
     assert!(
         result.waiting.is_empty(),
-        "quem age sozinho não deixa ninguém pendente"
+        "whoever acts alone leaves nobody pending"
     );
     assert!(kinds(&result).contains(&RecordEventKind::StepEntered));
 }
@@ -255,20 +255,20 @@ fn auto_advances_when_only_required_actor_is_who_acted() {
 #[test]
 fn auto_stays_partial_when_other_restricted_actor_missing() {
     let ir = flow_two_actors();
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let result = execute_action(
         &ir,
         &state,
-        "atendente_valida",
+        "attendant_approves",
         &without_fields(),
         ActionActor::Attendant,
         Some("k1"),
         &context(),
     )
-    .expect("a ação é aceita");
+    .expect("the action is accepted");
 
-    assert_eq!(result.new_state.current_node, goes_for("execucao"));
+    assert_eq!(result.new_state.current_node, goes_for("execution"));
     assert_eq!(result.new_state.status, ExecutionStatus::Active);
     assert_eq!(
         result.new_state.actors_who_acted,
@@ -277,11 +277,11 @@ fn auto_stays_partial_when_other_restricted_actor_missing() {
     assert_eq!(
         result.waiting,
         vec![ActionActor::Agent],
-        "o Python devolve `waiting_on == [agent]`"
+        "Python returns `waiting_on == [agent]`"
     );
     assert_eq!(kinds(&result), vec![RecordEventKind::ActionExecuted]);
     assert_eq!(
-        required_actors(ir.steps.first().expect("há step")),
+        required_actors(ir.steps.first().expect("there is a step")),
         vec![ActionActor::Agent, ActionActor::Attendant]
     );
 }
@@ -289,30 +289,30 @@ fn auto_stays_partial_when_other_restricted_actor_missing() {
 #[test]
 fn auto_advances_when_second_actor_restricted_acts() {
     let ir = flow_two_actors();
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
     let partial = execute_action(
         &ir,
         &state,
-        "atendente_valida",
+        "attendant_approves",
         &without_fields(),
         ActionActor::Attendant,
         Some("k1"),
         &context(),
     )
-    .expect("a primeira ação é aceita");
+    .expect("the first action is accepted");
 
     let result = execute_action(
         &ir,
         &partial.new_state,
-        "agente_conclui",
+        "agent_completes",
         &without_fields(),
         ActionActor::Agent,
         Some("k2"),
         &context(),
     )
-    .expect("a segunda ação é aceita");
+    .expect("the second action is accepted");
 
-    assert_eq!(result.new_state.current_node, goes_for("pos"));
+    assert_eq!(result.new_state.current_node, goes_for("after"));
     assert!(result.waiting.is_empty());
     assert_eq!(result.new_state.actors_who_acted, Vec::new());
     assert_eq!(kinds(&result)[0], RecordEventKind::ActionExecuted);
@@ -322,66 +322,66 @@ fn auto_advances_when_second_actor_restricted_acts() {
 #[test]
 fn auto_both_actors_arrive_same_target_in_any_order() {
     let ir = flow_two_actors();
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let agent_first = execute_action(
         &ir,
         &state,
-        "agente_conclui",
+        "agent_completes",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("a ação do agente é aceita");
+    .expect("the agent action is accepted");
     assert_eq!(agent_first.waiting, vec![ActionActor::Attendant]);
     let after = execute_action(
         &ir,
         &agent_first.new_state,
-        "atendente_valida",
+        "attendant_approves",
         &without_fields(),
         ActionActor::Attendant,
         Some("k2"),
         &context(),
     )
-    .expect("a ação do atendente é aceita");
-    assert_eq!(after.new_state.current_node, goes_for("pos"));
+    .expect("the attendant action is accepted");
+    assert_eq!(after.new_state.current_node, goes_for("after"));
 
     let attendant_first = execute_action(
         &ir,
         &state,
-        "atendente_valida",
+        "attendant_approves",
         &without_fields(),
         ActionActor::Attendant,
         Some("k1"),
         &context(),
     )
-    .expect("a ação do atendente é aceita");
+    .expect("the attendant action is accepted");
     assert_eq!(attendant_first.waiting, vec![ActionActor::Agent]);
     let after = execute_action(
         &ir,
         &attendant_first.new_state,
-        "agente_conclui",
+        "agent_completes",
         &without_fields(),
         ActionActor::Agent,
         Some("k2"),
         &context(),
     )
-    .expect("a ação do agente é aceita");
-    assert_eq!(after.new_state.current_node, goes_for("pos"));
+    .expect("the agent action is accepted");
+    assert_eq!(after.new_state.current_node, goes_for("after"));
 }
 
 #[test]
 fn auto_actor_without_own_action_does_not_lock_step() {
     let ir = flow(
-        "abertura",
+        "opening",
         vec![
             step(
-                "abertura",
+                "opening",
                 &[ActionActor::Agent, ActionActor::Attendant],
                 Vec::new(),
                 vec![action_for_step(
-                    "relatar",
+                    "report",
                     Some(ActionActor::Agent),
                     &[],
                     "agendamento",
@@ -391,23 +391,23 @@ fn auto_actor_without_own_action_does_not_lock_step() {
                 "agendamento",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Feito", false)],
+                vec![action_for_end("close", None, "Done", false)],
             ),
         ],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let result = execute_action(
         &ir,
         &state,
-        "relatar",
+        "report",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("a ação é aceita");
+    .expect("the action is accepted");
 
     assert_eq!(result.new_state.current_node, goes_for("agendamento"));
     assert!(result.waiting.is_empty());
@@ -416,41 +416,41 @@ fn auto_actor_without_own_action_does_not_lock_step() {
 #[test]
 fn auto_action_leading_to_end_is_decisive_with_other_actor_pending() {
     let ir = flow(
-        "orcamento",
+        "quote",
         vec![
             step(
-                "orcamento",
+                "quote",
                 &[ActionActor::Agent, ActionActor::Attendant],
                 Vec::new(),
                 vec![
-                    action_for_end("cancelar", Some(ActionActor::Agent), "Cancelado", false),
-                    action_for_step("aprovar", Some(ActionActor::Attendant), &[], "fechamento"),
+                    action_for_end("cancel", Some(ActionActor::Agent), "Cancelled", false),
+                    action_for_step("approve", Some(ActionActor::Attendant), &[], "closing"),
                 ],
             ),
             step(
-                "fechamento",
+                "closing",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Feito", false)],
+                vec![action_for_end("close", None, "Done", false)],
             ),
         ],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let result = execute_action(
         &ir,
         &state,
-        "cancelar",
+        "cancel",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("a ação é aceita");
+    .expect("the action is accepted");
 
     assert_eq!(result.new_state.status, ExecutionStatus::Completed);
-    assert_eq!(result.new_state.result.as_deref(), Some("Cancelado"));
+    assert_eq!(result.new_state.result.as_deref(), Some("Cancelled"));
     assert_eq!(
         kinds(&result).last(),
         Some(&RecordEventKind::ExecutionCompleted)
@@ -461,38 +461,38 @@ fn auto_action_leading_to_end_is_decisive_with_other_actor_pending() {
 #[test]
 fn action_restricted_attendant_refused_for_agent() {
     let ir = flow(
-        "validacao",
+        "validation",
         vec![
             step(
-                "validacao",
+                "validation",
                 &[ActionActor::Agent, ActionActor::Attendant],
                 Vec::new(),
                 vec![
-                    action_for_step("validar", Some(ActionActor::Attendant), &[], "pos"),
-                    action_for_end("encerrar", None, "Feito", false),
+                    action_for_step("validate", Some(ActionActor::Attendant), &[], "after"),
+                    action_for_end("close", None, "Done", false),
                 ],
             ),
             step(
-                "pos",
+                "after",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Feito", false)],
+                vec![action_for_end("close", None, "Done", false)],
             ),
         ],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let error = execute_action(
         &ir,
         &state,
-        "validar",
+        "validate",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect_err("o agente não executa ação do atendente");
+    .expect_err("the agent does not execute the attendant action");
 
     assert_eq!(error.api_code(), "invalid_action");
     assert!(
@@ -506,33 +506,33 @@ fn action_restricted_attendant_refused_for_agent() {
 #[test]
 fn actor_outside_actors_step_and_refused() {
     let ir = flow(
-        "atendimento_humano",
+        "human_service",
         vec![step(
-            "atendimento_humano",
+            "human_service",
             &[ActionActor::Attendant],
             Vec::new(),
-            vec![action_for_end("encerrar", None, "Feito", false)],
+            vec![action_for_end("close", None, "Done", false)],
         )],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let error = execute_action(
         &ir,
         &state,
-        "encerrar",
+        "close",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect_err("o agente não age nesta step");
+    .expect_err("the agent does not act in this step");
 
     assert_eq!(error.api_code(), "invalid_action");
     assert!(
         error
             .to_string()
-            .contains("does not act in step `atendimento_humano`"),
+            .contains("does not act in step `human_service`"),
         "{error}"
     );
 }
@@ -540,46 +540,46 @@ fn actor_outside_actors_step_and_refused() {
 #[test]
 fn missing_action_returns_valid_ones_and_changes_nothing() {
     let ir = flow(
-        "orcamento",
+        "quote",
         vec![
             step(
-                "orcamento",
+                "quote",
                 &[ActionActor::Agent],
                 Vec::new(),
                 vec![
-                    action_for_step("enviar_orcamento", None, &[], "fechamento"),
-                    action_for_end("cancelar", None, "Cancelado", false),
+                    action_for_step("send_quote", None, &[], "closing"),
+                    action_for_end("cancel", None, "Cancelled", false),
                 ],
             ),
             step(
-                "fechamento",
+                "closing",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Feito", false)],
+                vec![action_for_end("close", None, "Done", false)],
             ),
         ],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let error = execute_action(
         &ir,
         &state,
-        "aprovar",
+        "approve",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect_err("a ação não existe na step");
+    .expect_err("the action does not exist in the step");
 
     let message = error.to_string();
     assert_eq!(error.api_code(), "invalid_action");
-    assert!(message.contains("`enviar_orcamento`"), "{message}");
-    assert!(message.contains("`cancelar`"), "{message}");
+    assert!(message.contains("`send_quote`"), "{message}");
+    assert!(message.contains("`cancel`"), "{message}");
     assert!(state.data.is_empty());
     assert!(state.keys.is_empty());
-    assert_eq!(state.current_node, goes_for("orcamento"));
+    assert_eq!(state.current_node, goes_for("quote"));
 }
 
 #[test]
@@ -591,35 +591,35 @@ fn closed_execution_does_not_accept_action() {
             &[ActionActor::Agent],
             Vec::new(),
             vec![
-                action_for_end("concluir", None, "Feito", false),
-                action_for_step("voltar", None, &[], "collect"),
+                action_for_end("complete", None, "Done", false),
+                action_for_step("go_back", None, &[], "collect"),
             ],
         )],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
     let finished = execute_action(
         &ir,
         &state,
-        "concluir",
+        "complete",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("a ação é aceita");
+    .expect("the action is accepted");
     assert_eq!(finished.new_state.status, ExecutionStatus::Completed);
 
     let error = execute_action(
         &ir,
         &finished.new_state,
-        "voltar",
+        "go_back",
         &without_fields(),
         ActionActor::Agent,
         Some("k2"),
         &context(),
     )
-    .expect_err("execução concluída não aceita ação");
+    .expect_err("a completed execution does not accept an action");
 
     assert_eq!(error.api_code(), "invalid_action");
     assert!(
@@ -631,7 +631,7 @@ fn closed_execution_does_not_accept_action() {
 #[test]
 fn no_state_closing_pending() {
     let error = ExecutionStatus::from_text("closing_pending")
-        .expect_err("`closing_pending` não é situação de execução no Harness");
+        .expect_err("`closing_pending` is not an execution situation in the Harness");
 
     assert_eq!(error.api_code(), "validation_error");
     assert!(
@@ -643,7 +643,7 @@ fn no_state_closing_pending() {
     for situation in ["active", "completed", "abandoned", "failed"] {
         assert!(
             ExecutionStatus::from_text(situation).is_ok(),
-            "`{situation}` é situação válida"
+            "`{situation}` is a valid situation"
         );
     }
 }
@@ -652,12 +652,12 @@ fn no_state_closing_pending() {
 fn conditional_with_operators_pop_atende_chooses_branch() {
     let evaluator = RuleEvaluator::without_functions();
     let execution = data(json!({
-        "orcamento": {
-            "kind": "hidraulica",
+        "quote": {
+            "kind": "plumbing",
             "value": 800,
-            "confirmou": true,
-            "ativo": false,
-            "servicos": "agua e gas",
+            "confirmed": true,
+            "active": false,
+            "services": "water and gas",
             "a": 10,
             "b": 20,
         }
@@ -667,23 +667,23 @@ fn conditional_with_operators_pop_atende_chooses_branch() {
         (
             "`kind == \"hidraulica\"`",
             Rule::Equal {
-                field: "orcamento.kind".to_owned(),
-                value: "hidraulica".to_owned(),
+                field: "quote.kind".to_owned(),
+                value: "plumbing".to_owned(),
             },
             true,
         ),
         (
             "`kind == \"eletrica\"`",
             Rule::Equal {
-                field: "orcamento.kind".to_owned(),
-                value: "eletrica".to_owned(),
+                field: "quote.kind".to_owned(),
+                value: "electrical".to_owned(),
             },
             false,
         ),
         (
             "`value > 500`",
             Rule::Greater {
-                field: "orcamento.value".to_owned(),
+                field: "quote.value".to_owned(),
                 value: "500".to_owned(),
             },
             true,
@@ -691,26 +691,26 @@ fn conditional_with_operators_pop_atende_chooses_branch() {
         (
             "`value > 1000`",
             Rule::Greater {
-                field: "orcamento.value".to_owned(),
+                field: "quote.value".to_owned(),
                 value: "1000".to_owned(),
             },
             false,
         ),
         (
-            "`value >= 800`, montado como `not_(less(...))`",
+            "`value >= 800`, built as `not_(less(...))`",
             Rule::Not {
                 args: vec![Rule::Less {
-                    field: "orcamento.value".to_owned(),
+                    field: "quote.value".to_owned(),
                     value: "800".to_owned(),
                 }],
             },
             true,
         ),
         (
-            "`confirmou == true`",
+            "`confirmed == true`",
             Rule::Equal {
-                field: "orcamento.confirmou".to_owned(),
-                value: "sim".to_owned(),
+                field: "quote.confirmed".to_owned(),
+                value: "true".to_owned(),
             },
             true,
         ),
@@ -719,11 +719,11 @@ fn conditional_with_operators_pop_atende_chooses_branch() {
             Rule::AllOf {
                 args: vec![
                     Rule::Greater {
-                        field: "orcamento.a".to_owned(),
+                        field: "quote.a".to_owned(),
                         value: "5".to_owned(),
                     },
                     Rule::Greater {
-                        field: "orcamento.b".to_owned(),
+                        field: "quote.b".to_owned(),
                         value: "15".to_owned(),
                     },
                 ],
@@ -735,11 +735,11 @@ fn conditional_with_operators_pop_atende_chooses_branch() {
             Rule::AllOf {
                 args: vec![
                     Rule::Greater {
-                        field: "orcamento.a".to_owned(),
+                        field: "quote.a".to_owned(),
                         value: "15".to_owned(),
                     },
                     Rule::Greater {
-                        field: "orcamento.b".to_owned(),
+                        field: "quote.b".to_owned(),
                         value: "5".to_owned(),
                     },
                 ],
@@ -751,11 +751,11 @@ fn conditional_with_operators_pop_atende_chooses_branch() {
             Rule::AnyOf {
                 args: vec![
                     Rule::Greater {
-                        field: "orcamento.a".to_owned(),
+                        field: "quote.a".to_owned(),
                         value: "15".to_owned(),
                     },
                     Rule::Greater {
-                        field: "orcamento.b".to_owned(),
+                        field: "quote.b".to_owned(),
                         value: "15".to_owned(),
                     },
                 ],
@@ -763,28 +763,28 @@ fn conditional_with_operators_pop_atende_chooses_branch() {
             true,
         ),
         (
-            "`not ativo`",
+            "`not active`",
             Rule::Not {
                 args: vec![Rule::Equal {
-                    field: "orcamento.ativo".to_owned(),
-                    value: "sim".to_owned(),
+                    field: "quote.active".to_owned(),
+                    value: "true".to_owned(),
                 }],
             },
             true,
         ),
         (
-            "`\"agua\" in servicos`",
+            "`\"water\" in services`",
             Rule::Contains {
-                field: "orcamento.servicos".to_owned(),
-                value: "agua".to_owned(),
+                field: "quote.services".to_owned(),
+                value: "water".to_owned(),
             },
             true,
         ),
         (
-            "`\"eletrica\" in servicos`",
+            "`\"electrical\" in services`",
             Rule::Contains {
-                field: "orcamento.servicos".to_owned(),
-                value: "eletrica".to_owned(),
+                field: "quote.services".to_owned(),
+                value: "electrical".to_owned(),
             },
             false,
         ),
@@ -801,17 +801,17 @@ fn conditional_with_operators_pop_atende_chooses_branch() {
 #[test]
 fn two_conditionals_chained_choose_step_final() {
     let ir = flow(
-        "triagem",
+        "triage",
         vec![
             step(
-                "triagem",
+                "triage",
                 &[ActionActor::Agent],
                 vec![
-                    field_option("kind", &["hidraulica", "eletrica"]),
+                    field_option("kind", &["plumbing", "electrical"]),
                     field("value", FieldKind::Number, true),
                 ],
                 vec![action(
-                    "seguir",
+                    "next",
                     None,
                     &["kind", "value"],
                     Destination::Decision {
@@ -823,21 +823,21 @@ fn two_conditionals_chained_choose_step_final() {
                 "caro",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Caro", false)],
+                vec![action_for_end("close", None, "Caro", false)],
             ),
             step(
                 "barato",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Barato", false)],
+                vec![action_for_end("close", None, "Barato", false)],
             ),
         ],
         vec![
             decision(
                 "kind_define",
                 Rule::Equal {
-                    field: "triagem.kind".to_owned(),
-                    value: "hidraulica".to_owned(),
+                    field: "triage.kind".to_owned(),
+                    value: "plumbing".to_owned(),
                 },
                 Destination::Decision {
                     id: "value_define".to_owned(),
@@ -847,7 +847,7 @@ fn two_conditionals_chained_choose_step_final() {
             decision(
                 "value_define",
                 Rule::Greater {
-                    field: "triagem.value".to_owned(),
+                    field: "triage.value".to_owned(),
                     value: "500".to_owned(),
                 },
                 goes_for("caro"),
@@ -855,18 +855,18 @@ fn two_conditionals_chained_choose_step_final() {
             ),
         ],
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let result = execute_action(
         &ir,
         &state,
-        "seguir",
-        &fields(json!({ "kind": "hidraulica", "value": 800 })),
+        "next",
+        &fields(json!({ "kind": "plumbing", "value": 800 })),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("a ação é aceita");
+    .expect("the action is accepted");
 
     assert_eq!(result.new_state.current_node, goes_for("caro"));
     let resolvidas: Vec<&poph_flows::engine::Event> = result
@@ -874,189 +874,189 @@ fn two_conditionals_chained_choose_step_final() {
         .iter()
         .filter(|event| event.kind == RecordEventKind::DecisionResolved)
         .collect();
-    assert_eq!(resolvidas.len(), 2, "duas decisões numa passagem só");
+    assert_eq!(resolvidas.len(), 2, "two decisions in a single pass");
     assert_eq!(resolvidas[0].payload["decision"], json!("kind_define"));
     assert_eq!(resolvidas[1].payload["decision"], json!("value_define"));
 }
 
 const SCRIPT_WITH_DEF: &str = r#"
 flow(
-    id = "teste_paridade_def",
-    name = "Teste da paridade com def",
-    start = "triagem",
+    id = "test_parity_def",
+    name = "Parity test with def",
+    start = "triage",
     trigger = trigger(
-        when = "o client relata um problema",
-        not_when = "o client quer falar com uma pessoa",
-        examples = ["o chuveiro parou"],
+        when = "the customer reports a problem",
+        not_when = "the customer wants to talk to a person",
+        examples = ["the shower stopped"],
     ),
 )
 
 step(
-    id = "triagem",
-    name = "Triagem",
-    fields = [field("relato", "Relato", required = True)],
-    actions = [action("seguir", "Seguir", requires = ["relato"], goes_to = end("pronto"))],
+    id = "triage",
+    name = "Triage",
+    fields = [field("report", "Report", required = True)],
+    actions = [action("next", "Next", requires = ["report"], goes_to = end("ready"))],
 )
 
-end("pronto", result = "Registrado")
+end("ready", result = "Recorded")
 
-def grave(data):
-    resumo = data.get("triagem", {}).get("relato", "").lower()
-    return "parou" in resumo
+def serious(data):
+    summary = data.get("triage", {}).get("report", "").lower()
+    return "stopped" in summary
 "#;
 
 #[test]
 fn conditional_with_def_chooses_branch() {
-    let evaluator = RuleEvaluator::new(SCRIPT_WITH_DEF).expect("o script de apoio carrega");
+    let evaluator = RuleEvaluator::new(SCRIPT_WITH_DEF).expect("the support script loads");
     let ir = flow(
-        "triagem",
+        "triage",
         vec![
             step(
-                "triagem",
+                "triage",
                 &[ActionActor::Agent],
-                vec![field("relato", FieldKind::Text, true)],
+                vec![field("report", FieldKind::Text, true)],
                 vec![action(
-                    "seguir",
+                    "next",
                     None,
-                    &["relato"],
+                    &["report"],
                     Destination::Decision {
-                        id: "grave_ou_simples".to_owned(),
+                        id: "serious_or_simple".to_owned(),
                     },
                 )],
             ),
             step(
-                "grave",
+                "serious",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Grave", false)],
+                vec![action_for_end("close", None, "Grave", false)],
             ),
             step(
-                "simples",
+                "simple",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Simples", false)],
+                vec![action_for_end("close", None, "Simple", false)],
             ),
         ],
         vec![decision(
-            "grave_ou_simples",
+            "serious_or_simple",
             Rule::Function {
-                name: "grave".to_owned(),
+                name: "serious".to_owned(),
             },
-            goes_for("grave"),
-            goes_for("simples"),
+            goes_for("serious"),
+            goes_for("simple"),
         )],
     );
     let context = Context::new(&evaluator);
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let case_severe = execute_action(
         &ir,
         &state,
-        "seguir",
-        &fields(json!({ "relato": "O chuveiro parou de esquentar" })),
+        "next",
+        &fields(json!({ "report": "The shower stopped heating" })),
         ActionActor::Agent,
         Some("k1"),
         &context,
     )
-    .expect("a ação é aceita");
-    assert_eq!(case_severe.new_state.current_node, goes_for("grave"));
+    .expect("the action is accepted");
+    assert_eq!(case_severe.new_state.current_node, goes_for("serious"));
 
     let case_simple = execute_action(
         &ir,
         &state,
-        "seguir",
-        &fields(json!({ "relato": "Quero trocar a torneira da pia" })),
+        "next",
+        &fields(json!({ "report": "I want to replace the kitchen tap" })),
         ActionActor::Agent,
         Some("k2"),
         &context,
     )
-    .expect("a ação é aceita");
-    assert_eq!(case_simple.new_state.current_node, goes_for("simples"));
+    .expect("the action is accepted");
+    assert_eq!(case_simple.new_state.current_node, goes_for("simple"));
 }
 
 #[test]
 fn conditional_to_missing_step_fails_closed() {
     let ir = flow(
-        "triagem",
+        "triage",
         vec![step(
-            "triagem",
+            "triage",
             &[ActionActor::Agent],
             Vec::new(),
             vec![action(
-                "seguir",
+                "next",
                 None,
                 &[],
                 Destination::Decision {
-                    id: "bifurcar".to_owned(),
+                    id: "branch".to_owned(),
                 },
             )],
         )],
         vec![decision(
-            "bifurcar",
+            "branch",
             Rule::Empty {
-                field: "triagem.nada".to_owned(),
+                field: "triage.nothing".to_owned(),
             },
-            goes_for("fantasma"),
-            goes_for("triagem"),
+            goes_for("ghost"),
+            goes_for("triage"),
         )],
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let error = execute_action(
         &ir,
         &state,
-        "seguir",
+        "next",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect_err("destino inexistente é divergência de IR");
+    .expect_err("a missing destination is an IR divergence");
 
     assert_eq!(error.api_code(), "ir_divergent");
-    assert!(error.to_string().contains("`fantasma`"), "{error}");
+    assert!(error.to_string().contains("`ghost`"), "{error}");
 }
 
 #[test]
 fn field_required_missing_returns_list() {
     let ir = flow(
-        "abertura",
+        "opening",
         vec![
             step(
-                "abertura",
+                "opening",
                 &[ActionActor::Agent],
                 vec![
                     field("value", FieldKind::Number, true),
                     field("description", FieldKind::Text, true),
                 ],
                 vec![action_for_step(
-                    "enviar_orcamento",
+                    "send_quote",
                     None,
                     &["value", "description"],
-                    "fechamento",
+                    "closing",
                 )],
             ),
             step(
-                "fechamento",
+                "closing",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Feito", false)],
+                vec![action_for_end("close", None, "Done", false)],
             ),
         ],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let error = execute_action(
         &ir,
         &state,
-        "enviar_orcamento",
+        "send_quote",
         &fields(json!({ "value": 1000.0 })),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect_err("falta o field obrigatório");
+    .expect_err("the required field is missing");
 
     assert_eq!(error.api_code(), "invalid_fields");
     let message = error.to_string();
@@ -1067,43 +1067,43 @@ fn field_required_missing_returns_list() {
 #[test]
 fn field_text_refusal_number() {
     let ir = flow(
-        "abertura",
+        "opening",
         vec![step(
-            "abertura",
+            "opening",
             &[ActionActor::Agent],
-            vec![field("relato", FieldKind::Text, true)],
-            vec![action_for_end("registrar", None, "Feito", false)],
+            vec![field("report", FieldKind::Text, true)],
+            vec![action_for_end("record", None, "Done", false)],
         )],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let accepted = execute_action(
         &ir,
         &state,
-        "registrar",
-        &fields(json!({ "relato": "  text curto  " })),
+        "record",
+        &fields(json!({ "report": "  short text  " })),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("text é aceito");
+    .expect("text is accepted");
     assert_eq!(
-        accepted.new_state.data["abertura"]["relato"],
-        json!("text curto"),
-        "o text é gravado sem os espaços das pontas"
+        accepted.new_state.data["opening"]["report"],
+        json!("short text"),
+        "the text is recorded without the surrounding spaces"
     );
 
     let error = execute_action(
         &ir,
         &state,
-        "registrar",
-        &fields(json!({ "relato": 42 })),
+        "record",
+        &fields(json!({ "report": 42 })),
         ActionActor::Agent,
         Some("k2"),
         &context(),
     )
-    .expect_err("número não é text");
+    .expect_err("a number is not text");
 
     assert_eq!(error.api_code(), "invalid_fields");
     assert!(error.to_string().contains("expected text"), "{error}");
@@ -1112,39 +1112,39 @@ fn field_text_refusal_number() {
 #[test]
 fn field_number_refusal_text() {
     let ir = flow(
-        "orcamento",
+        "quote",
         vec![step(
-            "orcamento",
+            "quote",
             &[ActionActor::Agent],
             vec![field("value", FieldKind::Number, true)],
-            vec![action_for_end("enviar", None, "Enviado", false)],
+            vec![action_for_end("send", None, "Sent", false)],
         )],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let accepted = execute_action(
         &ir,
         &state,
-        "enviar",
+        "send",
         &fields(json!({ "value": 1000.0 })),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("número é aceito");
-    assert_eq!(accepted.new_state.data["orcamento"]["value"], json!(1000.0));
+    .expect("a number is accepted");
+    assert_eq!(accepted.new_state.data["quote"]["value"], json!(1000.0));
 
     let error = execute_action(
         &ir,
         &state,
-        "enviar",
+        "send",
         &fields(json!({ "value": "mil" })),
         ActionActor::Agent,
         Some("k2"),
         &context(),
     )
-    .expect_err("text não é número");
+    .expect_err("text is not a number");
 
     assert_eq!(error.api_code(), "invalid_fields");
     assert!(error.to_string().contains("expected a number"), "{error}");
@@ -1153,42 +1153,42 @@ fn field_number_refusal_text() {
 #[test]
 fn field_option_refusal_value_outside_list() {
     let ir = flow(
-        "triagem",
+        "triage",
         vec![step(
-            "triagem",
+            "triage",
             &[ActionActor::Agent],
             vec![field_option("period", &["manha", "afternoon"])],
-            vec![action_for_end("agendar", None, "Agendado", false)],
+            vec![action_for_end("schedule", None, "Scheduled", false)],
         )],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let accepted = execute_action(
         &ir,
         &state,
-        "agendar",
+        "schedule",
         &fields(json!({ "period": "afternoon" })),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("opção declarada é aceita");
+    .expect("a declared option is accepted");
     assert_eq!(
-        accepted.new_state.data["triagem"]["period"],
+        accepted.new_state.data["triage"]["period"],
         json!("afternoon")
     );
 
     let error = execute_action(
         &ir,
         &state,
-        "agendar",
+        "schedule",
         &fields(json!({ "period": "madrugada" })),
         ActionActor::Agent,
         Some("k2"),
         &context(),
     )
-    .expect_err("value fora da lista é recusado");
+    .expect_err("a value outside the list is rejected");
 
     assert_eq!(error.api_code(), "invalid_fields");
     let message = error.to_string();
@@ -1204,25 +1204,25 @@ fn date_field_accepts_iso_refuses_free_text() {
         vec![step(
             "agendamento",
             &[ActionActor::Agent],
-            vec![field("data_hora_visita", FieldKind::Data, true)],
-            vec![action_for_end("confirm", None, "Confirmado", false)],
+            vec![field("visit_datetime", FieldKind::Data, true)],
+            vec![action_for_end("confirm", None, "Confirmed", false)],
         )],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let accepted = execute_action(
         &ir,
         &state,
         "confirm",
-        &fields(json!({ "data_hora_visita": "2026-03-15T14:00:00" })),
+        &fields(json!({ "visit_datetime": "2026-03-15T14:00:00" })),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("data ISO é aceita");
+    .expect("an ISO date is accepted");
     assert_eq!(
-        accepted.new_state.data["agendamento"]["data_hora_visita"],
+        accepted.new_state.data["agendamento"]["visit_datetime"],
         json!("2026-03-15T14:00:00")
     );
 
@@ -1230,12 +1230,12 @@ fn date_field_accepts_iso_refuses_free_text() {
         &ir,
         &state,
         "confirm",
-        &fields(json!({ "data_hora_visita": "amanhã de manhã" })),
+        &fields(json!({ "visit_datetime": "tomorrow morning" })),
         ActionActor::Agent,
         Some("k2"),
         &context(),
     )
-    .expect_err("text livre não é data");
+    .expect_err("free text is not a date");
 
     assert_eq!(error.api_code(), "invalid_fields");
     assert!(
@@ -1247,37 +1247,32 @@ fn date_field_accepts_iso_refuses_free_text() {
 #[test]
 fn pop_atende_closed_became_end_that_concludes_execution() {
     let ir = flow(
-        "fechamento",
+        "closing",
         vec![step(
-            "fechamento",
+            "closing",
             &[ActionActor::Agent],
             Vec::new(),
-            vec![action_for_end(
-                "concluir",
-                None,
-                "Atendimento concluído",
-                false,
-            )],
+            vec![action_for_end("complete", None, "Service completed", false)],
         )],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let result = execute_action(
         &ir,
         &state,
-        "concluir",
+        "complete",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("a ação é aceita");
+    .expect("the action is accepted");
 
     assert_eq!(result.new_state.status, ExecutionStatus::Completed);
     assert_eq!(
         result.new_state.result.as_deref(),
-        Some("Atendimento concluído")
+        Some("Service completed")
     );
     assert_eq!(result.new_state.reason, None);
     assert_eq!(
@@ -1293,96 +1288,96 @@ fn pop_atende_closed_became_end_that_concludes_execution() {
 #[test]
 fn end_only_asks_for_closure_when_it_declares_that() {
     let ir = flow(
-        "fechamento",
+        "closing",
         vec![step(
-            "fechamento",
+            "closing",
             &[ActionActor::Agent],
             Vec::new(),
             vec![
-                action_for_end("concluir", None, "Concluído", false),
-                action_for_end("encerrar_tudo", None, "Encerrado", true),
+                action_for_end("complete", None, "Completed", false),
+                action_for_end("close_all", None, "Closed", true),
             ],
         )],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let without_close = execute_action(
         &ir,
         &state,
-        "concluir",
+        "complete",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("a ação é aceita");
+    .expect("the action is accepted");
     assert_eq!(without_close.new_state.status, ExecutionStatus::Completed);
     assert!(
         !without_close.ends_service,
-        "concluir o flow não fecha o atendimento"
+        "completing the flow does not close the service"
     );
 
     let closing = execute_action(
         &ir,
         &state,
-        "encerrar_tudo",
+        "close_all",
         &without_fields(),
         ActionActor::Agent,
         Some("k2"),
         &context(),
     )
-    .expect("a ação é aceita");
+    .expect("the action is accepted");
     assert_eq!(closing.new_state.status, ExecutionStatus::Completed);
     assert!(
         closing.ends_service,
-        "o end que declara o encerramento pede o fechamento ao chamador"
+        "the end that declares the closing asks the caller for the closing"
     );
 }
 
 #[test]
 fn closure_is_declared_not_deduced_from_step_name() {
     let mut closed = step(
-        "encerrado",
+        "closed",
         &[ActionActor::Agent],
         Vec::new(),
         vec![
-            action_for_step("reabrir", None, &[], "abertura"),
-            action_for_end("concluir", None, "Concluído", false),
+            action_for_step("reopen", None, &[], "opening"),
+            action_for_end("complete", None, "Completed", false),
         ],
     );
-    closed.name = "Encerrado".to_owned();
+    closed.name = "Closed".to_owned();
     let ir = flow(
-        "abertura",
+        "opening",
         vec![
             step(
-                "abertura",
+                "opening",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_step("seguir", None, &[], "encerrado")],
+                vec![action_for_step("next", None, &[], "closed")],
             ),
             closed,
         ],
         Vec::new(),
     );
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
     let result = execute_action(
         &ir,
         &state,
-        "seguir",
+        "next",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context(),
     )
-    .expect("a ação é aceita");
+    .expect("the action is accepted");
 
-    assert_eq!(result.new_state.current_node, goes_for("encerrado"));
+    assert_eq!(result.new_state.current_node, goes_for("closed"));
     assert_eq!(
         result.new_state.status,
         ExecutionStatus::Active,
-        "chegar numa step chamada `Encerrado` não encerra nada"
+        "arriving at a step called `Closed` closes nothing"
     );
     assert!(!result.ends_service);
 }
@@ -1392,14 +1387,14 @@ fn there_are_only_two_action_actors() {
     for accepted in ["agent", "attendant"] {
         assert!(
             ActionActor::from_text(accepted).is_ok(),
-            "`{accepted}` é actor de ação"
+            "`{accepted}` is an action actor"
         );
     }
     for refused in [
-        "client", "client", "provider", "operator", "system", "sistema",
+        "client", "client", "provider", "operator", "system", "system",
     ] {
-        let error =
-            ActionActor::from_text(refused).expect_err("actor do POP Atende que o Harness não tem");
+        let error = ActionActor::from_text(refused)
+            .expect_err("POP Atende actor that the Harness does not have");
         assert_eq!(error.api_code(), "validation_error");
         assert!(
             error.to_string().contains("accepted: agent, attendant"),
@@ -1410,14 +1405,14 @@ fn there_are_only_two_action_actors() {
 
 #[test]
 fn notification_and_forwarding_come_as_action_effect() {
-    let mut notify = action_for_end("concluir", None, "Concluído", false);
+    let mut notify = action_for_end("complete", None, "Completed", false);
     notify.effects = vec![
         Effect::NotifyWhatsApp {
             to: "5521999990000".to_owned(),
-            message: "O atendimento do client {client.peer} foi concluído".to_owned(),
+            message: "The service for customer {client.peer} was completed".to_owned(),
         },
         Effect::Forward {
-            department: "financeiro".to_owned(),
+            department: "financial".to_owned(),
         },
     ];
     let ir = flow(
@@ -1431,36 +1426,36 @@ fn notification_and_forwarding_come_as_action_effect() {
         Vec::new(),
     );
     let evaluator = RuleEvaluator::without_functions();
-    let context = Context::new(&evaluator).with_client("cli_ficticio");
-    let state = start(&ir).expect("a execução começa");
+    let context = Context::new(&evaluator).with_client("cli_fiction");
+    let state = start(&ir).expect("the execution starts");
 
     let result = execute_action(
         &ir,
         &state,
-        "concluir",
+        "complete",
         &without_fields(),
         ActionActor::Agent,
         Some("k1"),
         &context,
     )
-    .expect("a ação é aceita");
+    .expect("the action is accepted");
 
     assert_eq!(result.effects.len(), 2);
-    assert_eq!(result.effects[0].key, "action:collect.concluir/0");
+    assert_eq!(result.effects[0].key, "action:collect.complete/0");
     assert_eq!(result.effects[0].kind(), "notify_whatsapp");
     assert_eq!(
         result.effects[0].effect,
         Effect::NotifyWhatsApp {
             to: "5521999990000".to_owned(),
-            message: "O atendimento do client cli_ficticio foi concluído".to_owned(),
+            message: "The service for customer cli_fiction was completed".to_owned(),
         }
     );
-    assert_eq!(result.effects[1].key, "action:collect.concluir/1");
+    assert_eq!(result.effects[1].key, "action:collect.complete/1");
     assert_eq!(result.effects[1].kind(), "forward");
     assert_eq!(
         result.effects[1].effect,
         Effect::Forward {
-            department: "financeiro".to_owned(),
+            department: "financial".to_owned(),
         }
     );
     let created = kinds(&result)
@@ -1473,38 +1468,38 @@ fn notification_and_forwarding_come_as_action_effect() {
 #[test]
 fn step_entry_message_comes_out_when_execution_starts() {
     let ir = flow(
-        "abertura",
+        "opening",
         vec![
             step_with_entry(
-                "abertura",
+                "opening",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Feito", false)],
+                vec![action_for_end("close", None, "Done", false)],
                 vec![Effect::MessageToCustomer {
-                    text: "Olá, {client.peer}! Já vou te atender.".to_owned(),
+                    text: "Hello, {client.peer}! I will help you now.".to_owned(),
                 }],
             ),
             step(
-                "fechamento",
+                "closing",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_end("fechar", None, "Feito", false)],
+                vec![action_for_end("close", None, "Done", false)],
             ),
         ],
         Vec::new(),
     );
     let evaluator = RuleEvaluator::without_functions();
-    let context = Context::new(&evaluator).with_client("cli_ficticio");
-    let state = start(&ir).expect("a execução começa");
+    let context = Context::new(&evaluator).with_client("cli_fiction");
+    let state = start(&ir).expect("the execution starts");
 
-    let effects = entry_effects(&ir, "abertura", &state.data, &context).expect("a step existe");
+    let effects = entry_effects(&ir, "opening", &state.data, &context).expect("the step exists");
 
     assert_eq!(effects.len(), 1);
-    assert_eq!(effects[0].key, "step:abertura/0");
+    assert_eq!(effects[0].key, "step:opening/0");
     assert_eq!(
         effects[0].effect,
         Effect::MessageToCustomer {
-            text: "Olá, cli_ficticio! Já vou te atender.".to_owned(),
+            text: "Hello, cli_fiction! I will help you now.".to_owned(),
         }
     );
 }
@@ -1512,18 +1507,18 @@ fn step_entry_message_comes_out_when_execution_starts() {
 #[test]
 fn missing_variable_in_text_renders_empty() {
     let ir = flow(
-        "triagem",
+        "triage",
         vec![step_with_entry(
-            "triagem",
+            "triage",
             &[ActionActor::Agent],
             Vec::new(),
-            vec![action_for_end("fechar", None, "Feito", false)],
+            vec![action_for_end("close", None, "Done", false)],
             vec![
                 Effect::MessageToCustomer {
-                    text: "Endereço registrado: {triagem.cep}.".to_owned(),
+                    text: "Address recorded: {triage.zip}.".to_owned(),
                 },
                 Effect::MessageToCustomer {
-                    text: "Chave sem par: {triagem.cep".to_owned(),
+                    text: "Unpaired key: {triage.zip".to_owned(),
                 },
             ],
         )],
@@ -1531,55 +1526,55 @@ fn missing_variable_in_text_renders_empty() {
     );
     let evaluator = RuleEvaluator::without_functions();
     let context = Context::new(&evaluator);
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
-    let effects = entry_effects(&ir, "triagem", &state.data, &context).expect("a step existe");
+    let effects = entry_effects(&ir, "triage", &state.data, &context).expect("the step exists");
 
     assert_eq!(
         effects[0].effect,
         Effect::MessageToCustomer {
-            text: "Endereço registrado: .".to_owned(),
+            text: "Address recorded: .".to_owned(),
         },
-        "a variável que não existe sai vazia, sem quebrar o text"
+        "a variable that does not exist comes out empty, without breaking the text"
     );
     assert_eq!(
         effects[1].effect,
         Effect::MessageToCustomer {
-            text: "Chave sem par: {triagem.cep".to_owned(),
+            text: "Unpaired key: {triage.zip".to_owned(),
         },
-        "`{{` sem fechamento é text do autor, não variável"
+        "`{{` without a closing is the author text, not a variable"
     );
 }
 
 #[test]
 fn start_is_declared_in_flow_not_marked_on_step() {
     let ir = flow(
-        "meio",
+        "half",
         vec![
             step(
-                "primeira_nao_e_a_de_entrada",
+                "first_is_not_the_entry_one",
                 &[ActionActor::Agent],
                 Vec::new(),
-                vec![action_for_step("ir", None, &[], "meio")],
+                vec![action_for_step("ir", None, &[], "half")],
             ),
             step(
-                "meio",
+                "half",
                 &[ActionActor::Agent],
                 Vec::new(),
                 vec![action_for_step(
                     "ir",
                     None,
                     &[],
-                    "primeira_nao_e_a_de_entrada",
+                    "first_is_not_the_entry_one",
                 )],
             ),
         ],
         Vec::new(),
     );
 
-    let state = start(&ir).expect("a execução começa");
+    let state = start(&ir).expect("the execution starts");
 
-    assert_eq!(state.current_node, goes_for("meio"));
+    assert_eq!(state.current_node, goes_for("half"));
     assert_eq!(state.status, ExecutionStatus::Active);
     assert!(state.data.is_empty());
     assert!(state.actors_who_acted.is_empty());

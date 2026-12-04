@@ -573,9 +573,9 @@ async fn start_on_closed_case_returns_409() {
 
 #[tokio::test]
 async fn unreleased_flow_returns_403_and_opens_no_execution() {
-    let c = Scenario::new("nao-liberado").await;
-    let b = base(&c, "nao-liberado").await;
-    let (other, _) = c.published_flow(&b.org, "sem_permissao");
+    let c = Scenario::new("not-released").await;
+    let b = base(&c, "not-released").await;
+    let (other, _) = c.published_flow(&b.org, "no_permission");
     let case = c.standalone_case(&b.org, &b.agent);
     let version = c.case_version(&b.org, case);
 

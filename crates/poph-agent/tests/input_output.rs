@@ -273,7 +273,7 @@ fn write_message(scenario: &Scenario, turn: Option<TurnId>) -> MessageId {
                 author_name: None,
             },
         )
-        .expect("grava a mensagem")
+        .expect("records the message")
         .id
 }
 
@@ -403,7 +403,7 @@ fn child_records_entry_locks() {
         .expect("records the entry");
     assert_eq!(stored.situation, poph_store::Received::New);
 
-    std::fs::write(&marker, "gravado").expect("escreve o marcador");
+    std::fs::write(&marker, "written").expect("writes the marker");
     std::thread::sleep(Duration::from_secs(30));
     panic!("o pai devia ter matado o filho antes disso");
 }
@@ -636,7 +636,7 @@ async fn failure_repeated_goes_for_failed_with_reason_counter() {
     for _ in 0..4 {
         flow.send_pending(scenario.org, transport.as_ref())
             .await
-            .expect("envia");
+            .expect("it sends");
     }
 
     let stored = scenario
@@ -666,10 +666,10 @@ async fn failure_definitive_not_retries() {
 
     flow.send_pending(scenario.org, transport.as_ref())
         .await
-        .expect("envia");
+        .expect("it sends");
     flow.send_pending(scenario.org, transport.as_ref())
         .await
-        .expect("envia de novo");
+        .expect("it sends again");
 
     let stored = scenario
         .store
@@ -762,14 +762,14 @@ async fn item_backoff_not_resent_before_hour() {
     let first = flow
         .send_pending(scenario.org, transport.as_ref())
         .await
-        .expect("envia");
+        .expect("it sends");
     assert_eq!(first.failed, 1);
     assert_eq!(transport.sends(), 1);
 
     let deferred = flow
         .send_pending(scenario.org, transport.as_ref())
         .await
-        .expect("envia");
+        .expect("it sends");
     assert_eq!(deferred.deferred, 1, "still inside the backoff");
     assert_eq!(transport.sends(), 1, "did not call the channel again");
 
@@ -777,16 +777,16 @@ async fn item_backoff_not_resent_before_hour() {
     let second = flow
         .send_pending(scenario.org, transport.as_ref())
         .await
-        .expect("envia");
+        .expect("it sends");
     assert_eq!(second.failed, 1);
-    assert_eq!(transport.sends(), 2, "repetiu depois da espera");
+    assert_eq!(transport.sends(), 2, "repeated after the wait");
 
     *clock.lock().expect("without poison") += Duration::from_secs(3);
-    let ainda = flow
+    let still = flow
         .send_pending(scenario.org, transport.as_ref())
         .await
-        .expect("envia");
-    assert_eq!(ainda.deferred, 1, "a espera dobrou");
+        .expect("it sends");
+    assert_eq!(still.deferred, 1, "the wait doubled");
     assert_eq!(transport.sends(), 2);
 }
 
@@ -817,7 +817,7 @@ async fn boxes_not_cross_org() {
                 attachments_json: "[]".to_owned(),
             },
         )
-        .expect("grava na org A");
+        .expect("records in org A");
     let output = enqueue_text(&flow, &scenario, TurnId::generate(), 0);
 
     assert_eq!(
@@ -900,7 +900,7 @@ async fn queue_full_postpones_not_loses_event() {
                     attachments_json: "[]".to_owned(),
                 },
             )
-            .expect("grava");
+            .expect("records");
         items.insert(index, incoming.item.id);
     }
 
@@ -968,7 +968,7 @@ async fn list_read_before_completion_not_repeats_item_processed() {
             attachments_json: "[]".to_owned(),
         },
     )
-    .expect("grava");
+    .expect("records");
 
     let previous = scenario
         .store
@@ -1028,7 +1028,7 @@ async fn two_dispatches_concurrent_not_duplicate_event() {
                 attachments_json: "[]".to_owned(),
             },
         )
-        .expect("grava");
+        .expect("records");
     }
 
     let handle = tokio::runtime::Handle::current();
@@ -1070,8 +1070,8 @@ async fn two_sends_concurrent_not_duplicate_output() {
         flow.send_pending(scenario.org, transport.as_ref()),
         flow.send_pending(scenario.org, transport.as_ref()),
     );
-    let first = first.expect("envia");
-    let second = second.expect("envia");
+    let first = first.expect("it sends");
+    let second = second.expect("it sends");
 
     assert_eq!(
         transport.sends(),
@@ -1104,7 +1104,7 @@ fn wait_marker(marker: &Path) {
 
 fn kill_child(mut child: std::process::Child) {
     child.kill().expect("SIGKILL no filho");
-    let output = child.wait().expect("espera o filho");
+    let output = child.wait().expect("waits for the child");
     assert!(
         !output.success(),
         "the child should have died by signal, not exited successfully"

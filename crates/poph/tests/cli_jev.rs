@@ -146,7 +146,7 @@ const DATASET: &str = "\
 
 #[test]
 fn measures_the_dataset_and_prints_accuracy_abstention_and_latency() {
-    let scenario = Scenario::new("mede", "transferir_agora");
+    let scenario = Scenario::new("measures", "transferir_agora");
     let file = scenario.write_dataset(DATASET);
 
     let output = scenario.poph(&["jev", "eval", "g1", file.to_str().expect("path")], true);
@@ -231,7 +231,7 @@ fn unknown_gate_and_missing_file_fail_with_a_message() {
 
 #[test]
 fn help_lists_the_subcommand() {
-    let scenario = Scenario::new("ajuda", "transferir_agora");
+    let scenario = Scenario::new("help", "transferir_agora");
     let output = scenario.poph(&["--help"], false);
     let printed = text(&output.stdout);
     assert!(printed.contains("jev"), "output: {printed}");
