@@ -202,7 +202,7 @@ The turn validates the Jev's choice and opens the execution before the text mode
 gets the `fluxo_iniciar` tool (reserve). `none` or low confidence starts nothing. Details: `JEV.md` §5-I.
 
 ### D-28 — Effects leave the transition and are delivered by a queue, at least once (21/11/2026, maintainer)
-A failed effect does not undo the transition: it becomes the `efeito_falhou` event in the Case, and the attendance goes
+A failed effect does not undo the transition: it becomes the `effect_failed` event in the Case, and the attendance goes
 on. Delivery is at least once: a crash between sending and recording can repeat an effect, which is accepted and
 documented. Details: `FLOWS.md` §4.
 

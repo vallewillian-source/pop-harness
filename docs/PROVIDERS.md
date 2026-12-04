@@ -13,8 +13,8 @@ fn stream<'a>(&'a self, pedido: Pedido) -> BoxFuture<'a, Result<FlowLlm, ErroLlm
 ```
 
 `FlowLlm` is a stream of `Result<EventLlm, ErrorLlm>`. The events, defined in
-`crates/poph-core/src/llm/kinds.rs`, are four: `Text` (a piece of the answer), `Ferramenta` (a complete call,
-delivered only when the arguments arrive whole), `Uso` (input and output tokens, once, before the end) and
+`crates/poph-core/src/llm/kinds.rs`, are four: `Text` (a piece of the answer), `Tool` (a complete call,
+delivered only when the arguments arrive whole), `Usage` (input and output tokens, once, before the end) and
 `End` (with the reason: completed, tools, token limit or other). The consumer may stop whenever it wants:
 dropping the stream cancels the call.
 

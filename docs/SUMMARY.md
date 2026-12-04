@@ -55,7 +55,7 @@ If nothing is outside the window, there is no call to the model.
 {"version": 1, "ate": "<id of the last covered message>", "text": "…"}
 ```
 
-`ate` is the cut point: the summary covers everything up to and including that message. Plain text stored before
+`until` is the cut point: the summary covers everything up to and including that message. Plain text stored before
 this format is read as a summary without a cut point (no message is considered pending). The stored text has at
 most 1,600 characters (≈ 400 tokens).
 
@@ -84,7 +84,7 @@ No migration was needed: the `summary` column already exists in the schema from 
 | `active` | `true` | turns generation on or off |
 | `wait_provider` | 1 s | wait for a provider call slot |
 | `time_maximum` | 90 s | ceiling for one generation call |
-| `tokens_saida` | 400 | output ceiling requested from the model |
+| `output_tokens` | 400 | output ceiling requested from the model |
 
 Constants in `summary.rs`: `RESERVATION_TOKENS` (256), `LIMIT_CANDIDATES` (200 messages per round),
 `LIMIT_TOKENS_ENTRY` (3,000), `CHARS_BY_MESSAGE` (2,000), `CHARS_SUMMARY` (1,600),

@@ -636,11 +636,11 @@ curl -s -H "Authorization: Bearer <token-global>" "http://127.0.0.1:18901/admin/
 ```
 
 Each organization includes `instance`, and the `instances` field includes `situation` per instance: `location`, `ok` or
-`inacessivel`. When an instance is down, it shows as `inacessivel` with `orgs: 0` and a `message`, and the list returns
+`unreachable`. When an instance is down, it shows as `unreachable` with `orgs: 0` and a `message`, and the list returns
 `200` with the organizations from the others. Each neighboring instance has a 2 s timeout. Without the parameter, the
 response shows only this instance's organizations. With an org token, the parameter is ignored.
 
-Shown with `b` stopped: the list came back with `200` in about 0.4 s, with `b` marked as `inacessivel`.
+Shown with `b` stopped: the list came back with `200` in about 0.4 s, with `b` marked as `unreachable`.
 
 ### Step 5: diagnose a forwarding error
 
@@ -705,7 +705,7 @@ needs the server up.
 
 **Verification of this page:** 23/11/2026, with the `cargo build -p poph` binary at commit `6ececcf`, in a throwaway
 folder at `/tmp/fx31/runbook2`, without LLM and without WhatsApp. The data is fictional (org `clinica-norte`, agent
-`atendente`, flow `agendar_visita`).
+`attendant`, flow `agendar_visita`).
 
 ### Step by step
 

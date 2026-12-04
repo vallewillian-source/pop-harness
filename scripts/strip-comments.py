@@ -845,7 +845,7 @@ def load_allow_list(path):
             continue
         parts = raw.split("\t")
         if len(parts) < 4:
-            raise ValueError(f"linha inválida na allowlist: {raw!r}")
+            raise ValueError(f"invalid line in the allowlist: {raw!r}")
         rules.append(AllowRule(parts[0].strip(), parts[1].strip(), parts[2].strip(), parts[3].strip()))
     return rules
 
@@ -980,18 +980,18 @@ def format_diff(relative, before, after):
 def main(argv):
     parser = argparse.ArgumentParser(
         prog="strip-comments.py",
-        description="Remove comentário respeitando a sintaxe de cada linguagem, com allowlist versionada.",
+        description="Remove comments respecting the syntax of each language, with a versioned allowlist.",
     )
-    parser.add_argument("paths", nargs="*", default=["."], help="arquivos ou diretórios (padrão: .)")
-    parser.add_argument("--check", action="store_true", help="lista o comentário fora da allowlist e sai diferente de zero")
-    parser.add_argument("--dry-run", action="store_true", help="mostra a contagem (e o diff, com --diff) sem gravar")
-    parser.add_argument("--diff", action="store_true", help="com --dry-run, imprime o diff unificado")
-    parser.add_argument("--allow-list", default=str(ALLOW_LIST_DEFAULT), help="caminho da allowlist")
-    parser.add_argument("--no-allow-list", action="store_true", help="ignora a allowlist")
+    parser.add_argument("paths", nargs="*", default=["."], help="files or directories (default: .)")
+    parser.add_argument("--check", action="store_true", help="lists the comments outside the allowlist and exits non-zero")
+    parser.add_argument("--dry-run", action="store_true", help="shows the count (and the diff, with --diff) without writing")
+    parser.add_argument("--diff", action="store_true", help="with --dry-run, prints the unified diff")
+    parser.add_argument("--allow-list", default=str(ALLOW_LIST_DEFAULT), help="path of the allowlist")
+    parser.add_argument("--no-allow-list", action="store_true", help="ignores the allowlist")
     arguments = parser.parse_args(argv)
 
     if arguments.check and arguments.dry_run:
-        print("strip-comments: --check e --dry-run são exclusivos", file=sys.stderr)
+        print("strip-comments: --check and --dry-run are mutually exclusive", file=sys.stderr)
         return 2
 
     allow_path = Path(arguments.allow_list)
@@ -1004,7 +1004,7 @@ def main(argv):
     try:
         files = collect_files(arguments.paths or ["."])
     except FileNotFoundError as error:
-        print(f"strip-comments: caminho não encontrado: {error}", file=sys.stderr)
+        print(f"strip-comments: path not found: {error}", file=sys.stderr)
         return 2
 
     findings = []
@@ -1013,10 +1013,10 @@ def main(argv):
     read_count = 0
     for path in files:
         if is_skipped(path):
-            print(f"strip-comments: ignorado (arquivo gerado): {path.as_posix()}", file=sys.stderr)
+            print(f"strip-comments: skipped (generated file): {path.as_posix()}", file=sys.stderr)
             continue
         if language_of(path) is None:
-            print(f"strip-comments: ignorado (linguagem não reconhecida): {path.as_posix()}", file=sys.stderr)
+            print(f"strip-comments: skipped (unrecognised language): {path.as_posix()}", file=sys.stderr)
             continue
         raw, spans, keep_ids, starts = process_file(path, rule_list)
         read_count += 1
@@ -1034,27 +1034,27 @@ def main(argv):
         changed.append((path, raw, stripped))
         if arguments.dry_run:
             removed = raw.count("\n") - stripped.count("\n")
-            print(f"{path.as_posix()}: {len(pending)} comentário(s), {removed} linha(s) removida(s)")
+            print(f"{path.as_posix()}: {len(pending)} comment(s), {removed} line(s) removed")
             if arguments.diff:
                 print(format_diff(path.as_posix(), raw, stripped))
             continue
         path.write_text(stripped, encoding="utf-8", newline="")
-        print(f"{path.as_posix()}: {len(pending)} comentário(s) removido(s)")
+        print(f"{path.as_posix()}: {len(pending)} comment(s) removed")
 
     if arguments.check:
         for finding in findings:
-            print(f"{finding.path}:{finding.line}:{finding.column}: comentário fora da allowlist: {finding.text}")
+            print(f"{finding.path}:{finding.line}:{finding.column}: comment outside the allowlist: {finding.text}")
         if findings:
-            print(f"comentários: {len(findings)} fora da allowlist em {read_count} arquivo(s) lido(s)")
+            print(f"comments: {len(findings)} outside the allowlist in {read_count} file(s) read")
             return 1
-        print(f"comentários: nenhum fora da allowlist ({read_count} arquivo(s) lido(s), {allowed_count} exceção(ões) aceita(s))")
+        print(f"comments: none outside the allowlist ({read_count} file(s) read, {allowed_count} exception(s) accepted)")
         return 0
 
     if arguments.dry_run:
-        print(f"seco: {len(changed)} arquivo(s) mudariam, {read_count} arquivo(s) lido(s), {allowed_count} exceção(ões) preservada(s)")
+        print(f"dry: {len(changed)} file(s) would change, {read_count} file(s) read, {allowed_count} exception(s) preserved")
         return 0
 
-    print(f"comentários: {len(changed)} arquivo(s) alterado(s), {read_count} arquivo(s) lido(s), {allowed_count} exceção(ões) preservada(s)")
+    print(f"comments: {len(changed)} file(s) changed, {read_count} file(s) read, {allowed_count} exception(s) preserved")
     return 0
 
 

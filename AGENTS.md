@@ -24,7 +24,7 @@ outside `console/src/i18n/pt-BR/`. `bash scripts/check-names.sh` fails on a Port
 `scripts/glossary-map.txt`, with their inflections, are refused outside `scripts/allow-names.txt`, the closed
 list of exceptions (words spelled the same in both languages, product names and the published examples), and
 outside `scripts/pending-names.txt`, the files still to be renamed, one line per file with its module and the
-count; each module task shrinks that list with `bash scripts/check-names.sh --atualizar-pendentes` on the
+count; each module task shrinks that list with `bash scripts/check-names.sh --update-pending` on the
 commit that renames it. Strings are never read, so product text is out of it.
 
 POP Harness is independent of POP Atende. Nothing in the workspace imports POP Atende code: mentions of it

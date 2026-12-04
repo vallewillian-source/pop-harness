@@ -155,7 +155,7 @@ the same for all of them; what changes is the tool that applies a row.
 1. **Module waves (code).** Classes `identifier`, `term`, `tracing_key`. Applied with
    `scripts/rename.sh --map`, which asks `rust-analyzer` and the TypeScript language service for a
    workspace edit, so strings, comments, serialized keys, routes, flags and table names are never
-   touched. A module wave ends with `bash scripts/check-names.sh --atualizar-pendentes`.
+   touched. A module wave ends with `bash scripts/check-names.sh --update-pending`.
 2. **Database wave.** Classes `table`, `column`, `index`, `trigger`. Applied by a **new** migration under
    `crates/poph-store/migrations/harness/` (`ALTER TABLE … RENAME TO`, `ALTER TABLE … RENAME COLUMN`,
    drop and create the index or trigger). A published migration is never edited for a rename. The proof

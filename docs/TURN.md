@@ -111,33 +111,33 @@ own for these two, and HR-04b closed the schema (a new migration requires the ma
 
 ```json
 {"queue_ms":2002,"assembly_ms":0,"first_text_ms":3719,"total_ms":4181,
- "tool_rounds":0,"model":"gemini-3.8-flash-tiered","end_reason":"concluido"}
+ "tool_rounds":0,"model":"gemini-3.8-flash-tiered","end_reason":"completed"}
 ```
 
 - `queue_ms`: from the arrival of the message that triggered the turn until the turn starts (includes the window).
 - `assembly_ms`: assembling the prompt and the tools.
 - `first_text_ms`: from the start of the turn to the model's first piece of text.
 - `total_ms`: the whole turn (includes the tool rounds).
-- `tokens_entrada`/`tokens_saida`: summed across the turn's calls.
+- `input_tokens`/`output_tokens`: summed across the turn's calls.
 - `tools_json`: record of the turn's tools. It stores `{"names": [...], "calls": [...]}`:
   `names` is the list published as `tools` (every call that reached the loop, including the refused one, as
-  before), and `chamadas` holds the per-call detail (HR-47b, see below). `cost_micros` stays at 0: the config
+  before), and `calls` holds the per-call detail (HR-47b, see below). `cost_micros` stays at 0: the config
   still has no price table per model (known limit from HR-10).
 
 ### Record of tool calls (HR-47b)
 
-Each call the model makes goes into `chamadas`, in the order it happened:
+Each call the model makes goes into `calls`, in the order it happened:
 
 ```json
 {"name":"consultar_base","round":0,"order":1,"state":"executada","reason":null,
  "duration_ms":12,"arguments":"{\"consulta\":\"prazo\"}","result":"Deadline of 5 business days."}
 ```
 
-- `state` (state): `executada` (the tool ran, even when it returned a content error to the model) or
-  `recusada` (refused, did not run).
-- `reason` (reason) for a refusal, only when `recusada`: `nao_habilitada` (not on the agent's list, D-04),
-  `desconhecida` (a name the process does not register), `argumento_invalido` (invalid argument),
-  `erro_de_execucao` (execution error), `limite_de_chamadas` (per-message ceiling), and `fora_do_turno`
+- `state` (state): `executed` (the tool ran, even when it returned a content error to the model) or
+  `refused` (refused, did not run).
+- `reason` (reason) for a refusal, only when `refused`: `not_enabled` (not on the agent's list, D-04),
+  `unknown` (a name the process does not register), `argument_invalid` (invalid argument),
+  `execution_error` (execution error), `call_limit` (per-message ceiling), and `outside_turn`
   (G3 at `nada`, or a catalog already consulted in the turn).
 - `duration_ms`: execution time; zero for refusals before running.
 - `arguments` and `result`: **text summaries**, cut at 1024 characters with the mark `…[truncated]`
@@ -158,7 +158,7 @@ in `Request` and one line in `build_body`), and nothing changes for anyone who d
 
 | Task | What to use |
 |---|---|
-| HR-14 (rolling summary) | `Prompt`/`block_volatile` already receives `resumo`; `context::Window::folga()` says how much room is left; generate outside the critical path and save with `Conversations::define_summary` |
+| HR-14 (rolling summary) | `Prompt`/`block_volatile` already receives `summary`; `context::Window::folga()` says how much room is left; generate outside the critical path and save with `Conversations::define_summary` |
 | HR-17 (RAG) | register `consultar_base` in `RecordTools`; the search runs in parallel before the 1st call, and the result goes into the volatile block (marked as untrusted content) |
 | HR-18/19 (products, cart) | same, through `RecordTools`; the `ContextTool` already carries org, conversation, agent, and turn |
 | HR-20 (API/SSE) | `Engine::run` + an `Observer` that publishes the events; `turns` already stores the "why"; `Engine::with_cancellation` serves the orderly shutdown |
@@ -387,7 +387,7 @@ directly on the `Engine`, with the same provider, Jev, base, products, and tools
   `message` (what was recorded, before the turn opens), `start` (start), `text` (deltas in order), `base`, `ferramenta`
   (tool), `transferencia` (transfer), and `end` (end) or `error` (error). The `End` of the engine is not passed through: the SSE
   `end` is built from the `SummaryTurn`, with turn, tokens, errors, and times. Contract in `docs/API.md`.
-- **One turn per conversation:** the reservation is in memory, per instance (`State::reservar_turn_of_test`). With a turn in
+- **One turn per conversation:** the reservation is in memory, per instance (`State::reserve_test_turn`). With a turn in
   flight, the other connection receives `409 turn_in_progress` (turn in progress) before any recording — the second tab's
   message does not enter the turn that is already running.
 - **Disconnection:** the SSE flow carries a guard with the turn's cancellation and the reservation. When the client closes the
@@ -491,7 +491,7 @@ When the engine is on (`[flows] active = true`), a turn runs the flow step befor
 2. **No active execution and flows granted to the agent.** The state sent to the Jev carries the list (name and
    trigger) and gate G9 chooses one. A confident choice is validated by the code (flow of the org, active, granted to
    the agent of the Case, published revision) and opens the execution in one write: the first step, the
-   `fluxo_iniciado` event and the entry effects. The prompt starts with the block of the entry step. See `JEV.md` §5-I.
+   `flow_started` event and the entry effects. The prompt starts with the block of the entry step. See `JEV.md` §5-I.
 3. **Reserve.** If the Jev is down, the gate is off, the answer is unusable or the choice fails validation, nothing
    starts and the model receives the catalogue of flows with the `fluxo_iniciar` tool.
 4. **`none` or low confidence.** Nothing starts, and the catalogue does not go into the prompt.

@@ -31,18 +31,18 @@ GATES = {
     "g1": {
         "positive": "transferir_agora",
         "default": "continuar_agente",
-        "positive_name": "transferiu",
-        "fp": "transferiu indevidamente",
-        "fn": "devia transferir, não transferiu",
-        "negative": "não devia transferir",
+        "positive_name": "transferred",
+        "fp": "transferred improperly",
+        "fn": "should have transferred, did not",
+        "negative": "should not have transferred",
     },
     "g2": {
         "positive": "esperar_mais",
         "default": "processar_agora",
-        "positive_name": "esperou",
-        "fp": "esperou sem necessidade",
-        "fn": "processou cedo (frase partida)",
-        "negative": "devia processar",
+        "positive_name": "waited",
+        "fp": "waited without need",
+        "fn": "processed early (cut sentence)",
+        "negative": "should have processed",
     },
 }
 
@@ -67,13 +67,13 @@ def client_text(case: dict) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Matriz de confusão do gate G1")
-    parser.add_argument("report", help="JSON do `poph jev eval --json`")
-    parser.add_argument("--set", default="tests/jev/g1.jsonl", help="conjunto rotulado")
+    parser = argparse.ArgumentParser(description="Confusion matrix of gate G1")
+    parser.add_argument("report", help="JSON of `poph jev eval --json`")
+    parser.add_argument("--set", default="tests/jev/g1.jsonl", help="labelled set")
     parser.add_argument(
-        "--gate", default="g1", choices=sorted([*GATES, "g4"]), help="gate medido"
+        "--gate", default="g1", choices=sorted([*GATES, "g4"]), help="gate being measured"
     )
-    parser.add_argument("--limit", type=int, default=None, help="mede só os N primeiros casos")
+    parser.add_argument("--limit", type=int, default=None, help="measures only the first N cases")
     args = parser.parse_args()
 
     if args.gate == "g4":
@@ -125,39 +125,39 @@ def main() -> int:
 
     total = count(rows)
     print(
-        f"casos: {len(rows)}  (devia {positive} {total['should']} · "
+        f"cases: {len(rows)}  (should be {positive} {total['should']} · "
         f"{rule['negative']} {total['should_not']})"
     )
     print(
-        f"{rule['positive_name']} quando devia: {total['tp']}/{total['should']}"
-        f"  · falso negativo: {len(total['fn'])}"
+        f"{rule['positive_name']} when it should: {total['tp']}/{total['should']}"
+        f"  · false negative: {len(total['fn'])}"
     )
-    print(f"{rule['fp']}: {len(total['fp'])}  · abstenções: {total['abstentions']}")
+    print(f"{rule['fp']}: {len(total['fp'])}  · abstentions: {total['abstentions']}")
     recall = total["tp"] / total["should"] if total["should"] else 0.0
     precision = total["tp"] / (total["tp"] + len(total["fp"])) if total["tp"] + len(total["fp"]) else 1.0
-    print(f"recall {recall*100:.1f}% · precisão {precision*100:.1f}%")
+    print(f"recall {recall*100:.1f}% · precision {precision*100:.1f}%")
 
-    print("\npor categoria:")
+    print("\nper category:")
     categories = sorted({item["category"] for item in rows})
     for category in categories:
         slice_ = [item for item in rows if item["category"] == category]
         summary = count(slice_)
         print(
-            f"  {category:24} {len(slice_):3} casos · "
-            f"deve {summary['should']:2} · {rule['positive_name']} {summary['tp']:2} · "
-            f"FN {len(summary['fn']):2} · FP {len(summary['fp']):2} · abstenção {summary['abstentions']:2}"
+            f"  {category:24} {len(slice_):3} cases · "
+            f"should {summary['should']:2} · {rule['positive_name']} {summary['tp']:2} · "
+            f"FN {len(summary['fn']):2} · FP {len(summary['fp']):2} · abstention {summary['abstentions']:2}"
         )
 
     if total["fn"]:
-        print(f"\nfalsos negativos ({rule['fn']}):")
+        print(f"\nfalse negatives ({rule['fn']}):")
         for item in total["fn"]:
             print(f"  #{item['n']:3} [{item['category']}] {item['text'][:80]!r}")
             print(
-                f"        jev escolheu {item['choice']!r} confiança {item['confidence']}"
+                f"        jev chose {item['choice']!r} confidence {item['confidence']}"
                 + (f" · {item['reason']}" if item["reason"] else "")
             )
     if total["fp"]:
-        print(f"\nfalsos positivos ({rule['fp']}):")
+        print(f"\nfalse positives ({rule['fp']}):")
         for item in total["fp"]:
             print(f"  #{item['n']:3} [{item['category']}] {item['text'][:80]!r}")
     return 0
@@ -175,7 +175,7 @@ def report_g4(args) -> int:
 
     rows = []
     for index, detail in enumerate(details, start=1):
-        category = detail.get("categoria") or "sem_categoria"
+        category = detail.get("categoria") or "without_category"
         text = client_text(cases[index - 1]) if index <= len(cases) else ""
         rows.append(
             {
@@ -198,46 +198,46 @@ def report_g4(args) -> int:
         errors = [item for item in slice_ if not item["hit"] and not item["abstained"]]
         abstained = [item for item in slice_ if item["abstained"]]
         return (
-            f"{len(slice_):3} casos · acerto {len(hits):2} · "
-            f"escolha errada {len(errors):2} · abstenção {len(abstained):2}"
+            f"{len(slice_):3} cases · right {len(hits):2} · "
+            f"wrong choice {len(errors):2} · abstention {len(abstained):2}"
         )
 
     total_hits = sum(1 for item in rows if item["hit"])
     total_errors = [item for item in rows if not item["hit"] and not item["abstained"]]
     total_abstained = [item for item in rows if item["abstained"]]
     decided = total_hits + len(total_errors)
-    print(f"casos: {len(rows)}")
+    print(f"cases: {len(rows)}")
     print(
-        f"acerto: {total_hits}/{len(rows)} ({total_hits/len(rows)*100:.1f}%)"
-        f" · escolha errada confiante: {len(total_errors)}"
-        f" · abstenção: {len(total_abstained)}"
+        f"right: {total_hits}/{len(rows)} ({total_hits/len(rows)*100:.1f}%)"
+        f" · confident wrong choice: {len(total_errors)}"
+        f" · abstention: {len(total_abstained)}"
     )
     if decided:
         print(
-            f"precisão entre as decisões: {total_hits/decided*100:.1f}%"
-            f" (a abstenção cai no departamento padrão, não em erro)"
+            f"precision among decisions: {total_hits/decided*100:.1f}%"
+            f" (an abstention falls on the default department, not on an error)"
         )
 
-    print("\npor configuração de departamentos:")
+    print("\nper department configuration:")
     for category in sorted({item["category"] for item in rows}):
         slice_ = [item for item in rows if item["category"] == category]
         print(f"  {category:12} {summary(slice_)}")
 
     if total_errors:
-        print("\nescolhas erradas confiantes (erro grave: conversa vai para o time errado):")
+        print("\nconfident wrong choices (serious error: the conversation goes to the wrong team):")
         for item in total_errors:
             print(
-                f"  #{item['n']:3} [{item['category']}] esperado {item['expected']!r} · "
-                f"jev {item['choice']!r} confiança {item['confidence']}"
+                f"  #{item['n']:3} [{item['category']}] expected {item['expected']!r} · "
+                f"jev {item['choice']!r} confidence {item['confidence']}"
             )
             print(f"        {item['text'][:90]!r}")
     if total_abstained:
-        print("\nabstenções (caem no departamento padrão do agente):")
+        print("\nabstentions (they fall on the agent default department):")
         for item in total_abstained:
             reason = item["reason"] or item["failure"] or ""
             print(
-                f"  #{item['n']:3} [{item['category']}] esperado {item['expected']!r} · "
-                f"jev {item['choice']!r} confiança {item['confidence']} · {reason[:70]}"
+                f"  #{item['n']:3} [{item['category']}] expected {item['expected']!r} · "
+                f"jev {item['choice']!r} confidence {item['confidence']} · {reason[:70]}"
             )
     return 0
 

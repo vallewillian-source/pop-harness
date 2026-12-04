@@ -29,7 +29,7 @@ This document is the reference of the language: the dialect, the compiled struct
 | D2 | The combinators (`equal`, `all_of`, …) are declarative IR evaluated in native Rust, **without** going through Starlark. Only the `def`s run in Starlark, at runtime. |
 | D3 | Globals: the list is closed and **does not include** `fail`, `getattr`, `hasattr`, `dir` nor `type`. There is no clock, network, file nor random. |
 | D4 | IR: `schema_version = 1`, top level with `flow{id,name,description}`, `trigger{when,not_when,examples}`, `start`, `steps[]`, `decisions[]`, `ends[]` and `defs[{name,source}]`; ids in text; rules serialisable in JSON; future change only **additive**. |
-| D5 | Two separate actor types: **action actor** (`agente` \| `atendente`) and **event actor** (`agente` \| `atendente` \| `sistema` \| `jev` \| `admin`). The IR has no single ambiguous "actor" field. |
+| D5 | Two separate actor types: **action actor** (`agent` \| `attendant`) and **event actor** (`agent` \| `attendant` \| `system` \| `jev` \| `admin`). The IR has no single ambiguous "actor" field. |
 | D6 | The end of a flow **does not** close the Case; it only closes with `end(ends_service=True)`, whose default is `False`. The G8 (farewell to the customer) does not close the service. |
 | D7 | Numbers measured in FX-01 enter the document: **92.8 kB** of RAM per flow of 40 nodes, **p95 of 1.7 µs** per rule, **+5.03 MiB** of binary. |
 
@@ -252,7 +252,7 @@ I will note down some details for the visit.],
 | `id` | text (id) | yes | — | identifies the step in the flow (and in the variables `{step.field}`) |
 | `name` | text | yes | — | short name that the agent and the attendant see |
 | `instruction` | text ≤ 1000 (recommended) | no | empty | what the agent should do in this step; it enters the volatile block of the prompt |
-| `actors` | list of `"agente"` \| `"atendente"` | no | `["agente"]` | **who may execute an action** in this step |
+| `actors` | list of `"agent"` \| `"attendant"` | no | `["agent"]` | **who may execute an action** in this step |
 | `fields` | list of `field(...)` | no | `[]` | data the step collects |
 | `actions` | list of `action(...)` | no (warning `FLX51` if empty) | `[]` | the exits of the step |
 | `on_enter` | list of effects | no | `[]` | what fires on entering the step, before any of its fields is filled |
@@ -338,7 +338,7 @@ action(
 | `label` (positional) | text | yes | — | readable description, used by the agent and by the attendant |
 | `goes_to` | step id, decision id or `end(...)` | yes | — | where the execution goes when the action is executed |
 | `requires` | list of field ids **of the step itself** | no | `[]` | fields that need to be filled for the action to be valid |
-| `actor` | `"agente"` \| `"atendente"` | no | empty = any actor of `actors` | restricts who may execute this action |
+| `actor` | `"agent"` \| `"attendant"` | no | empty = any actor of `actors` | restricts who may execute this action |
 | `effects` | list of effects (§4.9) | no | `[]` | fires a message, notice or forwarding together with the action |
 
 **You configure → what happens in the service**
@@ -385,7 +385,7 @@ decision(
 | You configure | In the service |
 |---|---|
 | `condition` | it is evaluated on every pass, **with the data already recorded**; it keeps no result |
-| `then` / `otherwise` | the engine follows the branch in the same transaction and writes the event `decisao_resolvida` with the result |
+| `then` / `otherwise` | the engine follows the branch in the same transaction and writes the event `decision_resolved` with the result |
 | (chaining) | a decision that leads to another decision is followed up to **10 jumps**; above that the execution fails (`FLXR04`); a cycle between decisions is refused on publication (`FLX23`) |
 | (going back to a step) | a decision may go back to a step already visited — the history per step keeps each visit |
 
@@ -421,7 +421,7 @@ end("completed", result = "Visit booked", ends_service = True)
 |---|---|
 | `id`/`result` | they appear in the Case history and in the metrics; the customer does not see them |
 | `ends_service = False` (default) | the execution stays `completed`; the conversation **continues** with the agent, without an active flow — the customer may enter another flow in the same Case |
-| `ends_service = True` | closes the service: it closes conversation and Case and records `closed_by = fluxo`; the customer's next message opens another conversation and another Case |
+| `ends_service = True` | closes the service: it closes conversation and Case and records `closed_by = flow`; the customer's next message opens another conversation and another Case |
 | (no reachable end) | what appears is `FLX51` (step without an action, the common case) or `FLX52` (unreachable step): there is no diagnostic of "a flow that never ends". A cycle of steps (always going back to the same step) is accepted by the compiler and only stops in the service |
 
 Valid: the examples above. Invalid:
@@ -580,7 +580,7 @@ def serious_problem(data):
 - It may contain `if`, `for`, `return`, `len`, `.get(...)`, comparison. It cannot have recursion.
 - `function("name")` is the only way to use the `def` in a decision; calling `problem_grave(data)` in the script body is not allowed (there is no data on the load).
 
-**Order of evaluation of a decision:** the engine reads the current data (snapshot of the execution), evaluates the tree, follows `then` or `otherwise`. Each pass writes the event `decisao_resolvida` with the result and the destination. If the destination is another decision, it repeats — up to 10 jumps (`FLXR04`). The execution does **not** stay in memory between turns.
+**Order of evaluation of a decision:** the engine reads the current data (snapshot of the execution), evaluates the tree, follows `then` or `otherwise`. Each pass writes the event `decision_resolved` with the result and the destination. If the destination is another decision, it repeats — up to 10 jumps (`FLXR04`). The execution does **not** stay in memory between turns.
 
 ### 6.1 Combinators: exact semantics
 
@@ -599,7 +599,7 @@ Details the author needs to know:
 
 - **`equal` is exact** (it distinguishes case, keeps accents); **`contains` normalises** both — it is a search in customer speech.
 - **Nesting**: `all_of`/`any_of` receive two or more conditions, `not_` receives exactly one; outside that it is `invalid_rule` (`FLX21` already warns on publication when the IR comes from the text).
-- **Depth**: the evaluation stops at **32 levels** with `invalid_rule`, instead of blowing the native stack. The published IR has at most `MAX_NOS` nodes, so that only happens with an IR written by hand.
+- **Depth**: the evaluation stops at **32 levels** with `invalid_rule`, instead of blowing the native stack. The published IR has at most `MAX_NODES` nodes, so that only happens with an IR written by hand.
 - **Determinism**: the same rule with the same data gives the same result, always — there is no clock nor random on the path.
 
 ### 6.2 Number × text
@@ -629,16 +629,16 @@ A rule error does **not** bring down the process nor the turn, and becomes one o
 | `function` without `def`, `def` that returned something that is not `True`/`False`, `def` that crashed (missing key, division by zero), literal that is not a number, field outside the `step.field` format | `invalid_rule` (HTTP 400) | `FLXR01`/`FLXR02` | execution `failure`, Case **open** |
 | ticks, heap, call stack or deadline exceeded | `rule_limit` (HTTP 400) | `FLXR03` | execution `failure`, Case **open** |
 
-Whoever marks the execution as `failure` and writes the event `execucao_falhou` is the engine (FX-14); the evaluation only returns the typed error. The same outcome applies to a cycle of decisions and to exceeding the jump cap (§6.5).
+Whoever marks the execution as `failure` and writes the event `execution_failed` is the engine (FX-14); the evaluation only returns the typed error. The same outcome applies to a cycle of decisions and to exceeding the jump cap (§6.5).
 
 ### 6.5 Decisions, end, abandonment and effects in the same pass
 
 | What happens | In the service |
 |---|---|
-| the action leads to a decision | the decision is evaluated with the data already recorded and the branch is followed **in the same pass**, without an intermediate action; each resolved decision writes `decisao_resolvida` with the result and the destination |
+| the action leads to a decision | the decision is evaluated with the data already recorded and the branch is followed **in the same pass**, without an intermediate action; each resolved decision writes `decision_resolved` with the result and the destination |
 | two or more decisions in a chain | followed up to the jump cap (`flows.max_decision_jumps`, 10 by default); past the cap, or going back to a decision already visited in the same pass (cycle), the execution stays `failure` with the reason in the history |
-| the execution reaches a `end(...)` | the execution stays `completed`, with the `result` of the end, and writes `execucao_concluida`; only with `ends_service = True` does the engine **ask** for the closing of the service, and whoever closes conversation and Case is the writer |
-| the agent or the attendant abandons (`fluxo_abandonar`) | the execution stays `abandoned` with the reason in the history, writes `execucao_abandonada` and fires **no** effect at all; an abandonment without a reason is refused |
+| the execution reaches a `end(...)` | the execution stays `completed`, with the `result` of the end, and writes `execution_completed`; only with `ends_service = True` does the engine **ask** for the closing of the service, and whoever closes conversation and Case is the writer |
+| the agent or the attendant abandons (`fluxo_abandonar`) | the execution stays `abandoned` with the reason in the history, writes `execution_abandoned` and fires **no** effect at all; an abandonment without a reason is refused |
 | effects of `actions[].effects` | they enter the queue **after** the transition is accepted, in the declared order |
 | effects of `steps[].on_enter` | they enter the queue on entering the step, **before** any of its fields |
 
@@ -672,7 +672,7 @@ Behaviour:
 - **Future change only additive:** a new field is optional, with a defined default; no existing field changes meaning nor is reinterpreted. An unknown field in a newer IR is ignored with a warning in the log, never an error.
 - IDs in text; rules serialisable in JSON (no free-text expression inside the IR — the free text stays in `defs[].source`).
 - **One IR, one revision:** the IR lives in `flow_revisions.definition_json` next to `source` and `source_sha256`. The IR is not recalculated at execution: it is written on publication and recompiled only to check equality (`ir_divergent` if it diverges).
-- **The IR does not carry an event actor.** What exists is `action_actors` (step) and `actor` (action), which answer "who may act here" (D5). The **event** actor of the Case (`agente`/`atendente`/`sistema`/`jev`/`admin`) is written in `case_events.actor_kind` at the moment of the event, not in the flow.
+- **The IR does not carry an event actor.** What exists is `action_actors` (step) and `actor` (action), which answer "who may act here" (D5). The **event** actor of the Case (`agent`/`attendant`/`system`/`jev`/`admin`) is written in `case_events.actor_kind` at the moment of the event, not in the flow.
 
 ### 8.2 The schema, field by field
 
@@ -686,8 +686,8 @@ Behaviour:
 | `trigger.not_when` | text | no | negative criterion |
 | `trigger.examples` | list of texts | no | typical lines |
 | `start` | text | yes | id of the entry step |
-| `steps[].id` / `.name` / `.instruction` | text | id and nome yes; instrucao no | — |
-| `steps[].action_actors` | list of `"agente"`/`"atendente"` | yes, default `["agente"]` | who executes an action |
+| `steps[].id` / `.name` / `.instruction` | text | id and name yes; instruction no | — |
+| `steps[].action_actors` | list of `"agent"`/`"attendant"` | yes, default `["agent"]` | who executes an action |
 | `steps[].fields[]` | list of field | no | see below |
 | `fields[].id` / `.label` | text | yes | — |
 | `fields[].kind` | `text`/`number`/`data`/`boolean`/`option`/`attachment` | yes | — |
@@ -696,7 +696,7 @@ Behaviour:
 | `fields[].help` | text | no | editing hint; no effect in the service |
 | `steps[].actions[].id` / `.label` | text | yes | — |
 | `actions[].requires` | list of texts | yes, default `[]` | fields of the step itself |
-| `actions[].actor` | `"agente"`/`"atendente"`/`null` | yes, default `null` (any actor of the step) | — |
+| `actions[].actor` | `"agent"`/`"attendant"`/`null` | yes, default `null` (any actor of the step) | — |
 | `actions[].goes_to` | destination (below) | yes | where the action leads |
 | `actions[].effects` | list of effect | yes, default `[]` | — |
 | `steps[].on_enter` | list of effect | yes, default `[]` | — |
@@ -708,14 +708,14 @@ Behaviour:
 | `defs[].name` | text | yes | name of the `def` |
 | `defs[].source` | text | yes | the script excerpt, recompiled on the load |
 
-In the IR **generated by the compiler** (FX-10), every field of this table appears, with the default materialised. The optional texts come out as `null` (`flow.description`, `steps[].instruction`, `fields[].help`, `trigger.not_when`, `ends[].result`, `actions[].actor`), the lists as `[]`, the booleans as `false` and `steps[].action_actors` as `["agente"]`. The example of §8.3 came from the spike validator, which omitted the empty keys — the production IR materialises the defaults, and it is that shape that goes to `definition_json` and that the recompilation has to reproduce byte by byte.
+In the IR **generated by the compiler** (FX-10), every field of this table appears, with the default materialised. The optional texts come out as `null` (`flow.description`, `steps[].instruction`, `fields[].help`, `trigger.not_when`, `ends[].result`, `actions[].actor`), the lists as `[]`, the booleans as `false` and `steps[].action_actors` as `["agent"]`. The example of §8.3 came from the spike validator, which omitted the empty keys — the production IR materialises the defaults, and it is that shape that goes to `definition_json` and that the recompilation has to reproduce byte by byte.
 
 Two **order** rules, which make the serialisation comparable:
 
 - `steps`, `decisions` and `defs` come out in the order of the script; `ends` in the order of the first appearance.
 - The fields of each object come out in the order of the schema above (the IR uses no map anywhere).
 
-The comparison of `carregar` (FX-10) is between the **canonical JSON** (compact, without spaces) of the stored IR and the one of the recompilation. Formatting of the file (indentation) does not count as divergence; any value, order or presence of a field does.
+The comparison of `load` (FX-10) is between the **canonical JSON** (compact, without spaces) of the stored IR and the one of the recompilation. Formatting of the file (indentation) does not count as divergence; any value, order or presence of a field does.
 
 **Destination** (`goes_to`, `then`, `otherwise`, and what `end` becomes inside them):
 
@@ -922,7 +922,7 @@ The list is checked in **two directions**, and the point of the diagnostic chang
 
 | Direction | Input | Where the diagnostic points | Codes |
 |---|---|---|---|
-| **Compiler** (FX-10) | the script text | **line and column** of the excerpt (`linha`/`coluna`, 1-based) | `FLX01`–`FLX29`, `FLX51`–`FLX64` |
+| **Compiler** (FX-10) | the script text | **line and column** of the excerpt (`line`/`column`, 1-based) | `FLX01`–`FLX29`, `FLX51`–`FLX64` |
 | **Validator** (FX-11) | an **IR** already compiled | **node path** in the structure (`steps[2] (id "delivery") > actions[1] > goes_to`), without line and without column | the semantic ones: `FLX14`–`FLX19`, `FLX21`–`FLX23`, `FLX25`, `FLX27`, `FLX29`, `FLX51`–`FLX55`, `FLX59`–`FLX63`, `FLX65` |
 
 The validator exists for the structure that did **not** go through the compiler now: an imported flow, an old revision, an IR written by hand. See §10.4. The codes that only make sense in the text (`FLX01`–`FLX13`, `FLX20`, `FLX24`, `FLX26`, `FLX28`, `FLX56`–`FLX58`, `FLX64`) are not re-emitted over the IR: there the shape is already guaranteed, and the long-text and trigger ones are writing hints, which the compiler already gave on publication.
@@ -945,11 +945,11 @@ The validator exists for the structure that did **not** go through the compiler 
 | `FLX13` | id outside the format (2 to 64, `[a-z][a-z0-9_]*`) | "The id `Schedule Visit` is not valid: use lowercase letters, digits and `_`, for example `schedule_visit`." |
 | `FLX14` | repeated id (step, decision, field in the step, action in the step) | "The id `collection` is declared twice. Every step, decision, field and action has a unique id in its scope." |
 | `FLX15` | destination that does not exist in `start`, `goes_to`, `then`, `otherwise` | "Action `collection.confirm` goes to `confirmation_final`, which does not exist. Use the id of a step or of a decision." |
-| `FLX16` | the same `end` declared with different arguments | "The end `concluido` appears with a different `result` in two places; use the same `end(...)` in both actions." |
+| `FLX16` | the same `end` declared with different arguments | "The end `completed` appears with a different `result` in two places; use the same `end(...)` in both actions." |
 | `FLX17` | `requires` cites a field that does not exist in the step | "Action `collection.confirm` requires `zip`, which is not a field of step `collection`." |
 | `FLX18` | problem in the `options`: `option` with fewer than 2, repeated option, `options` in a field that is not `option` | "Field `collection.period` is `option` and needs at least two `options`." |
-| `FLX19` | invalid rule or actor: `condition` is not a combinator nor `function`; `function` cites a `def` that does not exist; actor outside `actors` of the step | "Action `collection.confirm` belongs to actor `atendente`, which is not in `actors` of step `collection`." |
-| `FLX20` | unknown field type | "Field `collection.cep` has type `telefone`; use text, number, data, boolean, option or attachment." |
+| `FLX19` | invalid rule or actor: `condition` is not a combinator nor `function`; `function` cites a `def` that does not exist; actor outside `actors` of the step | "Action `collection.confirm` belongs to actor `attendant`, which is not in `actors` of step `collection`." |
+| `FLX20` | unknown field type | "Field `collection.cep` has type `phone`; use text, number, data, boolean, option or attachment." |
 | `FLX21` | malformed combinator: field outside `step.field`, wrong arity (`all_of`/`any_of` < 2, `not_` ≠ 1), unknown combinator | "`equal` needs `step.field` and a value: `equal("collection.period", "morning")`." |
 | `FLX22` | combinator cites a step or field that does not exist | "The rule compares `report.zip`, but step `report` has no field `zip`." |
 | `FLX23` | cycle between decisions (including a decision that points at itself) | "The decisions form a cycle: `a → b → a`. A flow cannot go back to a decision already evaluated." |
@@ -974,9 +974,9 @@ The validator exists for the structure that did **not** go through the compiler 
 | `FLX58` | `notify_whatsapp` without any variable | "The notification to the team uses no variable: it will always receive the same text, without knowing which service it is about." |
 | `FLX59` | step/field variable that does not exist in the flow | "The message uses `{identification.order_number}`, but step `identification` has no such field: in the service it comes out empty." |
 | `FLX60` | `greater`/`less` on a field that is not `number` | "The rule compares `collection.period` with `greater`, but the field is text: change the type to `number` or use `equal`." |
-| `FLX61` | `def` defined and not used | "Function `problema_grave` is used by no decision: call it with `function("problema_grave")` or delete it." |
-| `FLX62` | actor listed in the step without any action of theirs | "Step `triagem` allows `atendente`, but no action belongs to that actor: in practice they have nothing to do here." |
-| `FLX63` | `on_enter` uses a variable of the step itself | "`on_enter` of step `confirmacao` uses `{confirmation.received}`, which is only filled inside the step itself: the message goes out with empty text." |
+| `FLX61` | `def` defined and not used | "Function `serious_problem` is used by no decision: call it with `function("serious_problem")` or delete it." |
+| `FLX62` | actor listed in the step without any action of theirs | "Step `triagem` allows `attendant`, but no action belongs to that actor: in practice they have nothing to do here." |
+| `FLX63` | `on_enter` uses a variable of the step itself | "`on_enter` of step `confirmation` uses `{confirmation.received}`, which is only filled inside the step itself: the message goes out with empty text." |
 | `FLX64` | text above the recommended length (`when`/`not_when` > 400; `instruction` > 1000) | "The `instruction` of step `collection` has 1,240 characters; up to 1000 is recommended, because this enters the prompt on every turn." |
 | `FLX65` | `forward(...)` cites a department the organisation does not have, or a name that matches more than one department | "The forwarding sends the service to department `Logistics`, which does not exist in this organisation: the effect will fail in the service. Check the department name." |
 
@@ -1050,7 +1050,7 @@ The **41 compiler diagnostics** (`FLX01`–`FLX29`, `FLX51`–`FLX64`) each have
 | `next_step: "closed"` closes the Case; state `closing_pending` | `end(...)` concludes only the **execution**; closing is explicit (`ends_service = True`) | the customer may have several flows in the same service |
 | Several active Cases per conversation (up to 3 in the prompt) | **one active execution** per Case | smaller prompt, without ambiguity |
 | `completion` `auto`/`any`/`all` | only the automatic behaviour (the only one actually used) | fewer options, same effect as the canonical one |
-| Actors `client`, `provider`, `operator`, `system` | `agente` and `atendente` (and `sistema` only as an event actor) | the customer is never an actor; an external provider is out |
+| Actors `client`, `provider`, `operator`, `system` | `agent` and `attendant` (and `system` only as an event actor) | the customer is never an actor; an external provider is out |
 | Automatic transition by breadth-first search, executing intermediate actions | **removed**: error with the valid actions | the agent only advances what it asked for |
 | Conditional in `pop_expr` (text) or a simple rule | declarative combinators **or** `def` | the UI edits the declarative part; the advanced one stays as code |
 | Notification and forwarding as "satellite" nodes linked by edges | **effects** inside the action or the `on_enter` | it becomes clear what each action fires |
@@ -1093,9 +1093,9 @@ Points that the implementation had to decide and that the maintainer accepted; t
 | I4 | Assignment at the top | the parser lets it through; whoever refuses it is the compiler, with `FLX05` | §10.1 |
 | I5 | Two `def`s with the same name | `FLX24` (the parser would only crash at load time) | §10.1 |
 | I6 | Reserved variable prefix | `{case.*}` and `{client.*}` outside `case.id`/`client.peer` give `FLX25`, not `FLX59` | §10.1 |
-| I7 | IR defaults | optional text comes out as `null` (not as `""`); lists `[]`; booleans `false`; `action_actors` `["agente"]` | §8.2 |
+| I7 | IR defaults | optional text comes out as `null` (not as `""`); lists `[]`; booleans `false`; `action_actors` `["agent"]` | §8.2 |
 | I8 | Order in the IR | `steps`/`decisions`/`defs` in the order of the script, `ends` in the order of the first appearance, fields in the order of the schema; the IR uses no map | §8.2 |
-| I9 | Equality of `carregar` | compare the **canonical JSON** of the stored IR with the one of the recompilation: formatting does not count, value and order do | §8.2 |
+| I9 | Equality of `load` | compare the **canonical JSON** of the stored IR with the one of the recompilation: formatting does not count, value and order do | §8.2 |
 | I10 | Divergence error | `DomainError::IrDivergent` in `poph-types` (`ir_divergent`, HTTP 409); the engine fails closed (`FLXR06`) | §10.3 |
 | I11 | `FLX04` in practice | it only fires if the load exceeds a limit — with the valid shape, the top of the file executes nothing, so it is the safety net, not the common path | §3.4 |
 | I12 | `FLX65` | first free code in the warning range: it is a **warning**, not an error, and it is only born over the IR | §10.2, §10.4 |
