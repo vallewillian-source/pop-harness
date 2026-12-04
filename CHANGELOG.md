@@ -16,7 +16,8 @@ change; it is always marked **Breaking** in the notes.
   compatibility shim. A database created before the rename is not migrated: create a new one and let the server
   or `poph migrate` build it. A flow script (`.star`) written before the rename is not migrated: rewrite it
   against [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md). The only Portuguese kept is the Console translation
-  catalogue, `console/src/i18n/pt-BR/`.
+  catalogue, `console/src/i18n/pt-BR/`, plus the vocabulary and external-contract files listed in the
+  [Language policy](AGENTS.md#language-policy).
 - **The stored values and keys are English too.** Migration `0024_english_stored_values` rebuilds
   `cases`, `case_events`, `flow_executions`, `flow_execution_steps`, `flow_effects` and
   `matrix_failure_notices` with English checks and values, renames the columns `case_events.tipo` and
