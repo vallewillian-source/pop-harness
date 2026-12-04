@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { DEFAULT_UI_CONFIG, loadUiConfig, type UiConfig } from "./config";
 
 const UiConfigContext = createContext<UiConfig>(DEFAULT_UI_CONFIG);
+const UiConfigReadyContext = createContext(true);
 
 function applyUiConfig(config: UiConfig): void {
     if (typeof document === "undefined") return;
@@ -21,11 +22,14 @@ export function UiConfigProvider({
     initialConfig?: UiConfig;
 }) {
     const [config, setConfig] = useState<UiConfig>(initialConfig);
+    const [ready, setReady] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
         loadUiConfig().then((loaded) => {
-            if (!cancelled) setConfig(loaded);
+            if (cancelled) return;
+            setConfig(loaded);
+            setReady(true);
         });
         return () => {
             cancelled = true;
@@ -36,9 +40,17 @@ export function UiConfigProvider({
         applyUiConfig(config);
     }, [config]);
 
-    return <UiConfigContext.Provider value={config}>{children}</UiConfigContext.Provider>;
+    return (
+        <UiConfigReadyContext.Provider value={ready}>
+            <UiConfigContext.Provider value={config}>{children}</UiConfigContext.Provider>
+        </UiConfigReadyContext.Provider>
+    );
 }
 
 export function useUiConfig(): UiConfig {
     return useContext(UiConfigContext);
+}
+
+export function useUiConfigReady(): boolean {
+    return useContext(UiConfigReadyContext);
 }
