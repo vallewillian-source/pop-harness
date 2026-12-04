@@ -82,7 +82,7 @@ impl Decision {
             "origem": self.origin.as_text(),
             "confianca": self.confidence,
             "margem": self.margin,
-            "motivo": self.reason,
+            "reason": self.reason,
             "ms": self.ms,
             "tokens": self.tokens,
         })

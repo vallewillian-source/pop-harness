@@ -256,12 +256,12 @@ async fn turn_records_product_used_with_price_record() {
     let items = registered.as_array().expect("lista");
     let product = items
         .iter()
-        .find(|item| item["tipo"] == "produto")
+        .find(|item| item["kind"] == "product")
         .expect("the product used is in the record");
-    assert_eq!(product["nome"], "Cockroach disinfestation");
-    assert_eq!(product["preco_centavos"], 32_000);
-    assert_eq!(product["preco_texto"], "R$ 320,00");
-    assert_eq!(product["unidade"], "por visita");
+    assert_eq!(product["name"], "Cockroach disinfestation");
+    assert_eq!(product["price_cents"], 32_000);
+    assert_eq!(product["price_text"], "R$ 320,00");
+    assert_eq!(product["unit"], "por visita");
 }
 
 #[tokio::test]

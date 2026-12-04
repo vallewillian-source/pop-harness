@@ -513,9 +513,9 @@ async fn import_rebuilds_org_keeps_blob_and_does_not_duplicate() {
     let (bytes, sha) = export_source("importa").await;
     let c = Scenario::new("destino-importa").await;
 
-    let target = c.create_org("Destino", "destino").await;
+    let target = c.create_org("Destino", "destination").await;
     let target_id = target["id"].as_str().unwrap().to_owned();
-    let target_token = c.create_token(&target_id, "destino").await;
+    let target_token = c.create_token(&target_id, "destination").await;
     let neighbor = c.create_org("Vizinha", "vizinha").await;
     let neighbor_id = neighbor["id"].as_str().unwrap().to_owned();
     let neighbor_token = c.create_token(&neighbor_id, "vizinha").await;
@@ -673,9 +673,9 @@ async fn slug_conflict_is_409_and_writes_nothing() {
     let (bytes, _) = export_source("conflito").await;
     let c = Scenario::new("destino-conflito").await;
 
-    let target = c.create_org("Destino", "destino").await;
+    let target = c.create_org("Destino", "destination").await;
     let target_id = target["id"].as_str().unwrap().to_owned();
-    let target_token = c.create_token(&target_id, "destino").await;
+    let target_token = c.create_token(&target_id, "destination").await;
     c.create(
         &format!("/admin/v1/orgs/{target_id}/agents"),
         &target_token,
@@ -864,9 +864,9 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
     );
 
     let clean = Scenario::new("sobrescreve-limpa").await;
-    let target = clean.create_org("Destino", "destino").await;
+    let target = clean.create_org("Destino", "destination").await;
     let target_id = target["id"].as_str().unwrap().to_owned();
-    let target_token = clean.create_token(&target_id, "destino").await;
+    let target_token = clean.create_token(&target_id, "destination").await;
     let (status, report) = clean.import(&target_id, &target_token, &bytes).await;
     assert_eq!(status, StatusCode::OK, "{report}");
     assert!(report["total"].as_u64().unwrap_or(0) > 0, "{report}");
@@ -875,9 +875,9 @@ async fn import_that_would_update_rows_is_refused_without_overwrite() {
 #[tokio::test]
 async fn corrupt_file_and_unknown_version_are_400_without_writing() {
     let c = Scenario::new("corrompido").await;
-    let target = c.create_org("Destino", "destino").await;
+    let target = c.create_org("Destino", "destination").await;
     let target_id = target["id"].as_str().unwrap().to_owned();
-    let token = c.create_token(&target_id, "destino").await;
+    let token = c.create_token(&target_id, "destination").await;
 
     let (status, error) = c
         .import(&target_id, &token, b"this is not a backup {")
@@ -963,9 +963,9 @@ async fn with_model_installed_imported_base_is_searchable() {
     let (_, file) = source.download_backup(&org, &source_token, "").await;
 
     let c = Scenario::with_model("modelo", true).await;
-    let target = c.create_org("Destino", "destino").await;
+    let target = c.create_org("Destino", "destination").await;
     let target_id = target["id"].as_str().unwrap().to_owned();
-    let target_token = c.create_token(&target_id, "destino").await;
+    let target_token = c.create_token(&target_id, "destination").await;
     let (status, report) = c.import(&target_id, &target_token, &file.bytes).await;
     assert_eq!(status, StatusCode::OK, "{report}");
     assert!(report["notice"].is_null(), "aviso inesperado: {report}");

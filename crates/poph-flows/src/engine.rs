@@ -63,7 +63,7 @@ pub struct State {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Receipt {
     pub current_node: Destination,
-    #[serde(rename = "aguardando")]
+    #[serde(rename = "waiting")]
     pub waiting: Vec<ActionActor>,
 }
 
@@ -264,18 +264,18 @@ pub fn execute_action(
         events.push(Event {
             kind: RecordEventKind::FieldsFilled,
             actor: author,
-            payload: json!({ "etapa": step.id, "campos": validated }),
+            payload: json!({ "step": step.id, "fields": validated }),
         });
     }
     events.push(Event {
         kind: RecordEventKind::ActionExecuted,
         actor: author,
         payload: json!({
-            "etapa": step.id,
-            "acao": action,
-            "destino": action_def.goes_to,
-            "parcial": !advances,
-            "aguardando": waiting,
+            "step": step.id,
+            "action": action,
+            "destination": action_def.goes_to,
+            "partial": !advances,
+            "waiting": waiting,
         }),
     });
 
@@ -295,7 +295,7 @@ pub fn execute_action(
         events.push(Event {
             kind: RecordEventKind::StepCompleted,
             actor: EventActor::System,
-            payload: json!({ "etapa": step.id, "acao": action }),
+            payload: json!({ "step": step.id, "action": action }),
         });
         new_state.actors_who_acted = Vec::new();
         let outcome = follow(
@@ -344,7 +344,7 @@ pub fn abandon(
     let reason = reason.trim();
     if reason.is_empty() {
         return Err(DomainError::Validation {
-            field: "motivo",
+            field: "reason",
             reason: "abandon needs a reason: it is what stays in the Case history".to_owned(),
         });
     }
@@ -381,7 +381,7 @@ pub fn abandon(
     let events = vec![Event {
         kind: RecordEventKind::ExecutionAbandoned,
         actor: event_actor(actor),
-        payload: json!({ "motivo": reason, "no": no }),
+        payload: json!({ "reason": reason, "no": no }),
     }];
 
     if let Some(key) = idempotency_key {
@@ -441,7 +441,7 @@ fn follow(
                 events.push(Event {
                     kind: RecordEventKind::StepEntered,
                     actor: EventActor::System,
-                    payload: json!({ "etapa": id }),
+                    payload: json!({ "step": id }),
                 });
                 let entered_effects = step_effects(step, &state.data, context);
                 for effect in entered_effects {
@@ -503,7 +503,7 @@ fn follow(
                 events.push(Event {
                     kind: RecordEventKind::DecisionResolved,
                     actor: EventActor::System,
-                    payload: json!({ "decisao": id, "resultado": choice, "destino": branch }),
+                    payload: json!({ "decision": id, "result": choice, "destination": branch }),
                 });
                 destination = branch;
             }
@@ -523,9 +523,9 @@ fn follow(
                     kind: RecordEventKind::ExecutionCompleted,
                     actor: EventActor::System,
                     payload: json!({
-                        "fim": id,
-                        "resultado": result,
-                        "encerra_atendimento": ends_service,
+                        "end": id,
+                        "result": result,
+                        "closes_service": ends_service,
                     }),
                 });
                 return Ok(Outcome {
@@ -551,7 +551,7 @@ fn stop_with_failure(
     events.push(Event {
         kind: RecordEventKind::ExecutionFailed,
         actor: EventActor::System,
-        payload: json!({ "no": state.current_node.id(), "motivo": reason }),
+        payload: json!({ "no": state.current_node.id(), "reason": reason }),
     });
     Outcome {
         ends_service: false,

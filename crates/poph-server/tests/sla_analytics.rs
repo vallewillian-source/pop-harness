@@ -204,8 +204,8 @@ async fn sla_boundaries_order_and_authorization() {
     ] {
         conn.execute("INSERT INTO cases(id,org_id,agent_id,channel,status,opened_at) VALUES (?1,?2,'agent','whatsapp','open',?3)",rusqlite::params![id,owner,opened]).expect("ficha");
     }
-    conn.execute("INSERT INTO case_events(id,org_id,case_id,seq,tipo,actor_kind,created_at) VALUES ('e',?1,'c',1,'ficha_aberta','sistema',70000)",rusqlite::params![org]).expect("event");
-    conn.execute("INSERT INTO flow_executions(id,org_id,case_id,flow_id,revision_id,status,current_node,started_at) VALUES ('r',?1,'a','flow','revision','ativa','review',0)",rusqlite::params![org]).expect("run");
+    conn.execute("INSERT INTO case_events(id,org_id,case_id,seq,kind,actor_kind,created_at) VALUES ('e',?1,'c',1,'case_opened','system',70000)",rusqlite::params![org]).expect("event");
+    conn.execute("INSERT INTO flow_executions(id,org_id,case_id,flow_id,revision_id,status,current_node,started_at) VALUES ('r',?1,'a','flow','revision','active','review',0)",rusqlite::params![org]).expect("run");
     let base = format!("/admin/v1/orgs/{org}/analytics/sla");
     let query = "?to=200000&now=100000&limit=3&age_bounds_minutes=1,2,3";
     let (status, body) = scenario.get(&format!("{base}{query}"), &token).await;

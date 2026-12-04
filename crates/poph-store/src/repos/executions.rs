@@ -219,18 +219,18 @@ impl Executions<'_> {
             .map_err(|error| StoreError::from_write("flow_execution_steps", error))?;
 
             let mut detail = Map::new();
-            detail.insert("fluxo".to_owned(), Json::String(slug));
+            detail.insert("flow".to_owned(), Json::String(slug));
             detail.insert(
-                "etapa".to_owned(),
+                "step".to_owned(),
                 Json::String(state_initial.current_node.clone()),
             );
-            detail.insert("ator".to_owned(), Json::String(actor.as_text().to_owned()));
+            detail.insert("actor".to_owned(), Json::String(actor.as_text().to_owned()));
             if let Some((choice, confidence)) = decision {
                 let mut jev = Map::new();
-                jev.insert("escolha".to_owned(), Json::String(choice));
+                jev.insert("choice".to_owned(), Json::String(choice));
                 if let Some(confidence) = confidence {
                     jev.insert(
-                        "confianca".to_owned(),
+                        "confidence".to_owned(),
                         serde_json::Number::from_f64(confidence)
                             .map(Json::Number)
                             .unwrap_or(Json::Null),
@@ -707,7 +707,7 @@ impl Executions<'_> {
 }
 
 fn event_key(execution: &str, key: &str, index: usize) -> String {
-    format!("fluxo:{execution}:{key}#{index}")
+    format!("flow:{execution}:{key}#{index}")
 }
 
 fn not_found(entity: &'static str, id: &str) -> StoreError {
@@ -750,7 +750,7 @@ fn write_steps(
                         && step_from_payload(&action.payload_json).as_deref() == Some(&step)
                 }) {
                     let actor = action.actor_kind.as_text();
-                    if (actor == "agente" || actor == "atendente")
+                    if (actor == "agent" || actor == "attendant")
                         && !actors.iter().any(|a| a == actor)
                     {
                         actors.push(actor.to_owned());
@@ -909,7 +909,7 @@ fn data_of_step(data_json: &str, no: &str) -> String {
 
 fn step_from_payload(payload_json: &str) -> Option<String> {
     let value: Json = serde_json::from_str(payload_json).ok()?;
-    value.get("etapa")?.as_str().map(str::to_owned)
+    value.get("step")?.as_str().map(str::to_owned)
 }
 
 fn execution_row(row: &Row<'_>) -> rusqlite::Result<Execution> {
@@ -947,7 +947,7 @@ fn step_row(row: &Row<'_>) -> rusqlite::Result<ExecutionStep> {
         data_json: row.get(6)?,
         acting_actors: actors,
         entered_at: row.get(8)?,
-        concluiu_em: row.get(9)?,
+        completed_at: row.get(9)?,
     })
 }
 

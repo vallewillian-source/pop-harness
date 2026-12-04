@@ -1087,9 +1087,9 @@ fn payload_of_channel_entry(
         StoreError::Internal(format!("channel event does not read as JSON: {error}"))
     })?;
     serde_json::to_string(&serde_json::json!({
-        "conversa": conversation,
-        "mensagem": message,
-        "canal": channel,
+        "conversation": conversation,
+        "message": message,
+        "channel": channel,
     }))
     .map_err(|error| StoreError::Internal(format!("inbox payload does not serialize: {error}")))
 }

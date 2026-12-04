@@ -425,7 +425,7 @@ pub async fn apply_action(
     let version = if_match_version(&h, "flow execution")?;
     let Json(data) = body.map_err(|_| {
         ApiError::invalid(
-            "invalid JSON body: use {\"acao\": ..., \"campos\": {...}, \"chave_idempotencia\": ...}",
+            "invalid JSON body: use {\"action\": ..., \"fields\": {...}, \"chave_idempotencia\": ...}",
         )
     })?;
     let key = key_required(&data.idempotency_key)?;

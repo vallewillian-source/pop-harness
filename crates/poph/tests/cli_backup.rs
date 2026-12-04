@@ -128,7 +128,7 @@ fn seed_origin(scenario: &Scenario) {
         "--if-match",
         "1",
         "--config-json",
-        "{\"retencao\":{\"dias\":7}}",
+        "{\"retention\":{\"days\":7}}",
         "--json",
     ]);
     scenario.ok_json(&[
@@ -492,7 +492,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "the field name, without the value"
     );
 
-    let destination = Scenario::with_model("destino", true);
+    let destination = Scenario::with_model("destination", true);
     let import_report = destination.ok_json(&[
         "--offline",
         "backup",

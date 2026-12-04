@@ -56,12 +56,12 @@ fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
 
 fn fake_manifest() -> Value {
     json!({
-        "nome": "Test plugin",
+        "name": "Test plugin",
         "kind": "fake",
-        "versao": "0.1.0-teste",
-        "protocolo": 1,
-        "capacidades": { "text": true },
-        "limites": {},
+        "version": "0.1.0-test",
+        "protocol": 1,
+        "capabilities": { "text": true },
+        "limits": {},
         "configuration": {
             "type": "object",
             "properties": {
@@ -96,9 +96,9 @@ for linha in sys.stdin:
     if not linha:
         continue
     mensagem = json.loads(linha)
-    if mensagem.get("tipo") == "handshake":
-        print(json.dumps({{"tipo": "handshake_ok", "protocolo": 1, "manifesto": manifesto}}), flush=True)
-    elif mensagem.get("tipo") == "encerrar":
+    if mensagem.get("type") == "handshake":
+        print(json.dumps({{"type": "handshake_ok", "protocol": 1, "manifest": manifesto}}), flush=True)
+    elif mensagem.get("type") == "shutdown":
         sys.exit(0)
     # Any other message is ignored: this fake only serves the manifest.
 "#,
@@ -334,7 +334,7 @@ async fn manifest_comes_from_handshake_and_is_cached() {
     };
     assert_eq!(status, reqwest::StatusCode::OK, "{body}");
     assert_eq!(body["kind"], "fake");
-    assert_eq!(body["nome"], "Test plugin");
+    assert_eq!(body["name"], "Test plugin");
     assert_eq!(
         body["configuration"]["required"],
         json!(["remetente"]),
@@ -766,7 +766,7 @@ async fn list_returns_declared_types_and_flags_broken_one() {
     assert_eq!(items[0]["kind"], "fake");
     assert_eq!(items[0]["situation"], "ok");
     assert_eq!(items[0]["name"], "Test plugin");
-    assert_eq!(items[0]["version"], "0.1.0-teste");
+    assert_eq!(items[0]["version"], "0.1.0-test");
     assert!(
         items[0].get("message").is_none(),
         "a plugin ok brings no error sentence: {}",

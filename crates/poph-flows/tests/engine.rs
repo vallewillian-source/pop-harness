@@ -238,7 +238,7 @@ fn action_validates_records_fields_and_advances_for_step_target() {
     );
     assert_eq!(
         result.events[3].payload,
-        json!({ "etapa": "confirmation" }),
+        json!({ "step": "confirmation" }),
         "o evento de entrada diz a step nova"
     );
 }
@@ -795,7 +795,7 @@ fn step_with_two_actors_stays_partial_and_says_who_missing() {
         "step parcial não tem evento de conclusão nem de entrada"
     );
     assert_eq!(
-        result.events[1].payload["parcial"],
+        result.events[1].payload["partial"],
         json!(true),
         "o evento da ação registra que a step ficou parcial"
     );

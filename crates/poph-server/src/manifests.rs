@@ -410,14 +410,14 @@ mod tests {
             "properties": {
                 "canal": {
                     "type": "object",
-                    "properties": { "nome": { "type": "string" } },
-                    "required": ["nome"]
+                    "properties": { "name": { "type": "string" } },
+                    "required": ["name"]
                 }
             }
         });
         let failure = validate_object(&json!({"canal": {}}), &schema, "config_json")
             .expect_err("name is missing");
-        assert_eq!(failure.field, "config_json.canal.nome");
+        assert_eq!(failure.field, "config_json.canal.name");
     }
 
     #[test]

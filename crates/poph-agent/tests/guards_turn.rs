@@ -443,13 +443,13 @@ async fn stage_two_quarantines_tool_output_and_blocks_credit() {
     );
 
     let tools = scenario.turn_tools_json(&summary);
-    let calls = tools["chamadas"].as_array().expect("chamadas registradas");
+    let calls = tools["calls"].as_array().expect("chamadas registradas");
     let credit = calls
         .iter()
-        .find(|call| call["nome"] == "liberar_credito")
+        .find(|call| call["name"] == "liberar_credito")
         .expect("the blocked call is recorded");
-    assert_eq!(credit["estado"], "recusada");
-    assert_eq!(credit["motivo"], "fora_do_turno");
+    assert_eq!(credit["state"], "refused");
+    assert_eq!(credit["reason"], "outside_turn");
 
     assert_eq!(scenario.metrics.guard_quarantines.value(), 1);
     let stored = scenario.turn_jev_json(&summary);
@@ -521,8 +521,8 @@ async fn stage_three_regenerates_once_then_uses_safe_reply() {
     assert_eq!(stored["chamada"]["tokens"], 24);
     let decisions = stored["decisoes"].as_array().expect("decisions");
     assert_eq!(decisions.len(), 2);
-    assert_eq!(decisions[0]["rodada"], 1);
-    assert_eq!(decisions[1]["rodada"], 2);
+    assert_eq!(decisions[0]["round"], 1);
+    assert_eq!(decisions[1]["round"], 2);
 }
 
 #[tokio::test]

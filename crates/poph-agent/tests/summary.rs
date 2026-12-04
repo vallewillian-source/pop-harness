@@ -388,7 +388,7 @@ async fn window_fits_budget_summary_used_turn_next() {
 
 #[tokio::test]
 async fn failure_summary_not_crashes_turn() {
-    let scenario = Scenario::new("falha");
+    let scenario = Scenario::new("failure");
     let conversation = scenario.conversation();
     scenario.history_initial(conversation, 0, 40);
     let trigger = scenario.say(conversation, text(40));

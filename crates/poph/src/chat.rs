@@ -204,7 +204,7 @@ fn run_chat(
                                 "tipo": "end",
                                 "turno": summary.turn.to_string(),
                                 "estado": summary.state.as_text(),
-                                "motivo": summary.end_reason,
+                                "reason": summary.end_reason,
                                 "erro": summary.error,
                                 "tokens_entrada": summary.input_tokens,
                                 "tokens_saida": summary.output_tokens,
@@ -365,7 +365,7 @@ impl TurnObserver for ChatObserver {
             }
             TurnEvent::Tool { name, round } => {
                 if self.json {
-                    println!("{}", json!({"tipo": "tool", "nome": name, "rodada": round}));
+                    println!("{}", json!({"tipo": "tool", "nome": name, "round": round}));
                 } else {
                     eprintln!("\n[tool: {name}]");
                 }

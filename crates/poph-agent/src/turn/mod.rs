@@ -434,7 +434,7 @@ impl GuardTrace {
                     .filter(|step| step.quarantined)
                     .map(|step| json!({
                         "ferramenta": step.tool,
-                        "acao": "quarentena",
+                        "action": "quarentena",
                     }))
                     .collect::<Vec<_>>()
             );
@@ -475,7 +475,7 @@ impl GuardCallTotal {
             "ms": self.ms,
             "tokens": self.tokens,
             "usage": self.usage.to_json(),
-            "falha": self.failure,
+            "failure": self.failure,
         })
     }
 }
@@ -495,13 +495,13 @@ fn stage_decisions(
             "origem": decision.origin.as_text(),
             "confianca": decision.confidence,
             "margem": decision.margin,
-            "motivo": decision.reason,
+            "reason": decision.reason,
             "ms": decision.ms,
             "tokens": decision.tokens,
             "escolha_do_jev": result.raw.get(&decision.id).and_then(|response| response.choice.clone()),
         });
         if let Some(round) = round {
-            value["rodada"] = json!(round);
+            value["round"] = json!(round);
         }
         if let Some(tool) = tool {
             value["ferramenta"] = json!(tool);
@@ -2505,10 +2505,10 @@ impl TurnEngine {
             return;
         };
         match record.get("result").and_then(serde_json::Value::as_str) {
-            Some("iniciou" | "iniciou_sem_bloco") => self.g9_metrics.start.increment(1),
-            Some("nenhum") => self.g9_metrics.none.increment(1),
+            Some("started" | "started_without_block") => self.g9_metrics.start.increment(1),
+            Some("none") => self.g9_metrics.none.increment(1),
             Some("abaixo_do_limiar") => self.g9_metrics.below_threshold.increment(1),
-            Some("fallback" | "falhou" | "nao_iniciou") => self.g9_metrics.fallback.increment(1),
+            Some("fallback" | "failed" | "not_started") => self.g9_metrics.fallback.increment(1),
             _ => {}
         }
     }
@@ -2625,7 +2625,7 @@ impl TurnEngine {
         let department = destination.department;
         let detail = json!({
             "gate": origin.as_text(),
-            "decisao": jev.choice(origin),
+            "decision": jev.choice(origin),
             "confianca": jev.decision(origin).map(|decision| decision.confidence),
             "g1_decisao": jev.choice(IdGate::G1),
             "risco": kind,
@@ -2659,7 +2659,7 @@ impl TurnEngine {
             "departamento": department.map(|dep| dep.to_string()),
             "origem": destination.origin.as_text(),
             "escolha_do_jev": g4_choice,
-            "motivo": destination.reason,
+            "reason": destination.reason,
         });
         self.store.turns().finalise(
             org,
@@ -2761,7 +2761,7 @@ impl TurnEngine {
             "gate": IdGate::G7.as_text(),
             "escolha": jev.choice(IdGate::G7),
             "confianca": jev.decision(IdGate::G7).map(|decision| decision.confidence),
-            "acao": G7Action::DefaultReply.as_text(),
+            "action": G7Action::DefaultReply.as_text(),
         });
         self.store.turns().finalise(
             org,
@@ -2969,7 +2969,7 @@ impl TurnEngine {
                     entity: "turn".to_owned(),
                     entity_id: Some(turn.id.to_string()),
                     detail_json: json!({
-                        "motivo": reason,
+                        "reason": reason,
                         "conversa": conversation.to_string(),
                         "agente": agent.to_string(),
                     })
@@ -3556,7 +3556,7 @@ fn guard_answer_state(
             .collect();
         let transferred = recorded
             .iter()
-            .any(|call| call.name == "transferir" && call.state == "executada");
+            .any(|call| call.name == "transferir" && call.state == "executed");
         state.tool_executions = Some(executions);
         state.transfer_happened = Some(transferred);
     }
@@ -3649,12 +3649,12 @@ fn merge_guard_record(base: &mut serde_json::Value, guard: &serde_json::Value) {
             }
         }
         if call_record
-            .get("falha")
+            .get("failure")
             .is_some_and(serde_json::Value::is_null)
-            && let Some(failure) = guard_call.get("falha")
+            && let Some(failure) = guard_call.get("failure")
             && !failure.is_null()
         {
-            call_record["falha"] = failure.clone();
+            call_record["failure"] = failure.clone();
         }
     }
     if let Some(guard_decisions) = guard.get("decisoes").and_then(serde_json::Value::as_array) {
@@ -3693,13 +3693,13 @@ fn build_jev_record(
     }
     if let Some(value) = record.as_mut() {
         if review.took_place() {
-            value["revisao"] = review.to_json();
+            value["review"] = review.to_json();
         }
         if let Some(flow_value) = flow {
-            value["fluxo"] = flow_value.clone();
+            value["flow"] = flow_value.clone();
         }
     } else if let Some(flow_value) = flow {
-        record = Some(json!({ "fluxo": flow_value }));
+        record = Some(json!({ "flow": flow_value }));
     }
     record.map(|value| value.to_string())
 }
@@ -3786,14 +3786,14 @@ fn retrieved_json(chunks: &[RecoveredPassage], products: &[ProductUsed]) -> Stri
     for chunk in chunks {
         let mut value = serde_json::to_value(chunk).unwrap_or(serde_json::Value::Null);
         if let Some(object) = value.as_object_mut() {
-            object.insert("tipo".to_owned(), json!("trecho"));
+            object.insert("kind".to_owned(), json!("passage"));
         }
         items.push(value);
     }
     for product in products {
         let mut value = serde_json::to_value(product).unwrap_or(serde_json::Value::Null);
         if let Some(object) = value.as_object_mut() {
-            object.insert("tipo".to_owned(), json!("produto"));
+            object.insert("kind".to_owned(), json!("product"));
         }
         items.push(value);
     }
@@ -3806,13 +3806,13 @@ fn is_knowledge_or_product_tool(name: &str) -> bool {
 
 fn timings_json(timings: &TurnTimings, model: &str, reason: Option<&FinishReason>) -> String {
     json!({
-        "fila_ms": timings.queue_ms,
-        "montagem_ms": timings.assembly_ms,
-        "primeiro_texto_ms": timings.first_text_ms,
+        "queue_ms": timings.queue_ms,
+        "assembly_ms": timings.assembly_ms,
+        "first_text_ms": timings.first_text_ms,
         "total_ms": timings.total_ms,
-        "rodadas_ferramenta": timings.tool_rounds,
-        "modelo": model,
-        "motivo_fim": reason.map(finish_reason_text),
+        "tool_rounds": timings.tool_rounds,
+        "model": model,
+        "end_reason": reason.map(finish_reason_text),
     })
     .to_string()
 }

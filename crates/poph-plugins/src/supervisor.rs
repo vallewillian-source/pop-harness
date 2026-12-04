@@ -883,7 +883,7 @@ impl Actor {
                     line,
                 })) if origin == generation => match serde_json::from_str::<PluginMessage>(&line) {
                     Ok(PluginMessage::HandshakeOk {
-                        protocolo: protocol,
+                        protocol,
                         manifest,
                     }) => {
                         if protocol != PROTOCOL_VERSION {

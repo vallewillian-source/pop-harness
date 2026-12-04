@@ -636,7 +636,7 @@ async fn g4_disabled_behaviour_today() {
     assert_eq!(stored["transferencia"]["origem"], "padrao");
     assert_eq!(stored["transferencia"]["departamento"], default.to_string());
     assert_eq!(
-        stored["transferencia"]["motivo"],
+        stored["transferencia"]["reason"],
         serde_json::Value::Null,
         "a disabled G4 does not invent a fallback reason"
     );

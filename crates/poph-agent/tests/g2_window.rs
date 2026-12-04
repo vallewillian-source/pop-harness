@@ -480,7 +480,7 @@ async fn without_judge_window_today() {
 
 #[tokio::test]
 async fn failure_judge_keeps_window_fixed() {
-    let scenario = Scenario::new("falha");
+    let scenario = Scenario::new("failure");
     let conversation = scenario.conversation();
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
@@ -698,6 +698,7 @@ fn window_with_g2_respects_cap_fallback() {
 
 #[derive(Debug, serde::Deserialize)]
 struct CaseSet {
+    #[serde(rename = "estado")]
     state: JevState,
     #[serde(rename = "esperado")]
     expected: String,
@@ -708,6 +709,7 @@ struct CaseSet {
 
 #[derive(Debug, serde::Deserialize)]
 struct ContinuationSet {
+    #[serde(rename = "texto")]
     text: String,
     #[serde(rename = "atraso_ms")]
     delay_ms: u64,

@@ -316,7 +316,7 @@ impl Conversations<'_> {
                 conn, &text_org, &text_id, poph_types::ClosedBy::Agent, &reason, now,
                 metrics.as_ref(),
             )?;
-            let detail = serde_json::json!({"motivo": reason, "ator": "agente"}).to_string();
+            let detail = serde_json::json!({"reason": reason, "actor": "agent"}).to_string();
             conn.execute(
                 "INSERT INTO audit_log (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json, created_at) VALUES (?1, ?2, 'system', ?3, 'close', 'conversation', ?4, ?5, ?6)",
                 params![audit_id, text_org, text_agent, text_id, detail, now],

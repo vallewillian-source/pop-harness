@@ -99,10 +99,10 @@ async fn library_file_becomes_a_send_command() {
                 kind: "file".to_owned(),
                 content_json: serde_json::json!({
                     "blob_ref": format!("{}/{sha256}", scenario.org),
-                    "arquivo_id": "01a1f6a5-cd9b-7000-8000-000000000000",
-                    "nome": "manual.pdf",
+                    "file_id": "01a1f6a5-cd9b-7000-8000-000000000000",
+                    "name": "manual.pdf",
                     "mime": "application/pdf",
-                    "tamanho_bytes": 1234,
+                    "size_bytes": 1234,
                     "sha256": sha256,
                 })
                 .to_string(),

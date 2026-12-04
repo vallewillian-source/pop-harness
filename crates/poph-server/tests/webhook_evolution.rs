@@ -699,7 +699,7 @@ async fn expired_media_keeps_message_text() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn recording_failure_gives_503_and_later_redelivery_enters_whole() {
-    let c = Scenario::new("falha").await;
+    let c = Scenario::new("failure").await;
 
     {
         let connection =
@@ -1258,7 +1258,7 @@ async fn echo_of_own_send_is_discarded() {
                 "INSERT INTO outbox
                     (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
                      attempts, created_at, sent_at, external_message_id)
-                 VALUES ('out-eco-1', ?1, ?2, 'turno-eco-1', 0, 'text', '{\"texto\":\"oi\"}',
+                 VALUES ('out-eco-1', ?1, ?2, 'turno-eco-1', 0, 'text', '{\"text\":\"oi\"}',
                      'sent', 1, 1795177000000, 1795177000000, 'EVO-ECO-1')",
                 rusqlite::params![c.org.to_string(), &conversation],
             )

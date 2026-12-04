@@ -39,6 +39,7 @@ impl JevRole {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProductCandidate {
     pub id: String,
+    #[serde(rename = "nome")]
     pub name: String,
     #[serde(default, rename = "detalhe")]
     pub detail: String,
@@ -47,6 +48,7 @@ pub struct ProductCandidate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JevFlow {
     pub id: String,
+    #[serde(rename = "nome")]
     pub name: String,
     #[serde(default, rename = "quando")]
     pub when: String,
@@ -60,6 +62,7 @@ pub struct JevFlow {
 pub struct JevMessage {
     #[serde(rename = "papel")]
     pub role: JevRole,
+    #[serde(rename = "texto")]
     pub text: String,
 }
 
@@ -110,7 +113,7 @@ pub struct GuardToolExecution {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JevState {
-    #[serde(default)]
+    #[serde(default, rename = "canal")]
     pub channel: String,
     #[serde(default, rename = "mensagens")]
     pub messages: Vec<JevMessage>,
@@ -422,7 +425,7 @@ mod guard_tests {
             tool_executions: Some(vec![
                 GuardToolExecution {
                     name: "consulta".to_owned(),
-                    status: "executada".to_owned(),
+                    status: "executed".to_owned(),
                     reason: None,
                     result: Some(text),
                 };

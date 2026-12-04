@@ -20,13 +20,13 @@ pub fn days_of_org(org: &str, config_json: &str, default_days: u32) -> Result<u3
     let Some(root) = value.as_object() else {
         return Err(error("the configuration is not a JSON object".to_owned()));
     };
-    let Some(retention) = root.get("retencao") else {
+    let Some(retention) = root.get("retention") else {
         return Ok(default_days);
     };
     let Some(retention) = retention.as_object() else {
         return Err(error("`retention` must be an object".to_owned()));
     };
-    let Some(days) = retention.get("dias") else {
+    let Some(days) = retention.get("days") else {
         return Ok(default_days);
     };
     if let Some(negative) = days.as_i64().filter(|n| *n < 0) {
@@ -65,30 +65,30 @@ mod tests {
         assert_eq!(days_of_org(ORG, "{}", 30), Ok(30));
         assert_eq!(days_of_org(ORG, "", 30), Ok(30));
         assert_eq!(days_of_org(ORG, r#"{"limites":{}}"#, 30), Ok(30));
-        assert_eq!(days_of_org(ORG, r#"{"retencao":{}}"#, 30), Ok(30));
+        assert_eq!(days_of_org(ORG, r#"{"retention":{}}"#, 30), Ok(30));
     }
 
     #[test]
     fn zero_means_never_delete() {
-        assert_eq!(days_of_org(ORG, r#"{"retencao":{"dias":0}}"#, 30), Ok(0));
+        assert_eq!(days_of_org(ORG, r#"{"retention":{"days":0}}"#, 30), Ok(0));
     }
 
     #[test]
     fn explicit_value_beats_default() {
-        assert_eq!(days_of_org(ORG, r#"{"retencao":{"dias":90}}"#, 30), Ok(90));
+        assert_eq!(days_of_org(ORG, r#"{"retention":{"days":90}}"#, 30), Ok(90));
     }
 
     #[test]
     fn invalid_value_is_error_never_deletes_all() {
         for bad in [
-            r#"{"retencao":{"dias":-1}}"#,
-            r#"{"retencao":{"dias":"30"}}"#,
-            r#"{"retencao":{"dias":30.5}}"#,
-            r#"{"retencao":{"dias":null}}"#,
-            r#"{"retencao":{"dias":99999}}"#,
-            r#"{"retencao":"30"}"#,
+            r#"{"retention":{"days":-1}}"#,
+            r#"{"retention":{"days":"30"}}"#,
+            r#"{"retention":{"days":30.5}}"#,
+            r#"{"retention":{"days":null}}"#,
+            r#"{"retention":{"days":99999}}"#,
+            r#"{"retention":"30"}"#,
             r#"[1,2]"#,
-            r#"{"retencao":"#,
+            r#"{"retention":"#,
         ] {
             let result = days_of_org(ORG, bad, 30);
             assert!(
@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn negative_message_is_readable() {
-        let error = days_of_org(ORG, r#"{"retencao":{"dias":-7}}"#, 30).unwrap_err();
+        let error = days_of_org(ORG, r#"{"retention":{"days":-7}}"#, 30).unwrap_err();
         let text = error.to_string();
         assert!(text.contains("cannot be negative"), "{text}");
         assert!(text.contains("Nothing was deleted"), "{text}");

@@ -707,7 +707,7 @@ pub struct ExecutionStep {
     pub data_json: String,
     pub acting_actors: Vec<ActionActor>,
     pub entered_at: i64,
-    pub concluiu_em: Option<i64>,
+    pub completed_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -304,7 +304,7 @@ fn administrative_transfer_marks_transferred_and_audits_reason() {
             conversation,
             None,
             Some("admin".to_owned()),
-            r#"{"motivo":"routine"}"#.to_owned(),
+            r#"{"reason":"routine"}"#.to_owned(),
         )
         .expect("transfere");
     assert_eq!(later.status, ConversationStatus::Transferred);
@@ -319,5 +319,5 @@ fn administrative_transfer_marks_transferred_and_audits_reason() {
         .find(|registration| registration.action == "transfer")
         .expect("the transfer is audited");
     assert_eq!(registration.actor_id.as_deref(), Some("admin"));
-    assert_eq!(registration.detail_json, r#"{"motivo":"routine"}"#);
+    assert_eq!(registration.detail_json, r#"{"reason":"routine"}"#);
 }

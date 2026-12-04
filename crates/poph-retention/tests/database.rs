@@ -477,7 +477,7 @@ fn sweeps_only_the_expired_with_exact_counts() {
 fn zero_retention_deletes_nothing_even_with_ten_year_old_data() {
     let scenario = Scenario::new();
     let c = scenario.connection();
-    let org = seed(&c, "guarded", r#"{"retencao":{"dias":0}}"#, 3650);
+    let org = seed(&c, "guarded", r#"{"retention":{"days":0}}"#, 3650);
     let before = snapshot(&c, &org, ORG_TABLES);
 
     let report =
@@ -611,7 +611,7 @@ fn isolation_between_orgs_in_a_global_sweep() {
     let scenario = Scenario::new();
     let c = scenario.connection();
     let ok = seed(&c, "ok", "{}", 40);
-    let bad = seed(&c, "bad", r#"{"retencao":{"dias":-5}}"#, 40);
+    let bad = seed(&c, "bad", r#"{"retention":{"days":-5}}"#, 40);
     let before_bad = snapshot(&c, &bad, ORG_TABLES);
 
     let report = run_all(&scenario.warehouse(), &options_for(30, false)).expect("global sweep");
@@ -868,7 +868,7 @@ fn case_execution_step_event_and_effect_survive_the_sweep() {
                 inbound_effects: vec![TransitionEffect {
                     key: "inbound/0".to_owned(),
                     kind: "message_to_customer".to_owned(),
-                    payload_json: "{\"texto\":\"hello\"}".to_owned(),
+                    payload_json: "{\"text\":\"hello\"}".to_owned(),
                 }],
                 idempotency_key: None,
             },

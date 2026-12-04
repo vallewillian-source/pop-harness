@@ -41,7 +41,7 @@ fn serve() -> i32 {
             HostMessage::Handshake(handshake) => {
                 if handshake.protocol != PROTOCOL_VERSION {
                     respond(&PluginMessage::Error {
-                        code: "protocolo_incompativel".to_owned(),
+                        code: "incompatible_protocol".to_owned(),
                         message: format!(
                             "the echo speaks version {PROTOCOL_VERSION} and the host spoke {}",
                             handshake.protocol
@@ -53,7 +53,7 @@ fn serve() -> i32 {
                 echo.integration = Some(handshake.integration);
                 let _ = &handshake.secrets;
                 respond(&PluginMessage::HandshakeOk {
-                    protocolo: PROTOCOL_VERSION,
+                    protocol: PROTOCOL_VERSION,
                     manifest: manifest(),
                 });
             }

@@ -150,7 +150,7 @@ fn happy_recording_writes_message_output_passage_and_audit() {
     assert_eq!(output.kind, "text");
     let content: serde_json::Value =
         serde_json::from_str(&output.content_json).expect("payload is JSON");
-    assert_eq!(content["texto"], "*[Ana]*:\nhi, I am Ana");
+    assert_eq!(content["text"], "*[Ana]*:\nhi, I am Ana");
 
     assert!(just_transferred);
     let later = store
@@ -573,12 +573,12 @@ fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
     let payload: serde_json::Value =
         serde_json::from_str(&recording.output.content_json).expect("payload in JSON");
     assert_eq!(payload["blob_ref"], "org/sha");
-    assert_eq!(payload["nome"], "report.pdf");
+    assert_eq!(payload["name"], "report.pdf");
     assert_eq!(payload["mime"], "application/pdf");
-    assert_eq!(payload["tamanho_bytes"], 1_024);
+    assert_eq!(payload["size_bytes"], 1_024);
     assert_eq!(payload["sha256"], "a".repeat(64));
-    assert_eq!(payload["legenda"], "**[Ana]**");
-    assert_eq!(payload["arquivo_id"], attachments[0].id.to_string());
+    assert_eq!(payload["caption"], "**[Ana]**");
+    assert_eq!(payload["file_id"], attachments[0].id.to_string());
 
     assert!(recording.just_transferred);
     let conversation_read = store

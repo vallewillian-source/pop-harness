@@ -141,26 +141,26 @@ fn show_settings(
                 Ok(days) => json!({
                     "org_id": org.id.to_string(),
                     "slug": org.slug,
-                    "dias": days,
-                    "origem": if has_org_override { "org" } else { "padrao" },
-                    "erro": Value::Null,
+                    "days": days,
+                    "source": if has_org_override { "org" } else { "default" },
+                    "error": Value::Null,
                 }),
                 Err(error) => json!({
                     "org_id": org.id.to_string(),
                     "slug": org.slug,
-                    "dias": Value::Null,
-                    "origem": if has_org_override { "org" } else { "padrao" },
-                    "erro": error.to_string(),
+                    "days": Value::Null,
+                    "source": if has_org_override { "org" } else { "default" },
+                    "error": error.to_string(),
                 }),
             }
         })
         .collect();
-    let has_error = rows.iter().any(|row| !row["erro"].is_null());
+    let has_error = rows.iter().any(|row| !row["error"].is_null());
 
     if args.json {
         print_json(&json!({
             "report_version": REPORT_VERSION,
-            "padrao_dias": default_days,
+            "default_days": default_days,
             "orgs": rows,
         }));
     } else {
@@ -176,7 +176,7 @@ fn show_settings(
 fn has_retention_override(config_json: &str) -> bool {
     serde_json::from_str::<Value>(config_json)
         .ok()
-        .and_then(|value| value.get("retencao")?.get("dias").cloned())
+        .and_then(|value| value.get("retention")?.get("days").cloned())
         .is_some()
 }
 
@@ -264,17 +264,17 @@ fn print_show(default_days: u32, rows: &[Value]) {
     }
     for row in rows {
         let slug = row["slug"].as_str().unwrap_or("?");
-        if let Some(error) = row["erro"].as_str() {
+        if let Some(error) = row["error"].as_str() {
             println!("Org {slug}: invalid configuration. {error}");
             continue;
         }
-        let days = row["dias"].as_u64().unwrap_or(0);
+        let days = row["days"].as_u64().unwrap_or(0);
         let text = if days == 0 {
             "never delete".to_owned()
         } else {
             format!("{days} days")
         };
-        let source = if row["origem"] == "org" {
+        let source = if row["source"] == "org" {
             "set in the org"
         } else {
             "instance default"

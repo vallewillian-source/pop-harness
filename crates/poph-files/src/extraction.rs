@@ -111,7 +111,7 @@ fn parse_output(output: &[u8]) -> Result<Extracted, FileError> {
         return Err(FileError::Reading(reason.to_owned()));
     }
     let text = value
-        .get("texto")
+        .get("text")
         .and_then(Value::as_str)
         .ok_or_else(|| FileError::Reading("the reader returned no text".to_owned()))?
         .to_owned();
@@ -120,6 +120,6 @@ fn parse_output(output: &[u8]) -> Result<Extracted, FileError> {
         text,
         characters,
         peak_memory_kb: value.get("pico_memoria_kb").and_then(Value::as_u64),
-        duration_ms: value.get("duracao_ms").and_then(Value::as_u64),
+        duration_ms: value.get("duration_ms").and_then(Value::as_u64),
     })
 }

@@ -291,7 +291,7 @@ fn migration_creates_two_tables_with_combined_indexes() {
         "case_id",
         "execution_id",
         "seq",
-        "tipo",
+        "kind",
         "actor_kind",
         "actor_ref",
         "payload_json",
@@ -535,7 +535,7 @@ fn database_refuses_case_with_incoherent_status_and_closing() {
     };
 
     assert!(
-        inserir("closed", None, Some("agente")).is_err(),
+        inserir("closed", None, Some("agent")).is_err(),
         "closed without a closing instant"
     );
     assert!(
@@ -543,7 +543,7 @@ fn database_refuses_case_with_incoherent_status_and_closing() {
         "closed without a closing author"
     );
     assert!(
-        inserir("open", Some(10), Some("agente")).is_err(),
+        inserir("open", Some(10), Some("agent")).is_err(),
         "open with a closing"
     );
     assert!(
@@ -555,7 +555,7 @@ fn database_refuses_case_with_incoherent_status_and_closing() {
         "author outside the list"
     );
     assert!(
-        inserir("closed", Some(10), Some("migracao")).is_ok(),
+        inserir("closed", Some(10), Some("migration")).is_ok(),
         "the coherent pair is accepted"
     );
 }
@@ -575,7 +575,7 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
     let event = |case: &str, seq: i64, kind: &str, actor: &str, key: Option<&str>| {
         conn.execute(
             "INSERT INTO case_events
-                (id, org_id, case_id, seq, tipo, actor_kind, idempotency_key, created_at)
+                (id, org_id, case_id, seq, kind, actor_kind, idempotency_key, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
             rusqlite::params![
                 uuid::Uuid::now_v7().to_string(),
@@ -601,31 +601,31 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
         }
     }
     assert!(
-        event(&case, seq, "invented_kind", "sistema", None).is_err(),
+        event(&case, seq, "invented_kind", "system", None).is_err(),
         "kind outside the list must be refused"
     );
     assert!(
-        event(&case, seq + 1, "ficha_aberta", "operator", None).is_err(),
+        event(&case, seq + 1, "case_opened", "operator", None).is_err(),
         "actor outside the list must be refused"
     );
     assert!(
-        event(&case, seq + 2, "ficha_aberta", "customer", None).is_err(),
+        event(&case, seq + 2, "case_opened", "customer", None).is_err(),
         "the customer does not sign a case event"
     );
 
     let repeated_value = seq - 1;
     assert!(
-        event(&case, repeated_value, "ficha_aberta", "sistema", None).is_err(),
+        event(&case, repeated_value, "case_opened", "system", None).is_err(),
         "a repeated seq in the same case must be refused"
     );
 
-    assert!(event(&case, seq + 10, "ficha_aberta", "sistema", Some("k1")).is_ok());
+    assert!(event(&case, seq + 10, "case_opened", "system", Some("k1")).is_ok());
     assert!(
-        event(&case, seq + 11, "ficha_aberta", "sistema", Some("k1")).is_err(),
+        event(&case, seq + 11, "case_opened", "system", Some("k1")).is_err(),
         "a repeated idempotency key must be refused"
     );
-    assert!(event(&case, seq + 12, "ficha_aberta", "sistema", None).is_ok());
-    assert!(event(&case, seq + 13, "ficha_aberta", "sistema", None).is_ok());
+    assert!(event(&case, seq + 12, "case_opened", "system", None).is_ok());
+    assert!(event(&case, seq + 13, "case_opened", "system", None).is_ok());
 
     let other_org: String = conn
         .query_row(
@@ -636,8 +636,8 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
         .expect("second org");
     let error = conn
         .execute(
-            "INSERT INTO case_events (id, org_id, case_id, seq, tipo, actor_kind, created_at)
-             VALUES (?1, ?2, ?3, 9000, 'ficha_aberta', 'sistema', 1)",
+            "INSERT INTO case_events (id, org_id, case_id, seq, kind, actor_kind, created_at)
+             VALUES (?1, ?2, ?3, 9000, 'case_opened', 'system', 1)",
             rusqlite::params![uuid::Uuid::now_v7().to_string(), other_org, case],
         )
         .expect_err("an event crossing orgs must be refused by the database");
@@ -655,8 +655,8 @@ fn events_survive_case_and_disappear_with_it() {
     let conn = connection(&database.harness());
     let case = case_of_conversation(&conn, database.id("open"));
     conn.execute(
-        "INSERT INTO case_events (id, org_id, case_id, seq, tipo, actor_kind, created_at)
-         SELECT ?1, org_id, id, 1, 'ficha_aberta', 'sistema', 1 FROM cases WHERE id = ?2",
+        "INSERT INTO case_events (id, org_id, case_id, seq, kind, actor_kind, created_at)
+         SELECT ?1, org_id, id, 1, 'case_opened', 'system', 1 FROM cases WHERE id = ?2",
         rusqlite::params![uuid::Uuid::now_v7().to_string(), case.id],
     )
     .expect("event");

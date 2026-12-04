@@ -4072,13 +4072,13 @@ async fn library_cli_api_lookup_and_delete_parity() {
         .await;
     assert_eq!(status, StatusCode::OK);
     for (cli_field, api_field) in [
-        ("nome", "name"),
-        ("descricao", "description"),
+        ("name", "name"),
+        ("description", "description"),
         ("mime", "mime"),
-        ("tamanho_bytes", "size_bytes"),
+        ("size_bytes", "size_bytes"),
         ("sha256", "sha256"),
     ] {
-        assert_eq!(shown_cli["arquivo"][cli_field], shown_api[api_field]);
+        assert_eq!(shown_cli["file"][cli_field], shown_api[api_field]);
     }
     cli(&["delete", &aid, "--agent", &agent_id, "--json"]);
     let (status, resp) = c
@@ -4179,14 +4179,14 @@ async fn library_cli_api_upload_parity() {
     assert_eq!(status, StatusCode::CREATED, "{via_api}");
 
     for (cli_field, api_field) in [
-        ("nome", "name"),
-        ("descricao", "description"),
+        ("name", "name"),
+        ("description", "description"),
         ("mime", "mime"),
-        ("tamanho_bytes", "size_bytes"),
+        ("size_bytes", "size_bytes"),
         ("sha256", "sha256"),
     ] {
         assert_eq!(
-            via_cli["arquivo"][cli_field], via_api[api_field],
+            via_cli["file"][cli_field], via_api[api_field],
             "field `{cli_field}` differs between CLI and API"
         );
     }

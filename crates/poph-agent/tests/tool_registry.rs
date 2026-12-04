@@ -269,7 +269,7 @@ fn record_query_base_cart() -> DefaultRegistry {
 
 #[tokio::test]
 async fn call_executed_records_arguments_result_duration_round() {
-    let scenario = Scenario::new("executada", &["consultar_base"]);
+    let scenario = Scenario::new("executed", &["consultar_base"]);
     let (engine, _) = scenario.engine(
         vec![
             call(
@@ -285,26 +285,26 @@ async fn call_executed_records_arguments_result_duration_round() {
     );
 
     let registration = scenario.execute(&engine, "what is the deadline?").await;
-    assert_eq!(registration["nomes"], serde_json::json!(["consultar_base"]));
-    let calls = registration["chamadas"].as_array().expect("list of calls");
+    assert_eq!(registration["names"], serde_json::json!(["consultar_base"]));
+    let calls = registration["calls"].as_array().expect("list of calls");
     assert_eq!(calls.len(), 1);
     let item = &calls[0];
-    assert_eq!(item["nome"], "consultar_base");
-    assert_eq!(item["estado"], "executada");
-    assert!(item["motivo"].is_null(), "finished has no reason");
-    assert_eq!(item["rodada"], 0);
-    assert_eq!(item["ordem"], 1);
+    assert_eq!(item["name"], "consultar_base");
+    assert_eq!(item["state"], "executed");
+    assert!(item["reason"].is_null(), "finished has no reason");
+    assert_eq!(item["round"], 0);
+    assert_eq!(item["order"], 1);
     assert!(
-        item["duracao_ms"].as_u64().expect("duration") >= 5,
+        item["duration_ms"].as_u64().expect("duration") >= 5,
         "the duration measures the execution: {item}"
     );
     assert!(
-        item["argumentos"]
+        item["arguments"]
             .as_str()
-            .expect("argumentos")
+            .expect("arguments")
             .contains("delivery deadline")
     );
-    assert_eq!(item["resultado"], "Deadline of 5 business days.");
+    assert_eq!(item["result"], "Deadline of 5 business days.");
 }
 
 #[tokio::test]
@@ -322,12 +322,12 @@ async fn tool_not_enabled_records_refusal_model_receives_error() {
     );
 
     let registration = scenario.execute(&engine, "adds to the cart").await;
-    let calls = registration["chamadas"].as_array().expect("list of calls");
+    let calls = registration["calls"].as_array().expect("list of calls");
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0]["estado"], "recusada");
-    assert_eq!(calls[0]["motivo"], REASON_NOT_ENABLED);
-    assert_eq!(calls[0]["duracao_ms"], 0);
-    assert_eq!(registration["nomes"], serde_json::json!(["cart_add_item"]));
+    assert_eq!(calls[0]["state"], "refused");
+    assert_eq!(calls[0]["reason"], REASON_NOT_ENABLED);
+    assert_eq!(calls[0]["duration_ms"], 0);
+    assert_eq!(registration["names"], serde_json::json!(["cart_add_item"]));
 
     let requests = fake.received();
     assert_eq!(requests.len(), 2);
@@ -347,7 +347,7 @@ async fn tool_not_enabled_records_refusal_model_receives_error() {
 
 #[tokio::test]
 async fn tool_unknown_records_refusal_with_reason_own() {
-    let scenario = Scenario::new("desconhecida", &["cart_add_item"]);
+    let scenario = Scenario::new("unknown", &["cart_add_item"]);
     let (engine, _) = scenario.engine(
         vec![
             call("cart_add_item", serde_json::json!({"produto_id": "x"})),
@@ -357,10 +357,10 @@ async fn tool_unknown_records_refusal_with_reason_own() {
     );
 
     let registration = scenario.execute(&engine, "adds to the cart").await;
-    let calls = registration["chamadas"].as_array().expect("list of calls");
+    let calls = registration["calls"].as_array().expect("list of calls");
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0]["estado"], "recusada");
-    assert_eq!(calls[0]["motivo"], REASON_UNKNOWN);
+    assert_eq!(calls[0]["state"], "refused");
+    assert_eq!(calls[0]["reason"], REASON_UNKNOWN);
 }
 
 #[tokio::test]
@@ -377,13 +377,13 @@ async fn error_argument_tool_becomes_reason_argument_invalid() {
     );
 
     let registration = scenario.execute(&engine, "consulta").await;
-    let calls = registration["chamadas"].as_array().expect("list of calls");
-    assert_eq!(calls[0]["estado"], "recusada");
-    assert_eq!(calls[0]["motivo"], "argumento_invalido");
+    let calls = registration["calls"].as_array().expect("list of calls");
+    assert_eq!(calls[0]["state"], "refused");
+    assert_eq!(calls[0]["reason"], "argument_invalid");
     assert!(
-        calls[0]["resultado"]
+        calls[0]["result"]
             .as_str()
-            .expect("resultado")
+            .expect("result")
             .contains("required")
     );
 }
@@ -405,9 +405,9 @@ async fn arguments_result_respect_cap_size() {
     );
 
     let registration = scenario.execute(&engine, "consulta grande").await;
-    let calls = registration["chamadas"].as_array().expect("list of calls");
-    let arguments = calls[0]["argumentos"].as_str().expect("argumentos");
-    let result = calls[0]["resultado"].as_str().expect("resultado");
+    let calls = registration["calls"].as_array().expect("list of calls");
+    let arguments = calls[0]["arguments"].as_str().expect("arguments");
+    let result = calls[0]["result"].as_str().expect("result");
     assert!(arguments.ends_with(MARK_OF_CUTOFF), "argumentos cortados");
     assert!(result.ends_with(MARK_OF_CUTOFF), "resultado cortado");
     assert_eq!(
@@ -457,6 +457,6 @@ async fn turn_without_tool_records_list_calls_empty() {
     );
 
     let registration = scenario.execute(&engine, "oi").await;
-    assert_eq!(registration["nomes"], serde_json::json!([]));
-    assert_eq!(registration["chamadas"], serde_json::json!([]));
+    assert_eq!(registration["names"], serde_json::json!([]));
+    assert_eq!(registration["calls"], serde_json::json!([]));
 }

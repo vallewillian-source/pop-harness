@@ -382,12 +382,12 @@ impl Messages<'_> {
         let attachment_id = AttachmentId::generate();
         let payload = serde_json::json!({
             "blob_ref": file.blob_path,
-            "arquivo_id": attachment_id.to_string(),
-            "nome": file.name,
+            "file_id": attachment_id.to_string(),
+            "name": file.name,
             "mime": file.mime,
-            "tamanho_bytes": file.size_bytes,
+            "size_bytes": file.size_bytes,
             "sha256": file.sha256,
-            "legenda": file.caption,
+            "caption": file.caption,
         })
         .to_string();
         let attachment = NewChannelAttachment {

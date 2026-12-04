@@ -156,7 +156,7 @@ impl Scenario {
                     turn_id: turn,
                     seq: 0,
                     kind: "text".to_owned(),
-                    content_json: serde_json::json!({"texto": text}).to_string(),
+                    content_json: serde_json::json!({"text": text}).to_string(),
                 },
             )
             .expect("enqueue the text")

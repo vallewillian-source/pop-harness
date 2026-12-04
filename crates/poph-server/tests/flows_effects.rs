@@ -541,7 +541,7 @@ async fn customer_message_reaches_customer_once() {
     assert_eq!(items.len(), 1, "um item na outbox");
     assert_eq!(items[0].conversation_id, scenario.conversation);
     assert_eq!(
-        serde_json::from_str::<Value>(&items[0].content_json).expect("payload")["texto"],
+        serde_json::from_str::<Value>(&items[0].content_json).expect("payload")["text"],
         "We received your order!"
     );
 
@@ -668,7 +668,7 @@ async fn crash_between_enqueue_and_confirm_resends_and_accepts_duplicate() {
                 turn_id: poph_types::TurnId::generate(),
                 seq: 0,
                 kind: "text".to_owned(),
-                content_json: json!({"texto": "Bem-vindo!"}).to_string(),
+                content_json: json!({"text": "Bem-vindo!"}).to_string(),
             },
         )
         .expect("enfileira a mensagem");

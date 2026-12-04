@@ -425,7 +425,7 @@ async fn g5_chooses_product_skips_tool() {
     let (chunks_json, jev_json) = turns_json(&scenario);
     assert!(chunks_json.contains(&cheap), "{chunks_json}");
     assert!(
-        chunks_json.contains("\"tipo\":\"produto\""),
+        chunks_json.contains("\"kind\":\"product\""),
         "{chunks_json}"
     );
     assert!(jev_json.contains("\"gate\":\"g5\""), "{jev_json}");

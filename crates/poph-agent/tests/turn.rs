@@ -350,16 +350,16 @@ async fn five_messages_record_stream_messages_turn() {
         let times: serde_json::Value =
             serde_json::from_str(&turn.times_json).expect("tempos em JSON");
         for key in [
-            "fila_ms",
-            "montagem_ms",
-            "primeiro_texto_ms",
+            "queue_ms",
+            "assembly_ms",
+            "first_text_ms",
             "total_ms",
-            "rodadas_ferramenta",
+            "tool_rounds",
         ] {
             assert!(times.get(key).is_some(), "falta `{key}`: {times}");
         }
-        assert_eq!(times["modelo"], "gemini-3.8-flash-tiered");
-        assert_eq!(times["motivo_fim"], "completed");
+        assert_eq!(times["model"], "gemini-3.8-flash-tiered");
+        assert_eq!(times["end_reason"], "completed");
     }
 
     let output = scenario
@@ -370,7 +370,7 @@ async fn five_messages_record_stream_messages_turn() {
     assert_eq!(output.len(), 5);
     assert_eq!(
         output[0].content_json,
-        serde_json::json!({"texto": "resposta 1"}).to_string()
+        serde_json::json!({"text": "resposta 1"}).to_string()
     );
 }
 
@@ -1245,7 +1245,7 @@ async fn flow_complete_inbox_until_outbox_delivers_reply() {
     assert_eq!(sent.len(), 1);
     assert_eq!(
         sent[0].content_json,
-        serde_json::json!({"texto": "claro, posso ajudar"}).to_string()
+        serde_json::json!({"text": "claro, posso ajudar"}).to_string()
     );
     assert_eq!(
         sent[0].conversation_id, scenario.conversation,

@@ -248,7 +248,7 @@ fn enqueue_text(flow: &Flow, scenario: &Scenario, turn: TurnId, seq: u32) -> Out
                 turn_id: turn,
                 seq,
                 kind: "text".to_owned(),
-                content_json: format!("{{\"texto\":\"resposta {seq}\"}}"),
+                content_json: format!("{{\"text\":\"resposta {seq}\"}}"),
             },
         )
         .expect("enqueues the output");
@@ -525,7 +525,7 @@ fn child_stays_sending_locks() {
                 turn_id: turn,
                 seq: 0,
                 kind: "text".to_owned(),
-                content_json: "{\"texto\":\"resposta\"}".to_owned(),
+                content_json: "{\"text\":\"resposta\"}".to_owned(),
             },
         )
         .expect("enfileira");
@@ -702,7 +702,7 @@ async fn output_idempotent_by_turn_sequence() {
                 turn_id: turn,
                 seq: 0,
                 kind: "text".to_owned(),
-                content_json: "{\"texto\":\"other\"}".to_owned(),
+                content_json: "{\"text\":\"other\"}".to_owned(),
             },
         )
         .expect("enfileira de novo");
@@ -711,7 +711,7 @@ async fn output_idempotent_by_turn_sequence() {
         "the same key does not duplicate the row"
     );
     assert_eq!(
-        second_one.content_json, "{\"texto\":\"resposta 0\"}",
+        second_one.content_json, "{\"text\":\"resposta 0\"}",
         "the original content is preserved"
     );
 }

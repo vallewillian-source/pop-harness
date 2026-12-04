@@ -279,7 +279,7 @@ fn abstention_shows_choice_and_reason() {
         serde_json::Value::Null
     );
     assert!(
-        value["relatorio"]["detalhes"][0]["motivo"]
+        value["relatorio"]["detalhes"][0]["reason"]
             .as_str()
             .unwrap_or_default()
             .contains("below the threshold")

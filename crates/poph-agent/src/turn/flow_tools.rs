@@ -63,13 +63,13 @@ impl InternalTool for CloseService {
         "Closes the service when it is complete. Write the farewell in your reply; this tool does not send a message."
     }
     fn parameters(&self) -> Value {
-        serde_json::json!({"type":"object", "properties":{"motivo":{"type":"string"}},
-            "required":["motivo"], "additionalProperties":false})
+        serde_json::json!({"type":"object", "properties":{"reason":{"type":"string"}},
+            "required":["reason"], "additionalProperties":false})
     }
     fn run(&self, context: ToolContext, arguments: Value) -> ToolFuture {
         let store = Arc::clone(&self.0);
         Box::pin(async move {
-            let reason = text_required(&arguments, "motivo")?;
+            let reason = text_required(&arguments, "reason")?;
             match store.conversations().close_by_agent(
                 context.org,
                 context.conversation,
@@ -102,11 +102,11 @@ impl InternalTool for RunAction {
         serde_json::json!({
             "type": "object",
             "properties": {
-                "acao": {
+                "action": {
                     "type": "string",
                     "description": "Action id, exactly as it appears in `Actions in this step` in the flow block."
                 },
-                "campos": {
+                "fields": {
                     "type": "object",
                     "description": "Fields of the step that the customer gave in this message, in the format {\"campo\": \"value\"}."
                 },
@@ -115,7 +115,7 @@ impl InternalTool for RunAction {
                     "description": "Optional. Repeating the same key returns the same outcome without storing it again. Without it, the key is derived from the action itself."
                 }
             },
-            "required": ["acao"],
+            "required": ["action"],
             "additionalProperties": false
         })
     }
@@ -128,7 +128,7 @@ impl InternalTool for RunAction {
 
 impl FlowTurn {
     fn run_action(&self, context: ToolContext, arguments: Value) -> Result<String, String> {
-        let action = text_required(&arguments, "acao")?;
+        let action = text_required(&arguments, "action")?;
         let fields = fields_argument(&arguments)?;
         let informed = key_optional(&arguments)?;
         let (case, execution) = self.case_execution(&context)?;
@@ -259,7 +259,7 @@ impl InternalTool for Abandon {
         serde_json::json!({
             "type": "object",
             "properties": {
-                "motivo": {
+                "reason": {
                     "type": "string",
                     "description": "Why the flow is being abandoned, in a few words."
                 },
@@ -268,7 +268,7 @@ impl InternalTool for Abandon {
                     "description": "Optional. Repeating the same key does not repeat the abandonment event."
                 }
             },
-            "required": ["motivo"],
+            "required": ["reason"],
             "additionalProperties": false
         })
     }
@@ -281,7 +281,7 @@ impl InternalTool for Abandon {
 
 impl FlowTurn {
     fn run_abandono(&self, context: ToolContext, arguments: Value) -> Result<String, String> {
-        let reason = text_required(&arguments, "motivo")?;
+        let reason = text_required(&arguments, "reason")?;
         let informed = key_optional(&arguments)?;
         let (_case, execution) = self.case_execution(&context)?;
         let key = informed.unwrap_or_else(|| {
@@ -576,7 +576,7 @@ fn text_required(arguments: &Value, field: &str) -> Result<String, String> {
 }
 
 fn fields_argument(arguments: &Value) -> Result<Map<String, Value>, String> {
-    match arguments.get("campos") {
+    match arguments.get("fields") {
         None | Some(Value::Null) => Ok(Map::new()),
         Some(Value::Object(map)) => Ok(map.clone()),
         Some(_) => {

@@ -40,9 +40,9 @@ step(
     id = "collect",
     name = "Collection",
     actors = ["agent", "attendant"],
-    fields = [field("nome", "Name", required = True)],
+    fields = [field("name", "Name", required = True)],
     actions = [
-        action("registrar", "Record", actor = "agent", requires = ["nome"], goes_to = "revisao"),
+        action("registrar", "Record", actor = "agent", requires = ["name"], goes_to = "revisao"),
         action("confirm", "Confirm", actor = "attendant", goes_to = "revisao"),
     ],
 )
@@ -441,7 +441,7 @@ impl Scenario {
             &format!("/admin/v1/orgs/{org}/cases/{case}/flow-runs/{run}/actions"),
             token,
             version,
-            Some(json!({ "action": action, "campos": fields, "idempotency_key": key })),
+            Some(json!({ "action": action, "fields": fields, "idempotency_key": key })),
         )
         .await
     }
@@ -667,7 +667,7 @@ async fn attendant_confirms_agent_completes_and_attendant_concludes() {
         &b.org,
         &run,
         "registrar",
-        json!({ "nome": "Ana Test" }),
+        json!({ "name": "Ana Test" }),
         "agente-registra",
     );
     assert_eq!(c.execution(&b.org, &run).current_node, "revisao");
@@ -705,7 +705,7 @@ async fn attendant_agent_race_returns_412_and_writes_nothing() {
         &b.org,
         &run,
         "registrar",
-        json!({ "nome": "Bia Teste" }),
+        json!({ "name": "Bia Teste" }),
         "agente-primeiro",
     );
     let events = c.count_events(&b.org, case);
@@ -840,7 +840,7 @@ async fn agent_only_action_called_by_attendant_returns_409() {
             &run,
             Some(read_version),
             "registrar",
-            json!({ "nome": "Carla Teste" }),
+            json!({ "name": "Carla Teste" }),
             "atendente-tenta-agente",
         )
         .await;

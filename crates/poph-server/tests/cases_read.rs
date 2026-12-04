@@ -317,7 +317,7 @@ impl Scenario {
             events: vec![TransitionEvent {
                 kind: RecordEventKind::FieldsFilled,
                 actor_kind: EventActor::Agent,
-                payload_json: json!({ "step": "collect", "campos": ["name"] }).to_string(),
+                payload_json: json!({ "step": "collect", "fields": ["name"] }).to_string(),
             }],
             effects: Vec::new(),
             closes_service: false,
@@ -681,9 +681,9 @@ async fn events_in_seq_order_with_pagination() {
     let expected_seqs: Vec<i64> = (1..=seqs.len() as i64).collect();
     assert_eq!(seqs, expected_seqs, "seq out of order or with a hole");
     let kinds: Vec<&str> = items.iter().map(|i| i["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds.first(), Some(&"ficha_aberta"));
-    assert!(kinds.contains(&"fluxo_iniciado"), "{kinds:?}");
-    assert_eq!(kinds.last(), Some(&"campos_preenchidos"), "{kinds:?}");
+    assert_eq!(kinds.first(), Some(&"case_opened"));
+    assert!(kinds.contains(&"flow_started"), "{kinds:?}");
+    assert_eq!(kinds.last(), Some(&"fields_filled"), "{kinds:?}");
 
     let mut paginados: Vec<i64> = Vec::new();
     let mut cursor: Option<String> = None;
@@ -764,7 +764,7 @@ async fn execution_with_stages_and_fields_appears_inside_case() {
         stages[0]["data"]["name"], "Ana Test",
         "the answered field must be in the step inside the Case: {stages:?}"
     );
-    assert_eq!(stages[0]["actors_that_acted"], json!(["agente"]));
+    assert_eq!(stages[0]["actors_that_acted"], json!(["agent"]));
 
     let released = body["permissions"]["flows_released_to_agent"]
         .as_array()
@@ -821,8 +821,8 @@ async fn closed_case_remains_readable() {
         .iter()
         .map(|i| i["kind"].as_str().unwrap())
         .collect();
-    assert!(kinds.contains(&"execucao_abandonada"), "{kinds:?}");
-    assert_eq!(kinds.last(), Some(&"ficha_fechada"), "{kinds:?}");
+    assert!(kinds.contains(&"execution_abandoned"), "{kinds:?}");
+    assert_eq!(kinds.last(), Some(&"case_closed"), "{kinds:?}");
 
     let (_, closed_cases) = c
         .get(&format!("/admin/v1/orgs/{org}/cases?status=closed"), &token)

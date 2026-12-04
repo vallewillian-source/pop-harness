@@ -599,7 +599,7 @@ fn no_repository_reads_record_of_other_org() {
         inbound_effects: vec![TransitionEffect {
             key: "inbox/0".to_owned(),
             kind: "message_to_customer".to_owned(),
-            payload_json: "{\"texto\":\"hello\"}".to_owned(),
+            payload_json: "{\"text\":\"hello\"}".to_owned(),
         }],
         idempotency_key: None,
     };
@@ -905,7 +905,7 @@ fn entry_and_output_are_idempotent_by_prd_key() {
     let entry = || NewInboxItem {
         integration_id: integration,
         external_id: "wamid-7".to_owned(),
-        event_json: "{\"texto\":\"hi\"}".to_owned(),
+        event_json: "{\"text\":\"hi\"}".to_owned(),
     };
     let (first_value, item) = store.inbox().receive(org.id, entry()).expect("inbox");
     assert_eq!(first_value, Received::New);
@@ -938,7 +938,7 @@ fn entry_and_output_are_idempotent_by_prd_key() {
         turn_id: turn.id,
         seq: 0,
         kind: "text".to_owned(),
-        content_json: "{\"texto\":\"hello\"}".to_owned(),
+        content_json: "{\"text\":\"hello\"}".to_owned(),
     };
     let (new, output_item) = store.outbox().enqueue(org.id, output()).expect("outbox");
     assert!(new);
@@ -1589,7 +1589,7 @@ fn response_and_output_item_enter_same_write() {
                 turn_id: turn.id,
                 seq: 0,
                 kind: "text".to_owned(),
-                content_json: "{\"texto\":\"agent reply\"}".to_owned(),
+                content_json: "{\"text\":\"agent reply\"}".to_owned(),
             },
         )
         .expect("records message and outbox together");
@@ -1634,7 +1634,7 @@ fn response_and_output_item_enter_same_write() {
                 turn_id: turn.id,
                 seq: 0,
                 kind: "text".to_owned(),
-                content_json: "{\"texto\":\"agent reply\"}".to_owned(),
+                content_json: "{\"text\":\"agent reply\"}".to_owned(),
             },
         )
         .expect("repete");

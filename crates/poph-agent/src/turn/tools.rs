@@ -21,16 +21,11 @@ pub struct ToolContext {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProductUsed {
-    #[serde(rename = "produto")]
     pub product: ProductId,
     pub name: String,
-    #[serde(rename = "preco_centavos")]
     pub price_cents: i64,
-    #[serde(rename = "preco_texto")]
     pub price_text: String,
-    #[serde(rename = "unidade")]
     pub unit: String,
-    #[serde(rename = "condicoes")]
     pub conditions: String,
 }
 
@@ -77,12 +72,12 @@ pub const CAP_SUMMARY_TOOL: usize = 1024;
 
 pub const MARK_OF_CUTOFF: &str = "…[truncated]";
 
-pub const REASON_NOT_ENABLED: &str = "nao_habilitada";
-pub const REASON_UNKNOWN: &str = "desconhecida";
-pub const REASON_ARGUMENT_INVALID: &str = "argumento_invalido";
-pub const REASON_ERROR_OF_EXECUTION: &str = "erro_de_execucao";
-pub const REASON_LIMIT_OF_CALLS: &str = "limite_de_chamadas";
-pub const REASON_OUTSIDE_DO_TURN: &str = "fora_do_turno";
+pub const REASON_NOT_ENABLED: &str = "not_enabled";
+pub const REASON_UNKNOWN: &str = "unknown";
+pub const REASON_ARGUMENT_INVALID: &str = "argument_invalid";
+pub const REASON_ERROR_OF_EXECUTION: &str = "execution_error";
+pub const REASON_LIMIT_OF_CALLS: &str = "call_limit";
+pub const REASON_OUTSIDE_DO_TURN: &str = "outside_turn";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -93,14 +88,11 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CallRecorded {
     pub name: String,
-    #[serde(rename = "rodada")]
     pub round: u32,
     pub order: u32,
     pub state: &'static str,
     pub reason: Option<&'static str>,
-    #[serde(rename = "duracao_ms")]
     pub duration_ms: u64,
-    #[serde(rename = "argumentos")]
     pub arguments: String,
     pub result: String,
 }
@@ -129,8 +121,8 @@ impl RecordCalls {
             .unwrap_or(u32::MAX)
             .saturating_add(1);
         let (state, reason) = match outcome {
-            Outcome::Executed => ("executada", None),
-            Outcome::Refused(reason) => ("recusada", Some(reason)),
+            Outcome::Executed => ("executed", None),
+            Outcome::Refused(reason) => ("refused", Some(reason)),
         };
         list.push(CallRecorded {
             name: name.to_owned(),
@@ -165,8 +157,8 @@ impl RecordCalls {
 
 pub fn record_turn(names: &[String], calls: &RecordCalls) -> String {
     serde_json::json!({
-        "nomes": names,
-        "chamadas": calls.for_json(),
+        "names": names,
+        "calls": calls.for_json(),
     })
     .to_string()
 }
@@ -355,7 +347,7 @@ mod tests {
         assert_eq!(calls[0].name, "consultar_base");
         assert_eq!(calls[0].round, 0);
         assert_eq!(calls[0].order, 1);
-        assert_eq!(calls[0].state, "executada");
+        assert_eq!(calls[0].state, "executed");
         assert_eq!(calls[0].reason, None);
         assert_eq!(calls[0].duration_ms, 7);
         assert!(calls[0].arguments.contains("deadline"));
@@ -374,7 +366,7 @@ mod tests {
             "error: the `cart_add_item` tool is not enabled for this agent",
         );
         let calls = registration.calls();
-        assert_eq!(calls[0].state, "recusada");
+        assert_eq!(calls[0].state, "refused");
         assert_eq!(calls[0].reason, Some(REASON_NOT_ENABLED));
         assert_eq!(calls[0].duration_ms, 0);
     }
@@ -425,7 +417,7 @@ mod tests {
         let json: serde_json::Value =
             serde_json::from_str(&record_turn(&["consultar_base".to_owned()], &registration))
                 .expect("JSON do registro");
-        assert_eq!(json["nomes"], serde_json::json!(["consultar_base"]));
-        assert_eq!(json["chamadas"].as_array().expect("lista").len(), 1);
+        assert_eq!(json["names"], serde_json::json!(["consultar_base"]));
+        assert_eq!(json["calls"].as_array().expect("lista").len(), 1);
     }
 }

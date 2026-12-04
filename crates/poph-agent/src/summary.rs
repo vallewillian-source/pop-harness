@@ -275,7 +275,7 @@ impl Resumidor {
                         action: "resumo_falhou".to_owned(),
                         entity: "conversation".to_owned(),
                         entity_id: Some(conversation.to_string()),
-                        detail_json: json!({ "motivo": error.to_string() }).to_string(),
+                        detail_json: json!({ "reason": error.to_string() }).to_string(),
                     },
                 );
             }

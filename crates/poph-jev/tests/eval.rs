@@ -207,7 +207,7 @@ async fn abstention_shows_the_jev_choice_and_reason() {
     assert_eq!(value["detalhes"][0]["escolha"], G1_TRANSFER);
     assert_eq!(value["detalhes"][0]["obtido"], serde_json::Value::Null);
     assert!(
-        value["detalhes"][0]["motivo"]
+        value["detalhes"][0]["reason"]
             .as_str()
             .unwrap_or_default()
             .contains("below the threshold")

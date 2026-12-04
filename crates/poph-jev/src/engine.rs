@@ -50,7 +50,7 @@ impl CallReport {
             "ms": self.ms,
             "tokens": self.tokens,
             "usage": self.usage.to_json(),
-            "falha": self.failure,
+            "failure": self.failure,
         })
     }
 }
@@ -113,7 +113,7 @@ impl GuardResult {
                     "origem": decision.origin.as_text(),
                     "confianca": decision.confidence,
                     "margem": decision.margin,
-                    "motivo": decision.reason,
+                    "reason": decision.reason,
                     "ms": decision.ms,
                     "tokens": decision.tokens,
                     "escolha_do_jev": self.raw.get(&decision.id).and_then(|response| response.choice.as_deref()),

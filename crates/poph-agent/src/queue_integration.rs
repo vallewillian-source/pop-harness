@@ -108,29 +108,29 @@ pub fn command_item(
                     })
             };
             let size_bytes = value
-                .get("tamanho_bytes")
+                .get("size_bytes")
                 .and_then(Value::as_u64)
                 .ok_or_else(|| {
-                    SendFailure::definitive("output item `file` without `tamanho_bytes`")
+                    SendFailure::definitive("output item `file` without `size_bytes`")
                 })?;
             Ok(OutboundCommand::File(SendFile {
                 idempotency: idempotency.to_owned(),
                 peer: peer.to_owned(),
-                name: field("nome")?,
+                name: field("name")?,
                 mime: field("mime")?,
                 size_bytes,
                 sha256: field("sha256")?,
                 blob_ref: field("blob_ref")?,
                 caption: value
-                    .get("legenda")
+                    .get("caption")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
             }))
         }
         "presence" => {
-            let state = match value.get("estado").and_then(Value::as_str) {
-                Some("pausado") => Presence::Paused,
-                Some("digitando") => Presence::Typing,
+            let state = match value.get("state").and_then(Value::as_str) {
+                Some("paused") => Presence::Paused,
+                Some("typing") => Presence::Typing,
                 other => {
                     return Err(SendFailure::definitive(format!(
                         "output item `presence` with unknown state: {other:?}"
@@ -478,12 +478,12 @@ mod tests {
             "file",
             serde_json::json!({
                 "blob_ref": "org/sha",
-                "arquivo_id": "01a1f6a5-cd9b-7000-8000-000000000000",
-                "nome": "manual.pdf",
+                "file_id": "01a1f6a5-cd9b-7000-8000-000000000000",
+                "name": "manual.pdf",
                 "mime": "application/pdf",
-                "tamanho_bytes": 1234,
+                "size_bytes": 1234,
                 "sha256": "a".repeat(64),
-                "legenda": "segue"
+                "caption": "goes with it"
             }),
         );
         let command = command_item(&item, "5511", "t:1").unwrap();
@@ -493,20 +493,20 @@ mod tests {
         assert_eq!(file.name, "manual.pdf");
         assert_eq!(file.blob_ref, "org/sha");
         assert_eq!(file.size_bytes, 1234);
-        assert_eq!(file.caption.as_deref(), Some("segue"));
+        assert_eq!(file.caption.as_deref(), Some("goes with it"));
     }
 
     #[test]
     fn presence_kind_unknown() {
         let command = command_item(
-            &item("presence", serde_json::json!({"estado": "digitando"})),
+            &item("presence", serde_json::json!({"state": "typing"})),
             "5511",
             "t:2",
         )
         .unwrap();
         assert!(matches!(command, OutboundCommand::Presence(_)));
 
-        let error = command_item(&item("texto", serde_json::json!({})), "5511", "t:2").unwrap_err();
+        let error = command_item(&item("text", serde_json::json!({})), "5511", "t:2").unwrap_err();
         assert!(!error.transient, "an unknown type must not be retried");
     }
 

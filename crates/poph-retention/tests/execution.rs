@@ -189,7 +189,7 @@ fn zero_retention_skips_the_org_without_calling_the_database() {
     let base = tempfile::tempdir().unwrap();
     let folder = base.path().join("org-a");
     write_file(&folder, SHA_ORPHAN, 900 * DAY_MS);
-    let a = org("alfa", r#"{"retencao":{"dias":0}}"#);
+    let a = org("alfa", r#"{"retention":{"days":0}}"#);
     let fake = Fake::with_orgs(vec![(a.clone(), folder.clone())]);
 
     let report = run_org(&fake, a.id, &options_for(false)).unwrap();
@@ -213,7 +213,7 @@ fn invalid_config_skips_only_that_org() {
     let good_folder = base.path().join("good");
     write_file(&bad_folder, SHA_ORPHAN, 90 * DAY_MS);
     write_file(&good_folder, SHA_ORPHAN, 90 * DAY_MS);
-    let bad = org("bad", r#"{"retencao":{"dias":-5}}"#);
+    let bad = org("bad", r#"{"retention":{"days":-5}}"#);
     let good = org("good", "{}");
     let fake = Fake::with_orgs(vec![
         (bad.clone(), bad_folder.clone()),
@@ -324,7 +324,7 @@ fn recent_file_stays_even_without_owner() {
 
 #[test]
 fn future_clock_moves_the_cutoff_back_by_the_org_days() {
-    let a = org("alfa", r#"{"retencao":{"dias":7}}"#);
+    let a = org("alfa", r#"{"retention":{"days":7}}"#);
     let base = tempfile::tempdir().unwrap();
     let fake = Fake::with_orgs(vec![(a.clone(), base.path().to_path_buf())]);
     let two_years_ahead = NOW_MS + 730 * DAY_MS;

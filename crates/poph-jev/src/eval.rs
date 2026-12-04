@@ -10,6 +10,7 @@ use crate::types::{GuardId, GuardStage, IdGate, JevError, JevResponse, UsageToke
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabeledCase {
+    #[serde(rename = "estado")]
     pub state: JevState,
     #[serde(rename = "esperado")]
     pub expected: String,
@@ -72,11 +73,13 @@ pub struct CaseDetail {
     pub choice: Option<String>,
     #[serde(rename = "confianca")]
     pub confidence: String,
+    #[serde(rename = "reason")]
     pub reason: Option<String>,
-    #[serde(rename = "falha")]
+    #[serde(rename = "failure")]
     pub failure: Option<String>,
     #[serde(rename = "categoria")]
     pub category: Option<String>,
+    #[serde(rename = "result")]
     pub result: String,
 }
 

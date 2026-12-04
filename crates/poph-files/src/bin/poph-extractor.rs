@@ -46,10 +46,10 @@ fn run(arguments: &[String]) -> Result<serde_json::Value, String> {
 
     Ok(json!({
         "ok": true,
-        "texto": loaded.text,
+        "text": loaded.text,
         "caracteres": loaded.characters,
         "pico_memoria_kb": peak_memory_kb(),
-        "duracao_ms": duration_ms,
+        "duration_ms": duration_ms,
     }))
 }
 

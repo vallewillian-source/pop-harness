@@ -193,21 +193,21 @@ fn transition_partial(step: &str) -> FlowTransition {
                 kind: RecordEventKind::FieldsFilled,
                 actor_kind: EventActor::Agent,
                 payload_json: format!(
-                    "{{\"etapa\":\"{step}\",\"campos\":{{\"address\":\"x\"}}}}"
+                    "{{\"step\":\"{step}\",\"fields\":{{\"address\":\"x\"}}}}"
                 ),
             },
             TransitionEvent {
                 kind: RecordEventKind::ActionExecuted,
                 actor_kind: EventActor::Agent,
                 payload_json: format!(
-                    "{{\"etapa\":\"{step}\",\"acao\":\"register\",\"parcial\":true}}"
+                    "{{\"step\":\"{step}\",\"action\":\"register\",\"parcial\":true}}"
                 ),
             },
         ],
         effects: vec![TransitionEffect {
             key: format!("action:{step}.register/0"),
             kind: "message_to_customer".to_owned(),
-            payload_json: "{\"texto\":\"I received your address\"}".to_owned(),
+            payload_json: "{\"text\":\"I received your address\"}".to_owned(),
         }],
         closes_service: false,
         repeated: false,
@@ -229,17 +229,17 @@ fn transition_advance(of: &str, to: &str) -> FlowTransition {
             TransitionEvent {
                 kind: RecordEventKind::ActionExecuted,
                 actor_kind: EventActor::Attendant,
-                payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirm\"}}"),
+                payload_json: format!("{{\"step\":\"{of}\",\"action\":\"confirm\"}}"),
             },
             TransitionEvent {
                 kind: RecordEventKind::StepCompleted,
                 actor_kind: EventActor::System,
-                payload_json: format!("{{\"etapa\":\"{of}\",\"acao\":\"confirm\"}}"),
+                payload_json: format!("{{\"step\":\"{of}\",\"action\":\"confirm\"}}"),
             },
             TransitionEvent {
                 kind: RecordEventKind::StepEntered,
                 actor_kind: EventActor::System,
-                payload_json: format!("{{\"etapa\":\"{to}\"}}"),
+                payload_json: format!("{{\"step\":\"{to}\"}}"),
             },
         ],
         effects: Vec::new(),
@@ -263,7 +263,7 @@ fn transition_completes(of: &str) -> FlowTransition {
             TransitionEvent {
                 kind: RecordEventKind::StepCompleted,
                 actor_kind: EventActor::System,
-                payload_json: format!("{{\"etapa\":\"{of}\"}}"),
+                payload_json: format!("{{\"step\":\"{of}\"}}"),
             },
             TransitionEvent {
                 kind: RecordEventKind::ExecutionCompleted,
@@ -337,7 +337,7 @@ fn start_writes_execution_first_step_event_and_entry_effects() {
                 inbound_effects: vec![TransitionEffect {
                     key: "etapa:collection/0".to_owned(),
                     kind: "message_to_customer".to_owned(),
-                    payload_json: "{\"texto\":\"Let us schedule your visit\"}".to_owned(),
+                    payload_json: "{\"text\":\"Let us schedule your visit\"}".to_owned(),
                 }],
             },
         )
@@ -376,7 +376,7 @@ fn start_writes_execution_first_step_event_and_entry_effects() {
     assert_eq!(stages[0].no_id, "collection");
     assert_eq!(stages[0].order, 1);
     assert_eq!(stages[0].status, StepStatus::Pending);
-    assert_eq!(stages[0].concluiu_em, None);
+    assert_eq!(stages[0].completed_at, None);
 
     assert_eq!(stored.effects.len(), 1);
     let effects = scenario
@@ -464,7 +464,7 @@ fn transition_writes_state_step_event_and_effect_in_one_write() {
     assert_eq!(stages[0].no_id, "collection");
     assert_eq!(stages[0].status, StepStatus::Completed);
     assert!(
-        stages[0].concluiu_em.is_some(),
+        stages[0].completed_at.is_some(),
         "completed stage has a stamp"
     );
     assert_eq!(stages[1].no_id, "confirmation");

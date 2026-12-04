@@ -190,9 +190,9 @@ fn decision_goes_to_true_branch() {
     assert_eq!(
         result.events[3].payload,
         json!({
-            "decisao": "escolher",
-            "resultado": true,
-            "destino": goes_for("urgente"),
+            "decision": "escolher",
+            "result": true,
+            "destination": goes_for("urgente"),
         }),
         "o evento diz a decisão, o result e o ramo"
     );
@@ -218,7 +218,7 @@ fn decision_goes_to_false_branch() {
     assert_eq!(result.new_state.current_node, goes_for("normal"));
     assert_eq!(
         result.events[3].payload,
-        json!({ "decisao": "escolher", "resultado": false, "destino": goes_for("normal") })
+        json!({ "decision": "escolher", "result": false, "destination": goes_for("normal") })
     );
 }
 
@@ -274,8 +274,8 @@ fn two_chained_decisions_arrive_at_step_in_one_pass() {
         2,
         "as duas decisões viram evento, na ordem: {resolvidas:?}"
     );
-    assert_eq!(resolvidas[0]["decisao"], json!("primeira"));
-    assert_eq!(resolvidas[1]["decisao"], json!("segunda"));
+    assert_eq!(resolvidas[0]["decision"], json!("primeira"));
+    assert_eq!(resolvidas[1]["decision"], json!("segunda"));
 }
 
 #[test]
@@ -327,7 +327,7 @@ fn decision_cycle_puts_execution_in_failure() {
         "o último evento é a falha"
     );
     assert_eq!(
-        result.events.last().expect("evento").payload["motivo"],
+        result.events.last().expect("evento").payload["reason"],
         json!(stored),
         "o evento carrega o mesmo motivo"
     );
@@ -401,7 +401,7 @@ fn ten_jumps_pass_and_eleven_crash_execution() {
     )
     .expect("a passagem volta com o desfecho");
     assert_eq!(onze.new_state.status, ExecutionStatus::Failed);
-    let stored = onze.new_state.reason.clone().expect("motivo");
+    let stored = onze.new_state.reason.clone().expect("reason");
     assert!(stored.contains("10 chained decisions"), "{stored}");
     assert!(
         onze.effects.is_empty(),
@@ -521,7 +521,7 @@ fn rule_that_does_not_evaluate_puts_execution_in_failure() {
     .expect("a passagem volta com o desfecho");
 
     assert_eq!(result.new_state.status, ExecutionStatus::Failed);
-    let stored = result.new_state.reason.clone().expect("motivo");
+    let stored = result.new_state.reason.clone().expect("reason");
     assert!(stored.contains("invalid rule"), "{stored}");
     assert_eq!(
         result.new_state.current_node,
@@ -584,9 +584,9 @@ fn end_without_closing_service_concludes_execution() {
     assert_eq!(
         result.events[2].payload,
         json!({
-            "fim": "concluido",
-            "resultado": "Resultado de concluido",
-            "encerra_atendimento": false,
+            "end": "concluido",
+            "result": "Resultado de concluido",
+            "closes_service": false,
         })
     );
 }
@@ -627,7 +627,7 @@ fn end_with_ends_service_asks_for_closure() {
         "o end pede o encerramento; quem fecha é o chamador"
     );
     assert_eq!(
-        result.events.last().expect("evento").payload["encerra_atendimento"],
+        result.events.last().expect("evento").payload["closes_service"],
         json!(true)
     );
 }
@@ -976,7 +976,7 @@ fn abandonment_marks_execution_and_produces_no_effect() {
     assert_eq!(kinds(&result), vec![RecordEventKind::ExecutionAbandoned]);
     assert_eq!(
         result.events[0].payload,
-        json!({ "motivo": "o client pediu to parar", "no": "collect" })
+        json!({ "reason": "o client pediu to parar", "no": "collect" })
     );
 }
 

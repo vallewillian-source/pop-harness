@@ -175,7 +175,7 @@ impl GuidanceResult {
             "confianca": self.confidence,
             "ms": self.ms,
             "tokens": self.tokens,
-            "falha": self.failure,
+            "failure": self.failure,
         })
     }
 

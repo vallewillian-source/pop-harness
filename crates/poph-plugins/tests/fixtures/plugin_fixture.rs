@@ -41,9 +41,9 @@ fn main() {
         PROTOCOL
     };
     respond(json!({
-        "tipo": "handshake_ok",
-        "protocolo": protocol,
-        "manifesto": manifest(&mode),
+        "type": "handshake_ok",
+        "protocol": protocol,
+        "manifest": manifest(&mode),
     }));
 
     if mode == "crashes_after_handshake" {
@@ -61,21 +61,21 @@ fn main() {
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
-        let integration = handshake.get("integracao").cloned().unwrap_or(Value::Null);
+        let integration = handshake.get("integration").cloned().unwrap_or(Value::Null);
         respond(json!({
-            "tipo": "evento",
-            "evento": {
-                "integracao": integration,
-                "id_externo": text_or(&config, "id_externo", "msg-fixture-1"),
+            "type": "event",
+            "event": {
+                "integration": integration,
+                "external_id": text_or(&config, "external_id", "msg-fixture-1"),
                 "peer": text_or(&config, "peer", "5511900000000"),
-                "texto": text_or(&config, "texto", "hello from the fixture plugin"),
-                "anexos": [],
-                "ocorrido_em": 1_795_140_000_000i64,
+                "text": text_or(&config, "text", "hello from the fixture plugin"),
+                "attachments": [],
+                "occurred_at": 1_795_140_000_000i64,
             }
         }));
     }
     if let Some(state) = config.get("emit_state").and_then(Value::as_str) {
-        respond(json!({"tipo": "estado", "estado": {"estado": state}}));
+        respond(json!({"type": "state", "state": {"state": state}}));
     }
 
     for line in input.lines() {
@@ -83,8 +83,8 @@ fn main() {
         let Ok(request) = serde_json::from_str::<Value>(&message) else {
             continue;
         };
-        match request.get("tipo").and_then(Value::as_str) {
-            Some("comando") => {
+        match request.get("type").and_then(Value::as_str) {
+            Some("command") => {
                 if let Some(dir) = &dump {
                     append_line(dir.join("commands.jsonl"), &message);
                 }
@@ -115,19 +115,19 @@ fn main() {
                     }
                 }
                 respond(json!({
-                    "tipo": "resultado",
+                    "type": "result",
                     "id": request.get("id").cloned().unwrap_or(Value::Null),
                     "ok": true,
                 }));
             }
-            Some("saude") => {
+            Some("health") => {
                 respond(json!({
-                    "tipo": "saude",
+                    "type": "health",
                     "id": request.get("id").cloned().unwrap_or(Value::Null),
-                    "saude": {"ok": true, "detalhe": "fixture"},
+                    "health": {"ok": true, "detail": "fixture"},
                 }));
             }
-            Some("encerrar") => {
+            Some("shutdown") => {
                 if let Some(dir) = &dump {
                     let _ = std::fs::write(dir.join("exit.txt"), b"yes");
                 }
@@ -150,16 +150,16 @@ fn manifest(mode: &str) -> Value {
                 "dump_dir": {"type": "string"},
                 "emit_event": {"type": "boolean"},
                 "peer": {"type": "string"},
-                "texto": {"type": "string"},
+                "text": {"type": "string"},
             }
         })
     };
     json!({
-        "nome": "Fixture plugin",
+        "name": "Fixture plugin",
         "kind": "fixture",
-        "versao": "1.0.0",
-        "protocolo": PROTOCOL,
-        "capacidades": {
+        "version": "1.0.0",
+        "protocol": PROTOCOL,
+        "capabilities": {
             "text": true,
             "image_in": true,
             "file_in": true,
@@ -167,10 +167,10 @@ fn manifest(mode: &str) -> Value {
             "typing": true,
             "read_receipt": false,
         },
-        "limites": {
-            "max_anexo_bytes": 16_777_216u64,
-            "max_texto_bytes": 65_536u64,
-            "tipos_aceitos": ["image/png", "application/pdf"],
+        "limits": {
+            "max_attachment_bytes": 16_777_216u64,
+            "max_text_bytes": 65_536u64,
+            "accepted_types": ["image/png", "application/pdf"],
         },
         "configuration": configuration,
         "secrets": {"type": "object", "properties": {"token": {"type": "string"}}},

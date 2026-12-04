@@ -859,7 +859,7 @@ async fn reply_stuck_in_sending_after_crash_goes_out_on_start() {
                 turn_id: turn.id,
                 seq: 1,
                 kind: "text".to_owned(),
-                content_json: json!({"texto": REPLY}).to_string(),
+                content_json: json!({"text": REPLY}).to_string(),
             },
         )
         .expect("queues the reply");
@@ -897,7 +897,7 @@ async fn interrupted_turn_after_crash_resumes_once_on_start() {
                 channel: "whatsapp".to_owned(),
                 external_id: "MSG-QUEDA-TURNO".to_owned(),
                 peer: PHONE.to_owned(),
-                event_json: json!({"texto": QUESTION}).to_string(),
+                event_json: json!({"text": QUESTION}).to_string(),
                 text: QUESTION.to_owned(),
                 attachments: Vec::new(),
                 customer_name: None,

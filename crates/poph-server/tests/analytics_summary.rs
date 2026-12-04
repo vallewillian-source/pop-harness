@@ -200,7 +200,7 @@ impl Scenario {
                                      status, opened_at, closed_at, closed_by, closed_reason,
                                      version)
                  VALUES (?1, ?2, NULL, ?3, 'whatsapp', 'cliente-ficticio', 'closed', ?4, ?5,
-                         'cliente', 'atendimento encerrado', 1)",
+                         'customer', 'atendimento encerrado', 1)",
                 rusqlite::params![id, org, agent, opened_at, closed_at],
             )
             .expect("inserts the closed case");
@@ -235,7 +235,7 @@ impl Scenario {
         self.connection()
             .execute(
                 "INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, status,
-                                              current_node, data_json, resultado, end_reason,
+                                              current_node, data_json, result, end_reason,
                                               started_at, completed_at, version)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '{}', NULL, NULL, ?8, ?9, 1)",
                 rusqlite::params![

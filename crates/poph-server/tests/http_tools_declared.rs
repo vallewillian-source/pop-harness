@@ -293,12 +293,12 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     assert_eq!(turns.len(), 1);
     let turn = &turns[0];
     let record: Value = serde_json::from_str(&turn.tools_json).expect("calls JSON");
-    assert_eq!(record["chamadas"].as_array().unwrap().len(), 1);
-    assert_eq!(record["chamadas"][0]["nome"], TOOL);
-    assert_eq!(record["chamadas"][0]["estado"], "executada");
-    assert_eq!(record["chamadas"][0]["argumentos"], "null");
+    assert_eq!(record["calls"].as_array().unwrap().len(), 1);
+    assert_eq!(record["calls"][0]["name"], TOOL);
+    assert_eq!(record["calls"][0]["state"], "executed");
+    assert_eq!(record["calls"][0]["arguments"], "null");
     assert_eq!(
-        record["chamadas"][0]["resultado"],
+        record["calls"][0]["result"],
         r#"{"estado":"sent","token":"[redigido]"}"#
     );
 

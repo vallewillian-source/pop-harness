@@ -40,8 +40,8 @@ step(
     id = "collect",
     name = "Collection",
     instruction = "Ask for the name and the address.",
-    fields = [field("nome", "Name", required = True)],
-    actions = [action("seguir", "Follow", requires = ["nome"], goes_to = end("pronto", result = "Scheduled"))],
+    fields = [field("name", "Name", required = True)],
+    actions = [action("seguir", "Follow", requires = ["name"], goes_to = end("pronto", result = "Scheduled"))],
 )
 "#;
 
@@ -395,9 +395,9 @@ async fn beginning_happens_before_call_model() {
         .expect("there is the fluxo_iniciado event");
     let detail: serde_json::Value =
         serde_json::from_str(&started.payload_json).expect("payload is JSON");
-    assert_eq!(detail["fluxo"], "schedule_visit");
-    assert_eq!(detail["ator"], "jev");
-    assert_eq!(detail["jev"]["escolha"], "schedule_visit");
+    assert_eq!(detail["flow"], "schedule_visit");
+    assert_eq!(detail["actor"], "jev");
+    assert_eq!(detail["jev"]["choice"], "schedule_visit");
 }
 
 #[tokio::test]
@@ -480,7 +480,7 @@ async fn none_threshold_low_not_start_not_offer_catalog() {
     assert_eq!(g9.none.value(), 1);
     let turn = scenario.last_turn(conversation);
     let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["result"], "nenhum");
+    assert_eq!(stored["flow"]["result"], "none");
 
     let conversation = scenario.conversation(scenario.agent);
     let low = Arc::new(FakeJev::new(|_request| {
@@ -557,7 +557,7 @@ async fn judge_out_delivers_reservation() {
 
     let turn = scenario.last_turn(conversation);
     let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["result"], "fallback");
+    assert_eq!(stored["flow"]["result"], "fallback");
     assert_eq!(g9.fallback.value(), 1);
 }
 
@@ -805,7 +805,7 @@ async fn execution_active_not_question_judge() {
     assert!(request(&requests[0], "Flow in progress: Schedule visit."));
     let turn = scenario.last_turn(conversation);
     let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["result"], "execution_active");
+    assert_eq!(stored["flow"]["result"], "execution_active");
 }
 
 #[tokio::test]
@@ -871,10 +871,10 @@ async fn panel_by_shows_decision() {
     let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
     assert_eq!(stored["decisoes"][0]["gate"], "g9");
     assert_eq!(stored["decisoes"][0]["escolha"], "schedule_visit");
-    assert_eq!(stored["fluxo"]["result"], "iniciou");
-    assert_eq!(stored["fluxo"]["flow"], "schedule_visit");
-    assert_eq!(stored["fluxo"]["etapa"], "collect");
-    assert!(stored["fluxo"]["execucao"].as_str().is_some());
+    assert_eq!(stored["flow"]["result"], "started");
+    assert_eq!(stored["flow"]["flow"], "schedule_visit");
+    assert_eq!(stored["flow"]["step"], "collect");
+    assert!(stored["flow"]["execution"].as_str().is_some());
     assert_eq!(g9.start.value(), 1);
 }
 
@@ -906,7 +906,7 @@ async fn gate_disabled_agent_delivers_reservation_without_ask() {
     );
     let turn = scenario.last_turn(conversation);
     let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
-    assert_eq!(stored["fluxo"]["result"], "reserva");
+    assert_eq!(stored["flow"]["result"], "reservation");
 }
 
 #[tokio::test]

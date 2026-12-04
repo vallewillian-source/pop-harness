@@ -354,7 +354,7 @@ async fn adjustment_agent_disables_gate_turn() {
 
 #[tokio::test]
 async fn failure_judge_not_crashes_turn() {
-    let scenario = Scenario::new("falha");
+    let scenario = Scenario::new("failure");
     let conversation = scenario.conversation();
     let jev = Arc::new(FakeJev::failing(JevError::Status {
         code: 503,
@@ -374,7 +374,7 @@ async fn failure_judge_not_crashes_turn() {
     let turn = scenario.last_turn(conversation);
     let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
     assert!(
-        stored["chamada"]["falha"]
+        stored["chamada"]["failure"]
             .as_str()
             .unwrap_or_default()
             .contains("503")

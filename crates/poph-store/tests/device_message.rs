@@ -377,7 +377,7 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
                 turn_id: turn,
                 seq: 0,
                 kind: "text".to_owned(),
-                content_json: "{\"texto\":\"hi\"}".to_owned(),
+                content_json: "{\"text\":\"hi\"}".to_owned(),
             },
         )
         .expect("records the outbox")

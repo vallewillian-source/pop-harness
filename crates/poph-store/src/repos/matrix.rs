@@ -998,9 +998,9 @@ pub enum OutcomeNotice {
 impl OutcomeNotice {
     pub fn as_text(self) -> &'static str {
         match self {
-            OutcomeNotice::Notify => "avisado",
-            OutcomeNotice::WithoutRoom => "sem_sala",
-            OutcomeNotice::Refused => "recusado",
+            OutcomeNotice::Notify => "notified",
+            OutcomeNotice::WithoutRoom => "without_room",
+            OutcomeNotice::Refused => "refused",
         }
     }
 }

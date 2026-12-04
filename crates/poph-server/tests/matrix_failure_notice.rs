@@ -340,7 +340,7 @@ impl Scenario {
                     turn_id: TurnId::generate(),
                     seq: 0,
                     kind: "text".to_owned(),
-                    content_json: json!({ "texto": "resposta do agente" }).to_string(),
+                    content_json: json!({ "text": "resposta do agente" }).to_string(),
                 },
             )
             .expect("queues the agent output");

@@ -204,9 +204,9 @@ async fn error_code(mut response: reqwest::Response) -> Option<String> {
 
 pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<Vec<u8>, String> {
     let operation = payload
-        .get("operacao")
+        .get("operation")
         .and_then(Value::as_str)
-        .ok_or("sync_calendar without `operacao` in the effect")?;
+        .ok_or("sync_calendar without `operation` in the effect")?;
     if !matches!(operation, "create" | "update" | "remove") {
         return Err(format!("unknown schedule operation: `{operation}`"));
     }
@@ -233,13 +233,13 @@ pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<V
     body.insert("operation".to_owned(), json!(operation));
     if operation != "remove" {
         let start =
-            optional("inicio").ok_or("sync_calendar without `inicio` in the effect")?;
+            optional("start").ok_or("sync_calendar without `start` in the effect")?;
         let mut event = Map::new();
         event.insert("start".to_owned(), json!(start));
         for (member, field) in [
-            ("end", "fim"),
-            ("title", "titulo"),
-            ("location", "local"),
+            ("end", "end"),
+            ("title", "title"),
+            ("location", "location"),
             ("executor_id", "executor"),
         ] {
             if let Some(value) = optional(field) {

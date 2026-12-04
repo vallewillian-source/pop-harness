@@ -14,15 +14,15 @@ pub struct OrgRetention {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct DatabaseSweep {
-    #[serde(rename = "mensagens")]
+    #[serde(rename = "messages")]
     pub messages: u64,
     pub attachments: u64,
-    #[serde(rename = "turnos")]
+    #[serde(rename = "turns")]
     pub turns: u64,
     pub inbox: u64,
     pub outbox: u64,
     pub conversations: u64,
-    #[serde(rename = "ids_conversas")]
+    #[serde(rename = "conversation_ids")]
     pub conversation_ids: Vec<String>,
     #[serde(skip)]
     pub referenced_hashes: Vec<String>,

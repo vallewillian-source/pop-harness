@@ -944,7 +944,7 @@ fn event_with_same_key_does_not_duplicate() {
         kind: RecordEventKind::ActionExecuted,
         actor_kind: EventActor::Attendant,
         actor_ref: Some("@attendant:matrix"),
-        payload_json: "{\"acao\":\"inform_address\"}".to_owned(),
+        payload_json: "{\"action\":\"inform_address\"}".to_owned(),
         idempotency_key: Some("action-1"),
     };
     let first_value = scenario

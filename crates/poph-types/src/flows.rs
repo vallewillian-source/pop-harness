@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn actors_do_not_accept_customer() {
-        for text in ["cliente", "client", "provider", "operator", "system"] {
+        for text in ["cliente", "client", "provider", "operator", "customer"] {
             assert!(
                 ActionActor::from_text(text).is_err(),
                 "ActionActor accepted `{text}`"

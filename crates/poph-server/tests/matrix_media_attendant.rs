@@ -822,9 +822,9 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
     {
         assert_eq!(item.kind, "file");
         let payload: Value = serde_json::from_str(&item.content_json).expect("payload em JSON");
-        assert_eq!(payload["nome"], json!(name));
+        assert_eq!(payload["name"], json!(name));
         assert_eq!(payload["mime"], json!(mime));
-        assert_eq!(payload["legenda"], json!("**[Ana Attendant]**"));
+        assert_eq!(payload["caption"], json!("**[Ana Attendant]**"));
         assert!(
             payload["blob_ref"]
                 .as_str()
@@ -833,7 +833,7 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
             payload["blob_ref"]
         );
         assert_eq!(payload["sha256"].as_str().map(str::len), Some(64));
-        assert!(payload["arquivo_id"].is_string());
+        assert!(payload["file_id"].is_string());
     }
 
     assert_eq!(
@@ -1297,7 +1297,7 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
         assert_eq!(item.kind, "file");
         let payload: Value = serde_json::from_str(&item.content_json).expect("payload em JSON");
         assert_eq!(payload["mime"], json!(mime));
-        assert_eq!(payload["legenda"], json!("**[Ana Attendant]**"));
+        assert_eq!(payload["caption"], json!("**[Ana Attendant]**"));
     }
 
     let status = server.transaction("txn-mx48-2", &transaction).await;

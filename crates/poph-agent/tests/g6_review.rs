@@ -345,8 +345,8 @@ async fn g6_approved_keeps_reply_does_call_model() {
     assert_eq!(scenario.metrics.reprovadas_g6.value(), 0);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 0);
     let registration = scenario.turn_stored(&summary);
-    assert!(registration.contains("\"revisao\""), "{registration}");
-    assert!(registration.contains("\"aprovada\""), "{registration}");
+    assert!(registration.contains("\"review\""), "{registration}");
+    assert!(registration.contains("aprovada"), "{registration}");
 }
 
 #[tokio::test]

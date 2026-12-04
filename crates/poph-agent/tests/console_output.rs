@@ -152,7 +152,7 @@ impl Scenario {
                     turn_id: TurnId::generate(),
                     seq,
                     kind: "text".to_owned(),
-                    content_json: format!("{{\"texto\":\"resposta {seq}\"}}"),
+                    content_json: format!("{{\"text\":\"resposta {seq}\"}}"),
                 },
             )
             .expect("enqueues the output");

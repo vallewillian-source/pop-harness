@@ -42,12 +42,12 @@ step(
     id = "collect",
     name = "Collection",
     instruction = "Ask for the client name.",
-    fields = [field("nome", "Name", required = True)],
+    fields = [field("name", "Name", required = True)],
     actions = [
         action(
             "seguir",
             "Follow",
-            requires = ["nome"],
+            requires = ["name"],
             goes_to = "confirmation",
             effects = [message_to_customer("I will confirm your visit shortly.")],
         ),
@@ -393,7 +393,7 @@ impl Scenario {
         let turn = self.turn_stored(conversation);
         let registration: Value =
             serde_json::from_str(&turn.tools_json).expect("tools_json is JSON");
-        registration["chamadas"]
+        registration["calls"]
             .as_array()
             .cloned()
             .unwrap_or_default()
@@ -518,7 +518,7 @@ async fn action_validates_advances_reply_says_step_new() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}}),
             ),
             text("Pronto, Ana! Visit confirmed."),
         ],
@@ -544,7 +544,7 @@ async fn action_validates_advances_reply_says_step_new() {
         .expect("o modelo recebeu o resultado da ferramenta");
     assert!(result.contains("moved forward"), "{result}");
     assert!(result.contains("Confirmation"), "{result}");
-    assert!(result.contains("`confirmar`"), "{result}");
+    assert!(result.contains("`confirm`"), "{result}");
     assert!(
         result.contains("scheduled a message of its own"),
         "a resposta avisa do efeito enfileirado: {result}"
@@ -574,8 +574,8 @@ async fn action_validates_advances_reply_says_step_new() {
 
     let calls = scenario.calls(conversation);
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0]["nome"], "fluxo_executar_acao");
-    assert_eq!(calls[0]["estado"], "executada");
+    assert_eq!(calls[0]["name"], "fluxo_executar_acao");
+    assert_eq!(calls[0]["state"], "executed");
 }
 
 #[tokio::test]
@@ -586,7 +586,7 @@ async fn field_missing_returns_list_nothing_changes() {
     let (provider, _) = turn_with_flow(
         &scenario,
         vec![
-            call("fluxo_executar_acao", json!({"acao": "seguir"})),
+            call("fluxo_executar_acao", json!({"action": "seguir"})),
             text("Can you tell me your name?"),
         ],
         conversation,
@@ -598,11 +598,11 @@ async fn field_missing_returns_list_nothing_changes() {
         .next()
         .expect("the model received the refusal");
     assert!(
-        result.contains("requires field `nome`"),
+        result.contains("requires field `name`"),
         "the refusal says which field is missing: {result}"
     );
     assert!(
-        result.contains("Required fields missing: `nome`"),
+        result.contains("Required fields missing: `name`"),
         "and the step description repeats the list: {result}"
     );
 
@@ -630,7 +630,7 @@ async fn action_missing_returns_valid_nothing_changes() {
     let (provider, _) = turn_with_flow(
         &scenario,
         vec![
-            call("fluxo_executar_acao", json!({"acao": "cancel_all"})),
+            call("fluxo_executar_acao", json!({"action": "cancel_all"})),
             text("Right, I will not schedule anything."),
         ],
         conversation,
@@ -662,7 +662,7 @@ async fn tool_disabled_agent_refused_without_run() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}}),
             ),
             text("No problem."),
         ],
@@ -684,8 +684,8 @@ async fn tool_disabled_agent_refused_without_run() {
     assert!(result.contains("is not enabled"), "{result}");
 
     let calls = scenario.calls(conversation);
-    assert_eq!(calls[0]["estado"], "recusada");
-    assert_eq!(calls[0]["motivo"], "nao_habilitada");
+    assert_eq!(calls[0]["state"], "refused");
+    assert_eq!(calls[0]["reason"], "not_enabled");
 
     let execution = scenario.execution(conversation);
     assert_eq!(execution.current_node, "collect", "nada mudou");
@@ -822,7 +822,7 @@ async fn key_repeated_not_duplicates_event_nor_effect() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}, "chave_idempotencia": "acao-do-turno-1"}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}, "chave_idempotencia": "acao-do-turno-1"}),
             ),
             text("Certo."),
         ],
@@ -839,7 +839,7 @@ async fn key_repeated_not_duplicates_event_nor_effect() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}, "chave_idempotencia": "acao-do-turno-1"}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}, "chave_idempotencia": "acao-do-turno-1"}),
             ),
             text("De novo."),
         ],
@@ -880,9 +880,9 @@ async fn limit_calls_by_message_continues_counting() {
             two_calls(
                 (
                     "fluxo_executar_acao",
-                    json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}}),
+                    json!({"action": "seguir", "fields": {"name": "Ana Teste"}}),
                 ),
-                ("fluxo_abandonar", json!({"motivo": "client gave up"})),
+                ("fluxo_abandonar", json!({"reason": "client gave up"})),
             ),
             text("Certo."),
         ],
@@ -899,8 +899,8 @@ async fn limit_calls_by_message_continues_counting() {
     );
     let calls = scenario.calls(conversation);
     assert_eq!(calls.len(), 2);
-    assert_eq!(calls[1]["estado"], "recusada");
-    assert_eq!(calls[1]["motivo"], "limite_de_chamadas");
+    assert_eq!(calls[1]["state"], "refused");
+    assert_eq!(calls[1]["reason"], "call_limit");
 
     let execution = scenario.execution(conversation);
     assert_eq!(execution.current_node, "confirmation");
@@ -916,7 +916,7 @@ async fn abandon_records_reason_not_generates_effect() {
         vec![
             call(
                 "fluxo_abandonar",
-                json!({"motivo": "client gave up on the visit"}),
+                json!({"reason": "client gave up on the visit"}),
             ),
             text("No problem, I am here if you need me."),
         ],
@@ -965,9 +965,9 @@ async fn action_ends_service_closes_case() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao": "seguir", "campos": {"nome": "Ana Teste"}}),
+                json!({"action": "seguir", "fields": {"name": "Ana Teste"}}),
             ),
-            call("fluxo_executar_acao", json!({"acao": "confirm"})),
+            call("fluxo_executar_acao", json!({"action": "confirm"})),
             text("Visit confirmed, see you then!"),
         ],
         conversation,
@@ -1049,8 +1049,8 @@ async fn close_agent_closes_repetition_idempotent() {
         &c,
         vec![
             two_calls(
-                ("atendimento_encerrar", json!({"motivo":"resolved"})),
-                ("atendimento_encerrar", json!({"motivo":"resolved"})),
+                ("atendimento_encerrar", json!({"reason":"resolved"})),
+                ("atendimento_encerrar", json!({"reason":"resolved"})),
             ),
             text("Goodbye!"),
         ],
@@ -1106,13 +1106,13 @@ async fn closure_disabled_refused() {
     let (provider, _) = turn_with_flow(
         &c,
         vec![
-            call("atendimento_encerrar", json!({"motivo":"resolved"})),
+            call("atendimento_encerrar", json!({"reason":"resolved"})),
             text("Goodbye!"),
         ],
         conversation,
     )
     .await;
     assert!(!offered(&provider.received()[0]).contains(&"atendimento_encerrar".to_owned()));
-    assert_eq!(c.calls(conversation)[0]["motivo"], "nao_habilitada");
+    assert_eq!(c.calls(conversation)[0]["reason"], "not_enabled");
     assert_eq!(c.case(conversation).status, RecordStatus::Open);
 }

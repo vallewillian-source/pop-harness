@@ -93,15 +93,15 @@ fn dry_run_json_has_stable_shape_and_deletes_nothing() {
     assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
     let value = json(&output);
     assert_eq!(value["report_version"], 1);
-    assert_eq!(value["simulacao"], true);
+    assert_eq!(value["simulation"], true);
     let orgs = value["orgs"].as_array().expect("lista de orgs");
     assert_eq!(orgs.len(), 1);
     assert_eq!(orgs[0]["slug"], "clinica-norte");
-    assert_eq!(orgs[0]["situacao"], "varrida");
-    assert_eq!(orgs[0]["dias"], 30, "instance default");
-    assert_eq!(orgs[0]["banco"]["mensagens"], 0);
+    assert_eq!(orgs[0]["situation"], "swept");
+    assert_eq!(orgs[0]["days"], 30, "instance default");
+    assert_eq!(orgs[0]["database"]["messages"], 0);
     assert!(
-        orgs[0]["banco"]["ids_conversas"]
+        orgs[0]["database"]["conversation_ids"]
             .as_array()
             .expect("lista")
             .is_empty()
@@ -122,7 +122,7 @@ fn run_without_orgs_exits_zero_and_warns() {
 fn org_with_invalid_config_exits_one_and_says_nothing_was_deleted() {
     let scenario = Scenario::new("config-invalida");
     scenario.create_org("ruim");
-    scenario.configure("ruim", r#"{"retencao":{"dias":-3}}"#);
+    scenario.configure("ruim", r#"{"retention":{"days":-3}}"#);
 
     let output = scenario.poph(&["retention", "run"]);
 
@@ -156,7 +156,7 @@ fn show_reports_default_and_org_zero_retention() {
     let scenario = Scenario::new("show");
     scenario.create_org("keep-all");
     scenario.create_org("padrao");
-    scenario.configure("keep-all", r#"{"retencao":{"dias":0}}"#);
+    scenario.configure("keep-all", r#"{"retention":{"days":0}}"#);
 
     let output = scenario.poph(&["retention", "show"]);
 
@@ -176,18 +176,18 @@ fn show_reports_default_and_org_zero_retention() {
 fn show_json_with_invalid_org_exits_one() {
     let scenario = Scenario::new("show-json");
     scenario.create_org("ruim");
-    scenario.configure("ruim", r#"{"retencao":{"dias":"trinta"}}"#);
+    scenario.configure("ruim", r#"{"retention":{"days":"trinta"}}"#);
 
     let output = scenario.poph(&["retention", "show", "--json"]);
 
     assert_eq!(exit_code(&output), 1);
     let value = json(&output);
     assert_eq!(value["report_version"], 1);
-    assert_eq!(value["padrao_dias"], 30);
+    assert_eq!(value["default_days"], 30);
     assert_eq!(value["orgs"][0]["slug"], "ruim");
-    assert!(value["orgs"][0]["dias"].is_null());
+    assert!(value["orgs"][0]["days"].is_null());
     assert!(
-        value["orgs"][0]["erro"]
+        value["orgs"][0]["error"]
             .as_str()
             .expect("mensagem de erro")
             .contains("Nothing was deleted")
@@ -350,7 +350,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
                     inbound_effects: vec![TransitionEffect {
                         key: "entrada/0".to_owned(),
                         kind: "message_to_customer".to_owned(),
-                        payload_json: "{\"texto\":\"hello\"}".to_owned(),
+                        payload_json: "{\"text\":\"hello\"}".to_owned(),
                     }],
                     idempotency_key: None,
                 },
@@ -372,7 +372,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
 
     let simulation = scenario.poph(&["--org", slug, "retention", "run", "--dry-run", "--json"]);
     assert_eq!(exit_code(&simulation), 0, "{}", text(&simulation.stderr));
-    assert_eq!(json(&simulation)["orgs"][0]["banco"]["conversas"], 1);
+    assert_eq!(json(&simulation)["orgs"][0]["database"]["conversations"], 1);
     {
         let connection = connection(&data);
         assert_eq!(
@@ -391,7 +391,7 @@ fn run_keeps_case_execution_step_event_and_effect() {
 
     let real = scenario.poph(&["--org", slug, "retention", "run", "--json"]);
     assert_eq!(exit_code(&real), 0, "{}", text(&real.stderr));
-    assert_eq!(json(&real)["orgs"][0]["banco"]["conversas"], 1);
+    assert_eq!(json(&real)["orgs"][0]["database"]["conversations"], 1);
     {
         let connection = connection(&data);
         let conversations: i64 = connection

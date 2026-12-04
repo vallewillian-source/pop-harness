@@ -557,10 +557,10 @@ fn outcome_record(result: &str) -> Value {
 
 fn record_started(execution: &Execution, ir: &Ir) -> Value {
     json!({
-        "result": "iniciou",
+        "result": "started",
         "flow": ir.flow.id,
-        "execucao": execution.id.to_string(),
-        "etapa": execution.current_node,
+        "execution": execution.id.to_string(),
+        "step": execution.current_node,
     })
 }
 
@@ -583,8 +583,8 @@ pub(crate) fn decide(
                 outcome_record: Some(json!({
                     "result": "execution_active",
                     "flow": ir.flow.id,
-                    "execucao": active.id.to_string(),
-                    "etapa": active.current_node,
+                    "execution": active.id.to_string(),
+                    "step": active.current_node,
                 })),
                 ..FlowOutcome::default()
             }
@@ -592,7 +592,7 @@ pub(crate) fn decide(
             None => FlowOutcome {
                 outcome_record: Some(json!({
                     "result": "execution_active_without_block",
-                    "execucao": active.id.to_string(),
+                    "execution": active.id.to_string(),
                 })),
                 ..FlowOutcome::default()
             }
@@ -631,9 +631,9 @@ pub(crate) fn decide(
                     .in_progress(),
                     None => FlowOutcome {
                         outcome_record: Some(json!({
-                            "result": "iniciou_sem_bloco",
+                            "result": "started_without_block",
                             "flow": slug,
-                            "execucao": execution.id.to_string(),
+                            "execution": execution.id.to_string(),
                         })),
                         ..FlowOutcome::default()
                     }
@@ -654,8 +654,8 @@ pub(crate) fn decide(
                             outcome_record: Some(json!({
                                 "result": "execution_active",
                                 "flow": slug,
-                                "execucao": active.id.to_string(),
-                                "motivo": "the Case already had an active execution when the Jev chose",
+                                "execution": active.id.to_string(),
+                                "reason": "the Case already had an active execution when the Jev chose",
                             })),
                             ..FlowOutcome::default()
                         }
@@ -663,9 +663,9 @@ pub(crate) fn decide(
                     }
                     _ => FlowOutcome {
                         outcome_record: Some(json!({
-                            "result": "nao_iniciou",
+                            "result": "not_started",
                             "flow": slug,
-                            "motivo": "the Case already had an active execution when the Jev chose",
+                            "reason": "the Case already had an active execution when the Jev chose",
                         })),
                         ..FlowOutcome::default()
                     }
@@ -682,9 +682,9 @@ pub(crate) fn decide(
                 FlowOutcome {
                     text: block_catalog(&preparation.released, tool_of_beginning),
                     outcome_record: Some(json!({
-                        "result": "nao_iniciou",
+                        "result": "not_started",
                         "flow": slug,
-                        "motivo": reason,
+                        "reason": reason,
                     })),
                     ..FlowOutcome::default()
                 }
@@ -695,9 +695,9 @@ pub(crate) fn decide(
                 FlowOutcome {
                     text: block_catalog(&preparation.released, tool_of_beginning),
                     outcome_record: Some(json!({
-                        "result": "falhou",
+                        "result": "failed",
                         "flow": slug,
-                        "motivo": "storage error while starting the execution",
+                        "reason": "storage error while starting the execution",
                     })),
                     ..FlowOutcome::default()
                 }
@@ -708,7 +708,7 @@ pub(crate) fn decide(
 
     match reason_without_beginning(jev, g9_linked) {
         NoStartReason::None => FlowOutcome {
-            outcome_record: Some(outcome_record("nenhum")),
+            outcome_record: Some(outcome_record("none")),
             ..FlowOutcome::default()
         },
         NoStartReason::BelowThreshold => FlowOutcome {
@@ -723,7 +723,7 @@ pub(crate) fn decide(
         .reservation(),
         NoStartReason::NotAsked => FlowOutcome {
             text: block_catalog(&preparation.released, tool_of_beginning),
-            outcome_record: Some(outcome_record("reserva")),
+            outcome_record: Some(outcome_record("reservation")),
             ..FlowOutcome::default()
         }
         .reservation(),
@@ -917,7 +917,7 @@ step(
         assert!(
             started
                 .payload_json
-                .contains("\"escolha\":\"schedule_visit\"")
+                .contains("\"choice\":\"schedule_visit\"")
         );
     }
 

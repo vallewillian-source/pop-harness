@@ -66,7 +66,7 @@ pub fn stage_json(stage: &ExecutionStep) -> Value {
         "data": parse_stored_json(&stage.data_json),
         "actors_that_acted": stage.acting_actors,
         "entered_at": stage.entered_at,
-        "finished_at": stage.concluiu_em,
+        "finished_at": stage.completed_at,
     })
 }
 

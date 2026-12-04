@@ -316,7 +316,7 @@ impl Scenario {
     }
 
     fn text(&self, text: &str) -> OutboxItem {
-        self.enqueue(self.wa_conversation, 0, "text", json!({ "texto": text }))
+        self.enqueue(self.wa_conversation, 0, "text", json!({ "text": text }))
     }
 
     fn state(&self, item: &OutboxItem) -> OutboxItem {
@@ -401,10 +401,10 @@ async fn library_file_goes_out_as_media_with_blob() {
         "file",
         json!({
             "blob_ref": blob,
-            "arquivo_id": "01a1f6a5-cd9b-7000-8000-000000000000",
-            "nome": "manual.pdf",
+            "file_id": "01a1f6a5-cd9b-7000-8000-000000000000",
+            "name": "manual.pdf",
             "mime": "application/pdf",
-            "tamanho_bytes": content.len(),
+            "size_bytes": content.len(),
             "sha256": "b".repeat(64),
         }),
     );
@@ -434,7 +434,7 @@ async fn file_over_16mb_is_not_sent_and_turn_text_continues() {
         scenario.wa_conversation,
         0,
         "text",
-        json!({ "texto": "segue o arquivo" }),
+        json!({ "text": "segue o arquivo" }),
     );
     let large = scenario.enqueue(
         scenario.wa_conversation,
@@ -443,9 +443,9 @@ async fn file_over_16mb_is_not_sent_and_turn_text_continues() {
         json!({
             "blob_ref": format!("{}/{}", scenario.org, "c".repeat(64)),
             "arquivo_id": "01a1f6a5-cd9b-7000-8000-000000000001",
-            "nome": "catalogo.pdf",
+            "name": "catalogo.pdf",
             "mime": "application/pdf",
-            "tamanho_bytes": CAP + 1,
+            "size_bytes": CAP + 1,
             "sha256": "c".repeat(64),
         }),
     );
@@ -583,13 +583,13 @@ async fn console_and_unconfigured_integration_conversations_are_untouched() {
         scenario.console_conversation,
         0,
         "text",
-        json!({"texto": "do console"}),
+        json!({"text": "do console"}),
     );
     let outside = scenario.enqueue(
         scenario.unconfigured_conversation,
         0,
         "text",
-        json!({"texto": "from another integration"}),
+        json!({"text": "from another integration"}),
     );
 
     let report = scenario.output.cycle().await.expect("ciclo");
@@ -765,10 +765,10 @@ async fn sent_file_stores_id_returned_by_evolution() {
         "file",
         json!({
             "blob_ref": blob,
-            "arquivo_id": "01a1f6a5-cd9b-7000-8000-000000000002",
-            "nome": "contrato.pdf",
+            "file_id": "01a1f6a5-cd9b-7000-8000-000000000002",
+            "name": "contrato.pdf",
             "mime": "application/pdf",
-            "tamanho_bytes": content.len(),
+            "size_bytes": content.len(),
             "sha256": "d".repeat(64),
         }),
     );

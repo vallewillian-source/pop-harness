@@ -49,7 +49,7 @@ fn sample_request() -> JevRequest {
         Question::choice("transfer?", rubric),
     );
     JevRequest {
-        state: serde_json::json!({"mensagens": [{"texto": "I want to talk to someone"}]}),
+        state: serde_json::json!({"mensagens": [{"text": "I want to talk to someone"}]}),
         model: "jev-latest".to_owned(),
         questions: question_map,
     }

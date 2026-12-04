@@ -124,10 +124,10 @@ fn run(store: &Store, context: &ToolContext, arguments: &Value) -> Result<String
     let seq = seq_file(id);
     let payload = json!({
         "blob_ref": file.blob_path.clone(),
-        "arquivo_id": file.id.to_string(),
-        "nome": file.name.clone(),
+        "file_id": file.id.to_string(),
+        "name": file.name.clone(),
         "mime": file.mime.clone(),
-        "tamanho_bytes": file.size_bytes,
+        "size_bytes": file.size_bytes,
         "sha256": file.sha256.clone(),
     })
     .to_string();
@@ -178,7 +178,7 @@ fn enqueue(
 
 fn file_item(content_json: &str) -> Option<FileId> {
     let value: Value = serde_json::from_str(content_json).ok()?;
-    value.get("arquivo_id")?.as_str()?.parse().ok()
+    value.get("file_id")?.as_str()?.parse().ok()
 }
 
 fn seq_file(id: FileId) -> u32 {
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn le_file_item_of_output() {
         let id = FileId::generate();
-        let payload = json!({"blob_ref": "org/x", "arquivo_id": id.to_string()}).to_string();
+        let payload = json!({"blob_ref": "org/x", "file_id": id.to_string()}).to_string();
         assert_eq!(file_item(&payload), Some(id));
         assert_eq!(file_item("{}"), None);
         assert_eq!(file_item("not json"), None);

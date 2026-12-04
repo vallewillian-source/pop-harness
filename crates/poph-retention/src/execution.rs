@@ -34,11 +34,11 @@ impl Options {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Situation {
-    #[serde(rename = "varrida")]
+    #[serde(rename = "swept")]
     Swept,
-    #[serde(rename = "ignorada")]
+    #[serde(rename = "skipped")]
     Skipped,
-    #[serde(rename = "erro")]
+    #[serde(rename = "error")]
     Failed,
 }
 
@@ -48,22 +48,22 @@ pub struct OrgReport {
     pub slug: String,
     pub situation: Situation,
     pub days: Option<u32>,
-    #[serde(rename = "corte_ms")]
+    #[serde(rename = "cutoff_ms")]
     pub cutoff_ms: Option<i64>,
-    #[serde(rename = "banco")]
+    #[serde(rename = "database")]
     pub database: Option<DatabaseSweep>,
-    #[serde(rename = "arquivos_sem_dono")]
+    #[serde(rename = "orphan_files")]
     pub orphan_files: Vec<String>,
-    #[serde(rename = "arquivos_apagados")]
+    #[serde(rename = "deleted_files")]
     pub deleted_files: u64,
     pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ExecutionReport {
-    #[serde(rename = "agora_ms")]
+    #[serde(rename = "now_ms")]
     pub now_ms: i64,
-    #[serde(rename = "simulacao")]
+    #[serde(rename = "simulation")]
     pub simulation: bool,
     pub orgs: Vec<OrgReport>,
 }

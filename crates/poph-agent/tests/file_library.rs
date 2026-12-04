@@ -378,7 +378,7 @@ async fn send_enqueues_file_outbox_repeat_not_duplicates() {
         payload["blob_ref"],
         json!(format!("{}/catalogo.pdf", scenario.org))
     );
-    assert_eq!(payload["arquivo_id"], json!(scenario.catalog.to_string()));
+    assert_eq!(payload["file_id"], json!(scenario.catalog.to_string()));
     assert_eq!(payload["mime"], json!("application/pdf"));
 
     let second = scenario
@@ -483,7 +483,7 @@ async fn library_empty_appears_as_such_not_breaks_turn() {
 
 #[tokio::test]
 async fn argument_beyond_id_refused() {
-    let scenario = Scenario::new("argumentos", &[NAME_TOOL]);
+    let scenario = Scenario::new("arguments", &[NAME_TOOL]);
     let turn = TurnId::generate();
     let error = scenario
         .invoke(

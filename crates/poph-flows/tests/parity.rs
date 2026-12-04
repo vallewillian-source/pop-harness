@@ -875,8 +875,8 @@ fn two_conditionals_chained_choose_step_final() {
         .filter(|event| event.kind == RecordEventKind::DecisionResolved)
         .collect();
     assert_eq!(resolvidas.len(), 2, "duas decisões numa passagem só");
-    assert_eq!(resolvidas[0].payload["decisao"], json!("kind_define"));
-    assert_eq!(resolvidas[1].payload["decisao"], json!("value_define"));
+    assert_eq!(resolvidas[0].payload["decision"], json!("kind_define"));
+    assert_eq!(resolvidas[1].payload["decision"], json!("value_define"));
 }
 
 const SCRIPT_WITH_DEF: &str = r#"

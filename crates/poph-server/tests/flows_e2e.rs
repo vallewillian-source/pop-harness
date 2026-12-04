@@ -387,9 +387,9 @@ async fn example_visit_with_jev_fields_and_http_history() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirm","campos":{"address":"Example Street 1","period":"afternoon"}}),
+                json!({"action":"confirm","fields":{"address":"Example Street 1","period":"afternoon"}}),
             ),
-            call("fluxo_executar_acao", json!({"acao":"ok","campos":{}})),
+            call("fluxo_executar_acao", json!({"action":"ok","fields":{}})),
             text("Visit agreed."),
         ],
     )
@@ -406,7 +406,7 @@ async fn example_visit_with_jev_fields_and_http_history() {
     assert_eq!(run["steps"][0]["no_id"], "collect");
     assert_eq!(run["steps"][0]["data"]["address"], "Example Street 1");
     assert_eq!(run["steps"][0]["data"]["period"], "afternoon");
-    assert_eq!(run["steps"][0]["actors_that_acted"], json!(["agente"]));
+    assert_eq!(run["steps"][0]["actors_that_acted"], json!(["agent"]));
     assert_eq!(run["steps"][1]["no_id"], "confirmation");
     let events = get_api(&base, &c, &format!("{}/events", case.id)).await;
     assert!(events["items"].as_array().unwrap().len() >= 3, "{events}");
@@ -415,9 +415,9 @@ async fn example_visit_with_jev_fields_and_http_history() {
 #[tokio::test]
 async fn example_triage_exercises_both_branches() {
     for (label, summary, afeta, expected) in [
-        ("grave", "sistema nao abre", "sim", "urgente"),
-        ("leve", "duvida simples", "sim", "normal"),
-        ("without-impact", "sistema nao abre", "nao", "normal"),
+        ("grave", "the system does not open", "yes", "urgent"),
+        ("leve", "a simple question", "yes", "normal"),
+        ("without-impact", "the system does not open", "no", "normal"),
     ] {
         let c = Scenario::fresh(label);
         c.create_flow("triagem_suporte", "Triagem de suporte", TRIAGEM, true);
@@ -429,7 +429,7 @@ async fn example_triage_exercises_both_branches() {
             vec![
                 call(
                     "fluxo_executar_acao",
-                    json!({"acao":"registrado","campos":{"resumo":summary,"afeta_agora":afeta}}),
+                    json!({"action":"recorded","fields":{"summary":summary,"affects_now":afeta}}),
                 ),
                 text("Entendido."),
             ],
@@ -439,7 +439,7 @@ async fn example_triage_exercises_both_branches() {
         let base = api(&c).await;
         let case = c.case(conversation);
         let events = get_api(&base, &c, &format!("{}/events", case.id)).await;
-        assert!(events.to_string().contains("decisao_resolvida"), "{events}");
+        assert!(events.to_string().contains("decision_resolved"), "{events}");
     }
 }
 
@@ -544,7 +544,7 @@ async fn example_single_notification_and_transfer_with_open_case() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"localizado","campos":{"pedido":"1234"}}),
+                json!({"action":"located","fields":{"order":"1234"}}),
             ),
             text("Vou verificar."),
         ],
@@ -559,7 +559,7 @@ async fn example_single_notification_and_transfer_with_open_case() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirmada","campos":{"recebido":"sim"}}),
+                json!({"action":"confirmed","fields":{"received":"yes"}}),
             ),
             text("Completed."),
         ],
@@ -581,7 +581,7 @@ async fn example_single_notification_and_transfer_with_open_case() {
     assert!(
         sent_items
             .iter()
-            .any(|v| v["text"].as_str().unwrap_or("").contains("pedido 1234")),
+            .any(|v| v["text"].as_str().unwrap_or("").contains("order 1234")),
         "{sent_items:?}"
     );
     let second = conversation("5511999990002");
@@ -592,15 +592,15 @@ async fn example_single_notification_and_transfer_with_open_case() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"localizado","campos":{"pedido":"5678"}}),
+                json!({"action":"located","fields":{"order":"5678"}}),
             ),
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"nao_recebida","campos":{"recebido":"nao"}}),
+                json!({"action":"not_received","fields":{"received":"no"}}),
             ),
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"registrado","campos":{}}),
+                json!({"action":"recorded","fields":{}}),
             ),
             text("Encaminhado."),
         ],
@@ -615,7 +615,7 @@ async fn example_single_notification_and_transfer_with_open_case() {
     let base = api(&c).await;
     let events = get_api(&base, &c, &format!("{}/events", c.case(second).id)).await;
     assert!(
-        events.to_string().contains("atendimento_transferido"),
+        events.to_string().contains("service_transferred"),
         "{events}"
     );
 }
@@ -637,7 +637,7 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirm","campos":{"address":"Test Street","period":"afternoon"}}),
+                json!({"action":"confirm","fields":{"address":"Test Street","period":"afternoon"}}),
             ),
             text("Confirme."),
         ],
@@ -676,7 +676,7 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
         .post(url)
         .bearer_auth(TOKEN)
         .header("If-Match", previous.version.to_string())
-        .json(&json!({"action":"ok", "campos":{}, "idempotency_key":"humano-fx35"}))
+        .json(&json!({"action":"ok", "fields":{}, "idempotency_key":"humano-fx35"}))
         .send()
         .await
         .unwrap();
@@ -691,11 +691,11 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"registrado","campos":{"resumo":"erro simples","afeta_agora":"nao"}}),
+                json!({"action":"recorded","fields":{"summary":"erro simples","affects_now":"no"}}),
             ),
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"encaminhado","campos":{}}),
+                json!({"action":"forwarded","fields":{}}),
             ),
             text("Done."),
         ],
@@ -710,10 +710,10 @@ async fn old_revision_human_action_and_two_flows_in_same_case() {
         .unwrap();
     assert_eq!(visit["revision_id"], previous.revision_id.to_string());
     assert_eq!(visit["result"], "Visit scheduled");
-    assert_eq!(visit["steps"][1]["actors_that_acted"], json!(["atendente"]));
+    assert_eq!(visit["steps"][1]["actors_that_acted"], json!(["attendant"]));
     assert!(runs.iter().any(|r| r["result"] == "Normal"));
     let events = get_api(&base, &c, &format!("{}/events", case.id)).await;
-    assert!(events.to_string().contains("atendente"), "{events}");
+    assert!(events.to_string().contains("attendant"), "{events}");
 }
 
 #[tokio::test]
@@ -782,7 +782,7 @@ async fn agent_closing_and_next_message_open_new_case() {
     let case = c.case(conversation);
     let (engine, _) = c.engine(
         vec![
-            call("atendimento_encerrar", json!({"motivo":"resolvido"})),
+            call("atendimento_encerrar", json!({"reason":"resolvido"})),
             text("See you soon."),
         ],
         None,
@@ -823,9 +823,9 @@ async fn turn_counters_count_one_open_and_one_completion() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirm","campos":{"address":"Example Street 1","period":"afternoon"}}),
+                json!({"action":"confirm","fields":{"address":"Example Street 1","period":"afternoon"}}),
             ),
-            call("fluxo_executar_acao", json!({"acao":"ok","campos":{}})),
+            call("fluxo_executar_acao", json!({"action":"ok","fields":{}})),
             text("Visit agreed."),
         ],
     )

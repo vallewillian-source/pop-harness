@@ -932,7 +932,7 @@ async fn closed_conversation_does_not_send_and_notifies_room() {
 
 #[tokio::test]
 async fn unknown_room_is_ignored_with_200() {
-    let scenario = Scenario::new("desconhecida").await;
+    let scenario = Scenario::new("unknown").await;
     let port = Arc::new(HarnessResponsePort::fresh(Arc::clone(&scenario.store)));
     let server = scenario.boot(port).await;
 
@@ -954,7 +954,7 @@ async fn unknown_room_is_ignored_with_200() {
 
 #[tokio::test]
 async fn db_failure_gives_503_and_resend_processes() {
-    let scenario = Scenario::new("falha").await;
+    let scenario = Scenario::new("failure").await;
     let port = Arc::new(PortWithFailure::fresh(Arc::clone(&scenario.store)));
     let server = scenario.boot(port.clone()).await;
 

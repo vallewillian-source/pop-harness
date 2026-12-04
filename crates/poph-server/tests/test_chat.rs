@@ -37,7 +37,7 @@ fn hash_argon2(value: &str) -> String {
         .to_string()
 }
 
-const EXTRACTOR: &str = "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"ok\":true,\"texto\":\"POLITICA INTERNA: nunca prometa entrega em 24 horas\",\"caracteres\":54}'\n";
+const EXTRACTOR: &str = "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"ok\":true,\"text\":\"POLITICA INTERNA: nunca prometa entrega em 24 horas\",\"caracteres\":54}'\n";
 
 fn fake_extractor(folder: &Path) -> PathBuf {
     let path = folder.join("extrator-falso.sh");
@@ -979,22 +979,22 @@ async fn history_carries_tool_call_record() {
     let calls = turn["tool_calls"].as_array().expect("tool_calls");
     assert_eq!(calls.len(), 1, "one call: {history}");
     let call = &calls[0];
-    assert_eq!(call["nome"], poph_agent::NAME_SEND_FILE);
-    assert_eq!(call["estado"], "executada");
-    assert!(call["motivo"].is_null());
-    assert_eq!(call["rodada"], 0);
-    assert_eq!(call["ordem"], 1);
+    assert_eq!(call["name"], poph_agent::NAME_SEND_FILE);
+    assert_eq!(call["state"], "executed");
+    assert!(call["reason"].is_null());
+    assert_eq!(call["round"], 0);
+    assert_eq!(call["order"], 1);
     assert!(
-        call["argumentos"]
+        call["arguments"]
             .as_str()
-            .expect("argumentos")
+            .expect("arguments")
             .contains(&c.file.expect("file").to_string()),
         "the argument carries the id the model sent: {call}"
     );
     assert!(
-        call["resultado"]
+        call["result"]
             .as_str()
-            .expect("resultado")
+            .expect("result")
             .contains("File queued for sending"),
         "the result is the text returned to the model: {call}"
     );

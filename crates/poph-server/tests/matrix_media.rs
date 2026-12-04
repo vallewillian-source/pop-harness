@@ -648,7 +648,7 @@ async fn attachment_without_disk_blob_becomes_notice_without_blocking_cursor() {
 
 #[tokio::test]
 async fn definitively_refused_media_leaves_notice_before_isolation() {
-    let scenario = Scenario::new("recusada");
+    let scenario = Scenario::new("refused");
     let store = scenario.store();
     let org = create_org(&store, "e");
     let agent = create_agent(&store, org);

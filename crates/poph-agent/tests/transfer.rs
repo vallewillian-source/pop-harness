@@ -394,7 +394,7 @@ async fn transfers_with_guidance_not_calls_model() {
     assert_eq!(pending[0].kind, "text");
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&pending[0].content_json)
-            .expect("content is JSON")["texto"],
+            .expect("content is JSON")["text"],
         expected
     );
 
@@ -563,7 +563,7 @@ async fn error_question_risk_transfers_with_message_automatic() {
     assert!(scenario.provider.received().is_empty());
     let turn = scenario.last_turn(conversation);
     let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("JSON");
-    assert!(stored["risco"]["falha"].as_str().is_some());
+    assert!(stored["risco"]["failure"].as_str().is_some());
 }
 
 #[tokio::test]
