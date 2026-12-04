@@ -156,8 +156,8 @@ impl Orgs<'_> {
         let deleted = self.0.write(move |conn| {
             let agents: i64 = conn
                 .query_row(
-                    "SELECT count(*) FROM agents WHERE org_id = ?1",
-                    params![checked],
+                    "SELECT count(*) FROM agents WHERE org_id = ?1 AND slug <> ?2",
+                    params![checked, super::agents::SLUG_RESERVED_AGENT],
                     |row| row.get(0),
                 )
                 .map_err(StoreError::from)?;
@@ -188,8 +188,8 @@ impl Orgs<'_> {
         let (deleted, agents) = self.0.write(move |conn| {
             let agents: i64 = conn
                 .query_row(
-                    "SELECT count(*) FROM agents WHERE org_id = ?1",
-                    params![checked],
+                    "SELECT count(*) FROM agents WHERE org_id = ?1 AND slug <> ?2",
+                    params![checked, super::agents::SLUG_RESERVED_AGENT],
                     |row| row.get(0),
                 )
                 .map_err(StoreError::from)?;

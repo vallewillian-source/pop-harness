@@ -41,7 +41,7 @@ pub use adapter_chat::{
     AdapterTurnSubmission, LIMIT_AUTHOR_NAME, LIMIT_EXTERNAL_MESSAGE_ID, LIMIT_EXTERNAL_REF,
     LIMIT_IDEMPOTENCY_KEY, NewAdapterMessage, NewAdapterTurn, RESERVED_CHANNELS,
 };
-pub use agents::{Agents, agents_by_provider_at};
+pub use agents::{Agents, SLUG_RESERVED_AGENT, agents_by_provider_at};
 pub use analytics::{Analytics, NodeCount, OperationalSummary};
 pub use boxes::{Inbox, Outbox};
 pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};

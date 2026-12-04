@@ -9,7 +9,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
-use poph_store::{NewOrg, Org, Store};
+use poph_store::{NewAgent, NewConversation, NewInternalConversation, NewOrg, Org, Page, Store};
 use poph_types::HarnessConfig;
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{ConversationId, MessageId, OrgId};
@@ -1087,6 +1087,203 @@ async fn an_internal_conversation_is_readable_only_inside_its_own_org() {
         "{}",
         missing.text
     );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn reserved_agent_and_internal_conversations_stay_out_of_the_normal_listings() {
+    let c = Scenario::new("listings");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let agent = c
+        .store
+        .agents()
+        .create(
+            org.id,
+            NewAgent {
+                name: "Sales".to_owned(),
+                slug: "sales".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("creates the agent");
+    let customer = c
+        .store
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the customer conversation");
+
+    let internal = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        internal.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        internal.text
+    );
+    let internal_id = internal.json["id"]
+        .as_str()
+        .expect("internal conversation id")
+        .to_owned();
+
+    let agents = request(
+        &base,
+        Method::GET,
+        &format!("/admin/v1/orgs/{}/agents", org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(agents.status, reqwest::StatusCode::OK, "{}", agents.text);
+    let items = agents.json["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "{}", agents.text);
+    assert_eq!(items[0]["slug"], "sales");
+    assert!(
+        !items
+            .iter()
+            .any(|item| item["slug"] == poph_store::SLUG_RESERVED_AGENT),
+        "the reserved agent is not listed: {}",
+        agents.text
+    );
+
+    let reserved = c
+        .text(
+            "SELECT id FROM agents WHERE slug = ?1",
+            poph_store::SLUG_RESERVED_AGENT,
+        )
+        .expect("the reserved agent exists");
+    assert!(!reserved.is_empty());
+    let stored = c
+        .store
+        .agents()
+        .list(org.id, Page::with_limit(50))
+        .expect("lists the agents");
+    assert_eq!(stored.len(), 1);
+    assert!(
+        stored.iter().all(|agent| agent.id.to_string() != reserved),
+        "the store listing skips the reserved agent"
+    );
+    assert_eq!(
+        c.store
+            .agents()
+            .list_active(org.id)
+            .expect("lists the active agents")
+            .len(),
+        1
+    );
+
+    for (label, query, expected) in [
+        ("all", "", 1usize),
+        ("open", "?status=open", 1),
+        ("closed", "?status=closed", 0),
+        ("transferred", "?status=transferred", 0),
+        ("recent", "?sort=recent", 1),
+    ] {
+        let listed = request(
+            &base,
+            Method::GET,
+            &format!("/admin/v1/orgs/{}/conversations{query}", org.id),
+            &alice,
+            None,
+        )
+        .await;
+        assert_eq!(
+            listed.status,
+            reqwest::StatusCode::OK,
+            "{label}: {}",
+            listed.text
+        );
+        let items = listed.json["items"].as_array().expect("items");
+        assert_eq!(items.len(), expected, "{label}: {}", listed.text);
+        assert!(
+            !items.iter().any(|item| item["id"] == internal_id),
+            "{label}: the internal conversation stays out of the inbox list"
+        );
+        if expected == 1 {
+            assert_eq!(items[0]["id"], customer.id.to_string(), "{label}");
+        }
+    }
+
+    let stored = c
+        .store
+        .conversations()
+        .list(org.id, None, Page::with_limit(50))
+        .expect("lists the conversations");
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].id, customer.id);
+    let closed = c
+        .store
+        .conversations()
+        .list(
+            org.id,
+            Some(poph_store::ConversationStatus::Closed),
+            Page::with_limit(50),
+        )
+        .expect("lists the closed conversations");
+    assert!(closed.is_empty());
+
+    let internal_list = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(internal_list.status, reqwest::StatusCode::OK);
+    assert_eq!(
+        internal_list.json["items"].as_array().expect("items").len(),
+        1,
+        "the internal route still lists the conversation"
+    );
+
+    let counts = c
+        .store
+        .agents()
+        .count_active_by_org(&[org.id])
+        .expect("counts the active agents");
+    assert_eq!(counts.get(&org.id).copied(), Some(1));
+    let providers = poph_store::agents_by_provider_at(c.store.harness_path())
+        .expect("groups the agents by provider");
+    assert!(
+        !providers.iter().any(|(provider, _)| provider == "internal"),
+        "the reserved agent does not appear in the provider aggregation: {providers:?}"
+    );
+
+    let empty = c.org("b", TENANT_B);
+    c.store
+        .internal_chat()
+        .create(
+            empty.id,
+            NewInternalConversation {
+                title: None,
+                created_by: "user:carol",
+                participant_ids: &[],
+            },
+        )
+        .expect("creates an internal conversation in the empty org");
+    c.store
+        .orgs()
+        .delete(empty.id)
+        .expect("the reserved agent does not block deleting the org");
 
     let _ = disable.send(());
 }

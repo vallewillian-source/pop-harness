@@ -16,6 +16,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::Page;
+use crate::repos::agents::SLUG_RESERVED_AGENT;
 use crate::repos::column_id;
 use crate::repos::org_events::{
     EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, write as write_org_event,
@@ -26,8 +27,6 @@ pub const CHANNEL_INTERNAL: &str = "internal";
 pub const ROLE_CREATOR: &str = "creator";
 
 pub const ROLE_MEMBER: &str = "member";
-
-pub const SLUG_ANCHOR_AGENT: &str = "internal-chat";
 
 pub const NAME_ANCHOR_AGENT: &str = "Internal chat";
 
@@ -534,7 +533,7 @@ fn anchor_agent(conn: &Connection, org: &str, now: i64) -> TransitionOutcome<Str
     let existing: Option<String> = conn
         .query_row(
             "SELECT id FROM agents WHERE org_id = ?1 AND slug = ?2",
-            params![org, SLUG_ANCHOR_AGENT],
+            params![org, SLUG_RESERVED_AGENT],
             |row| row.get(0),
         )
         .optional()
@@ -553,7 +552,7 @@ fn anchor_agent(conn: &Connection, org: &str, now: i64) -> TransitionOutcome<Str
             &id,
             org,
             NAME_ANCHOR_AGENT,
-            SLUG_ANCHOR_AGENT,
+            SLUG_RESERVED_AGENT,
             DESCRIPTION_ANCHOR_AGENT,
             now
         ],
