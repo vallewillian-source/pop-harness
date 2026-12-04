@@ -24,9 +24,10 @@ is Portuguese; a name in `scripts/allow-names.txt` is published and frozen and t
 
 `scripts/glossary-map.txt`, `scripts/english-names.tsv` and `docs/ENGLISH_NAMES.md` are the
 vocabulary of the gates and their policy: Portuguese is their subject, so they are out of scope,
-like the script and its own test. Frozen fixtures that hold text received from outside (the
-embedding reference vectors, the document fixture and the Jev classifier keywords) are out of scope
-as well and are listed in `VOCABULARY_PATHS`.
+like the script and its own test. The vocabulary and external-contract files (the rename
+dictionaries and the gate tooling that reads them, the external Jev fixture, the Element UI automation
+selectors and the frozen embedding vectors) are out of scope as well: they are listed in
+`EXCEPTION_PATHS` and documented in the Language policy of `AGENTS.md`.
 
 `scripts/pending-english.txt` was the baseline: one line per file, `class<TAB>count<TAB>path`,
 sorted by class and path. `class` is `docs`, `code`, `config`, `data` or `text`. The mission closed
@@ -136,7 +137,7 @@ CONFIG_SUFFIXES = {
 DATA_SUFFIXES = {".csv", ".tsv"}
 SPAN_LANGUAGES = {"css", "javascript", "python", "rust", "shell", "sql"}
 KINDS = ("docs", "code", "config", "data", "text")
-VOCABULARY_PATHS = {
+EXCEPTION_PATHS = {
     "scripts/check-english.py",
     "scripts/check-english.sh",
     "scripts/tests/test-check-english.py",
@@ -619,7 +620,7 @@ def main(argv):
     if not baseline_path.is_absolute():
         baseline_path = root / baseline_path
     baseline_relative = relative_to_root(baseline_path, root)
-    skipped = set(VOCABULARY_PATHS)
+    skipped = set(EXCEPTION_PATHS)
     if baseline_relative is not None:
         skipped.add(baseline_relative)
 

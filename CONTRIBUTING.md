@@ -8,8 +8,8 @@ By taking part, you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 > **Language.** The repository is English only: code and identifiers, documentation, product text (error
 > messages, log text, prompts, test data) and the names the outside sees. The only Portuguese is the Console
-> translation catalogue, `console/src/i18n/pt-BR/`. The policy is stated in [`AGENTS.md`](AGENTS.md); issues,
-> pull requests and discussions are in English too.
+> translation catalogue, `console/src/i18n/pt-BR/`, and the vocabulary/external-contract files listed in the
+> [Language policy](AGENTS.md#language-policy); issues, pull requests and discussions are in English too.
 
 ## Before you start
 
