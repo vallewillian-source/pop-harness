@@ -97,9 +97,9 @@ presence).
 
 | Command | Fields | Note |
 |---|---|---|
-| `send_text` (`SendText`) | `idempotencia`, `peer`, `text` | on WhatsApp, text longer than 4000 characters is cut with `…`, in a single message |
-| `send_file` (`SendFile`) | `idempotencia`, `peer`, `name`, `mime`, `tamanho_bytes`, `sha256`, `blob_ref`, `caption?` | only files from the agent's library (D13); `blob_ref` is `<org>/<sha256>` |
-| `set_presence` (`SetPresence`) | `peer`, `state` (`digitando` = typing, or `pausado` = paused) | |
+| `send_text` (`SendText`) | `idempotency`, `peer`, `text` | on WhatsApp, text longer than 4000 characters is cut with `…`, in a single message |
+| `send_file` (`SendFile`) | `idempotency`, `peer`, `name`, `mime`, `size_bytes`, `sha256`, `blob_ref`, `caption?` | only files from the agent's library (D13); `blob_ref` is `<org>/<sha256>` |
+| `set_presence` (`SetPresence`) | `peer`, `state` (`typing` or `paused`) | |
 
 States of an `outbox` row: `pending`, `sending` (saved **before** calling the channel), `sent`, `failed`. On
 resume, what was left in `sending` is sent again: this is the only situation in which the customer can receive a
@@ -107,7 +107,7 @@ duplicate (D11). Default backoff 500 ms × 2 up to 60 s.
 
 ## 5. State, health and the trait
 
-The channel reports changes with `StateEvent`: `conectado` (connected), `desconectado` (disconnected), `qr`
+The channel reports changes with `StateEvent`: `connected`, `disconnected`, `qr`
 (code and expiry) and `error` (error: code, message, whether to retry). The health question returns
 `Health { ok, detail }`.
 
@@ -135,9 +135,9 @@ integrations (`PLUGIN_PROTOCOL.md` §5).
 
 ## 6. Turn events
 
-`EventTurn` (in `poph-agent/src/turn/mod.rs`) is what the turn reports to whoever follows it: `Start`
-(start), `Text` (pieces of the reply), `Base` (retrieved sources), `Ferramenta` (tool name and round),
-`Transferencia` (department, risk type, whether guidance was sent) and `End` (end: state and reason).
+`TurnEvent` (in `poph-agent/src/turn/mod.rs`) is what the turn reports to whoever follows it: `Started`
+(start), `Text` (pieces of the reply), `Base` (retrieved sources), `Tool` (tool name and round),
+`Handoff` (department, risk type, whether guidance was sent) and `End` (end: state and reason).
 
 - They are delivered to an `Observer` **inside the process**. On the integration side (WhatsApp, plugin) the
   observer is null: the reply goes out through the `outbox`. In the Console test chat, the events become SSE

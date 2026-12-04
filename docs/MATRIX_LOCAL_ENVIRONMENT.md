@@ -21,9 +21,9 @@ bash scripts/matrix-dev.sh clean   # deletes ONLY what the script created
 bash scripts/matrix-dev.sh url      # prints the URL and the server_name
 ```
 
-(`subir` = start, `parar` = stop, `limpar` = clean, `url` = URL; these are the script's own commands and are kept.)
+(`up` = start, `stop` = stop, `clean` = clean, `url` = URL.)
 
-`limpar` removes the container `poph-matrix-synapse`, the network `poph-matrix-net` and the directory
+`clean` removes the container `poph-matrix-synapse`, the network `poph-matrix-net` and the directory
 `~/.cache/poph-matrix`. There is no Docker volume for the project (`/data` is a bind mount), so `docker volume ls`
 looks the same before and after. No container from another project is touched.
 
@@ -56,7 +56,7 @@ The namespaces are disjoint (PRD §12): the Synapse starts without conflict, and
 
 ## Credentials stay out of git
 
-The versioned templates only have the placeholders `__AS_TOKEN__`, `__HS_TOKEN__` and `__AS_URL__`. `subir`
+The versioned templates only have the placeholders `__AS_TOKEN__`, `__HS_TOKEN__` and `__AS_URL__`. `up`
 generates **four new fictitious tokens on every run** (Python and Harness, `as_token` and `hs_token`), writes the
 rendered registrations to `~/.cache/poph-matrix/data/` and the values to `~/.cache/poph-matrix/credenciais.env`
 (0600). The script **prints no token at all**; whoever needs them (MX-02, tests) reads `credenciais.env`. None of
@@ -110,7 +110,7 @@ POPH_MATRIX_DEV_REGISTRATION_H="$HOME/.cache/poph-matrix/registro-gerado.yaml" \
 - `POPH_MATRIX_DEV_REGISTRATION_H=<file>` makes the script copy a **ready** registration to
   `/data/registro-harness.yaml` instead of rendering the template. Use the command's own `--verify` to find out
   whether it still matches the `[matrix]` section.
-- `POPH_MATRIX_DEV_REUSE_TOKENS=1` does **not** generate new tokens: it rereads `credenciais.env`. Without it, `subir`
+- `POPH_MATRIX_DEV_REUSE_TOKENS=1` does **not** generate new tokens: it rereads `credenciais.env`. Without it, `up`
   would change the tokens and the ready registration would be left with old `as_token`/`hs_token`.
 - `poph matrix registration` writes with permission **0600** (the Synapse reads it through the `0644` copy that the
   script makes inside the container) and never prints a token. `poph matrix registration --verify <file>` points out
@@ -135,7 +135,7 @@ docker logs poph-matrix-synapse 2>&1 | grep 'Loaded application service'        
 docker ps --filter name=poph-matrix --format '{{.Names}} {{.Status}}'                     # healthy
 ```
 
-`subir` already does the first and prints the two `Loaded application service` lines. The container has the image's
+`up` already does the first and prints the two `Loaded application service` lines. The container has the image's
 own healthcheck (`healthy`).
 
 ## Element captures for the MX-31 acceptance
@@ -153,8 +153,8 @@ node scripts/acceptance-matrix-element.mjs final <output> <room> <space> <direct
   It proves the room is born named and already inside the space.
 - `final` captures the state after the agent's reply, the transfer, the reopening and the closing, the home and, when
   given, the room whose name arrived later (MX-32/MX-33).
-- Files written to `<output>`: `a1-sala.png`, `a1-espaco.png` (for `a1`); `sala.png`, `espaco.png`,
-  `room-name-after.png` (when given) and `home.png` (for `final`); and `capturas.txt` listing them. On failure it writes
+- Files written to `<output>`: `a1-room.png`, `a1-space.png` (for `a1`); `room.png`, `space.png`,
+  `room-name-after.png` (when given) and `home.png` (for `final`); and `captures.txt` listing them. On failure it writes
   `failure.png` and exits 1.
 - Each mode has its own Chrome profile (`<directory>/chrome-profile-<mode>`), so the two passes do not share a profile.
   A session left in that profile is reused by the next run of the same mode.
@@ -166,13 +166,13 @@ node scripts/acceptance-matrix-element.mjs final <output> <room> <space> <direct
   None of them changes the app; they only get in the way of the capture.
 - The Element texts above are matched literally. If Element changes its wording or language, these strings must change too.
 - Environment: `CHROME_BIN` (default `google-chrome`), `ACCEPTANCE_ELEMENT` (default `http://127.0.0.1:18403`),
-  `ACCEPTANCE_USER` and `ACCEPTANCE_PASSWORD` (default: read from `<directory>/attendant.user` and `atendente.senha`).
+  `ACCEPTANCE_USER` and `ACCEPTANCE_PASSWORD` (default: read from `<directory>/attendant.user` and `attendant.password`).
 
 ## Limits of this environment
 
 - No federation (`trusted_key_servers: []`), no TLS, no open registration.
-- Disposable data: `limpar` deletes everything. Do not keep anything here that needs to survive.
-- A Synapse reads the registrations only at startup: changing a token or a url requires running `subir` again.
+- Disposable data: `clean` deletes everything. Do not keep anything here that needs to survive.
+- A Synapse reads the registrations only at startup: changing a token or a url requires running `up` again.
 - It belongs to MX-01/MX-21 (validation and tests). The real Harness registration is generated by
   `poph matrix registration` (MX-21), with real tokens, and requires restarting the environment's Synapse — never this
   script.
@@ -194,7 +194,7 @@ bash apps/pop-harness/scripts/acceptance-matrix.sh --phase2          # includes 
 bash apps/pop-harness/scripts/acceptance-matrix.sh --keep         # keeps the working folder
 ```
 
-Variables: `POPH_ACCEPTANCE_DIR` (working folder, default `~/.cache/poph-aceite-matrix`),
+Variables: `POPH_ACCEPTANCE_DIR` (working folder, default `~/.cache/poph-acceptance-matrix`),
 `CHROME_BIN` (browser for the screenshots, default `google-chrome`), `ACCEPTANCE_SPACE_WAIT`
 (seconds the A6 check waits for the room to leave the old space, default 60).
 

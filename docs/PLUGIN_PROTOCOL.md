@@ -90,11 +90,11 @@ One JSON message per line, in both directions. `\n` ends a line; `\r\n` is also 
 | `kind`      | Fields                          | Plugin reply                             |
 |-------------|---------------------------------|------------------------------------------|
 | `handshake` | `protocol`, `integration`, `org`, `kind`, `config`, `secrets` | `handshake_ok` |
-| `comando`   | `id`, `comando`                 | `result` with the same `id`           |
+| `command`   | `id`, `command`                 | `result` with the same `id`           |
 | `health`     | `id`                            | `health` with the same `id`               |
 | `shutdown`  | —                               | none: the process must exit              |
 
-`comando` is one of three (`kind` inside `comando`):
+`command` is one of three (`kind` inside `command`):
 
 ```json
 {"kind":"comando","id":7,"comando":{"kind":"send_text","idempotencia":"turn:0",
@@ -108,7 +108,7 @@ One JSON message per line, in both directions. `\n` ends a line; `\r\n` is also 
    "state":"digitando"}}      // digitando | pausado  (typing | paused)
 ```
 
-`idempotencia` comes from the `(turn_id, seq)` of the `outbox` (D11): if the plugin can deduplicate on the channel
+`idempotency` comes from the `(turn_id, seq)` of the `outbox` (D11): if the plugin can deduplicate on the channel
 side, use this key. The same file may be resent after a crash — delivery is "at least once".
 
 ### Plugin → host
@@ -117,10 +117,10 @@ side, use this key. The same file may be resent after a crash — delivery is "a
 |----------------|-----------------------------------------|------|
 | `handshake_ok` | `protocol`, `manifest`                | reply to the handshake |
 | `event`       | `event` (`InboundEvent`)               | a customer message arrived |
-| `state`       | `state` (`conectado`/`desconectado`/`qr`/`error`) (connected/disconnected/qr/error) | the channel state changed |
-| `result`    | `id`, `ok`, `error` (when `ok=false`)    | reply to a `comando` |
+| `state`       | `state` (`connected`/`disconnected`/`qr`/`error`) | the channel state changed |
+| `result`    | `id`, `ok`, `error` (when `ok=false`)    | reply to a `command` |
 | `health`        | `id`, `health` (`ok`, `detail`)         | reply to `health` |
-| `error`         | `code`, `message`, `transitorio`     | unsolicited problem (becomes an `error` state event) |
+| `error`         | `code`, `message`, `transient`     | unsolicited problem (becomes an `error` state event) |
 
 Normalized incoming event:
 
@@ -249,7 +249,7 @@ channel.shutdown().await;
 For tests and for a consumer that has no destination of its own, `poph_plugins::EventCollector` implements the same
 trait keeping every event in memory (`all`, `inbound`, `states`, `count`, `wait_for`).
 
-The `receptor` (receiver) implements `poph_types::Receiver`: it receives `EventIntegration::Entry(InboundEvent)` and
+The receiver implements `poph_types::Receiver`: it receives `EventIntegration::Entry(InboundEvent)` and
 `EventIntegration::State(EventState)`. The ready-made link between the contract and the queues is in
 `poph-agent/src/queue_integration.rs` (HR-27): `SendByChannel` (outbox item → `OutboundCommand`) and `InboxChannel`
 (`InboundEvent` → `inbox`). The full example is `docs/PLUGIN_EXAMPLE.md`.

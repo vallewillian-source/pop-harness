@@ -132,7 +132,7 @@ summary shows the median and p95 of each scenario.
   saved the room in the space, and the second pass returned "already positioned" and did not try the invite again.
 - **Cause (read in the code, `crates/poph-matrix/src/spaces.rs`):** `place` saves the room's space in the database
   at the end, after the invites, even when some invite failed. The next pass compares with the database, sees the room
-  in the space and leaves with `JaPosicionada` (already positioned) before inviting. The number of failed invites comes
+  in the space and leaves with `AlreadyPositioned` (already positioned) before inviting. The number of failed invites comes
   back in the result, but is not stored anywhere.
 - **Impact:** the space member who did not receive the invite does not join the conversation. From the code of
   `matrix_state.rs`, `place` runs for each conversation changed, so the customer's next message also does not fix

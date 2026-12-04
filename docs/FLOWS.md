@@ -68,14 +68,14 @@ and a new Case (`message_after_closing_opens_new_conversation_and_case`,
 with the following Case in `flows_e2e.rs`, `agent_closing_and_next_message_open_new_case`).
 
 **History.** Each Case has a timeline in `case_events`, numbered by `seq` and with idempotency by key. The types
-are `ficha_aberta`, `fluxo_iniciado`, `etapa_entrou`, `campos_preenchidos`, `acao_executada`, `decisao_resolvida`,
-`etapa_concluida`, `efeito_criado`, `efeito_enviado`, `efeito_falhou`, `execucao_concluida`, `execucao_abandonada`,
-`execucao_falhou`, `atendimento_transferido` and `ficha_fechada`. The API reads the Case with the executions, the
+are `case_opened`, `flow_started`, `step_entered`, `fields_filled`, `action_executed`, `decision_resolved`,
+`step_completed`, `effect_created`, `effect_sent`, `effect_failed`, `execution_completed`, `execution_abandoned`,
+`execution_failed`, `service_transferred` and `case_closed`. The API reads the Case with the executions, the
 steps, the answered fields and the events (`cases_invariant.rs`, `events_leave_in_order_and_paginate_by_seq`). The
 full history of each Case is checked in the end-to-end proof (`flows_e2e.rs`).
 
-**Who closed it.** The column `closed_by` accepts `cliente`, `agente`, `atendente`, `admin`, `fluxo`, `sistema`
-and `migracao`. Each path above writes its own value; there is no test covering each value separately.
+**Who closed it.** The column `closed_by` accepts `customer`, `agent`, `attendant`, `admin`, `flow`, `system`
+and `migration`. Each path above writes its own value; there is no test covering each value separately.
 
 **Retention.** The existing retention deletes no Cases, executions, steps, events, effects, flows or revisions. When
 the conversation is deleted, the Case keeps the reference to the conversation null (`conversation_id` empty). Test:
@@ -105,7 +105,7 @@ execution that is on 1 (`flows_e2e.rs`, `old_revision_human_action_and_two_flows
 are stuck in each revision.
 
 **Steps and actions.** Each step asks for fields (with a type) and offers actions. Whoever acts is always the
-actor of the action: `agente` (tool of the turn, without the model's choice) or `atendente` (through the API). An
+actor of the action: `agent` (tool of the turn, without the model's choice) or `attendant` (through the API). An
 action that does not exist in the current step is refused with the list of the valid ones, and nothing is written:
 the engine does not execute intermediate actions on its own. A step that requires a field does not advance
 without it, and the answer says what is missing (`engine.rs`:
@@ -183,7 +183,7 @@ reason. After 8 attempts (`max_attempts`), too. Without a WhatsApp integration, 
 does not consume an attempt.
 
 **Failure does not undo the transition.** The step transition keeps applying. The failure becomes the event
-`efeito_falhou` in the Case, and the service continues (PRD L11).
+`effect_failed` in the Case, and the service continues (PRD L11).
 
 **"At least once" delivery.** If the server goes down after the send and before writing `sent`, the effect may
 come out again. That is accepted and documented. An effect already sent does not come out again when the execution
@@ -566,7 +566,7 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
 
 ### 8.7 Semantic validator (`validator`)
 
-- `validar` checks an already compiled IR. Diagnostics use a node path because an external IR has no
+- `validate` checks an already compiled IR. Diagnostics use a node path because an external IR has no
   source line or column. The compiler performs the position-based checks over source text.
 - The validator checks references, ids, options, actors, rules, variables, reachability, cycles and
   node limits in a deterministic order. It is pure: no database, network, clock or file access.
@@ -649,7 +649,7 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   follow it and fits on the line when short); the composed combinators `all_of`, `any_of` and `not_` are
   always open (a composed rule reads as a list); and text is never split, because breaking a literal
   would change the value.
-- Optional arguments at their default are not written: without `actors` the stage is `["agente"]`,
+- Optional arguments at their default are not written: without `actors` the stage is `["agent"]`,
   without `required` the field is optional, without `options` the field is not `option`, and an
   empty list is not written. The three examples under `tests/flows/examples/` fit in `WIDTH` and
   come back identical once their `def`s are not out of place.

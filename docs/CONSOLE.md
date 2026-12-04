@@ -753,7 +753,7 @@ closed at **147 green tests** (including the 28 of the Model and Jev tab, HR-45,
 - **One instance per integration** (low, unusual configuration): if the same integration appears in two instances, the
   first one answers.
 - **A state outside the vocabulary appears as it came** (low): Evolution returning something different from
-  `open`/`connecting`/`close` becomes `desconhecido` in the server and the screen does not break.
+  `open`/`connecting`/`close` becomes `unknown` in the server and the screen does not break.
 - **The form by schema is generated from the manifest** (medium, when debuting a plugin): the first read of each type
   brings the plugin up through the handshake (and the failure stays 30 s in the cache); swapping the plugin binary
   requires restarting the server. A type not declared in `[plugins].integrations` has no form and can only be created
@@ -1147,7 +1147,7 @@ comes out 0).
   (`console/scripts/test.sh`).
 - Mutations, with the file restored and checked with `cmp`: making "0 ms" appear when the time was not recorded fails 1
   test; failing to show the turn without an answer fails 1 test. In HR-47c, showing a refused call as "Executed" fails
-  1 component test; swapping the translation of `nao_habilitada` fails 2 component tests and 1 read test.
+  1 component test; swapping the translation of `not_enabled` fails 2 component tests and 1 read test.
 - End to end in HR-47c, with a real `poph serve` (own database, token reused from a previous round, fake
   OpenAI-compatible provider asking for `send_file`, which was enabled, and `cart_add_item`, which was not): the
   history brought the two calls with state, reason and the secrets redacted. In the browser, 22 of 22 checks:

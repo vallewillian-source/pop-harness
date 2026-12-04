@@ -547,7 +547,7 @@ Rules:
 
 - **Files only.** Text and presence items do not enter the list; a turn that sent no file brings `files_out: []`
   (never `null`).
-- **No blob path.** The response brings no `blob_ref`, `conteudo_json` nor the blob path; the content only comes out
+- **No blob path.** The response brings no blob reference, no stored content JSON, nor the blob path; the content only comes out
   through the content route, with authorisation.
 - **A file deleted from the library after the send** stays listed (the history is a record of what left), and the
   download answers `404 not_found` — expected behaviour, not a contract error.
@@ -564,8 +564,8 @@ a refused one and show what went back to the model.
 | `name` | name the model asked for |
 | `round` | round of the tool loop (0 = first answer of the model) |
 | `order` | order of the call inside the turn, starting at 1 |
-| `state` | `executada` or `recusada` |
-| `reason` | when `recusada`: `nao_habilitada`, `desconhecida`, `argumento_invalido`, `erro_de_execucao`, `limite_de_chamadas` or `fora_do_turno`; `null` when executed |
+| `state` | `executed` or `refused` |
+| `reason` | when `refused`: `not_enabled`, `unknown`, `argument_invalid`, `execution_error`, `call_limit` or `outside_turn`; `null` when executed |
 | `duration_ms` | duration of the execution (zero in the refusals before running) |
 | `arguments` | summary of the arguments: compact JSON in text, cut at 1024 characters with `…[truncated]`; a field value whose name looks like a secret (`token`, `senha`, `secret`, `key`, `api_key`, `password`, `authorization`, `credencial`) comes out as `[redigido]` |
 | `result` | summary of the text returned to the model, cut at 1024 characters with `…[truncated]` |
@@ -790,7 +790,7 @@ Two routes for the Console to close the operation part. The **file format is the
   (table → rows), `details.lines` (total) and `details.examples` (up to 5, in the format `table: slug` or
   `table: id`). It is the case of reimporting an old file, which would revert what changed after it.
   `?overwrite=true` authorises the update; the report then shows `updated` per table. A clean destination (org
-  without those rows) enters without the parameter; `sobrescrever` with a value that is not `true`/`false` → `400
+  without those rows) enters without the parameter; `overwrite` with a value that is not `true`/`false` → `400
   validation_error`.
 - **Conflict refuses before writing:** if the destination already has an agent/product/category/department/group with
   the same key and another id — or if an id of the file already exists in the instance in **another** org — the
@@ -862,7 +862,7 @@ the pairing again.
 
 **State:** response `{integration_id, instance, state, connection_state}`, with `state` in the Evolution vocabulary
 (`open`, `connecting`, `close`) and `connection_state` in ours (`connected`, `awaiting_scan`, `disconnected`; a value
-outside that vocabulary becomes `desconhecido`).
+outside that vocabulary becomes `unknown`).
 
 **Concurrency:** `qrcode` and `disconnect` require `If-Match` (428 without it, 412 `version_conflict` with an old
 version), but they **do not raise the version**: `connection_state` is an execution state, not a configuration edit —
@@ -1003,7 +1003,7 @@ nonce
 - `GET /admin/v1/orgs?cluster=true` (global token): besides the orgs of this instance, it queries the neighbours of
   the map in parallel (`/admin/v1/orgs`, with the `Authorization` of the caller, deadline of **2 s** per instance) and
   returns all of them in `items`, each with `instance`; `instances` brings `id`, `url`, `situation` (`local`, `ok` or
-  `inacessivel`) and how many orgs came from each one. An instance that is down appears marked and does **not** bring
+  `unreachable`) and how many orgs came from each one. An instance that is down appears marked and does **not** bring
   the list down. Without the parameter, the response is exactly the previous one (without `instances` and without
   `instance` in the items); with it there is no pagination (`limit`/`cursor` are ignored, `next_cursor` is `null`).
   An org token ignores the parameter and keeps seeing only its own org.
@@ -1261,7 +1261,7 @@ The Case is the record of a service. It and the flow executions that run in it s
 
 ### Reading
 
-- `GET …/cases`: filters `status` (`open` or `closed`), `agent` (id), `channel` (for example `whatsapp`), `desde`
+- `GET …/cases`: filters `status` (`open` or `closed`), `agent` (id), `channel` (for example `whatsapp`), `since`
   (instant in milliseconds since 1970), `limit` (1 to 200, default 50) and `cursor`. The cursor is the id of the last
   Case of the page. Invalid filter: `400 validation_error` with the field.
 - `GET …/cases/{case_id}`: the Case with the executions, the steps of each execution with the fields already
@@ -1292,7 +1292,7 @@ execution, event or new effect, and returns what the first call did (with `repea
 | Route | Body | `If-Match` is the version of | Situation | Response |
 | --- | --- | --- | --- | --- |
 | `POST …/cases/{case_id}/flow-runs` | `{"flow_id", "idempotency_key"}` | the Case | opens a flow released to the agent, without the Jev | `201` (opened) or `200` (repeated key) |
-| `POST …/flow-runs/{run_id}/actions` | `{"action", "fields", "idempotency_key"}` | the execution | the attendant executes an action of the current step; the action stays with actor `atendente` and the token id in `actor_ref` | `200` with the execution |
+| `POST …/flow-runs/{run_id}/actions` | `{"action", "fields", "idempotency_key"}` | the execution | the attendant executes an action of the current step; the action stays with actor `attendant` and the token id in `actor_ref` | `200` with the execution |
 | `POST …/flow-runs/{run_id}/abandon` | `{"reason", "idempotency_key"}` | the execution | stops the execution where it is; it generates no effect | `200` with the execution |
 | `POST …/cases/{case_id}/close` | without a body | the Case | closes the conversation (when there is one) and the Case; the active execution goes to `abandoned` with reason `atendimento_encerrado` | `200` with the Case |
 
@@ -1392,7 +1392,7 @@ CLI parity: it does not exist yet; it enters in FX-31.
 - **Integration identified by `kind` (medium):** the schema has no name column nor manifest column, so two integrations
   of the same type in the same org have no readable identification.
 - **Closing a Case without a conversation writes no row in `audit_log` (medium):** the closing stays recorded in the
-  `ficha_fechada` event of the Case itself, with who closed it. Only the closing with a conversation goes through the
+  `case_closed` event of the Case itself, with who closed it. Only the closing with a conversation goes through the
   conversation audit. The inventory table marks `yes` because the write is audited on the path with a conversation.
 - **Audit of the attendant actions outside the transaction (medium):** `flow_run_start`, `flow_run_action` and
   `flow_run_abandon` are written right after the transition, in another write. If that write fails, the action has

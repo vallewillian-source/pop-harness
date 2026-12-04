@@ -321,7 +321,7 @@ by `matrix_inicio`):
    to the customer: <short reason>"), as `m.notice`, on behalf of the conversation's agent ghost. The reason is one of
    three fixed texts: "WhatsApp did not answer after several attempts" ("WhatsApp did not respond after several
    attempts"), "o WhatsApp recusou o envio" ("WhatsApp refused the send") or "no reason given";
-3. records the outcome (`avisado`, `sem_sala` or `recusado`) with the reason code.
+3. records the outcome (`notified`, `without_room` or `refused`) with the reason code.
 
 What changes in practice:
 
@@ -329,12 +329,12 @@ What changes in practice:
 - **A transient failure does not notify.** While the queue keeps retrying (item in `sending`), nothing appears in the
   room. If the next attempt succeeds, the attendant gets no notice at all.
 - **Synapse down does not lose the notice**: the failure stays for the next pass. A definitive error from Synapse marks
-  `recusado` and is not repeated (it appears in the log and in the error metrics by class).
-- **Conversation without a room** is marked `sem_sala`, with no attempt on Synapse.
+  `refused` and is not repeated (it appears in the log and in the error metrics by class).
+- **Conversation without a room** is marked `without_room`, with no attempt on Synapse.
 - **Human replies only.** A failure of the agent's output or from another channel does not generate a notice.
 - **No customer data.** The notice and the log do not carry customer text, phone number or the raw queue error.
 
 Limit: the notice goes out on behalf of the agent's ghost. If that ghost is no longer in the room, Synapse refuses the
-notice for good, the failure stays as `recusado`, and there is no new attempt.
+notice for good, the failure stays as `refused`, and there is no new attempt.
 
 Proofs: `crates/poph-server/tests/matrix_failure_notice.rs` (11 tests, including the background loop).

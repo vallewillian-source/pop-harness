@@ -160,7 +160,7 @@ first event in ~0.36 s with the turn hanging for 30 s.
 **Org listing with `?cluster=true` (HR-50b-2).** `GET /admin/v1/orgs` stays local (it is not forwarded). With the
 parameter and a **global token**, it queries the neighbor instances in the map in parallel (`/admin/v1/orgs` of
 each one, with the caller's `Authorization`, 2 s limit per instance) and returns all orgs in `items`, each with
-`instance`, plus `instances` with `id`, `url`, `situation` (`local`, `ok`, `inacessivel`) and the org count. An
+`instance`, plus `instances` with `id`, `url`, `situation` (`local`, `ok`, `unreachable`) and the org count. An
 instance that is down is marked and does not break the list. Without the parameter the response is the usual one;
 with it there is no pagination. An org token ignores the parameter and sees only its own org.
 
@@ -217,7 +217,7 @@ and no configured shared secret is refused with `401`.
   orgs per neighbor instance); on an installation with many orgs the response is large and the Console screen has
   to paginate on the client side.
 - **Medium, remote listing with the caller's token:** if the token is valid on this instance and not on the neighbor
-  (different global tokens), the neighbor shows as `inacessivel` with the HTTP code.
+  (different global tokens), the neighbor shows as `unreachable` with the HTTP code.
 - **Low, `cluster check --remote` does not check the local instance:** it is the file in use; the command looks at
   the neighbors. The local URL in the map is not queried.
 - **Low, `cluster check --remote` uses `/healthz`:** a public route on the internal network, without the cluster

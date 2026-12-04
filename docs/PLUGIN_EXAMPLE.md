@@ -17,9 +17,9 @@ over stdio:
 | Receives | Does | Replies |
 |---|---|---|
 | `handshake` | checks the protocol version | `handshake_ok` with the manifest (`kind: "eco"`, `text: true`, `file_out: true`, `typing: true`), with the configuration schema (`mode`, `sender` required) and a secret (`token`, required) only so the example shows the generated form (HR-44c) |
-| `comando` / `send_text` | reverses the received text | `result` ok **and** an inbound `event` with the reversed text |
-| `comando` / `send_file` | nothing (a real plugin would upload the file) | `result` ok |
-| `comando` / `set_presence` | notes it on stderr | `result` ok |
+| `command` / `send_text` | reverses the received text | `result` ok **and** an inbound `event` with the reversed text |
+| `command` / `send_file` | nothing (a real plugin would upload the file) | `result` ok |
+| `command` / `set_presence` | notes it on stderr | `result` ok |
 | `health` | counts the messages handled | `health` ok with the detail |
 | `shutdown` | exits with code 0 | — |
 
@@ -82,7 +82,7 @@ flow.send_pending(org, &transporte).await?;        // pending/sending → sent |
 | `outbox` item | Becomes | Payload fields used |
 |---|---|---|
 | `text` | `send_text` | `text` |
-| `file` | `send_file` | `blob_ref`, `name`, `mime`, `tamanho_bytes`, `sha256`, `legenda` |
+| `file` | `send_file` | `blob_ref`, `name`, `mime`, `size_bytes`, `sha256`, `caption` |
 | `presence` | `set_presence` | `state` (`digitando`/`pausado`) |
 
 The destination (`peer`) comes from the conversation's `external_peer` of the item — the channel does not appear in the

@@ -183,8 +183,8 @@ Rules:
   outcome row is written **after** the Synapse accepts the notice. If the process dies between the
   two steps, the next pass repeats with the same `txnId` and the Synapse does not duplicate.
 - **A transient Synapse error marks nothing.** The next pass tries again. A definitive error marks
-  `recusado`: repeating does not help and it stays in the log and the metrics.
-- **A conversation without a room** marks `sem_sala`: there is nowhere to notify and it is not
+  `refused`: repeating does not help and it stays in the log and the metrics.
+- **A conversation without a room** marks `without_room`: there is nowhere to notify and it is not
   looked up again on every pass.
 
 Reason codes are short and distinct; the last outbox error is what classifies them. A pass looks at
@@ -365,6 +365,6 @@ the transport:
   `POPH_MATRIX_HS_TOKEN` in the environment.
 - Unlinking a space deletes only the Harness row; nothing is removed from Element.
 - The CLI cannot tell whether Synapse is answering right now — that probe runs in the server, so
-  `state` reports `conectado` as `null`. No token or sensitive value appears in the output.
+  `state` reports `connected` as `null`. No token or sensitive value appears in the output.
 - Exit codes: `0` ok; `1` error (org, department, configuration, Synapse, database); `3` the version
   changed between read and write. `--json` has a stable format with `report_version` = 1.

@@ -299,7 +299,7 @@ increasing cut messages") is this test.
 
 ```bash
 # simulated (zero cost, measures the plumbing — it ignores the instruction):
-python3 scripts/fake-jev.py --porta 18097 &
+python3 scripts/fake-jev.py --port 18097 &
 TYPESAFE_API_KEY=ficticia target/debug/poph --config /tmp/poph-hr30/poph-falso.toml \
     jev eval g2 tests/jev/g2.jsonl --json > /tmp/g2-falso.json
 python3 scripts/jev-report.py /tmp/g2-falso.json --set tests/jev/g2.jsonl --gate g2
@@ -405,7 +405,7 @@ decision, not a code one, and that is why **the threshold stayed at 0.70**.
 
 ```bash
 # simulated (zero cost, measures the plumbing — it ignores the instruction):
-python3 scripts/fake-jev.py --porta 18093 &
+python3 scripts/fake-jev.py --port 18093 &
 TYPESAFE_API_KEY=ficticia target/debug/poph --config /tmp/poph-hr32/poph-falso.toml \
     jev eval g4 tests/jev/g4.jsonl --json > /tmp/g4-falso.json
 python3 scripts/jev-report.py /tmp/g4-falso.json --set tests/jev/g4.jsonl --gate g4
@@ -1399,7 +1399,7 @@ run `poph jev eval` without an external network and without a real key, and the 
 the plumbing** (thresholds, false positive and false negative counting), not the quality of the model:
 
 ```bash
-python3 scripts/fake-jev.py --porta 18099          # terminal 1
+python3 scripts/fake-jev.py --port 18099          # terminal 1
 mkdir -p /tmp/jev/data && cat > /tmp/jev/poph.toml <<'TOML'
 [data]
 directory = "/tmp/jev/data"

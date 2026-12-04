@@ -228,7 +228,7 @@ the screen (see limits).
 - **Log:** one line per Element call that reaches the Harness, with the message `harness_repasse`. It brings the
   route (`detail`, `lista` or `fechar`), the result, the duration in milliseconds, the `request_id`, the Python
   organisation and the Harness one.
-- **Possible results:** `sucesso`, `not_found`, `conflito`, `already_closed`, `recusado`, `unavailable` and
+- **Possible results:** `sucesso`, `not_found`, `conflito`, `already_closed`, `refused`, `unavailable` and
   `error_internal` (an exception outside what was foreseen, which does not count as Harness unavailability).
 - **Not in the log:** token, customer phone, customer name, message text, nor the Harness address.
 - **No record** when there is no forwarding: organisation without a link, id in the Python format, list with

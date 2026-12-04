@@ -265,8 +265,8 @@ when the service closes. Migration `0012_cases_and_events`, additive (it does no
 
 | Table | Own columns |
 |---|---|
-| `cases` | `conversation_id` (**unique**), `agent_id`, `channel`, `external_peer`, `status` (`open`/`closed`), `opened_at`, `closed_at`, `closed_by` (`cliente`/`agente`/`atendente`/`admin`/`fluxo`/`sistema`/`migracao`), `closed_reason`, `version` |
-| `case_events` | `case_id`, `execution_id` (null when the event is not from a flow), `seq`, `kind`, `actor_kind` (`agente`/`atendente`/`sistema`/`jev`/`admin`), `actor_ref`, `payload_json`, `idempotency_key` |
+| `cases` | `conversation_id` (**unique**), `agent_id`, `channel`, `external_peer`, `status` (`open`/`closed`), `opened_at`, `closed_at`, `closed_by` (`customer`/`agent`/`attendant`/`admin`/`flow`/`system`/`migration`), `closed_reason`, `version` |
+| `case_events` | `case_id`, `execution_id` (null when the event is not from a flow), `seq`, `kind`, `actor_kind` (`agent`/`attendant`/`system`/`jev`/`admin`), `actor_ref`, `payload_json`, `idempotency_key` |
 
 Rules that the database guarantees on its own (test `crates/poph-store/tests/cases_migration.rs`):
 
@@ -295,12 +295,12 @@ Two decisions that the reader of the schema needs to know:
   the execution is the repository (FX-07).
 
 **Backfill (PRD §6.1-5).** The migration creates one Case for each conversation that already existed: `open` and
-`transferred` become a Case `open`; `closed` becomes a Case `closed` with `closed_by = 'migracao'`, `closed_at`
+`transferred` become a Case `open`; `closed` becomes a Case `closed` with `closed_by = 'migration'`, `closed_at`
 equal to the `updated_at` of the conversation (in a closed conversation it is the instant of the closing) and
 `opened_at` equal to the `created_at`. The id is a UUID v7 assembled in the SQL itself (conversation time in the
 high 48 bits), so it remains sortable by time like the ids of the code. The command has a `NOT EXISTS` guard, so
 repeating it creates no new Case. The backfill does **not** write an event in `case_events` nor a row in
-`audit_log`: what records what happened is `closed_by = 'migracao'`.
+`audit_log`: what records what happened is `closed_by = 'migration'`.
 
 **The invariant applies to a new conversation since FX-07.** The Case is born **in the same write** that creates
 the conversation, in two points — the only ones that create a conversation in the repository:
@@ -311,17 +311,17 @@ the conversation, in two points — the only ones that create a conversation in 
   actually uses, and that is why the Case is also created there. A Case created only in `Conversations::create` would
   leave the real service without a record.
 
-Being born with the conversation includes the event `ficha_aberta` (actor `sistema`), so the timeline of a new
+Being born with the conversation includes the event `case_opened` (actor `system`), so the timeline of a new
 service starts filled. The Case is **not** born on receiving each message: the next message in the same
 conversation creates no new Case (test
 `channel_reception_creates_one_case_per_conversation_and_not_per_message`).
 
 **Closing the conversation closes the Case, in the same transaction** (PRD L5 and L6). The paths are
 `Conversations::close_audited` (`POST …/close`, with `closed_by = 'admin'`) and
-`Conversations::change_status(Closed)` (`closed_by = 'sistema'`, because that generic path receives no author). In
+`Conversations::change_status(Closed)` (`closed_by = 'system'`, because that generic path receives no author). In
 the same write, the `active` flow execution of the Case becomes `abandoned` with
-`end_reason = 'atendimento_encerrado'`, and the timeline gains `execucao_abandonada` (when there was an
-execution) and `ficha_fechada`, in that order. The writer savepoint is the guarantee: a failure injected in the
+`end_reason = 'atendimento_encerrado'`, and the timeline gains `execution_abandoned` (when there was an
+execution) and `case_closed`, in that order. The writer savepoint is the guarantee: a failure injected in the
 middle does not leave a closed conversation with an open Case (test
 `failure_midway_through_closing_leaves_no_closed_conversation_with_open_case`).
 
@@ -443,10 +443,10 @@ tables. It does not compile a script and does not publish a revision: whoever wr
   another org it is accepted.
 - **Deletion (`delete(org, flow, force)`).** It returns how many **active** executions the flow had.
   - Without an active execution: deletes and returns `0`.
-  - With an active execution and `force = false`: refuses (`Conflito`, 409) with the count in the message; nothing
+  - With an active execution and `force = false`: refuses (`Conflict`, 409) with the count in the message; nothing
     changes.
   - With `force = true`: each active execution becomes `abandoned` with `end_reason = fluxo_excluido` and
-    `completed_at` now, and gains the event `execucao_abandonada` in the timeline of the Case (actor `sistema`).
+    `completed_at` now, and gains the event `execution_abandoned` in the timeline of the Case (actor `system`).
     Revisions and permissions leave with it (cascade). **Executions and Cases stay**: the history of the service
     has no foreign key to the flow.
   - All in a single write: either the flow leaves with the executions abandoned, or nothing changes.
@@ -684,7 +684,7 @@ is what Synapse requires for the creator to write its own `m.room.power_levels` 
 (name, topic, metadata, participants and notice), the creation reads the `m.room.power_levels`, changes **only** the
 agent's power to `matrix.agent_power` respecting the floor of 50 (`POWER_MINIMUM_AGENT`, the minimum for the module
 to keep rewriting metadata and name) and rewrites the event preserving the other fields. If the demotion fails, the
-room remains usable with the creation power and the log carries `rebaixamento_de_poder_falhou` (there is no new
+room remains usable with the creation power and the log carries `power_demotion_failed` (there is no new
 attempt). With the creator below 100, Synapse answers `403 M_FORBIDDEN` (`user_level (50) < send_level (100)`) and
 leaves the room half created — it was the defect that brought down A1 of the acceptance (MX-31); the fake Synapse of
 the tests started validating that rule.
@@ -698,7 +698,7 @@ Repository operations (all with `org_id`, except the discovery `linked_orgs`):
 | `mark_room_ready` | `creating` → `ready`; an already ready one is not rewritten |
 | `room` / `room_by_room_id` | read by conversation or by the Synapse id |
 | `define_last_status` | writes the last situation of the mirrored conversation |
-| `ensure_space` / `espaco` / `list_spaces` | idempotent per department; a space of another department is a conflict |
+| `ensure_space` / `space` / `list_spaces` | idempotent per department; a space of another department is a conflict |
 | `disable_space` | deletes the `matrix_spaces` row of the department and zeroes the `space_room_id` of the rooms of that space (§11.4); nothing is deleted in Synapse; repeating returns `removed = false` |
 | `set_space_of_room` | writes (or removes, with `None`) the `space_room_id` of the room; repeating the same space does not rewrite |
 | `read_cursors` / `advance_messages` / `advance_conversations` | monotonic cursors; an org without a row reads zeros |
@@ -712,8 +712,8 @@ dispute with them:
 
 | Query | Key and order | Filter | Index |
 |---|---|---|---|
-| `Messages::since(after, limit)` | `rowid` ascending, after `apos` | only `role` `user` and `assistant` (`tool` and `system` never enter) | the `rowid` of the table itself |
-| `Conversations::changed_since(after, limit)` | `(updated_at, id)` ascending, after the pair `apos` (`None` starts from the beginning) | none (global read) | `ix_conversations_updated (updated_at, id)` |
+| `Messages::since(after, limit)` | `rowid` ascending, after the `after` argument | only `role` `user` and `assistant` (`tool` and `system` never enter) | the `rowid` of the table itself |
+| `Conversations::changed_since(after, limit)` | `(updated_at, id)` ascending, after the pair in `after` (`None` starts from the beginning) | none (global read) | `ix_conversations_updated (updated_at, id)` |
 
 - `since` returns `MessageSince`: `rowid` (the cursor), `id` (from where the `txnId` comes, MX-13), org,
   conversation, direction, role, origin, author, text, attachments, external id and `created_at`. Cap of 1000 rows
@@ -770,12 +770,12 @@ Not wired into `poph serve` yet: MX-20 is what wires it.
 
 In Element the attendant sees the work organised by department: each department is a Matrix **space** and the room
 of each conversation sits inside the space of the department that serves it. The service
-(`crates/poph-matrix/src/spaces.rs`, `Espacos`) decides and executes; the database enters through the `SpacesPort`
+(`crates/poph-matrix/src/spaces.rs`, `Spaces`) decides and executes; the database enters through the `SpacesPort`
 port, and it is `poph-server` that implements it over `store.matrix()` (same boundary as `RoomsPort`, §11.1).
 
 | Operation of the port | What the implementation does |
 |---|---|
-| `espaco` | reads the row of the department in `matrix_spaces` |
+| `space` | reads the row of the department in `matrix_spaces` |
 | `ensure_space` | writes space + alias + origin (`auto`/`linked`) and returns the row that already existed |
 | `space_of_room` | reads `matrix_rooms.space_room_id` |
 | `set_space_of_room` | writes (or removes) `matrix_rooms.space_room_id` |
@@ -807,8 +807,8 @@ Rules that the service guarantees:
   room, in batches (`LimitsInvitation`: 20 per batch, 4 simultaneous, 100 ms pause, cap of 200 per pass — all code
   parameters, with no new key in `poph.toml`). Whoever is already in the room is not invited again.
 - **Pending invite does not write the link:** `set_space_of_room` is only called when **all** the invites of the
-  pass were delivered. With a failed invite, the pass returns `Posicionada` with `invitations_faulty > 0` and does
-  **not** write `space_room_id` — if it did, the next pass would leave through `JaPosicionada` and the member left
+  pass were delivered. With a failed invite, the pass returns `Positioned` with `failed_invitations > 0` and does
+  **not** write `space_room_id` — if it did, the next pass would leave through `AlreadyPositioned` and the member left
   out would never be invited again (defect found in MX-29). The next pass redoes the path (the writes in Synapse
   are idempotent) and invites only whoever is not in the room yet; the state loop records
   `convite_pendente_no_espaco` in the log. Nothing is repeated inside the same call: the new attempt is the next
@@ -820,7 +820,7 @@ Rules that the service guarantees:
 - **No department after having a space:** the room leaves the space (`Removed`).
 - **Idempotency:** a room already written into the department space generates **no** request; a space already
   written is neither recreated nor revalidated.
-- **Who calls `posicionar`:** the state loop (MX-15) on every changed conversation **and** the message mirror
+- **Who calls `place`:** the state loop (MX-15) on every changed conversation **and** the message mirror
   (`matrix_espelho`, MX-14) right after creating the room (MX-31, item 2). The second path exists because the state
   loop may have seen the conversation before the room existed: without it, a room created later only entered the
   space on the next change of the conversation. A positioning failure on creation does not bring the room creation
@@ -860,7 +860,7 @@ When the attendant's answer does not go out through WhatsApp for good, the modul
   is partial on purpose: only the human answers enter it, and the other messages do not pay extra write cost (see
   §2).
 - **Mark `matrix_failure_notices`** (key `org_id, outbox_id`): one row per output item that already had an outcome in
-  the room. Columns: `outcome` (`avisado`, `sem_sala` or `recusado`), `reason` (short code of up to 64 characters,
+  the room. Columns: `outcome` (`notified`, `without_room` or `refused`), `reason` (short code of up to 64 characters,
   for example `recusado_pelo_canal` or `tentativas_esgotadas`) and `registered_at`. It does not keep the raw queue
   error, which may bring channel data.
 - **Idempotency that survives a restart.** The mark is the lock: once written, the failure does not come back in the
@@ -877,7 +877,7 @@ When the attendant's answer does not go out through WhatsApp for good, the modul
 
 Resumption rule: a transient failure (item in `sending`) does not appear in the listing. A transient Synapse error
 at the moment of the notice marks nothing either: the next pass tries again. A definitive Synapse error marks
-`recusado` and is not repeated.
+`refused` and is not repeated.
 
 The `matrix_*` tables (including `matrix_failure_notices`) stay outside the org backup (see `BACKUP.md`).
 
