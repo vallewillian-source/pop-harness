@@ -100,11 +100,15 @@
       {
         "nome": "0026_english_columns",
         "versao": 26
+      },
+      {
+        "nome": "0027_inbox",
+        "versao": 27
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 26,
+    "version_after": 27,
     "version_before": 0
   },
   "ja_estava_em_dia": false,
