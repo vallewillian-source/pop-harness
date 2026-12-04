@@ -1,0 +1,265 @@
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
+
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, SaltString};
+use poph_server::ServerState;
+use poph_store::Store;
+use poph_types::HarnessConfig;
+use poph_types::config::{GlobalTokenConfig, UiConfig, UiHelpConfig, UiLinkConfig};
+use rand_core::OsRng;
+use reqwest::{Client, Method, StatusCode};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+const ADMIN_TOKEN: &str = "pophg_ui-config";
+
+fn hash_argon2(value: &str) -> String {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(value.as_bytes(), &salt)
+        .expect("argon2 hash")
+        .to_string()
+}
+
+struct Scenario {
+    base: String,
+    client: Client,
+    folder: PathBuf,
+    disable: Option<oneshot::Sender<()>>,
+}
+
+impl Scenario {
+    async fn new(configure: impl FnOnce(&mut HarnessConfig)) -> Self {
+        static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let sequence = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!(
+            "poph-ui-config-{}-{stamp}-{sequence}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
+
+        let mut config = HarnessConfig::default();
+        config.data.directory = folder.join("dados");
+        config.admin.global_tokens = vec![GlobalTokenConfig {
+            label: "ui-config".to_owned(),
+            hash: hash_argon2(ADMIN_TOKEN),
+        }];
+        configure(&mut config);
+        config.validate().expect("valid configuration");
+
+        let store = std::sync::Arc::new(Store::open(&config).expect("opens the database"));
+        let state = ServerState::new(store, config).expect("server state");
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel();
+        tokio::spawn(async move {
+            let _ = poph_server::serve_at(listener, state, async {
+                let _ = signal.await;
+            })
+            .await;
+        });
+
+        let scenario = Self {
+            base: format!("http://{address}"),
+            client: Client::builder()
+                .timeout(Duration::from_secs(20))
+                .build()
+                .expect("HTTP client"),
+            folder,
+            disable: Some(disable),
+        };
+        scenario.wait_until_up().await;
+        scenario
+    }
+
+    async fn wait_until_up(&self) {
+        let started = Instant::now();
+        loop {
+            match self
+                .client
+                .get(format!("{}/healthz", self.base))
+                .send()
+                .await
+            {
+                Ok(response) if response.status().is_success() => return,
+                _ if started.elapsed() < Duration::from_secs(10) => {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                other => panic!("server did not start: {other:?}"),
+            }
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.base)
+    }
+}
+
+impl Drop for Scenario {
+    fn drop(&mut self) {
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
+        }
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn kind(response: &reqwest::Response) -> String {
+    response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn route_answers_without_token_and_with_an_administrative_token() {
+    let scenario = Scenario::new(|_| {}).await;
+
+    let anonymous = scenario
+        .client
+        .get(scenario.url("/admin/v1/ui-config"))
+        .send()
+        .await
+        .expect("anonymous GET");
+    assert_eq!(anonymous.status(), StatusCode::OK);
+    assert!(
+        kind(&anonymous).starts_with("application/json"),
+        "content type: `{}`",
+        kind(&anonymous)
+    );
+    let body: Value = anonymous.json().await.expect("JSON body");
+    assert_eq!(
+        body,
+        json!({
+            "product_name": "POP Harness",
+            "logo_url": "",
+            "login_url": "",
+            "return_param": "return_to",
+            "token_param": "token",
+            "help": { "text": "", "url": "" },
+            "theme": {},
+            "links": []
+        }),
+        "defaults of an absent [ui]"
+    );
+
+    let authenticated = scenario
+        .client
+        .get(scenario.url("/admin/v1/ui-config"))
+        .bearer_auth(ADMIN_TOKEN)
+        .send()
+        .await
+        .expect("authenticated GET");
+    assert_eq!(authenticated.status(), StatusCode::OK);
+    let authenticated_body: Value = authenticated.json().await.expect("JSON body");
+    assert_eq!(authenticated_body, body);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn route_publishes_the_configured_values() {
+    let scenario = Scenario::new(|config| {
+        config.ui = UiConfig {
+            product_name: "POP Atende".to_owned(),
+            logo_url: "https://cdn.example.com/logo.svg".to_owned(),
+            login_url: "https://auth.example.com/login".to_owned(),
+            return_param: "return_to".to_owned(),
+            token_param: "access_token".to_owned(),
+            help: UiHelpConfig {
+                text: "Talk to our support team".to_owned(),
+                url: "https://help.example.com".to_owned(),
+            },
+            theme: [("accent".to_owned(), "#0af".to_owned())]
+                .into_iter()
+                .collect(),
+            links: vec![UiLinkConfig {
+                label: "Docs".to_owned(),
+                url: "https://docs.example.com".to_owned(),
+            }],
+        };
+    })
+    .await;
+
+    let response = scenario
+        .client
+        .get(scenario.url("/admin/v1/ui-config"))
+        .send()
+        .await
+        .expect("GET");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value = response.json().await.expect("JSON body");
+    assert_eq!(
+        body,
+        json!({
+            "product_name": "POP Atende",
+            "logo_url": "https://cdn.example.com/logo.svg",
+            "login_url": "https://auth.example.com/login",
+            "return_param": "return_to",
+            "token_param": "access_token",
+            "help": {
+                "text": "Talk to our support team",
+                "url": "https://help.example.com"
+            },
+            "theme": { "accent": "#0af" },
+            "links": [{ "label": "Docs", "url": "https://docs.example.com" }]
+        })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bad_method_keeps_the_json_error_format() {
+    let scenario = Scenario::new(|_| {}).await;
+    let response = scenario
+        .client
+        .request(Method::POST, scenario.url("/admin/v1/ui-config"))
+        .header("content-type", "application/json")
+        .body("{}")
+        .send()
+        .await
+        .expect("POST");
+    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert!(kind(&response).starts_with("application/json"));
+    let body: Value = response.json().await.expect("error JSON");
+    assert_eq!(body["code"], "method_not_allowed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openapi_publishes_the_route_and_its_schema() {
+    let scenario = Scenario::new(|_| {}).await;
+    let response = scenario
+        .client
+        .get(scenario.url("/admin/v1/openapi.json"))
+        .send()
+        .await
+        .expect("openapi");
+    assert_eq!(response.status(), StatusCode::OK);
+    let document: Value = response.json().await.expect("OpenAPI JSON");
+
+    let operation = &document["paths"]["/admin/v1/ui-config"]["get"];
+    assert_eq!(operation["operationId"], "operation_ui_config");
+    assert!(
+        operation["tags"]
+            .as_array()
+            .is_some_and(|tags| tags.iter().any(|tag| tag == "operation")),
+        "tags: {}",
+        operation["tags"]
+    );
+    assert_eq!(
+        operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/UiConfigJson"
+    );
+    assert!(document["components"]["schemas"]["UiConfigJson"].is_object());
+    assert!(document["components"]["schemas"]["UiHelpJson"].is_object());
+    assert!(document["components"]["schemas"]["UiLinkJson"].is_object());
+}

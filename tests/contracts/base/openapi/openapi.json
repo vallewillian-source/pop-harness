@@ -2200,6 +2200,99 @@
         ],
         "type": "object"
       },
+      "UiConfigJson": {
+        "description": "Resolved `[ui]` configuration of the Console.",
+        "properties": {
+          "help": {
+            "$ref": "#/components/schemas/UiHelpJson",
+            "description": "Support text and address."
+          },
+          "links": {
+            "description": "Links rendered by the Console.",
+            "items": {
+              "$ref": "#/components/schemas/UiLinkJson"
+            },
+            "type": "array"
+          },
+          "login_url": {
+            "description": "Absolute `http(s)` address of the external login, or empty for the built-in one.",
+            "type": "string"
+          },
+          "logo_url": {
+            "description": "Absolute `http(s)` address of the logo, or empty for the built-in one.",
+            "type": "string"
+          },
+          "product_name": {
+            "description": "Product name shown by the Console.",
+            "type": "string"
+          },
+          "return_param": {
+            "description": "Query parameter that carries the Console return address.",
+            "type": "string"
+          },
+          "theme": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Theme tokens: token name to colour.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "token_param": {
+            "description": "Query parameter that carries the token handed over by the external login.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_name",
+          "logo_url",
+          "login_url",
+          "return_param",
+          "token_param",
+          "help",
+          "theme",
+          "links"
+        ],
+        "type": "object"
+      },
+      "UiHelpJson": {
+        "description": "Support text and address of the Console.",
+        "properties": {
+          "text": {
+            "description": "Text of the support entry.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Absolute `http(s)` address of the support page.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "url"
+        ],
+        "type": "object"
+      },
+      "UiLinkJson": {
+        "description": "Link rendered by the Console.",
+        "properties": {
+          "label": {
+            "description": "Label of the link.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Absolute `http(s)` address of the link.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "url"
+        ],
+        "type": "object"
+      },
       "UpdateCategory": {
         "description": "Category change body.",
         "properties": {
@@ -11880,6 +11973,27 @@
         ],
         "tags": [
           "usage"
+        ]
+      }
+    },
+    "/admin/v1/ui-config": {
+      "get": {
+        "operationId": "operation_ui_config",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UiConfigJson"
+                }
+              }
+            },
+            "description": "Resolved `[ui]` configuration of the Console"
+          }
+        },
+        "summary": "`GET /admin/v1/ui-config` — the resolved `[ui]` configuration, without authentication.",
+        "tags": [
+          "operation"
         ]
       }
     },
