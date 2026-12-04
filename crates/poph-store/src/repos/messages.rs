@@ -4,11 +4,14 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
-    ConversationStatus, Direction, HumanRecording, HumanResponse, HumanResponseWithFile, Message,
-    NewChannelAttachment, NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page,
-    Role,
+    ConversationStatus, Direction, HumanMessage, HumanMessageOutcome, HumanRecording,
+    HumanResponse, HumanResponseWithFile, Message, NewChannelAttachment, NewHumanMessage,
+    NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page, Role,
 };
 use crate::repos::boxes::{COLUMNS_OUTPUT, new_output_item, output_row};
+use crate::repos::org_events::{
+    EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, write as write_org_event,
+};
 use crate::repos::{column_id, id_optional};
 
 const COLUMNS: &str = "id, org_id, conversation_id, direction, role, text, attachments_json,
@@ -19,8 +22,27 @@ pub struct Messages<'a>(pub(crate) &'a Store);
 struct EventHuman<'a> {
     event_id: &'a str,
     text_raw: &'a str,
-    author_id: &'a str,
+    audit_actor: &'a str,
+    author_id: Option<&'a str>,
     author_name: &'a str,
+}
+
+enum HumanWrite {
+    Stored(HumanRecording),
+    Repeated(HumanRecording, String),
+    Duplicate,
+    Conflict,
+    ConversationClosed,
+    ConversationMissing,
+}
+
+struct HumanWriteRequest<'a> {
+    fresh: EventHuman<'a>,
+    output_kind: &'a str,
+    content_json: String,
+    attachments_json: String,
+    attachment: Option<(AttachmentId, NewChannelAttachment)>,
+    repeat: bool,
 }
 
 impl Messages<'_> {
@@ -357,19 +379,32 @@ impl Messages<'_> {
         fresh: NewHumanResponse<'_>,
     ) -> TransitionOutcome<HumanResponse> {
         let payload = serde_json::json!({ "text": fresh.sent_text }).to_string();
-        self.write_response_human(
+        let outcome = self.write_response_human(
             org,
             conversation,
-            EventHuman {
-                event_id: fresh.event_id,
-                text_raw: fresh.raw_text,
-                author_id: fresh.author_id,
-                author_name: fresh.author_name,
+            HumanWriteRequest {
+                fresh: EventHuman {
+                    event_id: fresh.event_id,
+                    text_raw: fresh.raw_text,
+                    audit_actor: fresh.author_id,
+                    author_id: None,
+                    author_name: fresh.author_name,
+                },
+                output_kind: "text",
+                content_json: payload,
+                attachments_json: "[]".to_owned(),
+                attachment: None,
+                repeat: false,
             },
-            "text",
-            payload,
-            None,
-        )
+        )?;
+        Ok(match outcome {
+            HumanWrite::Stored(recording) => HumanResponse::Stored(Box::new(recording)),
+            HumanWrite::Duplicate | HumanWrite::Conflict | HumanWrite::Repeated(..) => {
+                HumanResponse::Duplicate
+            }
+            HumanWrite::ConversationClosed => HumanResponse::ConversationClosed,
+            HumanWrite::ConversationMissing => HumanResponse::ConversationMissing,
+        })
     }
 
     pub fn record_human_response_with_file(
@@ -390,6 +425,7 @@ impl Messages<'_> {
             "caption": file.caption,
         })
         .to_string();
+        let attachments_json = serde_json::json!([attachment_id.to_string()]).to_string();
         let attachment = NewChannelAttachment {
             name: file.name.to_owned(),
             mime: file.mime.to_owned(),
@@ -399,42 +435,105 @@ impl Messages<'_> {
             extracted_text: None,
             extraction_status: file.extraction_status,
         };
-        self.write_response_human(
+        let outcome = self.write_response_human(
             org,
             conversation,
-            EventHuman {
-                event_id: fresh.event_id,
-                text_raw: "",
-                author_id: fresh.author_id,
-                author_name: fresh.author_name,
+            HumanWriteRequest {
+                fresh: EventHuman {
+                    event_id: fresh.event_id,
+                    text_raw: "",
+                    audit_actor: fresh.author_id,
+                    author_id: None,
+                    author_name: fresh.author_name,
+                },
+                output_kind: "file",
+                content_json: payload,
+                attachments_json,
+                attachment: Some((attachment_id, attachment)),
+                repeat: false,
             },
-            "file",
-            payload,
-            Some((attachment_id, attachment)),
+        )?;
+        Ok(match outcome {
+            HumanWrite::Stored(recording) => HumanResponse::Stored(Box::new(recording)),
+            HumanWrite::Duplicate | HumanWrite::Conflict | HumanWrite::Repeated(..) => {
+                HumanResponse::Duplicate
+            }
+            HumanWrite::ConversationClosed => HumanResponse::ConversationClosed,
+            HumanWrite::ConversationMissing => HumanResponse::ConversationMissing,
+        })
+    }
+
+    pub fn register_response_human_message(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+        fresh: NewHumanMessage<'_>,
+    ) -> TransitionOutcome<HumanMessageOutcome> {
+        let payload = serde_json::json!({ "text": fresh.sent_text }).to_string();
+        let attachments_json = serde_json::json!(
+            fresh
+                .attachment_ids
+                .iter()
+                .map(|id| id.to_string())
+                .collect::<Vec<_>>()
         )
+        .to_string();
+        let outcome = self.write_response_human(
+            org,
+            conversation,
+            HumanWriteRequest {
+                fresh: EventHuman {
+                    event_id: fresh.client_message_id,
+                    text_raw: fresh.raw_text,
+                    audit_actor: fresh.author_id,
+                    author_id: Some(fresh.author_id),
+                    author_name: fresh.author_name,
+                },
+                output_kind: "text",
+                content_json: payload,
+                attachments_json,
+                attachment: None,
+                repeat: true,
+            },
+        )?;
+        Ok(match outcome {
+            HumanWrite::Stored(recording) => HumanMessageOutcome::Stored(Box::new(human_message(
+                recording,
+                fresh.author_id.to_owned(),
+            ))),
+            HumanWrite::Repeated(recording, author_id) => {
+                HumanMessageOutcome::Repeated(Box::new(human_message(recording, author_id)))
+            }
+            HumanWrite::Conflict => HumanMessageOutcome::Conflict,
+            HumanWrite::ConversationClosed => HumanMessageOutcome::ConversationClosed,
+            HumanWrite::ConversationMissing => HumanMessageOutcome::ConversationMissing,
+            HumanWrite::Duplicate => HumanMessageOutcome::Conflict,
+        })
     }
 
     fn write_response_human(
         &self,
         org: OrgId,
         conversation: ConversationId,
-        fresh: EventHuman<'_>,
-        output_kind: &str,
-        content_json: String,
-        attachment: Option<(AttachmentId, NewChannelAttachment)>,
-    ) -> TransitionOutcome<HumanResponse> {
+        request: HumanWriteRequest<'_>,
+    ) -> TransitionOutcome<HumanWrite> {
+        let HumanWriteRequest {
+            fresh,
+            output_kind,
+            content_json,
+            attachments_json,
+            attachment,
+            repeat,
+        } = request;
         let now = self.0.now();
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let event = fresh.event_id.to_owned();
         let raw = fresh.text_raw.to_owned();
-        let actor = fresh.author_id.to_owned();
+        let audit_actor = fresh.audit_actor.to_owned();
+        let author_id = fresh.author_id.map(str::to_owned);
         let name = fresh.author_name.to_owned();
         let output_kind = output_kind.to_owned();
-        let attachments_json = match &attachment {
-            Some((id, _)) => serde_json::json!([id.to_string()]).to_string(),
-            None => "[]".to_owned(),
-        };
         let id = MessageId::generate();
         let output_id = OutboxId::generate();
         let turn = TurnId::generate();
@@ -448,32 +547,74 @@ impl Messages<'_> {
                 .optional()
                 .map_err(StoreError::from)?;
             let Some(situation) = situation else {
-                return Ok(HumanResponse::ConversationMissing);
+                return Ok(HumanWrite::ConversationMissing);
             };
-            let already_stored = conn
+            let existing = conn
                 .query_row(
-                    "SELECT 1 FROM messages
-                      WHERE org_id = ?1 AND conversation_id = ?2 AND external_id = ?3",
+                    &format!(
+                        "SELECT {COLUMNS} FROM messages
+                          WHERE org_id = ?1 AND conversation_id = ?2 AND external_id = ?3"
+                    ),
                     params![&text_org, &text_conversation, &event],
-                    |row| row.get::<_, i64>(0),
+                    row,
                 )
                 .optional()
-                .map_err(StoreError::from)?
-                .is_some();
-            if already_stored {
-                return Ok(HumanResponse::Duplicate);
+                .map_err(StoreError::from)?;
+            if let Some(existing) = existing {
+                if !repeat {
+                    return Ok(HumanWrite::Duplicate);
+                }
+                if existing.text != raw || existing.attachments_json != attachments_json {
+                    return Ok(HumanWrite::Conflict);
+                }
+                let stored_author: Option<String> = conn
+                    .query_row(
+                        "SELECT author_id FROM messages WHERE id = ?1",
+                        params![existing.id.to_string()],
+                        |row| row.get(0),
+                    )
+                    .map_err(StoreError::from)?;
+                let stored_turn = existing.turn_id.ok_or_else(|| {
+                    StoreError::Internal(
+                        "a repeated human message has no turn to read the outbox from".to_owned(),
+                    )
+                })?;
+                let outbox = conn
+                    .query_row(
+                        &format!(
+                            "SELECT {COLUMNS_OUTPUT} FROM outbox WHERE turn_id = ?1 AND seq = 0"
+                        ),
+                        params![stored_turn.to_string()],
+                        output_row,
+                    )
+                    .optional()
+                    .map_err(StoreError::from)?
+                    .ok_or_else(|| {
+                        StoreError::Internal(
+                            "a repeated human message has no outbox item".to_owned(),
+                        )
+                    })?;
+                let recording = HumanRecording {
+                    message: existing,
+                    output: outbox,
+                    just_transferred: false,
+                };
+                return Ok(HumanWrite::Repeated(
+                    recording,
+                    stored_author.unwrap_or_default(),
+                ));
             }
             let situation = ConversationStatus::from_text(&situation)?;
             if situation == ConversationStatus::Closed {
-                return Ok(HumanResponse::ConversationClosed);
+                return Ok(HumanWrite::ConversationClosed);
             }
             let just_transferred = situation == ConversationStatus::Open;
 
             conn.execute(
                 "INSERT INTO messages
                     (id, org_id, conversation_id, direction, role, text, attachments_json,
-                     external_id, turn_id, created_at, origin, author_name)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                     external_id, turn_id, created_at, origin, author_name, author_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     id.to_string(),
                     &text_org,
@@ -486,7 +627,8 @@ impl Messages<'_> {
                     turn.to_string(),
                     now,
                     Origin::Human.as_text(),
-                    &name
+                    &name,
+                    author_id.as_deref()
                 ],
             )
             .map_err(StoreError::from)?;
@@ -542,34 +684,46 @@ impl Messages<'_> {
             if just_transferred {
                 conn.execute(
                     "UPDATE conversations
-                        SET status = 'transferred', version = version + 1,
-                            last_message_at = ?3, updated_at = ?3
+                        SET status = 'transferred',
+                            assignee_id = COALESCE(?4, assignee_id),
+                            assigned_at = CASE WHEN ?4 IS NULL THEN assigned_at ELSE ?3 END,
+                            version = version + 1, last_message_at = ?3, updated_at = ?3
                       WHERE org_id = ?1 AND id = ?2 AND status = 'open'",
-                    params![&text_org, &text_conversation, now],
+                    params![&text_org, &text_conversation, now, author_id.as_deref()],
                 )
                 .map_err(StoreError::from)?;
             } else {
                 conn.execute(
-                    "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
+                    "UPDATE conversations
+                        SET assignee_id = COALESCE(?4, assignee_id),
+                            assigned_at = CASE WHEN ?4 IS NULL THEN assigned_at
+                                               ELSE COALESCE(assigned_at, ?3) END,
+                            last_message_at = ?3, updated_at = ?3
                       WHERE org_id = ?1 AND id = ?2",
-                    params![&text_org, &text_conversation, now],
+                    params![&text_org, &text_conversation, now, author_id.as_deref()],
                 )
                 .map_err(StoreError::from)?;
             }
 
             let detail = serde_json::json!({
-                "transferiu": just_transferred,
-                "mensagem_id": id.to_string(),
+                "transferred": just_transferred,
+                "message_id": id.to_string(),
             });
+            let actor_kind = if author_id.is_some() {
+                "human"
+            } else {
+                "matrix_user"
+            };
             conn.execute(
                 "INSERT INTO audit_log
                     (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
                      created_at)
-                 VALUES (?1, ?2, 'matrix_user', ?3, 'human_takeover', 'conversation', ?4, ?5, ?6)",
+                 VALUES (?1, ?2, ?3, ?4, 'human_takeover', 'conversation', ?5, ?6, ?7)",
                 params![
                     AuditId::generate().to_string(),
                     &text_org,
-                    &actor,
+                    actor_kind,
+                    &audit_actor,
                     &text_conversation,
                     detail.to_string(),
                     now
@@ -577,7 +731,43 @@ impl Messages<'_> {
             )
             .map_err(StoreError::from)?;
 
-            Ok(HumanResponse::Stored(Box::new(HumanRecording {
+            if let Some(author) = author_id.as_deref() {
+                let message_payload = serde_json::json!({
+                    "conversation_id": &text_conversation,
+                    "message_id": id.to_string(),
+                    "direction": Direction::Outbound.as_text(),
+                    "origin": Origin::Human.as_text(),
+                    "author_id": author,
+                });
+                write_org_event(
+                    conn,
+                    &text_org,
+                    Some(&text_conversation),
+                    EVENT_MESSAGE_CREATED,
+                    &message_payload.to_string(),
+                    now,
+                )?;
+                let status = if just_transferred {
+                    ConversationStatus::Transferred.as_text()
+                } else {
+                    situation.as_text()
+                };
+                let conversation_payload = serde_json::json!({
+                    "conversation_id": &text_conversation,
+                    "status": status,
+                    "assignee_id": author,
+                });
+                write_org_event(
+                    conn,
+                    &text_org,
+                    Some(&text_conversation),
+                    EVENT_CONVERSATION_UPDATED,
+                    &conversation_payload.to_string(),
+                    now,
+                )?;
+            }
+
+            Ok(HumanWrite::Stored(HumanRecording {
                 message: Message {
                     id,
                     org_id: org,
@@ -594,7 +784,7 @@ impl Messages<'_> {
                 },
                 output,
                 just_transferred,
-            })))
+            }))
         })
     }
 
@@ -732,6 +922,49 @@ impl Messages<'_> {
         })
     }
 
+    pub fn authors(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+        ids: &[MessageId],
+    ) -> TransitionOutcome<std::collections::HashMap<MessageId, Option<String>>> {
+        if ids.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        let text_org = org.to_string();
+        let text_conversation = conversation.to_string();
+        let values: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+        let placeholders = (3..=values.len() + 2)
+            .map(|position| format!("?{position}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT id, author_id FROM messages
+              WHERE org_id = ?1 AND conversation_id = ?2 AND id IN ({placeholders})"
+        );
+        let mut parameters: Vec<rusqlite::types::Value> = vec![
+            rusqlite::types::Value::Text(text_org),
+            rusqlite::types::Value::Text(text_conversation),
+        ];
+        parameters.extend(values.into_iter().map(rusqlite::types::Value::Text));
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(&sql)?;
+            let rows =
+                statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
+                    Ok((
+                        column_id::<MessageId>(row, 0)?,
+                        row.get::<_, Option<String>>(1)?,
+                    ))
+                })?;
+            let mut authors = std::collections::HashMap::new();
+            for row in rows {
+                let (id, author) = row?;
+                authors.insert(id, author);
+            }
+            Ok(authors)
+        })
+    }
+
     pub fn since(&self, after: u64, limit: u32) -> TransitionOutcome<Vec<MessageSince>> {
         let after = i64::try_from(after).unwrap_or(i64::MAX);
         let limit = i64::from(limit.clamp(1, LIMIT_SINCE));
@@ -755,6 +988,15 @@ impl Messages<'_> {
 }
 
 pub const LIMIT_SINCE: u32 = 1000;
+
+fn human_message(recording: HumanRecording, author_id: String) -> HumanMessage {
+    HumanMessage {
+        message: recording.message,
+        author_id,
+        outbox: recording.output,
+        transferred: recording.just_transferred,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageSince {

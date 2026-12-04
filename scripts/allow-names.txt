@@ -212,6 +212,7 @@ name	adapter_turn_cancel	published operation id: adapter_turn_cancel
 name	adapter_turn_create	published operation id: adapter_turn_create
 name	adapter_turn_show	published operation id: adapter_turn_show
 name	adapter_turns	published table: adapter_turns
+name	added_at	published column: added_at
 name	address	published cli flag: address
 name	admin	published route: admin
 name	admin_tokens	published table: admin_tokens
@@ -251,10 +252,15 @@ name	ANTIGRAVITY_API_KEY	published environment variable: ANTIGRAVITY_API_KEY
 name	any	flow language word, frozen by P6
 name	any_of	flow language word, frozen by P6
 name	apikey	published plugin protocol: apikey
+name	assigned_at	published column: assigned_at
+name	assignee_id	published column: assignee_id
+name	attachment_ids	published json field: attachment_ids
 name	attachments	published table: attachments
 name	attachments_json	published column: attachments_json
 name	attempts	published column: attempts
 name	audit_log	published table: audit_log
+name	auth	published column: auth
+name	author_id	published column: author_id
 name	author_name	published column: author_name
 name	automatic_message	published toml key: automatic_message
 name	avg_messages_per_conversation	published json field: avg_messages_per_conversation
@@ -299,6 +305,7 @@ name	channel	published column: channel
 name	ChannelJson	published openapi schema: ChannelJson
 name	chat	published route: chat
 name	check	published cli command: check
+name	client_message_id	published json field: client_message_id
 name	client_name	published column: client_name
 name	client_name_mirrored	published column: client_name_mirrored
 name	close	published route: close
@@ -323,16 +330,23 @@ name	context	published cli flag: context
 name	conversation	published cli flag: conversation
 name	conversation_analytics	published operation id: conversation_analytics
 name	conversation_id	published column: conversation_id
+name	conversation_participants	published table: conversation_participants
+name	conversation_reads	published table: conversation_reads
 name	conversation_to_case_rate	published json field: conversation_to_case_rate
+name	ConversationReadBody	published openapi schema: ConversationReadBody
 name	ConversationReportJson	published openapi schema: ConversationReportJson
 name	conversations	published table: conversations
 name	conversations_close	published operation id: conversations_close
 name	conversations_cursor_at	published column: conversations_cursor_at
 name	conversations_cursor_id	published column: conversations_cursor_id
+name	conversations_handback	published operation id: conversations_handback
 name	conversations_list	published operation id: conversations_list
+name	conversations_message_human	published operation id: conversations_message_human
 name	conversations_messages_list	published operation id: conversations_messages_list
+name	conversations_read	published operation id: conversations_read
 name	conversations_reopen	published operation id: conversations_reopen
 name	conversations_show	published operation id: conversations_show
+name	conversations_takeover	published operation id: conversations_takeover
 name	conversations_transfer	published operation id: conversations_transfer
 name	conversations_turns_list	published operation id: conversations_turns_list
 name	cost_micros	published column: cost_micros
@@ -368,6 +382,7 @@ name	delete	published cli command: delete
 name	deleted_at	published column: deleted_at
 name	department	published json field: department
 name	department_id	published column: department_id
+name	department_memberships	published table: department_memberships
 name	department_name	published json field: department_name
 name	DepartmentJson	published openapi schema: DepartmentJson
 name	departments	published table: departments
@@ -401,6 +416,7 @@ name	EnableDisable	published openapi schema: EnableDisable
 name	EnableSpace	published openapi schema: EnableSpace
 name	end	flow language word, frozen by P6
 name	end_reason	published column: end_reason
+name	endpoint	published column: endpoint
 name	engine_turn_id	published column: engine_turn_id
 name	entered_at	published column: entered_at
 name	entity	published column: entity
@@ -496,6 +512,7 @@ name	guidance_other_health_risk	published toml key: guidance_other_health_risk
 name	guidance_timeout_seconds	published toml key: guidance_timeout_seconds
 name	guidance_venomous_animal	published toml key: guidance_venomous_animal
 name	h	published cli flag: h
+name	handback	published route: handback
 name	handoff	published json field: handoff
 name	handoff_department	published json field: handoff_department
 name	harness	published json field: harness
@@ -505,6 +522,7 @@ name	help	published cli flag: help
 name	history	published operation id: history
 name	human_handoff_department_id	published column: human_handoff_department_id
 name	human_handoff_enabled	published column: human_handoff_enabled
+name	HumanMessageBody	published openapi schema: HumanMessageBody
 name	id	published column: id
 name	idempotency_key	published column: idempotency_key
 name	idle_ms	published json field: idle_ms
@@ -575,6 +593,7 @@ name	ix_matrix_media_pending	published index: ix_matrix_media_pending
 name	ix_matrix_rooms_org_state	published index: ix_matrix_rooms_org_state
 name	ix_messages_conversation	published index: ix_messages_conversation
 name	ix_messages_human_turn	published index: ix_messages_human_turn
+name	ix_org_events_org_seq	published index: ix_org_events_org_seq
 name	ix_orgs_status	published index: ix_orgs_status
 name	ix_outbox_state	published index: ix_outbox_state
 name	ix_products_category	published index: ix_products_category
@@ -610,6 +629,7 @@ name	last_error	published column: last_error
 name	last_event_seq	published column: last_event_seq
 name	last_failure	published json field: last_failure
 name	last_message_at	published column: last_message_at
+name	last_read_message_id	published column: last_read_message_id
 name	last_seq	published column: last_seq
 name	last_status	published column: last_status
 name	len	flow language word, frozen by P6
@@ -710,6 +730,7 @@ name	operational	published route: operational
 name	OperationalSummaryJson	published openapi schema: OperationalSummaryJson
 name	order	published column: order
 name	org	published cli command: org
+name	org_events	published table: org_events
 name	org_id	published column: org_id
 name	OrgJson	published openapi schema: OrgJson
 name	orgs	published table: orgs
@@ -726,8 +747,10 @@ name	outcome	published column: outcome
 name	output	published cli flag: output
 name	output_tokens	published column: output_tokens
 name	overwrite	published cli flag: overwrite
+name	p256dh	published column: p256dh
 name	PairingData	published openapi schema: PairingData
 name	PatchData	published openapi schema: PatchData
+name	payload	published column: payload
 name	payload_json	published column: payload_json
 name	peer	published json field: peer
 name	pending_failures	published json field: pending_failures
@@ -842,6 +865,7 @@ name	PublicationData	published openapi schema: PublicationData
 name	publish	published route: publish
 name	published_at	published column: published_at
 name	published_by	published column: published_by
+name	push_subscriptions	published table: push_subscriptions
 name	qrcode	published route: qrcode
 name	quantity	published column: quantity
 name	queued_outbox	published json field: queued_outbox
@@ -851,6 +875,7 @@ name	rag_min_score	published column: rag_min_score
 name	rag_top_k	published column: rag_top_k
 name	range	flow language word, frozen by P6
 name	rate_per_org_per_minute	published toml key: rate_per_org_per_minute
+name	read	published route: read
 name	read_receipt	published plugin protocol: read_receipt
 name	reason	published column: reason
 name	received_at	published column: received_at
@@ -943,6 +968,7 @@ name	tables	published backup: tables
 name	tag	published cli flag: tag
 name	tags	published json field: tags
 name	tags_json	published column: tags_json
+name	takeover	published route: takeover
 name	target_department_id	published column: target_department_id
 name	temperature	published column: temperature
 name	test	published route: test
@@ -1042,6 +1068,7 @@ name	ux_product_categories_name	published index: ux_product_categories_name
 name	ux_product_categories_org_id	published index: ux_product_categories_org_id
 name	ux_products_org_id	published index: ux_products_org_id
 name	ux_products_slug	published index: ux_products_slug
+name	ux_push_subscriptions_endpoint	published index: ux_push_subscriptions_endpoint
 name	ux_site_active_turn	published index: ux_site_active_turn
 name	ux_site_conversation_reference	published index: ux_site_conversation_reference
 name	V	published cli flag: V

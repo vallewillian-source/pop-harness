@@ -23,6 +23,7 @@ mod library;
 mod matrix;
 mod matrix_asset;
 mod messages;
+mod org_events;
 mod orgs;
 mod products;
 mod retention;
@@ -65,6 +66,10 @@ pub use matrix_asset::{
     CategoryAsset, LIMIT_ERROR_ASSET, LIMIT_PENDING, MatrixAsset, NewAsset, RoomAsset,
 };
 pub use messages::{LIMIT_SINCE, MessageSince, Messages};
+pub use org_events::{
+    EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED,
+    EVENT_READ_UPDATED, LIMIT_EVENTS, OrgEvents,
+};
 pub use orgs::Orgs;
 pub use products::{ProductReferences, Products};
 pub use retention::{Retention, ScanRetention};

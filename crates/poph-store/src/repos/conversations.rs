@@ -1,9 +1,18 @@
-use poph_types::{AgentId, ConversationId, DepartmentId, OrgId};
+use std::collections::HashMap;
+
+use poph_types::{AgentId, ConversationId, DepartmentId, MessageId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
-use crate::model::{Conversation, ConversationStatus, NewConversation, Page};
+use crate::model::{
+    Conversation, ConversationAssignment, ConversationRead, ConversationStatus, NewConversation,
+    Page,
+};
+use crate::repos::org_events::{
+    EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED, EVENT_READ_UPDATED,
+    write as write_org_event,
+};
 use crate::repos::{belongs, column_id, column_u64, conflict_or_missing, id_optional};
 
 const COLUMNS: &str = "id, org_id, agent_id, integration_id, channel, external_peer, status,
@@ -195,6 +204,230 @@ impl Conversations<'_> {
             Ok(())
         })?;
         self.get(org, id)
+    }
+
+    pub fn takeover_audited(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        actor: String,
+    ) -> TransitionOutcome<Conversation> {
+        self.assume_audited(org, id, actor, true)
+    }
+
+    pub fn handback_audited(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        actor: String,
+    ) -> TransitionOutcome<Conversation> {
+        self.assume_audited(org, id, actor, false)
+    }
+
+    fn assume_audited(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        actor: String,
+        assume: bool,
+    ) -> TransitionOutcome<Conversation> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let now = self.0.now();
+        let audit_id = poph_types::AuditId::generate().to_string();
+        let closed = ConversationStatus::Closed.as_text();
+        let status = if assume {
+            ConversationStatus::Transferred.as_text()
+        } else {
+            ConversationStatus::Open.as_text()
+        };
+        let action = if assume { "takeover" } else { "handback" };
+        let assignee = assume.then(|| actor.clone());
+        let audit_detail = if assume {
+            serde_json::json!({ "assignee_id": &actor }).to_string()
+        } else {
+            "{}".to_owned()
+        };
+        let event_detail = serde_json::json!({
+            "conversation_id": &text_id,
+            "status": status,
+            "assignee_id": assignee,
+        })
+        .to_string();
+        self.0.write(move |conn| {
+            let situation: Option<String> = conn
+                .query_row(
+                    "SELECT status FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    params![text_org, text_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some(situation) = situation else {
+                return super::require::<()>(None, "conversation", &text_id);
+            };
+            if situation == closed {
+                return Err(StoreError::Domain(
+                    poph_types::DomainError::ConversationClosed {
+                        id: text_id.clone(),
+                    },
+                ));
+            }
+            conn.execute(
+                "UPDATE conversations
+                    SET status = ?3, assignee_id = ?4, assigned_at = ?5,
+                        version = version + 1, updated_at = ?6
+                  WHERE org_id = ?1 AND id = ?2",
+                params![
+                    text_org,
+                    text_id,
+                    status,
+                    assignee.as_deref(),
+                    assume.then_some(now),
+                    now
+                ],
+            )
+            .map_err(StoreError::from)?;
+            conn.execute(
+                "INSERT INTO audit_log
+                    (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
+                     created_at)
+                 VALUES (?1, ?2, 'human', ?3, ?4, 'conversation', ?5, ?6, ?7)",
+                params![
+                    audit_id,
+                    text_org,
+                    actor,
+                    action,
+                    text_id,
+                    audit_detail,
+                    now
+                ],
+            )
+            .map_err(StoreError::from)?;
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_CONVERSATION_UPDATED,
+                &event_detail,
+                now,
+            )?;
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_ASSIGNMENT_CHANGED,
+                &event_detail,
+                now,
+            )?;
+            Ok(())
+        })?;
+        self.get(org, id)
+    }
+
+    pub fn assignments(
+        &self,
+        org: OrgId,
+        ids: &[ConversationId],
+    ) -> TransitionOutcome<HashMap<ConversationId, ConversationAssignment>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let text_org = org.to_string();
+        let values: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+        let placeholders = (2..=values.len() + 1)
+            .map(|position| format!("?{position}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT id, assignee_id, assigned_at FROM conversations
+              WHERE org_id = ?1 AND id IN ({placeholders})"
+        );
+        let mut parameters: Vec<rusqlite::types::Value> =
+            vec![rusqlite::types::Value::Text(text_org)];
+        parameters.extend(values.into_iter().map(rusqlite::types::Value::Text));
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(&sql)?;
+            let rows =
+                statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
+                    Ok((
+                        column_id::<ConversationId>(row, 0)?,
+                        ConversationAssignment {
+                            assignee_id: row.get(1)?,
+                            assigned_at: row.get(2)?,
+                        },
+                    ))
+                })?;
+            let mut assignments = HashMap::new();
+            for row in rows {
+                let (id, assignment) = row?;
+                assignments.insert(id, assignment);
+            }
+            Ok(assignments)
+        })
+    }
+
+    pub fn mark_read(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        actor: String,
+        last_read_message_id: Option<MessageId>,
+    ) -> TransitionOutcome<ConversationRead> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let text_message = last_read_message_id.map(|message| message.to_string());
+        let now = self.0.now();
+        let read = ConversationRead {
+            conversation_id: id,
+            actor_id: actor.clone(),
+            last_read_message_id,
+            updated_at: now,
+        };
+        let for_write = read.clone();
+        self.0.write(move |conn| {
+            belongs(conn, "conversations", "conversation", &text_org, &text_id)?;
+            if let Some(message) = &text_message {
+                let stored: Option<i64> = conn
+                    .query_row(
+                        "SELECT 1 FROM messages
+                          WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3",
+                        params![&text_org, &text_id, message],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(StoreError::from)?;
+                if stored.is_none() {
+                    return super::require::<()>(None, "message", message);
+                }
+            }
+            conn.execute(
+                "INSERT INTO conversation_reads
+                    (conversation_id, actor_id, last_read_message_id, updated_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (conversation_id, actor_id) DO UPDATE
+                    SET last_read_message_id = excluded.last_read_message_id,
+                        updated_at = excluded.updated_at",
+                params![&text_id, &for_write.actor_id, &text_message, now],
+            )
+            .map_err(StoreError::from)?;
+            let detail = serde_json::json!({
+                "conversation_id": &text_id,
+                "actor_id": &for_write.actor_id,
+                "last_read_message_id": &text_message,
+            })
+            .to_string();
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_READ_UPDATED,
+                &detail,
+                now,
+            )?;
+            Ok(())
+        })?;
+        Ok(read)
     }
 
     pub fn close_audited(
