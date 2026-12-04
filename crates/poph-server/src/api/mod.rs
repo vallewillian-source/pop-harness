@@ -511,6 +511,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         conversations::takeover,
         conversations::handback,
         conversations::read,
+        org_events::events,
         conversations::turns,
         conversations::reopen,
         conversations::close,

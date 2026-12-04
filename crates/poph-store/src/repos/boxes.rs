@@ -4,13 +4,14 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
-    AttachmentRecord, InboxItem, Message, NewChannelInboxItem, NewDeviceMessage, NewInboxItem,
-    NewInboxItemWithMessage, NewOutboxItem, Origin, OutboxItem, OutboxState, Received,
-    ReceivedFromDevice, ReceivedWithMessage, Role,
+    AttachmentRecord, Direction, InboxItem, Message, NewChannelInboxItem, NewDeviceMessage,
+    NewInboxItem, NewInboxItemWithMessage, NewOutboxItem, Origin, OutboxItem, OutboxState,
+    Received, ReceivedFromDevice, ReceivedWithMessage, Role,
 };
 use crate::repos::column_id;
 use crate::repos::conversations::write_name_client;
 use crate::repos::messages::Messages;
+use crate::repos::org_events::{MessageEvent, publish_conversation, publish_message};
 use poph_types::MessageId;
 
 const COLUMNS_ENTRY: &str = "id, org_id, integration_id, external_message_id, payload_json,
@@ -231,6 +232,20 @@ impl Inbox<'_> {
                     message,
                 });
             }
+
+            publish_message(
+                conn,
+                &text_org,
+                MessageEvent {
+                    conversation: &text_conversation,
+                    message: &message.id.to_string(),
+                    direction: message.direction.as_text(),
+                    role: message.role.as_text(),
+                    origin: message.origin.as_text(),
+                    author_id: None,
+                },
+                now,
+            )?;
 
             Ok(ReceivedWithMessage {
                 situation: Received::New,
@@ -851,6 +866,21 @@ impl Inbox<'_> {
             )
             .map_err(StoreError::from)?;
 
+            publish_message(
+                conn,
+                &text_org,
+                MessageEvent {
+                    conversation: &conversation_id,
+                    message: &message_id,
+                    direction: Direction::Inbound.as_text(),
+                    role: Role::User.as_text(),
+                    origin: Origin::Agent.as_text(),
+                    author_id: None,
+                },
+                now,
+            )?;
+            publish_conversation(conn, &text_org, &conversation_id, now)?;
+
             let message = conn
                 .query_row(
                     "SELECT id, org_id, conversation_id, direction, role, text, attachments_json,
@@ -994,6 +1024,21 @@ impl Inbox<'_> {
                 ],
             )
             .map_err(StoreError::from)?;
+
+            publish_message(
+                conn,
+                &text_org,
+                MessageEvent {
+                    conversation: &conversation,
+                    message: &message_id,
+                    direction: Direction::Outbound.as_text(),
+                    role: Role::Assistant.as_text(),
+                    origin: Origin::Device.as_text(),
+                    author_id: None,
+                },
+                now,
+            )?;
+            publish_conversation(conn, &text_org, &conversation, now)?;
 
             let message = conn
                 .query_row(

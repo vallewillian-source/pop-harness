@@ -4,6 +4,8 @@ use serde::Serialize;
 
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
+use crate::model::{Direction, Origin, Role};
+use crate::repos::org_events::{MessageEvent, publish_conversation, publish_message};
 use crate::repos::{belongs, column_id, id_optional, require};
 
 pub struct SiteChat<'a>(pub(crate) &'a Store);
@@ -100,6 +102,9 @@ impl SiteChat<'_> {
                  ON CONFLICT DO NOTHING",
                 params![org, actual.to_string()],
             )?;
+            if created {
+                publish_conversation(conn, &org, &actual.to_string(), now)?;
+            }
             Ok((actual, created))
         })
     }
@@ -161,6 +166,20 @@ impl SiteChat<'_> {
             )?;
             touch(conn, scope, now)?;
             event(conn, scope, "message", Some((message, "user")), Some(&text), None)?;
+            publish_message(
+                conn,
+                &org,
+                MessageEvent {
+                    conversation: &conversation,
+                    message: &message.to_string(),
+                    direction: Direction::Inbound.as_text(),
+                    role: Role::User.as_text(),
+                    origin: Origin::Agent.as_text(),
+                    author_id: None,
+                },
+                now,
+            )?;
+            publish_conversation(conn, &org, &conversation, now)?;
             Ok(SiteSubmission::Accepted(message, turn))
         })
     }
@@ -351,6 +370,20 @@ fn finish(
                 Some(&reply.text),
                 None,
             )?;
+            publish_message(
+                conn,
+                &ids.0,
+                MessageEvent {
+                    conversation: &ids.1,
+                    message: &id.to_string(),
+                    direction: Direction::Outbound.as_text(),
+                    role: Role::Assistant.as_text(),
+                    origin: Origin::Agent.as_text(),
+                    author_id: None,
+                },
+                now,
+            )?;
+            publish_conversation(conn, &ids.0, &ids.1, now)?;
             (
                 "succeeded",
                 "done",

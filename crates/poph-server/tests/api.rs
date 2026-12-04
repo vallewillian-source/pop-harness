@@ -1682,6 +1682,7 @@ const INBOX_ROUTES_AWAITING_DOCS: &[(&str, &str)] = &[
         "post",
         "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/leave",
     ),
+    ("get", "/admin/v1/orgs/{org_id}/events"),
 ];
 
 #[tokio::test]
@@ -3643,6 +3644,7 @@ async fn org_isolation_covers_all_published_operations() {
             "patch",
             "/admin/v1/orgs/{org_id}/departments/{department_id}",
         ),
+        ("get", "/admin/v1/orgs/{org_id}/events"),
         ("get", "/admin/v1/orgs/{org_id}/knowledge"),
         ("post", "/admin/v1/orgs/{org_id}/knowledge"),
         ("get", "/admin/v1/orgs/{org_id}/knowledge/{group_id}"),

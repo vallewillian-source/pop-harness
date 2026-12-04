@@ -35,6 +35,8 @@ pub struct HarnessConfig {
     pub auth: AuthConfig,
     pub site_chat: SiteChatConfig,
     pub adapter_chat: AdapterChatConfig,
+    #[serde(default, skip_serializing_if = "UiConfig::is_default")]
+    pub ui: UiConfig,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub http_tools: HttpToolsConfig,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -130,6 +132,73 @@ impl Default for AdapterChatConfig {
             max_text_bytes: 16 * 1024,
         }
     }
+}
+
+const UI_THEME_KEYS: [&str; 15] = [
+    "bg",
+    "surface",
+    "surface-raised",
+    "surface-hover",
+    "line",
+    "line-strong",
+    "text-primary",
+    "text-secondary",
+    "text-muted",
+    "accent",
+    "accent-text",
+    "accent-deep",
+    "accent-hover",
+    "success",
+    "danger",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct UiConfig {
+    pub product_name: String,
+    pub logo_url: String,
+    pub login_url: String,
+    pub return_param: String,
+    pub token_param: String,
+    pub help: UiHelpConfig,
+    pub theme: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<UiLinkConfig>,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            product_name: "POP Harness".to_owned(),
+            logo_url: String::new(),
+            login_url: String::new(),
+            return_param: "return_to".to_owned(),
+            token_param: "token".to_owned(),
+            help: UiHelpConfig::default(),
+            theme: BTreeMap::new(),
+            links: Vec::new(),
+        }
+    }
+}
+
+impl UiConfig {
+    pub fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct UiHelpConfig {
+    pub text: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiLinkConfig {
+    pub label: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -645,6 +714,7 @@ impl HarnessConfig {
         validate_turn(&self.turn)?;
         validate_admin(&self.admin)?;
         validate_auth(&self.auth, &self.admin)?;
+        validate_ui(&self.ui)?;
         if !(1..=256 * 1024).contains(&self.site_chat.max_text_bytes) {
             return Err(DomainError::Validation {
                 field: "site_chat.max_text_bytes",
@@ -1109,6 +1179,116 @@ fn valid_claim_name(claim: &str) -> bool {
         && claim
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+fn validate_ui(ui: &UiConfig) -> DomainResult<()> {
+    let product_name = ui.product_name.trim();
+    if product_name.is_empty() {
+        return Err(invalid(
+            "ui.product_name",
+            "the product name cannot be empty",
+        ));
+    }
+    if product_name.chars().count() > 120 {
+        return Err(invalid(
+            "ui.product_name",
+            "the product name must have at most 120 characters",
+        ));
+    }
+    validate_optional_ui_url("ui.logo_url", &ui.logo_url)?;
+    validate_optional_ui_url("ui.login_url", &ui.login_url)?;
+    validate_optional_ui_url("ui.help.url", &ui.help.url)?;
+    if ui.help.text.chars().count() > 120 {
+        return Err(invalid(
+            "ui.help.text",
+            "the help text must have at most 120 characters",
+        ));
+    }
+    for (key, value) in &ui.theme {
+        if !UI_THEME_KEYS.contains(&key.as_str()) {
+            return Err(invalid(
+                "ui.theme",
+                format!(
+                    "`ui.theme.{key}` is not a theme key; use one of: {}",
+                    UI_THEME_KEYS.join(", ")
+                ),
+            ));
+        }
+        if !valid_hex_colour(value) {
+            return Err(invalid(
+                "ui.theme",
+                format!("`ui.theme.{key}` must be #RGB, #RRGGBB or #RRGGBBAA"),
+            ));
+        }
+    }
+    for (index, link) in ui.links.iter().enumerate() {
+        let label = link.label.trim();
+        if label.is_empty() || label.chars().count() > 80 {
+            return Err(invalid(
+                "ui.links",
+                format!("`ui.links[{index}].label` must have from 1 to 80 characters"),
+            ));
+        }
+        if !link.url.is_empty() && !valid_absolute_ui_url(&link.url) {
+            return Err(invalid(
+                "ui.links",
+                format!(
+                    "`ui.links[{index}].url` must be an absolute http:// or https:// address without whitespace"
+                ),
+            ));
+        }
+    }
+    validate_ui_parameter("ui.return_param", &ui.return_param)?;
+    validate_ui_parameter("ui.token_param", &ui.token_param)?;
+    Ok(())
+}
+
+fn validate_optional_ui_url(field: &'static str, url: &str) -> DomainResult<()> {
+    if url.is_empty() || valid_absolute_ui_url(url) {
+        return Ok(());
+    }
+    Err(invalid(
+        field,
+        "the address must be an absolute http:// or https:// address without whitespace",
+    ))
+}
+
+fn validate_ui_parameter(field: &'static str, value: &str) -> DomainResult<()> {
+    if value.is_empty()
+        || value.len() > 40
+        || !value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    {
+        return Err(invalid(
+            field,
+            "use from 1 to 40 characters between letters, digits, `_` and `-`",
+        ));
+    }
+    Ok(())
+}
+
+fn valid_absolute_ui_url(url: &str) -> bool {
+    if url.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let Some(rest) = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.rsplit('@').next().unwrap_or("");
+    let host = host.split(':').next().unwrap_or("");
+    !host.is_empty()
+}
+
+fn valid_hex_colour(value: &str) -> bool {
+    let Some(digits) = value.strip_prefix('#') else {
+        return false;
+    };
+    matches!(digits.len(), 3 | 6 | 8) && digits.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn validate_evolution_instances(instances: &[EvolutionInstanceConfig]) -> DomainResult<()> {
@@ -2121,6 +2301,253 @@ mod tests {
             }
             other => panic!("expected a validation error, got {other:?}"),
         }
+    }
+
+    fn ui_error(cfg: &HarnessConfig) -> (&'static str, String) {
+        match cfg.validate() {
+            Err(DomainError::Validation { field, reason }) => (field, reason),
+            other => panic!("expected a validation error, got {other:?}"),
+        }
+    }
+
+    const FULL_UI: &str = r##"{
+        "ui": {
+            "product_name": "POP Atende",
+            "logo_url": "https://cdn.example.com/logo.svg",
+            "login_url": "https://auth.example.com/login",
+            "return_param": "return_to",
+            "token_param": "access_token",
+            "help": {
+                "text": "Talk to our support team",
+                "url": "https://help.example.com"
+            },
+            "theme": {
+                "bg": "#151719",
+                "accent": "#0af",
+                "accent-hover": "#00AAFFCC"
+            },
+            "links": [
+                { "label": "Docs", "url": "https://docs.example.com" },
+                { "label": "Plain text", "url": "" }
+            ]
+        }
+    }"##;
+
+    #[test]
+    fn default_ui_is_not_serialized() {
+        let cfg = HarnessConfig::default();
+        assert!(cfg.ui.is_default());
+        assert_eq!(cfg.ui.product_name, "POP Harness");
+        assert_eq!(cfg.ui.logo_url, "");
+        assert_eq!(cfg.ui.login_url, "");
+        assert_eq!(cfg.ui.return_param, "return_to");
+        assert_eq!(cfg.ui.token_param, "token");
+        assert_eq!(cfg.ui.help, UiHelpConfig::default());
+        assert!(cfg.ui.theme.is_empty());
+        assert!(cfg.ui.links.is_empty());
+        assert_eq!(cfg.validate(), Ok(()));
+        let json = serde_json::to_string(&cfg).expect("serialize");
+        assert!(!json.contains("\"ui\":"), "json: {json}");
+    }
+
+    #[test]
+    fn full_ui_table_deserializes_validates_and_round_trips() {
+        let cfg: HarnessConfig = serde_json::from_str(FULL_UI).expect("ui configuration");
+        assert_eq!(cfg.ui.product_name, "POP Atende");
+        assert_eq!(cfg.ui.logo_url, "https://cdn.example.com/logo.svg");
+        assert_eq!(cfg.ui.login_url, "https://auth.example.com/login");
+        assert_eq!(cfg.ui.return_param, "return_to");
+        assert_eq!(cfg.ui.token_param, "access_token");
+        assert_eq!(cfg.ui.help.text, "Talk to our support team");
+        assert_eq!(cfg.ui.help.url, "https://help.example.com");
+        assert_eq!(cfg.ui.theme.len(), 3);
+        assert_eq!(cfg.ui.theme.get("accent"), Some(&"#0af".to_owned()));
+        assert_eq!(cfg.ui.links.len(), 2);
+        assert_eq!(cfg.ui.links[0].label, "Docs");
+        assert_eq!(cfg.validate(), Ok(()));
+        let json = serde_json::to_string(&cfg).expect("serialize");
+        assert!(json.contains("\"ui\":"), "json: {json}");
+        let back: HarnessConfig = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, cfg);
+    }
+
+    #[test]
+    fn partial_ui_table_fills_the_defaults() {
+        let cfg: HarnessConfig =
+            serde_json::from_str(r#"{"ui": {"product_name": "Console"}}"#).expect("ui");
+        assert_eq!(cfg.ui.product_name, "Console");
+        assert_eq!(cfg.ui.return_param, "return_to");
+        assert_eq!(cfg.ui.token_param, "token");
+        assert_eq!(cfg.ui.help, UiHelpConfig::default());
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn unknown_ui_key_is_rejected() {
+        let error = serde_json::from_str::<HarnessConfig>(r##"{"ui": {"colour": "#ffffff"}}"##)
+            .expect_err("unknown key");
+        assert!(error.to_string().contains("colour"), "{error}");
+        let error = serde_json::from_str::<HarnessConfig>(r#"{"ui": {"help": {"body": "x"}}}"#)
+            .expect_err("unknown help key");
+        assert!(error.to_string().contains("body"), "{error}");
+    }
+
+    #[test]
+    fn ui_product_name_is_required_and_bounded() {
+        for name in ["", "   "] {
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.product_name = name.to_owned();
+            assert_eq!(ui_error(&cfg).0, "ui.product_name");
+        }
+        let mut cfg = HarnessConfig::default();
+        cfg.ui.product_name = "x".repeat(121);
+        assert_eq!(ui_error(&cfg).0, "ui.product_name");
+        cfg.ui.product_name = format!("  {}  ", "x".repeat(120));
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_urls_accept_empty_and_absolute_addresses() {
+        let mut cfg = HarnessConfig::default();
+        cfg.ui.logo_url = "https://cdn.example.com/logo.svg".to_owned();
+        cfg.ui.login_url = "http://auth.example.com/login?next=/".to_owned();
+        cfg.ui.help.url = "https://help.example.com".to_owned();
+        cfg.ui.links = vec![
+            UiLinkConfig {
+                label: "Docs".to_owned(),
+                url: "https://docs.example.com".to_owned(),
+            },
+            UiLinkConfig {
+                label: "Plain".to_owned(),
+                url: String::new(),
+            },
+        ];
+        assert_eq!(cfg.validate(), Ok(()));
+        cfg.ui.logo_url = String::new();
+        cfg.ui.login_url = String::new();
+        cfg.ui.help.url = String::new();
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_urls_refuse_relative_or_spaced_addresses() {
+        for url in [
+            "/logo.svg",
+            "cdn.example.com/logo.svg",
+            "ftp://cdn.example.com",
+            "https://exa mple.com",
+            "https://",
+            "https:///path",
+        ] {
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.logo_url = url.to_owned();
+            assert_eq!(ui_error(&cfg).0, "ui.logo_url", "{url}");
+
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.login_url = url.to_owned();
+            assert_eq!(ui_error(&cfg).0, "ui.login_url", "{url}");
+
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.help.url = url.to_owned();
+            assert_eq!(ui_error(&cfg).0, "ui.help.url", "{url}");
+
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.links = vec![UiLinkConfig {
+                label: "Docs".to_owned(),
+                url: url.to_owned(),
+            }];
+            let (field, reason) = ui_error(&cfg);
+            assert_eq!(field, "ui.links", "{url}");
+            assert!(reason.contains("ui.links[0].url"), "{reason}");
+        }
+    }
+
+    #[test]
+    fn ui_help_text_is_bounded() {
+        let mut cfg = HarnessConfig::default();
+        cfg.ui.help.text = "x".repeat(120);
+        assert_eq!(cfg.validate(), Ok(()));
+        cfg.ui.help.text = "x".repeat(121);
+        assert_eq!(ui_error(&cfg).0, "ui.help.text");
+    }
+
+    #[test]
+    fn ui_link_labels_are_required_and_bounded() {
+        let long = "x".repeat(81);
+        for label in ["", "   ", long.as_str()] {
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.links = vec![UiLinkConfig {
+                label: label.to_owned(),
+                url: String::new(),
+            }];
+            let (field, reason) = ui_error(&cfg);
+            assert_eq!(field, "ui.links");
+            assert!(reason.contains("ui.links[0].label"), "{reason}");
+        }
+        let mut cfg = HarnessConfig::default();
+        cfg.ui.links = vec![
+            UiLinkConfig {
+                label: "Docs".to_owned(),
+                url: String::new(),
+            },
+            UiLinkConfig {
+                label: String::new(),
+                url: String::new(),
+            },
+        ];
+        let (_, reason) = ui_error(&cfg);
+        assert!(reason.contains("ui.links[1].label"), "{reason}");
+        cfg.ui.links[1].label = format!("  {}  ", "x".repeat(80));
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_theme_accepts_the_allowlisted_keys_and_hex_forms() {
+        let mut cfg = HarnessConfig::default();
+        cfg.ui.theme = UI_THEME_KEYS
+            .iter()
+            .map(|key| ((*key).to_owned(), "#0af".to_owned()))
+            .collect();
+        assert_eq!(cfg.validate(), Ok(()));
+        for colour in ["#abc", "#AABBCC", "#aabbccdd", "#00112233"] {
+            cfg.ui.theme.insert("bg".to_owned(), colour.to_owned());
+            assert_eq!(cfg.validate(), Ok(()), "{colour}");
+        }
+    }
+
+    #[test]
+    fn ui_theme_refuses_unknown_keys_and_bad_colours() {
+        let mut cfg = HarnessConfig::default();
+        cfg.ui.theme.insert("colour".to_owned(), "#fff".to_owned());
+        let (field, reason) = ui_error(&cfg);
+        assert_eq!(field, "ui.theme");
+        assert!(reason.contains("ui.theme.colour"), "{reason}");
+
+        for colour in ["fff", "#ff", "#ffff", "#fffff", "#ggg", ""] {
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.theme.insert("accent".to_owned(), colour.to_owned());
+            let (field, reason) = ui_error(&cfg);
+            assert_eq!(field, "ui.theme", "{colour}");
+            assert!(reason.contains("ui.theme.accent"), "{reason}");
+        }
+    }
+
+    #[test]
+    fn ui_return_and_token_params_are_restricted() {
+        let long = "x".repeat(41);
+        for value in ["", "with space", "a.b", long.as_str()] {
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.return_param = value.to_owned();
+            assert_eq!(ui_error(&cfg).0, "ui.return_param", "{value}");
+
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.token_param = value.to_owned();
+            assert_eq!(ui_error(&cfg).0, "ui.token_param", "{value}");
+        }
+        let mut cfg = HarnessConfig::default();
+        cfg.ui.return_param = "return-to_2".to_owned();
+        cfg.ui.token_param = "x".repeat(40);
+        assert_eq!(cfg.validate(), Ok(()));
     }
 }
 

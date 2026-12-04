@@ -906,6 +906,7 @@ fn cases() -> Vec<IsolationCase> {
             Empty,
         ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/departments", Empty),
+        isolation_case("get", "/admin/v1/orgs/{org_id}/events", Empty),
         isolation_case(
             "post",
             "/admin/v1/orgs/{org_id}/departments",
@@ -1244,6 +1245,9 @@ fn route_missing(r: &TestResponse) -> bool {
 
 fn expected_control(method: &str, model: &str) -> Option<u16> {
     if method != "get" {
+        return None;
+    }
+    if model.ends_with("/orgs/{org_id}/events") {
         return None;
     }
     if model.ends_with("/whatsapp/state") {

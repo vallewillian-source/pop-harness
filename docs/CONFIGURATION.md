@@ -86,6 +86,16 @@ Each error says where it came from (the file or the variable) and which key is i
 | `flows.max_rule_heap` | `1048576` | memory of one rule evaluation, in bytes (1 MiB); 65536 to 67108864 | flows PRD §9 |
 | `flows.max_decision_jumps` | `10` | decisions one pass goes through before it fails; 1 to 100 | flows PRD §9 |
 | `flows.revision_cache_mb` | `16` | RAM cap of compiled flow revisions, in MB; `0` keeps none (each use recompiles); 0 to 4096 | flows PRD §9, FX-19 |
+| `ui.product_name` | `POP Harness` | non-empty, up to 120 characters | HUI-01 |
+| `ui.logo_url` | empty | empty or absolute `http(s)` URL; rendered under the Console CSP | HUI-01 |
+| `ui.login_url` | empty | empty (built-in login) or absolute `http(s)` URL of the external login | HUI-01 |
+| `ui.return_param` | `return_to` | query parameter that carries the Console return URL | HUI-01 |
+| `ui.token_param` | `token` | URL fragment parameter that carries the returned token | HUI-01 |
+| `ui.help.text` | empty | text of the Help support card, up to 120 characters | HUI-01 |
+| `ui.help.url` | empty | empty or absolute `http(s)` URL; when set, the support card becomes an external link | HUI-01 |
+| `ui.theme.<token>` | empty | SofaUI token name to hex colour; allowlist and colour forms below | HUI-01 |
+| `ui.links[].label` | — | non-empty, up to 80 characters; product text, not translated | HUI-01 |
+| `ui.links[].url` | — | absolute `http(s)` URL | HUI-01 |
 
 An agent chooses a named provider with its `provider` field (`--provider` in the CLI, `provider` in the API);
 empty, `openai_compativel` or `antigravity2api` use the `[llm]` default. The provider contract, both ways of
@@ -189,6 +199,52 @@ not a valid header value stops the server at startup. An unknown kind, a bad URL
 Every request is a `POST` with `Idempotency-Key` set to the effect ID, `Content-Type:
 application/json` and a body of at most 16 KiB. See [FLUXOS.md](FLOWS.md#4-effects) for the body
 and the status mapping.
+
+### Console customization (`[ui]`)
+
+`[ui]` dresses the Console for the installation. Without the section, the Console behaves exactly as it does
+today. The values are resolved when the process starts, so a change to `poph.toml` requires restarting
+`poph serve`. `GET /admin/v1/ui-config` publishes the resolved values without a token, and the Console reads
+them when it loads. The effect of each key on the screen is in [`CONSOLE.md`](CONSOLE.md#runtime-configuration).
+
+- `product_name` is the name of the product in the Console; it cannot be empty and holds up to 120 characters.
+- `logo_url` is empty or an absolute `http(s)` URL. The Console renders it under its CSP (`img-src 'self' data:
+  https:`), so an `https` origin is the one that loads.
+- `login_url` empty keeps the built-in login screen. Set, it is the absolute `http(s)` URL of the external login and
+  starts the handoff described in [`CONSOLE.md`](CONSOLE.md#runtime-configuration).
+- `return_param` (default `return_to`) is the query parameter that carries the Console return URL, and `token_param`
+  (default `token`) is the URL fragment parameter that carries the returned token.
+- `help.text` is the text of the Help support card, up to 120 characters. `help.url` is empty or an absolute `http(s)`
+  URL; when it is set, the support card becomes an external link.
+- `theme` maps a SofaUI token to a hex colour. Only these tokens are accepted: `bg`, `surface`, `surface-raised`,
+  `surface-hover`, `line`, `line-strong`, `text-primary`, `text-secondary`, `text-muted`, `accent`, `accent-text`,
+  `accent-deep`, `accent-hover`, `success`, `danger`. The colour is written as `#RGB`, `#RRGGBB` or `#RRGGBBAA`.
+  A token that is not set keeps the SofaUI default.
+- `links` adds external links to the Console. `label` cannot be empty and holds up to 80 characters; `url` is an
+  absolute `http(s)` URL.
+
+The strings are product text: they are rendered verbatim and are not part of the Console translation catalogue.
+
+~~~toml
+[ui]
+product_name = "Example Support"
+logo_url = "https://cdn.example.com/brand/logo.svg"
+login_url = "https://example.com/login"
+return_param = "return_to"
+token_param = "token"
+
+[ui.help]
+text = "Talk to the Example support team"
+url = "https://example.com/support"
+
+[ui.theme]
+accent = "#0a84ff"
+"accent-hover" = "#3399ff"
+
+[[ui.links]]
+label = "Plan and billing"
+url = "https://example.com/billing"
+~~~
 
 ## Environment variables
 
