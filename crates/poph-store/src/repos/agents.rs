@@ -13,9 +13,10 @@ use crate::repos::{
 
 pub fn agents_by_provider_at(path: &Path) -> TransitionOutcome<Vec<(String, u64)>> {
     let conn = crate::connection::open_for_read(path)?;
-    let mut statement =
-        conn.prepare("SELECT provider, COUNT(*) FROM agents GROUP BY provider ORDER BY provider")?;
-    let rows = statement.query_map([], |row| {
+    let mut statement = conn.prepare(
+        "SELECT provider, COUNT(*) FROM agents WHERE slug <> ?1 GROUP BY provider ORDER BY provider",
+    )?;
+    let rows = statement.query_map(params![SLUG_RESERVED_AGENT], |row| {
         let name: String = row.get(0)?;
         let total: i64 = row.get(1)?;
         Ok((name, total.max(0) as u64))
@@ -51,6 +52,8 @@ const COLUMNS: &str = "id, org_id, name, slug, description, status, agent_type, 
     max_context_messages, max_context_tokens, grouping_window_ms,
     max_tool_rounds, max_tool_calls_per_message,
     rag_top_k, rag_min_score, jev_json, version, created_at, updated_at";
+
+pub const SLUG_RESERVED_AGENT: &str = "internal-chat";
 
 pub struct Agents<'a>(pub(crate) &'a Store);
 
@@ -167,10 +170,11 @@ impl Agents<'_> {
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
                 "SELECT {COLUMNS} FROM agents
-                  WHERE org_id = ?1 AND (?2 IS NULL OR id > ?2)
-                  ORDER BY id LIMIT ?3"
+                  WHERE org_id = ?1 AND slug <> ?2 AND (?3 IS NULL OR id > ?3)
+                  ORDER BY id LIMIT ?4"
             ))?;
-            let rows = statement.query_map(params![text_org, after, limit], row)?;
+            let rows =
+                statement.query_map(params![text_org, SLUG_RESERVED_AGENT, after, limit], row)?;
             let mut agents = Vec::new();
             for row in rows {
                 agents.push(row?);
@@ -216,10 +220,11 @@ impl Agents<'_> {
         self.0.read(move |conn| {
             let mut statement = conn.prepare(
                 "SELECT org_id, count(*) FROM agents
-                  WHERE status = 'active' AND org_id IN (SELECT value FROM json_each(?1))
+                  WHERE status = 'active' AND slug <> ?2
+                    AND org_id IN (SELECT value FROM json_each(?1))
                   GROUP BY org_id",
             )?;
-            let rows = statement.query_map(params![list], |row| {
+            let rows = statement.query_map(params![list, SLUG_RESERVED_AGENT], |row| {
                 Ok((column_id::<OrgId>(row, 0)?, column_u32(row, 1)?))
             })?;
             let mut count = HashMap::new();
@@ -246,9 +251,11 @@ impl Agents<'_> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
-                "SELECT {COLUMNS} FROM agents WHERE org_id = ?1 AND status = 'active' ORDER BY id"
+                "SELECT {COLUMNS} FROM agents
+                  WHERE org_id = ?1 AND slug <> ?2 AND status = 'active'
+                  ORDER BY id"
             ))?;
-            let rows = statement.query_map(params![text_org], row)?;
+            let rows = statement.query_map(params![text_org, SLUG_RESERVED_AGENT], row)?;
             let mut agents = Vec::new();
             for row in rows {
                 agents.push(row?);

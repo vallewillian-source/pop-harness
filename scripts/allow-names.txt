@@ -196,6 +196,7 @@ name	actions	published route: actions
 name	active	published cli flag: active
 name	active_flow_nodes	published json field: active_flow_nodes
 name	actor_id	published column: actor_id
+name	actor_ids	published json field: actor_ids
 name	actor_kind	published column: actor_kind
 name	actor_ref	published column: actor_ref
 name	actors_that_acted_json	published column: actors_that_acted_json
@@ -553,6 +554,19 @@ name	integrations_delete	published operation id: integrations_delete
 name	integrations_list	published operation id: integrations_list
 name	integrations_show	published operation id: integrations_show
 name	integrations_update	published operation id: integrations_update
+name	internal	published route: internal
+name	internal_conversations_create	published operation id: internal_conversations_create
+name	internal_conversations_leave	published operation id: internal_conversations_leave
+name	internal_conversations_list	published operation id: internal_conversations_list
+name	internal_conversations_message_create	published operation id: internal_conversations_message_create
+name	internal_conversations_messages_list	published operation id: internal_conversations_messages_list
+name	internal_conversations_participant_remove	published operation id: internal_conversations_participant_remove
+name	internal_conversations_participants_add	published operation id: internal_conversations_participants_add
+name	internal_conversations_read	published operation id: internal_conversations_read
+name	InternalConversationBody	published openapi schema: InternalConversationBody
+name	InternalMessageBody	published openapi schema: InternalMessageBody
+name	InternalParticipantsBody	published openapi schema: InternalParticipantsBody
+name	InternalReadBody	published openapi schema: InternalReadBody
 name	item	published cli command: item
 name	ItemData	published openapi schema: ItemData
 name	items	published route: items
@@ -634,6 +648,7 @@ name	last_message_at	published column: last_message_at
 name	last_read_message_id	published column: last_read_message_id
 name	last_seq	published column: last_seq
 name	last_status	published column: last_status
+name	leave	published route: leave
 name	len	flow language word, frozen by P6
 name	less	flow language word, frozen by P6
 name	level	published toml key: level
@@ -751,6 +766,8 @@ name	output_tokens	published column: output_tokens
 name	overwrite	published cli flag: overwrite
 name	p256dh	published column: p256dh
 name	PairingData	published openapi schema: PairingData
+name	participant_ids	published json field: participant_ids
+name	participants	published route: participants
 name	PatchData	published openapi schema: PatchData
 name	payload	published column: payload
 name	payload_json	published column: payload_json

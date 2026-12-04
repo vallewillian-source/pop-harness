@@ -114,6 +114,8 @@ fn build_listing(
 ) -> (String, Vec<ValueSql>) {
     let mut conditions = vec!["org_id = ?1".to_owned()];
     let mut values = vec![ValueSql::Text(org)];
+    values.push(ValueSql::Text(super::CHANNEL_INTERNAL.to_owned()));
+    conditions.push(format!("channel <> ?{}", values.len()));
     if let Some(status) = filter.status {
         values.push(ValueSql::Text(status.as_text().to_owned()));
         conditions.push(format!("status = ?{}", values.len()));
@@ -763,11 +765,15 @@ impl Conversations<'_> {
             let mut statement = conn.prepare(&format!(
                 "SELECT {COLUMNS} FROM conversations
                   WHERE org_id = ?1
-                    AND (?2 IS NULL OR status = ?2)
-                    AND (?3 IS NULL OR id > ?3)
-                  ORDER BY id LIMIT ?4"
+                    AND channel <> ?2
+                    AND (?3 IS NULL OR status = ?3)
+                    AND (?4 IS NULL OR id > ?4)
+                  ORDER BY id LIMIT ?5"
             ))?;
-            let rows = statement.query_map(params![text_org, status, after, limit], row)?;
+            let rows = statement.query_map(
+                params![text_org, super::CHANNEL_INTERNAL, status, after, limit],
+                row,
+            )?;
             let mut conversations = Vec::new();
             for row in rows {
                 conversations.push(row?);
