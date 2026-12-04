@@ -171,7 +171,7 @@ async fn route_answers_without_token_and_with_an_administrative_token() {
 async fn route_publishes_the_configured_values() {
     let scenario = Scenario::new(|config| {
         config.ui = UiConfig {
-            product_name: "POP Atende".to_owned(),
+            product_name: "Example Clinic".to_owned(),
             logo_url: "https://cdn.example.com/logo.svg".to_owned(),
             login_url: "https://auth.example.com/login".to_owned(),
             return_param: "return_to".to_owned(),
@@ -202,7 +202,7 @@ async fn route_publishes_the_configured_values() {
     assert_eq!(
         body,
         json!({
-            "product_name": "POP Atende",
+            "product_name": "Example Clinic",
             "logo_url": "https://cdn.example.com/logo.svg",
             "login_url": "https://auth.example.com/login",
             "return_param": "return_to",
