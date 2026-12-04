@@ -79,16 +79,18 @@ describe("AppTopbar brand", () => {
         expect(image).toHaveAttribute("src", "https://cdn.example.com/acme.svg");
     });
 
-    it("renders the configured product name with the monogram when there is no logo", () => {
+    it("renders the configured product name without the monogram in the top bar", () => {
         build({ ...DEFAULT_UI_CONFIG, product_name: "Acme Ops" });
 
         expect(screen.getByText("Acme Ops")).toBeInTheDocument();
-        expect(screen.getByText("A")).toHaveAttribute("aria-hidden", "true");
+        expect(document.querySelector(".poph-brand__monogram")).toBeNull();
     });
 
-    it("keeps the default product name in the top bar", () => {
+    it("keeps the default product name in the top bar without a monogram", () => {
         build(DEFAULT_UI_CONFIG);
 
         expect(screen.getByText("POP Harness")).toBeInTheDocument();
+        expect(document.querySelector(".poph-brand__monogram")).toBeNull();
+        expect(screen.queryByRole("img")).toBeNull();
     });
 });

@@ -142,6 +142,7 @@ function GlobalShell({ children }: { children: ReactNode }) {
                             className="poph-topbar-app__mark"
                             name={ui.product_name}
                             logoUrl={ui.logo_url}
+                            showMonogram={false}
                         />
                         <span className="poph-topbar-app__divider" aria-hidden="true" />
                         <span className="poph-topbar-app__org">
