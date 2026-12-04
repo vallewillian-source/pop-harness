@@ -1,0 +1,193 @@
+import { describe, expect, it } from "vitest";
+import type {
+    ConversationAttachment,
+    ConversationMessage,
+    ConversationTurn,
+} from "../../api/conversation";
+import {
+    authorName,
+    authorTagKey,
+    conversationAbilities,
+    conversationOwner,
+    isAiActive,
+    mergeMessages,
+    messageSide,
+    newClientMessageId,
+    parseAttachments,
+    runningTurn,
+    turnIsStreaming,
+    unreadDividerIndex,
+} from "./conversationData";
+
+function message(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
+    return {
+        id: "msg_1",
+        org_id: "org_1",
+        conversation_id: "conv_1",
+        direction: "in",
+        role: "user",
+        origin: "human",
+        author_id: null,
+        author_name: null,
+        text: "hello",
+        attachments: null,
+        turn_id: null,
+        created_at: 1_700_000_000_000,
+        ...overrides,
+    };
+}
+
+function turn(overrides: Partial<ConversationTurn> = {}): ConversationTurn {
+    return {
+        id: "turn_1",
+        org_id: "org_1",
+        conversation_id: "conv_1",
+        state: "running",
+        tools: [],
+        error: null,
+        started_at: 1_700_000_000_000,
+        finished_at: null,
+        ...overrides,
+    };
+}
+
+describe("conversation abilities", () => {
+    it("gives the viewer reading and marking as read only", () => {
+        expect(conversationAbilities("viewer", false)).toEqual({
+            canReply: false,
+            canTakeover: false,
+            canHandback: false,
+            canAssignSelf: false,
+            canAssignOthers: false,
+            canClose: false,
+            canReopen: false,
+            canMarkRead: true,
+        });
+    });
+
+    it("lets the operator self assign and not assign somebody else", () => {
+        const abilities = conversationAbilities("operator", true);
+        expect(abilities.canReply).toBe(true);
+        expect(abilities.canAssignSelf).toBe(true);
+        expect(abilities.canAssignOthers).toBe(false);
+    });
+
+    it("lets a manager assign another attendant", () => {
+        expect(conversationAbilities("manager", true).canAssignOthers).toBe(true);
+        expect(conversationAbilities("owner", true).canAssignOthers).toBe(true);
+    });
+});
+
+describe("message side", () => {
+    it("reads the customer, the agent and the human apart", () => {
+        expect(messageSide(message())).toBe("in");
+        expect(messageSide(message({ direction: "out", origin: "agent" }))).toBe("agent");
+        expect(messageSide(message({ direction: "out", origin: "human" }))).toBe("human");
+        expect(authorTagKey("agent")).toBe("conversation.authorAgentTag");
+        expect(authorTagKey("human")).toBe("conversation.authorHumanTag");
+        expect(authorTagKey("in")).toBe("conversation.authorClientTag");
+    });
+
+    it("falls back to the conversation name when the author has none", () => {
+        expect(authorName(message(), "Ana Paula")).toBe("Ana Paula");
+        expect(authorName(message({ author_name: "Marina" }), "Ana Paula")).toBe("Marina");
+    });
+});
+
+describe("conversation owner", () => {
+    it("marks the queue, the human and the AI", () => {
+        expect(conversationOwner("transferred", null)).toBe("queue");
+        expect(conversationOwner("transferred", "actor_1")).toBe("human");
+        expect(conversationOwner("open", null)).toBe("ai");
+        expect(conversationOwner("closed", null)).toBe("closed");
+        expect(isAiActive("open", null)).toBe(true);
+        expect(isAiActive("open", "actor_1")).toBe(false);
+        expect(isAiActive("transferred", null)).toBe(false);
+    });
+});
+
+describe("attachments", () => {
+    it("reads the ids the API stores in the message", () => {
+        const parsed = parseAttachments(["att_1", "att_2"]);
+        expect(parsed.map((attachment) => attachment.id)).toEqual(["att_1", "att_2"]);
+        expect(parsed[0]?.url).toBeNull();
+    });
+
+    it("reads objects with a signed url and a name", () => {
+        const parsed = parseAttachments([
+            {
+                id: "att_3",
+                name: "exame.pdf",
+                url: "https://files.example/exame.pdf",
+                mime: "application/pdf",
+                size_bytes: 2048,
+            },
+        ]);
+        expect(parsed).toEqual<ConversationAttachment[]>([
+            {
+                id: "att_3",
+                name: "exame.pdf",
+                url: "https://files.example/exame.pdf",
+                mime: "application/pdf",
+                sizeBytes: 2048,
+            },
+        ]);
+    });
+
+    it("reads an object that carries the list and ignores an empty value", () => {
+        expect(parseAttachments({ items: ["att_4"] })).toHaveLength(1);
+        expect(parseAttachments({ attachments: ["att_5"] })).toHaveLength(1);
+        expect(parseAttachments(null)).toEqual([]);
+        expect(parseAttachments("")).toEqual([]);
+    });
+});
+
+describe("timeline", () => {
+    it("merges without duplicating and orders by time", () => {
+        const first = message({ id: "b", created_at: 2 });
+        const second = message({ id: "a", created_at: 1 });
+        const merged = mergeMessages([first], [second, first]);
+        expect(merged.map((item) => item.id)).toEqual(["a", "b"]);
+    });
+
+    it("places the unread divider on the first unread inbound message", () => {
+        const messages = [
+            message({ id: "1" }),
+            message({ id: "2", direction: "out", origin: "agent" }),
+            message({ id: "3" }),
+            message({ id: "4" }),
+        ];
+        expect(unreadDividerIndex(messages, 2)).toBe(2);
+        expect(unreadDividerIndex(messages, 1)).toBe(3);
+        expect(unreadDividerIndex(messages, 0)).toBe(-1);
+        expect(unreadDividerIndex(messages, 9)).toBe(-1);
+    });
+});
+
+describe("running turn", () => {
+    it("only treats the newest running turn as streaming", () => {
+        expect(runningTurn([])).toBeNull();
+        expect(runningTurn([turn({ state: "done" })])).toBeNull();
+        expect(runningTurn([turn({ state: "done" }), turn({ id: "turn_2" })])?.id).toBe(
+            "turn_2",
+        );
+    });
+
+    it("stops streaming once the reply of that turn is stored", () => {
+        const running = turn();
+        expect(turnIsStreaming(running, [])).toBe(true);
+        expect(
+            turnIsStreaming(running, [message({ id: "reply", direction: "out", origin: "agent", turn_id: "turn_1" })]),
+        ).toBe(false);
+        expect(turnIsStreaming(null, [])).toBe(false);
+    });
+});
+
+describe("client message id", () => {
+    it("creates a key the API accepts", () => {
+        const id = newClientMessageId();
+        expect(id.startsWith("cmsg_")).toBe(true);
+        expect(id.length).toBeLessThan(128);
+        expect(newClientMessageId()).not.toBe(id);
+    });
+});

@@ -1,0 +1,395 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { ConversationView } from "./ConversationView";
+import { FakeServer, apiError } from "../../testing/server";
+
+type FakeSession = {
+    token: string;
+    scope: string;
+    orgs: Array<{ id: string; name: string; slug: string; status: string }>;
+    kind: string;
+    role: string | null;
+    level: string;
+    user: { id: string; email: string; display_name: string; organizations: unknown[] } | null;
+};
+
+let currentSession: FakeSession | null = null;
+let currentCanWrite = true;
+
+vi.mock("../../session/Session", () => ({
+    useSession: () => ({
+        session: currentSession,
+        canWrite: currentCanWrite,
+        canAdmin: currentCanWrite,
+    }),
+}));
+
+const ORG = "org_1";
+const CONVERSATION = "conv_1";
+
+const DEPARTMENTS = {
+    items: [
+        {
+            id: "dep_1",
+            org_id: ORG,
+            name: "Reception",
+            description: "",
+            status: "active",
+            created_at: 1,
+            updated_at: 1,
+            version: 1,
+        },
+    ],
+};
+
+const MEMBERS = {
+    items: [{ department_id: "dep_1", actor_ids: ["actor_1", "user_2"] }],
+    next_cursor: null,
+};
+
+function conversation(overrides: Record<string, unknown> = {}) {
+    return {
+        id: CONVERSATION,
+        org_id: ORG,
+        agent_id: "agent_1",
+        channel: "whatsapp",
+        status: "transferred",
+        external_peer: "5511999990000",
+        client_name: "Ana Paula",
+        agent_name: "Bia",
+        summary: "Check-up values",
+        target_department_id: "dep_1",
+        assignee_id: "actor_1",
+        version: 3,
+        created_at: 1_700_000_000_000,
+        updated_at: 1_700_000_300_000,
+        last_message_at: 1_700_000_300_000,
+        ...overrides,
+    };
+}
+
+function message(overrides: Record<string, unknown> = {}) {
+    return {
+        id: "msg_1",
+        org_id: ORG,
+        conversation_id: CONVERSATION,
+        direction: "in",
+        role: "user",
+        origin: "human",
+        author_id: null,
+        author_name: null,
+        text: "What does the check-up cost?",
+        attachments: null,
+        turn_id: null,
+        created_at: 1_700_000_060_000,
+        ...overrides,
+    };
+}
+
+const MESSAGES = [
+    message(),
+    message({
+        id: "msg_2",
+        direction: "out",
+        role: "assistant",
+        origin: "agent",
+        author_name: "Bia",
+        text: "The check-up includes an electrocardiogram.",
+        created_at: 1_700_000_120_000,
+    }),
+    message({
+        id: "msg_3",
+        direction: "out",
+        role: "assistant",
+        origin: "human",
+        author_name: "Marina Souza",
+        text: "I can help with the appointment.",
+        created_at: 1_700_000_300_000,
+    }),
+];
+
+function openStream(): ReadableStream<Uint8Array> {
+    return new ReadableStream({ start() {} });
+}
+
+type ServerOptions = {
+    conversation?: Record<string, unknown>;
+    messages?: Array<Record<string, unknown>>;
+    turns?: Array<Record<string, unknown>>;
+    unread?: number;
+    readStatus?: number;
+    showStatus?: number;
+};
+
+function install(options: ServerOptions = {}) {
+    const server = new FakeServer();
+    server
+        .respond("GET", `/conversations/${CONVERSATION}/turns`, {
+            status: 200,
+            body: { items: options.turns ?? [], next_cursor: null },
+        })
+        .respond("GET", `/conversations/${CONVERSATION}/messages`, {
+            status: 200,
+            body: { items: options.messages ?? MESSAGES, next_cursor: null },
+        })
+        .respond("POST", `/conversations/${CONVERSATION}/messages`, {
+            status: 201,
+            body: {
+                message: message({
+                    id: "msg_9",
+                    direction: "out",
+                    role: "assistant",
+                    origin: "human",
+                    author_name: "Marina Souza",
+                    text: "Good morning, Ana!",
+                    created_at: 1_700_000_400_000,
+                }),
+                outbox: {
+                    id: "out_1",
+                    turn_id: "turn_1",
+                    kind: "text",
+                    state: "pending",
+                    created_at: 1_700_000_400_000,
+                },
+                conversation: conversation(),
+                transferred: false,
+                repeated: false,
+            },
+        })
+        .respond("POST", `/conversations/${CONVERSATION}/read`, {
+            status: options.readStatus ?? 200,
+            body: {
+                conversation_id: CONVERSATION,
+                actor_id: "actor_1",
+                last_read_message_id: null,
+                updated_at: 1,
+            },
+        })
+        .respond("POST", `/conversations/${CONVERSATION}/takeover`, {
+            status: 200,
+            body: conversation({ status: "transferred", assignee_id: "actor_1" }),
+        })
+        .respond("POST", `/conversations/${CONVERSATION}/handback`, {
+            status: 200,
+            body: conversation({ status: "open", assignee_id: null }),
+        })
+        .respond("POST", `/conversations/${CONVERSATION}/assign`, {
+            status: 200,
+            body: conversation({ status: "transferred", assignee_id: "user_2" }),
+        })
+        .respond("POST", `/conversations/${CONVERSATION}/close`, {
+            status: 200,
+            body: conversation({ status: "closed", version: 4 }),
+        })
+        .respond("POST", `/conversations/${CONVERSATION}/reopen`, {
+            status: 200,
+            body: conversation({ status: "open", version: 5 }),
+        })
+        .respond("GET", `/conversations?limit=200&unread=true`, {
+            status: 200,
+            body: {
+                items: [{ id: CONVERSATION, unread: options.unread ?? 1 }],
+                next_cursor: null,
+            },
+        })
+        .respond("GET", "/departments", { status: 200, body: DEPARTMENTS })
+        .respond("GET", "/members", { status: 200, body: MEMBERS })
+        .respond("GET", "/events", { status: 200, stream: openStream() })
+        .respond("GET", `/conversations/${CONVERSATION}`, {
+            status: options.showStatus ?? 200,
+            body: options.showStatus === 403
+                ? apiError(403, "forbidden", "no access").body
+                : (options.conversation ?? conversation()),
+        })
+        .install();
+    return server;
+}
+
+function build() {
+    return render(
+        <MemoryRouter initialEntries={[`/orgs/${ORG}/inbox/${CONVERSATION}`]}>
+            <Routes>
+                <Route path="/orgs/:orgId/inbox/:conversationId" element={<ConversationView />} />
+                <Route path="/orgs/:orgId/inbox" element={<p>inbox</p>} />
+            </Routes>
+        </MemoryRouter>,
+    );
+}
+
+beforeEach(() => {
+    currentCanWrite = true;
+    currentSession = {
+        token: "poph_teste",
+        scope: "org",
+        orgs: [{ id: ORG, name: "Aurora Clinic", slug: "aurora", status: "active" }],
+        kind: "human",
+        role: "manager",
+        level: "write",
+        user: {
+            id: "actor_1",
+            email: "marina@example.com",
+            display_name: "Marina Souza",
+            organizations: [],
+        },
+    };
+    vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
+
+describe("conversation view", () => {
+    it("renders the history with author, origin and time", async () => {
+        install();
+        build();
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText("WhatsApp · Reception")).toBeInTheDocument();
+
+        expect(screen.getByText("What does the check-up cost?")).toBeInTheDocument();
+        expect(screen.getByText("The check-up includes an electrocardiogram.")).toBeInTheDocument();
+        expect(screen.getByText("I can help with the appointment.")).toBeInTheDocument();
+
+        expect(screen.getByText("CLIENT")).toBeInTheDocument();
+        expect(screen.getByText("AI AGENT")).toBeInTheDocument();
+        expect(screen.getByText("HUMAN ATTENDANT")).toBeInTheDocument();
+        expect(screen.getByText("Bia")).toBeInTheDocument();
+        expect(screen.getByText("Marina Souza")).toBeInTheDocument();
+    });
+
+    it("zeroes the unread counter when the conversation opens", async () => {
+        const server = install({ unread: 1 });
+        build();
+
+        await screen.findByText("New messages · 1");
+        await waitFor(() => {
+            expect(server.callsFor("GET", "/conversations?limit=200&unread=true")).toHaveLength(1);
+            expect(server.callsFor("POST", `/conversations/${CONVERSATION}/read`)).toHaveLength(1);
+        });
+        expect(
+            server.callsFor("POST", `/conversations/${CONVERSATION}/read`)[0]?.body,
+        ).toEqual({ last_read_message_id: null });
+    });
+
+    it("sends a message with a client message id and shows the reply", async () => {
+        const user = userEvent.setup();
+        const server = install();
+        build();
+
+        const field = await screen.findByRole("textbox", { name: "Message to the customer" });
+        await user.type(field, "Good morning, Ana!");
+        await user.click(screen.getByRole("button", { name: "Send" }));
+
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/conversations/${CONVERSATION}/messages`)).toHaveLength(1);
+        });
+        const [call] = server.callsFor("POST", `/conversations/${CONVERSATION}/messages`);
+        expect(call?.body).toMatchObject({
+            text: "Good morning, Ana!",
+            attachment_ids: [],
+            client_message_id: expect.stringMatching(/^cmsg_/),
+        });
+        expect(await screen.findByText("Good morning, Ana!")).toBeInTheDocument();
+        expect(within(screen.getByText("Good morning, Ana!").closest("article") as HTMLElement).getByText("HUMAN ATTENDANT")).toBeInTheDocument();
+    });
+
+    it("takes over, hands back, assigns and closes", async () => {
+        const user = userEvent.setup();
+        const server = install({ conversation: conversation({ status: "open", assignee_id: null }) });
+        build();
+
+        await user.click(await screen.findByRole("button", { name: "Take over conversation" }));
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/conversations/${CONVERSATION}/takeover`)).toHaveLength(1);
+        });
+
+        await user.click(await screen.findByRole("button", { name: "Hand back to agent" }));
+        const handbackDialog = await screen.findByRole("dialog");
+        await user.click(
+            within(handbackDialog).getByRole("button", { name: "Hand back to agent" }),
+        );
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/conversations/${CONVERSATION}/handback`)).toHaveLength(1);
+        });
+
+        await user.click(await screen.findByRole("button", { name: "Assign" }));
+        const assignDialog = await screen.findByRole("dialog");
+        await screen.findByRole("option", { name: "user_2" });
+        await user.selectOptions(within(assignDialog).getByLabelText("Responsible"), "user_2");
+        await user.click(within(assignDialog).getByRole("button", { name: "Confirm" }));
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/conversations/${CONVERSATION}/assign`)).toHaveLength(1);
+        });
+        expect(server.callsFor("POST", `/conversations/${CONVERSATION}/assign`)[0]?.body).toEqual({
+            actor_id: "user_2",
+        });
+
+        await user.click(await screen.findByRole("button", { name: "Close" }));
+        const closeDialog = await screen.findByRole("dialog");
+        await user.click(within(closeDialog).getByRole("button", { name: "Close" }));
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/conversations/${CONVERSATION}/close`)).toHaveLength(1);
+        });
+        expect(
+            server.callsFor("POST", `/conversations/${CONVERSATION}/close`)[0]?.headers["if-match"],
+        ).toBe("3");
+        expect(await screen.findByRole("button", { name: "Reopen" })).toBeInTheDocument();
+    });
+
+    it("keeps a viewer reading without any write action", async () => {
+        currentCanWrite = false;
+        currentSession = { ...(currentSession as FakeSession), role: "viewer", level: "read" };
+        const server = install();
+        build();
+
+        expect(await screen.findByRole("heading", { level: 1, name: "Ana Paula" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Take over conversation" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Hand back to agent" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Assign" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+        expect(screen.getByRole("textbox", { name: "Message to the customer" })).toBeDisabled();
+        expect(
+            screen.getByText("You can read and mark as read, but you cannot reply."),
+        ).toBeInTheDocument();
+
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/conversations/${CONVERSATION}/read`)).toHaveLength(1);
+        });
+    });
+
+    it("shows the agent reply in streaming while the turn runs", async () => {
+        install({
+            conversation: conversation({ status: "open", assignee_id: null }),
+            turns: [
+                {
+                    id: "turn_9",
+                    org_id: ORG,
+                    conversation_id: CONVERSATION,
+                    state: "running",
+                    tools: ["buscar_produto"],
+                    error: null,
+                    started_at: 1_700_000_000_000,
+                    finished_at: null,
+                },
+            ],
+        });
+        build();
+
+        expect(await screen.findByText("Replying")).toBeInTheDocument();
+        expect(screen.getByText("Using buscar_produto…")).toBeInTheDocument();
+        expect(screen.getByText("▌")).toBeInTheDocument();
+    });
+
+    it("shows the denied state when the operator cannot see the department", async () => {
+        install({ showStatus: 403 });
+        build();
+
+        expect(await screen.findByText("You do not have access to this department")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Back to Inbox" })).toBeInTheDocument();
+    });
+});
