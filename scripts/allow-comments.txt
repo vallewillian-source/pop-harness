@@ -21,6 +21,5 @@ tests/contracts/base/flows/triage_support.star	data	lines:59-60	byte-for-byte co
 crates/poph-server/src/api/attachments.rs	data	lines:1-5	module doc comment: the inbox foundation owns the contract while docs/API.md belongs to the documentation task
 crates/poph-server/src/api/internal_chat.rs	data	lines:1-5	module doc comment: the inbox foundation owns the contract while docs/API.md belongs to the documentation task
 crates/poph-server/src/api/members.rs	data	lines:1-5	module doc comment: the inbox foundation owns the contract while docs/API.md belongs to the documentation task
-crates/poph-server/src/api/org_events.rs	data	lines:1-6	module doc comment: the inbox foundation owns the contract while docs/API.md belongs to the documentation task
 crates/poph-server/src/api/push.rs	data	lines:1-6	module doc comment: the inbox foundation owns the contract while docs/API.md belongs to the documentation task
 crates/poph-store/src/repos/org_events.rs	data	lines:1-5	module doc comment: the inbox foundation owns the contract while docs/DATA.md belongs to the documentation task
