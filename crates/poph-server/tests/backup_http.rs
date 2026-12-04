@@ -406,7 +406,7 @@ async fn export_returns_org_file_without_secret_or_path() {
     ] {
         assert!(
             document["tables"].get(table).is_none(),
-            "table `{table}` should not be in the file without com_conversas"
+            "table `{table}` should not be in the file when the conversations are not included"
         );
     }
     assert_eq!(document["tables"]["agents"].as_array().unwrap().len(), 1);

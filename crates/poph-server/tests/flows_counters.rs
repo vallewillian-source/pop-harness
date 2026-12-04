@@ -56,7 +56,7 @@ step(
 
 decision(
     id = "escolher",
-    condition = function("quebrada"),
+    condition = function("broken"),
     then = "etapa_a",
     otherwise = "etapa_b",
 )
@@ -64,8 +64,8 @@ decision(
 step(id = "etapa_a", name = "A", actions = [action("ok", "Ok", actor = "agent", goes_to = end("fim_a"))])
 step(id = "etapa_b", name = "B", actions = [action("ok", "Ok", actor = "agent", goes_to = end("fim_b"))])
 
-def quebrada(data):
-    return "sim"
+def broken(data):
+    return "yes"
 "#;
 
 const TWO_DECISIONS: &str = r#"flow(

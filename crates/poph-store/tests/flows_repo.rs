@@ -787,11 +787,11 @@ fn deleting_agent_removes_only_permission() {
         )
         .expect("deletes the agent");
 
-    let ainda = store
+    let still = store
         .flows()
         .get(org.id, flow.id)
         .expect("the flow still exists");
-    assert_eq!(ainda.id, flow.id);
+    assert_eq!(still.id, flow.id);
     let permissions: i64 = scenario
         .connection()
         .query_row(

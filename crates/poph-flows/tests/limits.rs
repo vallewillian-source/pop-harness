@@ -12,7 +12,7 @@ fn script_size(size: usize) -> String {
 fn nodes_of_example() -> usize {
     let ir = compile(EXAMPLE, &Limits::default())
         .ir
-        .expect("o exemplo compila com o padrão");
+        .expect("the example compiles with the defaults");
     ir.steps.len() + ir.decisions.len() + ir.ends.len()
 }
 
@@ -29,11 +29,11 @@ fn compiler_defaults_follow_default_configuration() {
     let limits = Limits::default();
     assert_eq!(
         limits.max_source_bytes as u64, default.max_source_bytes,
-        "tamanho do script: padrão do compilador e da configuração"
+        "script size: compiler and configuration defaults"
     );
     assert_eq!(
         limits.max_nodes as u32, default.max_nodes,
-        "nós por flow: padrão do compilador e da configuração"
+        "nodes per flow: compiler and configuration defaults"
     );
     let rule = RuleLimits::default();
     assert_eq!(rule.max_ticks, default.max_rule_ticks);
@@ -83,7 +83,7 @@ fn script_of_40_kib_passes_when_configuration_raises_cap_to_64_kib() {
     let limits = Limits::from_config(&cfg);
     assert!(
         compile(&source, &limits).ir.is_some(),
-        "40 KiB com o teto de 64 KiB tem de compilar"
+        "40 KiB under the 64 KiB ceiling has to compile"
     );
 }
 
@@ -104,7 +104,7 @@ fn script_of_40_kib_refused_with_cap_of_32_kib() {
     let limits = Limits::from_config(&cfg);
     assert!(
         errors_with_code(&source, &limits, Code::SourceTooLarge),
-        "40 KiB com teto de 32 KiB tem de cair em FLX02"
+        "40 KiB under the 32 KiB ceiling has to fail with FLX02"
     );
     assert!(compile(&source, &limits).ir.is_none());
 }
@@ -112,13 +112,13 @@ fn script_of_40_kib_refused_with_cap_of_32_kib() {
 #[test]
 fn node_cap_from_configuration_refuses_what_exceeds_it() {
     let nodes = nodes_of_example();
-    let aperto = Limits::from_config(&FlowsConfig {
+    let squeeze = Limits::from_config(&FlowsConfig {
         max_nodes: u32::try_from(nodes - 1).unwrap(),
         ..FlowsConfig::default()
     });
     assert!(
-        errors_with_code(EXAMPLE, &aperto, Code::NodeLimit),
-        "um nó a mais que o teto tem de cair em FLX27"
+        errors_with_code(EXAMPLE, &squeeze, Code::NodeLimit),
+        "one node over the ceiling has to fail with FLX27"
     );
     let limit = Limits::from_config(&FlowsConfig {
         max_nodes: u32::try_from(nodes).unwrap(),
@@ -126,7 +126,7 @@ fn node_cap_from_configuration_refuses_what_exceeds_it() {
     });
     assert!(
         compile(EXAMPLE, &limit).ir.is_some(),
-        "no limite exato o flow compila"
+        "at the exact limit the flow compiles"
     );
 }
 

@@ -467,7 +467,10 @@ fn export_and_import_rebuild_org_in_a_single_file() {
     ]);
     assert_eq!(report["report_version"], 1);
     assert_eq!(report["com_conversas"], true);
-    assert!(report["blobs"].as_u64().unwrap() >= 2, "biblioteca + anexo");
+    assert!(
+        report["blobs"].as_u64().unwrap() >= 2,
+        "library + attachment"
+    );
 
     let text = fs::read_to_string(&file).expect("reads the backup");
     assert!(
@@ -712,7 +715,7 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
     let mut document: Value = serde_json::from_str(&text).expect("JSON");
     document["format_version"] = serde_json::json!(99);
     let future = destination.dir.join("futuro.json");
-    fs::write(&future, document.to_string()).expect("grava");
+    fs::write(&future, document.to_string()).expect("records");
     let error = destination.failure(&[
         "--offline",
         "backup",

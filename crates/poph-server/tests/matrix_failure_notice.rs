@@ -764,11 +764,11 @@ fn notice_outcome_is_idempotent_and_isolated_per_org() {
     let first = store
         .matrix()
         .record_notice_outcome(org, item.id, OutcomeNotice::Notify, "recusado_pelo_canal")
-        .expect("grava");
+        .expect("records");
     let second_pass = store
         .matrix()
         .record_notice_outcome(org, item.id, OutcomeNotice::Notify, "recusado_pelo_canal")
-        .expect("grava de novo");
+        .expect("records again");
     assert!(first, "the first write is new");
     assert!(!second_pass, "the second one changes nothing");
 
@@ -776,7 +776,7 @@ fn notice_outcome_is_idempotent_and_isolated_per_org() {
     let from_other = store
         .matrix()
         .record_notice_outcome(other_org, item.id, OutcomeNotice::Refused, "nao_informado")
-        .expect("grava");
+        .expect("records");
     assert!(!from_other, "an item from another org gets no outcome");
     let other_org_failures = store
         .matrix()

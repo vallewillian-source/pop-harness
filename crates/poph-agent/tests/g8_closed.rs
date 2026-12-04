@@ -677,7 +677,7 @@ async fn g8_failure_or_doubt_judge_follows_as_today() {
 
 #[tokio::test]
 async fn g8_with_transfer_g1_transfer_wins() {
-    let scenario = Scenario::new("g1-vence");
+    let scenario = Scenario::new("g1-wins");
     scenario.reply_agent("Anything else?");
     let text = "that was all, bye, but I want to talk to a person";
     let jev = judge_by_text(&[(
