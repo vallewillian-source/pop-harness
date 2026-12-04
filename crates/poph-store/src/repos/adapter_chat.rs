@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{Direction, Origin, Role};
+use crate::repos::org_events::{MessageEvent, publish_conversation, publish_message};
 use crate::repos::{belongs, column_id, column_u64, id_optional, require};
 
 pub const RESERVED_CHANNELS: [&str; 5] = ["api", "matrix", "site", "test", "whatsapp"];
@@ -223,6 +224,7 @@ impl AdapterChat<'_> {
                     now,
                 )?;
             }
+            publish_conversation(conn, &text_org, &text_id, now)?;
             Ok((id, true))
         })
     }
@@ -326,6 +328,20 @@ impl AdapterChat<'_> {
                 params![text_org, text_conversation, now],
             )
             .map_err(StoreError::from)?;
+            publish_message(
+                conn,
+                &text_org,
+                MessageEvent {
+                    conversation: &text_conversation,
+                    message: &message.to_string(),
+                    direction: fresh.direction.as_text(),
+                    role: fresh.role.as_text(),
+                    origin: fresh.origin.as_text(),
+                    author_id: None,
+                },
+                now,
+            )?;
+            publish_conversation(conn, &text_org, &text_conversation, now)?;
             Ok(AdapterSubmission::Stored(
                 AdapterMessage {
                     id: message,
@@ -599,6 +615,20 @@ impl AdapterChat<'_> {
                 params![text_org, text_conversation, now],
             )
             .map_err(StoreError::from)?;
+            publish_message(
+                conn,
+                &text_org,
+                MessageEvent {
+                    conversation: &text_conversation,
+                    message: &message.to_string(),
+                    direction: Direction::Inbound.as_text(),
+                    role: Role::User.as_text(),
+                    origin: Origin::Agent.as_text(),
+                    author_id: None,
+                },
+                now,
+            )?;
+            publish_conversation(conn, &text_org, &text_conversation, now)?;
             Ok(AdapterTurnSubmission::Accepted { message, turn })
         })
     }

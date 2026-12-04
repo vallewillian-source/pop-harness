@@ -4,6 +4,7 @@
 //! the conversation, so the feed never misses or duplicates a change. Reading is cursor based on the
 //! monotonic `seq` and always scoped to one organization.
 use poph_types::OrgId;
+use rusqlite::OptionalExtension;
 
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
@@ -18,6 +19,8 @@ pub const EVENT_READ_UPDATED: &str = "read.updated";
 pub const LIMIT_EVENTS: usize = 1000;
 
 const COLUMNS: &str = "seq, org_id, conversation_id, kind, payload, created_at";
+
+const COLUMNS_VISIBLE: &str = "e.seq, e.org_id, e.conversation_id, e.kind, e.payload, e.created_at";
 
 pub struct OrgEvents<'a>(pub(crate) &'a Store);
 
@@ -64,16 +67,7 @@ impl OrgEvents<'_> {
                   WHERE org_id = ?1 AND seq > ?2
                   ORDER BY seq LIMIT ?3"
             ))?;
-            let rows = statement.query_map(rusqlite::params![text_org, after, limit], |row| {
-                Ok(OrgEvent {
-                    seq: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
-                    org_id: column_id(row, 1)?,
-                    conversation_id: id_optional(row, 2)?,
-                    kind: row.get(3)?,
-                    payload: row.get(4)?,
-                    created_at: row.get(5)?,
-                })
-            })?;
+            let rows = statement.query_map(rusqlite::params![text_org, after, limit], event_row)?;
             let mut events = Vec::new();
             for row in rows {
                 events.push(row?);
@@ -81,6 +75,124 @@ impl OrgEvents<'_> {
             Ok(events)
         })
     }
+
+    pub fn list_visible_since(
+        &self,
+        org: OrgId,
+        viewer: Option<&str>,
+        after: Option<u64>,
+        limit: u32,
+    ) -> TransitionOutcome<Vec<OrgEvent>> {
+        let text_org = org.to_string();
+        let after = after.unwrap_or(0).min(i64::MAX as u64) as i64;
+        let limit = i64::from(limit.clamp(1, LIMIT_EVENTS as u32));
+        let viewer = viewer.map(str::to_owned);
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(&format!(
+                "SELECT {COLUMNS_VISIBLE} FROM org_events e
+                   LEFT JOIN conversations c ON c.org_id = e.org_id AND c.id = e.conversation_id
+                  WHERE e.org_id = ?1 AND e.seq > ?2
+                    AND (?3 IS NULL
+                         OR e.conversation_id IS NULL
+                         OR c.assignee_id = ?3
+                         OR c.target_department_id IN (
+                              SELECT department_id FROM department_memberships
+                               WHERE org_id = ?1 AND actor_id = ?3)
+                         OR (c.channel = 'internal' AND EXISTS (
+                              SELECT 1 FROM conversation_participants p
+                               WHERE p.conversation_id = e.conversation_id
+                                 AND p.actor_id = ?3)))
+                  ORDER BY e.seq LIMIT ?4"
+            ))?;
+            let rows = statement
+                .query_map(rusqlite::params![text_org, after, viewer, limit], event_row)?;
+            let mut events = Vec::new();
+            for row in rows {
+                events.push(row?);
+            }
+            Ok(events)
+        })
+    }
+}
+
+fn event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrgEvent> {
+    Ok(OrgEvent {
+        seq: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+        org_id: column_id(row, 1)?,
+        conversation_id: id_optional(row, 2)?,
+        kind: row.get(3)?,
+        payload: row.get(4)?,
+        created_at: row.get(5)?,
+    })
+}
+
+pub(crate) struct MessageEvent<'a> {
+    pub conversation: &'a str,
+    pub message: &'a str,
+    pub direction: &'a str,
+    pub role: &'a str,
+    pub origin: &'a str,
+    pub author_id: Option<&'a str>,
+}
+
+pub(crate) fn publish_message(
+    conn: &rusqlite::Connection,
+    org: &str,
+    event: MessageEvent<'_>,
+    now: i64,
+) -> TransitionOutcome<()> {
+    let payload = serde_json::json!({
+        "conversation_id": event.conversation,
+        "message_id": event.message,
+        "direction": event.direction,
+        "role": event.role,
+        "origin": event.origin,
+        "author_id": event.author_id,
+    });
+    write(
+        conn,
+        org,
+        Some(event.conversation),
+        EVENT_MESSAGE_CREATED,
+        &payload.to_string(),
+        now,
+    )
+    .map(|_| ())
+}
+
+pub(crate) fn publish_conversation(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    now: i64,
+) -> TransitionOutcome<()> {
+    let found: Option<(String, Option<String>, Option<String>)> = conn
+        .query_row(
+            "SELECT status, assignee_id, target_department_id FROM conversations
+              WHERE org_id = ?1 AND id = ?2",
+            rusqlite::params![org, conversation],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let Some((status, assignee, department)) = found else {
+        return Ok(());
+    };
+    let payload = serde_json::json!({
+        "conversation_id": conversation,
+        "status": status,
+        "assignee_id": assignee,
+        "target_department_id": department,
+    });
+    write(
+        conn,
+        org,
+        Some(conversation),
+        EVENT_CONVERSATION_UPDATED,
+        &payload.to_string(),
+        now,
+    )
+    .map(|_| ())
 }
 
 pub(crate) fn write(

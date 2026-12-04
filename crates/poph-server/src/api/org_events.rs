@@ -1,13 +1,179 @@
-//! Organization event feed over SSE, cursor based on `org_events.seq` and `Last-Event-ID`.
-//!
-//! This module is a stub registered by the inbox foundation: the store repository is already live, but
-//! `/admin/v1/orgs/{org_id}/events` gains its route in the feed task. Until then it contributes an
-//! empty router, so the composition root in `api::mod` already owns the mount and the contract
-//! snapshot stays stable.
-use axum::Router;
+#![doc = "Organization event feed over SSE, cursor based on `org_events.seq` and `Last-Event-ID`."]
+#![doc = ""]
+#![doc = "`GET /admin/v1/orgs/{org_id}/events` opens a `text/event-stream` subscription for one organization. Each frame carries the monotonic `seq` in `id:` and the event kind in `event:`; the kinds are `message.created`, `conversation.updated`, `assignment.changed` and `read.updated`. The `data:` line is the stored event as JSON: `{\"seq\":42,\"org_id\":\"...\",\"conversation_id\":\"...\",\"kind\":\"message.created\",\"payload\":{...},\"created_at\":1700000000000}`."]
+#![doc = ""]
+#![doc = "`after` (query) and `Last-Event-ID` (header) are cursors: the stream resumes after the greater of the two, so a reconnection delivers what was missed without repeating a delivered event. The stream polls the append-only log while it is open, sends a keep-alive comment every 15 seconds and ends when the client disconnects."]
+#![doc = ""]
+#![doc = "The feed is scoped to the organization in the path and to the visibility of the authenticated actor: an org token and an identity at the `admin` level see every event of the org; any other actor sees events of conversations assigned to it, of conversations in a department it belongs to and of internal conversations it participates in. Events without a conversation are visible to the whole organization. An identity from another organization receives `403` before the stream opens."]
+use std::collections::VecDeque;
+use std::time::Duration;
 
+use axum::Router;
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use futures::stream;
+use poph_store::OrgEvent;
+use poph_types::OrgId;
+use poph_types::config::AuthLevel;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::orgs::OrgPath;
+use crate::auth::Identity;
+use crate::error::ApiError;
+use crate::error::id_from_url as parse_path_id;
 use crate::state::ServerState;
 
+const LIMIT_PAGE: u32 = 200;
+const POLL_INTERVAL: Duration = Duration::from_millis(200);
+const KEEP_ALIVE_SECONDS: u64 = 15;
+
 pub fn routes() -> Router<ServerState> {
-    Router::new()
+    Router::new().route("/admin/v1/orgs/{org_id}/events", get(events))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct EventsQuery {
+    after: Option<String>,
+}
+
+fn validation(field: &str, reason: &str) -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation_error",
+        format!("field `{field}` is invalid"),
+    )
+    .with_details(json!({ "field": field, "reason": reason }))
+}
+
+fn cursor(raw: Option<&str>, field: &str) -> Result<u64, ApiError> {
+    raw.map_or(Ok(0), |raw| {
+        raw.parse::<u64>()
+            .ok()
+            .filter(|value| *value <= i64::MAX as u64)
+            .ok_or_else(|| validation(field, "provide a non-negative integer"))
+    })
+}
+
+fn scoped_org(identity: &Identity, raw: &str) -> Result<OrgId, ApiError> {
+    let org = parse_path_id::<OrgId>(raw)?;
+    identity.require_org(org)?;
+    Ok(org)
+}
+
+fn sees_whole_org(state: &ServerState, identity: &Identity) -> bool {
+    match identity {
+        Identity::Token { .. } => true,
+        Identity::External {
+            roles, platform, ..
+        } => {
+            *platform
+                || roles.iter().any(|role| {
+                    matches!(
+                        state.config.auth.external.levels.get(role),
+                        Some(AuthLevel::Admin | AuthLevel::Platform)
+                    )
+                })
+        }
+    }
+}
+
+fn viewer(state: &ServerState, identity: &Identity) -> Option<String> {
+    if sees_whole_org(state, identity) {
+        None
+    } else {
+        Some(identity.actor_id())
+    }
+}
+
+#[utoipa::path(operation_id = "org_events", get, path="/admin/v1/orgs/{org_id}/events", tag="conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("after"=Option<i64>, Query), ("Last-Event-ID"=Option<String>, Header)), responses((status=200, description="Organization events over SSE", body=String, content_type="text/event-stream"), (status=403, description="Identity from another organization", body=crate::ErrorResponse), (status=422, description="Invalid cursor", body=crate::ErrorResponse)))]
+pub async fn events(
+    State(state): State<ServerState>,
+    identity: Identity,
+    Path(path): Path<OrgPath>,
+    headers: HeaderMap,
+    parsed: Result<Query<EventsQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let org = scoped_org(&identity, &path.org_id)?;
+    let Query(options) = parsed.map_err(|_| validation("query", "invalid query parameters"))?;
+    let after = cursor(options.after.as_deref(), "after")?;
+    let last_event_id = headers
+        .get("last-event-id")
+        .map(|header| {
+            header
+                .to_str()
+                .map_err(|_| validation("Last-Event-ID", "use the identifier of a previous event"))
+        })
+        .transpose()?;
+    let after = after.max(cursor(last_event_id, "Last-Event-ID")?);
+    let viewer = viewer(&state, &identity);
+    let initial = state.store.org_events().list_visible_since(
+        org,
+        viewer.as_deref(),
+        Some(after),
+        LIMIT_PAGE,
+    )?;
+    let stream = stream::unfold(
+        (state, org, viewer, VecDeque::from(initial), after),
+        move |(state, org, viewer, mut buffer, mut after)| async move {
+            loop {
+                if let Some(item) = buffer.pop_front() {
+                    after = item.seq;
+                    let event = encode(item);
+                    return Some((event, (state, org, viewer, buffer, after)));
+                }
+                tokio::time::sleep(POLL_INTERVAL).await;
+                let page = match state.store.org_events().list_visible_since(
+                    org,
+                    viewer.as_deref(),
+                    Some(after),
+                    LIMIT_PAGE,
+                ) {
+                    Ok(page) => page,
+                    Err(error) => {
+                        tracing::error!(%error, "failed to read organization events");
+                        return None;
+                    }
+                };
+                if !page.is_empty() {
+                    buffer.extend(page);
+                }
+            }
+        },
+    );
+    let mut response = Sse::new(stream)
+        .keep_alive(
+            KeepAlive::new()
+                .interval(Duration::from_secs(KEEP_ALIVE_SECONDS))
+                .text("keep-alive"),
+        )
+        .into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response.headers_mut().insert(
+        HeaderName::from_static("x-accel-buffering"),
+        HeaderValue::from_static("no"),
+    );
+    Ok(response)
+}
+
+fn encode(item: OrgEvent) -> Result<Event, axum::Error> {
+    let payload = serde_json::from_str::<Value>(&item.payload).unwrap_or(Value::Null);
+    let data = json!({
+        "seq": item.seq,
+        "org_id": item.org_id.to_string(),
+        "conversation_id": item.conversation_id.map(|id| id.to_string()),
+        "kind": &item.kind,
+        "payload": payload,
+        "created_at": item.created_at,
+    });
+    Event::default()
+        .id(item.seq.to_string())
+        .event(&item.kind)
+        .json_data(data)
 }

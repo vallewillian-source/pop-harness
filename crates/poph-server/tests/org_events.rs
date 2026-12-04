@@ -1,0 +1,769 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, SaltString};
+use axum::body::Bytes;
+use axum::http::{HeaderMap, StatusCode, header};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use futures::{Stream, StreamExt};
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use poph_server::ServerState;
+use poph_store::{
+    Agent, Conversation, Direction, NewAdapterMessage, NewAdapterTurn, NewAgent,
+    NewChannelInboxItem, NewConversation, NewDepartment, NewDeviceMessage, NewInboxItemWithMessage,
+    NewOrg, Origin, Role, SiteOutcome, SiteReply, SiteSubmission, SiteTurnKey, Store,
+};
+use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
+use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId};
+use rand_core::OsRng;
+use reqwest::Client;
+use ring::signature::KeyPair as _;
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+const ISSUER: &str = "https://auth.example.test";
+const AUDIENCE: &str = "test-harness";
+const TENANT_A: &str = "tenant-a";
+
+fn hash_argon2(value: &str) -> String {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(value.as_bytes(), &salt)
+        .expect("argon2 hash")
+        .to_string()
+}
+
+struct Signer {
+    key: EncodingKey,
+    kid: String,
+    public: String,
+}
+
+impl Signer {
+    fn new(kid: &str) -> Self {
+        let random = ring::rand::SystemRandom::new();
+        let document = ring::signature::Ed25519KeyPair::generate_pkcs8(&random).expect("keypair");
+        let pair =
+            ring::signature::Ed25519KeyPair::from_pkcs8(document.as_ref()).expect("ed25519 pair");
+        Self {
+            key: EncodingKey::from_ed_der(document.as_ref()),
+            kid: kid.to_owned(),
+            public: URL_SAFE_NO_PAD.encode(pair.public_key().as_ref()),
+        }
+    }
+
+    fn jwks_document(&self) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "kid": self.kid,
+                "x": self.public,
+            }]
+        }))
+        .expect("jwks")
+    }
+
+    fn token(&self, subject: &str, tenant: &str, roles: &[&str]) -> String {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs() as i64;
+        let claims = json!({
+            "iss": ISSUER,
+            "aud": [AUDIENCE],
+            "sub": subject,
+            "org_id": tenant,
+            "roles": roles,
+            "scope": [],
+            "sid": "sid_01",
+            "amr": ["pwd"],
+            "jti": "jti_01",
+            "iat": now,
+            "nbf": now - 30,
+            "exp": now + 300,
+        });
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some(self.kid.clone());
+        encode(&header, &claims, &self.key).expect("token")
+    }
+}
+
+fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
+    ExternalAuthConfig {
+        issuer: ISSUER.to_owned(),
+        audience: AUDIENCE.to_owned(),
+        jwks_file: Some(jwks_file),
+        clock_skew_seconds: 60,
+        levels: BTreeMap::from([
+            ("viewer".to_owned(), AuthLevel::Read),
+            ("operator".to_owned(), AuthLevel::Write),
+            ("admin".to_owned(), AuthLevel::Admin),
+        ]),
+        ..ExternalAuthConfig::default()
+    }
+}
+
+struct Scenario {
+    dir: PathBuf,
+    store: Arc<Store>,
+    config: HarnessConfig,
+    signer: Signer,
+}
+
+impl Scenario {
+    fn new(label: &str) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("poph-org-events-{label}-{}", OrgId::generate()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("data")).expect("data folder");
+        let signer = Signer::new("key-1");
+        let jwks = dir.join("jwks.json");
+        fs::write(&jwks, signer.jwks_document()).expect("jwks file");
+        let mut config = HarnessConfig::default();
+        config.data.directory = dir.join("data");
+        config.auth.mode = AuthMode::TokenAndExternal;
+        config.auth.external = external_config(jwks);
+        config.validate().expect("valid configuration");
+        let store = Store::open(&config).expect("opens the database");
+        Self {
+            dir,
+            store: Arc::new(store),
+            config,
+            signer,
+        }
+    }
+
+    fn state(&self) -> ServerState {
+        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
+    }
+
+    fn org(&self, slug: &str, tenant: Option<&str>) -> OrgId {
+        self.store
+            .orgs()
+            .create_with_external_tenant(
+                NewOrg {
+                    name: format!("Org {slug}"),
+                    slug: slug.to_owned(),
+                    config_json: String::new(),
+                },
+                tenant.map(str::to_owned),
+            )
+            .expect("creates the org")
+            .id
+    }
+
+    fn token(&self, org: OrgId, label: &str) -> String {
+        let secret = format!("secret-{label}");
+        let hash = hash_argon2(&secret);
+        let created = self
+            .store
+            .tokens()
+            .create(Some(org), label, &hash)
+            .expect("creates the token");
+        format!("poph_{}_{secret}", created.id)
+    }
+
+    fn external(&self, tenant: &str, subject: &str, roles: &[&str]) -> String {
+        self.signer.token(subject, tenant, roles)
+    }
+
+    fn agent(&self, org: OrgId, slug: &str) -> Agent {
+        self.store
+            .agents()
+            .create(
+                org,
+                NewAgent {
+                    name: format!("Agent {slug}"),
+                    slug: slug.to_owned(),
+                    ..NewAgent::default()
+                },
+            )
+            .expect("creates the agent")
+    }
+
+    fn department(&self, org: OrgId, name: &str) -> DepartmentId {
+        self.store
+            .departments()
+            .create(
+                org,
+                NewDepartment {
+                    name: name.to_owned(),
+                    description: String::new(),
+                },
+            )
+            .expect("creates the department")
+            .id
+    }
+
+    fn conversation(
+        &self,
+        org: OrgId,
+        agent: AgentId,
+        peer: &str,
+        department: Option<DepartmentId>,
+    ) -> Conversation {
+        self.store
+            .conversations()
+            .create(
+                org,
+                NewConversation {
+                    agent_id: agent,
+                    integration_id: None,
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(peer.to_owned()),
+                    target_department: department,
+                },
+            )
+            .expect("creates the conversation")
+    }
+
+    fn member(&self, org: OrgId, department: DepartmentId, actor: &str) {
+        let conn = rusqlite::Connection::open(self.store.harness_path()).expect("opens the file");
+        conn.execute(
+            "INSERT INTO department_memberships (org_id, department_id, actor_id)
+             VALUES (?1, ?2, ?3)",
+            rusqlite::params![org.to_string(), department.to_string(), actor],
+        )
+        .expect("adds the member");
+    }
+
+    fn integration(&self, org: OrgId, agent: AgentId) -> IntegrationId {
+        self.store
+            .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
+            .expect("creates the integration")
+            .id
+            .parse()
+            .expect("integration id")
+    }
+}
+
+impl Drop for Scenario {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+async fn serve(state: ServerState) -> (String, oneshot::Sender<()>) {
+    let app = poph_server::router(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
+    let (disable, signal) = oneshot::channel();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                let _ = signal.await;
+            })
+            .await;
+    });
+    (address, disable)
+}
+
+struct SseClient {
+    stream: Pin<Box<dyn Stream<Item = reqwest::Result<Bytes>> + Send>>,
+    buffer: Vec<u8>,
+}
+
+impl SseClient {
+    fn new(response: reqwest::Response) -> Self {
+        Self {
+            stream: Box::pin(response.bytes_stream()),
+            buffer: Vec::new(),
+        }
+    }
+
+    async fn next_event(&mut self) -> Value {
+        loop {
+            if let Some(end) = self.buffer.windows(2).position(|pair| pair == b"\n\n") {
+                let frame =
+                    String::from_utf8(self.buffer.drain(..end + 2).collect()).expect("event utf8");
+                let Some(data) = frame.lines().find_map(|line| line.strip_prefix("data: ")) else {
+                    continue;
+                };
+                let item: Value = serde_json::from_str(data).expect("event JSON");
+                assert!(
+                    frame
+                        .lines()
+                        .any(|line| line == format!("id: {}", item["seq"])),
+                    "the frame carries the sequence as its id: {frame}"
+                );
+                return item;
+            }
+            let chunk = self
+                .stream
+                .next()
+                .await
+                .expect("stream still open")
+                .expect("stream data");
+            self.buffer.extend_from_slice(&chunk);
+        }
+    }
+
+    async fn event_within(&mut self, limit: Duration) -> Option<Value> {
+        tokio::time::timeout(limit, self.next_event()).await.ok()
+    }
+}
+
+async fn connect(
+    base: &str,
+    token: &str,
+    org: OrgId,
+    after: Option<u64>,
+    last_event_id: Option<u64>,
+) -> SseClient {
+    let mut url = format!("{base}/admin/v1/orgs/{org}/events");
+    if let Some(after) = after {
+        url.push_str(&format!("?after={after}"));
+    }
+    let mut call = Client::new().get(&url).bearer_auth(token);
+    if let Some(id) = last_event_id {
+        call = call.header("Last-Event-ID", id.to_string());
+    }
+    let response = call.send().await.expect("opens the stream");
+    let status = response.status();
+    if status != StatusCode::OK {
+        let body = response.text().await.unwrap_or_default();
+        panic!("the stream answered {status}: {body}");
+    }
+    assert_headers(response.headers());
+    SseClient::new(response)
+}
+
+fn assert_headers(headers: &HeaderMap) {
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .expect("content type");
+    assert!(
+        content_type.starts_with("text/event-stream"),
+        "unexpected content type: {content_type}"
+    );
+    assert_eq!(
+        headers
+            .get(header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok()),
+        Some("no-store")
+    );
+    assert_eq!(
+        headers
+            .get("x-accel-buffering")
+            .and_then(|value| value.to_str().ok()),
+        Some("no")
+    );
+}
+
+fn read_conversation(scenario: &Scenario, org: OrgId, conversation: Conversation, actor: &str) {
+    scenario
+        .store
+        .conversations()
+        .mark_read(org, conversation.id, actor.to_owned(), None)
+        .expect("marks the conversation as read");
+}
+
+fn kinds(events: &[Value]) -> Vec<String> {
+    events
+        .iter()
+        .map(|event| event["kind"].as_str().expect("event kind").to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn streams_sequential_ids_and_resumes_without_duplicates() {
+    let c = Scenario::new("stream");
+    let org = c.org("a", None);
+    let token = c.token(org, "inbox");
+    let agent = c.agent(org, "bia");
+    let conversation = c.conversation(org, agent.id, "5511", None);
+
+    read_conversation(&c, org, conversation.clone(), "user:ana");
+    c.store
+        .conversations()
+        .takeover_audited(org, conversation.id, "user:ana".to_owned())
+        .expect("takes the conversation");
+
+    let (base, disable) = serve(c.state()).await;
+    let mut feed = connect(&base, &token, org, None, None).await;
+    let mut received = Vec::new();
+    for _ in 0..3 {
+        received.push(feed.next_event().await);
+    }
+    assert_eq!(
+        kinds(&received),
+        ["read.updated", "conversation.updated", "assignment.changed"]
+    );
+    let sequences: Vec<u64> = received
+        .iter()
+        .map(|event| event["seq"].as_u64().expect("sequence"))
+        .collect();
+    assert!(
+        sequences.windows(2).all(|pair| pair[0] < pair[1]),
+        "the identifiers are sequential: {sequences:?}"
+    );
+    for event in &received {
+        assert_eq!(event["org_id"], org.to_string());
+        assert_eq!(event["conversation_id"], conversation.id.to_string());
+        assert!(event["payload"].is_object());
+    }
+
+    read_conversation(&c, org, conversation.clone(), "user:bia");
+    let live = feed.next_event().await;
+    let live_seq = live["seq"].as_u64().expect("sequence");
+    assert_eq!(live["kind"], "read.updated");
+    assert!(live_seq > *sequences.last().expect("last sequence"));
+
+    let mut replayed = connect(&base, &token, org, Some(live_seq), None).await;
+    assert!(
+        replayed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "the query cursor skips the delivered event"
+    );
+    read_conversation(&c, org, conversation.clone(), "user:caio");
+    let resumed = replayed.next_event().await;
+    assert_eq!(resumed["kind"], "read.updated");
+    assert!(resumed["seq"].as_u64().expect("sequence") > live_seq);
+
+    drop(feed);
+    let resumed_seq = resumed["seq"].as_u64().expect("sequence");
+    let mut reopened = connect(&base, &token, org, None, Some(live_seq)).await;
+    let header_replay = reopened.next_event().await;
+    assert_eq!(
+        header_replay, resumed,
+        "Last-Event-ID delivers the event the client had not confirmed"
+    );
+    drop(reopened);
+
+    let mut quiet = connect(&base, &token, org, None, Some(resumed_seq)).await;
+    assert!(
+        quiet
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "the header cursor never repeats a delivered event"
+    );
+    read_conversation(&c, org, conversation.clone(), "user:duda");
+    let after_header = quiet.next_event().await;
+    assert!(after_header["seq"].as_u64().expect("sequence") > resumed_seq);
+    drop(quiet);
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn feed_is_scoped_to_the_org_in_the_path() {
+    let c = Scenario::new("isolation");
+    let org_a = c.org("a", None);
+    let org_b = c.org("b", None);
+    let token_a = c.token(org_a, "a");
+    let agent_a = c.agent(org_a, "a");
+    let agent_b = c.agent(org_b, "b");
+    let conversation_a = c.conversation(org_a, agent_a.id, "5511", None);
+    let conversation_b = c.conversation(org_b, agent_b.id, "5522", None);
+    read_conversation(&c, org_a, conversation_a.clone(), "user:ana");
+    read_conversation(&c, org_b, conversation_b.clone(), "user:ana");
+
+    let (base, disable) = serve(c.state()).await;
+    let mut feed = connect(&base, &token_a, org_a, None, None).await;
+    let event = feed.next_event().await;
+    assert_eq!(event["org_id"], org_a.to_string());
+    assert_eq!(event["conversation_id"], conversation_a.id.to_string());
+    assert!(
+        feed.event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "the feed never delivers an event of another org"
+    );
+
+    let response = Client::new()
+        .get(format!("{base}/admin/v1/orgs/{org_b}/events"))
+        .bearer_auth(&token_a)
+        .send()
+        .await
+        .expect("request");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn feed_filters_events_by_the_visibility_of_the_actor() {
+    let c = Scenario::new("visibility");
+    let org = c.org("a", Some(TENANT_A));
+    let agent = c.agent(org, "bia");
+    let first = c.department(org, "first");
+    let second = c.department(org, "second");
+    let in_first = c.conversation(org, agent.id, "5501", Some(first));
+    let in_second = c.conversation(org, agent.id, "5502", Some(second));
+    let assigned = c.conversation(org, agent.id, "5503", Some(second));
+    c.member(org, first, "user:ana");
+    c.store
+        .conversations()
+        .takeover_audited(org, assigned.id, "user:ana".to_owned())
+        .expect("assigns the conversation to the operator");
+    read_conversation(&c, org, in_first.clone(), "user:ana");
+    read_conversation(&c, org, in_second.clone(), "user:ana");
+    read_conversation(&c, org, assigned.clone(), "user:ana");
+
+    let (base, disable) = serve(c.state()).await;
+    let operator = c.external(TENANT_A, "ana", &["operator"]);
+    let mut feed = connect(&base, &operator, org, None, None).await;
+    let mut visible = Vec::new();
+    for _ in 0..4 {
+        visible.push(feed.next_event().await);
+    }
+    let conversations: Vec<String> = visible
+        .iter()
+        .map(|event| {
+            event["conversation_id"]
+                .as_str()
+                .expect("conversation")
+                .to_owned()
+        })
+        .collect();
+    assert!(
+        !conversations.contains(&in_second.id.to_string()),
+        "another department is invisible: {conversations:?}"
+    );
+    assert!(conversations.contains(&in_first.id.to_string()));
+    assert!(conversations.contains(&assigned.id.to_string()));
+    assert!(
+        feed.event_within(Duration::from_millis(700))
+            .await
+            .is_none()
+    );
+
+    let admin = c.external(TENANT_A, "bia", &["admin"]);
+    let mut wide = connect(&base, &admin, org, None, None).await;
+    let mut everything = Vec::new();
+    for _ in 0..5 {
+        everything.push(wide.next_event().await);
+    }
+    let all: Vec<String> = everything
+        .iter()
+        .map(|event| {
+            event["conversation_id"]
+                .as_str()
+                .expect("conversation")
+                .to_owned()
+        })
+        .collect();
+    assert!(all.contains(&in_first.id.to_string()));
+    assert!(all.contains(&in_second.id.to_string()));
+    assert!(all.contains(&assigned.id.to_string()));
+    assert!(
+        wide.event_within(Duration::from_millis(700))
+            .await
+            .is_none()
+    );
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn every_inbox_writer_publishes_its_events() {
+    let c = Scenario::new("writers");
+    let org = c.org("a", None);
+    let token = c.token(org, "inbox");
+    let agent = c.agent(org, "bia");
+    let integration = c.integration(org, agent.id);
+
+    let received = c
+        .store
+        .inbox()
+        .receive_from_channel(
+            org,
+            NewChannelInboxItem {
+                integration_id: integration,
+                agent_id: agent.id,
+                channel: "whatsapp".to_owned(),
+                external_id: "channel-1".to_owned(),
+                peer: "5511".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("receives the channel message");
+
+    let (adapter, _) = c
+        .store
+        .adapter_chat()
+        .create_or_resume(
+            org,
+            agent.id,
+            "api".to_owned(),
+            "adapter-ref".to_owned(),
+            false,
+        )
+        .expect("creates the adapter conversation");
+    c.store
+        .adapter_chat()
+        .submit_turn(
+            org,
+            adapter,
+            NewAdapterTurn {
+                idempotency_key: "adapter-key".to_owned(),
+                text: "hello from the adapter".to_owned(),
+                author_name: None,
+                external_message_id: None,
+            },
+        )
+        .expect("submits the adapter turn");
+
+    let (site, _) = c
+        .store
+        .site_chat()
+        .create(org, agent.id, "site-ref".to_owned())
+        .expect("creates the site conversation");
+    let submitted = c
+        .store
+        .site_chat()
+        .submit(
+            org,
+            site,
+            "site-key".to_owned(),
+            "hello from the site".to_owned(),
+        )
+        .expect("submits the site message");
+    let SiteSubmission::Accepted(_, turn) = submitted else {
+        panic!("the site message is accepted");
+    };
+    let key = SiteTurnKey {
+        org,
+        conversation: site,
+        turn,
+    };
+    let _ = c
+        .store
+        .site_chat()
+        .claim(key)
+        .expect("claims the site turn");
+    c.store
+        .site_chat()
+        .finish(
+            key,
+            SiteOutcome::Success(SiteReply {
+                text: "the reply".to_owned(),
+                input_tokens: 1,
+                output_tokens: 2,
+            }),
+        )
+        .expect("finishes the site turn");
+
+    let device = c
+        .store
+        .inbox()
+        .receive_from_device(
+            org,
+            NewDeviceMessage {
+                integration_id: integration,
+                agent_id: agent.id,
+                channel: "whatsapp".to_owned(),
+                peer: "5512".to_owned(),
+                external_id: "device-1".to_owned(),
+                text: "from the phone".to_owned(),
+            },
+        )
+        .expect("receives the device message");
+
+    let delivered = c.conversation(org, agent.id, "5513", None);
+    c.store
+        .inbox()
+        .receive_with_message(
+            org,
+            NewInboxItemWithMessage {
+                integration_id: integration,
+                external_id: "delivery-1".to_owned(),
+                event_json: "{}".to_owned(),
+                conversation_id: delivered.id,
+                message_id: MessageId::generate(),
+                text: "from the delivery queue".to_owned(),
+                attachments_json: "[]".to_owned(),
+            },
+        )
+        .expect("receives the delivered message");
+
+    c.store
+        .adapter_chat()
+        .write_message(
+            org,
+            adapter,
+            NewAdapterMessage {
+                text: "a direct adapter message".to_owned(),
+                direction: Direction::Inbound,
+                role: Role::User,
+                origin: Origin::Human,
+                author_name: Some("ana".to_owned()),
+                external_message_id: None,
+                idempotency_key: "adapter-direct".to_owned(),
+            },
+        )
+        .expect("writes the adapter message");
+
+    let events = c
+        .store
+        .org_events()
+        .list_since(org, None, 100)
+        .expect("reads the events");
+    for conversation in [
+        received.message.conversation_id,
+        adapter,
+        site,
+        device.conversation,
+        delivered.id,
+    ] {
+        assert!(
+            events.iter().any(|event| {
+                event.kind == poph_store::EVENT_MESSAGE_CREATED
+                    && event.conversation_id == Some(conversation)
+            }),
+            "the writer publishes message.created for {conversation}"
+        );
+    }
+    for conversation in [
+        received.message.conversation_id,
+        adapter,
+        site,
+        device.conversation,
+    ] {
+        assert!(
+            events.iter().any(|event| {
+                event.kind == poph_store::EVENT_CONVERSATION_UPDATED
+                    && event.conversation_id == Some(conversation)
+            }),
+            "the writer publishes conversation.updated for {conversation}"
+        );
+    }
+    assert!(
+        events
+            .iter()
+            .filter(|event| event.kind == poph_store::EVENT_MESSAGE_CREATED
+                && event.conversation_id == Some(site))
+            .count()
+            >= 2,
+        "the site writer publishes the customer message and the assistant reply"
+    );
+    assert!(
+        events.iter().any(|event| {
+            event.kind == poph_store::EVENT_MESSAGE_CREATED
+                && event.conversation_id == Some(adapter)
+                && event.payload.contains("\"origin\":\"human\"")
+        }),
+        "the adapter writer keeps the origin of the direct message"
+    );
+
+    let (base, disable) = serve(c.state()).await;
+    let mut feed = connect(&base, &token, org, None, None).await;
+    let first = feed.next_event().await;
+    assert_eq!(first["org_id"], org.to_string());
+    assert_eq!(first["kind"], "message.created");
+    let _ = disable.send(());
+}
