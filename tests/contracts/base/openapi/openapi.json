@@ -496,7 +496,7 @@
             "type": "boolean"
           },
           "source": {
-            "description": "Script text. The flow `id`, `nome` and `descricao` come from it.",
+            "description": "Script text. The flow `id`, `name` and `description` come from it.",
             "type": "string"
           }
         },

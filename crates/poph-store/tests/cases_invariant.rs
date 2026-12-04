@@ -103,15 +103,15 @@ impl Scenario {
         let revision = uuid::Uuid::now_v7().to_string();
         let execution = uuid::Uuid::now_v7().to_string();
         conn.execute(
-            "INSERT INTO flows (id, org_id, slug, nome, descricao, status, draft_source,
+            "INSERT INTO flows (id, org_id, slug, name, description, status, draft_source,
                                  current_revision, version)
              VALUES (?1, ?2, 'schedule_visit', 'Schedule visit', '', 'active', '', 1, 1)",
             rusqlite::params![flow, org.id.to_string()],
         )
         .expect("flow");
         conn.execute(
-            "INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256,
-                                        definition_json, schema_versao, published_at, published_by,
+            "INSERT INTO flow_revisions (id, org_id, flow_id, number, source, source_sha256,
+                                        definition_json, schema_version, published_at, published_by,
                                         resolutions_json)
              VALUES (?1, ?2, ?3, 1, '', 'sha', '{}', 1, ?4, 'admin_token', '{}')",
             rusqlite::params![revision, org.id.to_string(), flow, now],

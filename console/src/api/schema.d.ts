@@ -1625,7 +1625,7 @@ export interface components {
         CreationData: {
             /** @description Publish revision 1 in the same call. Default: `false` (only the draft). */
             publish?: boolean;
-            /** @description Script text. The flow `id`, `nome` and `descricao` come from it. */
+            /** @description Script text. The flow `id`, `name` and `description` come from it. */
             source: string;
         };
         Data: {

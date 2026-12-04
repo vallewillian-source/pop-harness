@@ -96,11 +96,15 @@
       {
         "nome": "0025_org_external_tenant",
         "versao": 25
+      },
+      {
+        "nome": "0026_english_columns",
+        "versao": 26
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 25,
+    "version_after": 26,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

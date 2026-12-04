@@ -31,8 +31,8 @@ CREATE TABLE case_events (
     case_id           TEXT    NOT NULL,
     execution_id        TEXT,
     seq                INTEGER NOT NULL CHECK (seq >= 1),
-    tipo               TEXT    NOT NULL
-                       CHECK (tipo IN ('ficha_aberta', 'fluxo_iniciado', 'etapa_entrou',
+    kind               TEXT    NOT NULL
+                       CHECK (kind IN ('ficha_aberta', 'fluxo_iniciado', 'etapa_entrou',
                                        'campos_preenchidos', 'acao_executada',
                                        'decisao_resolvida', 'etapa_concluida', 'efeito_criado',
                                        'efeito_enviado', 'efeito_falhou', 'execucao_concluida',

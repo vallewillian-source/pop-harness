@@ -56,7 +56,7 @@ pub struct ScriptData {
 #[serde(deny_unknown_fields)]
 #[schema(as = CreationData)]
 pub struct CreationData {
-    #[doc = " Script text. The flow `id`, `nome` and `descricao` come from it."]
+    #[doc = " Script text. The flow `id`, `name` and `description` come from it."]
     source: String,
     #[doc = " Publish revision 1 in the same call. Default: `false` (only the draft)."]
     #[serde(default)]

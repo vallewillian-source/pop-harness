@@ -19,7 +19,7 @@ use crate::model::{
 const COLUMNS: &str = "id, org_id, case_id, flow_id, revision_id, status, current_node, data_json,
     result, end_reason, started_at, completed_at, version";
 
-const COLUMNS_STEP: &str = "id, org_id, execution_id, no_id, [order], status, data_json,
+const COLUMNS_STEP: &str = "id, org_id, execution_id, node_id, [order], status, data_json,
     actors_that_acted_json, entered_at, finished_at";
 
 pub(crate) const COLUMNS_EFFECT: &str =
@@ -204,7 +204,7 @@ impl Executions<'_> {
 
             conn.execute(
                 "INSERT INTO flow_execution_steps
-                    (id, org_id, execution_id, no_id, [order], status, data_json,
+                    (id, org_id, execution_id, node_id, [order], status, data_json,
                      actors_that_acted_json, entered_at, finished_at)
                  VALUES (?1, ?2, ?3, ?4, 1, 'pending', ?5, '[]', ?6, NULL)",
                 params![
@@ -751,7 +751,7 @@ fn write_steps(
                 let actors_json: Option<String> = conn
                     .query_row(
                         "SELECT actors_that_acted_json FROM flow_execution_steps
-                      WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?3
+                      WHERE org_id = ?1 AND execution_id = ?2 AND node_id = ?3
                         AND status <> 'completed' ORDER BY [order] DESC LIMIT 1",
                         params![org, execution, step],
                         |row| row.get(0),
@@ -778,10 +778,10 @@ fn write_steps(
                 conn.execute(
                     "UPDATE flow_execution_steps
                         SET status = 'completed', finished_at = ?4, data_json = ?5, actors_that_acted_json = ?6
-                      WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?3
+                      WHERE org_id = ?1 AND execution_id = ?2 AND node_id = ?3
                         AND status <> 'completed'
                         AND [order] = (SELECT MAX([order]) FROM flow_execution_steps
-                                      WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?3)",
+                                      WHERE org_id = ?1 AND execution_id = ?2 AND node_id = ?3)",
                     params![org, execution, step, now, data_of_step(&new.data_json, &step), actors],
                 )
                 .map_err(StoreError::from)?;
@@ -800,7 +800,7 @@ fn write_steps(
                     .map_err(StoreError::from)?;
                 conn.execute(
                     "INSERT INTO flow_execution_steps
-                        (id, org_id, execution_id, no_id, [order], status, data_json,
+                        (id, org_id, execution_id, node_id, [order], status, data_json,
                          actors_that_acted_json, entered_at, finished_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, '[]', ?7, NULL)",
                     params![
@@ -832,7 +832,7 @@ fn write_steps(
     conn.execute(
         "UPDATE flow_execution_steps
             SET data_json = ?3, actors_that_acted_json = ?4, status = ?5
-          WHERE org_id = ?1 AND execution_id = ?2 AND no_id = ?6 AND status <> 'completed'
+          WHERE org_id = ?1 AND execution_id = ?2 AND node_id = ?6 AND status <> 'completed'
             AND [order] = (SELECT MAX([order]) FROM flow_execution_steps
                           WHERE org_id = ?1 AND execution_id = ?2)",
         params![
@@ -961,7 +961,7 @@ fn step_row(row: &Row<'_>) -> rusqlite::Result<ExecutionStep> {
         id: row.get(0)?,
         org_id: column_id(row, 1)?,
         execution_id: column_id(row, 2)?,
-        no_id: row.get(3)?,
+        node_id: row.get(3)?,
         order: row.get(4)?,
         status: StepStatus::from_text(&row.get::<_, String>(5)?)
             .map_err(|error| conversao(5, error))?,

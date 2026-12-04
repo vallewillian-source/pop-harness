@@ -183,7 +183,7 @@ fn publishing_writes_revision_one_and_updates_flow() {
     let conn = scenario.connection();
     let (id, source, sha, ir): (String, String, String, String) = conn
         .query_row(
-            "SELECT id, fonte, source_sha256, definition_json FROM flow_revisions
+            "SELECT id, source, source_sha256, definition_json FROM flow_revisions
               WHERE org_id = ?1 AND flow_id = ?2 AND number = 1",
             rusqlite::params![org.id.to_string(), flow.id.to_string()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
@@ -375,7 +375,7 @@ fn revision_one_stays_identical_after_two() {
     let conn = scenario.connection();
     let (source, sha, ir): (String, String, String) = conn
         .query_row(
-            "SELECT fonte, source_sha256, definition_json FROM flow_revisions
+            "SELECT source, source_sha256, definition_json FROM flow_revisions
               WHERE org_id = ?1 AND flow_id = ?2 AND number = 1",
             rusqlite::params![org.id.to_string(), flow.id.to_string()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -403,7 +403,7 @@ fn changing_or_deleting_published_revision_is_refused_by_database() {
 
     let error = conn
         .execute(
-            "UPDATE flow_revisions SET fonte = 'something else' WHERE id = ?1",
+            "UPDATE flow_revisions SET source = 'something else' WHERE id = ?1",
             rusqlite::params![text_id],
         )
         .expect_err("the trigger refuses changing a published revision");
@@ -439,7 +439,7 @@ fn changing_or_deleting_published_revision_is_refused_by_database() {
     .expect("drops the triggers");
     let changed = conn
         .execute(
-            "UPDATE flow_revisions SET fonte = 'something else' WHERE id = ?1",
+            "UPDATE flow_revisions SET source = 'something else' WHERE id = ?1",
             rusqlite::params![revision.id.to_string()],
         )
         .expect("without the trigger, the change goes through");
@@ -554,7 +554,7 @@ fn incoherent_ir_empty_source_and_unknown_actor_are_refused() {
         let mut ir_torta = Scenario::publication(1, SOURCE_1, IR_1);
         ir_torta.definition_json = "broken ir".to_owned();
         let mut ir_of_other_version = Scenario::publication(1, SOURCE_1, IR_1);
-        ir_of_other_version.definition_json = "{\"schema_versao\":2}".to_owned();
+        ir_of_other_version.definition_json = "{\"schema_version\":2}".to_owned();
         let mut without_text = Scenario::publication(1, SOURCE_1, IR_1);
         without_text.source = "   ".to_owned();
         let mut actor_unknown = Scenario::publication(1, SOURCE_1, IR_1);

@@ -452,15 +452,15 @@ fn published_flow(store: &Store, org: OrgId) -> (FlowId, RevisionId) {
     let revision: RevisionId = uuid::Uuid::now_v7().to_string().parse().expect("revision");
     let conn = rusqlite::Connection::open(store.harness_path()).expect("opens to write");
     conn.execute(
-        "INSERT INTO flows (id, org_id, slug, nome, descricao, status, draft_source,
+        "INSERT INTO flows (id, org_id, slug, name, description, status, draft_source,
                              current_revision, version)
          VALUES (?1, ?2, 'boas_vindas', 'Boas-vindas', '', 'active', '', 1, 1)",
         rusqlite::params![flow.to_string(), org.to_string()],
     )
     .expect("fluxo");
     conn.execute(
-        "INSERT INTO flow_revisions (id, org_id, flow_id, number, fonte, source_sha256,
-                                    definition_json, schema_versao, published_at, published_by,
+        "INSERT INTO flow_revisions (id, org_id, flow_id, number, source, source_sha256,
+                                    definition_json, schema_version, published_at, published_by,
                                     resolutions_json)
          VALUES (?1, ?2, ?3, 1, 'flow()', 'sha', '{}', 1, 1, 'admin_token', '{}')",
         rusqlite::params![revision.to_string(), org.to_string(), flow.to_string()],

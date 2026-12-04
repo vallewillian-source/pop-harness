@@ -19,7 +19,7 @@ and stay untouched, as does `console/src/i18n/pt-BR/`.
 
 ## Status
 
-As of this dictionary: 2,510 rows, 1,048 of them renaming and 1,462 keeping the name, across the 18 classes
+As of this dictionary: 2,514 rows, 1,049 of them renaming and 1,465 keeping the name, across the 18 classes
 below. `python3 scripts/english-names.py --validate` exits 0 with 0 unresolved sources. EN-25 added the 291
 rows of the names that became English in the residual rename, and EN-23 added the rows that keep the values
 that come from outside (the Jev wire values and format, the tool names, the Matrix event types, the stored
@@ -159,8 +159,10 @@ the same for all of them; what changes is the tool that applies a row.
    touched. A module wave ends with `bash scripts/check-names.sh --update-pending`.
 2. **Database wave.** Classes `table`, `column`, `index`, `trigger`. Applied by a **new** migration under
    `crates/poph-store/migrations/harness/` (`ALTER TABLE … RENAME TO`, `ALTER TABLE … RENAME COLUMN`,
-   drop and create the index or trigger). A published migration is never edited for a rename. The proof
-   is the schema of a database migrated from scratch and of an old one, both with the new names.
+   drop and create the index or trigger). The English rename is the one exception recorded in
+   `AGENTS.md`: the early migration files moved to the English names, and `0026_english_columns` upgrades
+   a database created by an older version. The proof is the schema of a database migrated from scratch
+   and of an old one, both with the new names.
 3. **HTTP contract wave.** Classes `route`, `operation_id`, `json_field`, `error_code`. Applied in the
    server handlers, DTOs and error enum; then `poph openapi` regenerates
    `tests/contracts/base/openapi/openapi.json`, `bash console/gen-api.sh` regenerates

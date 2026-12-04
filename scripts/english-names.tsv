@@ -749,6 +749,7 @@ resultado	result	flow_keyword	column, IR key
 reversed	reversed	flow_keyword	flow word
 rotulo	label	flow_keyword	IR key
 schema_versao	schema_version	flow_keyword	column, IR key
+schema_version	schema_version	column	column; same English name as schema_versao
 se	condition	flow_keyword	IR key
 senao	otherwise	flow_keyword	IR key
 severidade	severity	flow_keyword	IR key
@@ -1062,7 +1063,7 @@ mxc	mxc	column	column
 name	name	column	column, json field; same English name as nome
 next_attempt_at	next_attempt_at	column	column; same English name as proxima_tentativa
 no_atual	current_node	column	column
-no_id	no_id	column	column
+no_id	node_id	column	column, json field
 numero	number	column	column
 opened_at	opened_at	column	published coluna
 ordem	order	column	column

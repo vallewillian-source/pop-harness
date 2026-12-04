@@ -13,7 +13,7 @@ pub const CAP_FLOWS_BY_AGENT: u32 = 20;
 
 pub const REASON_EXCLUSION_FLOW: &str = "fluxo_excluido";
 
-const COLUMNS: &str = "id, org_id, slug, nome, descricao, status, draft_source, current_revision,
+const COLUMNS: &str = "id, org_id, slug, name, description, status, draft_source, current_revision,
     version";
 
 pub struct Flows<'a>(pub(crate) &'a Store);
@@ -28,7 +28,7 @@ impl Flows<'_> {
         self.0.write(move |conn| {
             conn.execute(
                 "INSERT INTO flows
-                    (id, org_id, slug, nome, descricao, status, draft_source, current_revision, version)
+                    (id, org_id, slug, name, description, status, draft_source, current_revision, version)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'active', ?6, NULL, 1)",
                 params![
                     text_id,
@@ -42,7 +42,7 @@ impl Flows<'_> {
             .map_err(|error| {
                 StoreError::from_write_with(
                     "slug",
-                    &[("nome", "nome"), ("descricao", "descricao")],
+                    &[("name", "name"), ("description", "description")],
                     error,
                 )
             })?;
@@ -149,8 +149,8 @@ impl Flows<'_> {
         let changed = self.0.write(move |conn| {
             conn.execute(
                 "UPDATE flows
-                    SET nome = COALESCE(?3, nome),
-                        descricao = COALESCE(?4, descricao),
+                    SET name = COALESCE(?3, name),
+                        description = COALESCE(?4, description),
                         status = COALESCE(?5, status),
                         draft_source = COALESCE(?6, draft_source),
                         version = version + 1

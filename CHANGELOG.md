@@ -13,19 +13,24 @@ change; it is always marked **Breaking** in the notes.
 - **The repository is English only.** Every published name changed to its English form — tables, columns,
   indexes, triggers, routes, `operationId`s, JSON fields, `poph.toml` keys, CLI commands and flags, environment
   variables, metric names, plugin protocol terms and the words of the flow language — with no alias and no
-  compatibility shim. A database created before the rename is not migrated: create a new one and let the server
-  or `poph migrate` build it. A flow script (`.star`) written before the rename is not migrated: rewrite it
+  compatibility shim. A database created before the rename is not migrated — build a new one and let the server
+  or `poph migrate` build it; the one exception is the column rename in `0026_english_columns`, which upgrades
+  an existing database in place. A flow script (`.star`) written before the rename is not migrated: rewrite it
   against [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md). The only Portuguese kept is the Console translation
   catalogue, `console/src/i18n/pt-BR/`, plus the vocabulary and external-contract files listed in the
   [Language policy](AGENTS.md#language-policy).
 - **The stored values and keys are English too.** Migration `0024_english_stored_values` rebuilds
   `cases`, `case_events`, `flow_executions`, `flow_execution_steps`, `flow_effects` and
-  `matrix_failure_notices` with English checks and values, renames the columns `case_events.tipo` and
-  `flow_effects.tipo` to `kind` and `flow_executions.resultado` to `result`, and translates the rows it
-  finds (`ativa`→`active`, `mensagem_ao_cliente`→`message_to_customer`, `sem_sala`→`without_room`). The
+  `matrix_failure_notices` with English checks and values, and translates the rows it finds
+  (`ativa`→`active`, `mensagem_ao_cliente`→`message_to_customer`, `sem_sala`→`without_room`). The
   plugin protocol, the flow event payloads, the tool-call record, the outbox and library file payloads and
   the agent configuration keys are English as well; the Jev wire format keeps the names the external Jev
   service expects.
+- **The last Portuguese database columns are English too.** Migration `0026_english_columns` renames
+  `flows.nome` to `name`, `flows.descricao` to `description`, `flow_revisions.fonte` to `source`,
+  `flow_revisions.schema_versao` to `schema_version` and `flow_execution_steps.no_id` to `node_id` in a
+  database created by an older version, preserving the rows, indexes and triggers. The migration files
+  create the English names directly in a new database.
 - **The last Portuguese names in running artefacts are English too.** Forwarding sends `x-poph-map`; the
   cluster report prints `mode: single_instance`; the Jev agent switch is `active`; the Evolution webhook
   answers with the effects `none`, `state`, `echo` and `integration_missing`; the flow tools take

@@ -403,11 +403,11 @@ async fn example_visit_with_jev_fields_and_http_history() {
     let run = &body["executions"][0];
     assert_eq!(run["status"], "completed", "{body}");
     assert_eq!(run["result"], "Visit scheduled");
-    assert_eq!(run["steps"][0]["no_id"], "collect");
+    assert_eq!(run["steps"][0]["node_id"], "collect");
     assert_eq!(run["steps"][0]["data"]["address"], "Example Street 1");
     assert_eq!(run["steps"][0]["data"]["period"], "afternoon");
     assert_eq!(run["steps"][0]["actors_that_acted"], json!(["agent"]));
-    assert_eq!(run["steps"][1]["no_id"], "confirmation");
+    assert_eq!(run["steps"][1]["node_id"], "confirmation");
     let events = get_api(&base, &c, &format!("{}/events", case.id)).await;
     assert!(events["items"].as_array().unwrap().len() >= 3, "{events}");
 }

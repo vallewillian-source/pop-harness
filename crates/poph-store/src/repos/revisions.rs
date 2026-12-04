@@ -7,8 +7,8 @@ use crate::backup_document::sha256_hex;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{FlowRevision, RevisionPublication};
 
-const COLUMNS: &str = "id, org_id, flow_id, number, fonte, source_sha256, definition_json,
-    schema_versao, published_at, published_by, resolutions_json";
+const COLUMNS: &str = "id, org_id, flow_id, number, source, source_sha256, definition_json,
+    schema_version, published_at, published_by, resolutions_json";
 
 pub const ACTION_PUBLISH: &str = "flow_publish";
 
@@ -115,8 +115,8 @@ impl Revisions<'_> {
 
             conn.execute(
                 "INSERT INTO flow_revisions
-                    (id, org_id, flow_id, number, fonte, source_sha256, definition_json,
-                     schema_versao, published_at, published_by, resolutions_json)
+                    (id, org_id, flow_id, number, source, source_sha256, definition_json,
+                     schema_version, published_at, published_by, resolutions_json)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     revision_id.to_string(),
@@ -257,7 +257,7 @@ fn check_ir(definition_json: &str, schema_version: u32) -> TransitionOutcome<Str
             reason: "the IR enters as a JSON object already validated by the caller".to_owned(),
         }));
     };
-    if let Some(declared) = map.get("schema_versao") {
+    if let Some(declared) = map.get("schema_version") {
         let declared = declared.as_u64();
         if declared != Some(u64::from(schema_version)) {
             return Err(StoreError::Domain(DomainError::Validation {
