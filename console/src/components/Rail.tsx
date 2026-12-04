@@ -24,6 +24,7 @@ import type { Agent } from "../api/agents";
 import { SelectorOrganization } from "../components/SelectorOrganization";
 import { SelectorAgent, ReturnAgents } from "../components/SelectorAgent";
 import { useHealth } from "../components/health";
+import { useUiConfig } from "../ui/UiConfigProvider";
 import "../styles/navigation.css";
 
 function reasonBlock(
@@ -165,6 +166,7 @@ export function Rail({
     onToggleCompact?: () => void;
 }) {
     const { translate: t } = useI18n();
+    const ui = useUiConfig();
     const { session } = useSession();
     const { health: data, disconnected: withoutConnection, degraded } = useHealth();
     const { pathname } = useLocation();
@@ -223,7 +225,7 @@ export function Rail({
                           )
                         : !compact && (
                               <span className="poph-rail__version">
-                                  POP Harness v{data?.version ?? "—"} · Rust
+                                  {ui.product_name} v{data?.version ?? "—"} · Rust
                               </span>
                           )}
                     <SofaButton

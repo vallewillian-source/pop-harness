@@ -10,6 +10,7 @@ import {
     type SofaIconProps,
 } from "@sofacoding/sofa-ui";
 import { translate, useI18n } from "../i18n";
+import { useUiConfig } from "../ui/UiConfigProvider";
 import { useSession } from "../session/Session";
 import { useGuardChanges } from "../components/GuardChanges";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
@@ -345,6 +346,7 @@ export function Topbar({
     onOpenShortcuts: () => void;
 }) {
     const { translate } = useI18n();
+    const ui = useUiConfig();
     const { session, signOut: exit } = useSession();
     const navigate = useNavigate();
     const { pathname } = useLocation();
@@ -373,7 +375,7 @@ export function Topbar({
         <header className={routeAgent ? "poph-topbar poph-topbar--agent" : "poph-topbar"}>
             <div className="poph-topbar__left">
                 <div className="poph-topbar__mark">
-                    <span className="poph-topbar__name">POP HARNESS</span>
+                    <span className="poph-topbar__name">{ui.product_name}</span>
                     {data?.version && (
                         <span
                             className="poph-topbar__version"

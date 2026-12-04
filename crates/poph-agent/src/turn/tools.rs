@@ -278,6 +278,13 @@ pub fn offered(registration: &dyn ToolRegistry, enabled: &[String]) -> Vec<Tool>
         .collect()
 }
 
+pub fn offered_for_channel(offered: &mut Vec<Tool>, channel: &str) {
+    offered.retain(|tool| !super::client_tools::is_client_tool(&tool.name));
+    if channel == super::client_tools::CHANNEL_ASSISTANT {
+        offered.extend(super::client_tools::definitions());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

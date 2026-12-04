@@ -747,6 +747,10 @@ fn sse_event(event: TurnEvent) -> Event {
             .event("ferramenta")
             .json_data(json!({ "name": name, "round": round }))
             .unwrap_or_else(|_| Event::default().event("ferramenta").data("{}")),
+        TurnEvent::UiRequest { call_id, actions } => Event::default()
+            .event("ui.request")
+            .json_data(json!({ "call_id": call_id, "actions": actions }))
+            .unwrap_or_else(|_| Event::default().event("ui.request").data("{}")),
         TurnEvent::Handoff {
             department,
             risk_kind: risk_type,

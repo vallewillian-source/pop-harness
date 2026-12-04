@@ -17,6 +17,7 @@ import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { useI18n } from "../i18n";
 import { externalLoginAddress } from "../session/externalLogin";
 import { resolveDefaultOrgPath, useSession } from "../session/Session";
+import { BrandMark } from "../ui/BrandMark";
 import { useUiConfig } from "../ui/UiConfigProvider";
 import "../styles/login.css";
 
@@ -33,6 +34,7 @@ function withoutDescribedBy(control: SofaFieldControlProps) {
 
 export function Login() {
     const { translate } = useI18n();
+    const ui = useUiConfig();
     const {
         "signIn": signIn,
         signInWithPassword,
@@ -40,11 +42,10 @@ export function Login() {
         clearExpiryNotice,
         externalLoginFailed,
     } = useSession();
-    const config = useUiConfig();
     const location = useLocation();
     const navigate = useNavigate();
     const externalLogin = externalLoginAddress(
-        config,
+        ui,
         window.location.origin,
         location.pathname,
         location.search,
@@ -139,12 +140,11 @@ export function Login() {
         <main className="poph-login" role="main">
             <section className="poph-login__block" aria-labelledby="poph-login-titulo">
                 <div className="poph-login__top">
-                    <div className="poph-login__mark">
-                        <span className="poph-login__monogram" aria-hidden="true">
-                            P
-                        </span>
-                        <span className="poph-login__name">POP HARNESS</span>
-                    </div>
+                    <BrandMark
+                        className="poph-login__mark"
+                        name={ui.product_name}
+                        logoUrl={ui.logo_url}
+                    />
                     <LanguageSwitcher />
                 </div>
                 <h1 id="poph-login-titulo" className="poph-login__title">

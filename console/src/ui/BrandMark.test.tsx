@@ -30,6 +30,29 @@ describe("BrandMark", () => {
         expect(screen.getByText("POP Harness")).toBeInTheDocument();
     });
 
+    it("omits the monogram when showMonogram is false", () => {
+        render(<BrandMark name="POP Harness" showMonogram={false} />);
+
+        expect(document.querySelector(".poph-brand__monogram")).toBeNull();
+        expect(screen.getByText("POP Harness")).toBeInTheDocument();
+    });
+
+    it("still renders the logo when showMonogram is false", () => {
+        render(
+            <BrandMark
+                name="POP Harness"
+                logoUrl="https://example.com/logo.svg"
+                showMonogram={false}
+            />,
+        );
+
+        expect(screen.getByRole("img", { name: "POP Harness" })).toHaveAttribute(
+            "src",
+            "https://example.com/logo.svg",
+        );
+        expect(document.querySelector(".poph-brand__monogram")).toBeNull();
+    });
+
     it("forwards the className to the rendered mark", () => {
         const { rerender } = render(
             <BrandMark name="POP Harness" className="custom-mark" />,

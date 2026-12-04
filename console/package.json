@@ -10,6 +10,7 @@
         "tipos": "bash scripts/verify-api.sh",
         "api": "bash gen-api.sh",
         "preview": "vite preview",
+        "test": "vitest run",
         "testar": "vitest run",
         "testar:assistir": "vitest"
     },

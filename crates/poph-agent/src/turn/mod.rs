@@ -1,3 +1,4 @@
+pub mod client_tools;
 mod console;
 mod department;
 mod flow;
@@ -46,6 +47,10 @@ use crate::products::{FoundProduct, ProductParameters, ProductSearcher};
 use crate::providers::{Providers, ResolvedProvider};
 use crate::summary::{self, Resumidor, SummaryOptions};
 
+pub use client_tools::{
+    Action as ClientAction, ClientError, Outcome as UiOutcome, PendingCall, UiResult,
+    apply_ui_result, begin_turn, is_client_tool,
+};
 pub use console::{TransportConsole, text_item};
 pub use flow::{ABRE_FLOWS, AdjustmentsFlow, CLOSES_FLOWS, NAME_TOOL_START};
 pub use flow_tools::{
@@ -121,6 +126,8 @@ pub struct TurnOptions {
     pub slot_wait: Duration,
     pub turn_timeout: Duration,
     pub message_read_limit: u32,
+    pub client_call_limit: u32,
+    pub client_call_timeout: Duration,
 }
 
 impl Default for TurnOptions {
@@ -132,6 +139,8 @@ impl Default for TurnOptions {
             slot_wait: Duration::from_secs(5),
             turn_timeout: Duration::from_secs(180),
             message_read_limit: MESSAGE_READ_LIMIT,
+            client_call_limit: client_tools::DEFAULT_CALL_LIMIT,
+            client_call_timeout: client_tools::default_timeout(),
         }
     }
 }
@@ -191,6 +200,10 @@ pub enum TurnEvent {
         name: String,
         round: u32,
     },
+    UiRequest {
+        call_id: String,
+        actions: Vec<client_tools::Action>,
+    },
     Handoff {
         department: Option<poph_types::DepartmentId>,
         risk_kind: Option<String>,
@@ -206,6 +219,8 @@ pub trait TurnObserver: Send {
     fn event(&mut self, event: TurnEvent);
 
     fn tool_result(&mut self, _name: &str, _outcome: Outcome) {}
+
+    fn ui_result(&mut self, _call_id: &str, _outcome: &client_tools::Outcome) {}
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -910,6 +925,7 @@ impl TurnEngine {
             agent: agent_id,
             conversation: conversation_id,
         });
+        let _client_turn = client_tools::begin_turn(turn.id);
 
         let slot = match self
             .limiter
@@ -1304,6 +1320,7 @@ impl TurnEngine {
             },
             &hot_agent,
             prepared,
+            &conversation.channel,
             &guard_run,
             &cancellation,
             observer,
@@ -1314,7 +1331,11 @@ impl TurnEngine {
             match tokio::time::timeout(self.options.turn_timeout, run_model_loop).await {
                 Ok(Ok(pair)) => pair,
                 Ok(Err(error)) => {
-                    let text = format!("provider error: {error}");
+                    let text = if error == LlmError::Cancelled {
+                        "cancelled".to_owned()
+                    } else {
+                        format!("provider error: {error}")
+                    };
                     return self.fail(
                         org,
                         turn.id,
@@ -1467,6 +1488,7 @@ impl TurnEngine {
         target: TurnTarget,
         hot_agent: &HotAgent,
         prepared: PreparedTurn,
+        channel: &str,
         guard: &GuardRun,
         cancellation: &Cancellation,
         observer: &mut dyn TurnObserver,
@@ -1496,6 +1518,7 @@ impl TurnEngine {
         }
         prepared.retain_flow_tools(&mut offered);
         crate::library::attach_library(&mut offered, &self.store, target.org, hot_agent.agent.id);
+        tools::offered_for_channel(&mut offered, channel);
         let model = self.selected_model(hot_agent);
         let turn_provider = self.turn_provider(hot_agent)?;
 
@@ -1588,6 +1611,7 @@ impl TurnEngine {
                 });
                 reply.tools.push(call.name.clone());
                 let call_started_at = Instant::now();
+                let mut client_cancelled = false;
                 let outcome = if credit_blocked && call.name == CREDIT_TOOL {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
@@ -1619,6 +1643,19 @@ impl TurnEngine {
                          the <found_products> block of this turn; do not call buscar_produto again"
                             .to_owned(),
                     )
+                } else if client_tools::is_client_tool(&call.name) {
+                    let (outcome, cancelled) = self
+                        .execute_client_tool(
+                            target.turn,
+                            channel,
+                            &call.name,
+                            &call.arguments,
+                            cancellation,
+                            observer,
+                        )
+                        .await;
+                    client_cancelled = cancelled;
+                    outcome
                 } else if let Some(tool) = http_tool
                     && round < max_rounds
                     && hot_agent.tool_enabled(&call.name)
@@ -1664,6 +1701,9 @@ impl TurnEngine {
                     id: call.id.clone(),
                     content,
                 });
+                if client_cancelled {
+                    return Err(LlmError::Cancelled);
+                }
             }
         }
         Ok((reply, conversation))
@@ -2445,6 +2485,92 @@ impl TurnEngine {
         }
     }
 
+    async fn execute_client_tool(
+        &self,
+        turn: TurnId,
+        channel: &str,
+        name: &str,
+        arguments: &serde_json::Value,
+        cancellation: &Cancellation,
+        observer: &mut dyn TurnObserver,
+    ) -> (ToolOutcome, bool) {
+        if channel != client_tools::CHANNEL_ASSISTANT {
+            return (
+                ToolOutcome::rejected(
+                    REASON_NOT_ENABLED,
+                    format!(
+                        "error: the `{name}` tool is only available in an assistant conversation"
+                    ),
+                ),
+                false,
+            );
+        }
+        let actions = match client_tools::parse_call(name, arguments) {
+            Ok(actions) => actions,
+            Err(error) => {
+                return (
+                    ToolOutcome::rejected(REASON_ARGUMENT_INVALID, format!("error: {error}")),
+                    false,
+                );
+            }
+        };
+        let mut pending = match client_tools::begin_call(
+            turn,
+            actions,
+            self.options.client_call_limit,
+        ) {
+            Ok(pending) => pending,
+            Err(client_tools::ClientError::LimitExceeded) => {
+                return (
+                    ToolOutcome::rejected(
+                        client_tools::REASON_CALL_LIMIT,
+                        format!(
+                            "error: call_limit_exceeded: this turn already made {} client calls",
+                            self.options.client_call_limit
+                        ),
+                    ),
+                    false,
+                );
+            }
+            Err(error) => {
+                return (
+                    ToolOutcome::rejected(REASON_ERROR_OF_EXECUTION, format!("error: {error}")),
+                    false,
+                );
+            }
+        };
+        observer.event(TurnEvent::UiRequest {
+            call_id: pending.call_id.clone(),
+            actions: pending.actions.clone(),
+        });
+        let result = tokio::select! {
+            biased;
+            _ = cancellation.wait() => {
+                client_tools::cancel_turn(turn);
+                let result = client_tools::UiResult::new(client_tools::Outcome::Cancelled, None);
+                observer.ui_result(&pending.call_id, &result.outcome);
+                return (
+                    ToolOutcome::rejected(client_tools::REASON_CANCELLED, result.text()),
+                    true,
+                );
+            }
+            received = &mut pending.receiver => received
+                .unwrap_or_else(|_| client_tools::UiResult::new(client_tools::Outcome::Cancelled, None)),
+            _ = tokio::time::sleep(self.options.client_call_timeout) => {
+                client_tools::expire(turn, &pending.call_id)
+            }
+        };
+        let cancelled = result.outcome == client_tools::Outcome::Cancelled;
+        observer.ui_result(&pending.call_id, &result.outcome);
+        let text = result.text();
+        let outcome = if cancelled {
+            ToolOutcome::rejected(client_tools::REASON_CANCELLED, text)
+        } else {
+            ToolOutcome::Executed(text)
+        };
+        (outcome, cancelled)
+    }
+
     async fn execute_tool(
         &self,
         target: TurnTarget,
@@ -3024,12 +3150,16 @@ impl TurnEngine {
             total_ms: u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX),
             tool_rounds: 0,
         };
+        let end_reason = (error == "cancelled").then(|| "cancelled".to_owned());
+        let finish = end_reason
+            .as_ref()
+            .map(|reason| FinishReason::Other(reason.clone()));
         self.store.turns().finalise(
             org,
             turn,
             TurnFinalization {
                 state: Some(TurnState::Failed),
-                times_json: Some(timings_json(&timings, model, None)),
+                times_json: Some(timings_json(&timings, model, finish.as_ref())),
                 tools_json: calls.map(|registration| record_turn(&[], registration)),
                 error: Some(error.clone()),
                 ..TurnFinalization::default()
@@ -3061,7 +3191,7 @@ impl TurnEngine {
             output_tokens: 0,
             timings,
             model: model.to_owned(),
-            end_reason: None,
+            end_reason,
             error: Some(error),
             model_failure: matches!(class, FailureClass::Model | FailureClass::NoSlot),
             jev: None,

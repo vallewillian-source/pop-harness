@@ -24,6 +24,12 @@
     white-space: nowrap;
 }
 
+.poph-topbar-app__mark .poph-brand__name {
+    font-size: 12px;
+    letter-spacing: 1.44px;
+    text-transform: uppercase;
+}
+
 .poph-topbar-app__divider {
     flex: none;
     width: 1px;
