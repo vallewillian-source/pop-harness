@@ -1,0 +1,671 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime};
+
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, SaltString};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use poph_server::ServerState;
+use poph_store::{Agent, Conversation, NewAgent, NewConversation, NewOrg, Org, Page, Store};
+use poph_types::HarnessConfig;
+use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
+use poph_types::{AgentId, OrgId};
+use rand_core::OsRng;
+use reqwest::{Client, Method};
+use ring::signature::KeyPair as _;
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+const ISSUER: &str = "https://auth.example.test";
+const AUDIENCE: &str = "test-harness";
+const TENANT_A: &str = "tenant-a";
+
+fn hash_argon2(value: &str) -> String {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(value.as_bytes(), &salt)
+        .expect("argon2 hash")
+        .to_string()
+}
+
+struct Signer {
+    key: EncodingKey,
+    kid: String,
+    public: String,
+}
+
+impl Signer {
+    fn new(kid: &str) -> Self {
+        let random = ring::rand::SystemRandom::new();
+        let document = ring::signature::Ed25519KeyPair::generate_pkcs8(&random).expect("keypair");
+        let pair =
+            ring::signature::Ed25519KeyPair::from_pkcs8(document.as_ref()).expect("ed25519 pair");
+        Self {
+            key: EncodingKey::from_ed_der(document.as_ref()),
+            kid: kid.to_owned(),
+            public: URL_SAFE_NO_PAD.encode(pair.public_key().as_ref()),
+        }
+    }
+
+    fn jwks_document(&self) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "kid": self.kid,
+                "x": self.public,
+            }]
+        }))
+        .expect("jwks")
+    }
+
+    fn token(&self, subject: &str, tenant: &str, roles: &[&str]) -> String {
+        let issued_at = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs() as i64;
+        let claims = json!({
+            "iss": ISSUER,
+            "aud": [AUDIENCE],
+            "sub": subject,
+            "org_id": tenant,
+            "roles": roles,
+            "scope": [],
+            "sid": "sid_01",
+            "amr": ["pwd"],
+            "jti": "jti_01",
+            "iat": issued_at,
+            "nbf": issued_at - 30,
+            "exp": issued_at + 300,
+        });
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some(self.kid.clone());
+        encode(&header, &claims, &self.key).expect("token")
+    }
+}
+
+fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
+    ExternalAuthConfig {
+        issuer: ISSUER.to_owned(),
+        audience: AUDIENCE.to_owned(),
+        jwks_file: Some(jwks_file),
+        clock_skew_seconds: 60,
+        levels: BTreeMap::from([
+            ("viewer".to_owned(), AuthLevel::Read),
+            ("operator".to_owned(), AuthLevel::Write),
+            ("manager".to_owned(), AuthLevel::Write),
+            ("admin".to_owned(), AuthLevel::Admin),
+            ("owner".to_owned(), AuthLevel::Admin),
+        ]),
+        ..ExternalAuthConfig::default()
+    }
+}
+
+struct Scenario {
+    dir: PathBuf,
+    store: Arc<Store>,
+    config: HarnessConfig,
+    signer: Signer,
+}
+
+impl Scenario {
+    fn new(label: &str) -> Self {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("poph-inbox-{label}-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("data")).expect("data folder");
+
+        let signer = Signer::new("key-1");
+        let jwks = dir.join("jwks.json");
+        fs::write(&jwks, signer.jwks_document()).expect("jwks file");
+
+        let mut config = HarnessConfig::default();
+        config.data.directory = dir.join("data");
+        config.auth.mode = AuthMode::TokenAndExternal;
+        config.auth.external = external_config(jwks);
+        config.validate().expect("valid configuration");
+        let clock = Arc::new(AtomicI64::new(1_000_000));
+        let store = Store::open(&config)
+            .expect("opens the database")
+            .with_clock(Arc::new(move || clock.fetch_add(10, Ordering::SeqCst)));
+        Self {
+            dir,
+            store: Arc::new(store),
+            config,
+            signer,
+        }
+    }
+
+    fn state(&self) -> ServerState {
+        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
+    }
+
+    fn org(&self, slug: &str, tenant: &str) -> Org {
+        self.store
+            .orgs()
+            .create_with_external_tenant(
+                NewOrg {
+                    name: format!("Org {slug}"),
+                    slug: slug.to_owned(),
+                    config_json: String::new(),
+                },
+                Some(tenant.to_owned()),
+            )
+            .expect("creates the org")
+    }
+
+    fn token(&self, org: OrgId, label: &str) -> (String, String) {
+        let secret = format!("secret-{label}");
+        let hash = hash_argon2(&secret);
+        let created = self
+            .store
+            .tokens()
+            .create(Some(org), label, &hash)
+            .expect("creates the token");
+        (
+            format!("poph_{}_{secret}", created.id),
+            created.id.to_string(),
+        )
+    }
+
+    fn agent(&self, org: &Org, slug: &str) -> Agent {
+        self.store
+            .agents()
+            .create(
+                org.id,
+                NewAgent {
+                    name: format!("Agent {slug}"),
+                    slug: slug.to_owned(),
+                    ..NewAgent::default()
+                },
+            )
+            .expect("creates the agent")
+    }
+
+    fn conversation(&self, org: &Org, agent: AgentId, peer: &str) -> Conversation {
+        self.store
+            .conversations()
+            .create(
+                org.id,
+                NewConversation {
+                    agent_id: agent,
+                    integration_id: None,
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(peer.to_owned()),
+                    target_department: None,
+                },
+            )
+            .expect("creates the conversation")
+    }
+
+    fn count(&self, sql: &str, parameter: &str) -> i64 {
+        let conn = rusqlite::Connection::open(self.store.harness_path()).expect("opens the file");
+        conn.query_row(sql, [parameter], |row| row.get(0))
+            .expect("counts")
+    }
+
+    fn text(&self, sql: &str, parameter: &str) -> Option<String> {
+        let conn = rusqlite::Connection::open(self.store.harness_path()).expect("opens the file");
+        conn.query_row(sql, [parameter], |row| row.get(0)).ok()
+    }
+}
+
+impl Drop for Scenario {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+async fn serve(state: ServerState) -> (String, oneshot::Sender<()>) {
+    let app = poph_server::router(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
+    let (disable, signal) = oneshot::channel();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                let _ = signal.await;
+            })
+            .await;
+    });
+    (address, disable)
+}
+
+struct Response {
+    status: reqwest::StatusCode,
+    json: Value,
+    text: String,
+}
+
+async fn request(
+    base: &str,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: Option<Value>,
+) -> Response {
+    let client = Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("HTTP client");
+    let mut call = client
+        .request(method, format!("{base}{path}"))
+        .bearer_auth(token);
+    if let Some(payload) = body {
+        call = call.json(&payload);
+    }
+    let response = call.send().await.expect("HTTP request");
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    let json = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Response { status, json, text }
+}
+
+fn action_path(org: OrgId, conversation: impl std::fmt::Display, action: &str) -> String {
+    format!("/admin/v1/orgs/{org}/conversations/{conversation}/{action}")
+}
+
+fn human_body(text: &str, client_message_id: &str) -> Value {
+    json!({ "text": text, "client_message_id": client_message_id })
+}
+
+#[tokio::test]
+async fn human_message_pauses_the_agent_and_repeats_without_duplicates() {
+    let c = Scenario::new("happy");
+    let org = c.org("a", TENANT_A);
+    let (token, actor) = c.token(org.id, "ana");
+    let agent = c.agent(&org, "bia");
+    let target = c.conversation(&org, agent.id, "5511");
+    let (base, disable) = serve(c.state()).await;
+
+    let response = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "messages"),
+        &token,
+        Some(human_body("hello from Ana", "client-1")),
+    )
+    .await;
+    assert_eq!(
+        response.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        response.text
+    );
+    let message_id = response.json["message"]["id"]
+        .as_str()
+        .expect("message id")
+        .to_owned();
+    assert_eq!(response.json["message"]["origin"], "human");
+    assert_eq!(response.json["message"]["direction"], "out");
+    assert_eq!(response.json["message"]["author_id"], actor);
+    assert_eq!(response.json["message"]["author_name"], "ana");
+    assert_eq!(
+        response.json["message"]["turn_id"],
+        response.json["outbox"]["turn_id"]
+    );
+    assert_eq!(response.json["outbox"]["state"], "pending");
+    assert_eq!(response.json["conversation"]["status"], "transferred");
+    assert_eq!(response.json["conversation"]["assignee_id"], actor);
+    assert_eq!(response.json["transferred"], true);
+    assert_eq!(response.json["repeated"], false);
+
+    let stored = c
+        .store
+        .conversations()
+        .get(org.id, target.id)
+        .expect("reads the conversation");
+    assert_eq!(stored.status, poph_store::ConversationStatus::Transferred);
+    assert_eq!(stored.version, target.version + 1);
+
+    let payload = c
+        .text(
+            "SELECT payload_json FROM outbox WHERE conversation_id = ?1",
+            &target.id.to_string(),
+        )
+        .expect("outbox payload");
+    let payload: Value = serde_json::from_str(&payload).expect("payload JSON");
+    assert_eq!(payload["text"], "**[ana]**:\nhello from Ana");
+
+    let audit = c
+        .store
+        .audit()
+        .list(org.id, Page::with_limit(10))
+        .expect("reads the audit");
+    let registration = audit
+        .iter()
+        .find(|entry| entry.action == "human_takeover")
+        .expect("the message is audited");
+    assert_eq!(registration.actor_kind, "human");
+    assert_eq!(registration.actor_id.as_deref(), Some(actor.as_str()));
+    assert_eq!(registration.entity, "conversation");
+
+    let events = c
+        .store
+        .org_events()
+        .list_since(org.id, None, 10)
+        .expect("reads the events");
+    assert!(
+        events
+            .iter()
+            .any(|event| event.kind == poph_store::EVENT_MESSAGE_CREATED),
+        "the message publishes a feed event"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| event.kind == poph_store::EVENT_CONVERSATION_UPDATED),
+        "the conversation change publishes a feed event"
+    );
+
+    let repeated = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "messages"),
+        &token,
+        Some(human_body("hello from Ana", "client-1")),
+    )
+    .await;
+    assert_eq!(
+        repeated.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        repeated.text
+    );
+    assert_eq!(repeated.json["repeated"], true);
+    assert_eq!(repeated.json["message"]["id"], message_id);
+    assert_eq!(
+        repeated.json["outbox"]["turn_id"],
+        response.json["outbox"]["turn_id"]
+    );
+
+    let conversation_id = target.id.to_string();
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM messages WHERE conversation_id = ?1",
+            &conversation_id
+        ),
+        1
+    );
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM outbox WHERE conversation_id = ?1",
+            &conversation_id
+        ),
+        1
+    );
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM audit_log WHERE action = 'human_takeover' AND entity_id = ?1",
+            &conversation_id
+        ),
+        1
+    );
+
+    let conflict = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "messages"),
+        &token,
+        Some(human_body("other text", "client-1")),
+    )
+    .await;
+    assert_eq!(
+        conflict.status,
+        reqwest::StatusCode::CONFLICT,
+        "{}",
+        conflict.text
+    );
+    assert_eq!(conflict.json["code"], "idempotency_conflict");
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn takeover_handback_and_read_are_audited() {
+    let c = Scenario::new("handoff");
+    let org = c.org("a", TENANT_A);
+    let (token, actor) = c.token(org.id, "ana");
+    let agent = c.agent(&org, "bia");
+    let target = c.conversation(&org, agent.id, "5511");
+    let (base, disable) = serve(c.state()).await;
+
+    let taken = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "takeover"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(taken.status, reqwest::StatusCode::OK, "{}", taken.text);
+    assert_eq!(taken.json["status"], "transferred");
+    assert_eq!(taken.json["assignee_id"], actor);
+    assert_eq!(taken.json["version"], target.version + 1);
+    assert!(taken.json["assigned_at"].is_i64());
+
+    let handed = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "handback"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(handed.status, reqwest::StatusCode::OK, "{}", handed.text);
+    assert_eq!(handed.json["status"], "open");
+    assert_eq!(handed.json["assignee_id"], Value::Null);
+    assert_eq!(handed.json["assigned_at"], Value::Null);
+    assert_eq!(handed.json["version"], target.version + 2);
+
+    let audit = c
+        .store
+        .audit()
+        .list(org.id, Page::with_limit(10))
+        .expect("reads the audit");
+    for action in ["takeover", "handback"] {
+        let entry = audit
+            .iter()
+            .find(|entry| entry.action == action)
+            .unwrap_or_else(|| panic!("the {action} is audited"));
+        assert_eq!(entry.actor_kind, "human");
+        assert_eq!(entry.actor_id.as_deref(), Some(actor.as_str()));
+    }
+
+    let read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "read"),
+        &token,
+        Some(json!({ "last_read_message_id": poph_types::MessageId::generate().to_string() })),
+    )
+    .await;
+    assert_eq!(read.status, reqwest::StatusCode::NOT_FOUND, "{}", read.text);
+
+    let read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "read"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(read.status, reqwest::StatusCode::OK, "{}", read.text);
+    assert_eq!(read.json["actor_id"], actor);
+    assert_eq!(read.json["last_read_message_id"], Value::Null);
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM conversation_reads WHERE conversation_id = ?1",
+            &target.id.to_string()
+        ),
+        1
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn another_org_is_not_found_and_a_closed_conversation_is_refused() {
+    let c = Scenario::new("refusals");
+    let org = c.org("a", TENANT_A);
+    let other = c.org("b", "tenant-b");
+    let (token, _) = c.token(org.id, "ana");
+    let agent = c.agent(&org, "bia");
+    let agent_b = c.agent(&other, "leo");
+    let target = c.conversation(&org, agent.id, "5511");
+    let foreign = c.conversation(&other, agent_b.id, "5522");
+    let closed = c.conversation(&org, agent.id, "5533");
+    c.store
+        .conversations()
+        .close_by_agent(org.id, closed.id, agent.id, "done".to_owned())
+        .expect("closes the conversation");
+    let (base, disable) = serve(c.state()).await;
+
+    for (label, path, body) in [
+        (
+            "foreign message",
+            action_path(org.id, foreign.id, "messages"),
+            Some(human_body("hi", "client-1")),
+        ),
+        (
+            "foreign takeover",
+            action_path(org.id, foreign.id, "takeover"),
+            None,
+        ),
+        (
+            "foreign handback",
+            action_path(org.id, foreign.id, "handback"),
+            None,
+        ),
+        (
+            "foreign read",
+            action_path(org.id, foreign.id, "read"),
+            None,
+        ),
+    ] {
+        let response = request(&base, Method::POST, &path, &token, body).await;
+        assert_eq!(
+            response.status,
+            reqwest::StatusCode::NOT_FOUND,
+            "{label}: {}",
+            response.text
+        );
+        assert_eq!(response.json["code"], "not_found", "{label}");
+    }
+
+    for (label, path, body) in [
+        (
+            "closed message",
+            action_path(org.id, closed.id, "messages"),
+            Some(human_body("hi", "client-2")),
+        ),
+        (
+            "closed takeover",
+            action_path(org.id, closed.id, "takeover"),
+            None,
+        ),
+        (
+            "closed handback",
+            action_path(org.id, closed.id, "handback"),
+            None,
+        ),
+    ] {
+        let response = request(&base, Method::POST, &path, &token, body).await;
+        assert_eq!(
+            response.status,
+            reqwest::StatusCode::CONFLICT,
+            "{label}: {}",
+            response.text
+        );
+        assert_eq!(response.json["code"], "conversation_closed", "{label}");
+    }
+
+    let empty_body = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "messages"),
+        &token,
+        Some(json!({ "text": "   ", "client_message_id": "client-3" })),
+    )
+    .await;
+    assert_eq!(
+        empty_body.status,
+        reqwest::StatusCode::BAD_REQUEST,
+        "{}",
+        empty_body.text
+    );
+    assert_eq!(empty_body.json["code"], "validation_error");
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn viewer_marks_a_conversation_as_read_but_does_not_take_it_over() {
+    let c = Scenario::new("viewer");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia");
+    let target = c.conversation(&org, agent.id, "5511");
+    let viewer = c.signer.token("usr_viewer", TENANT_A, &["viewer"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "read"),
+        &viewer,
+        None,
+    )
+    .await;
+    assert_eq!(read.status, reqwest::StatusCode::OK, "{}", read.text);
+    assert_eq!(read.json["actor_id"], "user:usr_viewer");
+    assert_eq!(
+        c.text(
+            "SELECT actor_id FROM conversation_reads WHERE conversation_id = ?1",
+            &target.id.to_string()
+        )
+        .as_deref(),
+        Some("user:usr_viewer")
+    );
+
+    let takeover = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "takeover"),
+        &viewer,
+        None,
+    )
+    .await;
+    assert_eq!(
+        takeover.status,
+        reqwest::StatusCode::FORBIDDEN,
+        "{}",
+        takeover.text
+    );
+
+    let message = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "messages"),
+        &viewer,
+        Some(human_body("hi", "client-4")),
+    )
+    .await;
+    assert_eq!(
+        message.status,
+        reqwest::StatusCode::FORBIDDEN,
+        "{}",
+        message.text
+    );
+
+    let _ = disable.send(());
+}

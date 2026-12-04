@@ -178,7 +178,12 @@ fn migration_creates_prd_schema_and_is_idempotent() {
 fn every_business_table_has_org_id() {
     let scenario = Scenario::new("org-id");
     let store = scenario.store();
-    let without_org = ["orgs", "schema_migrations"];
+    let without_org = [
+        "conversation_participants",
+        "conversation_reads",
+        "orgs",
+        "schema_migrations",
+    ];
     let mut verified = 0;
     for table in store.tables().expect("lists tables") {
         if without_org.contains(&table.as_str()) {

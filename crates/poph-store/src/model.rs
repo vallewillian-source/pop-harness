@@ -1,8 +1,8 @@
 use poph_types::{
-    ActionActor, AgentId, ClosedBy, ConversationId, DepartmentId, EffectId, EffectState,
-    EventActor, ExecutionId, ExecutionStatus, FileId, FlowId, IntegrationId, KnowledgeGroupId,
-    KnowledgeItemId, MessageId, OrgId, ProductCategoryId, ProductId, RecordEventId,
-    RecordEventKind, RecordId, RecordStatus, RevisionId, StepStatus, TurnId,
+    ActionActor, AgentId, AttachmentId, ClosedBy, ConversationId, DepartmentId, EffectId,
+    EffectState, EventActor, ExecutionId, ExecutionStatus, FileId, FlowId, IntegrationId,
+    KnowledgeGroupId, KnowledgeItemId, MessageId, OrgId, ProductCategoryId, ProductId,
+    RecordEventId, RecordEventKind, RecordId, RecordStatus, RevisionId, StepStatus, TurnId,
 };
 
 use crate::error::{StoreError, TransitionOutcome};
@@ -548,6 +548,64 @@ pub enum HumanResponse {
     Duplicate,
     ConversationClosed,
     ConversationMissing,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct NewHumanMessage<'a> {
+    pub client_message_id: &'a str,
+    pub raw_text: &'a str,
+    pub sent_text: &'a str,
+    pub author_id: &'a str,
+    pub author_name: &'a str,
+    pub attachment_ids: &'a [AttachmentId],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HumanMessage {
+    pub message: Message,
+    pub author_id: String,
+    pub outbox: OutboxItem,
+    pub transferred: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HumanMessageOutcome {
+    Stored(Box<HumanMessage>),
+    Repeated(Box<HumanMessage>),
+    Conflict,
+    ConversationClosed,
+    ConversationMissing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationAssignment {
+    pub assignee_id: Option<String>,
+    pub assigned_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationRead {
+    pub conversation_id: ConversationId,
+    pub actor_id: String,
+    pub last_read_message_id: Option<MessageId>,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgEvent {
+    pub seq: u64,
+    pub org_id: OrgId,
+    pub conversation_id: Option<ConversationId>,
+    pub kind: String,
+    pub payload: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewOrgEvent<'a> {
+    pub conversation_id: Option<ConversationId>,
+    pub kind: &'a str,
+    pub payload: String,
 }
 
 #[derive(Debug, Clone)]

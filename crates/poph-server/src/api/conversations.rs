@@ -8,13 +8,23 @@ use crate::{
 use axum::{
     Json,
     extract::{Path, Query, State, rejection::JsonRejection},
+    http::StatusCode,
+    response::{IntoResponse, Response},
 };
-use poph_store::{ConversationStatus, FilterConversations, OrderConversations};
-use poph_types::{AgentId, ConversationId, DepartmentId, OrgId};
+use poph_store::{
+    ConversationAssignment, ConversationStatus, FilterConversations, HumanMessage,
+    HumanMessageOutcome, NewHumanMessage, OrderConversations,
+};
+use poph_types::{AgentId, AttachmentId, ConversationId, DepartmentId, MessageId, OrgId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use utoipa::ToSchema;
+
+const LIMIT_HUMAN_TEXT_BYTES: usize = 16 * 1024;
+const LIMIT_CLIENT_MESSAGE_ID: usize = 128;
+const LIMIT_AUTHOR_NAME: usize = 100;
+const LIMIT_ATTACHMENT_IDS: usize = 10;
 
 #[derive(Deserialize)]
 pub struct ConversationPath {
@@ -26,6 +36,7 @@ pub struct ConversationPath {
 struct Complements {
     agents: HashMap<AgentId, String>,
     room: HashMap<ConversationId, String>,
+    assignments: HashMap<ConversationId, ConversationAssignment>,
 }
 
 fn complements_of(
@@ -37,16 +48,24 @@ fn complements_of(
     agent_ids.sort();
     agent_ids.dedup();
     let agents = e.store.agents().names(org, &agent_ids)?;
+    let ids: Vec<ConversationId> = conversations.iter().map(|c| c.id).collect();
+    let assignments = e.store.conversations().assignments(org, &ids)?;
     let room = if e.store.matrix().state(org)?.linked {
-        let ids: Vec<ConversationId> = conversations.iter().map(|c| c.id).collect();
         e.store.matrix().rooms_ready(org, &ids)?
     } else {
         HashMap::new()
     };
-    Ok(Complements { agents, room })
+    Ok(Complements {
+        agents,
+        room,
+        assignments,
+    })
 }
 
 fn conversation_json(c: &poph_store::Conversation, complements: &Complements) -> Value {
+    let assignment = complements.assignments.get(&c.id);
+    let assignee_id = assignment.and_then(|assignment| assignment.assignee_id.clone());
+    let assigned_at = assignment.and_then(|assignment| assignment.assigned_at);
     json!({"id":c.id.to_string(), "org_id":c.org_id.to_string(), "agent_id":c.agent_id.to_string(),
       "integration_id":c.integration_id.map(|x| x.to_string()), "channel":c.channel, "external_peer":c.external_peer,
       "status":c.status.as_text(), "target_department_id":c.target_department.map(|x| x.to_string()),
@@ -54,7 +73,13 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
       "last_message_at":c.last_message_at,
       "client_name": c.customer_name.as_deref().filter(|name| !name.trim().is_empty()),
       "agent_name": complements.agents.get(&c.agent_id),
+      "assignee_id": assignee_id,
+      "assigned_at": assigned_at,
       "matrix_room_id": complements.room.get(&c.id)})
+}
+
+fn message_json(m: &poph_store::Message, author_id: Option<&String>) -> Value {
+    json!({"id":m.id.to_string(),"org_id":m.org_id.to_string(),"conversation_id":m.conversation_id.to_string(),"direction":m.direction.as_text(),"role":m.role.as_text(),"origin":m.origin.as_text(),"author_id":author_id,"author_name":m.author_name,"text":m.text,"attachments":serde_json::from_str::<Value>(&m.attachments_json).unwrap_or(Value::Null),"turn_id":m.turn_id.map(|v|v.to_string()),"created_at":m.created_at})
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -189,7 +214,13 @@ pub async fn messages(
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
     e.store.conversations().get(org, id)?;
     let p = q.page()?;
-    let items:Vec<_>=e.store.messages().list(org,id,p)?.iter().map(|m|json!({"id":m.id.to_string(),"org_id":m.org_id.to_string(),"conversation_id":m.conversation_id.to_string(),"direction":m.direction.as_text(),"role":m.role.as_text(),"text":m.text,"attachments":serde_json::from_str::<Value>(&m.attachments_json).unwrap_or(Value::Null),"turn_id":m.turn_id.map(|v|v.to_string()),"created_at":m.created_at})).collect();
+    let messages = e.store.messages().list(org, id, p)?;
+    let ids: Vec<MessageId> = messages.iter().map(|message| message.id).collect();
+    let authors = e.store.messages().authors(org, id, &ids)?;
+    let items: Vec<_> = messages
+        .iter()
+        .map(|m| message_json(m, authors.get(&m.id).and_then(|author| author.as_ref())))
+        .collect();
     let next_cursor = next_cursor(&items, p.limit, |v| {
         v["id"].as_str().unwrap_or_default().to_owned()
     });
@@ -330,4 +361,219 @@ pub async fn transfer(
     )?;
     let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
     Ok(Json(conversation_json(&conversation, &complements)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = HumanMessageBody)]
+pub struct BodyHumanMessage {
+    #[schema(min_length = 1, max_length = 16384)]
+    text: String,
+    #[serde(default)]
+    attachment_ids: Vec<String>,
+    #[schema(min_length = 1, max_length = 128)]
+    client_message_id: String,
+    #[schema(max_length = 100)]
+    author_name: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[schema(as = ConversationReadBody)]
+pub struct BodyConversationRead {
+    #[serde(default, alias = "message_id")]
+    last_read_message_id: Option<String>,
+}
+
+fn display_name(identity: &Identity) -> String {
+    let raw = match identity {
+        Identity::Token { label, .. } => label.as_str(),
+        Identity::External { subject, .. } => subject.as_str(),
+    };
+    clean_display_name(raw)
+}
+
+fn clean_display_name(raw: &str) -> String {
+    let clean: String = raw
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect();
+    let trimmed = clean.trim();
+    if trimmed.is_empty() {
+        return crate::matrix_response::DEFAULT_ATTENDANT_NAME.to_owned();
+    }
+    trimmed.chars().take(LIMIT_AUTHOR_NAME).collect()
+}
+
+fn human_json(
+    e: &ServerState,
+    org: OrgId,
+    human: &HumanMessage,
+    repeated: bool,
+) -> Result<Value, ApiError> {
+    let conversation = e
+        .store
+        .conversations()
+        .get(org, human.message.conversation_id)?;
+    let complements = complements_of(e, org, std::slice::from_ref(&conversation))?;
+    Ok(json!({
+        "message": message_json(&human.message, Some(&human.author_id)),
+        "outbox": {
+            "id": human.outbox.id.to_string(),
+            "turn_id": human.outbox.turn_id.to_string(),
+            "kind": human.outbox.kind,
+            "state": human.outbox.state.as_text(),
+            "created_at": human.outbox.created_at,
+        },
+        "conversation": conversation_json(&conversation, &complements),
+        "transferred": human.transferred,
+        "repeated": repeated,
+    }))
+}
+
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages", tag="conversations", operation_id="conversations_message_human", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body = BodyHumanMessage, responses((status=201, description="Human message stored and the agent paused", body=Value), (status=200, description="Identical repetition of `client_message_id`", body=Value), (status=400, description="Invalid body, empty text or malformed attachment id", body=crate::error::ErrorResponse), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation closed (`conversation_closed`) or repeated key with another content (`idempotency_conflict`)", body=crate::error::ErrorResponse)))]
+pub async fn post_message(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<ConversationPath>,
+    body: Result<Json<BodyHumanMessage>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let org = parse_path_id::<OrgId>(&c.org_id)?;
+    ident.require_org(org)?;
+    let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
+    e.store.conversations().get(org, id)?;
+    let Json(data) = body.map_err(|_| {
+        ApiError::invalid(
+            "invalid JSON body: use {\"text\": ..., \"client_message_id\": ..., \"attachment_ids\": [...]}",
+        )
+    })?;
+    let text = data.text.trim().to_owned();
+    if text.is_empty() {
+        return Err(ApiError::validation("text", "provide the message text"));
+    }
+    if text.len() > LIMIT_HUMAN_TEXT_BYTES {
+        return Err(ApiError::validation(
+            "text",
+            format!("provide at most {LIMIT_HUMAN_TEXT_BYTES} bytes"),
+        ));
+    }
+    let client_message_id = data.client_message_id.trim().to_owned();
+    if client_message_id.is_empty() || client_message_id.chars().count() > LIMIT_CLIENT_MESSAGE_ID {
+        return Err(ApiError::validation(
+            "client_message_id",
+            format!("provide 1 to {LIMIT_CLIENT_MESSAGE_ID} characters"),
+        ));
+    }
+    if data.attachment_ids.len() > LIMIT_ATTACHMENT_IDS {
+        return Err(ApiError::validation(
+            "attachment_ids",
+            format!("provide at most {LIMIT_ATTACHMENT_IDS} attachments"),
+        ));
+    }
+    let attachment_ids = data
+        .attachment_ids
+        .iter()
+        .map(|text| {
+            text.parse::<AttachmentId>()
+                .map_err(|_| ApiError::validation("attachment_ids", "provide attachment ids"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let name = match data.author_name.as_deref().map(str::trim) {
+        Some(name) if !name.is_empty() => clean_display_name(name),
+        _ => display_name(&ident),
+    };
+    let sent_text = crate::matrix_response::queued_text(&name, &text);
+    let outcome = e.store.messages().register_response_human_message(
+        org,
+        id,
+        NewHumanMessage {
+            client_message_id: &client_message_id,
+            raw_text: &text,
+            sent_text: &sent_text,
+            author_id: &ident.actor_id(),
+            author_name: &name,
+            attachment_ids: &attachment_ids,
+        },
+    )?;
+    let (status, human, repeated) = match outcome {
+        HumanMessageOutcome::Stored(human) => (StatusCode::CREATED, human, false),
+        HumanMessageOutcome::Repeated(human) => (StatusCode::OK, human, true),
+        HumanMessageOutcome::Conflict => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "idempotency_conflict",
+                "this client_message_id was already used for another content",
+            ));
+        }
+        HumanMessageOutcome::ConversationClosed => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "conversation_closed",
+                format!("conversation `{id}` is closed: it does not take a human message"),
+            ));
+        }
+        HumanMessageOutcome::ConversationMissing => {
+            return Err(ApiError::not_found("conversation", &id.to_string()));
+        }
+    };
+    let payload = human_json(&e, org, &human, repeated)?;
+    Ok((status, Json(payload)).into_response())
+}
+
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/takeover", tag="conversations", operation_id="conversations_takeover", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversation taken over: transferred and assigned to the actor", body=Value), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation closed (`conversation_closed`)", body=crate::error::ErrorResponse)))]
+pub async fn takeover(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<ConversationPath>,
+) -> Result<Json<Value>, ApiError> {
+    let org = parse_path_id::<OrgId>(&c.org_id)?;
+    ident.require_org(org)?;
+    let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
+    let conversation = e
+        .store
+        .conversations()
+        .takeover_audited(org, id, ident.actor_id())?;
+    let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
+    Ok(Json(conversation_json(&conversation, &complements)))
+}
+
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/handback", tag="conversations", operation_id="conversations_handback", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversation handed back: open and without an assignee", body=Value), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation closed (`conversation_closed`)", body=crate::error::ErrorResponse)))]
+pub async fn handback(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<ConversationPath>,
+) -> Result<Json<Value>, ApiError> {
+    let org = parse_path_id::<OrgId>(&c.org_id)?;
+    ident.require_org(org)?;
+    let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
+    let conversation = e
+        .store
+        .conversations()
+        .handback_audited(org, id, ident.actor_id())?;
+    let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
+    Ok(Json(conversation_json(&conversation, &complements)))
+}
+
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/read", tag="conversations", operation_id="conversations_read", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body = BodyConversationRead, responses((status=200, description="Personal read marker stored (an empty body marks the whole conversation)", body=Value), (status=400, description="Malformed message id", body=crate::error::ErrorResponse), (status=404, description="Conversation or message not found in the org", body=crate::error::ErrorResponse)))]
+pub async fn read(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<ConversationPath>,
+    body: Option<Json<BodyConversationRead>>,
+) -> Result<Json<Value>, ApiError> {
+    let org = parse_path_id::<OrgId>(&c.org_id)?;
+    ident.require_org(org)?;
+    let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
+    let last_read_message_id = match body.and_then(|Json(data)| data.last_read_message_id) {
+        Some(text) => Some(parse_path_id::<MessageId>(text.trim())?),
+        None => None,
+    };
+    let read =
+        e.store
+            .conversations()
+            .mark_read(org, id, ident.actor_id(), last_read_message_id)?;
+    Ok(Json(json!({
+        "conversation_id": read.conversation_id.to_string(),
+        "actor_id": read.actor_id,
+        "last_read_message_id": read.last_read_message_id.map(|id| id.to_string()),
+        "updated_at": read.updated_at,
+    })))
 }

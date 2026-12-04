@@ -16,6 +16,8 @@
     "last_message_at": null,
     "client_name": null,
     "agent_name": "Ana",
+    "assignee_id": null,
+    "assigned_at": null,
     "matrix_room_id": null
   }
 }

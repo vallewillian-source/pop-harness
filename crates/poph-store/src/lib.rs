@@ -222,6 +222,10 @@ impl Store {
         Orgs(self)
     }
 
+    pub fn org_events(&self) -> OrgEvents<'_> {
+        OrgEvents(self)
+    }
+
     pub fn tokens(&self) -> Tokens<'_> {
         Tokens(self)
     }

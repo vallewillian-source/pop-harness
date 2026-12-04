@@ -2,6 +2,14 @@ use crate::{auth::Identity, error::ApiError, state::ServerState};
 use poph_store::NewAuditEntry;
 use poph_types::OrgId;
 
+pub(super) fn actor_kind(identity: &Identity) -> &'static str {
+    if identity.is_external() {
+        "human"
+    } else {
+        "admin_token"
+    }
+}
+
 pub(super) fn register(
     state: &ServerState,
     identity: &Identity,
@@ -13,7 +21,7 @@ pub(super) fn register(
     state.store.audit().register(
         org,
         NewAuditEntry {
-            actor_kind: "admin_token".into(),
+            actor_kind: actor_kind(identity).into(),
             actor_id: Some(identity.actor_id()),
             action: action.into(),
             entity: entity.into(),
