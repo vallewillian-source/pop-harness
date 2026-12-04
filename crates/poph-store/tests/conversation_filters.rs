@@ -399,6 +399,7 @@ fn last_activity_filter_brings_only_stalled_conversations_of_org() {
         status: Some(ConversationStatus::Open),
         external_peer: None,
         last_activity_before: Some(second.created_at + 1),
+        ..Default::default()
     };
     assert_eq!(c.list(org.id, &open_stalled), vec![first.id, second.id]);
 

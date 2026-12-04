@@ -246,6 +246,10 @@ impl Store {
         Departments(self)
     }
 
+    pub fn department_memberships(&self) -> DepartmentMemberships<'_> {
+        DepartmentMemberships(self)
+    }
+
     pub fn agents(&self) -> Agents<'_> {
         Agents(self)
     }

@@ -13,6 +13,7 @@ mod cart;
 mod cases;
 mod categories;
 mod conversations;
+mod department_memberships;
 mod departments;
 mod effects;
 mod executions;
@@ -47,9 +48,10 @@ pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};
 pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};
 pub use categories::Categories;
 pub use conversations::{
-    Conversations, FilterConversations, LIMIT_NAME_CLIENT, OrderConversations,
-    normalise_name_client,
+    ConversationVisibility, Conversations, FilterConversations, LIMIT_NAME_CLIENT,
+    OrderConversations, normalise_name_client,
 };
+pub use department_memberships::{DepartmentMembers, DepartmentMemberships};
 pub use departments::Departments;
 pub use effects::Effects;
 pub use executions::{Executions, LIMIT_EXECUTIONS};

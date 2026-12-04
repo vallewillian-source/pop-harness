@@ -1,3 +1,4 @@
+use super::members::{ActorVisibility, Authority, visibility_of};
 use super::orgs::OrgPath;
 use super::{ListJson, PageQuery, next_cursor};
 use crate::{
@@ -25,6 +26,7 @@ const LIMIT_HUMAN_TEXT_BYTES: usize = 16 * 1024;
 const LIMIT_CLIENT_MESSAGE_ID: usize = 128;
 const LIMIT_AUTHOR_NAME: usize = 100;
 const LIMIT_ATTACHMENT_IDS: usize = 10;
+const LIMIT_SEARCH_TEXT: usize = 200;
 
 #[derive(Deserialize)]
 pub struct ConversationPath {
@@ -62,6 +64,35 @@ fn complements_of(
     })
 }
 
+fn require_visible(
+    e: &ServerState,
+    org: OrgId,
+    visibility: &ActorVisibility,
+    conversation: &poph_store::Conversation,
+) -> Result<(), ApiError> {
+    if visibility.authority != Authority::Operator {
+        return Ok(());
+    }
+    if visibility.sees_department(conversation.target_department) {
+        return Ok(());
+    }
+    let assignments = e
+        .store
+        .conversations()
+        .assignments(org, std::slice::from_ref(&conversation.id))?;
+    let assigned = assignments
+        .get(&conversation.id)
+        .and_then(|assignment| assignment.assignee_id.as_deref())
+        == Some(visibility.actor_id.as_str());
+    if assigned {
+        return Ok(());
+    }
+    Err(ApiError::not_found(
+        "conversation",
+        &conversation.id.to_string(),
+    ))
+}
+
 fn conversation_json(c: &poph_store::Conversation, complements: &Complements) -> Value {
     let assignment = complements.assignments.get(&c.id);
     let assignee_id = assignment.and_then(|assignment| assignment.assignee_id.clone());
@@ -90,9 +121,27 @@ pub struct ConversationsQuery {
     status: Option<String>,
     sort: Option<String>,
     last_activity_before: Option<String>,
+    assignee: Option<String>,
+    unassigned: Option<bool>,
+    department: Option<String>,
+    channel: Option<String>,
+    q: Option<String>,
+    unread: Option<bool>,
+    queue: Option<bool>,
 }
 
-fn query_filter(q: &ConversationsQuery) -> Result<FilterConversations, ApiError> {
+fn required_text(value: &Option<String>, field: &str) -> Result<Option<String>, ApiError> {
+    match value.as_deref().map(str::trim) {
+        None => Ok(None),
+        Some("") => Err(ApiError::validation(
+            field,
+            format!("provide a non-empty `{field}`"),
+        )),
+        Some(text) => Ok(Some(text.to_owned())),
+    }
+}
+
+fn query_filter(q: &ConversationsQuery, actor: &str) -> Result<FilterConversations, ApiError> {
     let status = match q.status.as_deref() {
         None => None,
         Some("open") => Some(ConversationStatus::Open),
@@ -124,10 +173,44 @@ fn query_filter(q: &ConversationsQuery) -> Result<FilterConversations, ApiError>
             )
         })?),
     };
+    let unassigned = q.unassigned.unwrap_or(false);
+    let assignee = required_text(&q.assignee, "assignee")?
+        .map(|text| if text == "me" { actor.to_owned() } else { text });
+    if unassigned && assignee.is_some() {
+        return Err(ApiError::invalid(
+            "assignee and unassigned=true cannot be combined",
+        ));
+    }
+    let department = match required_text(&q.department, "department")? {
+        Some(text) => Some(
+            text.parse::<DepartmentId>()
+                .map_err(|_| ApiError::validation("department", "provide a department id"))?,
+        ),
+        None => None,
+    };
+    let channel = required_text(&q.channel, "channel")?;
+    let search = match required_text(&q.q, "q")? {
+        Some(text) if text.chars().count() > LIMIT_SEARCH_TEXT => {
+            return Err(ApiError::validation(
+                "q",
+                format!("provide at most {LIMIT_SEARCH_TEXT} characters"),
+            ));
+        }
+        Some(text) => Some(text),
+        None => None,
+    };
     Ok(FilterConversations {
         status,
         external_peer,
         last_activity_before,
+        assignee,
+        unassigned,
+        department,
+        channel,
+        search,
+        unread_by: q.unread.unwrap_or(false).then(|| actor.to_owned()),
+        queue: q.queue.unwrap_or(false),
+        visibility: None,
     })
 }
 
@@ -141,7 +224,7 @@ fn query_order(q: &ConversationsQuery) -> Result<OrderConversations, ApiError> {
     }
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query), ("last_activity_before"=Option<i64>, Query)), responses((status=200, description="Conversations", body=ListJson<Value>), (status=400, description="Invalid parameter", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query), ("last_activity_before"=Option<i64>, Query), ("assignee"=Option<String>, Query), ("unassigned"=Option<bool>, Query), ("department"=Option<String>, Query), ("channel"=Option<String>, Query), ("q"=Option<String>, Query), ("unread"=Option<bool>, Query), ("queue"=Option<bool>, Query)), responses((status=200, description="Conversations", body=ListJson<Value>), (status=400, description="Invalid parameter", body=crate::error::ErrorResponse)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -150,7 +233,9 @@ pub async fn list(
 ) -> Result<Json<ListJson<Value>>, ApiError> {
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
-    let filter = query_filter(&q)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    let mut filter = query_filter(&q, &ident.actor_id())?;
+    filter.visibility = visibility.restriction();
     let order = query_order(&q)?;
     let (conversations, next_page) = match order {
         OrderConversations::Id => {
@@ -199,6 +284,8 @@ pub async fn show(
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
     let conversation = e.store.conversations().get(org, id)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    require_visible(&e, org, &visibility, &conversation)?;
     let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
@@ -212,7 +299,9 @@ pub async fn messages(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
-    e.store.conversations().get(org, id)?;
+    let conversation = e.store.conversations().get(org, id)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    require_visible(&e, org, &visibility, &conversation)?;
     let p = q.page()?;
     let messages = e.store.messages().list(org, id, p)?;
     let ids: Vec<MessageId> = messages.iter().map(|message| message.id).collect();
@@ -236,7 +325,9 @@ pub async fn turns(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
-    e.store.conversations().get(org, id)?;
+    let conversation = e.store.conversations().get(org, id)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    require_visible(&e, org, &visibility, &conversation)?;
     let p = q.page()?;
     let items: Vec<_> = e
         .store
@@ -439,7 +530,9 @@ pub async fn post_message(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
-    e.store.conversations().get(org, id)?;
+    let conversation = e.store.conversations().get(org, id)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    require_visible(&e, org, &visibility, &conversation)?;
     let Json(data) = body.map_err(|_| {
         ApiError::invalid(
             "invalid JSON body: use {\"text\": ..., \"client_message_id\": ..., \"attachment_ids\": [...]}",
@@ -527,6 +620,9 @@ pub async fn takeover(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
+    let visible = e.store.conversations().get(org, id)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    require_visible(&e, org, &visibility, &visible)?;
     let conversation = e
         .store
         .conversations()
@@ -544,6 +640,9 @@ pub async fn handback(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
+    let visible = e.store.conversations().get(org, id)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    require_visible(&e, org, &visibility, &visible)?;
     let conversation = e
         .store
         .conversations()
@@ -562,6 +661,9 @@ pub async fn read(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
+    let conversation = e.store.conversations().get(org, id)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    require_visible(&e, org, &visibility, &conversation)?;
     let last_read_message_id = match body.and_then(|Json(data)| data.last_read_message_id) {
         Some(text) => Some(parse_path_id::<MessageId>(text.trim())?),
         None => None,
@@ -576,4 +678,113 @@ pub async fn read(
         "last_read_message_id": read.last_read_message_id.map(|id| id.to_string()),
         "updated_at": read.updated_at,
     })))
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[schema(as = ConversationAssignmentBody)]
+pub struct BodyAssignment {
+    #[serde(default)]
+    actor_id: Option<String>,
+}
+
+fn current_assignee(
+    e: &ServerState,
+    org: OrgId,
+    id: ConversationId,
+) -> Result<Option<String>, ApiError> {
+    let assignments = e
+        .store
+        .conversations()
+        .assignments(org, std::slice::from_ref(&id))?;
+    Ok(assignments
+        .get(&id)
+        .and_then(|assignment| assignment.assignee_id.clone()))
+}
+
+fn check_operator_assignment(
+    assignee: &Option<String>,
+    conversation: &poph_store::Conversation,
+    visibility: &ActorVisibility,
+    current: Option<String>,
+) -> Result<(), ApiError> {
+    match assignee {
+        Some(target) if *target == visibility.actor_id => {
+            let department = conversation.target_department.ok_or_else(|| {
+                ApiError::forbidden(
+                    "an operator self-assigns only a conversation of a department they belong to",
+                )
+            })?;
+            if visibility.sees_department(Some(department)) {
+                return Ok(());
+            }
+            Err(ApiError::forbidden(
+                "an operator self-assigns only a conversation of a department they belong to",
+            ))
+        }
+        Some(_) => Err(ApiError::forbidden(
+            "an operator assigns a conversation only to themselves",
+        )),
+        None => match current.as_deref() {
+            None => Ok(()),
+            Some(assignee) if assignee == visibility.actor_id => Ok(()),
+            Some(_) => Err(ApiError::forbidden(
+                "an operator releases only a conversation assigned to themselves",
+            )),
+        },
+    }
+}
+
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/assign", tag="conversations", operation_id="conversations_assign", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body = BodyAssignment, responses((status=200, description="Conversation assigned or released", body=Value), (status=400, description="Invalid body or actor id", body=crate::error::ErrorResponse), (status=403, description="The identity may not assign this conversation", body=crate::error::ErrorResponse), (status=404, description="Conversation not found in the org or outside the actor visibility", body=crate::error::ErrorResponse), (status=409, description="Conversation closed (`conversation_closed`)", body=crate::error::ErrorResponse)))]
+pub async fn assign(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<ConversationPath>,
+    body: Result<Json<BodyAssignment>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let org = parse_path_id::<OrgId>(&c.org_id)?;
+    ident.require_org(org)?;
+    let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
+    let conversation = e.store.conversations().get(org, id)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    require_visible(&e, org, &visibility, &conversation)?;
+    let Json(data) = body.map_err(|_| {
+        ApiError::invalid(
+            "invalid JSON body: use {\"actor_id\": \"user:...\"} or {\"actor_id\": null}",
+        )
+    })?;
+    let assignee = match data.actor_id.as_deref().map(str::trim) {
+        Some("") => {
+            return Err(ApiError::validation(
+                "actor_id",
+                "provide an actor id or null",
+            ));
+        }
+        Some(text) if text.chars().count() > super::members::LIMIT_ACTOR_ID => {
+            return Err(ApiError::validation(
+                "actor_id",
+                format!(
+                    "provide at most {} characters",
+                    super::members::LIMIT_ACTOR_ID
+                ),
+            ));
+        }
+        Some(text) => Some(text.to_owned()),
+        None => None,
+    };
+    match visibility.authority {
+        Authority::Manager => {}
+        Authority::Operator => {
+            let current = current_assignee(&e, org, id)?;
+            check_operator_assignment(&assignee, &conversation, &visibility, current)?;
+        }
+        Authority::Viewer => {
+            return Err(ApiError::forbidden("a viewer only reads"));
+        }
+    }
+    let conversation =
+        e.store
+            .conversations()
+            .assign_audited(org, id, assignee, ident.actor_id())?;
+    let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
+    Ok(Json(conversation_json(&conversation, &complements)))
 }

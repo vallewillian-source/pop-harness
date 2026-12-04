@@ -83,6 +83,20 @@ pub struct FilterConversations {
     pub status: Option<ConversationStatus>,
     pub external_peer: Option<String>,
     pub last_activity_before: Option<i64>,
+    pub assignee: Option<String>,
+    pub unassigned: bool,
+    pub department: Option<DepartmentId>,
+    pub channel: Option<String>,
+    pub search: Option<String>,
+    pub unread_by: Option<String>,
+    pub queue: bool,
+    pub visibility: Option<ConversationVisibility>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationVisibility {
+    pub actor_id: String,
+    pub departments: Vec<DepartmentId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -128,6 +142,70 @@ fn build_listing(
             "COALESCE(last_message_at, created_at) < ?{}",
             values.len()
         ));
+    }
+    if let Some(assignee) = &filter.assignee {
+        values.push(ValueSql::Text(assignee.clone()));
+        conditions.push(format!("assignee_id = ?{}", values.len()));
+    }
+    if filter.unassigned {
+        conditions.push("assignee_id IS NULL".to_owned());
+    }
+    if let Some(department) = filter.department {
+        values.push(ValueSql::Text(department.to_string()));
+        conditions.push(format!("target_department_id = ?{}", values.len()));
+    }
+    if let Some(channel) = &filter.channel {
+        values.push(ValueSql::Text(channel.clone()));
+        conditions.push(format!("channel = ?{}", values.len()));
+    }
+    if let Some(text) = &filter.search {
+        values.push(ValueSql::Text(text.to_lowercase()));
+        let position = values.len();
+        conditions.push(format!(
+            "(instr(lower(COALESCE(client_name, '')), ?{position}) > 0
+              OR instr(lower(COALESCE(external_peer, '')), ?{position}) > 0
+              OR instr(lower(COALESCE(summary, '')), ?{position}) > 0)"
+        ));
+    }
+    if filter.queue {
+        conditions.push("status = 'transferred'".to_owned());
+        conditions.push("assignee_id IS NULL".to_owned());
+        conditions.push("target_department_id IS NOT NULL".to_owned());
+    }
+    if let Some(actor) = &filter.unread_by {
+        values.push(ValueSql::Text(actor.clone()));
+        let position = values.len();
+        conditions.push(format!(
+            "EXISTS (
+                SELECT 1 FROM messages m
+                 WHERE m.org_id = conversations.org_id
+                   AND m.conversation_id = conversations.id
+                   AND (m.author_id IS NULL OR m.author_id <> ?{position})
+                   AND m.id > COALESCE((
+                       SELECT COALESCE(r.last_read_message_id, '~')
+                         FROM conversation_reads r
+                        WHERE r.conversation_id = conversations.id
+                          AND r.actor_id = ?{position}
+                   ), '')
+             )"
+        ));
+    }
+    if let Some(visibility) = &filter.visibility {
+        values.push(ValueSql::Text(visibility.actor_id.clone()));
+        let position = values.len();
+        if visibility.departments.is_empty() {
+            conditions.push(format!("assignee_id = ?{position}"));
+        } else {
+            let mut marks = Vec::with_capacity(visibility.departments.len());
+            for department in &visibility.departments {
+                values.push(ValueSql::Text(department.to_string()));
+                marks.push(format!("?{}", values.len()));
+            }
+            conditions.push(format!(
+                "(assignee_id = ?{position} OR target_department_id IN ({}))",
+                marks.join(", ")
+            ));
+        }
     }
     let ordenacao = match order {
         OrderConversations::Id => {
@@ -304,6 +382,89 @@ impl Conversations<'_> {
                 ],
             )
             .map_err(StoreError::from)?;
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_CONVERSATION_UPDATED,
+                &event_detail,
+                now,
+            )?;
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_ASSIGNMENT_CHANGED,
+                &event_detail,
+                now,
+            )?;
+            Ok(())
+        })?;
+        self.get(org, id)
+    }
+
+    pub fn assign_audited(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        assignee: Option<String>,
+        actor: String,
+    ) -> TransitionOutcome<Conversation> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let now = self.0.now();
+        let audit_id = poph_types::AuditId::generate().to_string();
+        let closed = ConversationStatus::Closed.as_text();
+        let assigned_at = assignee.as_ref().map(|_| now);
+        let for_write = assignee.clone();
+        self.0.write(move |conn| {
+            let current: Option<(String, Option<String>)> = conn
+                .query_row(
+                    "SELECT status, assignee_id FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    params![text_org, text_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some((status, previous)) = current else {
+                return super::require::<()>(None, "conversation", &text_id);
+            };
+            if status == closed {
+                return Err(StoreError::Domain(
+                    poph_types::DomainError::ConversationClosed {
+                        id: text_id.clone(),
+                    },
+                ));
+            }
+            conn.execute(
+                "UPDATE conversations
+                    SET assignee_id = ?3, assigned_at = ?4,
+                        version = version + 1, updated_at = ?5
+                  WHERE org_id = ?1 AND id = ?2",
+                params![text_org, text_id, assignee.as_deref(), assigned_at, now],
+            )
+            .map_err(StoreError::from)?;
+            let audit_detail = serde_json::json!({
+                "assignee_id": &for_write,
+                "previous_assignee_id": &previous,
+            })
+            .to_string();
+            conn.execute(
+                "INSERT INTO audit_log
+                    (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
+                     created_at)
+                 VALUES (?1, ?2, 'human', ?3, 'assign', 'conversation', ?4, ?5, ?6)",
+                params![audit_id, text_org, actor, text_id, audit_detail, now],
+            )
+            .map_err(StoreError::from)?;
+            let event_detail = serde_json::json!({
+                "conversation_id": &text_id,
+                "status": status,
+                "assignee_id": &for_write,
+                "assigned_at": assigned_at,
+                "actor_id": &actor,
+            })
+            .to_string();
             write_org_event(
                 conn,
                 &text_org,
@@ -604,14 +765,14 @@ impl Conversations<'_> {
                     &department.to_string(),
                 )?;
             }
-            let situation: Option<(String, bool)> = conn
+            let situation: Option<(String, bool, Option<String>)> = conn
                 .query_row(
-                    "SELECT status, channel = 'site' FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    "SELECT status, channel = 'site', assignee_id FROM conversations WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .optional()?;
-            let Some((situation, is_site)) = situation else {
+            let Some((situation, is_site, previous_assignee)) = situation else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
             if is_site {
@@ -633,6 +794,8 @@ impl Conversations<'_> {
                 "UPDATE conversations
                     SET status = 'transferred',
                         target_department_id = COALESCE(?3, target_department_id),
+                        assignee_id = NULL,
+                        assigned_at = NULL,
                         version = version + 1,
                         updated_at = ?4
                   WHERE org_id = ?1 AND id = ?2",
@@ -645,6 +808,23 @@ impl Conversations<'_> {
             )?;
             if changed == 0 {
                 return super::require::<()>(None, "conversation", &text_id);
+            }
+            if previous_assignee.is_some() {
+                let event_detail = serde_json::json!({
+                    "conversation_id": &text_id,
+                    "status": "transferred",
+                    "assignee_id": null,
+                    "actor_id": &actor_id,
+                })
+                .to_string();
+                write_org_event(
+                    conn,
+                    &text_org,
+                    Some(&text_id),
+                    EVENT_ASSIGNMENT_CHANGED,
+                    &event_detail,
+                    now,
+                )?;
             }
             conn.execute(
                 "INSERT INTO audit_log

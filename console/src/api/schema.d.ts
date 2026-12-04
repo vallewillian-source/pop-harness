@@ -5102,6 +5102,13 @@ export interface operations {
                 status?: string;
                 sort?: string;
                 last_activity_before?: number;
+                assignee?: string;
+                unassigned?: boolean;
+                department?: string;
+                channel?: string;
+                q?: string;
+                unread?: boolean;
+                queue?: boolean;
             };
             header?: never;
             path: {
