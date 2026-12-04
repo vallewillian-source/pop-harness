@@ -652,6 +652,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/ui-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["assistant_turn_ui_results"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/backup": {
         parameters: {
             query?: never;
@@ -1783,6 +1799,12 @@ export interface components {
         };
         AssistantThreadData: {
             title?: string | null;
+        };
+        AssistantUiResultData: {
+            call_id: string;
+            error?: unknown;
+            outcome: string;
+            snapshot_diff?: string | null;
         };
         /** @description Category in the API response. */
         CategoryJson: {
@@ -4750,6 +4772,60 @@ export interface operations {
             };
             /** @description Turn outside the caller or assistant disabled */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assistant_turn_ui_results: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantUiResultData"];
+            };
+        };
+        responses: {
+            /** @description Client call result accepted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Turn outside the caller or assistant disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown call, ended turn or call limit */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid outcome */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

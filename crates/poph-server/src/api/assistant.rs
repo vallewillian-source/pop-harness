@@ -694,6 +694,14 @@ pub async fn ui_results(
     )
     .map_err(client_error)?;
     let _ = body.error;
+    super::audit::register(
+        &state,
+        &identity,
+        Some(org),
+        "assistant_ui_result",
+        "turn",
+        turn_id.to_string(),
+    )?;
     Ok(Json(result))
 }
 

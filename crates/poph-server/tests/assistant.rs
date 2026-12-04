@@ -299,6 +299,11 @@ async fn disabled_assistant_answers_404_on_every_route() {
             Some(json!({ "text": "hello", "client_message_id": CLIENT_MESSAGE_ID })),
         ),
         (Method::POST, format!("/turns/{turn}/cancel"), None),
+        (
+            Method::POST,
+            format!("/turns/{turn}/ui-results"),
+            Some(json!({ "call_id": "call-1", "outcome": "ok" })),
+        ),
     ];
     for (method, path, body) in cases {
         let (status, error) = c.request(method, &path, TOKEN_GLOBAL, body, Some(1)).await;

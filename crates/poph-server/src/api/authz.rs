@@ -79,6 +79,10 @@ fn is_personal_read_route(method: &str, path: &str) -> bool {
         segments.as_slice(),
         ["admin", "v1", "orgs", org, "assistant", "turns", turn, "cancel"]
             if !org.is_empty() && !turn.is_empty()
+    ) || matches!(
+        segments.as_slice(),
+        ["admin", "v1", "orgs", org, "assistant", "turns", turn, "ui-results"]
+            if !org.is_empty() && !turn.is_empty()
     )
 }
 
@@ -220,6 +224,10 @@ mod tests {
         );
         assert_eq!(
             required_level("POST", "/admin/v1/orgs/abc/assistant/turns/t1/cancel"),
+            AuthLevel::Read
+        );
+        assert_eq!(
+            required_level("POST", "/admin/v1/orgs/abc/assistant/turns/t1/ui-results"),
             AuthLevel::Read
         );
         assert_eq!(
