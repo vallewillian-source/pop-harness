@@ -24,3 +24,4 @@
 25|0025_org_external_tenant
 26|0026_english_columns
 27|0027_inbox
+28|0028_assistant

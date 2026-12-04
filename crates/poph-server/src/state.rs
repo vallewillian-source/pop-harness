@@ -11,7 +11,7 @@ use poph_files::FileConfig;
 use poph_flows::{Compiled, Ir, Limits, LoadFailure, RevisionCache, RevisionKey, compile};
 use poph_store::Store;
 use poph_types::config::{AuthMode, ExternalAuthConfig};
-use poph_types::{BaseMetrics, ConversationId, HarnessConfig, OrgId, Registry};
+use poph_types::{BaseMetrics, ConversationId, HarnessConfig, OrgId, Registry, Secret};
 
 use crate::auth_external::{ExternalAuthConfig as ExternalVerifierConfig, ExternalJwtVerifier};
 use crate::cipher::CipherKey;
@@ -84,12 +84,26 @@ pub struct ServerState {
     pub flow_cache: Arc<RevisionCache>,
     pub http_effects: Arc<HttpEffectRegistry>,
     pub push: Option<Arc<crate::push_service::PushService>>,
+    pub media_signing_key: Option<Arc<Secret>>,
     flow_metrics: Option<Arc<FlowMetrics>>,
     cluster: Arc<RwLock<LiveCluster>>,
     seen_nonces: Arc<Mutex<HashMap<String, Instant>>>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
+
+pub const MEDIA_SIGNING_KEY_VAR: &str = "POPH_MEDIA_SIGNING_KEY";
+
+static WARN_MEDIA_SIGNING: std::sync::Once = std::sync::Once::new();
+
+fn media_signing_key() -> Option<Arc<Secret>> {
+    let value = std::env::var(MEDIA_SIGNING_KEY_VAR).ok()?;
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    Some(Arc::new(Secret::new(value.to_owned())))
+}
 
 fn build_external_verifier(
     config: Option<&ExternalAuthConfig>,
@@ -169,6 +183,14 @@ impl ServerState {
                 None
             }
         };
+        let media_signing_key = media_signing_key();
+        if media_signing_key.is_none() {
+            WARN_MEDIA_SIGNING.call_once(|| {
+                tracing::warn!(
+                    "`{MEDIA_SIGNING_KEY_VAR}` is not set: signed conversation attachment URLs are disabled"
+                );
+            });
+        }
         Ok(Self {
             store,
             config: Arc::new(config),
@@ -202,6 +224,7 @@ impl ServerState {
             flow_cache,
             http_effects,
             push,
+            media_signing_key,
             flow_metrics,
         })
     }
@@ -292,6 +315,11 @@ impl ServerState {
 
     pub fn with_cluster(mut self, cluster: LiveCluster) -> Self {
         self.cluster = Arc::new(RwLock::new(cluster));
+        self
+    }
+
+    pub fn with_media_signing_key(mut self, key: Secret) -> Self {
+        self.media_signing_key = Some(Arc::new(key));
         self
     }
 

@@ -4,9 +4,9 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
-    ConversationStatus, Direction, HumanMessage, HumanMessageOutcome, HumanRecording,
-    HumanResponse, HumanResponseWithFile, Message, NewChannelAttachment, NewHumanMessage,
-    NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page, Role,
+    AttachmentRecord, ConversationStatus, Direction, HumanMessage, HumanMessageOutcome,
+    HumanRecording, HumanResponse, HumanResponseWithFile, Message, NewChannelAttachment,
+    NewHumanMessage, NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page, Role,
 };
 use crate::repos::boxes::{COLUMNS_OUTPUT, new_output_item, output_row};
 use crate::repos::org_events::{
@@ -864,6 +864,31 @@ impl Messages<'_> {
         super::require(found, "message", &id.to_string())
     }
 
+    pub fn attachment_of_conversation(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+        attachment: AttachmentId,
+    ) -> TransitionOutcome<Option<AttachmentRecord>> {
+        let text_org = org.to_string();
+        let text_conversation = conversation.to_string();
+        let text_attachment = attachment.to_string();
+        self.0.read(move |conn| {
+            conn.query_row(
+                "SELECT a.id, a.message_id, a.name, a.mime, a.size_bytes, a.sha256, a.blob_path,
+                        a.extraction_status, a.extracted_text
+                   FROM attachments a
+                   JOIN messages m ON m.id = a.message_id
+                  WHERE a.org_id = ?1 AND m.org_id = ?1
+                    AND m.conversation_id = ?2 AND a.id = ?3",
+                params![text_org, text_conversation, text_attachment],
+                attachment_row,
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })
+    }
+
     pub fn had_messages_before(
         &self,
         org: OrgId,
@@ -1079,5 +1104,19 @@ pub(crate) fn row(row: &Row<'_>) -> rusqlite::Result<Message> {
         external_id: row.get(7)?,
         turn_id: id_optional::<TurnId>(row, 8)?,
         created_at: row.get(9)?,
+    })
+}
+
+fn attachment_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
+    Ok(AttachmentRecord {
+        id: column_id(row, 0)?,
+        message_id: column_id(row, 1)?,
+        name: row.get(2)?,
+        mime: row.get(3)?,
+        size_bytes: row.get::<_, i64>(4)?.max(0) as u64,
+        sha256: row.get(5)?,
+        blob_path: row.get(6)?,
+        extraction_status: row.get(7)?,
+        extracted_text: row.get(8)?,
     })
 }

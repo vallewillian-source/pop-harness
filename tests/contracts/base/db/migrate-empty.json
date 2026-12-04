@@ -104,11 +104,15 @@
       {
         "nome": "0027_inbox",
         "versao": 27
+      },
+      {
+        "nome": "0028_assistant",
+        "versao": 28
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 27,
+    "version_after": 28,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

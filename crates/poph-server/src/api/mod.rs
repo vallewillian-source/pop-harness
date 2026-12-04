@@ -2,7 +2,7 @@ mod adapter_chat;
 mod agent_flows;
 mod agents;
 mod analytics;
-mod assistant;
+pub mod assistant;
 mod attachments;
 mod audit;
 mod authz;
@@ -361,8 +361,8 @@ pub fn router(state: ServerState) -> Router {
             "/admin/v1/orgs/{org_id}/matrix/spaces/{department_id}",
             axum::routing::delete(matrix::disable_space),
         )
-        .merge(adapter_chat::routes())
         .merge(assistant::routes())
+        .merge(adapter_chat::routes())
         .merge(site_chat::routes())
         .merge(attachments::routes())
         .merge(internal_chat::routes())
@@ -513,6 +513,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         conversations::takeover,
         conversations::handback,
         conversations::read,
+        attachments::content,
         org_events::events,
         conversations::turns,
         conversations::reopen,
@@ -540,6 +541,14 @@ pub fn document() -> utoipa::openapi::OpenApi {
         test_chat::reopen,
         test_chat::send_message,
         test_chat::attachment_content,
+        assistant::create,
+        assistant::list,
+        assistant::show,
+        assistant::update,
+        assistant::delete,
+        assistant::send_message,
+        assistant::cancel,
+        assistant::ui_results,
         products::create,
         products::update,
         products::delete,
@@ -603,6 +612,10 @@ pub fn document() -> utoipa::openapi::OpenApi {
         library::FileJson,
         pagination::ListJson<library::FileJson>,
         test_chat::TestMessageData,
+        assistant::CreateThreadBody,
+        assistant::UpdateThreadBody,
+        assistant::MessageBody,
+        assistant::UiResultBody,
         site_chat::CreateBody,
         site_chat::MessageBody,
         adapter_chat::CreateBody,
@@ -635,6 +648,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         (name = "categories", description = "Product categories"),
         (name = "departments", description = "Departments"),
         (name = "test-chat", description = "Console test chat (SSE and attachments)"),
+        (name = "assistant", description = "Private console assistant threads, message stream and cancellation"),
         (name = "operation", description = "Health, metrics and contract"),
         (name = "backup", description = "Export and import the organization in a single file"),
         (name = "cluster", description = "Static routing between instances (cluster.toml)"),

@@ -475,6 +475,14 @@ Columns:
 | Test chat | POST | `/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages` | exception: the CLI has no test chat command | n/a | yes | yes |
 | Test chat | POST | `/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/reopen` | exception: the CLI has no test chat command | yes | yes | yes |
 | Test chat | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content` | exception: the CLI has no test chat command | n/a | n/a | yes |
+| Assistant | GET | `/admin/v1/orgs/{org_id}/assistant/threads` | exception: the CLI has no assistant command | n/a | n/a | yes |
+| Assistant | POST | `/admin/v1/orgs/{org_id}/assistant/threads` | exception: the CLI has no assistant command | n/a | yes | yes |
+| Assistant | GET | `/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}` | exception: the CLI has no assistant command | n/a | n/a | yes |
+| Assistant | PATCH | `/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}` | exception: the CLI has no assistant command | yes | yes | yes |
+| Assistant | DELETE | `/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}` | exception: the CLI has no assistant command | n/a | yes | yes |
+| Assistant | POST | `/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/messages` | exception: the CLI has no assistant command | n/a | yes | yes |
+| Assistant | POST | `/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/cancel` | exception: the CLI has no assistant command | n/a | yes | yes |
+| Assistant | POST | `/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/ui-results` | exception: the CLI has no assistant command | n/a | yes | yes |
 | Matrix module | GET | `/admin/v1/orgs/{org_id}/matrix` | yes | n/a | n/a | yes |
 | Matrix module | PUT | `/admin/v1/orgs/{org_id}/matrix` | yes | yes | yes | yes |
 | Matrix spaces | GET | `/admin/v1/orgs/{org_id}/matrix/spaces` | yes | n/a | n/a | yes |

@@ -46,7 +46,7 @@ const FIELDS_AGENT: &[(&str, &str)] = &[
     ("rag_min_score", "rag_min_score"),
 ];
 
-const COLUMNS: &str = "id, org_id, name, slug, description, status, agent_type, category,
+const COLUMNS: &str = "id, org_id, name, slug, description, status, kind, agent_type, category,
     default_department_id, human_handoff_enabled, human_handoff_department_id,
     provider, model, temperature, max_output_tokens,
     max_context_messages, max_context_tokens, grouping_window_ms,
@@ -75,19 +75,19 @@ impl Agents<'_> {
             }
             conn.execute(
                 "INSERT INTO agents (
-                    id, org_id, name, slug, description, status, agent_type, category,
+                    id, org_id, name, slug, description, status, kind, agent_type, category,
                     default_department_id, human_handoff_enabled, human_handoff_department_id,
                     provider, model, temperature, max_output_tokens,
                     max_context_messages, max_context_tokens, grouping_window_ms,
                     max_tool_rounds, max_tool_calls_per_message,
                     rag_top_k, rag_min_score, jev_json, version, created_at, updated_at
                  ) VALUES (
-                    ?1, ?2, ?3, ?4, ?5, 'active', ?6, ?7,
-                    ?8, 0, NULL,
-                    ?9, ?10, ?11, ?12,
-                    30, ?13, ?14,
-                    ?15, ?16,
-                    ?17, ?18, '{}', 1, ?19, ?19
+                    ?1, ?2, ?3, ?4, ?5, 'active', ?6, ?7, ?8,
+                    ?9, 0, NULL,
+                    ?10, ?11, ?12, ?13,
+                    30, ?14, ?15,
+                    ?16, ?17,
+                    ?18, ?19, '{}', 1, ?20, ?20
                  )",
                 params![
                     text_id,
@@ -95,6 +95,7 @@ impl Agents<'_> {
                     new.name,
                     new.slug,
                     new.description,
+                    new.kind,
                     new.agent_type,
                     new.category,
                     new.default_department.map(|dep| dep.to_string()),
@@ -180,6 +181,43 @@ impl Agents<'_> {
                 agents.push(row?);
             }
             Ok(agents)
+        })
+    }
+
+    pub fn list_customer(&self, org: OrgId, page: Page) -> TransitionOutcome<Vec<Agent>> {
+        let text_org = org.to_string();
+        let after = page.after.map(|id| id.to_string());
+        let limit = i64::from(page.limit);
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(&format!(
+                "SELECT {COLUMNS} FROM agents
+                  WHERE org_id = ?1 AND kind = 'customer' AND slug <> ?2
+                    AND (?3 IS NULL OR id > ?3)
+                  ORDER BY id LIMIT ?4"
+            ))?;
+            let rows =
+                statement.query_map(params![text_org, SLUG_RESERVED_AGENT, after, limit], row)?;
+            let mut agents = Vec::new();
+            for row in rows {
+                agents.push(row?);
+            }
+            Ok(agents)
+        })
+    }
+
+    pub fn assistant(&self, org: OrgId) -> TransitionOutcome<Option<Agent>> {
+        let text_org = org.to_string();
+        self.0.read(move |conn| {
+            conn.query_row(
+                &format!(
+                    "SELECT {COLUMNS} FROM agents
+                      WHERE org_id = ?1 AND kind = 'assistant' LIMIT 1"
+                ),
+                params![text_org],
+                row,
+            )
+            .optional()
+            .map_err(StoreError::from)
         })
     }
 
@@ -459,25 +497,26 @@ fn row(row: &Row<'_>) -> rusqlite::Result<Agent> {
         slug: row.get(3)?,
         description: row.get(4)?,
         status: column_status(row, 5)?,
-        agent_type: row.get(6)?,
-        category: row.get(7)?,
-        default_department: id_optional(row, 8)?,
-        handoff_active: row.get::<_, i64>(9)? != 0,
-        handoff_department: id_optional(row, 10)?,
-        provider: row.get(11)?,
-        model: row.get(12)?,
-        temperature: row.get(13)?,
-        max_output_tokens: row.get(14)?,
-        max_context_messages: column_u32(row, 15)?,
-        max_context_tokens: column_u32(row, 16)?,
-        grouping_window_ms: column_u32(row, 17)?,
-        max_tool_rounds: column_u32(row, 18)?,
-        max_tools_per_message: column_u32(row, 19)?,
-        rag_top_k: column_u32(row, 20)?,
-        rag_cutoff: row.get(21)?,
-        jev_json: row.get(22)?,
-        version: column_u64(row, 23)?,
-        created_at: row.get(24)?,
-        updated_at: row.get(25)?,
+        kind: row.get(6)?,
+        agent_type: row.get(7)?,
+        category: row.get(8)?,
+        default_department: id_optional(row, 9)?,
+        handoff_active: row.get::<_, i64>(10)? != 0,
+        handoff_department: id_optional(row, 11)?,
+        provider: row.get(12)?,
+        model: row.get(13)?,
+        temperature: row.get(14)?,
+        max_output_tokens: row.get(15)?,
+        max_context_messages: column_u32(row, 16)?,
+        max_context_tokens: column_u32(row, 17)?,
+        grouping_window_ms: column_u32(row, 18)?,
+        max_tool_rounds: column_u32(row, 19)?,
+        max_tools_per_message: column_u32(row, 20)?,
+        rag_top_k: column_u32(row, 21)?,
+        rag_cutoff: row.get(22)?,
+        jev_json: row.get(23)?,
+        version: column_u64(row, 24)?,
+        created_at: row.get(25)?,
+        updated_at: row.get(26)?,
     })
 }

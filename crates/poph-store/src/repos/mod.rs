@@ -8,6 +8,7 @@ use crate::model::Status;
 mod adapter_chat;
 mod agents;
 mod analytics;
+mod assistant;
 mod boxes;
 mod cart;
 mod cases;
@@ -45,6 +46,7 @@ pub use adapter_chat::{
 };
 pub use agents::{Agents, SLUG_RESERVED_AGENT, agents_by_provider_at};
 pub use analytics::{Analytics, NodeCount, OperationalSummary};
+pub use assistant::Assistant;
 pub use boxes::{Inbox, Outbox};
 pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};
 pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};

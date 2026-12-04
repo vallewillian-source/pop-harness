@@ -1,6 +1,6 @@
 use poph_types::{
-    ActionActor, AgentId, AttachmentId, ClosedBy, ConversationId, DepartmentId, EffectId,
-    EffectState, EventActor, ExecutionId, ExecutionStatus, FileId, FlowId, IntegrationId,
+    ActionActor, AgentId, AssistantThreadId, AttachmentId, ClosedBy, ConversationId, DepartmentId,
+    EffectId, EffectState, EventActor, ExecutionId, ExecutionStatus, FileId, FlowId, IntegrationId,
     KnowledgeGroupId, KnowledgeItemId, MessageId, OrgId, ProductCategoryId, ProductId,
     RecordEventId, RecordEventKind, RecordId, RecordStatus, RevisionId, StepStatus, TurnId,
 };
@@ -258,6 +258,7 @@ pub struct Agent {
     pub slug: String,
     pub description: String,
     pub status: Status,
+    pub kind: String,
     pub agent_type: String,
     pub category: String,
     pub default_department: Option<DepartmentId>,
@@ -291,6 +292,7 @@ pub struct NewAgent {
     pub name: String,
     pub slug: String,
     pub description: String,
+    pub kind: String,
     pub agent_type: String,
     pub category: String,
     pub default_department: Option<DepartmentId>,
@@ -312,6 +314,7 @@ impl Default for NewAgent {
             name: String::new(),
             slug: String::new(),
             description: String::new(),
+            kind: "customer".to_owned(),
             agent_type: "custom".to_owned(),
             category: "generic".to_owned(),
             default_department: None,
@@ -388,6 +391,44 @@ impl ConversationStatus {
             ))),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssistantThreadStatus {
+    Open,
+    Archived,
+}
+
+impl AssistantThreadStatus {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            AssistantThreadStatus::Open => "open",
+            AssistantThreadStatus::Archived => "archived",
+        }
+    }
+
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
+        match value {
+            "open" => Ok(AssistantThreadStatus::Open),
+            "archived" => Ok(AssistantThreadStatus::Archived),
+            other => Err(StoreError::Internal(format!(
+                "unknown assistant thread status in the database: `{other}`"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssistantThread {
+    pub id: AssistantThreadId,
+    pub org_id: OrgId,
+    pub user_sub: String,
+    pub title: String,
+    pub status: AssistantThreadStatus,
+    pub conversation_id: ConversationId,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub version: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

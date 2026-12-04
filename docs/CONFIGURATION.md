@@ -291,6 +291,7 @@ They never go into a file, report, log or API response. `poph doctor` only shows
 | `TYPESAFE_API_KEY` | Jev | only with `jev.active = true` |
 | `EVOLUTION_API_KEY` | Evolution (WhatsApp) | only with the `[evolution]` section |
 | `POPH_CLUSTER_SECRET` | shared secret between instances (forwarding HMAC, HR-50b) | only with a `cluster.toml` that declares instances |
+| `POPH_MEDIA_SIGNING_KEY` | HMAC-SHA256 key of the conversation attachment signed URLs (600 s TTL) | only to serve conversation attachments by signed URL |
 | `POPH_MATRIX_AS_TOKEN` | Application Service token of the Matrix module, which Harness presents to Synapse | only with `[matrix] enabled = true` |
 | `POPH_MATRIX_HS_TOKEN` | Application Service token that Synapse presents to Harness | only with `[matrix] enabled = true` |
 | `POPH_MATRIX_ADMIN_TOKEN` | Synapse administrative API (deletes expired media) | **phase 2**; not read yet |

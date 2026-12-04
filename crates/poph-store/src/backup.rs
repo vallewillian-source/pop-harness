@@ -82,6 +82,10 @@ const CONVERSATION_TABLES: &[Table] = &[
         key: &["id"],
     },
     Table {
+        name: "assistant_threads",
+        key: &["id"],
+    },
+    Table {
         name: "messages",
         key: &["id"],
     },

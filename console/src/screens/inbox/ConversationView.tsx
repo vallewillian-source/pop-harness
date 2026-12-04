@@ -1,41 +1,394 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { SofaButton, SofaEmptyState } from "@sofacoding/sofa-ui";
+import { SofaButton, SofaConfirmDialog, SofaSkeleton } from "@sofacoding/sofa-ui";
+import { ApiError } from "../../api/client";
+import {
+    assignConversation,
+    closeConversation,
+    handbackConversation,
+    reopenConversation,
+    sendHumanMessage,
+    takeoverConversation,
+} from "../../api/conversation";
+import { ORG_EVENT_READ_UPDATED } from "../../api/events";
+import {
+    loadUnreadCounts,
+    markConversationRead,
+    type InboxConversation,
+} from "../../api/inbox";
+import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
-import { IconMessage } from "@sofacoding/sofa-ui";
+import { useSession } from "../../session/Session";
+import { ConversationAssignDialog } from "../../components/inbox/ConversationAssignDialog";
+import { ConversationComposer } from "../../components/inbox/ConversationComposer";
+import { ConversationControlStrip } from "../../components/inbox/ConversationControlStrip";
+import { ConversationHeader } from "../../components/inbox/ConversationHeader";
+import { ConversationTimeline } from "../../components/inbox/ConversationTimeline";
+import { InboxDenied } from "../../components/inbox/InboxStates";
+import {
+    channelKey,
+    conversationName,
+    useInboxDepartments,
+} from "../../components/inbox/inboxData";
+import {
+    conversationAbilities,
+    conversationOwner,
+    isAiActive,
+    newClientMessageId,
+    turnIsStreaming,
+} from "../../components/inbox/conversationData";
+import {
+    useConversationDetail,
+    useConversationMessages,
+    useRunningTurn,
+} from "../../components/inbox/useConversation";
 import "../../styles/inbox.css";
+import "../../styles/inbox-conversation.css";
+
+type Dialog = "assign" | "close" | "handback" | null;
 
 export function ConversationView() {
-    const { orgId = "" } = useParams();
+    const { orgId = "", conversationId = "" } = useParams();
     const navigate = useNavigate();
     const { translate: t } = useI18n();
+    const { session, canWrite } = useSession();
+
+    const actorId = session?.user?.id ?? null;
+    const actorName = session?.user?.display_name ?? "";
+    const abilities = conversationAbilities(session?.role ?? null, canWrite);
+
+    const detail = useConversationDetail(orgId, conversationId);
+    const conversation = detail.conversation;
+    const departments = useInboxDepartments(orgId);
+
+    const [refreshKey, setRefreshKey] = useState(0);
+    const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
+    const messages = useConversationMessages(orgId, conversationId, refreshKey);
+
+    const [unreadAtOpen, setUnreadAtOpen] = useState(0);
+    const [dialog, setDialog] = useState<Dialog>(null);
+    const [busy, setBusy] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const [sending, setSending] = useState(false);
+    const [sendError, setSendError] = useState<string | null>(null);
+    const markedRead = useRef<string | null>(null);
+    const pendingClientId = useRef<{ id: string; text: string } | null>(null);
+
+    const agentName = conversation?.agent_name?.trim() ?? "";
+    const clientName = conversation === null ? "" : conversationName(conversation);
+    const departmentId = conversation?.target_department_id ?? null;
+    const departmentName =
+        departmentId === null
+            ? ""
+            : (departments.find((item) => item.id === departmentId)?.name ?? "");
+    const channel = conversation === null ? null : channelKey(conversation.channel);
+    const channelLabel =
+        conversation === null
+            ? ""
+            : channel === null
+              ? conversation.channel
+              : t(channel);
+    const owner = conversationOwner(
+        conversation?.status ?? "open",
+        conversation?.assignee_id ?? null,
+    );
+    const aiActive = isAiActive(
+        conversation?.status ?? "",
+        conversation?.assignee_id ?? null,
+    );
+    const turn = useRunningTurn(orgId, conversationId, aiActive);
+    const streamingActive = turn !== null && turnIsStreaming(turn, messages.messages);
+    const wasStreaming = useRef(false);
+
+    useEffect(() => {
+        if (conversation === null) return;
+        if (markedRead.current === conversation.id) return;
+        markedRead.current = conversation.id;
+        let active = true;
+        void (async () => {
+            try {
+                const counts = await loadUnreadCounts(orgId);
+                if (active) setUnreadAtOpen(counts[conversation.id] ?? 0);
+            } catch {
+                if (active) setUnreadAtOpen(0);
+            }
+            try {
+                await markConversationRead(orgId, conversation.id, null);
+            } catch {
+                return;
+            }
+        })();
+        return () => {
+            active = false;
+        };
+    }, [orgId, conversation]);
+
+    useOrgEvents(orgId, {
+        actorId: actorId,
+        loadUnread: false,
+        onEvent: (event) => {
+            if (event.conversationId !== conversationId) return;
+            if (event.kind === ORG_EVENT_READ_UPDATED) return;
+            refresh();
+        },
+    });
+
+    useEffect(() => {
+        if (streamingActive) {
+            wasStreaming.current = true;
+            return;
+        }
+        if (wasStreaming.current) {
+            wasStreaming.current = false;
+            refresh();
+        }
+    }, [streamingActive, refresh]);
+
+    const markRead = useCallback(async () => {
+        if (conversation === null) return;
+        setBusy("read");
+        setActionError(null);
+        try {
+            const last = messages.messages[messages.messages.length - 1];
+            await markConversationRead(orgId, conversation.id, last?.id ?? null);
+            setUnreadAtOpen(0);
+        } catch {
+            setActionError(t("conversation.actionFailed"));
+        } finally {
+            setBusy(null);
+        }
+    }, [conversation, messages.messages, orgId, t]);
+
+    const runAction = useCallback(
+        async (
+            name: string,
+            action: () => Promise<InboxConversation>,
+            closeDialog: boolean,
+        ): Promise<boolean> => {
+            setBusy(name);
+            setActionError(null);
+            try {
+                const next = await action();
+                detail.apply(next);
+                refresh();
+                if (closeDialog) setDialog(null);
+                return true;
+            } catch {
+                setActionError(t("conversation.actionFailed"));
+                return false;
+            } finally {
+                setBusy(null);
+            }
+        },
+        [detail, refresh, t],
+    );
+
+    const send = async (text: string): Promise<boolean> => {
+        const previous = pendingClientId.current;
+        const clientMessageId =
+            previous !== null && previous.text === text ? previous.id : newClientMessageId();
+        pendingClientId.current = { id: clientMessageId, text: text };
+        setSending(true);
+        setSendError(null);
+        try {
+            const sent = await sendHumanMessage(orgId, conversationId, {
+                text: text,
+                clientMessageId: clientMessageId,
+            });
+            pendingClientId.current = null;
+            messages.append(sent.message);
+            detail.apply(sent.conversation);
+            refresh();
+            return true;
+        } catch {
+            setSendError(t("conversation.sendFailed"));
+            return false;
+        } finally {
+            setSending(false);
+        }
+    };
+
+    const goBack = () => navigate(`/orgs/${encodeURIComponent(orgId)}/inbox`);
+
+    if (detail.loading && conversation === null) {
+        return (
+            <section className="poph-inbox poph-conv">
+                <div
+                    className="poph-conv-skeleton"
+                    aria-busy="true"
+                    aria-label={t("conversation.loadingHistory")}
+                >
+                    <SofaSkeleton width={240} height={22} />
+                    <SofaSkeleton width="100%" height={56} radius="12px" />
+                    <SofaSkeleton width="70%" height={64} radius="12px" />
+                    <SofaSkeleton width="58%" height={48} radius="12px" />
+                </div>
+            </section>
+        );
+    }
+
+    if (conversation === null) {
+        return (
+            <section className="poph-inbox poph-conv">
+                {detail.error instanceof ApiError && detail.error.status === 403 ? (
+                    <InboxDenied onBack={goBack} />
+                ) : (
+                    <div className="poph-conv-skeleton">
+                        <p className="poph-conv-empty">{t("inbox.errorDescription")}</p>
+                        <SofaButton variant="secondary" size="sm" onClick={detail.reload}>
+                            {t("inbox.retry")}
+                        </SofaButton>
+                        <SofaButton variant="subtle" size="sm" onClick={goBack}>
+                            {t("inbox.deniedAction")}
+                        </SofaButton>
+                    </div>
+                )}
+            </section>
+        );
+    }
 
     return (
-        <section className="poph-inbox poph-inbox--placeholder">
-            <header className="poph-inbox-head">
-                <div className="poph-inbox-head__texts">
-                    <p className="poph-inbox-head__eyebrow">{t("inbox.pageTitle")}</p>
-                    <h1 className="poph-inbox-head__title">{t("conversation.placeholderTitle")}</h1>
-                    <p className="poph-inbox-head__description">
-                        {t("conversation.placeholderDescription")}
+        <section className="poph-inbox poph-conv">
+            <ConversationHeader
+                conversation={conversation}
+                channelLabel={channelLabel}
+                departmentName={departmentName}
+                abilities={abilities}
+                busy={busy === "read"}
+                onAssign={() => setDialog("assign")}
+                onClose={() => setDialog("close")}
+                onMarkRead={() => void markRead()}
+            />
+
+            <ConversationControlStrip
+                owner={owner}
+                agentName={agentName}
+                departmentName={departmentName}
+                abilities={abilities}
+                busy={busy === "takeover" || busy === "handback" || busy === "reopen"}
+                onTakeover={() =>
+                    void runAction(
+                        "takeover",
+                        () => takeoverConversation(orgId, conversationId),
+                        false,
+                    )
+                }
+                onHandback={() => setDialog("handback")}
+                onReopen={() =>
+                    void runAction(
+                        "reopen",
+                        () => reopenConversation(orgId, conversationId, conversation.version),
+                        false,
+                    )
+                }
+            />
+
+            {actionError !== null && dialog === null && (
+                <p className="poph-conv-banner" role="alert">
+                    {actionError}
+                </p>
+            )}
+
+            <ConversationTimeline
+                orgId={orgId}
+                conversationId={conversationId}
+                messages={messages.messages}
+                loading={messages.loading}
+                error={messages.error}
+                onRetry={messages.reload}
+                hasMore={messages.nextCursor !== null}
+                loadingMore={messages.loadingMore}
+                onLoadMore={messages.loadMore}
+                unread={unreadAtOpen}
+                streaming={
+                    streamingActive
+                        ? {
+                              agentName:
+                                  agentName === "" ? t("inbox.ownerAiTag") : agentName,
+                              tools: turn?.tools ?? [],
+                          }
+                        : null
+                }
+                names={{ client: clientName, agent: agentName, actor: actorName }}
+            />
+
+            <ConversationComposer
+                canReply={abilities.canReply}
+                closed={conversation.status === "closed"}
+                aiActive={aiActive}
+                actorName={actorName}
+                sending={sending}
+                error={sendError}
+                onSend={send}
+            />
+
+            <SofaConfirmDialog
+                open={dialog === "close"}
+                onOpenChange={(open) => setDialog(open ? "close" : null)}
+                title={t("conversation.closeConfirmTitle")}
+                description={t("conversation.closeConfirmBody")}
+                confirmLabel={t("conversation.close")}
+                cancelLabel={t("conversation.cancelAction")}
+                closeLabel={t("conversation.closeDialog")}
+                tone="danger"
+                loading={busy === "close"}
+                onConfirm={() =>
+                    void runAction(
+                        "close",
+                        () =>
+                            closeConversation(orgId, conversationId, conversation.version),
+                        true,
+                    )
+                }
+            >
+                {actionError !== null && (
+                    <p className="poph-conv-dialog__error" role="alert">
+                        {actionError}
                     </p>
-                </div>
-            </header>
-            <div className="poph-inbox-body">
-                <SofaEmptyState
-                    icon={<IconMessage size={22} aria-hidden="true" />}
-                    title={t("conversation.placeholderTitle")}
-                    description={t("conversation.placeholderDescription")}
-                    action={
-                        <SofaButton
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => navigate(`/orgs/${encodeURIComponent(orgId)}/inbox`)}
-                        >
-                            {t("conversation.placeholderAction")}
-                        </SofaButton>
-                    }
-                />
-            </div>
+                )}
+            </SofaConfirmDialog>
+
+            <SofaConfirmDialog
+                open={dialog === "handback"}
+                onOpenChange={(open) => setDialog(open ? "handback" : null)}
+                title={t("conversation.handbackConfirmTitle")}
+                description={t("conversation.handbackConfirmBody")}
+                confirmLabel={t("conversation.handback")}
+                cancelLabel={t("conversation.cancelAction")}
+                closeLabel={t("conversation.closeDialog")}
+                loading={busy === "handback"}
+                onConfirm={() =>
+                    void runAction(
+                        "handback",
+                        () => handbackConversation(orgId, conversationId),
+                        true,
+                    )
+                }
+            >
+                {actionError !== null && (
+                    <p className="poph-conv-dialog__error" role="alert">
+                        {actionError}
+                    </p>
+                )}
+            </SofaConfirmDialog>
+
+            <ConversationAssignDialog
+                open={dialog === "assign"}
+                onOpenChange={(open) => setDialog(open ? "assign" : null)}
+                orgId={orgId}
+                conversation={conversation}
+                abilities={abilities}
+                actorId={actorId}
+                busy={busy === "assign"}
+                error={actionError}
+                onAssign={(target) =>
+                    void runAction(
+                        "assign",
+                        () => assignConversation(orgId, conversationId, target),
+                        true,
+                    )
+                }
+            />
         </section>
     );
 }
