@@ -92,11 +92,15 @@
       {
         "nome": "0024_english_stored_values",
         "versao": 24
+      },
+      {
+        "nome": "0025_org_external_tenant",
+        "versao": 25
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 24,
+    "version_after": 25,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

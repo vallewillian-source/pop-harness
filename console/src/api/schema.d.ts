@@ -1609,6 +1609,8 @@ export interface components {
         CreateOrg: {
             /** @description Initial configuration (JSON object). */
             config?: Record<string, never> | null;
+            /** @description External tenant identifier (unique, optional). */
+            external_tenant_id?: string | null;
             /** @description Display name (1 to 120 characters). */
             name: string;
             /** @description Identifier in the URL; without it, it is derived from the name. */
@@ -1904,6 +1906,8 @@ export interface components {
                  * @description Creation (ms since the Unix epoch).
                  */
                 created_at: number;
+                /** @description External tenant identifier (unique, optional). */
+                external_tenant_id?: string | null;
                 /** @description Id (UUID v7). */
                 id: string;
                 /**
@@ -2060,6 +2064,8 @@ export interface components {
              * @description Creation (ms since the Unix epoch).
              */
             created_at: number;
+            /** @description External tenant identifier (unique, optional). */
+            external_tenant_id?: string | null;
             /** @description Id (UUID v7). */
             id: string;
             /**
@@ -2281,6 +2287,8 @@ export interface components {
         UpdateOrg: {
             /** @description New configuration (JSON object). */
             config?: Record<string, never> | null;
+            /** @description External tenant identifier (unique, optional). */
+            external_tenant_id?: string | null;
             /** @description New name. */
             name?: string | null;
             /** @description New status. */
@@ -2409,7 +2417,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Slug already exists */
+            /** @description Slug or external identifier already exists */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2522,6 +2530,15 @@ export interface operations {
                     "application/json": components["schemas"]["OrgJson"];
                 };
             };
+            /** @description External identifier already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Outdated version */
             412: {
                 headers: {
@@ -2531,7 +2548,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Faltou If-Match */
+            /** @description Missing If-Match */
             428: {
                 headers: {
                     [name: string]: unknown;

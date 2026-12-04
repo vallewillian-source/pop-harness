@@ -38,7 +38,7 @@ function agentJson(partial: Record<string, unknown> = {}) {
         rag_min_score: 0,
         jev: {
             farewell: "Goodbye!",
-            situacoes_de_handoff: ["customer asks for a second copy"],
+            handoff_situations: ["customer asks for a second copy"],
             gates: { g8: false },
         },
         version: 1,
@@ -112,7 +112,7 @@ describe("Model and Jev tab", () => {
         expect(screen.getByLabelText("Retrieved chunks (top-k)")).toHaveValue("3");
         expect(screen.getByLabelText("G8 · Did the customer end the conversation?")).toHaveValue("disabled");
         expect(screen.getByLabelText("G3 · Needs knowledge base, product, or neither?")).toHaveValue("inherit");
-        expect(screen.getByText(/situacoes_de_handoff/)).toBeInTheDocument();
+        expect(screen.getByText(/handoff_situations/)).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Save model and Jev" })).toBeDisabled();
 
         expect(screen.getByRole("heading", { level: 1, name: "Beatriz" })).toBeInTheDocument();
@@ -145,7 +145,7 @@ describe("Model and Jev tab", () => {
             agent: agentJson({
                 jev: {
                     farewell: "Goodbye!",
-                    situacoes_de_handoff: ["customer asks for a second copy"],
+                    handoff_situations: ["customer asks for a second copy"],
                     response_safe: "I will confirm and get back to you.",
                     g7_action: "registrar",
                     unknown_key: 7,
@@ -165,7 +165,7 @@ describe("Model and Jev tab", () => {
         expect(Object.keys(body)).toEqual(["jev_json"]);
         expect(JSON.parse(body.jev_json as string)).toEqual({
             farewell: "Goodbye!",
-            situacoes_de_handoff: ["customer asks for a second copy"],
+            handoff_situations: ["customer asks for a second copy"],
             response_safe: "I will confirm and get back to you.",
             g7_action: "registrar",
             unknown_key: 7,
@@ -185,7 +185,7 @@ describe("Model and Jev tab", () => {
         await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
         expect(JSON.parse(patchBody(server).jev_json as string)).toEqual({
             farewell: "Goodbye!",
-            situacoes_de_handoff: ["customer asks for a second copy"],
+            handoff_situations: ["customer asks for a second copy"],
         });
     });
 
@@ -201,7 +201,7 @@ describe("Model and Jev tab", () => {
         await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
         expect(JSON.parse(patchBody(server).jev_json as string)).toEqual({
             farewell: "Goodbye!",
-            situacoes_de_handoff: ["customer asks for a second copy"],
+            handoff_situations: ["customer asks for a second copy"],
             gates: { g8: false },
             active: false,
         });

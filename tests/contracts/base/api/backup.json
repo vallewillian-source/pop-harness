@@ -18,7 +18,8 @@
       "config_json": "{}",
       "version": 1,
       "created_at": 1700000000000,
-      "updated_at": 1700000000000
+      "updated_at": 1700000000000,
+      "external_tenant_id": null
     },
     "tables": {
       "agent_flows": [

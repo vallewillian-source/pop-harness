@@ -1109,6 +1109,105 @@ fn invalid_entry_does_not_drop_batch() {
 }
 
 #[test]
+fn external_tenant_is_unique_and_looked_up() {
+    let scenario = Scenario::new("external-tenant");
+    let store = scenario.store();
+    let created = store
+        .orgs()
+        .create_with_external_tenant(
+            NewOrg {
+                name: "Acme".to_owned(),
+                slug: "acme".to_owned(),
+                config_json: "{}".to_owned(),
+            },
+            Some("acme-prod".to_owned()),
+        )
+        .expect("creates the org with an external identifier");
+    assert_eq!(created.external_tenant_id.as_deref(), Some("acme-prod"));
+
+    let found = store
+        .orgs()
+        .by_external_tenant("acme-prod")
+        .expect("lookup by external identifier")
+        .expect("the org of the identifier");
+    assert_eq!(found.id, created.id);
+    assert!(
+        store
+            .orgs()
+            .by_external_tenant("unknown")
+            .expect("unknown lookup")
+            .is_none()
+    );
+
+    let duplicate = store
+        .orgs()
+        .create_with_external_tenant(
+            NewOrg {
+                name: "Other".to_owned(),
+                slug: "other".to_owned(),
+                config_json: "{}".to_owned(),
+            },
+            Some("acme-prod".to_owned()),
+        )
+        .expect_err("a repeated identifier must fail");
+    assert!(
+        matches!(
+            duplicate,
+            poph_store::StoreError::Domain(DomainError::Conflict { .. })
+        ),
+        "got {duplicate:?}"
+    );
+
+    let plain = create_org(store, "no-tenant");
+    assert_eq!(plain.external_tenant_id, None);
+    assert_eq!(
+        store
+            .orgs()
+            .get(plain.id)
+            .expect("org without identifier")
+            .external_tenant_id,
+        None
+    );
+
+    let updated = store
+        .orgs()
+        .update_with_external_tenant(
+            plain.id,
+            plain.version,
+            OrgChange::default(),
+            Some("plain".to_owned()),
+        )
+        .expect("updates the identifier");
+    assert_eq!(updated.external_tenant_id.as_deref(), Some("plain"));
+    assert_eq!(
+        store
+            .orgs()
+            .by_external_tenant("plain")
+            .expect("lookup")
+            .expect("updated org")
+            .id,
+        plain.id
+    );
+
+    let clash = store
+        .orgs()
+        .update_with_external_tenant(
+            created.id,
+            created.version,
+            OrgChange::default(),
+            Some("plain".to_owned()),
+        )
+        .expect_err("update with a repeated identifier must fail");
+    assert!(
+        matches!(
+            clash,
+            poph_store::StoreError::Domain(DomainError::Conflict { .. })
+        ),
+        "got {clash:?}"
+    );
+}
+
+#[test]
 fn tokens_appear_only_once_and_revoke_removes_from_authentication() {
     let scenario = Scenario::new("tokens");
     let store = scenario.store();

@@ -66,25 +66,37 @@ Rules that the server guarantees (proven in `crates/poph-server/tests/console.rs
 
 ## Authentication and scope
 
-- Login by administrative token (`pophg_…` global, `poph_…` org) — there is no user registration.
-- The token stays **in memory and in the `sessionStorage` of the tab**; closing the tab ends the session. Nothing goes
+- The same login screen accepts an **administrative token** (`pophg_…` global, `poph_…` org) or an
+  **external identity token** (JWT issued by the issuer configured in `[auth.external]`). There is no user
+  registration in the Console: the external identity is issued by the identity service.
+- The acceptance mode belongs to the server. `[auth].mode = "token"` (default) accepts only administrative
+  tokens; `external` accepts only the issuer JWT (an administrative token answers `401`); `token+external`
+  accepts both during migration. The configuration and the claims are in `docs/API.md`, section Authentication.
+- The token stays **in memory and in the tab's `sessionStorage`**; closing the tab ends the session. Nothing goes
   to a permanent `localStorage`, and the login screen says so.
-- Token validation is a real call to the API (`GET /admin/v1/orgs`). A typing error shows an inline message; an
-  instance that is down shows a connection notice with the address.
+- Token validation is a real call to the API (`GET /admin/v1/orgs?limit=200`). A typing error shows an inline
+  message; an instance that is down shows a connection notice with the address.
 - `401` in any call of an open session ends the session and goes back to the login with the notice "session ended".
-- The scope comes from the token prefix (`pophg_` global, `poph_` org). With a global token, the rail has an
-  organisation selector; with an org token, the selector is locked to the organisation itself — the UI does not offer
-  what the server would refuse.
-- `403` (valid token, wrong org) does **not** end the session: it shows the error of the call. Only `401` means an
-  invalid token.
+- **Administrative token scope** comes from the prefix: `pophg_` is global and `poph_` is org.
+- **External identity token scope** has no prefix and comes from the organizations the instance returns for that
+  identity in the validation: more than one organization becomes global scope (the rail shows the selector); one
+  becomes org scope, with the selector locked to it; none also falls to org scope, with an empty list. It is the
+  `tokenScope` rule in `console/src/session/Session.tsx`.
+- With any global scope, the rail has an organization selector; with org scope, the selector is locked to the
+  organization itself — the UI does not offer what the server would refuse.
+- An external token without an organization and without the platform scope (`poph:platform`) receives `403` in the
+  validation and does not sign in. A platform token that sees a single organization signs in as org scope by the
+  count; the server keeps authorizing the platform actions, but the screen locks the selector (known limit).
+- `403` (valid token, wrong org) does **not** end the session: it shows the error of the call. Only `401` means
+  an invalid token.
 
 ## Screens of this round (HR-38)
 
-- `/login` — token, with a storage notice and a clear error.
-- `/orgs` — organisation list with a loading state (table skeleton), empty and error with "try again" ("try
+- `/login` — administrative token or external identity token, with a storage notice and a clear error.
+- `/orgs` — organization list with a loading state (table skeleton), empty and error with "try again" ("try
   again").
-- `/orgs/:org_id` — organisation summary (slug, situation, version, retention, creation).
-- Global shell: navigation rail with an organisation selector, top bar with a trail, environment, instance health
+- `/orgs/:org_id` — organization summary (slug, situation, version, retention, creation).
+- Global shell: navigation rail with an organization selector, top bar with a trail, environment, instance health
   and sign-out; `?` opens the list of shortcuts.
 
 Creating, editing and deleting an organisation already exists (HR-39a, below). Structure (categories and departments)
@@ -1508,9 +1520,10 @@ Rules that used to be in the comments of `console/src/api`, `console/src/session
 **Session and language**
 - The token lives in the memory of the tab and in `sessionStorage`; it never goes to `localStorage`. Closing the tab
   ends the session.
-- The prefix of the token says the scope: `pophg_` is global and `poph_` is organisation. Without a recognised prefix,
-  the scope comes from the response: a single organisation means an organisation token.
-- The last opened organisation goes in the URL; the `/login` route stays outside the authenticated shell and
+- The administrative token prefix says the scope: `pophg_` is global and `poph_` is org. Without a recognised prefix
+  (external identity token), the scope comes from the validation response: more than one organization means global
+  scope; one or none means org scope.
+- The last opened organization goes in the URL; the `/login` route stays outside the authenticated shell and
   `/orgs/:orgId/agents/:agentId` opens the Instructions tab.
 - The language stays in `localStorage` (key `poph-console.locale`), with default `en-US`. Text that comes from the server
   is not translated.

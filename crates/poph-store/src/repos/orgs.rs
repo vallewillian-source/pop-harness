@@ -1,4 +1,4 @@
-use poph_types::OrgId;
+use poph_types::{DomainError, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
@@ -6,12 +6,21 @@ use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{NewOrg, Org, OrgChange, Page, Status};
 use crate::repos::{column_id, column_status, column_u64};
 
-const COLUMNS: &str = "id, name, slug, status, config_json, version, created_at, updated_at";
+const COLUMNS: &str =
+    "id, name, slug, status, config_json, version, created_at, updated_at, external_tenant_id";
 
 pub struct Orgs<'a>(pub(crate) &'a Store);
 
 impl Orgs<'_> {
     pub fn create(&self, fresh: NewOrg) -> TransitionOutcome<Org> {
+        self.create_with_external_tenant(fresh, None)
+    }
+
+    pub fn create_with_external_tenant(
+        &self,
+        fresh: NewOrg,
+        external_tenant_id: Option<String>,
+    ) -> TransitionOutcome<Org> {
         let id = OrgId::generate();
         let now = self.0.now();
         let config_json = if fresh.config_json.trim().is_empty() {
@@ -21,10 +30,13 @@ impl Orgs<'_> {
         };
         let text_id = id.to_string();
         self.0.write(move |conn| {
+            if let Some(tenant) = external_tenant_id.as_deref() {
+                ensure_tenant_is_free(conn, tenant, None)?;
+            }
             conn.execute(
-                "INSERT INTO orgs (id, name, slug, status, config_json, version, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, 'active', ?4, 1, ?5, ?5)",
-                params![text_id, fresh.name, fresh.slug, config_json, now],
+                "INSERT INTO orgs (id, name, slug, status, config_json, version, created_at, updated_at, external_tenant_id)
+                 VALUES (?1, ?2, ?3, 'active', ?4, 1, ?5, ?5, ?6)",
+                params![text_id, fresh.name, fresh.slug, config_json, now, external_tenant_id],
             )
             .map_err(|error| StoreError::from_write("slug", error))?;
             Ok(())
@@ -61,6 +73,19 @@ impl Orgs<'_> {
         super::require(found, "org", &slug_for_id(filter))
     }
 
+    pub fn by_external_tenant(&self, external_tenant_id: &str) -> TransitionOutcome<Option<Org>> {
+        let wanted = external_tenant_id.to_owned();
+        self.0.read(move |conn| {
+            conn.query_row(
+                &format!("SELECT {COLUMNS} FROM orgs WHERE external_tenant_id = ?1"),
+                params![wanted],
+                row,
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })
+    }
+
     pub fn list(&self, page: Page) -> TransitionOutcome<Vec<Org>> {
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
@@ -80,16 +105,30 @@ impl Orgs<'_> {
     }
 
     pub fn update(&self, id: OrgId, expected: u64, change: OrgChange) -> TransitionOutcome<Org> {
+        self.update_with_external_tenant(id, expected, change, None)
+    }
+
+    pub fn update_with_external_tenant(
+        &self,
+        id: OrgId,
+        expected: u64,
+        change: OrgChange,
+        external_tenant_id: Option<String>,
+    ) -> TransitionOutcome<Org> {
         let now = self.0.now();
         let text_id = id.to_string();
         let status = change.status.map(Status::as_text);
         let expected_i64 = expected as i64;
         let effect = self.0.write(move |conn| {
+            if let Some(tenant) = external_tenant_id.as_deref() {
+                ensure_tenant_is_free(conn, tenant, Some(text_id.as_str()))?;
+            }
             conn.execute(
                 "UPDATE orgs
                     SET name = COALESCE(?3, name),
                         status = COALESCE(?4, status),
                         config_json = COALESCE(?5, config_json),
+                        external_tenant_id = COALESCE(?7, external_tenant_id),
                         version = version + 1,
                         updated_at = ?6
                   WHERE id = ?1 AND version = ?2",
@@ -99,7 +138,8 @@ impl Orgs<'_> {
                     change.name,
                     status,
                     change.config_json,
-                    now
+                    now,
+                    external_tenant_id
                 ],
             )
             .map_err(|error| StoreError::from_write("slug", error))
@@ -168,6 +208,29 @@ impl Orgs<'_> {
     }
 }
 
+fn ensure_tenant_is_free(
+    conn: &rusqlite::Connection,
+    tenant: &str,
+    ignore: Option<&str>,
+) -> TransitionOutcome<()> {
+    let taken: Option<String> = conn
+        .query_row(
+            "SELECT id FROM orgs WHERE external_tenant_id = ?1 AND (?2 IS NULL OR id <> ?2)",
+            params![tenant, ignore],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    if taken.is_some() {
+        return Err(StoreError::Domain(DomainError::Conflict {
+            entity: "org",
+            id: tenant.to_owned(),
+            reason: "external tenant id already in use".to_owned(),
+        }));
+    }
+    Ok(())
+}
+
 fn org_conflict(store: &Store, id: OrgId, expected: u64) -> StoreError {
     let text = id.to_string();
     let current: Result<Option<i64>, _> = store.read({
@@ -210,5 +273,6 @@ fn row(row: &Row<'_>) -> rusqlite::Result<Org> {
         version: column_u64(row, 5)?,
         created_at: row.get(6)?,
         updated_at: row.get(7)?,
+        external_tenant_id: row.get(8)?,
     })
 }

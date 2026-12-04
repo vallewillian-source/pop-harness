@@ -27,7 +27,7 @@ function agentJson(partial: Record<string, unknown> = {}) {
         default_department_id: "dep_1",
         human_handoff_enabled: false,
         human_handoff_department_id: null,
-        jev: { farewell: "Goodbye!", situacoes_de_handoff: ["customer asks for a second copy"] },
+        jev: { farewell: "Goodbye!", handoff_situations: ["customer asks for a second copy"] },
         version: 1,
         created_at: 1_700_000_000_000,
         updated_at: 1_700_000_000_000,
@@ -123,14 +123,14 @@ describe("Routing tab", () => {
         const body = server.callsFor("PATCH", `/agents/${AGENT}`)[0]!.body as { jev_json: string };
         expect(JSON.parse(body.jev_json)).toEqual({
             farewell: "Goodbye!",
-            situacoes_de_handoff: ["customer asks for a second copy", "late delivery complaint"],
+            handoff_situations: ["customer asks for a second copy", "late delivery complaint"],
         });
         expect(Object.keys(body)).toEqual(["jev_json"]);
     });
 
     it("on 412 re-reads the agent, keeps what was typed and saves again on the current version", async () => {
         const server = serverWith({
-            relido: agentJson({ version: 2, default_department_id: "dep_1", jev: { farewell: "Goodbye!", situacoes_de_handoff: ["customer asks for a second copy"] } }),
+            relido: agentJson({ version: 2, default_department_id: "dep_1", jev: { farewell: "Goodbye!", handoff_situations: ["customer asks for a second copy"] } }),
             patches: [
                 { status: 412, body: { code: "version_conflict", message: "agente mudou desde a leitura", details: { current_version: 2, expected_version: 1 } } },
                 { status: 200, body: agentJson({ version: 3, default_department_id: "dep_2" }) },
@@ -169,7 +169,7 @@ describe("Routing tab", () => {
 
     it("does not save a reason over 300 characters nor lets more than 15 reasons through", async () => {
         const reasons = Array.from({ length: 15 }, (_, i) => `reason ${i + 1}`);
-        const server = serverWith({ agent: agentJson({ jev: { situacoes_de_handoff: reasons } }) });
+        const server = serverWith({ agent: agentJson({ jev: { handoff_situations: reasons } }) });
         build();
         await screen.findByLabelText("Reason 15");
         const user = userEvent.setup();

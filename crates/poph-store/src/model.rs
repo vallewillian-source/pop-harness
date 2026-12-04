@@ -67,6 +67,7 @@ pub struct Org {
     pub slug: String,
     pub status: Status,
     pub config_json: String,
+    pub external_tenant_id: Option<String>,
     pub version: u64,
     pub created_at: i64,
     pub updated_at: i64,

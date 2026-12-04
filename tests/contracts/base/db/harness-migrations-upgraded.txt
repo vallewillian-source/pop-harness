@@ -21,3 +21,4 @@
 22|0022_adapter_turns
 23|0023_adapter_events
 24|0024_english_stored_values
+25|0025_org_external_tenant

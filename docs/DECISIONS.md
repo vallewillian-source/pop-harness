@@ -281,3 +281,25 @@ The two gates that enforce it are part of the same refactor. The comment check (
 the allowlist) entered after the comment remover, so a comment cannot come back; the tree has no comment left. The
 identifier check (`scripts/check-names.sh`, with `scripts/glossary-map.txt` as its dictionary and its own allowlist)
 entered before the first module was renamed.
+
+### D-33 — External identity is opt-in; the local token stays the default (03/12/2026)
+The server keeps the single local user as the default identity. `[auth].mode = "token"` changes nothing for an
+existing installation: the org and global administrative tokens authenticate as before, and the Console signs in
+with the bearer the operator pastes. External identity is an opt-in configuration, described generically as any
+issuer that publishes a JWKS: `mode = "external"` trusts that issuer alone, and `token+external` exists only while
+an installation migrates from one to the other.
+
+Three invariants come with the decision:
+
+- **The organization comes from the token.** The claim named by `org_claim` is resolved to the Harness
+  organization through `orgs.external_tenant_id` and compared with the organization in the path; the request body
+  never chooses the organization. A platform token has no organization and reaches only platform actions.
+- **No global token in `external` mode.** The server refuses to start with `[admin].global_tokens` and
+  `mode = "external"`, because a global token would bypass tenant isolation. Platform actions require the
+  `poph:platform` scope.
+- **Deny by default.** `[auth.external.levels]` maps each external role to `read`, `write`, `admin` or `platform`;
+  a role that is not mapped is denied. Audit records the person as `user:<sub>` instead of an administrative token.
+
+The cluster does not change: forwarding keeps the original `Authorization`, and the owning instance verifies it
+with its own configuration and JWKS cache. The contract is in `docs/API.md`, section Authentication, and the
+cluster behaviour in `docs/CLUSTER.md`.

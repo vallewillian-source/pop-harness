@@ -425,6 +425,7 @@ name	external_id	published column: external_id
 name	external_message_id	published column: external_message_id
 name	external_peer	published column: external_peer
 name	external_ref	published column: external_ref
+name	external_tenant_id	published column: external_tenant_id
 name	extracted_text	published column: extracted_text
 name	extraction_status	published column: extraction_status
 name	extractor	published binary: extractor
@@ -1038,6 +1039,7 @@ name	ux_matrix_spaces_org_alias	published index: ux_matrix_spaces_org_alias
 name	ux_matrix_spaces_org_department	published index: ux_matrix_spaces_org_department
 name	ux_matrix_spaces_org_room	published index: ux_matrix_spaces_org_room
 name	ux_messages_external	published index: ux_messages_external
+name	ux_orgs_external_tenant_id	published index: ux_orgs_external_tenant_id
 name	ux_orgs_slug	published index: ux_orgs_slug
 name	ux_outbox_turn_seq	published index: ux_outbox_turn_seq
 name	ux_product_categories_name	published index: ux_product_categories_name

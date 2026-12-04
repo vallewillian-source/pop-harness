@@ -12,40 +12,79 @@ pub const ORG_PREFIX: &str = "poph_";
 pub const GLOBAL_PREFIX: &str = "pophg_";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Identity {
-    pub token_id: Option<AdminTokenId>,
-    pub label: String,
-    pub org: Option<OrgId>,
+pub enum Identity {
+    Token {
+        token_id: Option<AdminTokenId>,
+        label: String,
+        org: Option<OrgId>,
+    },
+    External {
+        issuer: String,
+        subject: String,
+        org: Option<OrgId>,
+        roles: Vec<String>,
+        sid: Option<String>,
+        platform: bool,
+    },
 }
 
 impl Identity {
-    pub fn eh_global(&self) -> bool {
-        self.org.is_none()
+    pub fn org(&self) -> Option<OrgId> {
+        match self {
+            Self::Token { org, .. } | Self::External { org, .. } => *org,
+        }
+    }
+
+    pub fn is_external(&self) -> bool {
+        matches!(self, Self::External { .. })
+    }
+
+    pub fn is_global(&self) -> bool {
+        self.org().is_none()
     }
 
     pub fn require_org(&self, org: OrgId) -> Result<(), ApiError> {
-        match self.org {
-            Some(own) if own != org => Err(ApiError::forbidden(
-                "this token is from another org: it only sees its own org",
+        match self {
+            Self::Token { org: Some(own), .. } | Self::External { org: Some(own), .. }
+                if *own != org =>
+            {
+                Err(ApiError::forbidden(
+                    "this identity belongs to another org: it only sees its own org",
+                ))
+            }
+            Self::External {
+                org: None,
+                platform: false,
+                ..
+            } => Err(ApiError::forbidden(
+                "this identity has no org: it cannot act on an org",
             )),
             _ => Ok(()),
         }
     }
 
     pub fn require_global(&self) -> Result<(), ApiError> {
-        if self.eh_global() {
-            Ok(())
-        } else {
-            Err(ApiError::forbidden(
-                "this action requires a global token (the org token neither creates nor removes orgs and tokens)",
-            ))
+        match self {
+            Self::Token { org: None, .. } => Ok(()),
+            Self::External { platform: true, .. } => Ok(()),
+            _ => Err(ApiError::forbidden(
+                "this action requires a platform identity (an org identity neither creates nor \
+                 removes orgs and tokens, nor reloads the cluster)",
+            )),
         }
     }
 
     pub fn actor_id(&self) -> String {
-        match self.token_id {
-            Some(id) => id.to_string(),
-            None => format!("global:{}", self.label),
+        match self {
+            Self::Token {
+                token_id: Some(id), ..
+            } => id.to_string(),
+            Self::Token {
+                token_id: None,
+                label,
+                ..
+            } => format!("global:{label}"),
+            Self::External { subject, .. } => format!("user:{subject}"),
         }
     }
 }
@@ -70,14 +109,28 @@ impl FromRequestParts<ServerState> for Identity {
         if value.is_empty() {
             return Err(ApiError::unauthorized());
         }
-        autenticar(value, state).await
+        authenticate(value, state).await
     }
 }
 
-pub async fn autenticar(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
-    if value.starts_with(GLOBAL_PREFIX) {
-        return autenticar_global(value, state).await;
+pub async fn authenticate(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
+    if value.starts_with(GLOBAL_PREFIX) || value.starts_with(ORG_PREFIX) {
+        if !state.auth.accepts_tokens() {
+            return Err(ApiError::unauthorized());
+        }
+        return if value.starts_with(GLOBAL_PREFIX) {
+            authenticate_global(value, state).await
+        } else {
+            authenticate_org(value, state).await
+        };
     }
+    if !state.auth.accepts_external() {
+        return Err(ApiError::unauthorized());
+    }
+    authenticate_external(value, state).await
+}
+
+async fn authenticate_org(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
     let rest = value
         .strip_prefix(ORG_PREFIX)
         .ok_or_else(ApiError::unauthorized)?;
@@ -97,14 +150,14 @@ pub async fn autenticar(value: &str, state: &ServerState) -> Result<Identity, Ap
     if !check_in_thread(secret, hash).await {
         return Err(ApiError::unauthorized());
     }
-    Ok(Identity {
+    Ok(Identity::Token {
         token_id: Some(id),
         label: registration.label,
         org: registration.org_id,
     })
 }
 
-async fn autenticar_global(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
+async fn authenticate_global(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
     if state.global_tokens.is_empty() {
         return Err(ApiError::unauthorized());
     }
@@ -131,10 +184,48 @@ async fn autenticar_global(value: &str, state: &ServerState) -> Result<Identity,
         return Err(ApiError::unauthorized());
     };
     let token = &state.global_tokens[position];
-    Ok(Identity {
+    Ok(Identity::Token {
         token_id: None,
         label: token.label.clone(),
         org: None,
+    })
+}
+
+async fn authenticate_external(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
+    let verifier = state
+        .external_verifier
+        .as_ref()
+        .ok_or_else(ApiError::unauthorized)?;
+    let claims = verifier
+        .verify(value)
+        .await
+        .map_err(|_| ApiError::unauthorized())?;
+    let org = match claims.org_id.as_deref() {
+        Some(tenant) => {
+            let org = state
+                .store
+                .orgs()
+                .by_external_tenant(tenant)
+                .map_err(ApiError::from)?
+                .ok_or_else(|| {
+                    ApiError::forbidden("the token org is not mapped to any org on this server")
+                })?;
+            Some(org.id)
+        }
+        None => None,
+    };
+    let platform_scopes = &state.config.auth.external.platform_scopes;
+    let platform = claims
+        .scope
+        .iter()
+        .any(|scope| platform_scopes.contains(scope));
+    Ok(Identity::External {
+        issuer: claims.iss,
+        subject: claims.sub,
+        org,
+        roles: claims.roles,
+        sid: claims.sid,
+        platform,
     })
 }
 

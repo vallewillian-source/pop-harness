@@ -450,6 +450,13 @@
               "null"
             ]
           },
+          "external_tenant_id": {
+            "description": "External tenant identifier (unique, optional).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "description": "Display name (1 to 120 characters).",
             "type": "string"
@@ -1147,6 +1154,13 @@
                   "format": "int64",
                   "type": "integer"
                 },
+                "external_tenant_id": {
+                  "description": "External tenant identifier (unique, optional).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "id": {
                   "description": "Id (UUID v7).",
                   "type": "string"
@@ -1482,6 +1496,13 @@
             "description": "Creation (ms since the Unix epoch).",
             "format": "int64",
             "type": "integer"
+          },
+          "external_tenant_id": {
+            "description": "External tenant identifier (unique, optional).",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "description": "Id (UUID v7).",
@@ -2125,6 +2146,13 @@
               "null"
             ]
           },
+          "external_tenant_id": {
+            "description": "External tenant identifier (unique, optional).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "description": "New name.",
             "type": [
@@ -2321,7 +2349,7 @@
                 }
               }
             },
-            "description": "Slug already exists"
+            "description": "Slug or external identifier already exists"
           }
         },
         "security": [
@@ -2481,6 +2509,16 @@
             },
             "description": "Org changed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "External identifier already exists"
+          },
           "412": {
             "content": {
               "application/json": {
@@ -2499,7 +2537,7 @@
                 }
               }
             },
-            "description": "Faltou If-Match"
+            "description": "Missing If-Match"
           }
         },
         "security": [

@@ -768,6 +768,95 @@ async fn writes_require_current_if_match() {
 }
 
 #[tokio::test]
+async fn orgs_accept_and_expose_external_tenant_id() {
+    let c = Scenario::new("external-tenant").await;
+    let (status, created) = c
+        .request(
+            Method::POST,
+            "/admin/v1/orgs",
+            TOKEN_GLOBAL,
+            Some(json!({"name":"Org A","slug":"org-a","external_tenant_id":"acme"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["external_tenant_id"], json!("acme"));
+    let id = created["id"].as_str().expect("id").to_owned();
+
+    let (status, duplicate) = c
+        .request(
+            Method::POST,
+            "/admin/v1/orgs",
+            TOKEN_GLOBAL,
+            Some(json!({"name":"Org B","slug":"org-b","external_tenant_id":"acme"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{duplicate}");
+    assert_eq!(code(&duplicate), "conflict");
+
+    let (status, plain) = c
+        .request(
+            Method::POST,
+            "/admin/v1/orgs",
+            TOKEN_GLOBAL,
+            Some(json!({"name":"Org C","slug":"org-c"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{plain}");
+    assert_eq!(plain["external_tenant_id"], Value::Null);
+    let plain_id = plain["id"].as_str().expect("id").to_owned();
+
+    let (status, patched) = c
+        .request(
+            Method::PATCH,
+            &format!("/admin/v1/orgs/{plain_id}"),
+            TOKEN_GLOBAL,
+            Some(json!({"external_tenant_id":"beta"})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{patched}");
+    assert_eq!(patched["external_tenant_id"], json!("beta"));
+
+    let (status, shown) = c
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{plain_id}"),
+            TOKEN_GLOBAL,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert_eq!(shown["external_tenant_id"], json!("beta"));
+
+    let (status, clash) = c
+        .request(
+            Method::PATCH,
+            &format!("/admin/v1/orgs/{id}"),
+            TOKEN_GLOBAL,
+            Some(json!({"external_tenant_id":"beta"})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{clash}");
+    assert_eq!(code(&clash), "conflict");
+
+    let (status, listed) = c
+        .request(Method::GET, "/admin/v1/orgs", TOKEN_GLOBAL, None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let items = listed["items"].as_array().expect("items");
+    let acme = items
+        .iter()
+        .find(|item| item["id"] == json!(id))
+        .expect("org with external identifier in the list");
+    assert_eq!(acme["external_tenant_id"], json!("acme"));
+}
+
+#[tokio::test]
 async fn deleting_org_with_agents_requires_force() {
     let c = Scenario::new("force").await;
     let org = c.create_org("Org A", "org-a").await;
