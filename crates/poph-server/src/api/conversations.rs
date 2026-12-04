@@ -13,10 +13,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use poph_store::{
-    ConversationAssignment, ConversationStatus, FilterConversations, HumanMessage,
-    HumanMessageOutcome, NewHumanMessage, OrderConversations,
+    AttachmentRecord, ConversationAssignment, ConversationStatus, FilterConversations,
+    HumanMessage, HumanMessageOutcome, NewHumanMessage, OrderConversations,
 };
-use poph_types::{AgentId, AttachmentId, ConversationId, DepartmentId, MessageId, OrgId};
+use poph_types::{AgentId, AttachmentId, ConversationId, DepartmentId, MessageId, OrgId, Secret};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -64,7 +64,7 @@ fn complements_of(
     })
 }
 
-fn require_visible(
+pub(super) fn require_visible(
     e: &ServerState,
     org: OrgId,
     visibility: &ActorVisibility,
@@ -109,8 +109,48 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
       "matrix_room_id": complements.room.get(&c.id)})
 }
 
-fn message_json(m: &poph_store::Message, author_id: Option<&String>) -> Value {
-    json!({"id":m.id.to_string(),"org_id":m.org_id.to_string(),"conversation_id":m.conversation_id.to_string(),"direction":m.direction.as_text(),"role":m.role.as_text(),"origin":m.origin.as_text(),"author_id":author_id,"author_name":m.author_name,"text":m.text,"attachments":serde_json::from_str::<Value>(&m.attachments_json).unwrap_or(Value::Null),"turn_id":m.turn_id.map(|v|v.to_string()),"created_at":m.created_at})
+fn attachment_json(a: &AttachmentRecord, url: Option<String>) -> Value {
+    json!({
+        "id": a.id.to_string(),
+        "name": a.name,
+        "mime": a.mime,
+        "size_bytes": a.size_bytes,
+        "url": url,
+    })
+}
+
+fn message_attachments(
+    e: &ServerState,
+    org: OrgId,
+    conversation: ConversationId,
+    message: &poph_store::Message,
+    media: Option<&Secret>,
+) -> Result<Vec<Value>, ApiError> {
+    let ids = serde_json::from_str::<Vec<String>>(&message.attachments_json).unwrap_or_default();
+    let mut items = Vec::with_capacity(ids.len());
+    for text in ids {
+        let Ok(id) = text.parse::<AttachmentId>() else {
+            continue;
+        };
+        let Some(record) = e
+            .store
+            .messages()
+            .attachment_of_conversation(org, conversation, id)?
+        else {
+            continue;
+        };
+        let url = media.map(|key| super::attachments::signed_path(key, org, conversation, id));
+        items.push(attachment_json(&record, url));
+    }
+    Ok(items)
+}
+
+fn message_json(
+    m: &poph_store::Message,
+    author_id: Option<&String>,
+    attachments: &[Value],
+) -> Value {
+    json!({"id":m.id.to_string(),"org_id":m.org_id.to_string(),"conversation_id":m.conversation_id.to_string(),"direction":m.direction.as_text(),"role":m.role.as_text(),"origin":m.origin.as_text(),"author_id":author_id,"author_name":m.author_name,"text":m.text,"attachments":attachments,"turn_id":m.turn_id.map(|v|v.to_string()),"created_at":m.created_at})
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -306,10 +346,16 @@ pub async fn messages(
     let messages = e.store.messages().list(org, id, p)?;
     let ids: Vec<MessageId> = messages.iter().map(|message| message.id).collect();
     let authors = e.store.messages().authors(org, id, &ids)?;
-    let items: Vec<_> = messages
-        .iter()
-        .map(|m| message_json(m, authors.get(&m.id).and_then(|author| author.as_ref())))
-        .collect();
+    let media = e.media_signing_key.as_deref();
+    let mut items = Vec::with_capacity(messages.len());
+    for message in &messages {
+        let attachments = message_attachments(&e, org, id, message, media)?;
+        items.push(message_json(
+            message,
+            authors.get(&message.id).and_then(|author| author.as_ref()),
+            &attachments,
+        ));
+    }
     let next_cursor = next_cursor(&items, p.limit, |v| {
         v["id"].as_str().unwrap_or_default().to_owned()
     });
@@ -505,8 +551,15 @@ fn human_json(
         .conversations()
         .get(org, human.message.conversation_id)?;
     let complements = complements_of(e, org, std::slice::from_ref(&conversation))?;
+    let attachments = message_attachments(
+        e,
+        org,
+        human.message.conversation_id,
+        &human.message,
+        e.media_signing_key.as_deref(),
+    )?;
     Ok(json!({
-        "message": message_json(&human.message, Some(&human.author_id)),
+        "message": message_json(&human.message, Some(&human.author_id), &attachments),
         "outbox": {
             "id": human.outbox.id.to_string(),
             "turn_id": human.outbox.turn_id.to_string(),

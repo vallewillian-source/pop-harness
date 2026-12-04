@@ -103,7 +103,7 @@ fn now_in_seconds() -> i64 {
         .unwrap_or(0)
 }
 
-fn encode_hex(bytes: &[u8]) -> String {
+pub(crate) fn encode_hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     let mut text = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -112,7 +112,7 @@ fn encode_hex(bytes: &[u8]) -> String {
     text
 }
 
-fn decode_hex(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode_hex(text: &str) -> Option<Vec<u8>> {
     let bytes = text.trim().as_bytes();
     if bytes.is_empty() || !bytes.len().is_multiple_of(2) {
         return None;
