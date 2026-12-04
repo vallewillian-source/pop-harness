@@ -5,6 +5,7 @@ import { shellRoute } from "../components/shell/nav";
 import { IconBookOpen, IconCircleHelp } from "../components/shell/icons";
 import { useI18n } from "../i18n";
 import type { TranslationKey } from "../i18n/catalog";
+import { useUiConfig } from "../ui/UiConfigProvider";
 import "../styles/interim.css";
 
 const GLOSSARY: readonly { term: TranslationKey; body: TranslationKey }[] = [
@@ -22,7 +23,9 @@ export function Help() {
     const navigate = useNavigate();
     const { advanced } = useConsoleMode();
     const { translate: t } = useI18n();
+    const ui = useUiConfig();
     const base = `/orgs/${encodeURIComponent(orgId)}`;
+    const helpText = ui.help.text.trim() === "" ? t("helpCenter.supportAction") : ui.help.text;
 
     const shortcuts: { label: TranslationKey; keys: string[] }[] = [
         { label: "helpCenter.shortcutSearch", keys: [t("shell.searchShortcut")] },
@@ -165,13 +168,24 @@ export function Help() {
                         <div className="poph-interim__support-inner">
                             <h2 className="poph-interim__card-heading">{t("helpCenter.supportTitle")}</h2>
                             <p className="poph-interim__support-body">{t("helpCenter.supportBody")}</p>
-                            <SofaButton
-                                variant="secondary"
-                                className="poph-interim__button"
-                                onClick={() => navigate(shellRoute("diagnostics", orgId))}
-                            >
-                                {t("helpCenter.supportAction")}
-                            </SofaButton>
+                            {ui.help.url === "" ? (
+                                <SofaButton
+                                    variant="secondary"
+                                    className="poph-interim__button"
+                                    onClick={() => navigate(shellRoute("diagnostics", orgId))}
+                                >
+                                    {t("helpCenter.supportAction")}
+                                </SofaButton>
+                            ) : (
+                                <a
+                                    className="poph-interim__button poph-interim__button--link"
+                                    href={ui.help.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    {helpText}
+                                </a>
+                            )}
                         </div>
                     </SofaCard>
                 )}

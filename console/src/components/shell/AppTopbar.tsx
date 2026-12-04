@@ -7,6 +7,8 @@ import { homeReadiness, useHomeData } from "./homeData";
 import { AccountMenu } from "./AccountMenu";
 import { GlobalSearch } from "./GlobalSearch";
 import { ModeChip } from "./ModeChip";
+import { BrandMark } from "../../ui/BrandMark";
+import { useUiConfig } from "../../ui/UiConfigProvider";
 import "../../styles/app-topbar.css";
 
 export type AppTopbarProps = {
@@ -25,6 +27,7 @@ export function AppTopbar({
     onOpenNav,
 }: AppTopbarProps) {
     const { translate } = useI18n();
+    const ui = useUiConfig();
     const { session } = useSession();
     const { health, disconnected, degraded } = useHealth();
     const { data } = useHomeData(orgId);
@@ -54,7 +57,12 @@ export function AppTopbar({
                         <IconMenu size={16} aria-hidden="true" />
                     </SofaIconButton>
                 )}
-                <span className="poph-topbar-app__mark">{translate("shell.brandName")}</span>
+                <BrandMark
+                    className="poph-topbar-app__mark"
+                    name={ui.product_name}
+                    logoUrl={ui.logo_url}
+                    showMonogram={false}
+                />
                 <span className="poph-topbar-app__divider" aria-hidden="true" />
                 <span className="poph-topbar-app__org">
                     <IconBuilding size={14} />

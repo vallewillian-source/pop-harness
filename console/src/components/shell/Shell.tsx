@@ -12,6 +12,8 @@ import { AccountMenu } from "./AccountMenu";
 import { ModeChip } from "./ModeChip";
 import { useHealth } from "../health";
 import { LegacyShell } from "../Shell";
+import { BrandMark } from "../../ui/BrandMark";
+import { useUiConfig } from "../../ui/UiConfigProvider";
 import "../../styles/app-shell.css";
 
 function shortcutsHandler(open: () => void): () => void {
@@ -117,6 +119,7 @@ function GlobalShell({ children }: { children: ReactNode }) {
     const { session } = useSession();
     const { health, disconnected, degraded } = useHealth();
     const { translate } = useI18n();
+    const ui = useUiConfig();
     const [shortcuts, setShortcuts] = useState(false);
     const openShortcuts = () => setShortcuts(true);
     const fallbackOrg = session?.orgs[0]?.id ?? "";
@@ -135,7 +138,12 @@ function GlobalShell({ children }: { children: ReactNode }) {
             <div className="poph-app poph-app--global">
                 <header className="poph-topbar-shell poph-topbar-app poph-topbar-app--global">
                     <div className="poph-topbar-app__brand">
-                        <span className="poph-topbar-app__mark">{translate("shell.brandName")}</span>
+                        <BrandMark
+                            className="poph-topbar-app__mark"
+                            name={ui.product_name}
+                            logoUrl={ui.logo_url}
+                            showMonogram={false}
+                        />
                         <span className="poph-topbar-app__divider" aria-hidden="true" />
                         <span className="poph-topbar-app__org">
                             <IconBuilding size={14} />
