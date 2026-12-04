@@ -327,12 +327,13 @@ struct Org {
     attachment: String,
     site: String,
     site_turn: String,
+    thread_id: String,
     marker: &'static str,
 }
 
 impl Org {
     fn params(&self) -> Vec<(&'static str, String)> {
-        vec![
+        let mut params = vec![
             ("agent_id", self.agent.clone()),
             ("group_id", self.group.clone()),
             ("item_id", self.item.clone()),
@@ -351,7 +352,11 @@ impl Org {
             ("id", self.site.clone()),
             ("turn_id", self.site_turn.clone()),
             ("kind", "sms".to_owned()),
-        ]
+        ];
+        if !self.thread_id.is_empty() {
+            params.push(("thread_id", self.thread_id.clone()));
+        }
+        params
     }
 
     fn ids(&self) -> Vec<String> {
@@ -652,7 +657,7 @@ async fn seed_org(s: &TestServer, slug: &str, marker: &'static str) -> Org {
         .expect("conversa do site")
         .0
         .to_string();
-    let site_turn = uuid::Uuid::new_v4().to_string();
+    let site_turn = uuid::Uuid::now_v7().to_string();
 
     Org {
         id,
@@ -675,6 +680,7 @@ async fn seed_org(s: &TestServer, slug: &str, marker: &'static str) -> Org {
         attachment,
         site,
         site_turn,
+        thread_id: String::new(),
         marker,
     }
 }
@@ -1115,6 +1121,42 @@ fn cases() -> Vec<IsolationCase> {
             "/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations/{id}/events",
             Empty,
         ),
+        isolation_case("get", "/admin/v1/orgs/{org_id}/assistant/threads", Empty),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/threads",
+            Json(r#"{"title":"Invadido"}"#),
+        ),
+        isolation_case(
+            "get",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}",
+            Empty,
+        ),
+        isolation_case(
+            "patch",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}",
+            Json(r#"{"title":"Invadido"}"#),
+        ),
+        isolation_case(
+            "delete",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/messages",
+            Json(r#"{"text":"Invadido","client_message_id":"invasao"}"#),
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/cancel",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/ui-results",
+            Json(r#"{"call_id":"invasao","outcome":"ok"}"#),
+        ),
     ]
 }
 
@@ -1518,7 +1560,9 @@ fn leak_without_echo(r: &TestResponse, target: &Org, eco: &str) -> Option<String
 #[tokio::test]
 async fn org_isolation_generated_from_openapi() {
     let s = TestServer::new("matriz", |store, config, _| {
-        ServerState::new(Arc::clone(store), config.clone()).expect("server state")
+        let mut config = (*config).clone();
+        config.assistant.enabled = true;
+        ServerState::new(Arc::clone(store), config).expect("server state")
     })
     .await;
     let doc = s
@@ -1540,8 +1584,19 @@ async fn org_isolation_generated_from_openapi() {
         differences.join("\n")
     );
 
-    let a = seed_org(&s, "isola-a", MARKER_A).await;
-    let b = seed_org(&s, "isola-b", MARKER_B).await;
+    let mut a = seed_org(&s, "isola-a", MARKER_A).await;
+    let mut b = seed_org(&s, "isola-b", MARKER_B).await;
+    for org in [&mut a, &mut b] {
+        let thread = s
+            .create(
+                &format!("/admin/v1/orgs/{}/assistant/threads", org.id),
+                &org.token,
+                json!({"title": "Thread"}),
+                StatusCode::CREATED,
+            )
+            .await;
+        org.thread_id = thread["id"].as_str().expect("thread id").to_owned();
+    }
     let before_a = s.snapshot(&a).await;
     let before_b = s.snapshot(&b).await;
     let audit_before_a = s.audit(&a);
@@ -2241,6 +2296,7 @@ fn leak_detector_checks_ids_only_in_success_responses() {
         attachment: "dddddddd-6666".to_owned(),
         site: "eeeeeeee-9999".to_owned(),
         site_turn: "ffffffff-0000".to_owned(),
+        thread_id: "00000000-aaaa".to_owned(),
         marker: MARKER_B,
     };
     let response = |status: u16, text: &str| TestResponse {

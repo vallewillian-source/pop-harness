@@ -191,11 +191,12 @@ impl Agents<'_> {
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
                 "SELECT {COLUMNS} FROM agents
-                  WHERE org_id = ?1 AND kind = 'customer'
-                    AND (?2 IS NULL OR id > ?2)
-                  ORDER BY id LIMIT ?3"
+                  WHERE org_id = ?1 AND kind = 'customer' AND slug <> ?2
+                    AND (?3 IS NULL OR id > ?3)
+                  ORDER BY id LIMIT ?4"
             ))?;
-            let rows = statement.query_map(params![text_org, after, limit], row)?;
+            let rows =
+                statement.query_map(params![text_org, SLUG_RESERVED_AGENT, after, limit], row)?;
             let mut agents = Vec::new();
             for row in rows {
                 agents.push(row?);

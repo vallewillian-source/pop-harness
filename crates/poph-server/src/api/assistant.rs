@@ -224,9 +224,6 @@ fn enabled(state: &ServerState) -> Result<(), ApiError> {
 fn scoped_org(state: &ServerState, identity: &Identity, raw: &str) -> Result<OrgId, ApiError> {
     enabled(state)?;
     let org = parse_path_id::<OrgId>(raw)?;
-    if identity.org().is_some_and(|own| own != org) {
-        return Err(ApiError::not_found("organization", raw));
-    }
     identity.require_org(org)?;
     Ok(org)
 }
