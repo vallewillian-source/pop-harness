@@ -1,0 +1,145 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+    DEFAULT_UI_CONFIG,
+    loadUiConfig,
+    parseUiConfig,
+    type UiConfig,
+} from "./config";
+
+const FULL: UiConfig = {
+    product_name: "Acme Ops",
+    logo_url: "https://example.com/logo.svg",
+    login_url: "https://example.com/login",
+    return_param: "next",
+    token_param: "access",
+    help: { text: "Need help?", url: "https://example.com/help" },
+    theme: { accent: "#123456", surface: "#101010" },
+    links: [
+        { label: "Plan and billing", url: "https://example.com/billing" },
+        { label: "Status", url: "https://example.com/status" },
+    ],
+};
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+});
+
+describe("parseUiConfig", () => {
+    it("returns the defaults for a value that is not an object", () => {
+        expect(parseUiConfig(null)).toEqual(DEFAULT_UI_CONFIG);
+        expect(parseUiConfig(undefined)).toEqual(DEFAULT_UI_CONFIG);
+        expect(parseUiConfig("text")).toEqual(DEFAULT_UI_CONFIG);
+        expect(parseUiConfig([])).toEqual(DEFAULT_UI_CONFIG);
+    });
+
+    it("accepts the full shape", () => {
+        expect(parseUiConfig(FULL)).toEqual(FULL);
+    });
+
+    it("merges a partial body over the defaults", () => {
+        expect(parseUiConfig({ product_name: "Acme Ops" })).toEqual({
+            ...DEFAULT_UI_CONFIG,
+            product_name: "Acme Ops",
+        });
+    });
+
+    it("keeps the default for a missing help field", () => {
+        expect(parseUiConfig({ help: { text: "Need help?" } })).toEqual({
+            ...DEFAULT_UI_CONFIG,
+            help: { text: "Need help?", url: "" },
+        });
+    });
+
+    it("ignores wrongly typed fields and keeps valid ones", () => {
+        expect(
+            parseUiConfig({
+                product_name: 7,
+                logo_url: false,
+                login_url: null,
+                return_param: 1,
+                token_param: [],
+                help: { text: 3, url: true },
+                theme: { accent: "#ffffff", surface: 5 },
+                links: [
+                    { label: "Docs", url: 1 },
+                    { label: 2, url: "https://example.com/status" },
+                    "not a link",
+                    { label: "Status", url: "https://example.com/status" },
+                ],
+            }),
+        ).toEqual({
+            ...DEFAULT_UI_CONFIG,
+            help: { text: "", url: "" },
+            theme: { accent: "#ffffff" },
+            links: [{ label: "Status", url: "https://example.com/status" }],
+        });
+    });
+});
+
+describe("loadUiConfig", () => {
+    it("requests the route with Accept JSON and parses the body", async () => {
+        const fetcher = vi.fn(
+            async (_input: RequestInfo | URL, _init?: RequestInit) => ({
+                ok: true,
+                json: async () => FULL,
+            }),
+        );
+
+        const config = await loadUiConfig(fetcher as unknown as typeof fetch);
+
+        expect(config).toEqual(FULL);
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        const call = fetcher.mock.calls[0];
+        expect(call?.[0]).toBe("/admin/v1/ui-config");
+        expect(call?.[1]).toMatchObject({
+            method: "GET",
+            headers: { Accept: "application/json" },
+        });
+    });
+
+    it("returns the defaults on a non-2xx answer", async () => {
+        const fetcher = vi.fn(async () => new Response("", { status: 404 }));
+
+        const config = await loadUiConfig(fetcher as unknown as typeof fetch);
+
+        expect(config).toEqual(DEFAULT_UI_CONFIG);
+    });
+
+    it("returns the defaults when the network rejects", async () => {
+        const fetcher = vi.fn(async () => {
+            throw new TypeError("Failed to fetch");
+        });
+
+        const config = await loadUiConfig(fetcher as unknown as typeof fetch);
+
+        expect(config).toEqual(DEFAULT_UI_CONFIG);
+    });
+
+    it("returns the defaults on a malformed body", async () => {
+        const fetcher = vi.fn(async () => new Response("not json", { status: 200 }));
+
+        const config = await loadUiConfig(fetcher as unknown as typeof fetch);
+
+        expect(config).toEqual(DEFAULT_UI_CONFIG);
+    });
+
+    it("aborts after three seconds and returns the defaults", async () => {
+        vi.useFakeTimers();
+        let signal: AbortSignal | undefined;
+        const fetcher = vi.fn(
+            (_input: RequestInfo | URL, init?: RequestInit) =>
+                new Promise<Response>(() => {
+                    signal = init?.signal ?? undefined;
+                }),
+        );
+
+        const pending = loadUiConfig(fetcher as unknown as typeof fetch);
+        await vi.advanceTimersByTimeAsync(3000);
+
+        const config = await pending;
+        expect(config).toEqual(DEFAULT_UI_CONFIG);
+        expect(signal?.aborted).toBe(true);
+        expect(fetcher).toHaveBeenCalledTimes(1);
+    });
+});
