@@ -342,6 +342,7 @@ name	ConversationReadBody	published openapi schema: ConversationReadBody
 name	ConversationReportJson	published openapi schema: ConversationReportJson
 name	conversations	published table: conversations
 name	conversations_assign	published operation id: conversations_assign
+name	conversations_attachment_content	published operation id: conversations_attachment_content
 name	conversations_close	published operation id: conversations_close
 name	conversations_cursor_at	published column: conversations_cursor_at
 name	conversations_cursor_id	published column: conversations_cursor_id
@@ -857,6 +858,7 @@ name	POPH_MATRIX_DEV_URL_H	published environment variable: POPH_MATRIX_DEV_URL_H
 name	POPH_MATRIX_DEV_URL_PY	published environment variable: POPH_MATRIX_DEV_URL_PY
 name	POPH_MATRIX_HS_TOKEN	published environment variable: POPH_MATRIX_HS_TOKEN
 name	POPH_MATRIX_URL_AS	published environment variable: POPH_MATRIX_URL_AS
+name	POPH_MEDIA_SIGNING_KEY	published environment variable: POPH_MEDIA_SIGNING_KEY
 name	poph_output_queue	published metric: poph_output_queue
 name	poph_process_memory_bytes	published metric: poph_process_memory_bytes
 name	poph_rag_db_bytes	published metric: poph_rag_db_bytes

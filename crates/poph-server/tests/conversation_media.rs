@@ -1,0 +1,444 @@
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, SaltString};
+use poph_files::blob;
+use poph_server::ServerState;
+use poph_store::{Direction, NewChannelAttachment, NewConversation, NewMessage, Role, Store};
+use poph_types::config::GlobalTokenConfig;
+use poph_types::{AgentId, AttachmentId, ConversationId, HarnessConfig, OrgId, Secret};
+use rand_core::OsRng;
+use reqwest::{Client, Method, StatusCode};
+use ring::hmac;
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+const TOKEN_GLOBAL: &str = "pophg_conversation-media";
+const SIGNING_KEY: &str = "conversation-media-test-key";
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89";
+
+fn hash_argon2(value: &str) -> String {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(value.as_bytes(), &salt)
+        .expect("argon2 hash")
+        .to_string()
+}
+
+fn now_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
+}
+
+fn signed_query(
+    org: OrgId,
+    conversation: ConversationId,
+    attachment: AttachmentId,
+    exp: u64,
+) -> String {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, SIGNING_KEY.as_bytes());
+    let tag = hmac::sign(
+        &key,
+        format!("{org}/{conversation}/{attachment}/{exp}").as_bytes(),
+    );
+    format!("exp={exp}&sig={}", hex(tag.as_ref()))
+}
+
+struct Scenario {
+    base: String,
+    client: Client,
+    folder: PathBuf,
+    blobs: PathBuf,
+    store: std::sync::Arc<Store>,
+    token_a: String,
+    token_b: String,
+    org_a: OrgId,
+    org_b: OrgId,
+    conversation_a: ConversationId,
+    conversation_b: ConversationId,
+    agent_a: AgentId,
+    disable: Option<oneshot::Sender<()>>,
+}
+
+impl Scenario {
+    async fn new(label: &str) -> Self {
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let folder = std::env::temp_dir().join(format!(
+            "poph-conversation-media-{label}-{}-{timestamp}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
+
+        let mut config = HarnessConfig::default();
+        config.data.directory = folder.join("dados");
+        config.server.port = 7480;
+        config.admin.global_tokens = vec![GlobalTokenConfig {
+            label: "test".to_owned(),
+            hash: hash_argon2(TOKEN_GLOBAL),
+        }];
+        config.validate().expect("valid configuration");
+        let blobs = config.blobs();
+
+        let store = std::sync::Arc::new(Store::open(&config).expect("opens the database"));
+        let state = ServerState::new(std::sync::Arc::clone(&store), config)
+            .expect("server state")
+            .with_media_signing_key(Secret::new(SIGNING_KEY.to_owned()));
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel();
+        tokio::spawn(async move {
+            let _ = poph_server::serve_at(listener, state, async {
+                let _ = signal.await;
+            })
+            .await;
+        });
+
+        let mut scenario = Self {
+            base: format!("http://{address}"),
+            client: Client::builder()
+                .timeout(Duration::from_secs(20))
+                .build()
+                .expect("HTTP client"),
+            folder,
+            blobs,
+            store,
+            token_a: String::new(),
+            token_b: String::new(),
+            org_a: OrgId::generate(),
+            org_b: OrgId::generate(),
+            conversation_a: ConversationId::generate(),
+            conversation_b: ConversationId::generate(),
+            agent_a: AgentId::generate(),
+            disable: Some(disable),
+        };
+        scenario.wait_boot().await;
+        scenario.prepare().await;
+        scenario
+    }
+
+    async fn wait_boot(&self) {
+        let start = Instant::now();
+        loop {
+            match self
+                .client
+                .get(format!("{}/healthz", self.base))
+                .send()
+                .await
+            {
+                Ok(response) if response.status().is_success() => return,
+                _ if start.elapsed() < Duration::from_secs(10) => {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                other => panic!("server did not start: {other:?}"),
+            }
+        }
+    }
+
+    async fn prepare(&mut self) {
+        self.org_a = self.create_org("Org A", "org-a").await;
+        self.org_b = self.create_org("Org B", "org-b").await;
+        self.token_a = self.create_token(self.org_a, "org a").await;
+        self.token_b = self.create_token(self.org_b, "org b").await;
+        self.agent_a = self
+            .create_agent(self.org_a, &self.token_a, "agent-a")
+            .await;
+        let agent_b = self
+            .create_agent(self.org_b, &self.token_b, "agent-b")
+            .await;
+        self.conversation_a = self.seed_conversation(self.org_a, self.agent_a);
+        self.conversation_b = self.seed_conversation(self.org_b, agent_b);
+        self.seed_message(self.org_a, self.conversation_a);
+        self.seed_message(self.org_b, self.conversation_b);
+    }
+
+    async fn create_org(&self, name: &str, slug: &str) -> OrgId {
+        let (status, body) = self
+            .ask(
+                Method::POST,
+                "/admin/v1/orgs",
+                Some(json!({ "name": name, "slug": slug })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
+        body["id"]
+            .as_str()
+            .expect("org id")
+            .parse()
+            .expect("org id")
+    }
+
+    async fn create_token(&self, org: OrgId, label: &str) -> String {
+        let (status, body) = self
+            .ask(
+                Method::POST,
+                &format!("/admin/v1/orgs/{org}/tokens"),
+                Some(json!({ "label": label })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "create token: {body}");
+        body["value"].as_str().expect("token").to_owned()
+    }
+
+    async fn create_agent(&self, org: OrgId, token: &str, slug: &str) -> AgentId {
+        let (status, body) = self
+            .ask_with_token(
+                Method::POST,
+                &format!("/admin/v1/orgs/{org}/agents"),
+                token,
+                Some(json!({ "name": format!("Agent {slug}"), "slug": slug })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "create agent: {body}");
+        body["id"]
+            .as_str()
+            .expect("agent id")
+            .parse()
+            .expect("agent id")
+    }
+
+    fn seed_conversation(&self, org: OrgId, agent: AgentId) -> ConversationId {
+        self.store
+            .conversations()
+            .create(
+                org,
+                NewConversation {
+                    agent_id: agent,
+                    integration_id: None,
+                    channel: "test".to_owned(),
+                    external_peer: None,
+                    target_department: None,
+                },
+            )
+            .expect("conversation")
+            .id
+    }
+
+    fn seed_message(&self, org: OrgId, conversation: ConversationId) -> AttachmentId {
+        let written = blob::write(&self.blobs, org, PNG).expect("write blob");
+        let message = self
+            .store
+            .messages()
+            .write_with_attachments(
+                org,
+                NewMessage {
+                    conversation_id: conversation,
+                    direction: Direction::Inbound,
+                    role: Role::User,
+                    text: "here is the file".to_owned(),
+                    attachments_json: "[]".to_owned(),
+                    external_id: None,
+                    turn_id: None,
+                    origin: poph_store::Origin::Agent,
+                    author_name: None,
+                },
+                &[NewChannelAttachment {
+                    name: "photo.png".to_owned(),
+                    mime: "image/png".to_owned(),
+                    size_bytes: PNG.len() as u64,
+                    sha256: written.sha256.clone(),
+                    blob_path: format!("{org}/{}", written.sha256),
+                    extracted_text: None,
+                    extraction_status: "skipped",
+                }],
+            )
+            .expect("message with attachment");
+        serde_json::from_str::<Vec<String>>(&message.attachments_json)
+            .expect("attachment ids")
+            .first()
+            .expect("attachment id")
+            .parse()
+            .expect("attachment id")
+    }
+
+    async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        self.ask_with_token(method, path, TOKEN_GLOBAL, body).await
+    }
+
+    async fn ask_with_token(
+        &self,
+        method: Method,
+        path: &str,
+        token: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = self
+            .client
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(token);
+        if let Some(value) = body {
+            request = request.json(&value);
+        }
+        let response = request.send().await.expect("HTTP request");
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        let json = if text.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
+        };
+        (status, json)
+    }
+
+    async fn download(
+        &self,
+        path: &str,
+        token: &str,
+    ) -> (StatusCode, reqwest::header::HeaderMap, Vec<u8>) {
+        let response = self
+            .client
+            .get(format!("{}{path}", self.base))
+            .bearer_auth(token)
+            .send()
+            .await
+            .expect("HTTP request");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.bytes().await.expect("body").to_vec();
+        (status, headers, bytes)
+    }
+
+    async fn first_attachment(&self) -> Value {
+        let route = format!(
+            "/admin/v1/orgs/{}/conversations/{}/messages",
+            self.org_a, self.conversation_a
+        );
+        let (status, body) = self
+            .ask_with_token(Method::GET, &route, &self.token_a, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "messages: {body}");
+        body["items"][0]["attachments"][0].clone()
+    }
+}
+
+impl Drop for Scenario {
+    fn drop(&mut self) {
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
+        }
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn code(body: &Value) -> &str {
+    body["code"].as_str().unwrap_or("")
+}
+
+#[tokio::test]
+async fn messages_list_the_signed_url_of_each_attachment() {
+    let c = Scenario::new("listing").await;
+    let attachment = c.first_attachment().await;
+    let id = attachment["id"].as_str().expect("attachment id");
+    assert_eq!(attachment["name"], "photo.png");
+    assert_eq!(attachment["mime"], "image/png");
+    assert_eq!(attachment["size_bytes"], PNG.len());
+    let url = attachment["url"].as_str().expect("signed url");
+    assert!(
+        url.starts_with(&format!(
+            "/admin/v1/orgs/{}/conversations/{}/attachments/{id}?exp=",
+            c.org_a, c.conversation_a
+        )),
+        "{url}"
+    );
+    let query = url.split_once('?').expect("query").1;
+    let exp: u64 = query
+        .split('&')
+        .find_map(|part| part.strip_prefix("exp="))
+        .expect("exp")
+        .parse()
+        .expect("numeric exp");
+    let now = now_seconds();
+    assert!(exp > now, "{exp} > {now}");
+    assert!(exp <= now + 600, "{exp} within the short ttl");
+    assert!(query.contains("&sig="), "{url}");
+
+    let (status, headers, bytes) = c.download(url, &c.token_a).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, PNG, "bytes identical to the stored blob");
+    assert_eq!(headers["content-type"], "image/png");
+    assert_eq!(headers["content-length"], PNG.len().to_string());
+    assert_eq!(
+        headers["x-content-sha256"],
+        blob::sha256_hex(PNG),
+        "sha256 of the served content"
+    );
+}
+
+#[tokio::test]
+async fn invalid_or_expired_signature_answers_403() {
+    let c = Scenario::new("signature").await;
+    let attachment = c.first_attachment().await;
+    let url = attachment["url"].as_str().expect("signed url").to_owned();
+    let (path, query) = url.split_once('?').expect("query");
+    let mut tampered = url.clone();
+    let last = tampered.pop().expect("signature character");
+    tampered.push(if last == '0' { '1' } else { '0' });
+    assert!(!query.is_empty(), "query present");
+
+    let (status, body) = c
+        .ask_with_token(Method::GET, &tampered, &c.token_a, None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "tampered: {body}");
+    assert_eq!(code(&body), "invalid_signature");
+
+    let (status, body) = c.ask_with_token(Method::GET, path, &c.token_a, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "without query: {body}");
+
+    let id: AttachmentId = attachment["id"].as_str().expect("id").parse().expect("id");
+    let exp = now_seconds().saturating_sub(10);
+    let expired = format!(
+        "{path}?{}",
+        signed_query(c.org_a, c.conversation_a, id, exp)
+    );
+    let (status, body) = c
+        .ask_with_token(Method::GET, &expired, &c.token_a, None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "expired: {body}");
+    assert_eq!(code(&body), "invalid_signature");
+}
+
+#[tokio::test]
+async fn attachment_of_another_organization_answers_404() {
+    let c = Scenario::new("isolation").await;
+    let foreign = format!(
+        "/admin/v1/orgs/{}/conversations/{}/attachments/{}",
+        c.org_a,
+        c.conversation_a,
+        c.seed_message(c.org_b, c.conversation_b)
+    );
+    let (status, body) = c
+        .ask_with_token(Method::GET, &foreign, &c.token_a, None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "foreign attachment: {body}");
+
+    let attachment = c.first_attachment().await;
+    let path = attachment["url"]
+        .as_str()
+        .expect("signed url")
+        .split_once('?')
+        .expect("query")
+        .0
+        .to_owned();
+    let (status, body) = c.ask_with_token(Method::GET, &path, &c.token_b, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "foreign token: {body}");
+}

@@ -3593,6 +3593,10 @@ async fn org_isolation_covers_all_published_operations() {
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages",
         ),
         (
+            "get",
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}",
+        ),
+        (
             "post",
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen",
         ),
@@ -3838,6 +3842,7 @@ async fn org_isolation_covers_all_published_operations() {
             "category_id",
             "department_id",
             "conversation_id",
+            "attachment_id",
             "product_id",
             "token_id",
             "kind",

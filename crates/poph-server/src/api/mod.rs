@@ -513,6 +513,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         conversations::takeover,
         conversations::handback,
         conversations::read,
+        attachments::content,
         org_events::events,
         conversations::turns,
         conversations::reopen,
