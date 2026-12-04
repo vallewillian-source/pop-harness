@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
     IconEye,
     IconEyeOff,
@@ -15,6 +15,7 @@ import {
 import { ApiError } from "../api/client";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { useI18n } from "../i18n";
+import { externalLoginAddress } from "../session/externalLogin";
 import { resolveDefaultOrgPath, useSession } from "../session/Session";
 import { BrandMark } from "../ui/BrandMark";
 import { useUiConfig } from "../ui/UiConfigProvider";
@@ -34,8 +35,21 @@ function withoutDescribedBy(control: SofaFieldControlProps) {
 export function Login() {
     const { translate } = useI18n();
     const ui = useUiConfig();
-    const { "signIn": signIn, signInWithPassword, expired, clearExpiryNotice } = useSession();
+    const {
+        "signIn": signIn,
+        signInWithPassword,
+        expired,
+        clearExpiryNotice,
+        externalLoginFailed,
+    } = useSession();
+    const location = useLocation();
     const navigate = useNavigate();
+    const externalLogin = externalLoginAddress(
+        ui,
+        window.location.origin,
+        location.pathname,
+        location.search,
+    );
     const [mode, setMode] = useState<Mode>("password");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -118,6 +132,10 @@ export function Login() {
         setMode(next);
     }
 
+    function openExternalLogin(): void {
+        if (externalLogin !== null) window.location.assign(externalLogin);
+    }
+
     return (
         <main className="poph-login" role="main">
             <section className="poph-login__block" aria-labelledby="poph-login-titulo">
@@ -134,11 +152,16 @@ export function Login() {
                 </h1>
                 <p className="poph-login__description">{translate("login.subtitle")}</p>
 
-                {(expired || networkError) && (
+                {(expired || networkError || externalLoginFailed) && (
                     <div className="poph-login__notices">
                         {expired && (
                             <SofaBanner tone="warn" title={translate("login.expiredTitle")}>
                                 {translate("login.expiredBody")}
+                            </SofaBanner>
+                        )}
+                        {externalLoginFailed && (
+                            <SofaBanner tone="danger">
+                                {translate("login.externalLoginFailed")}
                             </SofaBanner>
                         )}
                         {networkError && (
@@ -147,6 +170,17 @@ export function Login() {
                             </SofaBanner>
                         )}
                     </div>
+                )}
+
+                {externalLogin !== null && (
+                    <SofaButton
+                        type="button"
+                        variant="secondary"
+                        fullWidth
+                        onClick={openExternalLogin}
+                    >
+                        {translate("login.externalLoginAction")}
+                    </SofaButton>
                 )}
 
                 {mode === "password" ? (

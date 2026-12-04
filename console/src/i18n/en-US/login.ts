@@ -13,6 +13,9 @@ export const login: Record<keyof typeof ptBRLogin, string> = {
     unreachableInstance:
         "Could not reach the instance at {origin}. Verify that the `poph serve` process is running.",
     unexpectedError: "Unexpected sign-in failure. Please try again.",
+    externalLoginAction: "Continue in the external login",
+    externalLoginFailed:
+        "The external login did not return a valid session. Sign in again.",
     emailLabel: "E-mail",
     emailPlaceholder: "you@company.com",
     passwordLabel: "Password",

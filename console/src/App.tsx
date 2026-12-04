@@ -1,5 +1,5 @@
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import {
     Navigate,
     Outlet,
@@ -17,6 +17,8 @@ import { ConnectWhatsapp } from "./screens/channels/ConnectWhatsapp";
 import { ElementMatrix } from "./screens/channels/ElementMatrix";
 import { Help } from "./screens/Help";
 import { resolveDefaultOrgPath, useSession, writeLastOrgId } from "./session/Session";
+import { externalLoginAddress } from "./session/externalLogin";
+import { useUiConfig } from "./ui/UiConfigProvider";
 import { AdminOnly, OrgAdminOnly, OrgWriteOnly } from "./session/gate";
 import { AgentLayout } from "./screens/agents/AgentLayout";
 import { AgentSpeech } from "./screens/agents/AgentSpeech";
@@ -45,19 +47,34 @@ function RememberLastOrg() {
     return null;
 }
 
-function Protegido() {
-    const { session, booting } = useSession();
-    if (booting && session === null) return null;
-    if (!session) {
-        return <Navigate to="/login" replace />;
+export function SessionGate({ children }: { children: ReactNode }) {
+    const { session, booting, externalLoginFailed } = useSession();
+    const config = useUiConfig();
+    const { pathname, search } = useLocation();
+    const external = externalLoginAddress(config, window.location.origin, pathname, search);
+    const redirect = !booting && session === null && external !== null && !externalLoginFailed;
+
+    useEffect(() => {
+        if (redirect && external !== null) window.location.assign(external);
+    }, [redirect, external]);
+
+    if (booting) return null;
+    if (session === null) {
+        return redirect ? null : <Navigate to="/login" replace />;
     }
+    return <>{children}</>;
+}
+
+function Protegido() {
     return (
-        <GuardChangesProvider>
-            <RememberLastOrg />
-            <Shell>
-                <Outlet />
-            </Shell>
-        </GuardChangesProvider>
+        <SessionGate>
+            <GuardChangesProvider>
+                <RememberLastOrg />
+                <Shell>
+                    <Outlet />
+                </Shell>
+            </GuardChangesProvider>
+        </SessionGate>
     );
 }
 

@@ -36,6 +36,8 @@ import {
     type HumanAuth,
     type HumanUser,
 } from "./human";
+import { eraseFragment, readFragmentToken } from "./externalLogin";
+import { useUiConfig, useUiConfigReady } from "../ui/UiConfigProvider";
 
 const KEY = "poph-console.sessao";
 
@@ -61,6 +63,7 @@ type Context = {
     "level": AccessLevel;
     "canWrite": boolean;
     "canAdmin": boolean;
+    "externalLoginFailed": boolean;
     "signIn": (token: string) => Promise<Session>;
     "signInWithPassword": (email: string, password: string) => Promise<Session>;
     "signOut": () => void;
@@ -214,7 +217,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
     const [booting, setBooting] = useState(true);
     const [expired, setExpired] = useState(false);
+    const [externalLoginFailed, setExternalLoginFailed] = useState(false);
+    const config = useUiConfig();
+    const configReady = useUiConfigReady();
     const sessionRef = useRef<Session | null>(session);
+    const alive = useRef(true);
+    const booted = useRef(false);
 
     useEffect(() => {
         sessionRef.current = session;
@@ -239,44 +247,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         });
         return () => whenExpired(null);
     }, [signOut]);
-
-    useEffect(() => {
-        let cancelled = false;
-
-        async function restore(): Promise<void> {
-            if (initial !== null && initial.kind === "token") {
-                setBooting(false);
-                return;
-            }
-            try {
-                const auth = await refreshHumanSession();
-                if (cancelled) return;
-                if (sessionRef.current !== null) return;
-                setToken(auth.access_token);
-                const orgs = await loadOrgs();
-                if (cancelled || sessionRef.current !== null) return;
-                const restored = humanSession(auth, orgs);
-                saveToTab(restored);
-                sessionRef.current = restored;
-                setSession(restored);
-                setExpired(false);
-            } catch (error) {
-                if (cancelled) return;
-                if (sessionRef.current !== null || getToken() !== null) return;
-                if (initial !== null) {
-                    saveToTab(null);
-                    setExpired(error instanceof ApiError && error.unauthorized);
-                }
-            } finally {
-                if (!cancelled) setBooting(false);
-            }
-        }
-
-        void restore();
-        return () => {
-            cancelled = true;
-        };
-    }, [initial]);
 
     const renew = useCallback(async (): Promise<string | null> => {
         if (sessionRef.current === null || sessionRef.current.kind !== "human") return null;
@@ -314,6 +284,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             sessionRef.current = copy;
             setSession(copy);
             setExpired(false);
+            setExternalLoginFailed(false);
             return copy;
         } catch (error) {
             setToken(null);
@@ -338,12 +309,74 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             sessionRef.current = copy;
             setSession(copy);
             setExpired(false);
+            setExternalLoginFailed(false);
             return copy;
         } catch (error) {
             setToken(null);
             throw error;
         }
     }, []);
+
+    useEffect(() => {
+        alive.current = true;
+        return () => {
+            alive.current = false;
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!configReady || booted.current) return;
+        booted.current = true;
+
+        async function boot(): Promise<void> {
+            const fragmentToken = readFragmentToken(window.location.hash, config.token_param);
+            if (fragmentToken !== null) {
+                eraseFragment();
+                setToken(null);
+                saveToTab(null);
+                sessionRef.current = null;
+                setSession(null);
+                try {
+                    await signIn(fragmentToken);
+                } catch {
+                    if (!alive.current) return;
+                    setExpired(false);
+                    setExternalLoginFailed(true);
+                } finally {
+                    if (alive.current) setBooting(false);
+                }
+                return;
+            }
+            if (initial !== null && initial.kind === "token") {
+                if (alive.current) setBooting(false);
+                return;
+            }
+            try {
+                const auth = await refreshHumanSession();
+                if (!alive.current) return;
+                if (sessionRef.current !== null) return;
+                setToken(auth.access_token);
+                const orgs = await loadOrgs();
+                if (!alive.current || sessionRef.current !== null) return;
+                const restored = humanSession(auth, orgs);
+                saveToTab(restored);
+                sessionRef.current = restored;
+                setSession(restored);
+                setExpired(false);
+            } catch (error) {
+                if (!alive.current) return;
+                if (sessionRef.current !== null || getToken() !== null) return;
+                if (initial !== null) {
+                    saveToTab(null);
+                    setExpired(error instanceof ApiError && error.unauthorized);
+                }
+            } finally {
+                if (alive.current) setBooting(false);
+            }
+        }
+
+        void boot();
+    }, [config.token_param, configReady, initial, signIn]);
 
     const reloadOrgs = useCallback(async () => {
         const orgs = await loadOrgs(true);
@@ -367,6 +400,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             level,
             "canWrite": levelCanWrite(level),
             "canAdmin": levelCanAdmin(level),
+            "externalLoginFailed": externalLoginFailed,
             "signIn": signIn,
             "signInWithPassword": signInWithPassword,
             "signOut": signOut,
@@ -377,6 +411,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             session,
             expired,
             booting,
+            externalLoginFailed,
             level,
             signIn,
             signInWithPassword,

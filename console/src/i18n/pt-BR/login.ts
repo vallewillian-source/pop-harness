@@ -11,6 +11,9 @@ export const login = {
     unreachableInstance:
         "Não foi possível alcançar a instância em {origin}. Verifique se o processo `poph serve` está em execução.",
     unexpectedError: "Falha inesperada ao entrar. Tente de novo.",
+    externalLoginAction: "Continuar no login externo",
+    externalLoginFailed:
+        "O login externo não devolveu uma sessão válida. Entre novamente.",
     emailLabel: "E-mail",
     emailPlaceholder: "voce@empresa.com",
     passwordLabel: "Senha",
