@@ -1029,7 +1029,7 @@ async fn restart_keeps_a_turn_whose_reply_is_already_stored_succeeded() {
                 conversation_id: conversation,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                text: "Resposta antes da queda.".to_owned(),
+                text: "Reply before the crash.".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: Some(engine_turn),
@@ -1051,7 +1051,7 @@ async fn restart_keeps_a_turn_whose_reply_is_already_stored_succeeded() {
         )
         .await;
     assert_eq!(state["status"], "succeeded", "{state}");
-    assert_eq!(state["reply_text"], "Resposta antes da queda.");
+    assert_eq!(state["reply_text"], "Reply before the crash.");
     assert!(state["finished_at"].is_number());
     assert_eq!(
         fake.received().len(),
@@ -1059,7 +1059,7 @@ async fn restart_keeps_a_turn_whose_reply_is_already_stored_succeeded() {
         "the stored reply is not generated again"
     );
     let history = server.history(account, &conversation.to_string()).await;
-    assert_eq!(texts(&history), ["Resposta antes da queda.", "Pergunta"]);
+    assert_eq!(texts(&history), ["Reply before the crash.", "Pergunta"]);
     assert_eq!(
         server
             .events(

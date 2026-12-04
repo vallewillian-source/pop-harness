@@ -458,7 +458,7 @@ async fn admin_and_webhook_calls_reach_org_owner() {
     .await;
     assert_eq!(webhook.status, StatusCode::OK, "{}", webhook.raw);
     assert_eq!(webhook.body["received"], json!(true));
-    assert_eq!(webhook.body["effect"], json!("integracao_inexistente"));
+    assert_eq!(webhook.body["effect"], json!("integration_missing"));
 
     let other_event = json!({
         "event": "connection.update",

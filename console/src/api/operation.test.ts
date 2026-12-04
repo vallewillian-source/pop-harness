@@ -185,7 +185,7 @@ describe("reloadCluster (HR-48f)", () => {
         orgs: { org_1: "a", org_2: "b" },
     };
     const SINGLE_MAP = {
-        "mode": "instancia_unica",
+        "mode": "single_instance",
         instance_id: "",
         default_instance: null,
         "secret_configured": false,
@@ -216,7 +216,7 @@ describe("reloadCluster (HR-48f)", () => {
         expect(report["changed"]).toBe(true);
         expect(report["printBefore"]).toBe("aaaa1111bbbb2222");
         expect(report["printAfter"]).toBe("cccc3333dddd4444");
-        expect(report["before"]["mode"]).toBe("instancia_unica");
+        expect(report["before"]["mode"]).toBe("single_instance");
         expect(report["after"]).toMatchObject({
             "mode": "cluster",
             "localInstance": "a",
@@ -288,15 +288,15 @@ describe("parseReport (HR-48f)", () => {
             "changed": false,
             "fingerprint_before": "f",
             "fingerprint_after": "f",
-            "before": { "mode": "instancia_unica", instance_id: "", default_instance: null, "secret_configured": false, "instances": [], orgs: {} },
-            "after": { "mode": "instancia_unica", instance_id: "", default_instance: null, "secret_configured": false, "instances": [], orgs: {} },
+            "before": { "mode": "single_instance", instance_id: "", default_instance: null, "secret_configured": false, "instances": [], orgs: {} },
+            "after": { "mode": "single_instance", instance_id: "", default_instance: null, "secret_configured": false, "instances": [], orgs: {} },
             "orgs_that_swapped": [],
             "instances_added": [],
             "instances_removed": [],
         });
 
         expect(report["after"]).toEqual({
-            "mode": "instancia_unica",
+            "mode": "single_instance",
             "localInstance": "",
             "instanceDefault": null,
             "secretConfigured": false,

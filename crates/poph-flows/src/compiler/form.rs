@@ -2138,8 +2138,8 @@ impl<'a> Form<'a> {
             }
             Stmt::Def(def) => {
                 let mut scope = locations.clone();
-                for parametro in &def.params {
-                    if let Some(ident) = parametro.ident() {
+                for parameter in &def.params {
+                    if let Some(ident) = parameter.ident() {
                         scope.insert(ident.node.ident.clone());
                     }
                 }

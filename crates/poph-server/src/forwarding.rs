@@ -20,7 +20,7 @@ pub const INSTANCE_HEADER: &str = "x-poph-instance";
 pub const TIMESTAMP_HEADER: &str = "x-poph-timestamp";
 pub const SIGNATURE_HEADER: &str = "x-poph-signature";
 pub const HOP_HEADER: &str = "x-poph-hop";
-pub const MAP_HEADER: &str = "x-poph-mapa";
+pub const MAP_HEADER: &str = "x-poph-map";
 pub const NONCE_HEADER: &str = "x-poph-nonce";
 
 const PEER_HEADERS: [&str; 6] = [

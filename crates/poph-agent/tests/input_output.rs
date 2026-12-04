@@ -181,7 +181,7 @@ fn options_fast() -> FlowOptions {
 
 fn options_actors(cap_queue: usize) -> ActorOptions {
     ActorOptions {
-        ociosidade: Duration::from_secs(60),
+        idleness: Duration::from_secs(60),
         queue_by_conversation: cap_queue,
         max_actors: 32,
     }
@@ -405,7 +405,7 @@ fn child_records_entry_locks() {
 
     std::fs::write(&marker, "written").expect("writes the marker");
     std::thread::sleep(Duration::from_secs(30));
-    panic!("o pai devia ter matado o filho antes disso");
+    panic!("the parent should have killed the child before that");
 }
 
 #[test]
@@ -475,7 +475,7 @@ fn sigkill_between_write_process_not_loses_message() {
     assert_eq!(
         scenario.store.inbox().count_pending(org).expect("conta"),
         0,
-        "depois de processado, a fila fica vazia"
+        "after processing, the queue is empty"
     );
     let messages = scenario
         .store
@@ -534,7 +534,7 @@ fn child_stays_sending_locks() {
         .expect("entra em sending");
     std::fs::write(&marker, "sending").expect("escreve o marcador");
     std::thread::sleep(Duration::from_secs(30));
-    panic!("o pai devia ter matado o filho antes disso");
+    panic!("the parent should have killed the child before that");
 }
 
 #[test]
@@ -576,7 +576,7 @@ fn sigkill_between_sending_sent_resends_once() {
             .count_by_state(org, OutboxState::Sending)
             .expect("conta"),
         1,
-        "o item ficou em sending depois da queda"
+        "the item stayed in sending after the crash"
     );
 
     let runtime = tokio::runtime::Builder::new_current_thread()

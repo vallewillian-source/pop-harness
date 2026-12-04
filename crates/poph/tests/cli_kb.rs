@@ -9,7 +9,7 @@ const CIPHER_SENTINEL: &str = "SENTINELA-CIFRA-hr17";
 const LLM_SENTINEL: &str = "SENTINELA-LLM-hr17";
 
 fn repo_models_dir() -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/modelos"))
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/models"))
 }
 
 struct Scenario {
@@ -28,8 +28,8 @@ impl Scenario {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("dados")).expect("cria a pasta de dados");
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&models, dir.join("dados").join("modelos"))
-            .expect("liga a pasta de modelos");
+        std::os::unix::fs::symlink(&models, dir.join("dados").join("models"))
+            .expect("liga the model folder");
         let slug = format!("org-{label}");
         {
             let store = Store::open_at(

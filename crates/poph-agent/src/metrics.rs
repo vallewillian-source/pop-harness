@@ -9,7 +9,7 @@ pub struct MetricsMemory {
     pub events_refused: Counter,
     pub config_hits: Counter,
     pub config_errors: Counter,
-    pub config_invalidadas: Counter,
+    pub config_invalidated: Counter,
     pub config_bytes: Gauge,
     pub agents_load: Gauge,
     pub wait_slot_seconds: Histogram,
@@ -46,7 +46,7 @@ impl MetricsMemory {
                 "poph_config_hot_errors_total",
                 "Agent config reads that had to reread the database.",
             )?,
-            config_invalidadas: registration.counter(
+            config_invalidated: registration.counter(
                 "poph_config_hot_invalidated_total",
                 "Hot config reloaded because the agent version changed.",
             )?,

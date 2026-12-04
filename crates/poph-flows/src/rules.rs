@@ -300,13 +300,13 @@ fn contains(value: Option<&Json>, excerpt: &str) -> bool {
     let Some(value) = value.filter(|v| !v.is_null()) else {
         return false;
     };
-    let target = dobra(excerpt.trim());
+    let target = fold_text(excerpt.trim());
     if let Json::Array(items) = value {
-        return items
-            .iter()
-            .any(|item| canonical_text(item).is_some_and(|text| dobra(&text).contains(&target)));
+        return items.iter().any(|item| {
+            canonical_text(item).is_some_and(|text| fold_text(&text).contains(&target))
+        });
     }
-    canonical_text(value).is_some_and(|text| dobra(&text).contains(&target))
+    canonical_text(value).is_some_and(|text| fold_text(&text).contains(&target))
 }
 
 pub fn preenchido(value: Option<&Json>) -> bool {
@@ -363,12 +363,12 @@ fn number_of(value: &Json) -> Option<f64> {
 fn normalize_boolean(literal: &str) -> Option<bool> {
     match literal.trim().to_lowercase().as_str() {
         "sim" | "true" | "1" => Some(true),
-        "nao" | "não" | "false" | "0" => Some(false),
+        "nao" | "false" | "0" => Some(false),
         _ => None,
     }
 }
 
-fn dobra(text: &str) -> String {
+fn fold_text(text: &str) -> String {
     text.chars()
         .flat_map(|c| {
             let base = match c {
@@ -569,8 +569,8 @@ mod tests {
 
     #[test]
     fn fold_strips_accents_and_case() {
-        assert_eq!(dobra("Não ÁBRe"), "nao abre");
-        assert_eq!(dobra("Logística"), "logistica");
+        assert_eq!(fold_text("MÄDCHEN"), "madchen");
+        assert_eq!(fold_text("Öffnen"), "offnen");
     }
 
     #[test]

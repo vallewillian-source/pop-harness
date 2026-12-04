@@ -51,7 +51,7 @@ pub enum FlowAction {
 
 #[derive(Debug, Args)]
 pub struct FileArgs {
-    #[arg(id = "arquivo", value_name = "FILE", help = "Flow script file")]
+    #[arg(id = "file", value_name = "FILE", help = "Flow script file")]
     pub file: PathBuf,
 
     #[arg(long, help = "JSON output (stable format, with `report_version`)")]
@@ -60,7 +60,7 @@ pub struct FileArgs {
 
 #[derive(Debug, Args)]
 pub struct PublishArgs {
-    #[arg(id = "arquivo", value_name = "FILE", help = "Script file to publish")]
+    #[arg(id = "file", value_name = "FILE", help = "Script file to publish")]
     pub file: PathBuf,
 
     #[arg(
@@ -131,7 +131,7 @@ pub struct DiffArgs {
 
 #[derive(Debug, Args)]
 pub struct FormatArgs {
-    #[arg(id = "arquivo", value_name = "FILE", help = "Script file to format")]
+    #[arg(id = "file", value_name = "FILE", help = "Script file to format")]
     pub file: PathBuf,
 
     #[arg(

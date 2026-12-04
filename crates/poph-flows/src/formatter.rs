@@ -591,21 +591,21 @@ mod tests {
 
     #[test]
     fn quoted_text_escapes_what_the_dialect_understands() {
-        assert_eq!(quoted_text("simples"), "\"simples\"");
-        assert_eq!(quoted_text("com \"aspas\""), "\"com \\\"aspas\\\"\"");
+        assert_eq!(quoted_text("simple"), "\"simple\"");
+        assert_eq!(quoted_text("with \"quotes\""), "\"with \\\"quotes\\\"\"");
         assert_eq!(
-            quoted_text("barra \\ invertida"),
-            "\"barra \\\\ invertida\""
+            quoted_text("backslash \\ inverted"),
+            "\"backslash \\\\ inverted\""
         );
-        assert_eq!(quoted_text("linha\nnova\ttab"), "\"linha\\nnova\\ttab\"");
-        assert_eq!(quoted_text("acento ção"), "\"acento ção\"");
+        assert_eq!(quoted_text("line\nnew\ttab"), "\"line\\nnew\\ttab\"");
+        assert_eq!(quoted_text("accent 字"), "\"accent 字\"");
         assert_eq!(quoted_text("\u{1}"), "\"\\u0001\"");
     }
 
     #[test]
     fn width_counts_characters_not_bytes() {
-        assert!(fits(&"ç".repeat(WIDTH), 0));
-        assert!(!fits(&"ç".repeat(WIDTH + 1), 0));
+        assert!(fits(&"字".repeat(WIDTH), 0));
+        assert!(!fits(&"字".repeat(WIDTH + 1), 0));
         assert!(fits("abc", WIDTH - 3));
         assert!(!fits("abcd", WIDTH - 3));
     }
@@ -665,8 +665,8 @@ mod tests {
         let ir = Ir {
             schema_version: crate::ir::SCHEMA_VERSION,
             flow: crate::ir::Flow {
-                id: "com_def".to_owned(),
-                name: "Com def".to_owned(),
+                id: "with_def".to_owned(),
+                name: "With def".to_owned(),
                 description: None,
             },
             trigger: Trigger {
@@ -674,16 +674,16 @@ mod tests {
                 not_when: None,
                 examples: Vec::new(),
             },
-            start: "unica".to_owned(),
+            start: "single".to_owned(),
             steps: vec![Step {
-                id: "unica".to_owned(),
+                id: "single".to_owned(),
                 name: "Only".to_owned(),
                 instruction: None,
                 action_actors: vec![ActionActor::Agent],
                 fields: Vec::new(),
                 actions: vec![Action {
-                    id: "seguir".to_owned(),
-                    label: "Seguir".to_owned(),
+                    id: "proceed".to_owned(),
+                    label: "Proceed".to_owned(),
                     requires: Vec::new(),
                     actor: None,
                     goes_to: Destination::End {
@@ -709,23 +709,23 @@ mod tests {
         let text = print(&ir);
         assert!(
             text.contains("def rule(data):\n    return True"),
-            "a def tem de sair literal:\n{text}"
+            "the def has to come out literal:\n{text}"
         );
-        let def_position = text.find("def rule").expect("def impressa");
-        let stage_position = text.find("step(").expect("step impressa");
+        let def_position = text.find("def rule").expect("def printed");
+        let stage_position = text.find("step(").expect("step printed");
         assert!(def_position < stage_position, "def after the step:\n{text}");
     }
 
     #[test]
     fn the_ir_end_list_prints_the_same() {
         let end = End {
-            id: "desistiu".to_owned(),
+            id: "gave_up".to_owned(),
             result: Some("Customer gave up".to_owned()),
             ends_service: true,
         };
         assert_eq!(
             value_in_one_line(&end_value(&end.id, end.result.as_deref(), end.ends_service)),
-            "end(\"desistiu\", result = \"Customer gave up\", ends_service = True)"
+            "end(\"gave_up\", result = \"Customer gave up\", ends_service = True)"
         );
     }
 }

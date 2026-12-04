@@ -255,10 +255,10 @@ def validate():
     for source in unresolved:
         failures.append(f"no row for {source!r} ({requirements[source]})")
 
-    for source in sorted(terms.published_inventory()["variavel_ambiente"]):
+    for source in sorted(terms.published_inventory()["environment_variable"]):
         if source not in seen:
             failures.append(f"no row for the environment variable {source!r}")
-    for source in sorted(terms.published_inventory()["metrica"]):
+    for source in sorted(terms.published_inventory()["metric"]):
         if source not in seen:
             failures.append(f"no row for the metric {source!r}")
 

@@ -240,7 +240,7 @@ The layout is divided into three fixed zones:
      organisation screens the seal and the trail stay as they were.
    - **Instance state** (mono text): `Engine: 200 OK · 125 MB` with the situation of `/healthz` and the resident
      memory from `/metrics`, queried every 15 s. Without the memory, it shows only `Engine: 200 OK`; with
-     `/healthz` answering 503 (a database down), it shows `Engine: 503 · degradada` in red; without an answer,
+     `/healthz` answering 503 (a database down), it shows `Engine: 503 · degraded` in red; without an answer,
      `No connection`. It never shows "0 MB" in place of a datum that did not arrive.
    - The address of the instance (`Location :port`) and the token scope stay in the hint (`title`) of the state
      indicator. The seal with the scope stays visible next to the state on the organisation screens; on the
@@ -278,7 +278,7 @@ failure and states (populated, empty, loading and error).
   - `token_scope`: Scope selector (Global / Todas as Orgs ["all orgs"] or Restrito por Org ["restricted to one
     org"]).
   - `target_instance`: URL of the axum endpoint (default `http://127.0.0.1:8080`).
-  - Action button: `Entrar no Console` ("Sign in to the Console", `SofaButton` primary amber variant).
+  - Action button: `Sign in to the Console` (`SofaButton` primary amber variant).
 - **API data:**
   - `POST /v1/auth/verify` with payload `{ token: string }`.
   - Success response: `200 OK` `{ valid: true, scope: "global" | "org", org_id: string | null, permissions: string[] }`.
@@ -300,7 +300,7 @@ Layout of board 01 of FigCraft (`design/pop-harness-console-v2.figcraft`), CF-03
   agents, and manage them (create, edit, reactivate, export, delete).
 - **Header:** title "Organisations" with the count next to it; search field by name or slug; button "Refresh"
   ("Refresh", icon only); "New organisation" ("New organisation", primary amber, global token only).
-- **Bar:** tabs Todas / Ativas / Inativas (and Arquivadas ["archived"], when there are any), each with the count,
+- **Bar:** tabs All / Active / Inactive (and Archived, when there are any), each with the count,
   in a segmented rail. On the right, the telemetry of the local node: connected nodes, uptime and RAM (from
   `/healthz` and `/metrics`). A datum that does not arrive disappears from the line.
 - **Table (`SofaTable`):** 1 px box, 34 px header, 52 px rows. Columns: Organisation / slug (with icon), Situation,
@@ -340,7 +340,7 @@ Layout of board 01 of FigCraft (`design/pop-harness-console-v2.figcraft`), CF-03
 ---
 
 ### 3.2.1 Organisation side inspector (drawer of board 01b)
-A 380 px drawer on the right of the list, opened when selecting the row (`InspetorOrg`), CF-05.
+A 380 px drawer on the right of the list, opened when selecting the row (`InspectorOrg`), CF-05.
 
 - **Goal:** inspect an organisation without leaving the list: identity, situation, node, state of the Matrix
   mirror, linked agents and the management actions.
@@ -356,7 +356,7 @@ A 380 px drawer on the right of the list, opened when selecting the row (`Inspet
   created at — full dates in the active locale (`dd/mm/yyyy` in pt-BR, `mm/dd/yyyy` in en-US).
 - **Matrix mirror:** from `GET /admin/v1/orgs/{org}/matrix`. `Not configured` when `connected`
   is `null` (module not configured in the instance), `Off in this organisation`
-  when `enabled` is `false`, `Desconectado` when `connected` is `false` and `Conectado` when it is `true`. The
+  when `enabled` is `false`, `Disconnected` when `connected` is `false` and `Connected` when it is `true`. The
   `title` brings the lag, the isolated failures and the last failure. A failure of the route becomes
   `unavailable` with the reason in the `title` — never an invented state.
 - **Linked agents (N):** cards with name, model (or "server default model") and situation, coming from the
@@ -368,7 +368,7 @@ A 380 px drawer on the right of the list, opened when selecting the row (`Inspet
   error — including through the 12 s deadline —, so the drawer never stays in "loading…" ("loading…").
 - **Fixed footer:** "Open Organisation →" primary in amber across the whole width, plus Editar, Exportar and
   Excluir (bin icon, `aria-label` "Delete <name>"). Editar opens `ModalOrg`, Exportar uses
-  `exportOrganisation` + `downloadFile` without conversations, Excluir opens `DialogoExclusao` with
+  `exportOrganisation` + `downloadFile` without conversations, Excluir opens `DialogExclusion` with
   confirmation by slug. With an organisation token the footer shows only "Open Organisation →". An organisation
   on another node disables Acessar and Editar.
 - **Keyboard and focus:** the focus enters the drawer when it opens and returns to the row when it closes (the
@@ -394,7 +394,7 @@ A 380 px drawer on the right of the list, opened when selecting the row (`Inspet
   Product Categories (grouping of the catalogue).
 - **Column 1 — Departments of the organisation:**
   - List of departments with a unique id (`dep_general`, `dep_clinico`), description, number of linked agents and
-    an `ATIVO`/`INACTIVE` badge.
+    an `Active`/`Inactive` badge.
   - Button `+ New Department` ("+ New department") opening a modal with name and description.
   - Data: `GET/POST /v1/orgs/:org_id/departments`, `PATCH /v1/orgs/:org_id/departments/:id` (with `If-Match`).
 - **Column 2 — Product categories:**
@@ -418,7 +418,7 @@ A 380 px drawer on the right of the list, opened when selecting the row (`Inspet
     created.
   - `Model LLM`: Name of the configured model (e.g. `gemini-3.8-flash-high`).
   - `WhatsApp`: Connected number (`+55 11 98765-4321`) or badge "Desconectado" ("Disconnected").
-  - `Status (D-05)`: Badge `ATIVO` (green) or `INACTIVE` (dark grey). According to D-05: an inactive agent opens no
+  - `Status (D-05)`: Badge `Active` (green) or `INACTIVE` (dark grey). According to D-05: an inactive agent opens no
     turns and receives no messages.
   - `Actions`: Button `Edit` (navigates to the 7 tabs) and shortcut `Test
     chat`.
@@ -449,7 +449,7 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
      `technical`, `friendly`), Emojis (`moderate`, `none`, `free`), Format (`simple_lists`, `free_text`,
      `tables`) and additional restrictions.
   5. *Ferramentas Habilitadas (D-04)* ("Enabled tools"): real toggles that filter the list of tools sent to the
-     LLM provider (`consultar_base`, `search_products`, `enviar_arquivo`, etc.).
+     LLM provider (`consultar_base`, `search_products`, `send_file`, etc.).
   6. *Extra instructions*: free textarea for operational exception guidelines.
 - **Right column — preview of the composed prompt in Markdown:**
   - Monospace code box that shows in real time the markdown the server compiles (`instructions_markdown`), with
@@ -573,8 +573,8 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
 - **Session sidebar (280 px):**
   - Highlighted button at the top: `+ New conversation (memory reset)` ("+ New conversation (memory reset)",
     `POST /v1/orgs/:org_id/agents/:id/test-chat`).
-  - List of previous conversations with id, preview of the last message, timestamp and status badge (`Ativa`
-    ["active"] or `Transferida` ["transferred"]).
+  - List of previous conversations with id, preview of the last message, timestamp and status badge (`Active`
+    ["active"] or `Transferred` ["transferred"]).
 - **Central conversation area:**
   - **Message balloons:** Customer (dark blue on the right), Agent (dark grey on the left).
   - **Real-time SSE streaming:**

@@ -69,7 +69,7 @@ right away (the in-memory backoff is lost — this is the desired behavior on st
 ```rust
 // 1. Write the customer's message and the inbox item in one transaction, and only then ACK.
 let gravado = flow.receber_mensagem(org, MensagemRecebida {
-    integration_id, external_id, conversation, text, anexos_json,
+    integration_id, external_id, conversation, text, attachments_json,
 })?;                            // ReceivedComMensagem { situation, item, message }
 // gravado.situation == Received::Duplicate → answer OK to the channel and do not generate a turn
 

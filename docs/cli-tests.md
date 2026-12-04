@@ -103,7 +103,7 @@ Helpers: the scenario without the embedding model runs the commands and leaves t
 - `broken_toml_fails_with_source`.
 - `cluster_without_secret_in_environment_is_refused`.
 - `poph_cluster_points_at_file_outside_poph_toml_dir`: `poph.toml` sits in the directory while the map is in a separate file named by `POPH_CLUSTER`.
-- `map_fingerprint_is_equal_across_instances_of_same_cluster` (HR-50b): `x-poph-mapa` compares the shared content, not the local name, so two instances with the same `cluster.toml` (only `instance_id` differs) have the same map fingerprint and different local fingerprints.
+- `map_fingerprint_is_equal_across_instances_of_same_cluster` (HR-50b): `x-poph-map` compares the shared content, not the local name, so two instances with the same `cluster.toml` (only `instance_id` differs) have the same map fingerprint and different local fingerprints.
 - `remote_check_approves_equal_map_across_instances` (HR-50b-2): the fake server answers a single JSON response per connection on a fake `/healthz` and returns the address; the listener is already open so the address enters the map **before** the test computes the fingerprint, because the URL is part of the canonical text. The fingerprint is computed before the fake server answers, and the fake server stays up until the end of the test process (it is not joined to the thread).
 - `remote_check_fails_divergent_map_and_instance_down`: a divergent map on one side and the other side down exits 1 and points at both; the port nobody listens on is opened and closed immediately. In JSON: `ok: false`, one remote problem per instance and no secret.
 - `remote_check_without_cluster_consults_nothing`: nothing to consult, exits 0 and says so.
@@ -145,7 +145,7 @@ Helper: `jev_server` starts a fake Jev that always answers the given choice and 
 
 ## `cli_kb.rs`
 
-End to end for `poph kb` (HR-17): a real process, a real database and a real index. The index needs the embedding model, so the scenario points the model folder at the repository one (symlink in `data/modelos`); without the installed model the tests are skipped, like the `poph-rag` ones.
+End to end for `poph kb` (HR-17): a real process, a real database and a real index. The index needs the embedding model, so the scenario points the model folder at the repository one (symlink in `data/models`); without the installed model the tests are skipped, like the `poph-rag` ones.
 
 - `cli_kb_creates_indexes_searches_edits_and_deletes`.
 - `cli_kb_refuses_item_above_one_thousand_characters`.
@@ -195,7 +195,7 @@ Helpers: `Scenario` is a test directory with its own `poph.toml` and database, a
 
 ## `cli_product.rs`
 
-End to end for `poph product` (HR-18): a real process, a real database and a real index. The index needs the embedding model, so the scenario points the model folder at the repository one (symlink in `data/modelos`); without the installed model the tests are skipped, like the `poph-rag` and `poph kb` ones.
+End to end for `poph product` (HR-18): a real process, a real database and a real index. The index needs the embedding model, so the scenario points the model folder at the repository one (symlink in `data/models`); without the installed model the tests are skipped, like the `poph-rag` and `poph kb` ones.
 
 `Scenario::new` returns `None` when the model is not installed (the test is skipped). Notes kept from the tests: the write reindexes the org agent; an old `If-Match` is refused; without `--force` the deletion does not happen; a negative price is refused with a clear error and nothing is written; a nonexistent category is refused.
 
@@ -240,12 +240,12 @@ Notes: the grouping window is disabled (`grouping_window_ms: 1`) so the test doe
 
 ## `serve_logs.rs`
 
-`poph serve` writes a log of the operations and writes no sensitive data (HR-26f). It starts the real binary (`poph serve`) over a temporary database with a configured Evolution instance and delivers a text webhook on the public route, then reads the process stderr. Proof in two parts: (i) the capture works — the startup line (`server no ar`) and the registered message line appear; (ii) nothing sensitive appears in the log or in the responses: phone, JID, Evolution key, instance token, the right secret and the wrong secret that was sent.
+`poph serve` writes a log of the operations and writes no sensitive data (HR-26f). It starts the real binary (`poph serve`) over a temporary database with a configured Evolution instance and delivers a text webhook on the public route, then reads the process stderr. Proof in two parts: (i) the capture works — the startup line (`server is up`) and the registered message line appear; (ii) nothing sensitive appears in the log or in the responses: phone, JID, Evolution key, instance token, the right secret and the wrong secret that was sent.
 
 Helpers: `Setup` is a temporary directory with configuration and database ready (organization, agent and WhatsApp integration); `free_port` picks a free port; `prepare` builds the setup; `Server` is the `poph serve` process with stderr read in the background; `start` starts it with a clean environment (no `RUST_LOG`, to prove the level comes from the configuration); `stop` kills the process and waits for stderr to finish being read; `http` is a minimal HTTP request (no library) to talk to the real process; `wait_until_up` polls `/healthz`; `text_event`/`state_event` build the Evolution webhook payloads.
 
-- `server_logs_webhook_operation_without_sensitive_data`: the text message is registered as `nova` and no forbidden value (phone, JID, key, token, secrets, message text) appears in the log or in the responses.
-- `server_logs_connection_state_without_sensitive_data`: the connection state update is registered with the new state (`connected`) and the instance (`loja`), and no secret appears.
+- `server_logs_webhook_operation_without_sensitive_data`: the text message is registered as `new` and no forbidden value (phone, JID, key, token, secrets, message text) appears in the log or in the responses.
+- `server_logs_connection_state_without_sensitive_data`: the connection state update is registered with the new state (`connected`) and the instance (`store`), and no secret appears.
 
 ## `token_api.rs`
 

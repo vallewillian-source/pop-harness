@@ -48,7 +48,7 @@ impl Scenario {
         config.data.directory = directory.join("dados");
         if label == "knowledge-real-model" {
             config.data.models =
-                Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/modelos"));
+                Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/models"));
         }
         config.server.port = 7480;
         config.admin.global_tokens = vec![GlobalTokenConfig {
@@ -2443,7 +2443,7 @@ async fn knowledge_link_authorization_and_missing_model() {
 }
 
 #[tokio::test]
-#[ignore = "exige modelo real instalado em data/modelos"]
+#[ignore = "exige modelo real instalado em data/models"]
 async fn reindex_with_real_model_makes_item_searchable_and_preserves_unchanged_items() {
     let c = Scenario::new("knowledge-real-model").await;
     let org = c.create_org("Base real", "base-real").await;
@@ -2500,7 +2500,7 @@ async fn reindex_with_real_model_makes_item_searchable_and_preserves_unchanged_i
     assert_eq!(body["indexed"]["items_unchanged"], 1);
     assert_eq!(body["indexed"]["embeddings_generated"], 0);
     let cfg = poph_rag::ModelConfig {
-        directory: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/modelos"),
+        directory: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/models"),
         ..Default::default()
     };
     let model = poph_rag::OrtEmbedder::open_model(&cfg, None).unwrap();
@@ -4403,11 +4403,11 @@ async fn agent_knowledge_group_link_cli_api_parity() {
 }
 
 #[tokio::test]
-#[ignore = "exige o modelo real instalado em data/modelos"]
+#[ignore = "exige o modelo real instalado em data/models"]
 async fn reindex_cli_api_parity() {
     let c = Scenario::new("paridade-reindex").await;
-    let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/modelos");
-    std::os::unix::fs::symlink(&models, c.directory.join("dados").join("modelos"))
+    let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/models");
+    std::os::unix::fs::symlink(&models, c.directory.join("dados").join("models"))
         .expect("model symbolic link");
 
     let org = c.create_org("Reindex", "paridade-reindex").await;

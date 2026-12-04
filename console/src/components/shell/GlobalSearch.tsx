@@ -64,7 +64,7 @@ function screensFor(
     }));
     if (agentId === null) return screens;
     for (const item of ITEMS_COCKPIT_AGENT) {
-        if (item.state !== "ativo") continue;
+        if (item.state !== "active") continue;
         const path = item.route({ orgId, agentId, totalOrgs: null, totalAgents: null });
         if (path !== null) screens.push({ label: item.caption, path });
     }

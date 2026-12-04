@@ -11,7 +11,7 @@ pub const RSS_SPIKE_BYTES: u64 = 438 * 1_000_000;
 pub fn model_folder() -> PathBuf {
     match std::env::var_os("POPH_TEST_MODELS") {
         Some(path) => PathBuf::from(path),
-        None => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/modelos")),
+        None => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/models")),
     }
 }
 

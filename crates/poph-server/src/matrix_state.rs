@@ -695,7 +695,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
             let failures = match self.cycle().await {
                 Ok(report) => {
                     tracing::debug!(
-                        target: "poph_server::matrix_estado",
+                        target: "poph_server::matrix_state",
                         checked = report.checked,
                         notified = report.notified,
                         deferred = report.deferred,
@@ -710,7 +710,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                 }
                 Err(error) => {
                     tracing::warn!(
-                        target: "poph_server::matrix_estado",
+                        target: "poph_server::matrix_state",
                         reason = error.code(),
                         "conversation state pass in Matrix failed; it goes on in the next one"
                     );
@@ -880,7 +880,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                 .await?;
             report.notified += 1;
             tracing::info!(
-                target: "poph_server::matrix_estado",
+                target: "poph_server::matrix_state",
                 org = %current.org,
                 conversation = %current.conversation,
                 status = current.status.as_text(),
@@ -969,7 +969,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
             .await?;
         report.renamed += 1;
         tracing::info!(
-            target: "poph_server::matrix_estado",
+            target: "poph_server::matrix_state",
             org = %current.org,
             conversation = %current.conversation,
             "customer name updated in the room (room, metadata and ghost)"
@@ -994,7 +994,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                 }
                 report.deferred += 1;
                 tracing::warn!(
-                    target: "poph_server::matrix_estado",
+                    target: "poph_server::matrix_state",
                     org = %conversation.org,
                     conversation = %conversation.conversation,
                     step,
@@ -1007,7 +1007,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                 self.metrics.definitive_errors.increment(1);
                 report.skipped += 1;
                 tracing::warn!(
-                    target: "poph_server::matrix_estado",
+                    target: "poph_server::matrix_state",
                     org = %conversation.org,
                     conversation = %conversation.conversation,
                     step,
@@ -1031,7 +1031,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
         }
         let Ok(agent) = self.ids.agent(&conversation.agent.to_string()) else {
             tracing::warn!(
-                target: "poph_server::matrix_estado",
+                target: "poph_server::matrix_state",
                 org = %conversation.org,
                 conversation = %conversation.conversation,
                 reason = "id_de_agente_invalido",
@@ -1054,7 +1054,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
             Ok(Position::Positioned { moved, .. }) if moved => {
                 report.positioned += 1;
                 tracing::info!(
-                    target: "poph_server::matrix_estado",
+                    target: "poph_server::matrix_state",
                     org = %conversation.org,
                     conversation = %conversation.conversation,
                     "room moved to the new department space"
@@ -1064,7 +1064,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                 failed_invitations, ..
             }) if failed_invitations > 0 => {
                 tracing::warn!(
-                    target: "poph_server::matrix_estado",
+                    target: "poph_server::matrix_state",
                     org = %conversation.org,
                     conversation = %conversation.conversation,
                     failed_invitations,
@@ -1079,7 +1079,7 @@ impl<D: StateTarget, P: StatePort> ConversationStates<D, P> {
                     Classification::Definitive => self.metrics.definitive_errors.increment(1),
                 }
                 tracing::warn!(
-                    target: "poph_server::matrix_estado",
+                    target: "poph_server::matrix_state",
                     org = %conversation.org,
                     conversation = %conversation.conversation,
                     reason = space_reason(&error),

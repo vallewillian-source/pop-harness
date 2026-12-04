@@ -72,7 +72,7 @@ the secret** — it is used to detect changes, not to authenticate.
 
 Because the local instance is part of this fingerprint, two instances of the same cluster have **different**
 fingerprints. To compare the map between them there is a second fingerprint, the **map fingerprint** (without the
-local instance): it is what forwarding sends in `x-poph-mapa`, and what `show` prints in the line "map fingerprint
+local instance): it is what forwarding sends in `x-poph-map`, and what `show` prints in the line "map fingerprint
 (without the local instance)" (`map_fingerprint` in `--json`). The same `cluster.toml` except for `instance_id`
 = the same map fingerprint.
 
@@ -117,7 +117,7 @@ them has an org in the path. Without `cluster.toml` (single-instance mode), noth
 | `x-poph-timestamp` | time of sending, in Unix seconds |
 | `x-poph-signature` | HMAC-SHA256 in hexadecimal |
 | `x-poph-hop` | `1` on the first (and only) hop |
-| `x-poph-mapa` | **map** fingerprint of the forwarding instance |
+| `x-poph-map` | **map** fingerprint of the forwarding instance |
 | `x-poph-nonce` | 16 random bytes in hexadecimal (32 characters), one per request |
 
 **Signed text** (key: `POPH_CLUSTER_SECRET`; lines separated by `\n`, no line break at the end):
@@ -132,7 +132,7 @@ hop
 nonce
 ```
 
-`x-poph-mapa` is `ClusterConfig::fingerprint_do_map` (the map fingerprint): the same `cluster.toml` on two
+`x-poph-map` is `ClusterConfig::map_fingerprint` (the map fingerprint): the same `cluster.toml` on two
 instances produces the same fingerprint even with a different `instance_id` — this is what makes it possible to
 detect a divergent map. The fingerprint shown by `poph cluster show` still includes the local instance (it
 identifies that instance's file); these are different values with different purposes.
@@ -145,7 +145,7 @@ identifies that instance's file); these are different values with different purp
   memory; cap of 10,000 nonces). A missing nonce, or one outside the format (32 hexadecimal characters), is
   `401 invalid_signature`.
 - `x-poph-hop > 1`, or an org that is not this instance's in a request that was already forwarded: `421 forwarding_loop`.
-- `x-poph-mapa` different from the local one: `421 map_divergent` with both fingerprints in `details`.
+- `x-poph-map` different from the local one: `421 map_divergent` with both fingerprints in `details`.
 - Owner down: `503 instance_outside` with `details.instance` and `details.url`. Timeouts: 5 s to connect, 60 s for
   the owner to start responding; after that the body is streamed.
 - A request **without** peer headers follows the usual token path, with no change.
@@ -180,10 +180,10 @@ the file itself), in parallel, with a 3 s limit each, and reports:
 - **unreachable** — it did not respond, responded with an error, or responded without stating the map
   (older version);
 - **mapa divergente** (divergent map) — its map fingerprint is different (update `cluster.toml` on both sides and reload both);
-- **identidade divergente** (divergent identity) — it declares itself with a different `instance_id` (fix its `instance_id`).
+- **divergent identity** — it declares itself with a different `instance_id` (fix its `instance_id`).
 
 It exits with code 1 when there is any problem. Without `--remote`, the command keeps validating only the file, as
-before. In JSON, the report includes `remoto` (one item per instance) and `problemas_remotos`.
+before. In JSON, the report includes `remote` (one item per instance) and `remote_problems`.
 
 ### Request body and response streaming
 

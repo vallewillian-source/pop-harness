@@ -108,9 +108,9 @@ impl InternalTool for RunAction {
                 },
                 "fields": {
                     "type": "object",
-                    "description": "Fields of the step that the customer gave in this message, in the format {\"campo\": \"value\"}."
+                    "description": "Fields of the step that the customer gave in this message, in the format {\"field\": \"value\"}."
                 },
-                "chave_idempotencia": {
+                "idempotency_key": {
                     "type": "string",
                     "description": "Optional. Repeating the same key returns the same outcome without storing it again. Without it, the key is derived from the action itself."
                 }
@@ -263,7 +263,7 @@ impl InternalTool for Abandon {
                     "type": "string",
                     "description": "Why the flow is being abandoned, in a few words."
                 },
-                "chave_idempotencia": {
+                "idempotency_key": {
                     "type": "string",
                     "description": "Optional. Repeating the same key does not repeat the abandonment event."
                 }
@@ -346,12 +346,12 @@ impl InternalTool for Start {
         serde_json::json!({
             "type": "object",
             "properties": {
-                "fluxo_id": {
+                "flow_id": {
                     "type": "string",
                     "description": "Flow id, exactly as it appears in <fluxos_de_atendimento>."
                 }
             },
-            "required": ["fluxo_id"],
+            "required": ["flow_id"],
             "additionalProperties": false
         })
     }
@@ -364,7 +364,7 @@ impl InternalTool for Start {
 
 impl FlowTurn {
     fn run_beginning(&self, context: ToolContext, arguments: Value) -> Result<String, String> {
-        let request = text_required(&arguments, "fluxo_id")?;
+        let request = text_required(&arguments, "flow_id")?;
         let case = self
             .store
             .cases()
@@ -584,17 +584,17 @@ fn fields_argument(arguments: &Value) -> Result<Map<String, Value>, String> {
         None | Some(Value::Null) => Ok(Map::new()),
         Some(Value::Object(map)) => Ok(map.clone()),
         Some(_) => {
-            Err("error: the `campos` argument must be an object {\"campo\": \"value\"}".to_owned())
+            Err("error: the `fields` argument must be an object {\"field\": \"value\"}".to_owned())
         }
     }
 }
 
 fn key_optional(arguments: &Value) -> Result<Option<String>, String> {
-    match arguments.get("chave_idempotencia") {
+    match arguments.get("idempotency_key") {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) if text.trim().is_empty() => Ok(None),
         Some(Value::String(text)) => Ok(Some(text.trim().to_owned())),
-        Some(_) => Err("error: the `chave_idempotencia` argument must be text".to_owned()),
+        Some(_) => Err("error: the `idempotency_key` argument must be text".to_owned()),
     }
 }
 

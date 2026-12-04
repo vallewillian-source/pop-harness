@@ -131,15 +131,15 @@ fails when one of them is left in an identifier:
 ```bash
 bash scripts/check-names.sh                              # whole repository against the pending list
 bash scripts/check-names.sh crates/poph-jev              # one module: prints nothing when it is clean
-bash scripts/check-names.sh --atualizar-pendentes        # regenerate scripts/pending-names.txt
-bash scripts/check-names.sh --atualizar-allowlist      # regenerate scripts/allow-names.txt
+bash scripts/check-names.sh --update-pending        # regenerate scripts/pending-names.txt
+bash scripts/check-names.sh --update-allowlist      # regenerate scripts/allow-names.txt
 bash scripts/check-names.sh --measure                    # most frequent Portuguese identifiers
 ```
 
 `scripts/allow-names.txt` is the closed list of section 7.2 of the refactor: the words of the flow language, every
 published name (table, column, index, trigger, route, `operationId`, JSON field, `poph.toml` key, CLI command and
 flag, environment variable, metric, plugin protocol term, backup key), the words spelled the same in both languages
-and the example flow scripts, which the contract keeps whole. The file is written by `--atualizar-allowlist` from
+and the example flow scripts, which the contract keeps whole. The file is written by `--update-allowlist` from
 the published inventory, so a hand edit fails the gate; a whole file is excepted with the `path` kind, never a
 directory. `scripts/pending-names.txt` is a ceiling per file: an extra identifier in a listed file fails, a listed
 file that became clean fails, and only the commit that closes a wave regenerates the list. Identifier extraction and
@@ -176,7 +176,7 @@ command or flag, environment variable, metric, plugin protocol term, backup key,
 that still carries a Portuguese term, and an identifier no language tool can rename safely; the edit of a pair
 that fails is undone, so a refused rename leaves the tree as it was. Exit code 4 means a leftover of the old
 name, 5 means a language tool is missing. After the renames of a module, `bash scripts/check-names.sh <paths>` has
-to print nothing; `--atualizar-pendentes` runs in the commit that closes the wave, not in the module pull request.
+to print nothing; `--update-pending` runs in the commit that closes the wave, not in the module pull request.
 
 The language tools are not part of the CI: `scripts/tests/test-rename.py` (about a second, `python3` only)
 stubs the tool and proves the map parsing, the refusals, the edit applier and the leftover decision.

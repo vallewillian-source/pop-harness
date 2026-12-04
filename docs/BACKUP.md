@@ -151,7 +151,7 @@ each), so `poph kb search` and the `buscar_produto` tool already work.
 | different `format` | "this file is not a POP Harness backup" |
 | unknown `format_version` | "unknown format version: N; this installation understands M" |
 | blob whose content does not match the sha256 | "the content of a backup file does not match the recorded sha256" |
-| column outside the schema | "o arquivo traz a coluna `x` em `tabela`…" |
+| column outside the schema | "the file carries column `x` in `table`, which does not exist in this version of the schema (file from a newer version?)" |
 | natural key repeated with another id | list of conflicts, and nothing is written (not even with `--overwrite`) |
 | rows that already exist in the destination, without `--overwrite` | total, tables and up to 5 examples, and nothing is written |
 | blob missing from disk on export | error with the file name and the sha256 (no path) |

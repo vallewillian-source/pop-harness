@@ -265,7 +265,7 @@ impl<'a> Validator<'a> {
                         self.error_at(
                             Code::InvalidOptions,
                             format!(
-                                "Field `{}.{}` has kind `opcao` and needs at least two options; it has {}.",
+                                "Field `{}.{}` has kind `option` and needs at least two options; it has {}.",
                                 step.id,
                                 field.id,
                                 field.options.len()
@@ -287,7 +287,7 @@ impl<'a> Validator<'a> {
                     self.error_at(
                         Code::InvalidOptions,
                         format!(
-                            "Field `{}.{}` has kind `{}` and does not accept `options`: that only applies to kind `opcao`.",
+                            "Field `{}.{}` has kind `{}` and does not accept `options`: that only applies to kind `option`.",
                             step.id,
                             field.id,
                             field.kind.as_text()
@@ -749,7 +749,7 @@ impl<'a> Validator<'a> {
                 self.warning_at(
                     Code::TextComparison,
                     format!(
-                        "{context} uses `{kind}` with `{field}`, but the field is `{}`: change the kind to `numero` or use `equal`.",
+                        "{context} uses `{kind}` with `{field}`, but the field is `{}`: change the kind to `number` or use `equal`.",
                         field_kind.as_text()
                     ),
                     path,

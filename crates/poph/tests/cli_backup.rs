@@ -18,7 +18,7 @@ const LLM_SENTINEL: &str = "SENTINELA-LLM-hr53";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89";
 
 fn models_repo_dir() -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/modelos"))
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/models"))
 }
 
 fn model_installed() -> bool {
@@ -43,8 +43,8 @@ impl Scenario {
         fs::create_dir_all(dir.join("dados")).expect("cria a pasta de dados");
         if with_model && model_installed() {
             #[cfg(unix)]
-            std::os::unix::fs::symlink(models_repo_dir(), dir.join("dados").join("modelos"))
-                .expect("liga a pasta de modelos");
+            std::os::unix::fs::symlink(models_repo_dir(), dir.join("dados").join("models"))
+                .expect("liga the model folder");
         }
         Self {
             dir,
@@ -466,7 +466,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "--json",
     ]);
     assert_eq!(report["report_version"], 1);
-    assert_eq!(report["com_conversas"], true);
+    assert_eq!(report["with_conversations"], true);
     assert!(
         report["blobs"].as_u64().unwrap() >= 2,
         "library + attachment"
@@ -503,8 +503,8 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         file.to_str().expect("caminho"),
         "--json",
     ]);
-    assert_eq!(import_report["org"]["criada"], true);
-    assert_eq!(import_report["segredos_a_redigitar"], 1);
+    assert_eq!(import_report["org"]["created"], true);
+    assert_eq!(import_report["secrets_to_reenter"], 1);
     assert_eq!(import_report["org"]["id"], origin_org.to_string());
     compare_snapshots(
         &read_snapshot(&origin, origin_org),
@@ -525,7 +525,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
 
     if model_installed() {
         assert!(
-            import_report["aviso"].is_null(),
+            import_report["notice"].is_null(),
             "with the model installed there should be no warning: {import_report}"
         );
         let search = destination.ok_json(&[
@@ -547,7 +547,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         );
     } else {
         assert!(
-            import_report["aviso"].is_string(),
+            import_report["notice"].is_string(),
             "without the model, the import ends with a warning: {import_report}"
         );
     }
@@ -580,11 +580,11 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "--overwrite",
         "--json",
     ]);
-    assert_eq!(second["org"]["criada"], false);
+    assert_eq!(second["org"]["created"], false);
     assert_eq!(second["total"], import_report["total"]);
-    for (table, saved) in second["tabelas"].as_object().expect("tabelas") {
+    for (table, saved) in second["tables"].as_object().expect("tables") {
         assert_eq!(
-            saved["inseridas"], 0,
+            saved["inserted"], 0,
             "`{table}` duplicated on the second import"
         );
     }
@@ -650,7 +650,7 @@ fn importing_into_existing_org_does_not_touch_neighbor_org() {
         "--json",
     ]);
     assert_eq!(import_report["org"]["id"], neighbor.to_string());
-    assert_eq!(import_report["org"]["criada"], false);
+    assert_eq!(import_report["org"]["created"], false);
 
     let error = destination.failure(&["--offline", "org", "show", &origin.slug, "--json"]);
     assert!(error.contains("no org"), "{error}");

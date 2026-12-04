@@ -144,7 +144,7 @@ async fn two_events_same_conversation_never_run_parallel() {
             data: Arc::clone(&data),
         }),
         ActorOptions {
-            ociosidade: Duration::from_secs(30),
+            idleness: Duration::from_secs(30),
             queue_by_conversation: 32,
             max_actors: 16,
         },
@@ -211,7 +211,7 @@ impl Processor for EcoCounter {
         })
     }
 
-    fn to_acordar(&self, _org: OrgId, _conversation: ConversationId) -> BoxFuture {
+    fn wake(&self, _org: OrgId, _conversation: ConversationId) -> BoxFuture {
         let acordadas = Arc::clone(&self.acordadas);
         let store = Arc::clone(&self.store);
         let org = self.org;
@@ -242,7 +242,7 @@ async fn conversation_idle_evicted_reloaded_without_lose_message() {
             arrived: Arc::clone(&arrived),
         }),
         ActorOptions {
-            ociosidade: Duration::from_millis(80),
+            idleness: Duration::from_millis(80),
             queue_by_conversation: 32,
             max_actors: 16,
         },
@@ -276,7 +276,7 @@ async fn conversation_idle_evicted_reloaded_without_lose_message() {
                 message: MessageId::generate(),
                 entry: None,
             })
-            .expect("enfileira depois do despejo");
+            .expect("enqueues after the eviction");
     }
     assert!(actors.wait_queues_empty(Duration::from_secs(5)).await);
     assert_eq!(acordadas.load(Ordering::SeqCst), 2, "recarregou do banco");
@@ -341,7 +341,7 @@ async fn change_version_invalid_cache() {
 
     let third = cache.load_verify(scenario.org, agent).expect("recarrega");
     assert_eq!(third.markdown, "v2 do prompt");
-    assert_eq!(metrics.config_invalidadas.value(), 1);
+    assert_eq!(metrics.config_invalidated.value(), 1);
 
     let current = scenario
         .store
@@ -447,9 +447,9 @@ async fn quota_by_minute_org_consumed_refused() {
         MetricsMemory::own(),
     );
     let org = OrgId::generate();
-    limiter.consumir_cota(org).expect("1ª mensagem");
-    limiter.consumir_cota(org).expect("2ª mensagem");
-    let third = limiter.consumir_cota(org);
+    limiter.consume_quota(org).expect("1ª mensagem");
+    limiter.consume_quota(org).expect("2ª mensagem");
+    let third = limiter.consume_quota(org);
     assert!(third.is_err(), "a cota da org devia ter acabado");
     assert!(third.expect_err("erro de cota").eh_transient());
 }
@@ -578,7 +578,7 @@ async fn cost_by_event_by_read_cache() {
     let actors = Actors::new(
         Arc::new(NoCost),
         ActorOptions {
-            ociosidade: Duration::from_secs(60),
+            idleness: Duration::from_secs(60),
             queue_by_conversation: EVENTS,
             max_actors: 8,
         },

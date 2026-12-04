@@ -18,7 +18,7 @@ fn main() {
         Ok(store) => store,
         Err(error) => {
             eprintln!(
-                "não consegui abrir o banco em {}: {error}",
+                "could not open the database at {}: {error}",
                 data_dir.display()
             );
             std::process::exit(1);
@@ -31,7 +31,7 @@ fn main() {
     }) {
         Ok(org) => org,
         Err(error) => {
-            eprintln!("não consegui criar a org `{slug}`: {error}");
+            eprintln!("could not create the org `{slug}`: {error}");
             std::process::exit(1);
         }
     };
@@ -40,8 +40,8 @@ fn main() {
         .create(
             org.id,
             NewDepartment {
-                name: "Atendimento".to_owned(),
-                description: "Departamento padrão da demo".to_owned(),
+                name: "Support".to_owned(),
+                description: "Default demo department".to_owned(),
             },
         )
         .expect("cria o departamento da demo");

@@ -56,7 +56,7 @@ pub use http_tools::HttpToolRegistry;
 use http_tools::{HttpToolCalls, HttpToolContext};
 pub use pause::{FuturePause, Pause, PauseReal};
 pub use prompt::{
-    ABRE_BASE, ABRE_CONTEXT, CLOSES_BASE, CLOSES_CONTEXT, NOTICE_BASE, Prompt, block_base,
+    CLOSE_BASE, CLOSE_CONTEXT, NOTICE_BASE, OPEN_BASE, OPEN_CONTEXT, Prompt, block_base,
     block_volatile, block_volatile_with_base, data_utc,
 };
 pub use site_chat::{SiteRun, SiteTurnError};
@@ -308,7 +308,7 @@ impl G6Review {
             "confianca": self.confidence,
             "regenerou": self.did_regenerate,
             "segunda_escolha": self.second_choice,
-            "resposta_segura": self.safe_reply,
+            "response_safe": self.safe_reply,
         })
     }
 }
@@ -417,7 +417,7 @@ impl GuardTrace {
                 "segunda_rodada": review.second.as_ref().map(|_| json!({
                     "reprovados": review.second_reproved.iter().map(|id| id.as_text()).collect::<Vec<_>>(),
                 })),
-                "resposta_segura": review.safe_reply,
+                "response_safe": review.safe_reply,
             }));
         }
         let mut value = json!({
@@ -1616,7 +1616,7 @@ impl TurnEngine {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
                         "error: the catalog has already been queried and the customer's product is in \
-                         the <produtos_encontrados> block of this turn; do not call buscar_produto again"
+                         the <found_products> block of this turn; do not call buscar_produto again"
                             .to_owned(),
                     )
                 } else if let Some(tool) = http_tool
@@ -2204,7 +2204,7 @@ impl TurnEngine {
             tool_rounds: 0,
         };
         let model = self.selected_model(hot_agent);
-        let reason = "mensagem bloqueada pelos guards antes do modelo de texto".to_owned();
+        let reason = "message blocked by the guards before the text model".to_owned();
         self.store.turns().finalise(
             org,
             turn,
@@ -2866,7 +2866,7 @@ impl TurnEngine {
         registration["encerramento"] = json!({
             "gate": IdGate::G8.as_text(),
             "confianca": jev.decision(IdGate::G8).map(|decision| decision.confidence),
-            "despedida": !text.is_empty(),
+            "farewell": !text.is_empty(),
         });
         self.store.turns().finalise(
             org,
@@ -3576,7 +3576,7 @@ fn guard_answer_state(
 fn is_free_text_field(key: &str) -> bool {
     matches!(
         key.to_ascii_lowercase().as_str(),
-        "observation" | "observacao" | "observações" | "customer_name" | "nome_cliente"
+        "observation" | "customer_name"
     )
 }
 

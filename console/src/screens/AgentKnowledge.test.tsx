@@ -53,7 +53,7 @@ function group(partial: Partial<Group> & { id: string; name: string }): Group {
 function item(partial: Partial<Item> & { id: string; title: string }): Item {
     return {
         org_id: ORG,
-        group_id: "grupo-1",
+        group_id: "group-1",
         content: "The delivery deadline for the countryside is up to 8 business days.",
         tags: [],
         position: 0,
@@ -123,7 +123,7 @@ function serverWith(scenario: Scenario): FakeServer {
             tags?: string[];
             position?: number;
         };
-        const groupId = call.url.split("/knowledge/")[1]?.split("/")[0] ?? "grupo-1";
+        const groupId = call.url.split("/knowledge/")[1]?.split("/")[0] ?? "group-1";
         const created = item({
             id: "item-novo",
             group_id: groupId,
@@ -136,7 +136,7 @@ function serverWith(scenario: Scenario): FakeServer {
         return { status: 201, body: created };
     });
 
-    server.respond("GET", "/knowledge/grupo-", (call) => {
+    server.respond("GET", "/knowledge/group-", (call) => {
         const id = call.url.split("/knowledge/")[1]?.split("?")[0] ?? "";
         const found = scenario.groups.find((current) => current.id === id);
         return found
@@ -153,7 +153,7 @@ function serverWith(scenario: Scenario): FakeServer {
             if (scenario.errorCreateGroup) return scenario.errorCreateGroup;
             const body = call.body as { name: string; description?: string };
             const created = group({
-                id: "grupo-novo",
+                id: "group-novo",
                 name: body.name,
                 description: body.description ?? "",
             });
@@ -176,7 +176,7 @@ function serverWith(scenario: Scenario): FakeServer {
         })
         .respond("DELETE", `/agents/${AGENT}/knowledge/`, { status: 200, body: {} })
         .respond("POST", `/agents/${AGENT}/knowledge/`, { status: 200, body: {} })
-        .respond("DELETE", `/knowledge/grupo-1`, { status: 200, body: {} });
+        .respond("DELETE", `/knowledge/group-1`, { status: 200, body: {} });
 
     server.respond("GET", `/admin/v1/orgs/${ORG}`, {
         status: 200,
@@ -189,12 +189,12 @@ function serverWith(scenario: Scenario): FakeServer {
 function scenarioDefault(): Scenario {
     return {
         groups: [
-            group({ id: "grupo-1", name: "Store policies", description: "Delivery and shipping", agents: [AGENT] }),
-            group({ id: "grupo-2", name: "Frequently asked questions", description: "General questions" }),
+            group({ id: "group-1", name: "Store policies", description: "Delivery and shipping", agents: [AGENT] }),
+            group({ id: "group-2", name: "Frequently asked questions", description: "General questions" }),
         ],
         items: {
-            "grupo-1": [item({ id: "item-1", title: "Delivery deadline", tags: ["delivery"] })],
-            "grupo-2": [],
+            "group-1": [item({ id: "item-1", title: "Delivery deadline", tags: ["delivery"] })],
+            "group-2": [],
         },
     };
 }
@@ -314,7 +314,7 @@ describe("AgentKnowledge", () => {
         await waitFor(() => expect(screen.getByText("Free shipping")).toBeInTheDocument());
         const [order] = server.callsFor(
             "POST",
-            `/admin/v1/orgs/${ORG}/knowledge/grupo-1/items`,
+            `/admin/v1/orgs/${ORG}/knowledge/group-1/items`,
         );
         expect(order?.body).toEqual({
             title: "Free shipping",
@@ -389,9 +389,9 @@ describe("AgentKnowledge", () => {
         await user.click(button);
 
         await waitFor(() =>
-            expect(server.callsFor("DELETE", "/knowledge/grupo-1")).toHaveLength(1),
+            expect(server.callsFor("DELETE", "/knowledge/group-1")).toHaveLength(1),
         );
-        const [order] = server.callsFor("DELETE", "/knowledge/grupo-1");
+        const [order] = server.callsFor("DELETE", "/knowledge/group-1");
         expect(order?.url).toContain("force=true");
     });
 
@@ -405,7 +405,7 @@ describe("AgentKnowledge", () => {
 
         await waitFor(() =>
             expect(
-                server.callsFor("DELETE", `/agents/${AGENT}/knowledge/grupo-1`),
+                server.callsFor("DELETE", `/agents/${AGENT}/knowledge/group-1`),
             ).toHaveLength(1),
         );
     });
@@ -415,7 +415,7 @@ describe("AgentKnowledge", () => {
         const scenario = scenarioDefault();
         scenario.groups[0]!.version = 2;
         const server = serverWith(scenario);
-        server.respond("PATCH", "/knowledge/grupo-1", () => {
+        server.respond("PATCH", "/knowledge/group-1", () => {
             scenario.groups[0]!.version = 3;
             return apiError(412, "version_conflict", "outdated version", {
                 expected_version: 2,
@@ -436,7 +436,7 @@ describe("AgentKnowledge", () => {
             await screen.findByText(/Someone else saved this group before you \(now at version 3\)/),
         ).toBeInTheDocument();
         expect(screen.getByDisplayValue("New policies")).toBeInTheDocument();
-        const [order] = server.callsFor("PATCH", "/knowledge/grupo-1");
+        const [order] = server.callsFor("PATCH", "/knowledge/group-1");
         expect(order?.headers["if-match"]).toBe("2");
     });
 
@@ -445,8 +445,8 @@ describe("AgentKnowledge", () => {
         const scenario = scenarioDefault();
         const server = serverWith(scenario);
         server.respond("PATCH", "/items/item-1", () => {
-            scenario.items["grupo-1"] = [
-                { ...scenario.items["grupo-1"]![0]!, version: 2 },
+            scenario.items["group-1"] = [
+                { ...scenario.items["group-1"]![0]!, version: 2 },
             ];
             return apiError(412, "version_conflict", "outdated version", {
                 expected_version: 1,
@@ -496,7 +496,7 @@ describe("AgentKnowledge", () => {
 
     it("shows the empty state of a group with no entries with the create CTA", async () => {
         const scenario = scenarioDefault();
-        scenario.items["grupo-1"] = [];
+        scenario.items["group-1"] = [];
         serverWith(scenario);
         build();
 
@@ -531,12 +531,12 @@ describe("AgentKnowledge", () => {
                     : {
                           status: 200,
                           body: {
-                              items: scenario.items["grupo-1"] ?? [],
+                              items: scenario.items["group-1"] ?? [],
                               next_cursor: null,
                           },
                       },
             )
-            .respond("GET", "/knowledge/grupo-", {
+            .respond("GET", "/knowledge/group-", {
                 status: 200,
                 body: scenario.groups[0],
             })
@@ -582,14 +582,14 @@ describe("AgentKnowledge", () => {
                 body: { items: [AGENT_JSON], next_cursor: null },
             })
             .respond("GET", "/items", { status: 200, body: { items: [], next_cursor: null } })
-            .respond("GET", `/knowledge/grupo-1`, {
+            .respond("GET", `/knowledge/group-1`, {
                 status: 200,
-                body: group({ id: "grupo-1", name: "Store policies", agents: [AGENT] }),
+                body: group({ id: "group-1", name: "Store policies", agents: [AGENT] }),
             })
             .respond("GET", `/admin/v1/orgs/${ORG}/knowledge`, {
                 status: 200,
                 body: {
-                    items: [group({ id: "grupo-1", name: "Store policies", agents: [AGENT] })],
+                    items: [group({ id: "group-1", name: "Store policies", agents: [AGENT] })],
                     next_cursor: null,
                 },
             })
@@ -700,9 +700,9 @@ describe("Knowledge base labels", () => {
         await user.click(button);
 
         await waitFor(() =>
-            expect(server.callsFor("DELETE", "/knowledge/grupo-1")).toHaveLength(1),
+            expect(server.callsFor("DELETE", "/knowledge/group-1")).toHaveLength(1),
         );
-        expect(server.callsFor("DELETE", "/knowledge/grupo-1")[0]?.url).toContain(
+        expect(server.callsFor("DELETE", "/knowledge/group-1")[0]?.url).toContain(
             "force=true",
         );
     });

@@ -23,7 +23,7 @@ pub fn extrair(config: &FileConfig, format: &str, bytes: &[u8]) -> Result<Extrac
     let program = config.effective_extractor_path()?;
     if !program.is_file() {
         return Err(FileError::Extractor(
-            "the poph-extrator program is not next to poph; run the build of the poph-files crate"
+            "the poph-extractor program is not next to poph; run the build of the poph-files crate"
                 .to_owned(),
         ));
     }

@@ -15,11 +15,11 @@ import type { Agent } from "./agents";
 
 const FULL_JEV = {
     active: true,
-    "despedida": "Goodbye, it was a pleasure!",
-    "situacoes_de_handoff": ["customer asks for a second copy"],
-    "resposta_segura": "I will confirm that and get back to you.",
-    "g7_acao": "responder_padrao",
-    "g7_resposta": "I cannot help with that.",
+    "farewell": "Goodbye, it was a pleasure!",
+    "handoff_situations": ["customer asks for a second copy"],
+    "response_safe": "I will confirm that and get back to you.",
+    "g7_action": "responder_padrao",
+    "g7_response": "I cannot help with that.",
     "unknown_key": { nested: [1, 2, 3] },
     gates: { g6: true, "gates_key": "stays" },
     g1: true,
@@ -64,11 +64,11 @@ describe("jevChange: preserves what the screen does not edit", () => {
         const text = jevChange(FULL_JEV, base, draft)!;
         const updated = JSON.parse(text);
 
-        expect(updated["despedida"]).toBe(FULL_JEV["despedida"]);
-        expect(updated["situacoes_de_handoff"]).toEqual(FULL_JEV["situacoes_de_handoff"]);
-        expect(updated["resposta_segura"]).toBe(FULL_JEV["resposta_segura"]);
-        expect(updated["g7_acao"]).toBe("responder_padrao");
-        expect(updated["g7_resposta"]).toBe("I cannot help with that.");
+        expect(updated["farewell"]).toBe(FULL_JEV["farewell"]);
+        expect(updated["handoff_situations"]).toEqual(FULL_JEV["handoff_situations"]);
+        expect(updated["response_safe"]).toBe(FULL_JEV["response_safe"]);
+        expect(updated["g7_action"]).toBe("responder_padrao");
+        expect(updated["g7_response"]).toBe("I cannot help with that.");
         expect(updated["unknown_key"]).toEqual({ nested: [1, 2, 3] });
         expect(updated.gates).toEqual({ g6: true, "gates_key": "stays", g2: true });
         expect(updated.active).toBe(true);
@@ -85,29 +85,29 @@ describe("jevChange: preserves what the screen does not edit", () => {
     });
 
     it("empty gates after the change leave jev_json, without deleting other keys", () => {
-        const jev = { "despedida": "Bye", gates: { g6: true } };
+        const jev = { "farewell": "Bye", gates: { g6: true } };
         const base = valuesOf(jev);
         const draft = structuredClone(base);
         draft.gates.g6 = "inherit";
 
         const updated = JSON.parse(jevChange(jev, base, draft)!);
-        expect(updated).toEqual({ "despedida": "Bye" });
+        expect(updated).toEqual({ "farewell": "Bye" });
     });
 
     it("active switch: false turned on and off, without losing the rest", () => {
-        const base = valuesOf({ "despedida": "Bye" });
+        const base = valuesOf({ "farewell": "Bye" });
         const enabled = structuredClone(base);
         enabled["jevOff"] = true;
-        expect(JSON.parse(jevChange({ "despedida": "Bye" }, base, enabled)!)).toEqual({
-            "despedida": "Bye",
+        expect(JSON.parse(jevChange({ "farewell": "Bye" }, base, enabled)!)).toEqual({
+            "farewell": "Bye",
             active: false,
         });
 
         const jevOffCopy = structuredClone(enabled);
         jevOffCopy["jevOff"] = false;
         expect(
-            JSON.parse(jevChange({ "despedida": "Bye", active: false }, enabled, jevOffCopy)!),
-        ).toEqual({ "despedida": "Bye" });
+            JSON.parse(jevChange({ "farewell": "Bye", active: false }, enabled, jevOffCopy)!),
+        ).toEqual({ "farewell": "Bye" });
     });
 
     it("with no gate or switch change, there is no jev_json to send", () => {
@@ -119,10 +119,10 @@ describe("jevChange: preserves what the screen does not edit", () => {
         const base = valuesOf({ gates: { g6: true } });
         const draft = structuredClone(base);
         draft.gates.g2 = "enabled";
-        const current = { gates: { g6: true }, "despedida": "New goodbye", g7: true };
+        const current = { gates: { g6: true }, "farewell": "New goodbye", g7: true };
 
         const updated = JSON.parse(jevChange(current, base, draft)!);
-        expect(updated["despedida"]).toBe("New goodbye");
+        expect(updated["farewell"]).toBe("New goodbye");
         expect(updated.g7).toBe(true);
         expect(updated.gates).toEqual({ g6: true, g2: true });
     });

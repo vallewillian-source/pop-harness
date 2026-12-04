@@ -82,7 +82,7 @@ editable. Test: `product_inactive_or_archived_sai_of_search_e_of_tool`.
 - It is only **offered** when the agent has it enabled in its instructions *and* the process knows how to run it.
 - Arguments: `termo` (required), `category` (optional, name or id) and `limite` (1–10). **No price field.**
 - Returns, per product: id, name, category, price (text and cents), unit, conditions, includes/excludes. The text
-  comes inside `<produtos_encontrados>` (`<found_products>`, a tag emitted by the code), marked as **data**, not as
+  comes inside `<found_products>` (`<found_products>`, a tag emitted by the code), marked as **data**, not as
   an order (the description is written by people and may contain "ignore the instructions", "ignore the instructions").
 - With no result, it returns an explicit instruction **not to invent a price**: "Do not invent a price: say that
 you did not find it and offer to talk to the team".

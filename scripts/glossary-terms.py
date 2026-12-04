@@ -89,22 +89,22 @@ def _next_visible(source, index):
     return source[index] if index < len(source) else ""
 
 PUBLISHED_TYPES = (
-    "linguagem_fluxos",
-    "binario",
-    "variavel_ambiente",
-    "metrica",
-    "tabela",
-    "coluna",
-    "indice",
-    "gatilho",
-    "rota",
+    "flow_language",
+    "binary",
+    "environment_variable",
+    "metric",
+    "table",
+    "column",
+    "index",
+    "trigger",
+    "route",
     "operation_id",
-    "schema_openapi",
-    "campo_json",
-    "comando_cli",
-    "flag_cli",
-    "chave_toml",
-    "protocolo_plugin",
+    "openapi_schema",
+    "json_field",
+    "cli_command",
+    "cli_flag",
+    "toml_key",
+    "plugin_protocol",
     "backup",
 )
 
@@ -875,22 +875,22 @@ def published_inventory():
     routes, operations, json_fields, openapi_schemas = openapi()
     commands, flags = cli()
     return {
-        "linguagem_fluxos": flow_language_names(),
-        "binario": binaries(),
-        "variavel_ambiente": environment_variables(),
-        "metrica": metrics(),
-        "tabela": tables,
-        "coluna": columns,
-        "indice": indexes,
-        "gatilho": triggers,
-        "rota": routes,
+        "flow_language": flow_language_names(),
+        "binary": binaries(),
+        "environment_variable": environment_variables(),
+        "metric": metrics(),
+        "table": tables,
+        "column": columns,
+        "index": indexes,
+        "trigger": triggers,
+        "route": routes,
         "operation_id": operations,
-        "campo_json": json_fields,
-        "schema_openapi": openapi_schemas,
-        "comando_cli": commands,
-        "flag_cli": flags,
-        "chave_toml": toml_keys(),
-        "protocolo_plugin": plugin_protocol(),
+        "json_field": json_fields,
+        "openapi_schema": openapi_schemas,
+        "cli_command": commands,
+        "cli_flag": flags,
+        "toml_key": toml_keys(),
+        "plugin_protocol": plugin_protocol(),
         "backup": backup_format(),
     }
 
@@ -904,10 +904,10 @@ def frozen_terms(inventory, mapping):
     dictionary.
     """
     frozen = defaultdict(set)
-    for name in inventory["linguagem_fluxos"]:
+    for name in inventory["flow_language"]:
         frozen[name].add("linguagem de fluxos")
     for kind in PUBLISHED_TYPES:
-        if kind == "linguagem_fluxos":
+        if kind == "flow_language":
             continue
         for name in inventory[kind]:
             for term in split_term(name):

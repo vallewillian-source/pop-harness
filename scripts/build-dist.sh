@@ -45,7 +45,7 @@ done
 
 echo "==> copying to ${OUTPUT}"
 mkdir -p "$OUTPUT"
-install -m 0755 "$SOURCE_DIR/poph" "$SOURCE_DIR/poph-extrator" "$OUTPUT/"
+install -m 0755 "$SOURCE_DIR/poph" "$SOURCE_DIR/poph-extractor" "$OUTPUT/"
 
 LDD_POPH="$(ldd "$OUTPUT/poph" 2>&1 || true)"
 if [[ "${LDD_POPH,,}" == *onnx* ]]; then
@@ -55,9 +55,9 @@ if [[ "${LDD_POPH,,}" == *onnx* ]]; then
 fi
 
 "$OUTPUT/poph" --version >/dev/null
-EXTRACTOR_REPLY="$("$OUTPUT/poph-extrator" 2>/dev/null || true)"
+EXTRACTOR_REPLY="$("$OUTPUT/poph-extractor" 2>/dev/null || true)"
 if [[ "$EXTRACTOR_REPLY" != *'"ok":false'* ]]; then
-    echo "build-dist: poph-extrator did not answer as expected: ${EXTRACTOR_REPLY}" >&2
+    echo "build-dist: poph-extractor did not answer as expected: ${EXTRACTOR_REPLY}" >&2
     exit 1
 fi
 
@@ -70,12 +70,12 @@ Source commit: ${COMMIT}
 
 Contents:
   poph              single binary: CLI and server (embedded ONNX Runtime)
-  poph-extrator     PDF and Office reader, called by poph (keep it in the same folder)
+  poph-extractor     PDF and Office reader, called by poph (keep it in the same folder)
   SHA256SUMS        checksum of both executables (sha256sum -c SHA256SUMS)
 
 Embedding model (not part of the package, 118 MB):
   ./poph model install     downloads the model and checks the sha256. The destination is the model folder of the
-                           configuration (default data/modelos, inside the data folder).
+                           configuration (default data/models, inside the data folder).
 
 Without Rust and without target/: copy the whole folder to the destination and run ./poph --version.
 EOF
@@ -83,7 +83,7 @@ EOF
 printf '%s\n' "$LDD_POPH" > "$OUTPUT/LDD-poph.txt"
 
 SIZE_POPH="$(stat -c %s "$OUTPUT/poph")"
-SIZE_EXTRACTOR="$(stat -c %s "$OUTPUT/poph-extrator")"
+SIZE_EXTRACTOR="$(stat -c %s "$OUTPUT/poph-extractor")"
 TARBALL="${OUTPUT}.tar.gz"
 tar -C "$(dirname "$OUTPUT")" -czf "$TARBALL" "$(basename "$OUTPUT")"
 SIZE_TAR="$(stat -c %s "$TARBALL")"
@@ -93,6 +93,6 @@ echo "==> done in $((SECONDS - START)) s"
 echo "    folder:         $OUTPUT"
 echo "    package:        $TARBALL ($SIZE_TAR bytes)"
 echo "    poph:           $SIZE_POPH bytes"
-echo "    poph-extrator:  $SIZE_EXTRACTOR bytes"
+echo "    poph-extractor:  $SIZE_EXTRACTOR bytes"
 echo "    version:        $("$OUTPUT/poph" --version)"
 echo "    commit:         $COMMIT"

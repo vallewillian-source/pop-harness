@@ -42,9 +42,9 @@ def setup_demo_data(target_dir, port=17480):
         shutil.rmtree(target_dir)
     os.makedirs(data_dir, exist_ok=True)
 
-    model_src = os.path.join(root, "data/modelos")
+    model_src = os.path.join(root, "data/models")
     if os.path.exists(model_src):
-        shutil.copytree(model_src, os.path.join(data_dir, "modelos"))
+        shutil.copytree(model_src, os.path.join(data_dir, "models"))
 
     config_path = os.path.join(target_dir, "poph.toml")
     toml_content = f"""[server]

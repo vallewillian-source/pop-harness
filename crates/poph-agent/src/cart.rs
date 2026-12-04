@@ -11,7 +11,7 @@ pub const NAME_REMOVE: &str = "cart_remove_item";
 pub const NAME_SUMMARY: &str = "cart_summary";
 pub const NAME_CLEAN: &str = "cart_clear";
 
-const WORDS_OF_PRICE: [&str; 6] = ["preco", "preço", "price", "valor", "total", "custo"];
+const WORDS_OF_PRICE: [&str; 4] = ["price", "total", "value", "cost"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Action {
@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn refusal_price_with_explanation() {
         let error = refuse_fields(
-            &json!({"produto_id": "x", "preco_centavos": 1}),
+            &json!({"produto_id": "x", "price_cents": 1}),
             &["produto_id"],
         )
         .unwrap_err();

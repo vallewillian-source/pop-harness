@@ -428,7 +428,7 @@ impl Resumidor {
     ) -> TransitionOutcome<Vec<StoredMessage>> {
         let mut candidate = Vec::new();
         let mut cursor = until;
-        'paginas: loop {
+        'pages: loop {
             let page = self.store.messages().list(
                 org,
                 conversation,
@@ -442,12 +442,12 @@ impl Resumidor {
             };
             for message in page {
                 if message.id.as_uuid() > target.as_uuid() {
-                    break 'paginas;
+                    break 'pages;
                 }
                 let id = message.id;
                 candidate.push(message);
                 if id == target || candidate.len() >= LIMIT_CANDIDATE {
-                    break 'paginas;
+                    break 'pages;
                 }
             }
             cursor = Some(last);

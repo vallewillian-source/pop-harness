@@ -21,12 +21,6 @@ term	e	single letter, both languages
 term	o	single letter, both languages
 term	ou	word spelled the same in Portuguese and English
 name	de	serde's `de` module in use paths and bindings, not the Portuguese preposition
-name	ListaJson	published OpenAPI schema prefix: the components are ListaJson_*
-name	transferir_agora	Jev wire value of the external service for gate G1
-name	processar_agora	Jev wire value of the external service for gate G2
-name	afirmacao_sem_execucao	Jev wire value of the external service for the unexecuted claim guard
-name	quando	published Jev state field: when the released flow applies
-name	nao_quando	published Jev state field: when the released flow does not apply
 path	tests/flows/examples/schedule_visit.star	published flow language example, frozen byte by byte
 path	tests/flows/examples/confirm_delivery.star	published flow language example, frozen byte by byte
 path	tests/flows/examples/triage_support.star	published flow language example, frozen byte by byte
@@ -37,184 +31,254 @@ path	crates/poph-store/migrations/harness/0012_cases_and_events.sql	published mi
 path	crates/poph-store/migrations/harness/0013_flows_revisions_executions_and_effects.sql	published migration, immutable: it keeps the old stored values so 0024 can translate them
 path	crates/poph-store/migrations/harness/0020_flow_http_effects.sql	published migration, immutable: it keeps the old stored values so 0024 can translate them
 path	crates/poph-store/migrations/harness/0024_english_stored_values.sql	migration that translates the stored values: it names the old values on purpose
-name	agentes	published JSON field of the Harness HTTP response
-name	antes	published JSON field of the Harness HTTP response
-name	argumentos	published JSON field of the Harness HTTP response
-name	arquivo	published JSON field of the Harness HTTP response
-name	arquivo_id	published JSON field of the Harness HTTP response
-name	atualizadas	published JSON field of the Harness HTTP response
-name	aviso	published JSON field of the Harness HTTP response
-name	base_conhecimento	published JSON field of the Harness HTTP response
-name	carrinhos	published JSON field of the Harness HTTP response
-name	categoria	published JSON field of the Harness HTTP response
-name	chamada	published JSON field of the Harness HTTP response
-name	condicoes	published JSON field of the Harness HTTP response
-name	confianca	published JSON field of the Harness HTTP response
-name	conteudo	published JSON field of the Harness HTTP response
-name	criada	published JSON field of the Harness HTTP response
-name	decididas_por_cache	published JSON field of the Harness HTTP response
-name	decisoes	published JSON field of the Harness HTTP response
-name	depois	published JSON field of the Harness HTTP response
-name	despedida	published JSON field of the Harness HTTP response
-name	duracao_ms	published JSON field of the Harness HTTP response
-name	embeddings_gerados	published JSON field of the Harness HTTP response
-name	entrada	published JSON field of the Harness HTTP response
-name	escolha	published JSON field of the Harness HTTP response
-name	escolha_do_jev	published JSON field of the Harness HTTP response
-name	exemplos	published JSON field of the Harness HTTP response
-name	expira_em	published JSON field of the Harness HTTP response
-name	falha	published JSON field of the Harness HTTP response
-name	fila_ms	published JSON field of the Harness HTTP response
-name	fingerprint_antes	published JSON field of the Harness HTTP response
-name	fingerprint_depois	published JSON field of the Harness HTTP response
-name	g7_acao	published JSON field of the Harness HTTP response
-name	g7_resposta	published JSON field of the Harness HTTP response
-name	grupo	published JSON field of the Harness HTTP response
-name	indice	published JSON field of the Harness HTTP response
-name	informado	published JSON field of the Harness HTTP response
-name	inseridas	published JSON field of the Harness HTTP response
-name	instancias	published JSON field of the Harness HTTP response
-name	instancias_adicionadas	published JSON field of the Harness HTTP response
-name	instancias_removidas	published JSON field of the Harness HTTP response
-name	itens_alterados	published JSON field of the Harness HTTP response
-name	itens_de_carrinho	published JSON field of the Harness HTTP response
-name	itens_inalterados	published JSON field of the Harness HTTP response
-name	itens_novos	published JSON field of the Harness HTTP response
-name	itens_removidos	published JSON field of the Harness HTTP response
-name	linhas	published JSON field of the Harness HTTP response
-name	margem	published JSON field of the Harness HTTP response
-name	modo	published JSON field of the Harness HTTP response
-name	montagem_ms	published JSON field of the Harness HTTP response
-name	mudou	published JSON field of the Harness HTTP response
-name	nomes	published JSON field of the Harness HTTP response
-name	orgs_que_trocaram	published JSON field of the Harness HTTP response
-name	origem	published JSON field of the Harness HTTP response
-name	perguntas	published JSON field of the Harness HTTP response
-name	preco_centavos	published JSON field of the Harness HTTP response
-name	preco_texto	published JSON field of the Harness HTTP response
-name	primeiro_texto_ms	published JSON field of the Harness HTTP response
-name	problemas	published JSON field of the Harness HTTP response
-name	produto	published JSON field of the Harness HTTP response
-name	produtos	published JSON field of the Harness HTTP response
-name	relevancia	published JSON field of the Harness HTTP response
-name	removido	published JSON field of the Harness HTTP response
-name	resposta_segura	published JSON field of the Harness HTTP response
-name	revisao	published JSON field of the Harness HTTP response
-name	rodada	published JSON field of the Harness HTTP response
-name	rodadas_ferramenta	published JSON field of the Harness HTTP response
-name	segredo_configurado	published JSON field of the Harness HTTP response
-name	segredos_a_redigitar	published JSON field of the Harness HTTP response
-name	segredos_preenchidos	published JSON field of the Harness HTTP response
-name	segunda_escolha	published JSON field of the Harness HTTP response
-name	similaridade	published JSON field of the Harness HTTP response
-name	situacoes_de_handoff	published JSON field of the Harness HTTP response
-name	tem_segredo	published JSON field of the Harness HTTP response
-name	titulo	published JSON field of the Harness HTTP response
-name	trechos	published JSON field of the Harness HTTP response
-name	trechos_gravados	published JSON field of the Harness HTTP response
-name	unidade	published JSON field of the Harness HTTP response
-name	evolution_indisponivel	published error code returned by the Harness API
-name	evolution_recusou	published error code returned by the Harness API
-name	evolution_sem_qr	published error code returned by the Harness API
-name	integracao_nao_e_whatsapp	published error code returned by the Harness API
-name	manifesto_indisponivel	published error code returned by the Harness API
-name	whatsapp_nao_configurado	published error code returned by the Harness API
+name	transferir_agora	Jev wire value of the external service for gate G1
+name	continuar_agente	Jev wire value of the external service for gate G1
+name	esperar_mais	Jev wire value of the external service for gate G2
+name	processar_agora	Jev wire value of the external service for gate G2
+name	nada	Jev wire value of the external service for gate G3
+name	tudo	Jev wire value of the external service for gate G3
+name	base	Jev wire value of the external service for gate G3
+name	product	Jev wire value of the external service for gate G3
+name	ambos	Jev wire value of the external service for gate G3
+name	aprovada	Jev wire value of the external service for gate G6
+name	revisar_preco	Jev wire value of the external service for gate G6
+name	revisar_transferencia	Jev wire value of the external service for gate G6
+name	revisar_escopo	Jev wire value of the external service for gate G6
+name	revisar_longa	Jev wire value of the external service for gate G6
+name	revisar_tom	Jev wire value of the external service for gate G6
+name	encerrada	Jev wire value of the external service for gate G8
+name	continua	Jev wire value of the external service for gate G8
+name	responder_padrao	Jev wire value of the external service for gate G7
+name	registrar	Jev wire value of the external service for gate G7
+name	risco_imediato	Jev wire value of the external risk question
+name	ingestao_contato_produto	Jev wire value of the external risk question
+name	animal_peconhento	Jev wire value of the external risk question
+name	outro_risco_saude	Jev wire value of the external risk question
+name	nenhum	Jev wire value of the external service for gates G5, G7 and G9
+name	nao_aplicavel	Jev wire value of the external service
+name	nao_transferir	Jev wire value of the external service
+name	nao_e_produto	Jev wire value of the external service for gate G5
+name	pedido_explicito	Jev wire value of the external service for gate G1
+name	situacao_configurada	Jev wire value of the external service for gate G1
+name	ambiguo_dois_candidatos	Jev wire value of the external service for gate G4
+name	afirmacao_sem_execucao	Jev wire value of the external service for the unexecuted claim guard
+name	baratas	Jev candidate id of the external evaluation set
+name	abrir_chamado	Jev candidate id of the external evaluation set
+name	agendar_visita	Jev candidate id of the external evaluation set
+name	armadilha_palavra_chave	Jev candidate id of the external evaluation set
+name	confirmacao	Jev candidate id of the external evaluation set
+name	g9_iniciar_fluxo	Jev question id of the external service for gate G9
+name	transferencia_realizada	Jev wire value of the external service
+name	risco	Jev state and evaluation field
+name	risco_saude	Jev state and evaluation field
+name	veneno	Jev wire value of the external risk question
+name	estado_restrito	Jev state and evaluation field
+name	aplicavel	Jev state and evaluation field
+name	contexto	Jev state and evaluation field
+name	detalhes	Jev state and evaluation field
+name	motivo	Jev state and evaluation field
+name	resposta	Jev state and evaluation field
+name	resposta_candidata	Jev state and evaluation field
+name	nome_cliente	Jev state and evaluation field
+name	nome_exato	Jev state and evaluation field
+name	nome_generico	Jev state and evaluation field
+name	execucoes_ferramentas	Jev state and evaluation field
+name	revisao_guards	Jev state and evaluation field
+name	saida_ferramenta	Jev state and evaluation field
+name	contexto_sistema	Jev state and evaluation field
+name	fechada	Jev wire value of the external service
+name	aberta	Jev wire value of the external service
+name	mensagens	Jev state and evaluation field
+name	papel	Jev state and evaluation field
+name	cliente	Jev state and evaluation field
+name	texto	Jev state and evaluation field
+name	transferencia_habilitada	Jev state and evaluation field
+name	base_disponivel	Jev state and evaluation field
+name	esperado	Jev evaluation report field
+name	obtido	Jev evaluation report field
+name	categoria	Jev evaluation report field
+name	justificativa	Jev evaluation report field
+name	continuacao	Jev evaluation report field
+name	confianca	Jev evaluation report field
+name	escolha	Jev evaluation report field
+name	criteria	Jev state and evaluation field
+name	quando	Jev flow field: when the released flow applies
+name	nao_quando	Jev flow field: when the released flow does not apply
+name	departamento_motivo	turn audit key shaped after the Jev decision
+name	politica	Jev state field
+name	departamentos	Jev state field
+name	catalogo	Jev state field
+name	candidatos	Jev state field
+name	capacidades	Jev state field
+name	estado	Jev evaluation field: the state under evaluation
+name	orientacao	Jev state field
+name	situacoes_de_handoff	Jev state field and agent configuration key
+name	consultar_base	tool name published to the model
+name	buscar_produto	tool name published to the model
+name	transferir	tool name published to the model
+name	fluxo_iniciar	tool name published to the model
+name	fluxo_executar_acao	tool name published to the model
+name	fluxo_abandonar	tool name published to the model
+name	atendimento_encerrar	tool name published to the model
+name	liberar_credito	tool name published to the model
+name	termo	tool argument published to the model
+name	limite	tool argument published to the model
+name	mensagem	SSE event name of the test chat
+name	inicio	SSE event name of the test chat
+name	fim	SSE event name of the test chat
+name	erro	SSE event name of the test chat
+name	ferramenta	SSE event name of the test chat
+name	transferencia	SSE event name of the test chat
+name	com	the .com executable extension and the domain and Matrix event prefix
+name	atendimento	Matrix event type segment of the atendimento namespace
+name	atendimento_encerrado	flow end reason stored by the code
+name	fluxo_excluido	flow end reason stored by the code
+name	recusado_pelo_canal	Matrix failure notice code stored by the code
+name	tentativas_esgotadas	Matrix failure notice code stored by the code
+name	nao_informado	Matrix failure notice code stored by the code
+name	armazenamento_indisponivel	Matrix reason code stored by the code
+name	convite_pendente_no_espaco	Matrix reason code stored by the code
+name	fantasma_do_agente_indisponivel	Matrix reason code stored by the code
+name	token_ausente	Matrix reason code stored by the code
+name	sem_permissao	Matrix space error code stored by the code
+name	departamento_escolhido_pelo_jev	turn audit key shaped after the Jev decision
+name	redigido	redaction mark of the tool call summary
+name	senha	secret field name recognized by the redaction
+name	credencial	secret field name recognized by the redaction
+name	simulacao	retention report key
+name	turnos	retention report key
+name	conversas	retention report key
+name	arquivos_sem_dono	retention report key
+name	arquivos_apagados	retention report key
+name	rag_produtos	RAG table name kept for the product index
+name	rag_produtos_trechos	RAG table name kept for the product index
+name	rag_produtos_fts	RAG table name kept for the product index
+name	matrix_resposta	tracing target of the Matrix reply
+name	matrix_midia_atendente	tracing target of the Matrix attendant media
+name	matrix_metricas	tracing target of the Matrix metrics
+name	matrix_falhas_aviso	tracing target of the Matrix failure notice
+name	matrix_espelho	tracing target of the Matrix mirror
+name	matrix_inicio	tracing target of the Matrix startup
+name	resumo_falhou	summary audit action stored by the code
+name	credenciais	credential file name used by the local Matrix environment
+name	registro	registration file name used by the local Matrix environment
+name	sim	frozen canonical text of the flow language boolean
+name	nao	frozen canonical text of the flow language boolean
+name	preco	price word accepted from the customer or the model
+name	valor	price word accepted from the customer or the model
+name	custo	price word accepted from the customer or the model
+name	tipo	old stored column name quoted in the migration history
+name	resultado	old stored column name quoted in the migration history
+name	ativa	old stored value quoted in the migration history
+name	ativo	old stored value quoted in the migration history
+name	mensagem_ao_cliente	old stored value quoted in the migration history
+name	sem_sala	old stored value quoted in the migration history
+name	pendente	old stored value quoted in the migration history
+name	ficha	old table name quoted in the migration history
+name	fichas	old table name quoted in the migration history
+name	fluxo	old stored value quoted in the migration history
+name	fluxos	old table name quoted in the migration history
+name	table	old stored value quoted in the migration history
+name	tabelas	old stored value quoted in the migration history
+name	agente	old stored value quoted in the migration history
+name	aberta_em	old stored column name quoted in the migration history
+name	fim_arquivo_nao_confiavel	marker of the frozen document fixture
 # >>> generated by --update-allowlist
-name	abandon	published rota: abandon
-name	AbandonmentData	published schema openapi: AbandonmentData
+name	abandon	published route: abandon
+name	AbandonmentData	published openapi schema: AbandonmentData
 name	abs	flow language word, frozen by P6
-name	accepted_kinds	published protocolo plugin: accepted_kinds
+name	accepted_kinds	published plugin protocol: accepted_kinds
 name	action	flow language word, frozen by P6
-name	ActionData	published schema openapi: ActionData
-name	actions	published rota: actions
-name	active	published flag cli: active
-name	active_flow_nodes	published campo json: active_flow_nodes
-name	actor_id	published coluna: actor_id
-name	actor_kind	published coluna: actor_kind
-name	actor_ref	published coluna: actor_ref
-name	actors_that_acted_json	published coluna: actors_that_acted_json
-name	adapter	published rota: adapter
+name	ActionData	published openapi schema: ActionData
+name	actions	published route: actions
+name	active	published cli flag: active
+name	active_flow_nodes	published json field: active_flow_nodes
+name	actor_id	published column: actor_id
+name	actor_kind	published column: actor_kind
+name	actor_ref	published column: actor_ref
+name	actors_that_acted_json	published column: actors_that_acted_json
+name	adapter	published route: adapter
 name	adapter_agent_conversation_events	published operation id: adapter_agent_conversation_events
-name	adapter_chat	published chave toml: adapter_chat
+name	adapter_chat	published toml key: adapter_chat
 name	adapter_conversation_create	published operation id: adapter_conversation_create
 name	adapter_conversation_events	published operation id: adapter_conversation_events
 name	adapter_conversation_show	published operation id: adapter_conversation_show
-name	adapter_conversations	published tabela: adapter_conversations
-name	adapter_events	published tabela: adapter_events
+name	adapter_conversations	published table: adapter_conversations
+name	adapter_events	published table: adapter_events
 name	adapter_message_create	published operation id: adapter_message_create
 name	adapter_message_history	published operation id: adapter_message_history
-name	adapter_message_keys	published tabela: adapter_message_keys
+name	adapter_message_keys	published table: adapter_message_keys
 name	adapter_turn_cancel	published operation id: adapter_turn_cancel
 name	adapter_turn_create	published operation id: adapter_turn_create
 name	adapter_turn_show	published operation id: adapter_turn_show
-name	adapter_turns	published tabela: adapter_turns
-name	address	published flag cli: address
-name	admin	published rota: admin
-name	admin_tokens	published tabela: admin_tokens
-name	age_buckets	published campo json: age_buckets
-name	age_ms	published campo json: age_ms
-name	AgeBucket	published schema openapi: AgeBucket
-name	agent	published comando cli: agent
-name	agent_flows	published tabela: agent_flows
+name	adapter_turns	published table: adapter_turns
+name	address	published cli flag: address
+name	admin	published route: admin
+name	admin_tokens	published table: admin_tokens
+name	age_buckets	published json field: age_buckets
+name	age_ms	published json field: age_ms
+name	AgeBucket	published openapi schema: AgeBucket
+name	agent	published cli command: agent
+name	agent_flows	published table: agent_flows
 name	agent_flows_list	published operation id: agent_flows_list
 name	agent_flows_replace	published operation id: agent_flows_replace
-name	agent_id	published coluna: agent_id
-name	agent_instructions	published tabela: agent_instructions
-name	agent_knowledge_groups	published tabela: agent_knowledge_groups
-name	agent_name	published campo json: agent_name
-name	agent_product_categories	published tabela: agent_product_categories
-name	agent_type	published coluna: agent_type
-name	AgentData	published schema openapi: AgentData
-name	AgentFlowsData	published schema openapi: AgentFlowsData
-name	AgentJson	published schema openapi: AgentJson
-name	agents	published tabela: agents
-name	agents_active_count	published campo json: agents_active_count
+name	agent_id	published column: agent_id
+name	agent_instructions	published table: agent_instructions
+name	agent_knowledge_groups	published table: agent_knowledge_groups
+name	agent_name	published json field: agent_name
+name	agent_product_categories	published table: agent_product_categories
+name	agent_type	published column: agent_type
+name	AgentData	published openapi schema: AgentData
+name	AgentFlowsData	published openapi schema: AgentFlowsData
+name	AgentJson	published openapi schema: AgentJson
+name	agents	published table: agents
+name	agents_active_count	published json field: agents_active_count
 name	agents_create	published operation id: agents_create
 name	agents_delete	published operation id: agents_delete
 name	agents_list	published operation id: agents_list
 name	agents_show	published operation id: agents_show
 name	agents_update	published operation id: agents_update
-name	AgentUsageJson	published schema openapi: AgentUsageJson
-name	alias	published coluna: alias
-name	aliases	published campo json: aliases
-name	aliases_json	published coluna: aliases_json
+name	AgentUsageJson	published openapi schema: AgentUsageJson
+name	alias	published column: alias
+name	aliases	published json field: aliases
+name	aliases_json	published column: aliases_json
 name	all	flow language word, frozen by P6
 name	all_of	flow language word, frozen by P6
-name	allowed_tools	published chave toml: allowed_tools
-name	analytics	published rota: analytics
+name	allowed_tools	published toml key: allowed_tools
+name	analytics	published route: analytics
 name	analytics_summary_operational	published operation id: analytics_summary_operational
-name	ANTIGRAVITY_API_KEY	published variavel ambiente: ANTIGRAVITY_API_KEY
+name	ANTIGRAVITY_API_KEY	published environment variable: ANTIGRAVITY_API_KEY
 name	any	flow language word, frozen by P6
 name	any_of	flow language word, frozen by P6
-name	apikey	published protocolo plugin: apikey
-name	attachments	published tabela: attachments
-name	attachments_json	published coluna: attachments_json
-name	attempts	published coluna: attempts
-name	audit_log	published tabela: audit_log
-name	author_name	published coluna: author_name
-name	automatic_message	published chave toml: automatic_message
-name	avg_messages_per_conversation	published campo json: avg_messages_per_conversation
-name	avg_resolution_ms	published campo json: avg_resolution_ms
-name	backlog	published campo json: backlog
-name	backup	published rota: backup
+name	apikey	published plugin protocol: apikey
+name	attachments	published table: attachments
+name	attachments_json	published column: attachments_json
+name	attempts	published column: attempts
+name	audit_log	published table: audit_log
+name	author_name	published column: author_name
+name	automatic_message	published toml key: automatic_message
+name	avg_messages_per_conversation	published json field: avg_messages_per_conversation
+name	avg_resolution_ms	published json field: avg_resolution_ms
+name	backlog	published json field: backlog
+name	backup	published route: backup
 name	backup_export	published operation id: backup_export
 name	backup_import	published operation id: backup_import
-name	blob_path	published coluna: blob_path
+name	blob_path	published column: blob_path
 name	blobs	published backup: blobs
 name	bool	flow language word, frozen by P6
-name	by_agent	published campo json: by_agent
-name	by_channel	published campo json: by_channel
-name	by_day	published campo json: by_day
-name	calls	published flag cli: calls
-name	cancel	published rota: cancel
-name	capabilities	published protocolo plugin: capabilities
-name	cart_id	published coluna: cart_id
-name	cart_items	published tabela: cart_items
-name	carts	published tabela: carts
-name	case	published comando cli: case
-name	case_events	published tabela: case_events
-name	case_id	published coluna: case_id
-name	cases	published tabela: cases
+name	by_agent	published json field: by_agent
+name	by_channel	published json field: by_channel
+name	by_day	published json field: by_day
+name	calls	published cli flag: calls
+name	cancel	published route: cancel
+name	capabilities	published plugin protocol: capabilities
+name	cart_id	published column: cart_id
+name	cart_items	published table: cart_items
+name	carts	published table: carts
+name	case	published cli command: case
+name	case_events	published table: case_events
+name	case_id	published column: case_id
+name	cases	published table: cases
 name	cases_abandon	published operation id: cases_abandon
 name	cases_action	published operation id: cases_action
 name	cases_close	published operation id: cases_close
@@ -222,174 +286,174 @@ name	cases_events	published operation id: cases_events
 name	cases_list	published operation id: cases_list
 name	cases_show	published operation id: cases_show
 name	cases_start_flow	published operation id: cases_start_flow
-name	categories	published rota: categories
+name	categories	published route: categories
 name	categories_create	published operation id: categories_create
 name	categories_delete	published operation id: categories_delete
 name	categories_list	published operation id: categories_list
 name	categories_show	published operation id: categories_show
 name	categories_update	published operation id: categories_update
-name	category	published coluna: category
-name	category_id	published coluna: category_id
-name	CategoryJson	published schema openapi: CategoryJson
-name	channel	published coluna: channel
-name	ChannelJson	published schema openapi: ChannelJson
-name	chat	published rota: chat
-name	check	published comando cli: check
-name	client_name	published coluna: client_name
-name	client_name_mirrored	published coluna: client_name_mirrored
-name	close	published rota: close
-name	closed	published campo json: closed
-name	closed_at	published coluna: closed_at
-name	closed_by	published coluna: closed_by
-name	closed_cases	published campo json: closed_cases
-name	closed_reason	published coluna: closed_reason
-name	cluster	published rota: cluster
-name	cluster_map_fingerprint	published campo json: cluster_map_fingerprint
-name	code	published campo json: code
-name	completed_at	published coluna: completed_at
-name	conditions	published coluna: conditions
-name	config	published campo json: config
-name	config_json	published coluna: config_json
-name	configuration	published protocolo plugin: configuration
-name	connected	published campo json: connected
-name	connection_state	published coluna: connection_state
+name	category	published column: category
+name	category_id	published column: category_id
+name	CategoryJson	published openapi schema: CategoryJson
+name	channel	published column: channel
+name	ChannelJson	published openapi schema: ChannelJson
+name	chat	published route: chat
+name	check	published cli command: check
+name	client_name	published column: client_name
+name	client_name_mirrored	published column: client_name_mirrored
+name	close	published route: close
+name	closed	published json field: closed
+name	closed_at	published column: closed_at
+name	closed_by	published column: closed_by
+name	closed_cases	published json field: closed_cases
+name	closed_reason	published column: closed_reason
+name	cluster	published route: cluster
+name	cluster_map_fingerprint	published json field: cluster_map_fingerprint
+name	code	published json field: code
+name	completed_at	published column: completed_at
+name	conditions	published column: conditions
+name	config	published json field: config
+name	config_json	published column: config_json
+name	configuration	published plugin protocol: configuration
+name	connected	published json field: connected
+name	connection_state	published column: connection_state
 name	contains	flow language word, frozen by P6
-name	content	published coluna: content
-name	context	published flag cli: context
-name	conversation	published flag cli: conversation
+name	content	published column: content
+name	context	published cli flag: context
+name	conversation	published cli flag: conversation
 name	conversation_analytics	published operation id: conversation_analytics
-name	conversation_id	published coluna: conversation_id
-name	conversation_to_case_rate	published campo json: conversation_to_case_rate
-name	ConversationReportJson	published schema openapi: ConversationReportJson
-name	conversations	published tabela: conversations
+name	conversation_id	published column: conversation_id
+name	conversation_to_case_rate	published json field: conversation_to_case_rate
+name	ConversationReportJson	published openapi schema: ConversationReportJson
+name	conversations	published table: conversations
 name	conversations_close	published operation id: conversations_close
-name	conversations_cursor_at	published coluna: conversations_cursor_at
-name	conversations_cursor_id	published coluna: conversations_cursor_id
+name	conversations_cursor_at	published column: conversations_cursor_at
+name	conversations_cursor_id	published column: conversations_cursor_id
 name	conversations_list	published operation id: conversations_list
 name	conversations_messages_list	published operation id: conversations_messages_list
 name	conversations_reopen	published operation id: conversations_reopen
 name	conversations_show	published operation id: conversations_show
 name	conversations_transfer	published operation id: conversations_transfer
 name	conversations_turns_list	published operation id: conversations_turns_list
-name	cost_micros	published coluna: cost_micros
-name	count	published campo json: count
+name	cost_micros	published column: cost_micros
+name	count	published json field: count
 name	create	published operation id: create
-name	create_case	published coluna: create_case
-name	CreateBody	published schema openapi: CreateBody
-name	CreateCategory	published schema openapi: CreateCategory
-name	created_at	published coluna: created_at
-name	CreateDepartment	published schema openapi: CreateDepartment
-name	CreateOrg	published schema openapi: CreateOrg
-name	CreateToken	published schema openapi: CreateToken
-name	CreationData	published schema openapi: CreationData
-name	current	published rota: current
-name	current_node	published coluna: current_node
-name	current_revision	published coluna: current_revision
-name	current_step_key	published campo json: current_step_key
-name	cursor	published flag cli: cursor
-name	Data	published schema openapi: Data
-name	data	published chave toml: data
-name	data_json	published coluna: data_json
-name	databases	published campo json: databases
-name	DatabasesVersion	published schema openapi: DatabasesVersion
-name	date	published campo json: date
-name	DayJson	published schema openapi: DayJson
-name	days	published chave toml: days
-name	DayUsageJson	published schema openapi: DayUsageJson
+name	create_case	published column: create_case
+name	CreateBody	published openapi schema: CreateBody
+name	CreateCategory	published openapi schema: CreateCategory
+name	created_at	published column: created_at
+name	CreateDepartment	published openapi schema: CreateDepartment
+name	CreateOrg	published openapi schema: CreateOrg
+name	CreateToken	published openapi schema: CreateToken
+name	CreationData	published openapi schema: CreationData
+name	current	published route: current
+name	current_node	published column: current_node
+name	current_revision	published column: current_revision
+name	current_step_key	published json field: current_step_key
+name	cursor	published cli flag: cursor
+name	Data	published openapi schema: Data
+name	data	published toml key: data
+name	data_json	published column: data_json
+name	databases	published json field: databases
+name	DatabasesVersion	published openapi schema: DatabasesVersion
+name	date	published json field: date
+name	DayJson	published openapi schema: DayJson
+name	days	published toml key: days
+name	DayUsageJson	published openapi schema: DayUsageJson
 name	decision	flow language word, frozen by P6
-name	default_department_id	published coluna: default_department_id
-name	definition_json	published coluna: definition_json
-name	DelayJson	published schema openapi: DelayJson
-name	delete	published comando cli: delete
-name	deleted_at	published coluna: deleted_at
-name	department	published campo json: department
-name	department_id	published coluna: department_id
-name	department_name	published campo json: department_name
-name	DepartmentJson	published schema openapi: DepartmentJson
-name	departments	published tabela: departments
+name	default_department_id	published column: default_department_id
+name	definition_json	published column: definition_json
+name	DelayJson	published openapi schema: DelayJson
+name	delete	published cli command: delete
+name	deleted_at	published column: deleted_at
+name	department	published json field: department
+name	department_id	published column: department_id
+name	department_name	published json field: department_name
+name	DepartmentJson	published openapi schema: DepartmentJson
+name	departments	published table: departments
 name	departments_create	published operation id: departments_create
 name	departments_delete	published operation id: departments_delete
 name	departments_list	published operation id: departments_list
 name	departments_show	published operation id: departments_show
 name	departments_update	published operation id: departments_update
-name	derived_from_json	published coluna: derived_from_json
-name	descricao	published coluna: descricao
-name	description	published coluna: description
-name	detail_json	published coluna: detail_json
-name	details	published campo json: details
+name	derived_from_json	published column: derived_from_json
+name	descricao	published column: descricao
+name	description	published column: description
+name	detail_json	published column: detail_json
+name	details	published json field: details
 name	dict	flow language word, frozen by P6
-name	diff	published rota: diff
+name	diff	published route: diff
 name	different	flow language word, frozen by P6
-name	direction	published coluna: direction
-name	directory	published chave toml: directory
-name	disable	published comando cli: disable
-name	DisabledSpaceJson	published schema openapi: DisabledSpaceJson
-name	disconnect	published rota: disconnect
-name	dispatch_interval_ms	published chave toml: dispatch_interval_ms
-name	doctor	published comando cli: doctor
-name	draft_source	published coluna: draft_source
-name	dry	published flag cli: dry
-name	eco	published binario: eco
+name	direction	published column: direction
+name	directory	published toml key: directory
+name	disable	published cli command: disable
+name	DisabledSpaceJson	published openapi schema: DisabledSpaceJson
+name	disconnect	published route: disconnect
+name	dispatch_interval_ms	published toml key: dispatch_interval_ms
+name	doctor	published cli command: doctor
+name	draft_source	published column: draft_source
+name	dry	published cli flag: dry
+name	eco	published binary: eco
 name	empty	flow language word, frozen by P6
-name	enable	published comando cli: enable
-name	enabled	published coluna: enabled
-name	enabled_at	published coluna: enabled_at
-name	EnableDisable	published schema openapi: EnableDisable
-name	EnableSpace	published schema openapi: EnableSpace
+name	enable	published cli command: enable
+name	enabled	published column: enabled
+name	enabled_at	published column: enabled_at
+name	EnableDisable	published openapi schema: EnableDisable
+name	EnableSpace	published openapi schema: EnableSpace
 name	end	flow language word, frozen by P6
-name	end_reason	published coluna: end_reason
-name	engine_turn_id	published coluna: engine_turn_id
-name	entered_at	published coluna: entered_at
-name	entity	published coluna: entity
-name	entity_id	published coluna: entity_id
+name	end_reason	published column: end_reason
+name	engine_turn_id	published column: engine_turn_id
+name	entered_at	published column: entered_at
+name	entity	published column: entity
+name	entity_id	published column: entity_id
 name	enumerate	flow language word, frozen by P6
 name	equal	flow language word, frozen by P6
-name	error	published coluna: error
-name	error_code	published coluna: error_code
-name	ErrorResponse	published schema openapi: ErrorResponse
-name	eval	published comando cli: eval
-name	event	published protocolo plugin: event
-name	event_id	published coluna: event_id
-name	events	published rota: events
+name	error	published column: error
+name	error_code	published column: error_code
+name	ErrorResponse	published openapi schema: ErrorResponse
+name	eval	published cli command: eval
+name	event	published plugin protocol: event
+name	event_id	published column: event_id
+name	events	published route: events
 name	events_stream	published operation id: events_stream
-name	EVOLUTION_API_KEY	published variavel ambiente: EVOLUTION_API_KEY
-name	excludes	published coluna: excludes
-name	execution_id	published coluna: execution_id
-name	export	published comando cli: export
+name	EVOLUTION_API_KEY	published environment variable: EVOLUTION_API_KEY
+name	excludes	published column: excludes
+name	execution_id	published column: execution_id
+name	export	published cli command: export
 name	exported_at	published backup: exported_at
-name	external_id	published coluna: external_id
-name	external_message_id	published coluna: external_message_id
-name	external_peer	published coluna: external_peer
-name	external_ref	published coluna: external_ref
-name	extracted_text	published coluna: extracted_text
-name	extraction_status	published coluna: extraction_status
-name	extrator	published binario: extrator
+name	external_id	published column: external_id
+name	external_message_id	published column: external_message_id
+name	external_peer	published column: external_peer
+name	external_ref	published column: external_ref
+name	extracted_text	published column: extracted_text
+name	extraction_status	published column: extraction_status
+name	extractor	published binary: extractor
 name	False	flow language word, frozen by P6
 name	field	flow language word, frozen by P6
-name	fields	published campo json: fields
-name	file	published campo json: file
-name	file_in	published protocolo plugin: file_in
-name	file_library	published tabela: file_library
-name	file_out	published protocolo plugin: file_out
-name	FileJson	published schema openapi: FileJson
-name	files	published rota: files
+name	fields	published json field: fields
+name	file	published json field: file
+name	file_in	published plugin protocol: file_in
+name	file_library	published table: file_library
+name	file_out	published plugin protocol: file_out
+name	FileJson	published openapi schema: FileJson
+name	files	published route: files
 name	files_content	published operation id: files_content
 name	files_create	published operation id: files_create
 name	files_delete	published operation id: files_delete
 name	files_list	published operation id: files_list
 name	files_show	published operation id: files_show
-name	fingerprint	published coluna: fingerprint
-name	finished_at	published coluna: finished_at
-name	fixture	published binario: fixture
+name	fingerprint	published column: fingerprint
+name	finished_at	published column: finished_at
+name	fixture	published binary: fixture
 name	float	flow language word, frozen by P6
 name	flow	flow language word, frozen by P6
-name	flow_effects	published tabela: flow_effects
-name	flow_execution_steps	published tabela: flow_execution_steps
-name	flow_executions	published tabela: flow_executions
-name	flow_id	published coluna: flow_id
-name	flow_ids	published campo json: flow_ids
-name	flow_revisions	published tabela: flow_revisions
-name	flows	published tabela: flows
+name	flow_effects	published table: flow_effects
+name	flow_execution_steps	published table: flow_execution_steps
+name	flow_executions	published table: flow_executions
+name	flow_id	published column: flow_id
+name	flow_ids	published json field: flow_ids
+name	flow_revisions	published table: flow_revisions
+name	flows	published table: flows
 name	flows_create	published operation id: flows_create
 name	flows_delete	published operation id: flows_delete
 name	flows_diff	published operation id: flows_diff
@@ -402,137 +466,137 @@ name	flows_show	published operation id: flows_show
 name	flows_show_revision	published operation id: flows_show_revision
 name	flows_update	published operation id: flows_update
 name	flows_validate	published operation id: flows_validate
-name	fonte	published coluna: fonte
-name	force	published flag cli: force
-name	format	published rota: format
+name	fonte	published column: fonte
+name	force	published cli flag: force
+name	format	published route: format
 name	format_version	published backup: format_version
 name	forward	flow language word, frozen by P6
-name	from	published flag cli: from
+name	from	published cli flag: from
 name	function	flow language word, frozen by P6
-name	g1	published chave toml: g1
-name	g2	published chave toml: g2
-name	g3	published chave toml: g3
-name	g4	published chave toml: g4
-name	g5	published chave toml: g5
-name	g6	published chave toml: g6
-name	g7	published chave toml: g7
-name	g8	published chave toml: g8
-name	g9	published chave toml: g9
-name	gates	published chave toml: gates
-name	global	published comando cli: global
-name	global_tokens	published chave toml: global_tokens
+name	g1	published toml key: g1
+name	g2	published toml key: g2
+name	g3	published toml key: g3
+name	g4	published toml key: g4
+name	g5	published toml key: g5
+name	g6	published toml key: g6
+name	g7	published toml key: g7
+name	g8	published toml key: g8
+name	g9	published toml key: g9
+name	gates	published toml key: gates
+name	global	published cli command: global
+name	global_tokens	published toml key: global_tokens
 name	greater	flow language word, frozen by P6
-name	group	published comando cli: group
-name	group_id	published coluna: group_id
-name	grouping	published flag cli: grouping
-name	grouping_window_ms	published coluna: grouping_window_ms
-name	guidance_active	published chave toml: guidance_active
-name	guidance_confidence	published chave toml: guidance_confidence
-name	guidance_contact_product_ingestion	published chave toml: guidance_contact_product_ingestion
-name	guidance_other_health_risk	published chave toml: guidance_other_health_risk
-name	guidance_timeout_seconds	published chave toml: guidance_timeout_seconds
-name	guidance_venomous_animal	published chave toml: guidance_venomous_animal
-name	h	published flag cli: h
-name	handoff	published campo json: handoff
-name	handoff_department	published campo json: handoff_department
-name	harness	published campo json: harness
-name	HealthJson	published schema openapi: HealthJson
-name	healthz	published rota: healthz
-name	help	published flag cli: help
+name	group	published cli command: group
+name	group_id	published column: group_id
+name	grouping	published cli flag: grouping
+name	grouping_window_ms	published column: grouping_window_ms
+name	guidance_active	published toml key: guidance_active
+name	guidance_confidence	published toml key: guidance_confidence
+name	guidance_contact_product_ingestion	published toml key: guidance_contact_product_ingestion
+name	guidance_other_health_risk	published toml key: guidance_other_health_risk
+name	guidance_timeout_seconds	published toml key: guidance_timeout_seconds
+name	guidance_venomous_animal	published toml key: guidance_venomous_animal
+name	h	published cli flag: h
+name	handoff	published json field: handoff
+name	handoff_department	published json field: handoff_department
+name	harness	published json field: harness
+name	HealthJson	published openapi schema: HealthJson
+name	healthz	published route: healthz
+name	help	published cli flag: help
 name	history	published operation id: history
-name	human_handoff_department_id	published coluna: human_handoff_department_id
-name	human_handoff_enabled	published coluna: human_handoff_enabled
-name	id	published coluna: id
-name	idempotency_key	published coluna: idempotency_key
-name	idle_ms	published campo json: idle_ms
-name	if	published flag cli: if
-name	image_in	published protocolo plugin: image_in
-name	import	published rota: import
-name	inbox	published tabela: inbox
-name	includes	published coluna: includes
-name	input_tokens	published coluna: input_tokens
-name	install	published comando cli: install
-name	instance	published campo json: instance
-name	instance_id	published campo json: instance_id
-name	InstanceStatusJson	published schema openapi: InstanceStatusJson
-name	instructions	published rota: instructions
+name	human_handoff_department_id	published column: human_handoff_department_id
+name	human_handoff_enabled	published column: human_handoff_enabled
+name	id	published column: id
+name	idempotency_key	published column: idempotency_key
+name	idle_ms	published json field: idle_ms
+name	if	published cli flag: if
+name	image_in	published plugin protocol: image_in
+name	import	published route: import
+name	inbox	published table: inbox
+name	includes	published column: includes
+name	input_tokens	published column: input_tokens
+name	install	published cli command: install
+name	instance	published json field: instance
+name	instance_id	published json field: instance_id
+name	InstanceStatusJson	published openapi schema: InstanceStatusJson
+name	instructions	published route: instructions
 name	instructions_create	published operation id: instructions_create
 name	instructions_delete	published operation id: instructions_delete
 name	instructions_list	published operation id: instructions_list
 name	instructions_show	published operation id: instructions_show
 name	instructions_update	published operation id: instructions_update
 name	int	flow language word, frozen by P6
-name	integration	published protocolo plugin: integration
-name	integration_id	published coluna: integration_id
-name	integrations	published tabela: integrations
+name	integration	published plugin protocol: integration
+name	integration_id	published column: integration_id
+name	integrations	published table: integrations
 name	integrations_create	published operation id: integrations_create
 name	integrations_delete	published operation id: integrations_delete
 name	integrations_list	published operation id: integrations_list
 name	integrations_show	published operation id: integrations_show
 name	integrations_update	published operation id: integrations_update
-name	item	published comando cli: item
-name	ItemData	published schema openapi: ItemData
-name	items	published rota: items
-name	ix_adapter_conversations_ref	published indice: ix_adapter_conversations_ref
-name	ix_adapter_events_turn	published indice: ix_adapter_events_turn
-name	ix_adapter_message_keys_message	published indice: ix_adapter_message_keys_message
-name	ix_adapter_turns_active	published indice: ix_adapter_turns_active
-name	ix_adapter_turns_conversation	published indice: ix_adapter_turns_conversation
-name	ix_admin_tokens_org	published indice: ix_admin_tokens_org
-name	ix_agent_flows_flow	published indice: ix_agent_flows_flow
-name	ix_agent_instructions_org	published indice: ix_agent_instructions_org
-name	ix_agent_knowledge_groups_org	published indice: ix_agent_knowledge_groups_org
-name	ix_agent_product_categories_org	published indice: ix_agent_product_categories_org
-name	ix_agents_status	published indice: ix_agents_status
-name	ix_attachments_message	published indice: ix_attachments_message
-name	ix_audit_log_org	published indice: ix_audit_log_org
-name	ix_audit_log_time	published indice: ix_audit_log_time
-name	ix_cart_items_cart	published indice: ix_cart_items_cart
-name	ix_cases_org_agent	published indice: ix_cases_org_agent
-name	ix_cases_org_status	published indice: ix_cases_org_status
-name	ix_cases_org_status_closed_at	published indice: ix_cases_org_status_closed_at
-name	ix_conversations_agent	published indice: ix_conversations_agent
-name	ix_conversations_org_peer_id	published indice: ix_conversations_org_peer_id
-name	ix_conversations_peer	published indice: ix_conversations_peer
-name	ix_conversations_status	published indice: ix_conversations_status
-name	ix_conversations_updated	published indice: ix_conversations_updated
-name	ix_file_library_agent	published indice: ix_file_library_agent
-name	ix_flow_effects_org	published indice: ix_flow_effects_org
-name	ix_flow_effects_queue	published indice: ix_flow_effects_queue
-name	ix_flow_executions_case	published indice: ix_flow_executions_case
-name	ix_flow_executions_org_status_current_node	published indice: ix_flow_executions_org_status_current_node
-name	ix_flow_executions_revision	published indice: ix_flow_executions_revision
-name	ix_flows_org_status	published indice: ix_flows_org_status
-name	ix_inbox_next_attempt_at	published indice: ix_inbox_next_attempt_at
-name	ix_inbox_pending	published indice: ix_inbox_pending
-name	ix_integrations_agent	published indice: ix_integrations_agent
-name	ix_knowledge_items_group	published indice: ix_knowledge_items_group
-name	ix_matrix_failures_org_time	published indice: ix_matrix_failures_org_time
-name	ix_matrix_media_pending	published indice: ix_matrix_media_pending
-name	ix_matrix_rooms_org_state	published indice: ix_matrix_rooms_org_state
-name	ix_messages_conversation	published indice: ix_messages_conversation
-name	ix_messages_human_turn	published indice: ix_messages_human_turn
-name	ix_orgs_status	published indice: ix_orgs_status
-name	ix_outbox_state	published indice: ix_outbox_state
-name	ix_products_category	published indice: ix_products_category
-name	ix_site_events_turn	published indice: ix_site_events_turn
-name	ix_turns_conversation	published indice: ix_turns_conversation
-name	ix_turns_org_started_at	published indice: ix_turns_org_started_at
-name	jev	published comando cli: jev
-name	jev_json	published coluna: jev_json
-name	json	published flag cli: json
-name	k	published flag cli: k
-name	kb	published comando cli: kb
-name	key	published coluna: key
-name	key_env	published chave toml: key_env
-name	kind	published coluna: kind
-name	knowledge	published rota: knowledge
+name	item	published cli command: item
+name	ItemData	published openapi schema: ItemData
+name	items	published route: items
+name	ix_adapter_conversations_ref	published index: ix_adapter_conversations_ref
+name	ix_adapter_events_turn	published index: ix_adapter_events_turn
+name	ix_adapter_message_keys_message	published index: ix_adapter_message_keys_message
+name	ix_adapter_turns_active	published index: ix_adapter_turns_active
+name	ix_adapter_turns_conversation	published index: ix_adapter_turns_conversation
+name	ix_admin_tokens_org	published index: ix_admin_tokens_org
+name	ix_agent_flows_flow	published index: ix_agent_flows_flow
+name	ix_agent_instructions_org	published index: ix_agent_instructions_org
+name	ix_agent_knowledge_groups_org	published index: ix_agent_knowledge_groups_org
+name	ix_agent_product_categories_org	published index: ix_agent_product_categories_org
+name	ix_agents_status	published index: ix_agents_status
+name	ix_attachments_message	published index: ix_attachments_message
+name	ix_audit_log_org	published index: ix_audit_log_org
+name	ix_audit_log_time	published index: ix_audit_log_time
+name	ix_cart_items_cart	published index: ix_cart_items_cart
+name	ix_cases_org_agent	published index: ix_cases_org_agent
+name	ix_cases_org_status	published index: ix_cases_org_status
+name	ix_cases_org_status_closed_at	published index: ix_cases_org_status_closed_at
+name	ix_conversations_agent	published index: ix_conversations_agent
+name	ix_conversations_org_peer_id	published index: ix_conversations_org_peer_id
+name	ix_conversations_peer	published index: ix_conversations_peer
+name	ix_conversations_status	published index: ix_conversations_status
+name	ix_conversations_updated	published index: ix_conversations_updated
+name	ix_file_library_agent	published index: ix_file_library_agent
+name	ix_flow_effects_org	published index: ix_flow_effects_org
+name	ix_flow_effects_queue	published index: ix_flow_effects_queue
+name	ix_flow_executions_case	published index: ix_flow_executions_case
+name	ix_flow_executions_org_status_current_node	published index: ix_flow_executions_org_status_current_node
+name	ix_flow_executions_revision	published index: ix_flow_executions_revision
+name	ix_flows_org_status	published index: ix_flows_org_status
+name	ix_inbox_next_attempt_at	published index: ix_inbox_next_attempt_at
+name	ix_inbox_pending	published index: ix_inbox_pending
+name	ix_integrations_agent	published index: ix_integrations_agent
+name	ix_knowledge_items_group	published index: ix_knowledge_items_group
+name	ix_matrix_failures_org_time	published index: ix_matrix_failures_org_time
+name	ix_matrix_media_pending	published index: ix_matrix_media_pending
+name	ix_matrix_rooms_org_state	published index: ix_matrix_rooms_org_state
+name	ix_messages_conversation	published index: ix_messages_conversation
+name	ix_messages_human_turn	published index: ix_messages_human_turn
+name	ix_orgs_status	published index: ix_orgs_status
+name	ix_outbox_state	published index: ix_outbox_state
+name	ix_products_category	published index: ix_products_category
+name	ix_site_events_turn	published index: ix_site_events_turn
+name	ix_turns_conversation	published index: ix_turns_conversation
+name	ix_turns_org_started_at	published index: ix_turns_org_started_at
+name	jev	published cli command: jev
+name	jev_json	published column: jev_json
+name	json	published cli flag: json
+name	k	published cli flag: k
+name	kb	published cli command: kb
+name	key	published column: key
+name	key_env	published toml key: key_env
+name	kind	published column: kind
+name	knowledge	published route: knowledge
 name	knowledge_create	published operation id: knowledge_create
 name	knowledge_create_item	published operation id: knowledge_create_item
 name	knowledge_delete	published operation id: knowledge_delete
 name	knowledge_delete_item	published operation id: knowledge_delete_item
-name	knowledge_groups	published tabela: knowledge_groups
-name	knowledge_items	published tabela: knowledge_items
+name	knowledge_groups	published table: knowledge_groups
+name	knowledge_items	published table: knowledge_items
 name	knowledge_link	published operation id: knowledge_link
 name	knowledge_list	published operation id: knowledge_list
 name	knowledge_list_items	published operation id: knowledge_list_items
@@ -542,460 +606,460 @@ name	knowledge_show_item	published operation id: knowledge_show_item
 name	knowledge_unlink	published operation id: knowledge_unlink
 name	knowledge_update	published operation id: knowledge_update
 name	knowledge_update_item	published operation id: knowledge_update_item
-name	label	published coluna: label
-name	last_error	published coluna: last_error
-name	last_event_seq	published coluna: last_event_seq
-name	last_failure	published campo json: last_failure
-name	last_message_at	published coluna: last_message_at
-name	last_seq	published coluna: last_seq
-name	last_status	published coluna: last_status
+name	label	published column: label
+name	last_error	published column: last_error
+name	last_event_seq	published column: last_event_seq
+name	last_failure	published json field: last_failure
+name	last_message_at	published column: last_message_at
+name	last_seq	published column: last_seq
+name	last_status	published column: last_status
 name	len	flow language word, frozen by P6
 name	less	flow language word, frozen by P6
-name	level	published chave toml: level
-name	limit	published flag cli: limit
-name	limits	published chave toml: limits
-name	link	published comando cli: link
+name	level	published toml key: level
+name	limit	published cli flag: limit
+name	limits	published toml key: limits
+name	link	published cli command: link
 name	list	flow language word, frozen by P6
-name	ListJson_CategoryJson	published schema openapi: ListJson_CategoryJson
-name	ListJson_DepartmentJson	published schema openapi: ListJson_DepartmentJson
-name	ListJson_FileJson	published schema openapi: ListJson_FileJson
-name	ListJson_OrgJson	published schema openapi: ListJson_OrgJson
-name	ListJson_TokenJson	published schema openapi: ListJson_TokenJson
-name	ListJson_Value	published schema openapi: ListJson_Value
-name	llm	published chave toml: llm
-name	loaded_agents	published campo json: loaded_agents
-name	log	published chave toml: log
-name	manifest	published protocolo plugin: manifest
-name	manifests	published rota: manifests
+name	ListJson_CategoryJson	published openapi schema: ListJson_CategoryJson
+name	ListJson_DepartmentJson	published openapi schema: ListJson_DepartmentJson
+name	ListJson_FileJson	published openapi schema: ListJson_FileJson
+name	ListJson_OrgJson	published openapi schema: ListJson_OrgJson
+name	ListJson_TokenJson	published openapi schema: ListJson_TokenJson
+name	ListJson_Value	published openapi schema: ListJson_Value
+name	llm	published toml key: llm
+name	loaded_agents	published json field: loaded_agents
+name	log	published toml key: log
+name	manifest	published plugin protocol: manifest
+name	manifests	published route: manifests
 name	manifests_list	published operation id: manifests_list
 name	manifests_show	published operation id: manifests_show
-name	markdown	published coluna: markdown
-name	match	published flag cli: match
-name	matrix	published rota: matrix
-name	matrix_failure_notices	published tabela: matrix_failure_notices
-name	matrix_failures	published tabela: matrix_failures
-name	matrix_media	published tabela: matrix_media
-name	matrix_orgs	published tabela: matrix_orgs
-name	matrix_rooms	published tabela: matrix_rooms
-name	matrix_spaces	published tabela: matrix_spaces
+name	markdown	published column: markdown
+name	match	published cli flag: match
+name	matrix	published route: matrix
+name	matrix_failure_notices	published table: matrix_failure_notices
+name	matrix_failures	published table: matrix_failures
+name	matrix_media	published table: matrix_media
+name	matrix_orgs	published table: matrix_orgs
+name	matrix_rooms	published table: matrix_rooms
+name	matrix_spaces	published table: matrix_spaces
 name	matrix_spaces_disable	published operation id: matrix_spaces_disable
 name	matrix_spaces_enable	published operation id: matrix_spaces_enable
 name	matrix_spaces_list	published operation id: matrix_spaces_list
-name	matrix_state	published tabela: matrix_state
+name	matrix_state	published table: matrix_state
 name	matrix_status	published operation id: matrix_status
 name	matrix_update	published operation id: matrix_update
-name	MatrixStateJson	published schema openapi: MatrixStateJson
+name	MatrixStateJson	published openapi schema: MatrixStateJson
 name	max	flow language word, frozen by P6
-name	max_attachment_bytes	published protocolo plugin: max_attachment_bytes
-name	max_context_messages	published coluna: max_context_messages
-name	max_context_tokens	published coluna: max_context_tokens
-name	max_data_bytes	published chave toml: max_data_bytes
-name	max_decision_jumps	published chave toml: max_decision_jumps
-name	max_flows_per_org	published chave toml: max_flows_per_org
-name	max_minutes	published campo json: max_minutes
-name	max_nodes	published chave toml: max_nodes
-name	max_output_tokens	published coluna: max_output_tokens
-name	max_rule_heap	published chave toml: max_rule_heap
-name	max_rule_ticks	published chave toml: max_rule_ticks
-name	max_source_bytes	published chave toml: max_source_bytes
-name	max_text_bytes	published chave toml: max_text_bytes
-name	max_tool_calls	published campo json: max_tool_calls
-name	max_tool_calls_per_message	published coluna: max_tool_calls_per_message
-name	max_tool_rounds	published coluna: max_tool_rounds
-name	memory_bytes	published campo json: memory_bytes
-name	message	published campo json: message
-name	message_id	published coluna: message_id
+name	max_attachment_bytes	published plugin protocol: max_attachment_bytes
+name	max_context_messages	published column: max_context_messages
+name	max_context_tokens	published column: max_context_tokens
+name	max_data_bytes	published toml key: max_data_bytes
+name	max_decision_jumps	published toml key: max_decision_jumps
+name	max_flows_per_org	published toml key: max_flows_per_org
+name	max_minutes	published json field: max_minutes
+name	max_nodes	published toml key: max_nodes
+name	max_output_tokens	published column: max_output_tokens
+name	max_rule_heap	published toml key: max_rule_heap
+name	max_rule_ticks	published toml key: max_rule_ticks
+name	max_source_bytes	published toml key: max_source_bytes
+name	max_text_bytes	published toml key: max_text_bytes
+name	max_tool_calls	published json field: max_tool_calls
+name	max_tool_calls_per_message	published column: max_tool_calls_per_message
+name	max_tool_rounds	published column: max_tool_rounds
+name	memory_bytes	published json field: memory_bytes
+name	message	published json field: message
+name	message_id	published column: message_id
 name	message_to_customer	flow language word, frozen by P6
-name	MessageBody	published schema openapi: MessageBody
-name	messages	published tabela: messages
-name	messages_cursor	published coluna: messages_cursor
-name	messages_cursor_id	published coluna: messages_cursor_id
-name	metadata	published protocolo plugin: metadata
-name	metrics	published rota: metrics
-name	MetricsJson	published schema openapi: MetricsJson
-name	migrate	published comando cli: migrate
-name	mime	published coluna: mime
+name	MessageBody	published openapi schema: MessageBody
+name	messages	published table: messages
+name	messages_cursor	published column: messages_cursor
+name	messages_cursor_id	published column: messages_cursor_id
+name	metadata	published plugin protocol: metadata
+name	metrics	published route: metrics
+name	MetricsJson	published openapi schema: MetricsJson
+name	migrate	published cli command: migrate
+name	mime	published column: mime
 name	min	flow language word, frozen by P6
-name	min_minutes	published campo json: min_minutes
-name	model	published coluna: model
-name	model_failure_attempts	published chave toml: model_failure_attempts
-name	model_failure_delay_ms	published chave toml: model_failure_delay_ms
-name	model_turn_refusal	published chave toml: model_turn_refusal
-name	ms	published flag cli: ms
-name	mxc	published coluna: mxc
-name	name	published coluna: name
-name	next_attempt_at	published coluna: next_attempt_at
-name	next_cursor	published campo json: next_cursor
-name	no_id	published coluna: no_id
-name	node_id	published campo json: node_id
-name	NodeCountJson	published schema openapi: NodeCountJson
-name	nome	published coluna: nome
+name	min_minutes	published json field: min_minutes
+name	model	published column: model
+name	model_failure_attempts	published toml key: model_failure_attempts
+name	model_failure_delay_ms	published toml key: model_failure_delay_ms
+name	model_turn_refusal	published toml key: model_turn_refusal
+name	ms	published cli flag: ms
+name	mxc	published column: mxc
+name	name	published column: name
+name	next_attempt_at	published column: next_attempt_at
+name	next_cursor	published json field: next_cursor
+name	no_id	published column: no_id
+name	node_id	published json field: node_id
+name	NodeCountJson	published openapi schema: NodeCountJson
+name	nome	published column: nome
 name	None	flow language word, frozen by P6
 name	not_	flow language word, frozen by P6
 name	notify_whatsapp	flow language word, frozen by P6
-name	number	published coluna: number
-name	occurred_at	published protocolo plugin: occurred_at
-name	offline	published flag cli: offline
-name	oldest_seconds	published campo json: oldest_seconds
-name	only	published flag cli: only
-name	open	published campo json: open
-name	open_cases	published campo json: open_cases
-name	open_conversations	published campo json: open_conversations
-name	openapi	published comando cli: openapi
-name	opened_at	published coluna: opened_at
+name	number	published column: number
+name	occurred_at	published plugin protocol: occurred_at
+name	offline	published cli flag: offline
+name	oldest_seconds	published json field: oldest_seconds
+name	only	published cli flag: only
+name	open	published json field: open
+name	open_cases	published json field: open_cases
+name	open_conversations	published json field: open_conversations
+name	openapi	published cli command: openapi
+name	opened_at	published column: opened_at
 name	operation_healthz	published operation id: operation_healthz
 name	operation_metrics	published operation id: operation_metrics
-name	operational	published rota: operational
-name	OperationalSummaryJson	published schema openapi: OperationalSummaryJson
-name	order	published coluna: order
-name	org	published comando cli: org
-name	org_id	published coluna: org_id
-name	OrgJson	published schema openapi: OrgJson
-name	orgs	published tabela: orgs
+name	operational	published route: operational
+name	OperationalSummaryJson	published openapi schema: OperationalSummaryJson
+name	order	published column: order
+name	org	published cli command: org
+name	org_id	published column: org_id
+name	OrgJson	published openapi schema: OrgJson
+name	orgs	published table: orgs
 name	orgs_create	published operation id: orgs_create
 name	orgs_delete	published operation id: orgs_delete
 name	orgs_list	published operation id: orgs_list
 name	orgs_show	published operation id: orgs_show
 name	orgs_update	published operation id: orgs_update
-name	origin	published coluna: origin
-name	out	published flag cli: out
-name	outbox	published tabela: outbox
-name	outbox_id	published coluna: outbox_id
-name	outcome	published coluna: outcome
-name	output	published flag cli: output
-name	output_tokens	published coluna: output_tokens
-name	overwrite	published flag cli: overwrite
-name	PairingData	published schema openapi: PairingData
-name	PatchData	published schema openapi: PatchData
-name	payload_json	published coluna: payload_json
-name	peer	published campo json: peer
-name	pending_failures	published campo json: pending_failures
-name	plugin	published binario: plugin
-name	poph	published binario: poph
-name	POPH_ACCEPTANCE_DIR	published variavel ambiente: POPH_ACCEPTANCE_DIR
-name	poph_agents_loaded	published metrica: poph_agents_loaded
-name	poph_calls_evolution_total	published metrica: poph_calls_evolution_total
-name	poph_calls_jev_total	published metrica: poph_calls_jev_total
-name	poph_calls_llm_total	published metrica: poph_calls_llm_total
-name	POPH_CIPHER_KEY	published variavel ambiente: POPH_CIPHER_KEY
-name	POPH_CLUSTER	published variavel ambiente: POPH_CLUSTER
-name	POPH_CLUSTER_SECRET	published variavel ambiente: POPH_CLUSTER_SECRET
-name	POPH_CONFIG	published variavel ambiente: POPH_CONFIG
-name	poph_conversations_active	published metrica: poph_conversations_active
-name	POPH_DATA_DIRECTORY	published variavel ambiente: POPH_DATA_DIRECTORY
-name	poph_errors_evolution_total	published metrica: poph_errors_evolution_total
-name	poph_errors_jev_total	published metrica: poph_errors_jev_total
-name	poph_errors_llm_total	published metrica: poph_errors_llm_total
-name	POPH_EVO_SECRET_STORE	published variavel ambiente: POPH_EVO_SECRET_STORE
-name	POPH_EVOLUTION_REAL_KEY	published variavel ambiente: POPH_EVOLUTION_REAL_KEY
-name	POPH_EVOLUTION_REAL_URL	published variavel ambiente: POPH_EVOLUTION_REAL_URL
-name	POPH_FLOWS_ACTIVE	published variavel ambiente: POPH_FLOWS_ACTIVE
-name	poph_flows_cache_bytes	published metrica: poph_flows_cache_bytes
-name	poph_flows_cache_errors_total	published metrica: poph_flows_cache_errors_total
-name	poph_flows_cache_hits_total	published metrica: poph_flows_cache_hits_total
-name	poph_flows_cache_in_use_saved_total	published metrica: poph_flows_cache_in_use_saved_total
-name	poph_flows_cache_loads_total	published metrica: poph_flows_cache_loads_total
-name	poph_flows_cache_not_cached_total	published metrica: poph_flows_cache_not_cached_total
-name	POPH_FLOWS_CACHE_REVISIONS_MB	published variavel ambiente: POPH_FLOWS_CACHE_REVISIONS_MB
-name	poph_flows_cache_waits_total	published metrica: poph_flows_cache_waits_total
-name	poph_flows_effects_failures_total	published metrica: poph_flows_effects_failures_total
-name	poph_flows_effects_pending_total	published metrica: poph_flows_effects_pending_total
-name	poph_flows_effects_sent_total	published metrica: poph_flows_effects_sent_total
-name	poph_flows_evictions_total	published metrica: poph_flows_evictions_total
-name	poph_flows_executions_abandoned_total	published metrica: poph_flows_executions_abandoned_total
-name	poph_flows_executions_completed_total	published metrica: poph_flows_executions_completed_total
-name	poph_flows_executions_failures_total	published metrica: poph_flows_executions_failures_total
-name	poph_flows_executions_started_total	published metrica: poph_flows_executions_started_total
-name	poph_flows_g9_below_threshold_total	published metrica: poph_flows_g9_below_threshold_total
-name	poph_flows_g9_fallback_total	published metrica: poph_flows_g9_fallback_total
-name	poph_flows_g9_none_total	published metrica: poph_flows_g9_none_total
-name	poph_flows_g9_started_total	published metrica: poph_flows_g9_started_total
-name	POPH_FLOWS_MAX_DATA_BYTES	published variavel ambiente: POPH_FLOWS_MAX_DATA_BYTES
-name	POPH_FLOWS_MAX_DECISION_JUMPS	published variavel ambiente: POPH_FLOWS_MAX_DECISION_JUMPS
-name	POPH_FLOWS_MAX_FLOWS_PER_ORG	published variavel ambiente: POPH_FLOWS_MAX_FLOWS_PER_ORG
-name	POPH_FLOWS_MAX_HEAP_RULE	published variavel ambiente: POPH_FLOWS_MAX_HEAP_RULE
-name	POPH_FLOWS_MAX_NODES	published variavel ambiente: POPH_FLOWS_MAX_NODES
-name	POPH_FLOWS_MAX_SOURCE_BYTES	published variavel ambiente: POPH_FLOWS_MAX_SOURCE_BYTES
-name	POPH_FLOWS_MAX_TICKS_RULE	published variavel ambiente: POPH_FLOWS_MAX_TICKS_RULE
-name	poph_flows_revisions_in_cache	published metrica: poph_flows_revisions_in_cache
-name	poph_flows_revisions_in_use	published metrica: poph_flows_revisions_in_use
-name	poph_flows_rule_errors_total	published metrica: poph_flows_rule_errors_total
-name	poph_harness_db_bytes	published metrica: poph_harness_db_bytes
-name	POPH_HTTP_EFFECT_	published variavel ambiente: POPH_HTTP_EFFECT_
-name	POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION	published variavel ambiente: POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION
-name	POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION	published variavel ambiente: POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION
-name	POPH_JEV_ACTIVE	published variavel ambiente: POPH_JEV_ACTIVE
-name	POPH_JEV_URL_BASE	published variavel ambiente: POPH_JEV_URL_BASE
-name	poph_latency_step_seconds	published metrica: poph_latency_step_seconds
-name	POPH_LLM_MODEL	published variavel ambiente: POPH_LLM_MODEL
-name	POPH_LLM_URL_BASE	published variavel ambiente: POPH_LLM_URL_BASE
-name	POPH_LOG_FORMAT	published variavel ambiente: POPH_LOG_FORMAT
-name	POPH_LOG_LEVEL	published variavel ambiente: POPH_LOG_LEVEL
-name	POPH_MATRIX_ADMIN_TOKEN	published variavel ambiente: POPH_MATRIX_ADMIN_TOKEN
-name	POPH_MATRIX_AS_TOKEN	published variavel ambiente: POPH_MATRIX_AS_TOKEN
-name	POPH_MATRIX_DEV_DIR	published variavel ambiente: POPH_MATRIX_DEV_DIR
-name	POPH_MATRIX_DEV_HARNESS_AS_TOKEN	published variavel ambiente: POPH_MATRIX_DEV_HARNESS_AS_TOKEN
-name	POPH_MATRIX_DEV_HARNESS_HS_TOKEN	published variavel ambiente: POPH_MATRIX_DEV_HARNESS_HS_TOKEN
-name	POPH_MATRIX_DEV_IMAGE	published variavel ambiente: POPH_MATRIX_DEV_IMAGE
-name	POPH_MATRIX_DEV_PORT	published variavel ambiente: POPH_MATRIX_DEV_PORT
-name	POPH_MATRIX_DEV_PORT_H	published variavel ambiente: POPH_MATRIX_DEV_PORT_H
-name	POPH_MATRIX_DEV_PORT_PY	published variavel ambiente: POPH_MATRIX_DEV_PORT_PY
-name	POPH_MATRIX_DEV_REGISTRATION_H	published variavel ambiente: POPH_MATRIX_DEV_REGISTRATION_H
-name	POPH_MATRIX_DEV_REGISTRO_H	published variavel ambiente: POPH_MATRIX_DEV_REGISTRO_H
-name	POPH_MATRIX_DEV_REUSE_TOKENS	published variavel ambiente: POPH_MATRIX_DEV_REUSE_TOKENS
-name	POPH_MATRIX_DEV_URL_H	published variavel ambiente: POPH_MATRIX_DEV_URL_H
-name	POPH_MATRIX_DEV_URL_PY	published variavel ambiente: POPH_MATRIX_DEV_URL_PY
-name	POPH_MATRIX_HS_TOKEN	published variavel ambiente: POPH_MATRIX_HS_TOKEN
-name	POPH_MATRIX_URL_AS	published variavel ambiente: POPH_MATRIX_URL_AS
-name	poph_output_queue	published metrica: poph_output_queue
-name	poph_process_memory_bytes	published metrica: poph_process_memory_bytes
-name	poph_rag_db_bytes	published metrica: poph_rag_db_bytes
-name	POPH_RAM_CAP_MB	published variavel ambiente: POPH_RAM_CAP_MB
-name	POPH_RETENTION_DAYS	published variavel ambiente: POPH_RETENTION_DAYS
-name	POPH_SERVER_ADDRESS	published variavel ambiente: POPH_SERVER_ADDRESS
-name	POPH_SERVER_PORT	published variavel ambiente: POPH_SERVER_PORT
-name	poph_tokens_total	published metrica: poph_tokens_total
-name	poph_turn_queue	published metrica: poph_turn_queue
-name	port	published chave toml: port
-name	position	published coluna: position
-name	preview	published rota: preview
-name	price	published flag cli: price
-name	price_cents	published coluna: price_cents
-name	price_text	published coluna: price_text
-name	processed_at	published coluna: processed_at
-name	product	published comando cli: product
-name	product_categories	published tabela: product_categories
-name	product_category_ids	published campo json: product_category_ids
-name	product_id	published coluna: product_id
-name	ProductData	published schema openapi: ProductData
-name	products	published tabela: products
+name	origin	published column: origin
+name	out	published cli flag: out
+name	outbox	published table: outbox
+name	outbox_id	published column: outbox_id
+name	outcome	published column: outcome
+name	output	published cli flag: output
+name	output_tokens	published column: output_tokens
+name	overwrite	published cli flag: overwrite
+name	PairingData	published openapi schema: PairingData
+name	PatchData	published openapi schema: PatchData
+name	payload_json	published column: payload_json
+name	peer	published json field: peer
+name	pending_failures	published json field: pending_failures
+name	plugin	published binary: plugin
+name	poph	published binary: poph
+name	POPH_ACCEPTANCE_DIR	published environment variable: POPH_ACCEPTANCE_DIR
+name	poph_agents_loaded	published metric: poph_agents_loaded
+name	poph_calls_evolution_total	published metric: poph_calls_evolution_total
+name	poph_calls_jev_total	published metric: poph_calls_jev_total
+name	poph_calls_llm_total	published metric: poph_calls_llm_total
+name	POPH_CIPHER_KEY	published environment variable: POPH_CIPHER_KEY
+name	POPH_CLUSTER	published environment variable: POPH_CLUSTER
+name	POPH_CLUSTER_SECRET	published environment variable: POPH_CLUSTER_SECRET
+name	POPH_CONFIG	published environment variable: POPH_CONFIG
+name	poph_conversations_active	published metric: poph_conversations_active
+name	POPH_DATA_DIRECTORY	published environment variable: POPH_DATA_DIRECTORY
+name	poph_errors_evolution_total	published metric: poph_errors_evolution_total
+name	poph_errors_jev_total	published metric: poph_errors_jev_total
+name	poph_errors_llm_total	published metric: poph_errors_llm_total
+name	POPH_EVO_SECRET_STORE	published environment variable: POPH_EVO_SECRET_STORE
+name	POPH_EVOLUTION_REAL_KEY	published environment variable: POPH_EVOLUTION_REAL_KEY
+name	POPH_EVOLUTION_REAL_URL	published environment variable: POPH_EVOLUTION_REAL_URL
+name	POPH_FLOWS_ACTIVE	published environment variable: POPH_FLOWS_ACTIVE
+name	poph_flows_cache_bytes	published metric: poph_flows_cache_bytes
+name	poph_flows_cache_errors_total	published metric: poph_flows_cache_errors_total
+name	poph_flows_cache_hits_total	published metric: poph_flows_cache_hits_total
+name	poph_flows_cache_in_use_saved_total	published metric: poph_flows_cache_in_use_saved_total
+name	poph_flows_cache_loads_total	published metric: poph_flows_cache_loads_total
+name	poph_flows_cache_not_cached_total	published metric: poph_flows_cache_not_cached_total
+name	POPH_FLOWS_CACHE_REVISIONS_MB	published environment variable: POPH_FLOWS_CACHE_REVISIONS_MB
+name	poph_flows_cache_waits_total	published metric: poph_flows_cache_waits_total
+name	poph_flows_effects_failures_total	published metric: poph_flows_effects_failures_total
+name	poph_flows_effects_pending_total	published metric: poph_flows_effects_pending_total
+name	poph_flows_effects_sent_total	published metric: poph_flows_effects_sent_total
+name	poph_flows_evictions_total	published metric: poph_flows_evictions_total
+name	poph_flows_executions_abandoned_total	published metric: poph_flows_executions_abandoned_total
+name	poph_flows_executions_completed_total	published metric: poph_flows_executions_completed_total
+name	poph_flows_executions_failures_total	published metric: poph_flows_executions_failures_total
+name	poph_flows_executions_started_total	published metric: poph_flows_executions_started_total
+name	poph_flows_g9_below_threshold_total	published metric: poph_flows_g9_below_threshold_total
+name	poph_flows_g9_fallback_total	published metric: poph_flows_g9_fallback_total
+name	poph_flows_g9_none_total	published metric: poph_flows_g9_none_total
+name	poph_flows_g9_started_total	published metric: poph_flows_g9_started_total
+name	POPH_FLOWS_MAX_DATA_BYTES	published environment variable: POPH_FLOWS_MAX_DATA_BYTES
+name	POPH_FLOWS_MAX_DECISION_JUMPS	published environment variable: POPH_FLOWS_MAX_DECISION_JUMPS
+name	POPH_FLOWS_MAX_FLOWS_PER_ORG	published environment variable: POPH_FLOWS_MAX_FLOWS_PER_ORG
+name	POPH_FLOWS_MAX_HEAP_RULE	published environment variable: POPH_FLOWS_MAX_HEAP_RULE
+name	POPH_FLOWS_MAX_NODES	published environment variable: POPH_FLOWS_MAX_NODES
+name	POPH_FLOWS_MAX_SOURCE_BYTES	published environment variable: POPH_FLOWS_MAX_SOURCE_BYTES
+name	POPH_FLOWS_MAX_TICKS_RULE	published environment variable: POPH_FLOWS_MAX_TICKS_RULE
+name	poph_flows_revisions_in_cache	published metric: poph_flows_revisions_in_cache
+name	poph_flows_revisions_in_use	published metric: poph_flows_revisions_in_use
+name	poph_flows_rule_errors_total	published metric: poph_flows_rule_errors_total
+name	poph_harness_db_bytes	published metric: poph_harness_db_bytes
+name	POPH_HTTP_EFFECT_	published environment variable: POPH_HTTP_EFFECT_
+name	POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION	published environment variable: POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION
+name	POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION	published environment variable: POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION
+name	POPH_JEV_ACTIVE	published environment variable: POPH_JEV_ACTIVE
+name	POPH_JEV_URL_BASE	published environment variable: POPH_JEV_URL_BASE
+name	poph_latency_step_seconds	published metric: poph_latency_step_seconds
+name	POPH_LLM_MODEL	published environment variable: POPH_LLM_MODEL
+name	POPH_LLM_URL_BASE	published environment variable: POPH_LLM_URL_BASE
+name	POPH_LOG_FORMAT	published environment variable: POPH_LOG_FORMAT
+name	POPH_LOG_LEVEL	published environment variable: POPH_LOG_LEVEL
+name	POPH_MATRIX_ADMIN_TOKEN	published environment variable: POPH_MATRIX_ADMIN_TOKEN
+name	POPH_MATRIX_AS_TOKEN	published environment variable: POPH_MATRIX_AS_TOKEN
+name	POPH_MATRIX_DEV_DIR	published environment variable: POPH_MATRIX_DEV_DIR
+name	POPH_MATRIX_DEV_HARNESS_AS_TOKEN	published environment variable: POPH_MATRIX_DEV_HARNESS_AS_TOKEN
+name	POPH_MATRIX_DEV_HARNESS_HS_TOKEN	published environment variable: POPH_MATRIX_DEV_HARNESS_HS_TOKEN
+name	POPH_MATRIX_DEV_IMAGE	published environment variable: POPH_MATRIX_DEV_IMAGE
+name	POPH_MATRIX_DEV_PORT	published environment variable: POPH_MATRIX_DEV_PORT
+name	POPH_MATRIX_DEV_PORT_H	published environment variable: POPH_MATRIX_DEV_PORT_H
+name	POPH_MATRIX_DEV_PORT_PY	published environment variable: POPH_MATRIX_DEV_PORT_PY
+name	POPH_MATRIX_DEV_REGISTRATION_H	published environment variable: POPH_MATRIX_DEV_REGISTRATION_H
+name	POPH_MATRIX_DEV_REGISTRO_H	published environment variable: POPH_MATRIX_DEV_REGISTRO_H
+name	POPH_MATRIX_DEV_REUSE_TOKENS	published environment variable: POPH_MATRIX_DEV_REUSE_TOKENS
+name	POPH_MATRIX_DEV_URL_H	published environment variable: POPH_MATRIX_DEV_URL_H
+name	POPH_MATRIX_DEV_URL_PY	published environment variable: POPH_MATRIX_DEV_URL_PY
+name	POPH_MATRIX_HS_TOKEN	published environment variable: POPH_MATRIX_HS_TOKEN
+name	POPH_MATRIX_URL_AS	published environment variable: POPH_MATRIX_URL_AS
+name	poph_output_queue	published metric: poph_output_queue
+name	poph_process_memory_bytes	published metric: poph_process_memory_bytes
+name	poph_rag_db_bytes	published metric: poph_rag_db_bytes
+name	POPH_RAM_CAP_MB	published environment variable: POPH_RAM_CAP_MB
+name	POPH_RETENTION_DAYS	published environment variable: POPH_RETENTION_DAYS
+name	POPH_SERVER_ADDRESS	published environment variable: POPH_SERVER_ADDRESS
+name	POPH_SERVER_PORT	published environment variable: POPH_SERVER_PORT
+name	poph_tokens_total	published metric: poph_tokens_total
+name	poph_turn_queue	published metric: poph_turn_queue
+name	port	published toml key: port
+name	position	published column: position
+name	preview	published route: preview
+name	price	published cli flag: price
+name	price_cents	published column: price_cents
+name	price_text	published column: price_text
+name	processed_at	published column: processed_at
+name	product	published cli command: product
+name	product_categories	published table: product_categories
+name	product_category_ids	published json field: product_category_ids
+name	product_id	published column: product_id
+name	ProductData	published openapi schema: ProductData
+name	products	published table: products
 name	products_create	published operation id: products_create
 name	products_delete	published operation id: products_delete
 name	products_list	published operation id: products_list
 name	products_show	published operation id: products_show
 name	products_update	published operation id: products_update
-name	properties	published protocolo plugin: properties
-name	protocol	published protocolo plugin: protocol
-name	provider	published coluna: provider
-name	PublicationData	published schema openapi: PublicationData
-name	publish	published rota: publish
-name	published_at	published coluna: published_at
-name	published_by	published coluna: published_by
-name	qrcode	published rota: qrcode
-name	quantity	published coluna: quantity
-name	queued_outbox	published campo json: queued_outbox
-name	queued_turns	published campo json: queued_turns
-name	rag	published campo json: rag
-name	rag_min_score	published coluna: rag_min_score
-name	rag_top_k	published coluna: rag_top_k
+name	properties	published plugin protocol: properties
+name	protocol	published plugin protocol: protocol
+name	provider	published column: provider
+name	PublicationData	published openapi schema: PublicationData
+name	publish	published route: publish
+name	published_at	published column: published_at
+name	published_by	published column: published_by
+name	qrcode	published route: qrcode
+name	quantity	published column: quantity
+name	queued_outbox	published json field: queued_outbox
+name	queued_turns	published json field: queued_turns
+name	rag	published json field: rag
+name	rag_min_score	published column: rag_min_score
+name	rag_top_k	published column: rag_top_k
 name	range	flow language word, frozen by P6
-name	rate_per_org_per_minute	published chave toml: rate_per_org_per_minute
-name	read_receipt	published protocolo plugin: read_receipt
-name	reason	published coluna: reason
-name	received_at	published coluna: received_at
-name	redacted_at	published coluna: redacted_at
-name	registered_at	published coluna: registered_at
-name	registration	published comando cli: registration
-name	reindex	published rota: reindex
-name	release	published comando cli: release
-name	released_at	published coluna: released_at
-name	reload	published rota: reload
+name	rate_per_org_per_minute	published toml key: rate_per_org_per_minute
+name	read_receipt	published plugin protocol: read_receipt
+name	reason	published column: reason
+name	received_at	published column: received_at
+name	redacted_at	published column: redacted_at
+name	registered_at	published column: registered_at
+name	registration	published cli command: registration
+name	reindex	published route: reindex
+name	release	published cli command: release
+name	released_at	published column: released_at
+name	reload	published route: reload
 name	reload_cluster	published operation id: reload_cluster
-name	remote	published flag cli: remote
-name	removed	published campo json: removed
-name	reopen	published rota: reopen
-name	reply_message_id	published coluna: reply_message_id
-name	reply_to	published protocolo plugin: reply_to
-name	resolutions_json	published coluna: resolutions_json
-name	result	published coluna: result
-name	retention	published comando cli: retention
-name	retries	published chave toml: retries
-name	retrieved_json	published coluna: retrieved_json
+name	remote	published cli flag: remote
+name	removed	published json field: removed
+name	reopen	published route: reopen
+name	reply_message_id	published column: reply_message_id
+name	reply_to	published plugin protocol: reply_to
+name	resolutions_json	published column: resolutions_json
+name	result	published column: result
+name	retention	published cli command: retention
+name	retries	published toml key: retries
+name	retrieved_json	published column: retrieved_json
 name	reversed	flow language word, frozen by P6
-name	revision_cache_mb	published chave toml: revision_cache_mb
-name	revision_id	published coluna: revision_id
-name	revisions	published rota: revisions
-name	revoked_at	published coluna: revoked_at
-name	role	published coluna: role
-name	room_id	published coluna: room_id
-name	rooms_forgotten	published campo json: rooms_forgotten
-name	rounds	published flag cli: rounds
-name	run	published comando cli: run
-name	runs	published rota: runs
-name	schema_versao	published coluna: schema_versao
-name	score	published flag cli: score
-name	ScriptData	published schema openapi: ScriptData
-name	search	published comando cli: search
-name	secrets	published protocolo plugin: secrets
-name	secrets_enc	published coluna: secrets_enc
-name	sender	published protocolo plugin: sender
-name	sent_at	published coluna: sent_at
-name	seq	published coluna: seq
-name	serve	published comando cli: serve
-name	server	published chave toml: server
-name	sha256	published coluna: sha256
-name	show	published comando cli: show
-name	simultaneous	published chave toml: simultaneous
-name	simultaneous_turns	published chave toml: simultaneous_turns
-name	simultaneous_turns_per_org	published chave toml: simultaneous_turns_per_org
-name	since	published flag cli: since
-name	site	published rota: site
-name	site_chat	published chave toml: site_chat
-name	site_conversation_cursors	published tabela: site_conversation_cursors
-name	site_events	published tabela: site_events
-name	site_no_case	published gatilho: site_no_case
-name	site_no_outbox	published gatilho: site_no_outbox
-name	site_no_transfer	published gatilho: site_no_transfer
-name	site_turns	published tabela: site_turns
-name	situation	published campo json: situation
-name	size_bytes	published coluna: size_bytes
-name	sla	published rota: sla
+name	revision_cache_mb	published toml key: revision_cache_mb
+name	revision_id	published column: revision_id
+name	revisions	published route: revisions
+name	revoked_at	published column: revoked_at
+name	role	published column: role
+name	room_id	published column: room_id
+name	rooms_forgotten	published json field: rooms_forgotten
+name	rounds	published cli flag: rounds
+name	run	published cli command: run
+name	runs	published route: runs
+name	schema_versao	published column: schema_versao
+name	score	published cli flag: score
+name	ScriptData	published openapi schema: ScriptData
+name	search	published cli command: search
+name	secrets	published plugin protocol: secrets
+name	secrets_enc	published column: secrets_enc
+name	sender	published plugin protocol: sender
+name	sent_at	published column: sent_at
+name	seq	published column: seq
+name	serve	published cli command: serve
+name	server	published toml key: server
+name	sha256	published column: sha256
+name	show	published cli command: show
+name	simultaneous	published toml key: simultaneous
+name	simultaneous_turns	published toml key: simultaneous_turns
+name	simultaneous_turns_per_org	published toml key: simultaneous_turns_per_org
+name	since	published cli flag: since
+name	site	published route: site
+name	site_chat	published toml key: site_chat
+name	site_conversation_cursors	published table: site_conversation_cursors
+name	site_events	published table: site_events
+name	site_no_case	published trigger: site_no_case
+name	site_no_outbox	published trigger: site_no_outbox
+name	site_no_transfer	published trigger: site_no_transfer
+name	site_turns	published table: site_turns
+name	situation	published json field: situation
+name	size_bytes	published column: size_bytes
+name	sla	published route: sla
 name	sla_analytics	published operation id: sla_analytics
-name	SlaReportJson	published schema openapi: SlaReportJson
-name	slug	published coluna: slug
+name	SlaReportJson	published openapi schema: SlaReportJson
+name	slug	published column: slug
 name	sorted	flow language word, frozen by P6
-name	source	published campo json: source
+name	source	published json field: source
 name	source_org	published backup: source_org
-name	source_sha256	published coluna: source_sha256
-name	source_type	published coluna: source_type
-name	space	published campo json: space
-name	space_room_id	published coluna: space_room_id
-name	SpaceJson	published schema openapi: SpaceJson
-name	spaces	published rota: spaces
-name	SpacesJson	published schema openapi: SpacesJson
-name	stale_items	published campo json: stale_items
-name	StaleItem	published schema openapi: StaleItem
-name	StartData	published schema openapi: StartData
-name	started_at	published coluna: started_at
-name	state	published coluna: state
-name	status	published coluna: status
+name	source_sha256	published column: source_sha256
+name	source_type	published column: source_type
+name	space	published json field: space
+name	space_room_id	published column: space_room_id
+name	SpaceJson	published openapi schema: SpaceJson
+name	spaces	published route: spaces
+name	SpacesJson	published openapi schema: SpacesJson
+name	stale_items	published json field: stale_items
+name	StaleItem	published openapi schema: StaleItem
+name	StartData	published openapi schema: StartData
+name	started_at	published column: started_at
+name	state	published column: state
+name	status	published column: status
 name	step	flow language word, frozen by P6
 name	str	flow language word, frozen by P6
-name	stream	published rota: stream
-name	structured	published campo json: structured
-name	structured_json	published coluna: structured_json
+name	stream	published route: stream
+name	structured	published json field: structured
+name	structured_json	published column: structured_json
 name	submit	published operation id: submit
-name	summary	published coluna: summary
-name	SummaryJson	published schema openapi: SummaryJson
+name	summary	published column: summary
+name	SummaryJson	published openapi schema: SummaryJson
 name	sync_calendar	flow language word, frozen by P6
 name	tables	published backup: tables
-name	tag	published flag cli: tag
-name	tags	published campo json: tags
-name	tags_json	published coluna: tags_json
-name	target_department_id	published coluna: target_department_id
-name	temperature	published coluna: temperature
-name	test	published rota: test
+name	tag	published cli flag: tag
+name	tags	published json field: tags
+name	tags_json	published column: tags_json
+name	target_department_id	published column: target_department_id
+name	temperature	published column: temperature
+name	test	published route: test
 name	test_chat_attachment_content	published operation id: test_chat_attachment_content
 name	test_chat_create	published operation id: test_chat_create
 name	test_chat_history	published operation id: test_chat_history
 name	test_chat_list	published operation id: test_chat_list
 name	test_chat_message	published operation id: test_chat_message
 name	test_chat_reopen	published operation id: test_chat_reopen
-name	TestMessageData	published schema openapi: TestMessageData
-name	text	published coluna: text
-name	timeout_seconds	published chave toml: timeout_seconds
-name	timings_json	published coluna: timings_json
-name	title	published coluna: title
-name	to	published flag cli: to
-name	token	published campo json: token
-name	token_hash	published coluna: token_hash
-name	TokenCreatedJson	published schema openapi: TokenCreatedJson
-name	TokenJson	published schema openapi: TokenJson
-name	tokens	published rota: tokens
+name	TestMessageData	published openapi schema: TestMessageData
+name	text	published column: text
+name	timeout_seconds	published toml key: timeout_seconds
+name	timings_json	published column: timings_json
+name	title	published column: title
+name	to	published cli flag: to
+name	token	published json field: token
+name	token_hash	published column: token_hash
+name	TokenCreatedJson	published openapi schema: TokenCreatedJson
+name	TokenJson	published openapi schema: TokenJson
+name	tokens	published route: tokens
 name	tokens_create	published operation id: tokens_create
 name	tokens_list	published operation id: tokens_list
 name	tokens_revoke	published operation id: tokens_revoke
 name	tokens_show	published operation id: tokens_show
-name	TokenUsageJson	published schema openapi: TokenUsageJson
-name	tool	published flag cli: tool
-name	tool_name	published coluna: tool_name
-name	tools_json	published coluna: tools_json
-name	top	published flag cli: top
-name	total	published campo json: total
-name	total_cost_micros	published campo json: total_cost_micros
-name	total_input_tokens	published campo json: total_input_tokens
-name	total_output_tokens	published campo json: total_output_tokens
-name	tr_flow_revisions_without_delete	published gatilho: tr_flow_revisions_without_delete
-name	tr_flow_revisions_without_update	published gatilho: tr_flow_revisions_without_update
-name	transfer	published rota: transfer
-name	TransferBody	published schema openapi: TransferBody
-name	transferred	published campo json: transferred
+name	TokenUsageJson	published openapi schema: TokenUsageJson
+name	tool	published cli flag: tool
+name	tool_name	published column: tool_name
+name	tools_json	published column: tools_json
+name	top	published cli flag: top
+name	total	published json field: total
+name	total_cost_micros	published json field: total_cost_micros
+name	total_input_tokens	published json field: total_input_tokens
+name	total_output_tokens	published json field: total_output_tokens
+name	tr_flow_revisions_without_delete	published trigger: tr_flow_revisions_without_delete
+name	tr_flow_revisions_without_update	published trigger: tr_flow_revisions_without_update
+name	transfer	published route: transfer
+name	TransferBody	published openapi schema: TransferBody
+name	transferred	published json field: transferred
 name	trigger	flow language word, frozen by P6
 name	True	flow language word, frozen by P6
 name	tuple	flow language word, frozen by P6
 name	turn	published operation id: turn
-name	turn_count	published campo json: turn_count
-name	turn_id	published coluna: turn_id
-name	TurnBody	published schema openapi: TurnBody
-name	turns	published tabela: turns
-name	type	published campo json: type
-name	TYPESAFE_API_KEY	published variavel ambiente: TYPESAFE_API_KEY
-name	typing	published protocolo plugin: typing
-name	unit	published coluna: unit
-name	unit_price_cents	published coluna: unit_price_cents
-name	unlink	published comando cli: unlink
-name	update	published comando cli: update
-name	UpdateCategory	published schema openapi: UpdateCategory
-name	updated_at	published coluna: updated_at
-name	UpdateDepartment	published schema openapi: UpdateDepartment
-name	UpdateOrg	published schema openapi: UpdateOrg
-name	upload	published comando cli: upload
-name	uptime_seconds	published campo json: uptime_seconds
-name	url	published campo json: url
-name	url_base	published chave toml: url_base
-name	usage	published rota: usage
+name	turn_count	published json field: turn_count
+name	turn_id	published column: turn_id
+name	TurnBody	published openapi schema: TurnBody
+name	turns	published table: turns
+name	type	published json field: type
+name	TYPESAFE_API_KEY	published environment variable: TYPESAFE_API_KEY
+name	typing	published plugin protocol: typing
+name	unit	published column: unit
+name	unit_price_cents	published column: unit_price_cents
+name	unlink	published cli command: unlink
+name	update	published cli command: update
+name	UpdateCategory	published openapi schema: UpdateCategory
+name	updated_at	published column: updated_at
+name	UpdateDepartment	published openapi schema: UpdateDepartment
+name	UpdateOrg	published openapi schema: UpdateOrg
+name	upload	published cli command: upload
+name	uptime_seconds	published json field: uptime_seconds
+name	url	published json field: url
+name	url_base	published toml key: url_base
+name	usage	published route: usage
 name	usage_tokens	published operation id: usage_tokens
-name	ux_admin_tokens_hash	published indice: ux_admin_tokens_hash
-name	ux_agents_org_id	published indice: ux_agents_org_id
-name	ux_agents_slug	published indice: ux_agents_slug
-name	ux_carts_open	published indice: ux_carts_open
-name	ux_carts_org_id	published indice: ux_carts_org_id
-name	ux_case_events_idem	published indice: ux_case_events_idem
-name	ux_case_events_seq	published indice: ux_case_events_seq
-name	ux_cases_conversation	published indice: ux_cases_conversation
-name	ux_cases_org_id	published indice: ux_cases_org_id
-name	ux_conversations_org_id	published indice: ux_conversations_org_id
-name	ux_departments_name	published indice: ux_departments_name
-name	ux_departments_org_id	published indice: ux_departments_org_id
-name	ux_flow_effects_key	published indice: ux_flow_effects_key
-name	ux_flow_execution_steps_order	published indice: ux_flow_execution_steps_order
-name	ux_flow_executions_active	published indice: ux_flow_executions_active
-name	ux_flow_executions_org_id	published indice: ux_flow_executions_org_id
-name	ux_flow_revisions_number	published indice: ux_flow_revisions_number
-name	ux_flows_org_id	published indice: ux_flows_org_id
-name	ux_flows_slug	published indice: ux_flows_slug
-name	ux_inbox_external	published indice: ux_inbox_external
-name	ux_knowledge_groups_name	published indice: ux_knowledge_groups_name
-name	ux_knowledge_groups_org_id	published indice: ux_knowledge_groups_org_id
-name	ux_matrix_failures_org_message	published indice: ux_matrix_failures_org_message
-name	ux_matrix_media_event	published indice: ux_matrix_media_event
-name	ux_matrix_rooms_room_id	published indice: ux_matrix_rooms_room_id
-name	ux_matrix_spaces_org_alias	published indice: ux_matrix_spaces_org_alias
-name	ux_matrix_spaces_org_department	published indice: ux_matrix_spaces_org_department
-name	ux_matrix_spaces_org_room	published indice: ux_matrix_spaces_org_room
-name	ux_messages_external	published indice: ux_messages_external
-name	ux_orgs_slug	published indice: ux_orgs_slug
-name	ux_outbox_turn_seq	published indice: ux_outbox_turn_seq
-name	ux_product_categories_name	published indice: ux_product_categories_name
-name	ux_product_categories_org_id	published indice: ux_product_categories_org_id
-name	ux_products_org_id	published indice: ux_products_org_id
-name	ux_products_slug	published indice: ux_products_slug
-name	ux_site_active_turn	published indice: ux_site_active_turn
-name	ux_site_conversation_reference	published indice: ux_site_conversation_reference
-name	V	published flag cli: V
-name	v1	published rota: v1
-name	validate	published rota: validate
-name	value	published campo json: value
-name	verify	published flag cli: verify
-name	version	published coluna: version
-name	whatsapp	published rota: whatsapp
+name	ux_admin_tokens_hash	published index: ux_admin_tokens_hash
+name	ux_agents_org_id	published index: ux_agents_org_id
+name	ux_agents_slug	published index: ux_agents_slug
+name	ux_carts_open	published index: ux_carts_open
+name	ux_carts_org_id	published index: ux_carts_org_id
+name	ux_case_events_idem	published index: ux_case_events_idem
+name	ux_case_events_seq	published index: ux_case_events_seq
+name	ux_cases_conversation	published index: ux_cases_conversation
+name	ux_cases_org_id	published index: ux_cases_org_id
+name	ux_conversations_org_id	published index: ux_conversations_org_id
+name	ux_departments_name	published index: ux_departments_name
+name	ux_departments_org_id	published index: ux_departments_org_id
+name	ux_flow_effects_key	published index: ux_flow_effects_key
+name	ux_flow_execution_steps_order	published index: ux_flow_execution_steps_order
+name	ux_flow_executions_active	published index: ux_flow_executions_active
+name	ux_flow_executions_org_id	published index: ux_flow_executions_org_id
+name	ux_flow_revisions_number	published index: ux_flow_revisions_number
+name	ux_flows_org_id	published index: ux_flows_org_id
+name	ux_flows_slug	published index: ux_flows_slug
+name	ux_inbox_external	published index: ux_inbox_external
+name	ux_knowledge_groups_name	published index: ux_knowledge_groups_name
+name	ux_knowledge_groups_org_id	published index: ux_knowledge_groups_org_id
+name	ux_matrix_failures_org_message	published index: ux_matrix_failures_org_message
+name	ux_matrix_media_event	published index: ux_matrix_media_event
+name	ux_matrix_rooms_room_id	published index: ux_matrix_rooms_room_id
+name	ux_matrix_spaces_org_alias	published index: ux_matrix_spaces_org_alias
+name	ux_matrix_spaces_org_department	published index: ux_matrix_spaces_org_department
+name	ux_matrix_spaces_org_room	published index: ux_matrix_spaces_org_room
+name	ux_messages_external	published index: ux_messages_external
+name	ux_orgs_slug	published index: ux_orgs_slug
+name	ux_outbox_turn_seq	published index: ux_outbox_turn_seq
+name	ux_product_categories_name	published index: ux_product_categories_name
+name	ux_product_categories_org_id	published index: ux_product_categories_org_id
+name	ux_products_org_id	published index: ux_products_org_id
+name	ux_products_slug	published index: ux_products_slug
+name	ux_site_active_turn	published index: ux_site_active_turn
+name	ux_site_conversation_reference	published index: ux_site_conversation_reference
+name	V	published cli flag: V
+name	v1	published route: v1
+name	validate	published route: validate
+name	value	published json field: value
+name	verify	published cli flag: verify
+name	version	published column: version
+name	whatsapp	published route: whatsapp
 name	whatsapp_disconnect	published operation id: whatsapp_disconnect
 name	whatsapp_qrcode	published operation id: whatsapp_qrcode
 name	whatsapp_state	published operation id: whatsapp_state
-name	window	published flag cli: window
-name	with	published flag cli: with
+name	window	published cli flag: window
+name	with	published cli flag: with
 name	with_conversations	published backup: with_conversations
-name	withdraw	published comando cli: withdraw
-name	write	published flag cli: write
+name	withdraw	published cli command: withdraw
+name	write	published cli flag: write
 name	zip	flow language word, frozen by P6
 # <<< generated by --update-allowlist

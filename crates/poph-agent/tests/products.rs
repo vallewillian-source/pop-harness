@@ -205,7 +205,7 @@ async fn tool_respects_d04_returns_price_record() {
     assert!(response.contains(&product.id.to_string()), "{response}");
     assert!(response.contains("R$ 320,00"), "{response}");
     assert!(response.contains("32000 cents"), "{response}");
-    assert!(response.contains("<produtos_encontrados>"), "{response}");
+    assert!(response.contains("<found_products>"), "{response}");
 
     let used = usage.products();
     assert_eq!(used.len(), 1);

@@ -57,7 +57,7 @@ fn no_cluster_toml_means_single_instance_mode() {
 
 #[test]
 fn show_prints_map_with_local_instance_and_orgs_per_instance() {
-    let dir = test_dir("mapa");
+    let dir = test_dir("map");
     fs::write(dir.join("cluster.toml"), MAP).expect("cluster.toml");
     let variables = [("POPH_CLUSTER_SECRET", SECRET)];
     let output = poph(&dir, &["cluster", "show"], &variables);
@@ -94,10 +94,10 @@ fn show_json_has_stable_format_and_no_secret() {
     assert!(!stdout.contains(SECRET));
     let json: serde_json::Value = serde_json::from_str(&stdout).expect("stdout is JSON");
     assert_eq!(json["report_version"], 1);
-    assert_eq!(json["mapa"]["mode"], "cluster");
-    assert_eq!(json["mapa"]["instance_id"], "a");
-    assert_eq!(json["mapa"]["secret_configured"], true);
-    assert_eq!(json["mapa"]["orgs"]["org_01"], "a");
+    assert_eq!(json["map"]["mode"], "cluster");
+    assert_eq!(json["map"]["instance_id"], "a");
+    assert_eq!(json["map"]["secret_configured"], true);
+    assert_eq!(json["map"]["orgs"]["org_01"], "a");
     assert_eq!(json["fingerprint"].as_str().map(str::len), Some(32));
 }
 
@@ -196,8 +196,8 @@ fn map_fingerprint_is_equal_across_instances_of_same_cluster() {
     );
     let a: serde_json::Value = serde_json::from_str(&text(&from_a.stdout)).expect("json de a");
     let b: serde_json::Value = serde_json::from_str(&text(&from_b.stdout)).expect("json de b");
-    assert_eq!(a["fingerprint_mapa"].as_str().map(str::len), Some(32));
-    assert_eq!(a["fingerprint_mapa"], b["fingerprint_mapa"]);
+    assert_eq!(a["map_fingerprint"].as_str().map(str::len), Some(32));
+    assert_eq!(a["map_fingerprint"], b["map_fingerprint"]);
     assert_ne!(a["fingerprint"], b["fingerprint"]);
 
     let text_from_a = poph(
@@ -255,7 +255,7 @@ fn remote_check_approves_equal_map_across_instances() {
     let dir = test_dir("remoto-ok");
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("porta livre");
     let url_b = format!("http://{}", listener.local_addr().expect("address"));
-    fs::write(dir.join("cluster.toml"), map_with_neighbor(&url_b)).expect("mapa");
+    fs::write(dir.join("cluster.toml"), map_with_neighbor(&url_b)).expect("map");
 
     let show = poph(
         &dir,
@@ -265,7 +265,7 @@ fn remote_check_approves_equal_map_across_instances() {
     assert_eq!(show.status.code(), Some(0), "{}", text(&show.stderr));
     let report: serde_json::Value =
         serde_json::from_str(&text(&show.stdout)).expect("json do show");
-    let fingerprint = report["fingerprint_mapa"]
+    let fingerprint = report["map_fingerprint"]
         .as_str()
         .expect("fingerprint do mapa")
         .to_owned();
@@ -324,7 +324,7 @@ url = "{url_c}"
 org_01 = "b"
 "#
     );
-    fs::write(dir.join("cluster.toml"), map).expect("mapa");
+    fs::write(dir.join("cluster.toml"), map).expect("map");
 
     let body = r#"{"status":"ok","version":"0.1.0","uptime_seconds":1,"databases":{"harness":1,"rag":0},"instance_id":"b","cluster_map_fingerprint":"other-map"}"#.to_owned();
     let _server = serve_healthz(listener, body);
@@ -352,12 +352,12 @@ org_01 = "b"
     let report: serde_json::Value = serde_json::from_str(&output).expect("json do check");
     assert_eq!(report["ok"], serde_json::json!(false), "{output}");
     assert_eq!(
-        report["problemas_remotos"].as_array().map(Vec::len),
+        report["remote_problems"].as_array().map(Vec::len),
         Some(2),
         "{output}"
     );
     assert_eq!(
-        report["remoto"].as_array().map(Vec::len),
+        report["remote"].as_array().map(Vec::len),
         Some(2),
         "{output}"
     );

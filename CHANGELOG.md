@@ -25,6 +25,12 @@ change; it is always marked **Breaking** in the notes.
   plugin protocol, the flow event payloads, the tool-call record, the outbox and library file payloads and
   the agent configuration keys are English as well; the Jev wire format keeps the names the external Jev
   service expects.
+- **The last Portuguese names in running artefacts are English too.** Forwarding sends `x-poph-map`; the
+  cluster report prints `mode: single_instance`; the Jev agent switch is `active`; the Evolution webhook
+  answers with the effects `none`, `state`, `echo` and `integration_missing`; the flow tools take
+  `flow_id` and `idempotency_key`; the cluster and backup reports and the default model folder
+  (`data/models`) are English; and the agent prompt delimiters are `<turn_context>`, `<knowledge_base>`
+  and `<found_products>`.
 
 ### Added
 

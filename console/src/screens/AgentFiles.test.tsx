@@ -148,7 +148,7 @@ describe("File tab", () => {
         expect(screen.getByRole("status")).toHaveTextContent('File "Clinic map" uploaded');
     });
 
-    it("recusa arquivo acima de 16 MB antes de chamar a API e diz o tamanho e o limite", async () => {
+    it("refuses a file above 16 MB before calling the API and states the size and the limit", async () => {
         const server = serverWith([]);
         build();
         await screen.findByText("No file in the library");

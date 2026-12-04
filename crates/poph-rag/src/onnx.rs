@@ -27,7 +27,7 @@ pub struct ModelConfig {
 impl Default for ModelConfig {
     fn default() -> Self {
         Self {
-            directory: PathBuf::from("data/modelos"),
+            directory: PathBuf::from("data/models"),
             threads: 4,
         }
     }

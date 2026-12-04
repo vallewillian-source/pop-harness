@@ -20,7 +20,7 @@ fn main() {
 
 fn run(arguments: &[String]) -> Result<serde_json::Value, String> {
     let [format, character_limit, memory_cap] = arguments else {
-        return Err("usage: poph-extrator <format> <character_limit> <memory_cap>".to_owned());
+        return Err("usage: poph-extractor <format> <character_limit> <memory_cap>".to_owned());
     };
     let character_limit: usize = character_limit
         .parse()

@@ -134,7 +134,7 @@ export function readTurnJev(value: unknown): TurnJev | null {
               "confidence": number(rawReview["confidence"]),
               regenerou: logico(rawReview.regenerou),
               "secondChoice": text(rawReview["second_choice"]),
-              "responseSafe": logico(rawReview["resposta_segura"]),
+              "responseSafe": logico(rawReview["response_safe"]),
           }
         : null;
 

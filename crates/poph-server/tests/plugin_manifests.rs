@@ -85,7 +85,7 @@ fn fake_manifest() -> Value {
 fn write_plugin(folder: &std::path::Path) -> PathBuf {
     let counter = folder.join("subidas.txt");
     let manifest = serde_json::to_string(&fake_manifest()).expect("manifesto em JSON");
-    let script = folder.join("plugin_falso.py");
+    let script = folder.join("stray_plugin.py");
     let code = format!(
         r#"import io, json, sys
 with io.open({counter:?}, "a", encoding="utf-8") as registro:
@@ -789,9 +789,9 @@ async fn list_returns_declared_types_and_flags_broken_one() {
     for forbidden in [
         "/bin/false",
         "python3",
-        "plugin_falso.py",
-        "\"programa\"",
-        "\"argumentos\"",
+        "stray_plugin.py",
+        "\"program\"",
+        "\"arguments\"",
         CIPHER_KEY,
         SECRET,
     ] {

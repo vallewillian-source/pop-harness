@@ -12,7 +12,7 @@
 | Actors per conversation | `actors` | one tokio task and one queue per `(org, conversation)` |
 | Context window | `contexto` | latest messages that fit in the agent's token budget |
 | Limits | `limits` | concurrency per org, per agent and per provider; per-minute quota of the org |
-| Metrics | `metricas` | live actors, evictions, cache hits, cache memory, wait for a slot |
+| Metrics | `metrics` | live actors, evictions, cache hits, cache memory, wait for a slot |
 | Compositor | `compositor` | the text of the prompt's stable prefix (moved out of `poph-core` in this task) |
 
 Everything here is disposable: restarting the process only costs re-reading from SQLite. The real state stays in
@@ -31,9 +31,9 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
   with `DomainError::AgentInactive`, so there is never an agent in the cache that cannot answer.
 - **Invalidation**: `load_verify` reads **two** cheap versions (agent and instructions) and reloads when either
   one changed. Editing only the prompt text counts: the agent version does not change, but the instructions version
-  does. There is also `invalidar(org, agent)` and `forget_org(org)` for whoever edits in bulk, and `carregar`
+  does. There is also `invalidar(org, agent)` and `forget_org(org)` for whoever edits in bulk, and `load`
   (without verification) for when the caller already knows nothing changed.
-- **Validity**: 60 s by default (`OptionsConfigHot::validity`). After that, the next `carregar` reads again.
+- **Validity**: 60 s by default (`OptionsConfigHot::validity`). After that, the next `load` reads again.
 - **Cap**: 64 MB of estimated memory by default, with a weight per entry (`bytes`). The cache does not grow past the
   cap; with 10 thousand agents it evicts the least used ones (group 5 test).
 - **Markdown**: uses the **saved** text — including text edited by hand. The cache does not rebuild the prompt: whoever
@@ -48,12 +48,12 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
   left orphaned or in which two actors serve the same conversation.
 - **Reload**: when the conversation comes back, the processor receives `to_acordar(org, conversation)` before the first
   event and reloads whatever it needs from the database. Nothing from durable state lives in the actor.
-- **Full queue**: `enviar` returns `ErrorAgent::QueueCheia` (default: 64 events per conversation) instead of growing
+- **Full queue**: `send` returns `AgentError::QueueFull` (default: 64 events per conversation) instead of growing
   without limit. Holding and resending is the job of the `inbox` (HR-12).
 - **Actor cap**: 4096 by default. When the cap is passed, only an **idle** actor is evicted; if all are busy, the cap
   is exceeded (and counted in `poph_actors_above_cap_total`), because evicting a busy actor would break "one turn
   per conversation".
-- **No tokio runtime**: `enviar` returns `ErrorAgent::Internal` instead of panicking.
+- **No tokio runtime**: `send` returns `ErrorAgent::Internal` instead of panicking.
 
 ## 4. Context window
 
@@ -62,7 +62,7 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
 - Estimated count: ~4 characters per token, plus 4 fixed tokens per message. The real tokenizer belongs to the
   provider; HR-13 subtracts the reported usage and HR-14 spends part of the budget on the summary.
 - A message that alone does not fit is **cut** (with `…`) when it is the most recent one: a turn without the customer's
-  words does not exist. The others that do not fit are left out (`descartadas`), to become a summary in HR-14.
+  words does not exist. The others that do not fit are left out (`discarded`), to become a summary in HR-14.
 - `Window::folga()` says how much room is left — it is the number HR-14 uses to decide the size of the summary.
 
 ## 5. Limits
@@ -94,7 +94,7 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
 
 HR-12 (inbox/outbox):
 1. saves the input and calls `actors.send(Task { org, conversation, message })`;
-2. if `QueueCheia` comes back, the message stays `pending` in the `inbox` and is resent later (the webhook ACK was
+2. if `QueueFull` comes back, the message stays `pending` in the `inbox` and is resent later (the webhook ACK was
    already given; the guarantee is the unique key of the `inbox`);
 3. on startup, whatever is `pending` goes back to the actor's queue.
 

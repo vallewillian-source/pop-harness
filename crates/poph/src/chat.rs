@@ -109,7 +109,7 @@ fn run_chat(
                 "conversa": conversation.id.to_string(),
                 "agente": agent.id.to_string(),
                 "slug": agent.slug,
-                "canal": conversation.channel,
+                "channel": conversation.channel,
                 "modelo": agent_model(&agent, &configuration.llm.model),
             })
         );

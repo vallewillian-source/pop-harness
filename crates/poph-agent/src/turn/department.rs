@@ -27,7 +27,7 @@ impl Origin {
     pub fn as_text(self) -> &'static str {
         match self {
             Origin::G4 => "g4",
-            Origin::Default => "padrao",
+            Origin::Default => "default",
         }
     }
 }

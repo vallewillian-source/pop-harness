@@ -42,7 +42,7 @@ fn prepare(label: &str) -> Setup {
         .orgs()
         .create(NewOrg {
             name: "Loja HR-26f".to_owned(),
-            slug: format!("loja-hr26f-{label}"),
+            slug: format!("store-hr26f-{label}"),
             config_json: String::new(),
         })
         .expect("cria a org")
@@ -73,7 +73,7 @@ fn prepare(label: &str) -> Setup {
          [server]\nport = {port}\n\n\
          [log]\nlevel = \"info\"\n\n\
          [evolution]\nurl_base = \"http://127.0.0.1:18081\"\n\n\
-         [[evolution.instances]]\norg_id = \"{org}\"\ninstance = \"loja\"\n\
+         [[evolution.instances]]\norg_id = \"{org}\"\ninstance = \"store\"\n\
          integration_id = \"{integration}\"\nsecret_env = \"{SECRET_VAR}\"\n",
         data = dir.join("dados").display(),
     );
@@ -201,12 +201,12 @@ fn wait_until_up(port: u16) {
 fn text_event() -> String {
     json!({
         "event": "messages.upsert",
-        "instance": "loja",
+        "instance": "store",
         "apikey": INSTANCE_TOKEN,
         "destination": "http://harness.test/webhook/evolution/x/store",
         "data": {
             "key": {"id": "MSG-HR26F-1", "remoteJid": JID, "fromMe": false},
-            "pushName": "Cliente de Teste",
+            "pushName": "Test Customer",
             "messageType": "conversation",
             "message": {"conversation": "hi, I want a quote"},
             "messageTimestamp": 1795177000
@@ -221,7 +221,7 @@ fn server_logs_webhook_operation_without_sensitive_data() {
     let server = start(&setup);
     wait_until_up(setup.port);
 
-    let path = format!("/webhook/evolution/{}/loja", setup.org);
+    let path = format!("/webhook/evolution/{}/store", setup.org);
     let body = text_event();
     let (ok, ok_response) = http(
         setup.port,
@@ -289,7 +289,7 @@ fn server_logs_webhook_operation_without_sensitive_data() {
 fn state_event() -> String {
     json!({
         "event": "connection.update",
-        "instance": "loja",
+        "instance": "store",
         "apikey": INSTANCE_TOKEN,
         "destination": "http://harness.test/webhook/evolution/x/store",
         "data": {"state": "open"}
@@ -303,7 +303,7 @@ fn server_logs_connection_state_without_sensitive_data() {
     let server = start(&setup);
     wait_until_up(setup.port);
 
-    let path = format!("/webhook/evolution/{}/loja", setup.org);
+    let path = format!("/webhook/evolution/{}/store", setup.org);
     let (status, response) = http(
         setup.port,
         "POST",
@@ -336,7 +336,7 @@ fn server_logs_connection_state_without_sensitive_data() {
         "the row does not say the new state: {row}"
     );
     assert!(
-        row.contains("loja"),
+        row.contains("store"),
         "the row does not say the instance: {row}"
     );
 

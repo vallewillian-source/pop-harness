@@ -359,7 +359,7 @@ mod tests {
     fn ir_diagnostic_points_at_the_node_and_not_at_a_line() {
         let d = Diagnostic::error_at(
             Code::UnknownDestination,
-            "the action goes to `depois`, which does not exist",
+            "the action goes to `later`, which does not exist",
             "steps[0] (id \"collect\") > actions[1] > goes_to",
         );
         assert_eq!(
@@ -369,7 +369,7 @@ mod tests {
         assert_eq!((d.line(), d.column()), (None, None));
         assert_eq!(
             d.to_string(),
-            "error: FLX15: the action goes to `depois`, which does not exist (at node steps[0] (id \"collect\") > actions[1] > goes_to)"
+            "error: FLX15: the action goes to `later`, which does not exist (at node steps[0] (id \"collect\") > actions[1] > goes_to)"
         );
         let json = serde_json::to_string(&d).unwrap();
         assert!(!json.contains("line"), "{json}");

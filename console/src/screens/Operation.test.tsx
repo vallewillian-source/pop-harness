@@ -399,7 +399,7 @@ describe("Operation: export and import the organization (HR-48e-2)", () => {
 
 describe("Operation: cluster, map reload (HR-48f)", () => {
     const MAP_UNIQUE = {
-        mode: "instancia_unica",
+        mode: "single_instance",
         instance_id: "",
         default_instance: null,
         secret_configured: false,

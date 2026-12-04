@@ -282,7 +282,7 @@ never onto the command line or into the CSV.
   (fake Synapse) and 18432 (`poph serve`) free; change them with `MX30_FAKE_PORT` and `MX30_SERVE_PORT`.
 - `MX30_LIMIT_S` (default 3600 s) caps the wait for the throughput run. If the fake has not received every message by
   then, the round stops with an error.
-- In the `desligado` mode the fake still runs, but `poph serve` is configured without the `[matrix]` section and never
+- In the `off` mode the fake still runs, but `poph serve` is configured without the `[matrix]` section and never
   talks to it.
 - In `real` mode the Harness uses its own registration tokens from the credentials file
   (`POPH_MATRIX_DEV_HARNESS_AS_TOKEN` and `POPH_MATRIX_DEV_HARNESS_HS_TOKEN`), not the ones the Python fake generates.

@@ -172,7 +172,7 @@ fn orgs_per_instance(summary: &ClusterSummary) -> BTreeMap<String, Vec<String>> 
 fn show_text(live: &LiveCluster) -> String {
     let summary = live.summary();
     let mut output = String::from("POP Harness: cluster\n");
-    if summary.mode == "instancia_unica" {
+    if summary.mode == "single_instance" {
         output.push_str(
             "mode: single instance (no cluster.toml: every org lives in this instance)\n",
         );
@@ -237,10 +237,10 @@ fn show_text(live: &LiveCluster) -> String {
 fn show_json(live: &LiveCluster) -> String {
     let value = json!({
         "report_version": 1,
-        "arquivo": live.path.display().to_string(),
+        "file": live.path.display().to_string(),
         "fingerprint": live.fingerprint(),
-        "fingerprint_mapa": live.map_fingerprint(),
-        "mapa": live.summary(),
+        "map_fingerprint": live.map_fingerprint(),
+        "map": live.summary(),
     });
     serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string())
 }
@@ -264,14 +264,14 @@ fn check_json(
     let value = json!({
         "report_version": 1,
         "ok": ok,
-        "arquivo": path.display().to_string(),
+        "file": path.display().to_string(),
         "fingerprint": fingerprint,
-        "fingerprint_mapa": live.map(|current| current.map_fingerprint()),
-        "instancias": instances,
-        "orgs_no_mapa": orgs,
-        "problemas": problems,
-        "problemas_remotos": remote_problems,
-        "remoto": remote,
+        "map_fingerprint": live.map(|current| current.map_fingerprint()),
+        "instances": instances,
+        "orgs_in_map": orgs,
+        "problems": problems,
+        "remote_problems": remote_problems,
+        "remote": remote,
     });
     serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string())
 }

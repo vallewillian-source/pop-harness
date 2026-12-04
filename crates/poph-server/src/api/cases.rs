@@ -88,7 +88,7 @@ pub struct EventsQuery {
     ),
     responses(
         (status = 200, description = "Page of Cases: `items` and `next_cursor`", body = ListJson<Value>),
-        (status = 400, description = "Invalid filter or cursor (`status`, `agente`, `canal`, `desde`, `limit` or `cursor`)", body = crate::error::ErrorResponse),
+        (status = 400, description = "Invalid filter or cursor (`status`, `agent`, `channel`, `since`, `limit` or `cursor`)", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn list(
@@ -286,7 +286,7 @@ pub struct AbandonmentData {
     request_body = StartData,
     responses(
         (status = 201, description = "Execution opened at the flow start step", body = Value),
-        (status = 200, description = "Key already used: returns the execution the first call opened, with `repetida: true`", body = Value),
+        (status = 200, description = "Key already used: returns the execution the first call opened, with `repeated: true`", body = Value),
         (status = 400, description = "Empty idempotency key or invalid body", body = crate::error::ErrorResponse),
         (status = 403, description = "Flow not granted to the Case agent (`flow_not_allowed`); nothing is opened", body = crate::error::ErrorResponse),
         (status = 404, description = "Case or flow does not exist in the org", body = crate::error::ErrorResponse),
@@ -307,7 +307,7 @@ pub async fn start_flow(
     let case_id = parse_path_id::<RecordId>(&c.case_id)?;
     let version = if_match_version(&h, "case")?;
     let Json(data) = body.map_err(|_| {
-        ApiError::invalid("invalid JSON body: use {\"fluxo_id\": ..., \"chave_idempotencia\": ...}")
+        ApiError::invalid("invalid JSON body: use {\"flow_id\": ..., \"idempotency_key\": ...}")
     })?;
     let flow = parse_path_id::<FlowId>(&data.flow_id)?;
     let key = key_required(&data.idempotency_key)?;
@@ -426,7 +426,7 @@ pub async fn apply_action(
     let version = if_match_version(&h, "flow execution")?;
     let Json(data) = body.map_err(|_| {
         ApiError::invalid(
-            "invalid JSON body: use {\"action\": ..., \"fields\": {...}, \"chave_idempotencia\": ...}",
+            "invalid JSON body: use {\"action\": ..., \"fields\": {...}, \"idempotency_key\": ...}",
         )
     })?;
     let key = key_required(&data.idempotency_key)?;
@@ -538,7 +538,7 @@ pub async fn abandon(
     let run = execution_id(&c.run_id)?;
     let version = if_match_version(&h, "flow execution")?;
     let Json(data) = body.map_err(|_| {
-        ApiError::invalid("invalid JSON body: use {\"motivo\": ..., \"chave_idempotencia\": ...}")
+        ApiError::invalid("invalid JSON body: use {\"reason\": ..., \"idempotency_key\": ...}")
     })?;
     let key = key_required(&data.idempotency_key)?;
     let current = case_execution(&e, org, case_id, run)?;
@@ -601,7 +601,7 @@ pub async fn abandon(
 #[doc = " abandons the active execution (reason `atendimento_encerrado`), like the conversation `close`."]
 #[doc = " "]
 #[doc = " `If-Match` is the Case version. With no linked conversation (deleted by retention), it closes only the Case."]
-#[doc = "  Case already closed: `409`. It has no `chave_idempotencia`: repeating after closing answers `409`"]
+#[doc = "  Case already closed: `409`. It has no `idempotency_key`: repeating after closing answers `409`"]
 #[doc = " and generates nothing new."]
 #[utoipa::path(
     post,
@@ -615,7 +615,7 @@ pub async fn abandon(
         ("If-Match" = String, Header, description = "Current version of the Case or of the execution, as read before"),
     ),
     responses(
-        (status = 200, description = "Case closed (and the conversation, when there is one); the active execution goes to `abandonada`", body = Value),
+        (status = 200, description = "Case closed (and the conversation, when there is one); the active execution goes to `abandoned`", body = Value),
         (status = 404, description = "Case does not exist or belongs to another org", body = crate::error::ErrorResponse),
         (status = 409, description = "Case already closed (`case_closed`)", body = crate::error::ErrorResponse),
         (status = 412, description = "Case version differs from the current one", body = crate::error::ErrorResponse),

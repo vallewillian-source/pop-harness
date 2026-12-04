@@ -294,7 +294,7 @@ async fn reload_reads_the_live_process_file_and_reports_what_changed() {
     fs::remove_file(&c.cluster_path).expect("remove cluster.toml");
     let no_file = c.reload(TOKEN_GLOBAL).await;
     assert_eq!(no_file.status, StatusCode::OK, "{}", no_file.raw);
-    assert_eq!(no_file.body["after"]["mode"], json!("instancia_unica"));
+    assert_eq!(no_file.body["after"]["mode"], json!("single_instance"));
     assert_eq!(no_file.body["changed"], json!(true));
 
     for body in [first.raw, second.raw, invalid.raw, restore.raw, no_file.raw] {

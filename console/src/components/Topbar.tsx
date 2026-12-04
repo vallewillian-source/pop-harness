@@ -74,7 +74,7 @@ function screensAvailable(context: ContextNavigation): ScreenSearchable[] {
           ]
         : ITEMS_NAVIGATION;
     return items.flatMap((item) => {
-        if (item.state !== "ativo") return [];
+        if (item.state !== "active") return [];
         const path = item.route(context);
         return path ? [{ label: item.caption, path }] : [];
     });

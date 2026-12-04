@@ -13,9 +13,9 @@ pub enum AgentError {
     Store(#[from] poph_store::StoreError),
 
     #[error(
-        "conversation queue full ({capacidade} events): the event was not accepted; resend it later"
+        "conversation queue full ({capacity} events): the event was not accepted; resend it later"
     )]
-    QueueCheia { capacidade: usize },
+    QueueFull { capacity: usize },
 
     #[error("the conversation actor was closed before receiving the event")]
     ActorClosed,
@@ -27,7 +27,7 @@ pub enum AgentError {
     WithoutSlotProvider { provider: String, wait_ms: u64 },
 
     #[error("org quota of {limit} messages per minute exhausted: try again in {wait_ms} ms")]
-    CotaExhausted { limit: u32, wait_ms: u64 },
+    QuotaExhausted { limit: u32, wait_ms: u64 },
 
     #[error("invalid input event: {reason}")]
     EventInvalid { reason: String },
@@ -43,10 +43,10 @@ impl AgentError {
     pub fn eh_transient(&self) -> bool {
         matches!(
             self,
-            AgentError::QueueCheia { .. }
+            AgentError::QueueFull { .. }
                 | AgentError::WithoutSlot { .. }
                 | AgentError::WithoutSlotProvider { .. }
-                | AgentError::CotaExhausted { .. }
+                | AgentError::QuotaExhausted { .. }
         )
     }
 }

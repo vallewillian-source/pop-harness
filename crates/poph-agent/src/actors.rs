@@ -49,7 +49,7 @@ impl Task {
 pub trait Processor: Send + Sync + 'static {
     fn process(&self, task: Task) -> BoxFuture;
 
-    fn to_acordar(&self, org: OrgId, conversation: ConversationId) -> BoxFuture {
+    fn wake(&self, org: OrgId, conversation: ConversationId) -> BoxFuture {
         let _ = (org, conversation);
         Box::pin(async { Ok(()) })
     }
@@ -57,7 +57,7 @@ pub trait Processor: Send + Sync + 'static {
 
 #[derive(Debug, Clone)]
 pub struct ActorOptions {
-    pub ociosidade: Duration,
+    pub idleness: Duration,
     pub queue_by_conversation: usize,
     pub max_actors: usize,
 }
@@ -65,7 +65,7 @@ pub struct ActorOptions {
 impl Default for ActorOptions {
     fn default() -> Self {
         Self {
-            ociosidade: Duration::from_secs(90),
+            idleness: Duration::from_secs(90),
             queue_by_conversation: 64,
             max_actors: 4096,
         }
@@ -178,8 +178,8 @@ impl Internal {
                 Err(mpsc::error::TrySendError::Full(_)) => {
                     entry.pending.fetch_sub(1, Ordering::AcqRel);
                     self.metrics.events_refused.increment(1);
-                    return Err(AgentError::QueueCheia {
-                        capacidade: self.options.queue_by_conversation,
+                    return Err(AgentError::QueueFull {
+                        capacity: self.options.queue_by_conversation,
                     });
                 }
                 Err(mpsc::error::TrySendError::Closed(_)) => {
@@ -243,7 +243,7 @@ impl Internal {
         mut rx: mpsc::Receiver<Task>,
         pending: Arc<AtomicUsize>,
     ) {
-        if let Err(error) = self.processor.to_acordar(key.0, key.1).await {
+        if let Err(error) = self.processor.wake(key.0, key.1).await {
             tracing::warn!(
                 org = %key.0,
                 conversation = %key.1,
@@ -253,7 +253,7 @@ impl Internal {
         }
         let mut despejado = false;
         loop {
-            match tokio::time::timeout(self.options.ociosidade, rx.recv()).await {
+            match tokio::time::timeout(self.options.idleness, rx.recv()).await {
                 Ok(Some(task)) => {
                     if let Err(error) = self.processor.process(task).await {
                         tracing::warn!(

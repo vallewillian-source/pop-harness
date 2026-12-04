@@ -394,7 +394,7 @@ async fn g6_rejected_regenerates_once_sends_text_new() {
 #[tokio::test]
 async fn g6_two_rejections_use_reply_safe() {
     let scenario =
-        Scenario::with_judge_json("segura", &format!(r#"{{"resposta_segura": "{SAFE}"}}"#));
+        Scenario::with_judge_json("segura", &format!(r#"{{"response_safe": "{SAFE}"}}"#));
     let jev = judge_by_text(&[
         (DRAFT, ("revisar_preco", 0.91)),
         (REESCRITA, ("revisar_transferencia", 0.88)),
@@ -415,7 +415,7 @@ async fn g6_two_rejections_use_reply_safe() {
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 1);
     let registration = scenario.turn_stored(&summary);
     assert!(
-        registration.contains("\"resposta_segura\":true"),
+        registration.contains("\"response_safe\":true"),
         "{registration}"
     );
 }
@@ -445,10 +445,8 @@ async fn g6_without_reply_safe_second_rejection_sends_text_regenerated() {
 
 #[tokio::test]
 async fn g6_second_revision_without_reply_uses_safe() {
-    let scenario = Scenario::with_judge_json(
-        "segunda-fora",
-        &format!(r#"{{"resposta_segura": "{SAFE}"}}"#),
-    );
+    let scenario =
+        Scenario::with_judge_json("segunda-fora", &format!(r#"{{"response_safe": "{SAFE}"}}"#));
     let jev = judge_failure_second(("revisar_preco", 0.92));
     let (engine, provider) = scenario.engine(
         vec![script_text(DRAFT), script_text(REESCRITA)],
@@ -585,7 +583,7 @@ async fn measurement_g6() {
         let scenario = if linked {
             Scenario::with_judge_json(
                 "measurement-with",
-                &format!(r#"{{"resposta_segura": "{SAFE}"}}"#),
+                &format!(r#"{{"response_safe": "{SAFE}"}}"#),
             )
         } else {
             Scenario::new("measurement-without")

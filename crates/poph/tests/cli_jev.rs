@@ -176,13 +176,13 @@ fn json_report_is_stable() {
     let value: serde_json::Value =
         serde_json::from_str(&text(&output.stdout)).expect("output is JSON");
     assert_eq!(value["report_version"], 1);
-    assert_eq!(value["relatorio"]["gate"], "g1");
-    assert_eq!(value["relatorio"]["casos"], 2);
-    assert_eq!(value["relatorio"]["acertos"], 1);
-    assert_eq!(value["relatorio"]["erros"], 1);
-    assert_eq!(value["relatorio"]["abstencoes"], 0);
+    assert_eq!(value["report"]["gate"], "g1");
+    assert_eq!(value["report"]["casos"], 2);
+    assert_eq!(value["report"]["acertos"], 1);
+    assert_eq!(value["report"]["erros"], 1);
+    assert_eq!(value["report"]["abstencoes"], 0);
     assert!(
-        value["relatorio"]["detalhes"]
+        value["report"]["detalhes"]
             .as_array()
             .is_some_and(|d| d.len() == 2)
     );
@@ -268,26 +268,26 @@ fn abstention_shows_choice_and_reason() {
     let value: serde_json::Value =
         serde_json::from_str(&text(&output.stdout)).expect("output is JSON");
     assert_eq!(value["report_version"], 1);
-    assert_eq!(value["relatorio"]["abstencoes"], 2);
-    assert_eq!(value["relatorio"]["erros"], 0);
+    assert_eq!(value["report"]["abstencoes"], 2);
+    assert_eq!(value["report"]["erros"], 0);
     assert_eq!(
-        value["relatorio"]["detalhes"][0]["escolha"],
+        value["report"]["detalhes"][0]["escolha"],
         "transferir_agora"
     );
     assert_eq!(
-        value["relatorio"]["detalhes"][0]["obtido"],
+        value["report"]["detalhes"][0]["obtido"],
         serde_json::Value::Null
     );
     assert!(
-        value["relatorio"]["detalhes"][0]["reason"]
+        value["report"]["detalhes"][0]["reason"]
             .as_str()
             .unwrap_or_default()
             .contains("below the threshold")
     );
-    assert_eq!(value["relatorio"]["usage"]["entrada"], 60);
-    assert_eq!(value["relatorio"]["usage"]["saida"], 8);
-    assert_eq!(value["relatorio"]["usage"]["total"], 68);
-    assert_eq!(value["relatorio"]["usage"]["informado"], true);
+    assert_eq!(value["report"]["usage"]["entrada"], 60);
+    assert_eq!(value["report"]["usage"]["saida"], 8);
+    assert_eq!(value["report"]["usage"]["total"], 68);
+    assert_eq!(value["report"]["usage"]["informado"], true);
     assert!(!text(&output.stdout).contains(KEY));
 }
 
@@ -310,9 +310,6 @@ fn without_usage_says_not_reported() {
     );
     let value: serde_json::Value =
         serde_json::from_str(&text(&output.stdout)).expect("output is JSON");
-    assert_eq!(value["relatorio"]["usage"]["informado"], false);
-    assert_eq!(
-        value["relatorio"]["usage"]["entrada"],
-        serde_json::Value::Null
-    );
+    assert_eq!(value["report"]["usage"]["informado"], false);
+    assert_eq!(value["report"]["usage"]["entrada"], serde_json::Value::Null);
 }

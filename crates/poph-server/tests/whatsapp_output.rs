@@ -521,7 +521,11 @@ async fn transient_failure_that_never_clears_exhausts_attempts_and_fails() {
     let report = scenario.output.cycle().await.expect("ciclo final");
 
     assert_eq!(report.exhausted, 1, "{report:?}");
-    assert_eq!(scenario.calls(), 8, "depois de esgotar, nada mais sai");
+    assert_eq!(
+        scenario.calls(),
+        8,
+        "after exhausting, nothing else goes out"
+    );
     let after = scenario.state(&item);
     assert_eq!(after.state, OutboxState::Failed);
     assert_eq!(
@@ -815,7 +819,7 @@ async fn failed_send_stores_no_id() {
         vec![(503, json!({"message": "unavailable"}))],
     )
     .await;
-    let deferred_item = deferred.text("tenta depois");
+    let deferred_item = deferred.text("try later");
     let report = deferred.output.cycle().await.expect("ciclo");
     assert_eq!(report.transient_failures, 1, "{report:?}");
     assert_eq!(

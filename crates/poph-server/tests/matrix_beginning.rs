@@ -738,7 +738,7 @@ async fn probe_marks_connected_and_back_to_degraded() {
     assert_eq!(state.matrix_connected(), Some(true));
 
     drop(synapse);
-    wait_until("a sonda marcar degradado depois da queda", || {
+    wait_until("the probe marks degraded after the crash", || {
         !running.connected()
     })
     .await;
@@ -970,8 +970,8 @@ async fn turning_org_off_stops_its_mirror_without_restart() {
         .expect("religa");
     scene
         .scenario
-        .message(scene.org, scene.conversation, "mensagem depois de religar");
-    wait_until("a mensagem nova sair depois de religar", || {
+        .message(scene.org, scene.conversation, "message after restart");
+    wait_until("the new message goes out after restart", || {
         synapse.total_messages() > before
     })
     .await;

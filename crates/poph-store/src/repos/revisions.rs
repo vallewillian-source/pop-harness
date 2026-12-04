@@ -89,9 +89,9 @@ impl Revisions<'_> {
             let revision_id = RevisionId::generate();
             let detail = serde_json::json!({
                 "revisao": number,
-                "revisao_id": revision_id.to_string(),
-                "schema_versao": schema_version,
-                "fonte_sha256": source_sha256,
+                "revision_id": revision_id.to_string(),
+                "schema_version": schema_version,
+                "source_sha256": source_sha256,
             });
             conn.execute(
                 "INSERT INTO audit_log

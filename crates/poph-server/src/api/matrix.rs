@@ -30,7 +30,7 @@ pub struct MatrixStateJson {
     pub connected: Option<bool>,
     #[doc = " What is still missing from the mirror in this org."]
     pub backlog: DelayJson,
-    #[doc = " How many messages are isolated in `matrix_falhas`."]
+    #[doc = " How many messages are isolated in `matrix_failures`."]
     pub pending_failures: u64,
     #[doc = " Short reason of the most recent failure (never customer text), or `null`."]
     pub last_failure: Option<String>,
@@ -54,9 +54,9 @@ pub struct SpaceJson {
     pub department_id: String,
     #[doc = " Department name (the same the space shows), when it still exists."]
     pub department_name: Option<String>,
-    #[doc = " Space id in Synapse (`!…:servidor`)."]
+    #[doc = " Space id in Synapse (`!…:server`)."]
     pub space_room_id: String,
-    #[doc = " Department alias in the module (`#dep_<id>:<servidor>`). In a space linked to one that already"]
+    #[doc = " Department alias in the module (`#dep_<id>:<server>`). In a space linked to one that already"]
     #[doc = " existed, it is the department name for the module — the one who set the alias in Element was the operator."]
     pub alias: String,
     #[doc = " `auto` (the module created it) or `linked` (it already existed in Element)."]

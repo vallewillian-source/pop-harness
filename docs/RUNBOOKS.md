@@ -129,7 +129,7 @@ environment of the real installation's process. Do not confuse it with `/opt/pop
   and run again. `doctor` does not show the value.
 - `doctor` shows `database ... is not SQLite`: **do not run `migrate`**. The file at the
   database path is not a POP Harness database; check the data folder before anything else.
-- Port in use: I did not test the error message. Check with `ss -ltn | grep <port>` and change `porta`
+- Port in use: I did not test the error message. Check with `ss -ltn | grep <port>` and change `port`
   in `poph.toml`.
 
 ### What not to do
@@ -473,12 +473,12 @@ have the key.
 cd pop-harness
 ./target/debug/poph --config /tmp/hr58b-run/a/poph.toml --org clinica-prova agent show atendente-prova --json
 ./target/debug/poph --config /tmp/hr58b-run/a/poph.toml --org clinica-prova agent update atendente-prova \
-  --if-match 1 --offline --jev-json '{"ativo": true, "gates": {"g1": true, "g4": false}}'
+  --if-match 1 --offline --jev-json '{"active": true, "gates": {"g1": true, "g4": false}}'
 ```
 
 - `--if-match` is the version read in `agent show` (the `version` field). If it does not match, the change is refused
   with `version conflict ... expected 2, current 1` (confirmed).
-- `{"ativo": false}` turns off all gates for that agent. Whatever the agent does not declare inherits from the global setting.
+- `{"active": false}` turns off all gates for that agent. Whatever the agent does not declare inherits from the global setting.
 - Returning to `{}` inherits everything from the global setting. **Not tested** going back.
 
 **There is no per-org setting.** What you switch is the whole installation or each agent. To change a whole org, adjust
@@ -596,7 +596,7 @@ calls. This specific case was not tested.
 - **File with a typo:** the reload responds `400` with `invalid_cluster` and the list of problems. The map in use stays
   the previous one. Check with `curl -s http://127.0.0.1:18901/healthz`: the `cluster_map_fingerprint` field does not
   change. Fix the file and reload.
-- **File deleted** (or `POPH_CLUSTER` pointing to a wrong path): the reload responds `200` with `mode: instancia_unica` in the `after` summary (single instance), and the instance starts treating **all** organizations as its own.
+- **File deleted** (or `POPH_CLUSTER` pointing to a wrong path): the reload responds `200` with `mode: single_instance` in the `after` summary (single instance), and the instance starts treating **all** organizations as its own.
   This is dangerous, because it may answer for an org that belongs to another instance. Restore the file and reload; the
   mode goes back to `cluster` and the map fingerprint is the same as before.
 
@@ -623,7 +623,7 @@ The three possible problems, with exit code 1:
   `unreachable — error sending request for url (…/healthz)`.
 - **`divergent map — it uses <fingerprint>`** (divergent map — it uses <fingerprint>): the other one's map is different.
   Shown by editing and reloading only `a`.
-- **`identidade divergente`** (divergent identity): the other one declares itself with a different `instance_id`.
+- **`divergent identity`** (divergent identity): the other one declares itself with a different `instance_id`.
   Not verified in this run.
 
 Without `--remote`, the command only validates the local file. With `--json`, the result comes in a format for scripts.
@@ -685,7 +685,7 @@ between instances was **not** tested.
 ### Not verified in this run
 
 - Instances on different machines and with HTTPS: the verification used two HTTP ports on the same machine.
-- `identidade divergente` in `cluster check --remote`.
+- `divergent identity` in `cluster check --remote`.
 - Reload with an org token (should return `403`): not tested in this run. The `401` without a token was tested.
 - Different secret between instances, and a clock outside the 60 s window: not tested.
 - Forwarded live chat (SSE): covered by the automated test of HR-50b-2, not repeated here.

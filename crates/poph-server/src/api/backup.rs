@@ -230,7 +230,7 @@ fn civil_date(days: i64) -> (i64, u32, u32) {
 }
 
 #[doc = " `POST …/backup/import`: rebuilds the org from the path out of the body file."]
-#[utoipa::path(post, operation_id="backup_import", path="/admin/v1/orgs/{org_id}/backup/import", tag="backup", security(("bearer" = [])), params(("org_id" = String, Path), ("overwrite" = Option<bool>, Query, description = "Allows the import to update rows that already exist in the org (default: `false`, which refuses with `409 import_overwrites` and writes nothing)")), request_body(content = Value, content_type = "application/json", description = "File produced by `GET …/backup` (or `poph backup export`), up to 64 MB"), responses((status = 200, description = "Import report: rows inserted/updated per table, secrets to type again and the index", body = Value), (status = 400, description = "Corrupted file, unknown format or version, or `sobrescrever` that is not a boolean", body = crate::error::ErrorResponse), (status = 401, description = "No token", body = crate::error::ErrorResponse), (status = 403, description = "Org of another token", body = crate::error::ErrorResponse), (status = 404, description = "Destination org not found", body = crate::error::ErrorResponse), (status = 409, description = "`import_overwrites` (it would update existing rows without `sobrescrever=true`), natural key conflict or library file without content on disk; nothing was written", body = crate::error::ErrorResponse), (status = 413, description = "File above the limit", body = crate::error::ErrorResponse)))]
+#[utoipa::path(post, operation_id="backup_import", path="/admin/v1/orgs/{org_id}/backup/import", tag="backup", security(("bearer" = [])), params(("org_id" = String, Path), ("overwrite" = Option<bool>, Query, description = "Allows the import to update rows that already exist in the org (default: `false`, which refuses with `409 import_overwrites` and writes nothing)")), request_body(content = Value, content_type = "application/json", description = "File produced by `GET …/backup` (or `poph backup export`), up to 64 MB"), responses((status = 200, description = "Import report: rows inserted/updated per table, secrets to type again and the index", body = Value), (status = 400, description = "Corrupted file, unknown format or version, or `overwrite` that is not a boolean", body = crate::error::ErrorResponse), (status = 401, description = "No token", body = crate::error::ErrorResponse), (status = 403, description = "Org of another token", body = crate::error::ErrorResponse), (status = 404, description = "Destination org not found", body = crate::error::ErrorResponse), (status = 409, description = "`import_overwrites` (it would update existing rows without `overwrite=true`), natural key conflict or library file without content on disk; nothing was written", body = crate::error::ErrorResponse), (status = 413, description = "File above the limit", body = crate::error::ErrorResponse)))]
 pub async fn import(
     State(e): State<ServerState>,
     ident: Identity,
@@ -409,7 +409,7 @@ fn overwrites_import(update: &ImportUpdates) -> ApiError {
         StatusCode::CONFLICT,
         "import_overwrites",
         format!(
-            "the import would update {} existing row(s) in this org; nothing was written. Repeat with `sobrescrever=true` to allow it",
+            "the import would update {} existing row(s) in this org; nothing was written. Repeat with `overwrite=true` to allow it",
             update.total
         ),
     )

@@ -132,7 +132,7 @@ impl Scenario {
         let actors = Actors::new(
             Arc::new(NoProcess),
             ActorOptions {
-                ociosidade: Duration::from_secs(60),
+                idleness: Duration::from_secs(60),
                 queue_by_conversation: 8,
                 max_actors: 8,
             },

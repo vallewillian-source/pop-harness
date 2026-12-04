@@ -19,10 +19,11 @@ and stay untouched, as does `console/src/i18n/pt-BR/`.
 
 ## Status
 
-As of this dictionary: 2,393 rows, 1,048 of them renaming and 1,345 keeping the name, across the 18 classes
+As of this dictionary: 2,510 rows, 1,048 of them renaming and 1,462 keeping the name, across the 18 classes
 below. `python3 scripts/english-names.py --validate` exits 0 with 0 unresolved sources. EN-25 added the 291
-rows of the names that became English in the residual rename, so every published name the tree now carries has
-a row that keeps it.
+rows of the names that became English in the residual rename, and EN-23 added the rows that keep the values
+that come from outside (the Jev wire values and format, the tool names, the Matrix event types, the stored
+codes and the frozen test fixtures), so every name the tree carries has a row.
 
 ## The four columns
 
@@ -46,7 +47,7 @@ The shape column is the rule `--validate` enforces with a regular expression; `s
 
 | Class | What it names | Shape | Rows | Renamed | Wave |
 |---|---|---|---|---|---|
-| `term` | A word, or a word of a published name the allowlist keeps whole | `[A-Za-z_$][A-Za-z0-9_$]*` | 174 | 58 | 1 |
+| `term` | A word, or a word of a published name the allowlist keeps whole | `[A-Za-z_$][A-Za-z0-9_$]*` | 338 | 58 | 1 |
 | `identifier` | An OpenAPI schema object, including the generated `ListJson_*` components | `[A-Za-z_$][A-Za-z0-9_$]*` | 106 | 44 | 1 |
 | `tracing_key` | A `tracing::…!(key = …)` field | `snake_case` | 76 | 5 | 1 |
 | `table` | A SQLite table | `snake_case` | 55 | 12 | 2 |
@@ -55,15 +56,15 @@ The shape column is the rule `--validate` enforces with a regular expression; `s
 | `trigger` | A SQLite trigger | `snake_case` | 7 | 2 | 2 |
 | `route` | An HTTP route, with `{placeholders}` | `^/…$` | 92 | 7 | 3 |
 | `operation_id` | An OpenAPI `operationId` | `snake_case` | 213 | 86 | 3 |
-| `json_field` | A JSON field of the HTTP API, of the plugin protocol or of the backup format | `snake_case` | 205 | 120 | 3 |
+| `json_field` | A JSON field of the HTTP API, of the plugin protocol or of the backup format | `snake_case` | 240 | 139 | 3 |
 | `error_code` | A published error code | `snake_case` | 39 | 39 | 3 |
-| `cli_command` | A clap command path, and a binary shipped by the project | `kebab-case`, words separated by one space | 110 | 18 | 4 |
-| `cli_flag` | A clap long or short flag | `--kebab-case` | 76 | 17 | 4 |
-| `env_var` | A `POPH_*` variable read from the environment | `UPPER_SNAKE` | 49 | 28 | 4 |
-| `config_key` | A `poph.toml` key, dotted | `snake_case` with `.` between sections | 69 | 47 | 4 |
-| `metric` | A `poph_*` metric name | `snake_case` | 37 | 34 | 4 |
-| `flow_keyword` | A word of the flow language, a keyword argument of a declaration, or an IR key | `[A-Za-z_][A-Za-z0-9_]*` | 128 | 103 | 5 |
-| `file_path` | A repository file whose path carries Portuguese | repository-relative path | 349 | 339 | 6 |
+| `cli_command` | A clap command path, and a binary shipped by the project | `kebab-case`, words separated by one space | 127 | 18 | 4 |
+| `cli_flag` | A clap long or short flag | `--kebab-case` | 89 | 17 | 4 |
+| `env_var` | A `POPH_*` variable read from the environment | `UPPER_SNAKE` | 77 | 28 | 4 |
+| `config_key` | A `poph.toml` key, dotted | `snake_case` with `.` between sections | 112 | 47 | 4 |
+| `metric` | A `poph_*` metric name | `snake_case` | 71 | 34 | 4 |
+| `flow_keyword` | A word of the flow language, a keyword argument of a declaration, or an IR key | `[A-Za-z_][A-Za-z0-9_]*` | 199 | 104 | 5 |
+| `file_path` | A repository file whose path carries Portuguese | repository-relative path | 361 | 339 | 6 |
 
 The two binary names (`poph-extractor`, `plugin-fixture`) are `cli_command` rows, because a wave changes
 them the way it changes the command path.

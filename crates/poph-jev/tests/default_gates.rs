@@ -40,7 +40,7 @@ fn agent_can_disable_g8_without_touching_g3_or_g5() {
 
 #[test]
 fn active_false_disables_all_agent_gates() {
-    assert_eq!(effective_gates(r#"{"ativo": false}"#), JevGates::default());
+    assert_eq!(effective_gates(r#"{"active": false}"#), JevGates::default());
 }
 
 #[test]

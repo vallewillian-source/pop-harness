@@ -98,7 +98,7 @@ mod tests {
     }
 
     fn registration() -> Providers {
-        let default = ResolvedProvider::new("antigravity2api", fake("padrao"), "modelo-padrao");
+        let default = ResolvedProvider::new("antigravity2api", fake("default"), "default-model");
         let mut named = BTreeMap::new();
         named.insert(
             "openai".to_owned(),
@@ -113,7 +113,7 @@ mod tests {
         for choice in ["", "  ", "antigravity2api", "openai_compativel"] {
             let resolvido = provider.resolver(choice).expect("resolves to the default");
             assert_eq!(resolvido.name(), "antigravity2api");
-            assert_eq!(resolvido.model(), "modelo-padrao");
+            assert_eq!(resolvido.model(), "default-model");
         }
     }
 

@@ -727,8 +727,8 @@ async fn jev_failure_reserve_starts_allowed_and_refuses_not_released() {
     )));
     let (engine, provider) = c.engine(
         vec![
-            call("fluxo_iniciar", json!({"fluxo_id":"triagem_suporte"})),
-            call("fluxo_iniciar", json!({"fluxo_id":"schedule_visit"})),
+            call("fluxo_iniciar", json!({"flow_id":"triagem_suporte"})),
+            call("fluxo_iniciar", json!({"flow_id":"schedule_visit"})),
             text("Certo."),
         ],
         Some(jev_engine(jev)),

@@ -757,7 +757,7 @@ fn audit_matches_what_was_deleted() {
     let detail = &audit[0];
     assert_eq!(detail["simulacao"], false);
     assert_eq!(detail["mensagens"], database.messages);
-    assert_eq!(detail["anexos"], database.attachments);
+    assert_eq!(detail["attachments"], database.attachments);
     assert_eq!(detail["turnos"], database.turns);
     assert_eq!(detail["inbox"], database.inbox);
     assert_eq!(detail["outbox"], database.outbox);

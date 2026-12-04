@@ -105,7 +105,7 @@ describe("readTurnJev", () => {
                 "confidence": 0.81,
                 regenerou: true,
                 "second_choice": "aprovada",
-                "resposta_segura": false,
+                "response_safe": false,
             },
         });
 

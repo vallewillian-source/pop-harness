@@ -97,7 +97,7 @@ fn items_with_active_agents(
 }
 
 #[doc = " List of orgs. Without `?cluster=true` it is the same usual response (`items` + `next_cursor`);"]
-#[doc = " with the parameter, `instancias` sums the state of each instance of the map and each item brings its"]
+#[doc = " with the parameter, `instances` sums the state of each instance of the map and each item brings its"]
 #[doc = " instance in `instance`."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[schema(as = OrgsListJson)]
@@ -209,10 +209,10 @@ const PAGE_OF_LIST_REMOTE: u32 = 20;
     params(
         ("limit" = Option<u32>, Query, description = "Records per page (1 to 200, default 50); ignored with `cluster=true`"),
         ("cursor" = Option<String>, Query, description = "Last id of the previous page; ignored with `cluster=true`"),
-        ("cluster" = Option<bool>, Query, description = "With `true`, sums the orgs of the other instances of the map (global token) and returns the state of each instance in `instancias`; an instance that is down appears as `unreachable` without taking the list down")
+        ("cluster" = Option<bool>, Query, description = "With `true`, sums the orgs of the other instances of the map (global token) and returns the state of each instance in `instances`; an instance that is down appears as `unreachable` without taking the list down")
     ),
     responses(
-        (status = 200, description = "Page of orgs. Each item brings `agents_active_count` (agents with `status = active`, `0` when there is none), in both forms of the listing. With `cluster=true`, `items` brings all the orgs of the cluster (each one with `instance`) and `instancias` brings the state of each instance; without the parameter it is the usual page", body = ListJson<OrgJson>),
+        (status = 200, description = "Page of orgs. Each item brings `agents_active_count` (agents with `status = active`, `0` when there is none), in both forms of the listing. With `cluster=true`, `items` brings all the orgs of the cluster (each one with `instance`) and `instances` brings the state of each instance; without the parameter it is the usual page", body = ListJson<OrgJson>),
         (status = 401, description = "Missing or invalid token", body = crate::error::ErrorResponse)
     )
 )]

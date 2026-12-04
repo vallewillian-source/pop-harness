@@ -199,7 +199,7 @@ pub async fn receive(
     };
     let decision = interpret(channel.integration, &value, &policy);
     match decision {
-        Decision::Ignored(_) => Ok(Json(json!({"received": true, "effect": "nenhum"}))),
+        Decision::Ignored(_) => Ok(Json(json!({"received": true, "effect": "none"}))),
         Decision::State(event) => receive_state(&state, &channel, &event),
         Decision::Inbound(inbound) => receive_inbound(&state, &channel, inbound).await,
     }
@@ -211,7 +211,7 @@ fn receive_state(
     event: &StateEvent,
 ) -> Result<Json<Value>, ApiError> {
     let Some(text) = state_label(event) else {
-        return Ok(Json(json!({"received": true, "effect": "nenhum"})));
+        return Ok(Json(json!({"received": true, "effect": "none"})));
     };
     let updated = state
         .store
@@ -224,7 +224,7 @@ fn receive_state(
             "state received for an integration that does not exist in this org; nothing was created"
         );
         return Ok(Json(
-            json!({"received": true, "effect": "integracao_inexistente"}),
+            json!({"received": true, "effect": "integration_missing"}),
         ));
     }
     tracing::info!(
@@ -234,7 +234,7 @@ fn receive_state(
         state = text,
         "WhatsApp connection state updated"
     );
-    Ok(Json(json!({"received": true, "effect": "estado"})))
+    Ok(Json(json!({"received": true, "effect": "state"})))
 }
 
 fn state_label(event: &StateEvent) -> Option<&'static str> {
@@ -358,7 +358,7 @@ fn receive_from_device(
             instance = %channel.instance,
             "echo of our own sending discarded"
         );
-        return Ok(Json(json!({"received": true, "effect": "eco"})));
+        return Ok(Json(json!({"received": true, "effect": "echo"})));
     }
 
     let integration = webhook_integration(state, channel)?;

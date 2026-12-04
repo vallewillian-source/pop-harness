@@ -936,7 +936,7 @@ async fn agent_with_active_false_not_query_judge_nor_g3() {
             scenario.agent,
             current.version,
             poph_store::AgentChange {
-                jev_json: Some(r#"{"ativo": false}"#.to_owned()),
+                jev_json: Some(r#"{"active": false}"#.to_owned()),
                 ..poph_store::AgentChange::default()
             },
         )
@@ -959,7 +959,7 @@ async fn agent_with_active_false_not_query_judge_nor_g3() {
             .jev
             .as_ref()
             .is_none_or(|jev| jev.decisions.is_empty()),
-        "an agent with ativo=false receives no decision from the Jev"
+        "an agent with active=false receives no decision from the Jev"
     );
     let requests = provider.received();
     assert!(text_prompt(&requests[0]).contains(TEXT_CHUNK));

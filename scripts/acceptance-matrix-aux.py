@@ -778,10 +778,10 @@ def prepare_expiry(db, days):
     cutoff = int(time.time() * 1000) - int(days) * 86_400_000 - 60_000
     con = sqlite3.connect(db)
     lines = con.execute(
-        "select count(*) from matrix_midia where redacted_at is null or deleted_at is null"
+        "select count(*) from matrix_media where redacted_at is null or deleted_at is null"
     ).fetchone()[0]
     con.execute(
-        "update matrix_midia set sent_at=?, updated_at=? where redacted_at is null or deleted_at is null",
+        "update matrix_media set sent_at=?, updated_at=? where redacted_at is null or deleted_at is null",
         (cutoff, int(time.time() * 1000)),
     )
     con.commit()
@@ -795,7 +795,7 @@ def expiry_state(db):
     try:
         lines = con.execute(
             "select id, event_id, mxc, kind, name, sent_at, redacted_at, deleted_at,"
-            " attempts, next_attempt_at, coalesce(last_error,'') from matrix_midia order by sent_at"
+            " attempts, next_attempt_at, coalesce(last_error,'') from matrix_media order by sent_at"
         ).fetchall()
     except sqlite3.OperationalError as error:
         print(json.dumps({"erro": str(error)}))

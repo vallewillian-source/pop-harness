@@ -17,7 +17,7 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn folga(&self) -> u64 {
+    pub fn slack(&self) -> u64 {
         self.budget.saturating_sub(self.tokens_estimate)
     }
 }
