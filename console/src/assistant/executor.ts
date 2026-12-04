@@ -308,7 +308,7 @@ export class ActionExecutor {
         const element = affordance.element;
         const text = tip && tip.length > 0 ? tip : translate("assistant.actingTip");
         if (element) {
-            element.classList.add("poph-assistant-ring");
+            this.ring(element);
             element.classList.add("poph-assistant-highlight");
             element.setAttribute("data-assistant-tip", text);
         }

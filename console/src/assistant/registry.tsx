@@ -63,6 +63,44 @@ function normalize(affordance: Affordance): Affordance {
     };
 }
 
+function sameArray(left?: string[], right?: string[]): boolean {
+    if (left === right) return true;
+    if (!left || !right) return false;
+    return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+function sameCommit(left?: AffordanceCommit, right?: AffordanceCommit): boolean {
+    if (left === right) return true;
+    if (!left || !right) return false;
+    return (
+        left.risk === right.risk &&
+        left.destructive === right.destructive &&
+        left.onCommit === right.onCommit
+    );
+}
+
+function sameAffordance(left: Affordance, right: Affordance): boolean {
+    return (
+        left.id === right.id &&
+        left.kind === right.kind &&
+        left.label === right.label &&
+        Object.is(left.value, right.value) &&
+        sameArray(left.options, right.options) &&
+        left.enabled === right.enabled &&
+        left.visible === right.visible &&
+        left.active === right.active &&
+        left.dirty === right.dirty &&
+        left.total === right.total &&
+        sameArray(left.items, right.items) &&
+        left.element === right.element &&
+        sameCommit(left.commit, right.commit) &&
+        left.summary === right.summary &&
+        left.onFocus === right.onFocus &&
+        left.onChange === right.onChange &&
+        left.onClick === right.onClick
+    );
+}
+
 export class AffordanceRegistry {
     private readonly entries = new Map<string, Affordance>();
     private readonly owners = new Map<string, symbol>();
@@ -82,7 +120,9 @@ export class AffordanceRegistry {
     update(id: string, patch: Partial<Affordance>): void {
         const current = this.entries.get(id);
         if (!current) return;
-        this.entries.set(id, normalize({ ...current, ...patch, id }));
+        const next = normalize({ ...current, ...patch, id });
+        if (sameAffordance(current, next)) return;
+        this.entries.set(id, next);
         this.emit();
     }
 
