@@ -253,6 +253,8 @@ MANUAL_ENTRIES = (
     ("name", "agente", "old stored value quoted in the migration history"),
     ("name", "aberta_em", "old stored column name quoted in the migration history"),
     ("name", "fim_arquivo_nao_confiavel", "marker of the frozen document fixture"),
+    ("name", "return_param", "published [ui] configuration key (HUI-01)"),
+    ("name", "token_param", "published [ui] configuration key (HUI-01)"),
 )
 
 PLURAL_ES = ("r", "z", "s")
