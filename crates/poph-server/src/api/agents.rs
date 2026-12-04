@@ -53,7 +53,7 @@ pub struct AgentData {
 fn agent_json(a: &Agent) -> Value {
     json!({"id":a.id.to_string(),"org_id":a.org_id.to_string(),"name":a.name,"slug":a.slug,
         "description":a.description,"status":a.status.as_text(),"opens_turn":a.can_open_turn(),
-        "agent_type":a.agent_type,"category":a.category,"default_department_id":a.default_department.map(|v|v.to_string()),
+        "kind":a.kind,"agent_type":a.agent_type,"category":a.category,"default_department_id":a.default_department.map(|v|v.to_string()),
         "human_handoff_enabled":a.handoff_active,"human_handoff_department_id":a.handoff_department.map(|v|v.to_string()),
         "provider":a.provider,"model":a.model,"temperature":a.temperature,"max_output_tokens":a.max_output_tokens,
         "max_context_messages":a.max_context_messages,"max_context_tokens":a.max_context_tokens,
@@ -109,7 +109,7 @@ pub async fn list(
     let items: Vec<_> = e
         .store
         .agents()
-        .list(org, page)?
+        .list_customer(org, page)?
         .iter()
         .map(agent_json)
         .collect();

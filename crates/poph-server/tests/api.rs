@@ -1743,6 +1743,27 @@ async fn all_openapi_writes_require_audit_coverage() {
             "post",
             "/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/reopen",
         ),
+        ("post", "/admin/v1/orgs/{org_id}/assistant/threads"),
+        (
+            "patch",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}",
+        ),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/messages",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/cancel",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/ui-results",
+        ),
         ("post", "/admin/v1/orgs/{org_id}/knowledge"),
         ("patch", "/admin/v1/orgs/{org_id}/knowledge/{group_id}"),
         ("delete", "/admin/v1/orgs/{org_id}/knowledge/{group_id}"),
@@ -3569,6 +3590,32 @@ async fn org_isolation_covers_all_published_operations() {
         (
             "get",
             "/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content",
+        ),
+        ("get", "/admin/v1/orgs/{org_id}/assistant/threads"),
+        ("post", "/admin/v1/orgs/{org_id}/assistant/threads"),
+        (
+            "get",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}",
+        ),
+        (
+            "patch",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}",
+        ),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/messages",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/cancel",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/ui-results",
         ),
         (
             "post",

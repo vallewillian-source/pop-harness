@@ -10,6 +10,7 @@
         "description": "Support agent",
         "status": "active",
         "opens_turn": true,
+        "kind": "customer",
         "agent_type": "custom",
         "category": "generic",
         "default_department_id": "<uuid>",

@@ -254,6 +254,10 @@ impl Store {
         Agents(self)
     }
 
+    pub fn assistant(&self) -> Assistant<'_> {
+        Assistant(self)
+    }
+
     pub fn instructions(&self) -> InstructionsRepo<'_> {
         InstructionsRepo(self)
     }

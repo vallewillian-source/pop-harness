@@ -35,6 +35,8 @@ pub struct HarnessConfig {
     pub auth: AuthConfig,
     pub site_chat: SiteChatConfig,
     pub adapter_chat: AdapterChatConfig,
+    #[serde(default, skip_serializing_if = "AssistantConfig::is_default")]
+    pub assistant: AssistantConfig,
     #[serde(default, skip_serializing_if = "UiConfig::is_default")]
     pub ui: UiConfig,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -131,6 +133,49 @@ impl Default for AdapterChatConfig {
         Self {
             max_text_bytes: 16 * 1024,
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AssistantConfig {
+    pub enabled: bool,
+    pub model: Option<String>,
+    pub instructions_file: Option<PathBuf>,
+    pub knowledge_base: Option<String>,
+    pub call_limit: u32,
+    pub call_timeout_ms: u64,
+    pub reauth_max_age_s: u64,
+    pub token_budget: u32,
+}
+
+impl Default for AssistantConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            model: None,
+            instructions_file: None,
+            knowledge_base: None,
+            call_limit: 12,
+            call_timeout_ms: 10_000,
+            reauth_max_age_s: 300,
+            token_budget: 800,
+        }
+    }
+}
+
+impl AssistantConfig {
+    pub fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+
+    pub fn model_or_default(&self, llm: &LlmConfig) -> String {
+        self.model
+            .as_deref()
+            .map(str::trim)
+            .filter(|model| !model.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| llm.model.clone())
     }
 }
 
@@ -714,6 +759,7 @@ impl HarnessConfig {
         validate_turn(&self.turn)?;
         validate_admin(&self.admin)?;
         validate_auth(&self.auth, &self.admin)?;
+        validate_assistant(&self.assistant)?;
         validate_ui(&self.ui)?;
         if !(1..=256 * 1024).contains(&self.site_chat.max_text_bytes) {
             return Err(DomainError::Validation {
@@ -1179,6 +1225,34 @@ fn valid_claim_name(claim: &str) -> bool {
         && claim
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+fn validate_assistant(assistant: &AssistantConfig) -> DomainResult<()> {
+    if assistant.call_limit == 0 || assistant.call_limit > 100 {
+        return Err(invalid(
+            "assistant.call_limit",
+            "inform a value from 1 to 100 client calls per turn",
+        ));
+    }
+    if !(100..=120_000).contains(&assistant.call_timeout_ms) {
+        return Err(invalid(
+            "assistant.call_timeout_ms",
+            "inform a timeout from 100 to 120000 milliseconds",
+        ));
+    }
+    if assistant.reauth_max_age_s == 0 || assistant.reauth_max_age_s > 86_400 {
+        return Err(invalid(
+            "assistant.reauth_max_age_s",
+            "inform a reauthentication window from 1 to 86400 seconds",
+        ));
+    }
+    if assistant.token_budget == 0 || assistant.token_budget > 100_000 {
+        return Err(invalid(
+            "assistant.token_budget",
+            "inform a token budget from 1 to 100000",
+        ));
+    }
+    Ok(())
 }
 
 fn validate_ui(ui: &UiConfig) -> DomainResult<()> {
