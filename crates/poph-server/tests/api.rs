@@ -1656,6 +1656,15 @@ const INBOX_ROUTES_AWAITING_DOCS: &[(&str, &str)] = &[
         "post",
         "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/read",
     ),
+    (
+        "post",
+        "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/assign",
+    ),
+    ("get", "/admin/v1/orgs/{org_id}/members"),
+    (
+        "put",
+        "/admin/v1/orgs/{org_id}/departments/{department_id}/members",
+    ),
     ("post", "/admin/v1/orgs/{org_id}/internal-conversations"),
     ("get", "/admin/v1/orgs/{org_id}/internal-conversations"),
     (
@@ -1811,6 +1820,14 @@ async fn all_openapi_writes_require_audit_coverage() {
         (
             "post",
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/handback",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/assign",
+        ),
+        (
+            "put",
+            "/admin/v1/orgs/{org_id}/departments/{department_id}/members",
         ),
         ("post", "/admin/v1/orgs/{org_id}/backup/import"),
         ("put", "/admin/v1/orgs/{org_id}/matrix"),
@@ -3604,6 +3621,10 @@ async fn org_isolation_covers_all_published_operations() {
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/read",
         ),
         (
+            "post",
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/assign",
+        ),
+        (
             "get",
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/turns",
         ),
@@ -3637,6 +3658,10 @@ async fn org_isolation_covers_all_published_operations() {
         ("post", "/admin/v1/orgs/{org_id}/departments"),
         ("get", "/admin/v1/orgs/{org_id}/departments/{department_id}"),
         (
+            "put",
+            "/admin/v1/orgs/{org_id}/departments/{department_id}/members",
+        ),
+        (
             "delete",
             "/admin/v1/orgs/{org_id}/departments/{department_id}",
         ),
@@ -3644,6 +3669,7 @@ async fn org_isolation_covers_all_published_operations() {
             "patch",
             "/admin/v1/orgs/{org_id}/departments/{department_id}",
         ),
+        ("get", "/admin/v1/orgs/{org_id}/members"),
         ("get", "/admin/v1/orgs/{org_id}/events"),
         ("get", "/admin/v1/orgs/{org_id}/knowledge"),
         ("post", "/admin/v1/orgs/{org_id}/knowledge"),
