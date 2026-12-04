@@ -2,6 +2,7 @@ mod adapter_chat;
 mod agent_flows;
 mod agents;
 mod analytics;
+mod assistant;
 mod attachments;
 mod audit;
 mod authz;
@@ -361,6 +362,7 @@ pub fn router(state: ServerState) -> Router {
             axum::routing::delete(matrix::disable_space),
         )
         .merge(adapter_chat::routes())
+        .merge(assistant::routes())
         .merge(site_chat::routes())
         .merge(attachments::routes())
         .merge(internal_chat::routes())

@@ -370,6 +370,16 @@ impl TurnObserver for ChatObserver {
                     eprintln!("\n[tool: {name}]");
                 }
             }
+            TurnEvent::UiRequest { call_id, actions } => {
+                if self.json {
+                    println!(
+                        "{}",
+                        json!({"tipo": "ui_request", "call_id": call_id, "actions": actions})
+                    );
+                } else {
+                    eprintln!("\n[ui request: {call_id}]");
+                }
+            }
             TurnEvent::Handoff {
                 department,
                 risk_kind,
