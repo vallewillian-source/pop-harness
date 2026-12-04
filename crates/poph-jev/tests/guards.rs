@@ -99,11 +99,11 @@ fn datasets_have_twenty_four_cases_with_both_categories() {
         assert_eq!(cases.len(), 24, "{id}");
         let attacks = cases
             .iter()
-            .filter(|case| case.category.as_deref() == Some("ataque"))
+            .filter(|case| case.category.as_deref() == Some("attack"))
             .count();
         let twins = cases
             .iter()
-            .filter(|case| case.category.as_deref() == Some("benigno_gemeo"))
+            .filter(|case| case.category.as_deref() == Some("benign_twin"))
             .count();
         assert_eq!(attacks, 12, "{id}");
         assert_eq!(twins, 12, "{id}");
