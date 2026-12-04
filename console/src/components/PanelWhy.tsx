@@ -343,7 +343,7 @@ function SectionRecovered({ recovered }: { recovered: TurnRetrieved }) {
                             <h4 className="poph-why__subtitle">{t("testChat.subheadingKnowledge")}</h4>
                             <ul className="poph-why__list">
                                 {recovered.excerpts.map((passage, index) => (
-                                    <li key={`${passage.item ?? "trecho"}-${index}`} className="poph-why__item">
+                                    <li key={`${passage.item ?? "passage"}-${index}`} className="poph-why__item">
                                         <strong>{passage.title}</strong>
                                         <span className="poph-why__meta">
                                             {t("testChat.snippetMeta", {
@@ -451,14 +451,14 @@ function SectionTools({
 
 function CallTool({ call }: { call: ToolCall }) {
     const { translate: t, formatNumber } = useI18n();
-    const refused = call.state === "recusada";
+    const refused = call.state === "refused";
     const stateLabel =
-        call.state === "executada"
+        call.state === "executed"
             ? t("testChat.toolStateExecuted")
             : refused
               ? t("testChat.toolStateRejected")
               : t("testChat.toolStateUnrecorded");
-    const tone = call.state === "executada" ? "success" : refused ? "attention" : "muted";
+    const tone = call.state === "executed" ? "success" : refused ? "attention" : "muted";
     const round =
         call.round === null
             ? t("testChat.roundUnrecorded")

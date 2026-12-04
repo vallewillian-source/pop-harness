@@ -58,7 +58,7 @@ impl ImportParameters {
 }
 
 #[doc = " `GET …/backup`: returns the org snapshot file."]
-#[utoipa::path(get, operation_id="backup_export", path="/admin/v1/orgs/{org_id}/backup", tag="backup", security(("bearer" = [])), params(("org_id" = String, Path), ("with_conversations" = Option<bool>, Query, description = "Includes conversations, messages, turns, both queues and the carts (default: `false`)")), responses((status = 200, description = "The org backup file (JSON in the `poph-backup-org` format, version 1), as an attachment. An integration secret goes out only with the mask and the field name; a blob path does not go out", body = Value, content_type = "application/json"), (status = 400, description = "invalid `com_conversas`", body = crate::error::ErrorResponse), (status = 401, description = "No token", body = crate::error::ErrorResponse), (status = 403, description = "Org of another token", body = crate::error::ErrorResponse), (status = 404, description = "Org not found", body = crate::error::ErrorResponse), (status = 409, description = "Library file without content on disk", body = crate::error::ErrorResponse)))]
+#[utoipa::path(get, operation_id="backup_export", path="/admin/v1/orgs/{org_id}/backup", tag="backup", security(("bearer" = [])), params(("org_id" = String, Path), ("with_conversations" = Option<bool>, Query, description = "Includes conversations, messages, turns, both queues and the carts (default: `false`)")), responses((status = 200, description = "The org backup file (JSON in the `poph-backup-org` format, version 1), as an attachment. An integration secret goes out only with the mask and the field name; a blob path does not go out", body = Value, content_type = "application/json"), (status = 400, description = "invalid `with_conversations`", body = crate::error::ErrorResponse), (status = 401, description = "No token", body = crate::error::ErrorResponse), (status = 403, description = "Org of another token", body = crate::error::ErrorResponse), (status = 404, description = "Org not found", body = crate::error::ErrorResponse), (status = 409, description = "Library file without content on disk", body = crate::error::ErrorResponse)))]
 pub async fn export(
     State(e): State<ServerState>,
     ident: Identity,
@@ -343,7 +343,7 @@ fn file_large() -> ApiError {
         StatusCode::PAYLOAD_TOO_LARGE,
         "payload_too_large",
         format!(
-            "the file passes the {} MB per-request limit; export without the conversations (or with `com_conversas=false`) or import into an installation with the smaller file",
+            "the file passes the {} MB per-request limit; export without the conversations (or with `with_conversations=false`) or import into an installation with the smaller file",
             LIMIT_IMPORT_BYTES / (1024 * 1024)
         ),
     )

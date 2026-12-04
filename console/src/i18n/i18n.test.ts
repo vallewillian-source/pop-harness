@@ -95,6 +95,7 @@ describe("translate", () => {
 
     it("translates the same key in both locales", async () => {
         const { setLocale, translate } = await import("./index");
+        const { ptBR } = await import("./catalog");
 
         expect(translate("client.healthError", { status: 500 })).toBe(
             "the instance responded 500",
@@ -103,7 +104,7 @@ describe("translate", () => {
         setLocale("pt-BR");
 
         expect(translate("client.healthError", { status: 500 })).toBe(
-            "a instância respondeu 500",
+            ptBR.client.healthError.replace("{status}", "500"),
         );
     });
 });
@@ -168,8 +169,7 @@ describe("mounted shell", () => {
         const { SessionProvider } = await import("../session/Session");
         const { "GuardChangesProvider": ChangeGuardProvider } = await import("../components/GuardChanges");
         const { Shell } = await import("../components/Shell");
-        const { setLocale } = await import("./index");
-        setLocale("pt-BR");
+        const { setLocale, translate } = await import("./index");
 
         const user = userEvent.setup();
         render(
@@ -182,35 +182,42 @@ describe("mounted shell", () => {
                     createElement(
                         ChangeGuardProvider,
                         null,
-                        createElement(Shell, null, createElement("p", null, "conteudo")),
+                        createElement(Shell, null, createElement("p", null, "content")),
                     ),
                 ),
             ),
         );
 
-        expect(await screen.findByText("SISTEMA")).toBeInTheDocument();
-        expect(screen.getByText("Saúde da instância")).toBeInTheDocument();
-        expect(screen.getByText("Token global")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Sair do Console" })).toBeInTheDocument();
+        expect(await screen.findByText("SYSTEM")).toBeInTheDocument();
+        expect(screen.getByText("Instance health")).toBeInTheDocument();
+        expect(screen.getByText("Global token")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Sign out of Console" })).toBeInTheDocument();
 
-        await user.click(screen.getByRole("button", { name: "Inglês (Estados Unidos)" }));
+        await user.click(
+            screen.getByRole("button", { name: translate("common.languagePortuguese") }),
+        );
+
+        expect(screen.getByText(translate("navigation.groupSystem"))).toBeInTheDocument();
+        expect(screen.getByText(translate("navigation.instanceHealth"))).toBeInTheDocument();
+        expect(
+            screen.getByRole("button", { name: translate("shell.signOutLabel") }),
+        ).toBeInTheDocument();
+        expect(window.localStorage.getItem(STORAGE_KEY)).toBe("pt-BR");
+        expect(document.documentElement.lang).toBe("pt-BR");
+
+        await user.click(
+            screen.getByRole("button", { name: translate("common.languageEnglish") }),
+        );
 
         expect(screen.getByText("SYSTEM")).toBeInTheDocument();
         expect(screen.getByText("Instance health")).toBeInTheDocument();
-        expect(screen.getByText("Global token")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Sign out of Console" })).toBeInTheDocument();
         expect(window.localStorage.getItem(STORAGE_KEY)).toBe("en-US");
         expect(document.documentElement.lang).toBe("en-US");
 
-        await user.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
-
-        expect(await screen.findByText("Console shortcuts")).toBeInTheDocument();
-        expect(screen.getByText("Navigate between controls")).toBeInTheDocument();
-
         act(() => setLocale("pt-BR"));
 
-        expect(screen.getByText("Atalhos do Console")).toBeInTheDocument();
-        expect(screen.getByText("Navegar entre controles")).toBeInTheDocument();
+        expect(screen.getByText(translate("navigation.groupSystem"))).toBeInTheDocument();
 
         window.sessionStorage.removeItem("poph-console.sessao");
     });

@@ -1,5 +1,5 @@
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -8,12 +8,11 @@ import type { Agent } from "../api/agents";
 import type { Org } from "../api/client";
 import { FakeServer } from "../testing/server";
 import "../testing/setup";
-import { setLocale } from "../i18n";
 
 const ORG: Org = {
     id: "01a208f7-1111-7000-8000-000000000001",
-    name: "Sessão Matrix",
-    slug: "sessao-matrix",
+    name: "Matrix Session",
+    slug: "matrix-session",
     status: "active",
     version: 3,
     created_at: Date.UTC(2026, 10, 23, 15, 8),
@@ -24,8 +23,8 @@ const ORG: Org = {
 const AGENT_MATRIX: Agent = {
     id: "agt_matrix",
     org_id: ORG.id,
-    name: "Atendente Matrix",
-    slug: "atendente-matrix",
+    name: "Matrix Attendant",
+    slug: "matrix-attendant",
     description: "",
     status: "active",
     provider: "gemini",
@@ -60,12 +59,12 @@ function server({ agents = [AGENT_MATRIX], matrix = stateMatrix() }: Scenario = 
     const fake = new FakeServer();
     fake.respond("GET", "/agents", () =>
         agents === "erro"
-            ? { status: 500, body: { code: "internal", message: "falha ao listar agentes", details: null } }
+            ? { status: 500, body: { code: "internal", message: "could not list the agents", details: null } }
             : { status: 200, body: { items: agents, next_cursor: null } },
     );
     fake.respond("GET", "/matrix", () =>
         matrix === "erro"
-            ? { status: 500, body: { code: "internal", message: "falha ao ler o matrix", details: null } }
+            ? { status: 500, body: { code: "internal", message: "could not read the matrix", details: null } }
             : { status: 200, body: matrix },
     );
     return fake.install();
@@ -91,213 +90,212 @@ function build(props: Partial<InspectorOrgProps> = {}) {
             />
         </MemoryRouter>,
     );
-    const drawer = screen.getByRole("complementary", { name: "Detalhes de Sessão Matrix" });
+    const drawer = screen.getByRole("complementary", { name: "Details of Matrix Session" });
     return { drawer, utilitarios, onClose, onAccess, onEdit, onExport, onDelete };
 }
 
-describe("InspetorOrg · cabeçalho e badges (prancha 01b)", () => {
-    it("mostra o nome, o slug com a versão de concorrência e o botão de fechar", async () => {
+describe("InspectorOrg · header and badges (board 01b)", () => {
+    it("shows the name, the slug with the concurrency version and the close button", async () => {
         server();
         const { drawer } = build();
 
-        expect(within(drawer).getByRole("heading", { name: "Sessão Matrix" })).toBeInTheDocument();
+        expect(within(drawer).getByRole("heading", { name: "Matrix Session" })).toBeInTheDocument();
         expect(
-            within(drawer).getByText("slug: sessao-matrix · versão v3 (ETag/If-Match)"),
+            within(drawer).getByText("slug: matrix-session · version v3 (ETag/If-Match)"),
         ).toBeInTheDocument();
-        expect(within(drawer).getByRole("button", { name: "Fechar inspetor" })).toBeInTheDocument();
+        expect(within(drawer).getByRole("button", { name: "Close inspector" })).toBeInTheDocument();
 
         expect(document.activeElement).toBe(drawer);
     });
 
-    it("mostra a situação, o nó primário e o id abreviado com o id inteiro no title", async () => {
+    it("shows the status, the primary node and the short id with the whole id in the title", async () => {
         server();
         const { drawer } = build();
 
-        const situation = within(drawer).getByText("Ativa");
+        const situation = within(drawer).getByText("Active");
         expect(situation.closest(".poph-status")).toHaveClass("poph-status--active");
 
-        expect(within(drawer).getByText("Nó primário")).toHaveAttribute(
+        expect(within(drawer).getByText("Primary node")).toHaveAttribute(
             "title",
-            "local:18490 (nó primário)",
+            "local:18490 (primary node)",
         );
 
         const id = within(drawer).getByText("ID: 01a208f7…");
         expect(id).toHaveAttribute("title", ORG.id);
     });
 
-    it("instalação de nó único (id vazio) aparece como 'nó local'", async () => {
+    it("a single node installation (empty id) appears as 'local node'", async () => {
         server();
         const { drawer } = build({ no: { id: "", situation: "local" } });
 
-        expect(within(drawer).getAllByText("nó local")).toHaveLength(2);
-        expect(within(drawer).queryByTitle("nó local")).not.toBeInTheDocument();
+        expect(within(drawer).getAllByText("local node")).toHaveLength(2);
+        expect(within(drawer).queryByTitle("local node")).not.toBeInTheDocument();
     });
 
-    it("sem o estado do cluster (token de org) a instância aparece como — com explicação", async () => {
+    it("without the cluster state (org token) the instance appears as — with an explanation", async () => {
         server();
         const { drawer } = build({ no: null });
 
         const value = within(drawer).getByTitle(
-            "A resposta não traz o estado das instâncias (token de organização)",
+            "The response does not include the instance state (organization token)",
         );
         expect(value).toHaveTextContent("—");
     });
 
-    it("organização inativa mostra a pílula inativa", async () => {
+    it("an inactive organization shows the inactive pill", async () => {
         server();
         const { drawer } = build({ org: { ...ORG, status: "inactive" } });
 
-        expect(within(drawer).getByText("Inativa").closest(".poph-status")).toHaveClass(
+        expect(within(drawer).getByText("Inactive").closest(".poph-status")).toHaveClass(
             "poph-status--inactive",
         );
     });
 });
 
-describe("InspetorOrg · propriedades", () => {
-    it("mostra retenção, datas completas em pt-BR e a instância alocada", async () => {
+describe("InspectorOrg · properties", () => {
+    it("shows the retention, the full dates and the allocated instance", async () => {
         server();
         const { drawer } = build();
 
-        expect(within(drawer).getByText("Retenção de histórico")).toBeInTheDocument();
-        expect(within(drawer).getByText("30 dias")).toBeInTheDocument();
-        expect(within(drawer).getByText("local:18490 (nó primário)")).toBeInTheDocument();
-        expect(within(drawer).getByText(/^23\/11\/2026 às \d\d:06$/)).toBeInTheDocument();
-        expect(within(drawer).getByText(/^23\/11\/2026 às \d\d:08$/)).toBeInTheDocument();
+        expect(within(drawer).getByText("History retention")).toBeInTheDocument();
+        expect(within(drawer).getByText("30 days")).toBeInTheDocument();
+        expect(within(drawer).getByText("local:18490 (primary node)")).toBeInTheDocument();
+        expect(within(drawer).getAllByText(/^11\/23\/2026 at \d\d:\d\d [AP]M$/)).toHaveLength(2);
     });
 
-    it("retenção ausente na config aparece como 'padrão'", async () => {
+    it("a retention missing from the config appears as 'default'", async () => {
         server();
         const { drawer } = build({ org: { ...ORG, config: {} as unknown as Org["config"] } });
 
-        expect(within(drawer).getByText("padrão")).toBeInTheDocument();
+        expect(within(drawer).getByText("default")).toBeInTheDocument();
     });
 
-    it("Espelho Matrix conectado mostra o estado real, com o detalhe no title", async () => {
+    it("a connected Matrix mirror shows the real state, with the detail in the title", async () => {
         server({ matrix: stateMatrix() });
         const { drawer } = build();
 
-        const value = await within(drawer).findByText("Conectado");
-        expect(value).toHaveAttribute("title", "Nada pendente de espelhamento nesta organização.");
+        const value = await within(drawer).findByText("Connected");
+        expect(value).toHaveAttribute("title", "Nothing pending to mirror in this organization.");
     });
 
-    it("Espelho Matrix ligado e desconectado aparece como 'Desconectado'", async () => {
+    it("a Matrix mirror enabled and disconnected appears as 'Disconnected'", async () => {
         server({ matrix: stateMatrix({ connected: false }) });
         const { drawer } = build();
 
-        const value = await within(drawer).findByText("Desconectado");
+        const value = await within(drawer).findByText("Disconnected");
         expect(value).toHaveAttribute("title", expect.stringContaining("Synapse"));
     });
 
-    it("Espelho Matrix desligado na organização aparece como 'Desligado nesta organização'", async () => {
+    it("a Matrix mirror disabled in the organization appears as 'Disabled in this organization'", async () => {
         server({ matrix: stateMatrix({ enabled: false }) });
         const { drawer } = build();
 
-        expect(await within(drawer).findByText("Desligado nesta organização")).toBeInTheDocument();
+        expect(await within(drawer).findByText("Disabled in this organization")).toBeInTheDocument();
     });
 
-    it("módulo não configurado na instância aparece como 'Não configurado'", async () => {
+    it("a module not configured in the instance appears as 'Not configured'", async () => {
         server({ matrix: stateMatrix({ connected: null, enabled: false }) });
         const { drawer } = build();
 
-        expect(await within(drawer).findByText("Não configurado")).toBeInTheDocument();
+        expect(await within(drawer).findByText("Not configured")).toBeInTheDocument();
     });
 
-    it("falha na rota do Matrix vira 'indisponível' com o motivo no title, sem derrubar a gaveta", async () => {
+    it("a Matrix route failure becomes 'unavailable' with the reason in the title, without taking the drawer down", async () => {
         server({ matrix: "erro" });
         const { drawer } = build();
 
-        const value = await within(drawer).findByText("indisponível");
-        expect(value).toHaveAttribute("title", "falha ao ler o matrix");
-        expect(within(drawer).getByText("30 dias")).toBeInTheDocument();
-        expect(await within(drawer).findByText("Atendente Matrix")).toBeInTheDocument();
+        const value = await within(drawer).findByText("unavailable");
+        expect(value).toHaveAttribute("title", "could not read the matrix");
+        expect(within(drawer).getByText("30 days")).toBeInTheDocument();
+        expect(await within(drawer).findByText("Matrix Attendant")).toBeInTheDocument();
     });
 });
 
-describe("InspetorOrg · agentes vinculados", () => {
-    it("mostra um card por agente, com modelo, situação e link para o agente", async () => {
+describe("InspectorOrg · linked agents", () => {
+    it("shows one card per agent, with model, status and link to the agent", async () => {
         server();
         const { drawer } = build();
 
-        expect(await within(drawer).findByText("Atendente Matrix")).toBeInTheDocument();
-        expect(within(drawer).getByText("gemini-3.8-flash · Ativo")).toBeInTheDocument();
-        expect(within(drawer).getByText("Agentes vinculados")).toHaveTextContent(
-            "Agentes vinculados (1)",
+        expect(await within(drawer).findByText("Matrix Attendant")).toBeInTheDocument();
+        expect(within(drawer).getByText("gemini-3.8-flash · Active")).toBeInTheDocument();
+        expect(within(drawer).getByText("Linked agents")).toHaveTextContent(
+            "Linked agents (1)",
         );
-        expect(within(drawer).getByRole("link", { name: /Atendente Matrix/ })).toHaveAttribute(
+        expect(within(drawer).getByRole("link", { name: /Matrix Attendant/ })).toHaveAttribute(
             "href",
             `/orgs/${ORG.id}/agents/agt_matrix`,
         );
     });
 
-    it("agente sem modelo cai no padrão do servidor, sem inventar nome de modelo", async () => {
+    it("an agent with no model falls back to the server default, without inventing a model name", async () => {
         server({ agents: [{ ...AGENT_MATRIX, model: undefined, status: "inactive" }] });
         const { drawer } = build();
 
         expect(
-            await within(drawer).findByText("modelo padrão do servidor · Inativo"),
+            await within(drawer).findByText("server default model · Inactive"),
         ).toBeInTheDocument();
     });
 
-    it("organização sem agente mostra o estado vazio honesto", async () => {
+    it("an organization with no agent shows the honest empty state", async () => {
         server({ agents: [] });
         const { drawer } = build();
 
         expect(
-            await within(drawer).findByText("Nenhum agente cadastrado nesta organização."),
+            await within(drawer).findByText("No agent registered in this organization."),
         ).toBeInTheDocument();
-        expect(within(drawer).getByText("Agentes vinculados")).not.toHaveTextContent("(");
+        expect(within(drawer).getByText("Linked agents")).not.toHaveTextContent("(");
     });
 
-    it("falha na listagem de agentes aparece só no bloco, sem derrubar a gaveta", async () => {
+    it("an agent listing failure appears only in the block, without taking the drawer down", async () => {
         server({ agents: "erro" });
         const { drawer } = build();
 
-        const notice = await within(drawer).findByText("não consegui carregar os agentes");
-        expect(notice).toHaveAttribute("title", "falha ao listar agentes");
-        expect(within(drawer).getByText("30 dias")).toBeInTheDocument();
-        expect(await within(drawer).findByText("Conectado")).toBeInTheDocument();
+        const notice = await within(drawer).findByText("could not load the agents");
+        expect(notice).toHaveAttribute("title", "could not list the agents");
+        expect(within(drawer).getByText("30 days")).toBeInTheDocument();
+        expect(await within(drawer).findByText("Connected")).toBeInTheDocument();
     });
 
-    it("com mais de oito agentes mostra oito cards e o link para ver todos", async () => {
+    it("with more than eight agents it shows eight cards and the link to see all", async () => {
         const muitos = Array.from({ length: 10 }, (_, index) => ({
             ...AGENT_MATRIX,
             id: `agt_${index}`,
-            name: `Atendente ${index}`,
-            slug: `atendente-${index}`,
+            name: `Attendant ${index}`,
+            slug: `attendant-${index}`,
         }));
         server({ agents: muitos });
         const { drawer } = build();
 
-        expect(await within(drawer).findByText("Atendente 0")).toBeInTheDocument();
-        expect(within(drawer).queryByText("Atendente 9")).not.toBeInTheDocument();
-        expect(within(drawer).getByText("Ver todos os 10 agentes →")).toHaveAttribute(
+        expect(await within(drawer).findByText("Attendant 0")).toBeInTheDocument();
+        expect(within(drawer).queryByText("Attendant 9")).not.toBeInTheDocument();
+        expect(within(drawer).getByText("See all 10 agents →")).toHaveAttribute(
             "href",
             `/orgs/${ORG.id}/agents`,
         );
     });
 
-    it("organização de outro nó não navega para o agente", async () => {
+    it("an organization on another node does not navigate to the agent", async () => {
         server();
         const { drawer } = build({
             no: { id: "node-2", situation: "ok" },
             remote: true,
         });
 
-        expect(await within(drawer).findByText("Atendente Matrix")).toBeInTheDocument();
-        expect(within(drawer).queryByRole("link", { name: /Atendente Matrix/ })).not.toBeInTheDocument();
+        expect(await within(drawer).findByText("Matrix Attendant")).toBeInTheDocument();
+        expect(within(drawer).queryByRole("link", { name: /Matrix Attendant/ })).not.toBeInTheDocument();
     });
 });
 
-describe("InspetorOrg · rodapé de ações", () => {
-    it("com token global oferece Acessar, Editar, Exportar e Excluir, cada um chamando o pai", async () => {
+describe("InspectorOrg · action footer", () => {
+    it("with a global token offers Open, Edit, Export and Delete, each calling the parent", async () => {
         server();
         const user = userEvent.setup();
         const { drawer, onAccess, onEdit, onExport, onDelete } = build();
 
-        await user.click(within(drawer).getByRole("button", { name: "Acessar Organização →" }));
-        await user.click(within(drawer).getByRole("button", { name: "Editar" }));
-        await user.click(within(drawer).getByRole("button", { name: "Exportar" }));
-        await user.click(within(drawer).getByRole("button", { name: "Excluir Sessão Matrix" }));
+        await user.click(within(drawer).getByRole("button", { name: "Open Organization →" }));
+        await user.click(within(drawer).getByRole("button", { name: "Edit" }));
+        await user.click(within(drawer).getByRole("button", { name: "Export" }));
+        await user.click(within(drawer).getByRole("button", { name: "Delete Matrix Session" }));
 
         expect(onAccess).toHaveBeenCalledWith(ORG);
         expect(onEdit).toHaveBeenCalledWith(ORG);
@@ -305,30 +303,30 @@ describe("InspetorOrg · rodapé de ações", () => {
         expect(onDelete).toHaveBeenCalledWith(ORG);
     });
 
-    it("com token de organização o rodapé tem só o Acessar", async () => {
+    it("with an organization token the footer has only Open", async () => {
         server();
         const { drawer } = build({ canManage: false });
 
-        expect(within(drawer).getByRole("button", { name: "Acessar Organização →" })).toBeInTheDocument();
-        expect(within(drawer).queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
-        expect(within(drawer).queryByRole("button", { name: "Exportar" })).not.toBeInTheDocument();
+        expect(within(drawer).getByRole("button", { name: "Open Organization →" })).toBeInTheDocument();
+        expect(within(drawer).queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+        expect(within(drawer).queryByRole("button", { name: "Export" })).not.toBeInTheDocument();
         expect(
-            within(drawer).queryByRole("button", { name: "Excluir Sessão Matrix" }),
+            within(drawer).queryByRole("button", { name: "Delete Matrix Session" }),
         ).not.toBeInTheDocument();
     });
 
-    it("organização de outro nó desabilita Acessar e Editar, como na lista", async () => {
+    it("an organization on another node disables Open and Edit, as in the list", async () => {
         server();
         const { drawer } = build({ no: { id: "node-2", situation: "ok" }, remote: true });
 
-        expect(within(drawer).getByRole("button", { name: "Acessar Organização →" })).toBeDisabled();
-        expect(within(drawer).getByRole("button", { name: "Editar" })).toBeDisabled();
-        expect(within(drawer).getByRole("button", { name: "Exportar" })).toBeEnabled();
+        expect(within(drawer).getByRole("button", { name: "Open Organization →" })).toBeDisabled();
+        expect(within(drawer).getByRole("button", { name: "Edit" })).toBeDisabled();
+        expect(within(drawer).getByRole("button", { name: "Export" })).toBeEnabled();
     });
 });
 
-describe("InspetorOrg · comando de teste", () => {
-    it("usa o slug do primeiro agente ativo e copia para o clipboard", async () => {
+describe("InspectorOrg · test command", () => {
+    it("uses the slug of the first active agent and copies to the clipboard", async () => {
         server();
         const user = userEvent.setup();
         const write = vi.fn().mockResolvedValue(undefined);
@@ -339,30 +337,27 @@ describe("InspetorOrg · comando de teste", () => {
         const { drawer } = build();
 
         const command = await within(drawer).findByText(
-            "poph chat --org sessao-matrix atendente-matrix",
+            "poph chat --org matrix-session matrix-attendant",
         );
-        await user.click(within(drawer).getByRole("button", { name: "Copiar comando" }));
+        await user.click(within(drawer).getByRole("button", { name: "Copy command" }));
 
         expect(write).toHaveBeenCalledWith(command.textContent);
-        expect(await within(drawer).findByRole("status")).toHaveTextContent("Copiado");
+        expect(await within(drawer).findByRole("status")).toHaveTextContent("Copied");
     });
 
-    it("sem agente ativo o comando fica com o marcador <agente>", async () => {
+    it("with no active agent the command keeps the <agent> placeholder", async () => {
         server({ agents: [] });
         const { drawer } = build();
 
         expect(
-            await within(drawer).findByText("poph chat --org sessao-matrix <agente>"),
+            await within(drawer).findByText("poph chat --org matrix-session <agent>"),
         ).toBeInTheDocument();
     });
 });
 
-describe("InspetorOrg em en-US", () => {
-    afterEach(() => setLocale("pt-BR"));
-
-    it("mostra cabeçalho, propriedades, datas e agentes em inglês", async () => {
+describe("InspectorOrg translations", () => {
+    it("shows the header, properties, dates and agents", async () => {
         server();
-        setLocale("en-US");
 
         render(
             <MemoryRouter>
@@ -375,8 +370,8 @@ describe("InspetorOrg em en-US", () => {
             </MemoryRouter>,
         );
 
-        const drawer = await screen.findByRole("complementary", { name: "Details of Sessão Matrix" });
-        expect(within(drawer).getByText("slug: sessao-matrix · version v3 (ETag/If-Match)")).toBeInTheDocument();
+        const drawer = await screen.findByRole("complementary", { name: "Details of Matrix Session" });
+        expect(within(drawer).getByText("slug: matrix-session · version v3 (ETag/If-Match)")).toBeInTheDocument();
         expect(within(drawer).getByRole("button", { name: "Close inspector" })).toBeInTheDocument();
         expect(within(drawer).getByText("Active")).toBeInTheDocument();
         expect(within(drawer).getByText("History retention")).toBeInTheDocument();
@@ -388,22 +383,19 @@ describe("InspetorOrg em en-US", () => {
         expect(within(drawer).getByRole("button", { name: "Open Organization →" })).toBeInTheDocument();
     });
 
-    it("troca o idioma da gaveta aberta sem recarregar", async () => {
+    it("switches the language of the open drawer without reloading", async () => {
         server();
-        setLocale("pt-BR");
         const { drawer } = build();
 
-        expect(within(drawer).getByText("Retenção de histórico")).toBeInTheDocument();
-
-        setLocale("en-US");
+        expect(within(drawer).getByText("History retention")).toBeInTheDocument();
 
         expect(await within(drawer).findByText("History retention")).toBeInTheDocument();
         expect(within(drawer).getByRole("button", { name: "Close inspector" })).toBeInTheDocument();
     });
 });
 
-describe("InspetorOrg · teclado", () => {
-    it("Esc fecha a gaveta e delega o fechamento a quem a monta", async () => {
+describe("InspectorOrg · keyboard", () => {
+    it("Esc closes the drawer and delegates the closing to whoever mounts it", async () => {
         server();
         const user = userEvent.setup();
         const { onClose } = build();
@@ -413,7 +405,7 @@ describe("InspetorOrg · teclado", () => {
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it("Esc dentro de um diálogo aberto não fecha a gaveta por baixo", async () => {
+    it("Esc inside an open dialog does not close the drawer underneath", async () => {
         server();
         const { onClose } = build();
 

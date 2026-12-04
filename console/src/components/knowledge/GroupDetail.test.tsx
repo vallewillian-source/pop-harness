@@ -13,9 +13,9 @@ const ORG = "org-1";
 const agent: Agent = {
     id: "agent-bia",
     org_id: ORG,
-    name: "Bia Atendente",
-    slug: "bia-atendente",
-    description: "Atende dúvidas e agenda",
+    name: "Bia Attendant",
+    slug: "bia-attendant",
+    description: "Answers questions and books appointments",
     status: "active",
     default_department_id: null,
     human_handoff_department_id: null,
@@ -27,8 +27,8 @@ const agent: Agent = {
 const group: KnowledgeGroup = {
     id: "group-1",
     org_id: ORG,
-    name: "Políticas e horários",
-    description: "Horários, cancelamento e reembolso.",
+    name: "Policies and hours",
+    description: "Opening hours, cancellation and refunds.",
     status: "active",
     version: 3,
     created_at: 1_700_000_000,
@@ -42,7 +42,7 @@ function snippet(id: string, title: string, position: number): KnowledgeItem {
         org_id: ORG,
         group_id: group.id,
         title,
-        content: "Texto que o assistente consulta antes de responder.",
+        content: "Text the assistant reads before answering.",
         tags: ["agenda"],
         position,
         status: "active",
@@ -77,7 +77,7 @@ function row(items: KnowledgeItem[]): KnowledgeRow {
 }
 
 afterEach(() => {
-    setLocale("pt-BR");
+    setLocale("en-US");
 });
 
 describe("GroupDetail", () => {
@@ -86,7 +86,7 @@ describe("GroupDetail", () => {
             <MemoryRouter>
                 <GroupDetail
                     orgId={ORG}
-                    row={row([snippet("item-2", "Cancelamento", 1), snippet("item-1", "Horário", 0)])}
+                    row={row([snippet("item-2", "Cancellation", 1), snippet("item-1", "Opening hours", 0)])}
                     filters={EMPTY_FILTERS}
                     advanced={false}
                     actions={actions()}
@@ -96,14 +96,14 @@ describe("GroupDetail", () => {
             </MemoryRouter>,
         );
 
-        expect(screen.getByRole("heading", { name: "Políticas e horários" })).toBeInTheDocument();
-        expect(screen.getByText("Mostrando 2 de 2 trechos")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Policies and hours" })).toBeInTheDocument();
+        expect(screen.getByText("Showing 2 of 2 snippets")).toBeInTheDocument();
         expect(screen.getByRole("link", { name: /Bia/ })).toHaveAttribute(
             "href",
             "/orgs/org-1/agents/agent-bia/knowledge-base",
         );
         const titles = screen.getAllByRole("heading", { level: 3 }).map((node) => node.textContent);
-        expect(titles).toEqual(["Horário", "Cancelamento"]);
+        expect(titles).toEqual(["Opening hours", "Cancellation"]);
     });
 
     it("sends edit and delete intents for a snippet", async () => {
@@ -112,7 +112,7 @@ describe("GroupDetail", () => {
             <MemoryRouter>
                 <GroupDetail
                     orgId={ORG}
-                    row={row([snippet("item-1", "Horário", 0)])}
+                    row={row([snippet("item-1", "Opening hours", 0)])}
                     filters={EMPTY_FILTERS}
                     advanced
                     actions={handlers}
@@ -123,10 +123,10 @@ describe("GroupDetail", () => {
         );
 
         await userEvent.click(
-            screen.getByRole("button", { name: "Editar trecho Horário" }),
+            screen.getByRole("button", { name: "Edit snippet Opening hours" }),
         );
         await userEvent.click(
-            screen.getByRole("button", { name: "Excluir trecho Horário" }),
+            screen.getByRole("button", { name: "Delete snippet Opening hours" }),
         );
         expect(handlers.editSnippet).toHaveBeenCalledWith("item-1");
         expect(handlers.deleteSnippet).toHaveBeenCalledWith("item-1");
@@ -148,8 +148,8 @@ describe("GroupDetail", () => {
             </MemoryRouter>,
         );
 
-        expect(screen.getByText("Este grupo está vazio")).toBeInTheDocument();
-        await userEvent.click(screen.getByRole("button", { name: "Criar primeiro trecho" }));
+        expect(screen.getByText("This group is empty")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "Create first snippet" }));
         expect(handlers.newSnippet).toHaveBeenCalled();
     });
 
@@ -158,7 +158,7 @@ describe("GroupDetail", () => {
             <MemoryRouter>
                 <GroupDetail
                     orgId={ORG}
-                    row={row([snippet("01a2372b-e54e", "Horário", 0)])}
+                    row={row([snippet("01a2372b-e54e", "Opening hours", 0)])}
                     filters={EMPTY_FILTERS}
                     advanced={false}
                     actions={actions()}
@@ -173,7 +173,7 @@ describe("GroupDetail", () => {
             <MemoryRouter>
                 <GroupDetail
                     orgId={ORG}
-                    row={row([snippet("01a2372b-e54e", "Horário", 0)])}
+                    row={row([snippet("01a2372b-e54e", "Opening hours", 0)])}
                     filters={EMPTY_FILTERS}
                     advanced
                     actions={actions()}

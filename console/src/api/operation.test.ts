@@ -10,7 +10,6 @@ import {
     reloadCluster,
 } from "./operation";
 import { FakeServer, apiError } from "../testing/server";
-import { setLocale } from "../i18n";
 
 afterEach(() => {
     vi.unstubAllGlobals();
@@ -23,10 +22,10 @@ const HEALTH_OK = {
     databases: { harness: 12, rag: 3 },
 };
 
-describe("interpretarMetricas", () => {
-    it("lê só os nomes que a tela explica e ignora comentários, histogramas e linhas quebradas", () => {
+describe("parseMetrics", () => {
+    it("reads only the names the screen explains and ignores comments, histograms and broken lines", () => {
         const text = [
-            "# HELP poph_turn_queue Turnos esperando na fila.",
+            "# HELP poph_turn_queue Turns waiting in the queue.",
             "# TYPE poph_turn_queue gauge",
             "poph_turn_queue 4",
             "poph_output_queue 0",
@@ -35,7 +34,7 @@ describe("interpretarMetricas", () => {
             "poph_tokens_total 1500",
             "poph_calls_llm_total NaN",
             "poph_metric_that_does_not_exist 7",
-            "linha sem valor",
+            "line with no value",
             "",
         ].join("\n");
 
@@ -46,13 +45,13 @@ describe("interpretarMetricas", () => {
         });
     });
 
-    it("devolve vazio quando o texto não tem nenhum nome conhecido (a tela mostra 'não informado')", () => {
-        expect(parseMetrics("# nada aqui\n")).toEqual({});
+    it("returns empty when the text has no known name (the screen shows 'not reported')", () => {
+        expect(parseMetrics("# nothing here\n")).toEqual({});
     });
 });
 
-describe("consultarSaude", () => {
-    it("200 vira situação ok com o corpo", async () => {
+describe("fetchHealth", () => {
+    it("200 becomes the ok situation with the body", async () => {
         const server = new FakeServer()["respond"]("GET", "/healthz", { status: 200, "body": HEALTH_OK })["install"]();
 
         const response = await fetchHealth();
@@ -62,7 +61,7 @@ describe("consultarSaude", () => {
         expect(server["callsFor"]("GET", "/healthz")).toHaveLength(1);
     });
 
-    it("503 com corpo vira situação degradada, sem jogar fora o resumo", async () => {
+    it("503 with a body becomes the degraded situation, without discarding the summary", async () => {
         new FakeServer()["respond"]("GET", "/healthz", {
                 status: 503,
                 "body": { ...HEALTH_OK, status: "degraded" },
@@ -74,13 +73,13 @@ describe("consultarSaude", () => {
         expect(response["health"].databases.harness).toBe(12);
     });
 
-    it("500 sem resumo vira erro com o status", async () => {
-        new FakeServer()["respond"]("GET", "/healthz", apiError(500, "interno", "failure"))["install"]();
+    it("500 with no summary becomes an error with the status", async () => {
+        new FakeServer()["respond"]("GET", "/healthz", apiError(500, "internal", "failure"))["install"]();
 
         await expect(fetchHealth()).rejects.toMatchObject({ status: 500 });
     });
 
-    it("sem conexão com o servidor vira erro de rede (status 0)", async () => {
+    it("no connection to the server becomes a network error (status 0)", async () => {
         vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
 
         const failure = await fetchHealth().catch((error: unknown) => error);
@@ -90,8 +89,8 @@ describe("consultarSaude", () => {
     });
 });
 
-describe("consultarMetricas", () => {
-    it("lê o texto do /metrics sem tentar interpretar como JSON", async () => {
+describe("fetchMetrics", () => {
+    it("reads the /metrics text without trying to read it as JSON", async () => {
         new FakeServer()["respond"]("GET", "/metrics", {
                 status: 200,
                 text: "poph_turn_queue 2\npoph_agents_loaded 1\n",
@@ -107,14 +106,14 @@ describe("consultarMetricas", () => {
     });
 });
 
-describe("listarPlugins (HR-48c)", () => {
-    it("chama a lista da org com o token da sessão e mantém a ordem recebida", async () => {
+describe("listPlugins (HR-48c)", () => {
+    it("calls the org list with the session token and keeps the received order", async () => {
         const server = new FakeServer()["respond"]("GET", "/admin/v1/orgs/org_1/manifests", {
                 status: 200,
                 "body": {
                     items: [
                         { kind: "eco", situation: "ok", name: "Eco", version: "0.1.0" },
-                        { kind: "whatsapp", situation: "unavailable", message: "sem resposta" },
+                        { kind: "whatsapp", situation: "unavailable", message: "no answer" },
                     ],
                 },
             })["install"]();
@@ -123,57 +122,57 @@ describe("listarPlugins (HR-48c)", () => {
 
         expect(items).toEqual([
             { kind: "eco", situation: "ok", name: "Eco", version: "0.1.0" },
-            { kind: "whatsapp", situation: "unavailable", message: "sem resposta" },
+            { kind: "whatsapp", situation: "unavailable", message: "no answer" },
         ]);
         expect(server["calls"][0]?.url).toBe("/admin/v1/orgs/org_1/manifests");
     });
 
-    it("plugin indisponível sem mensagem ganha a frase de operação, sem nome nem versão", async () => {
+    it("an unavailable plugin with no message gets the operation phrase, with no name or version", async () => {
         new FakeServer()["respond"]("GET", "/manifests", {
                 status: 200,
-                "body": { items: [{ kind: "quebrado", situation: "unavailable" }] },
+                "body": { items: [{ kind: "broken", situation: "unavailable" }] },
             })["install"]();
 
         const [item] = await listPlugins("org_1");
 
         expect(item?.situation).toBe("unavailable");
-        expect(item?.message).toMatch(/não respondeu/);
+        expect(item?.message).toMatch(/did not respond/);
         expect(item?.name).toBeUndefined();
         expect(item?.version).toBeUndefined();
     });
 
-    it("item sem tipo de texto é descartado, e situação que não é ok vira indisponível", async () => {
+    it("an item with no text type is discarded, and a situation that is not ok becomes unavailable", async () => {
         new FakeServer()["respond"]("GET", "/manifests", {
                 status: 200,
                 "body": {
                     items: [
-                        { situation: "ok", name: "Sem tipo" },
+                        { situation: "ok", name: "No kind" },
                         null,
                         { kind: 7, situation: "ok" },
-                        { kind: "estranho", situation: "talvez", message: "algo" },
+                        { kind: "strange", situation: "maybe", message: "something" },
                     ],
                 },
             })["install"]();
 
         const items = await listPlugins("org_1");
 
-        expect(items).toEqual([{ kind: "estranho", situation: "unavailable", message: "algo" }]);
+        expect(items).toEqual([{ kind: "strange", situation: "unavailable", message: "something" }]);
     });
 
-    it("resposta sem items vira lista vazia, não erro", async () => {
+    it("a response with no items becomes an empty list, not an error", async () => {
         new FakeServer()["respond"]("GET", "/manifests", { status: 200, "body": {} })["install"]();
 
         expect(await listPlugins("org_1")).toEqual([]);
     });
 
-    it("403 de outra org chega como erro da API, para a tela explicar", async () => {
-        new FakeServer()["respond"]("GET", "/manifests", apiError(403, "forbidden", "outra org"))["install"]();
+    it("403 from another org arrives as an API error, for the screen to explain", async () => {
+        new FakeServer()["respond"]("GET", "/manifests", apiError(403, "forbidden", "another org"))["install"]();
 
         await expect(listPlugins("org_2")).rejects.toMatchObject({ status: 403 });
     });
 });
 
-describe("recarregarCluster (HR-48f)", () => {
+describe("reloadCluster (HR-48f)", () => {
     const CLUSTER_MAP = {
         "mode": "cluster",
         instance_id: "a",
@@ -194,7 +193,7 @@ describe("recarregarCluster (HR-48f)", () => {
         orgs: {},
     };
 
-    it("faz POST na rota global, sem corpo, e devolve o relatório tipado", async () => {
+    it("POSTs to the global route, with no body, and returns the typed report", async () => {
         const server = new FakeServer()["respond"]("POST", "/admin/v1/cluster/reload", {
                 status: 200,
                 "body": {
@@ -234,7 +233,7 @@ describe("recarregarCluster (HR-48f)", () => {
         expect(report["instancesRemoved"]).toEqual([]);
     });
 
-    it("não leva o endereço das instâncias para o resultado", async () => {
+    it("does not carry the instance addresses into the result", async () => {
         new FakeServer()["respond"]("POST", "/admin/v1/cluster/reload", {
                 status: 200,
                 "body": { "changed": false, "fingerprint_before": "x", "fingerprint_after": "x", "before": CLUSTER_MAP, "after": CLUSTER_MAP, "orgs_that_swapped": [], "instances_added": [], "instances_removed": [] },
@@ -245,13 +244,13 @@ describe("recarregarCluster (HR-48f)", () => {
         expect(JSON.stringify(report)).not.toContain("internal:8080");
     });
 
-    it("400 cluster_invalido sai como ErroApi com a lista de problemas em detalhes", async () => {
+    it("400 invalid_cluster comes out as an ApiError with the problem list in the details", async () => {
         new FakeServer()["respond"](
                 "POST",
                 "/admin/v1/cluster/reload",
-                apiError(400, "invalid_cluster", "cluster.toml inválido: instância sem endereço", {
+                apiError(400, "invalid_cluster", "invalid cluster.toml: instance with no address", {
                     "file": "/etc/poph/cluster.toml",
-                    "problems": ["instância 'b' sem endereço", "org 'org_9' aponta para instância inexistente"],
+                    "problems": ["instance 'b' has no address", "'org_9' points to an instance that does not exist"],
                 }),
             )["install"]();
 
@@ -261,19 +260,19 @@ describe("recarregarCluster (HR-48f)", () => {
         expect((error as ApiError).status).toBe(400);
         expect((error as ApiError)["code"]).toBe("invalid_cluster");
         expect((error as ApiError)["details"]).toMatchObject({
-            "problems": ["instância 'b' sem endereço", "org 'org_9' aponta para instância inexistente"],
+            "problems": ["instance 'b' has no address", "'org_9' points to an instance that does not exist"],
         });
     });
 
-    it("403 sai como ErroApi com status 403 (token de org)", async () => {
-        new FakeServer()["respond"]("POST", "/admin/v1/cluster/reload", apiError(403, "forbidden", "token de org"))["install"]();
+    it("403 comes out as an ApiError with status 403 (org token)", async () => {
+        new FakeServer()["respond"]("POST", "/admin/v1/cluster/reload", apiError(403, "forbidden", "org token"))["install"]();
 
         const error = await reloadCluster().catch((e: unknown) => e);
 
         expect((error as ApiError).status).toBe(403);
     });
 
-    it("corpo de sucesso sem o resumo esperado vira erro de formato, não resultado inventado", async () => {
+    it("a success body without the expected summary becomes a format error, not an invented result", async () => {
         new FakeServer()["respond"]("POST", "/admin/v1/cluster/reload", { status: 200, "body": { ok: true } })["install"]();
 
         const error = await reloadCluster().catch((e: unknown) => e);
@@ -283,8 +282,8 @@ describe("recarregarCluster (HR-48f)", () => {
     });
 });
 
-describe("interpretarRelatorio (HR-48f)", () => {
-    it("modo instância única sem id local e sem padrão", () => {
+describe("parseReport (HR-48f)", () => {
+    it("single instance mode with no local id and no default", () => {
         const report = parseReport({
             "changed": false,
             "fingerprint_before": "f",
@@ -307,7 +306,7 @@ describe("interpretarRelatorio (HR-48f)", () => {
         expect(report["orgsChanged"]).toEqual([]);
     });
 
-    it("itens malformados em listas são descartados sem derrubar a leitura", () => {
+    it("malformed items in lists are discarded without breaking the read", () => {
         const report = parseReport({
             "changed": true,
             "fingerprint_before": "a",
@@ -326,40 +325,34 @@ describe("interpretarRelatorio (HR-48f)", () => {
         expect(report["instancesRemoved"]).toEqual([]);
     });
 
-    it("corpo que não é objeto lança erro de formato", () => {
+    it("a body that is not an object throws a format error", () => {
         expect(() => parseReport(undefined)).toThrow(ApiError);
-        expect(() => parseReport({ "changed": "sim" })).toThrow(ApiError);
+        expect(() => parseReport({ "changed": "yes" })).toThrow(ApiError);
     });
 });
 
-describe("mensagens em en-US", () => {
-    afterEach(() => setLocale("pt-BR"));
-
-    it("saúde com erro fala inglês nos dois casos", async () => {
-        setLocale("en-US");
-        new FakeServer()["respond"]("GET", "/healthz", apiError(500, "interno", "failure"))["install"]();
+describe("error messages", () => {
+    it("health with an error speaks English in both cases", async () => {
+        new FakeServer()["respond"]("GET", "/healthz", apiError(500, "internal", "failure"))["install"]();
         await expect(fetchHealth()).rejects.toThrow(/answered 500 to the health request/);
 
         new FakeServer()["respond"]("GET", "/healthz", { status: 200, "body": { status: "ok" } })["install"]();
         await expect(fetchHealth()).rejects.toThrow(/answered 200 without the health summary/);
     });
 
-    it("métricas com erro e queda de rede falam inglês", async () => {
-        setLocale("en-US");
+    it("metrics with an error and a network drop speak English", async () => {
         new FakeServer()["respond"]("GET", "/metrics", apiError(503, "unavailable", "failure"))["install"]();
         await expect(fetchMetrics()).rejects.toThrow(/answered 503 to the metrics request/);
     });
 
-    it("plugin sem resposta usa a frase de reserva em inglês", async () => {
-        setLocale("en-US");
+    it("a plugin with no answer uses the fallback phrase", async () => {
         new FakeServer()["respond"]("GET", "/manifests", { status: 200, "body": { items: [{ kind: "eco", situation: "unavailable" }] } })["install"]();
 
         const [item] = await listPlugins("org_1");
         expect(item?.message).toMatch(/check the program declared in the instance configuration/);
     });
 
-    it("recarga sem o resumo esperado fala inglês", () => {
-        setLocale("en-US");
+    it("a reload without the expected summary speaks English", () => {
         expect(() => parseReport({})).toThrow(/without the expected summary/);
     });
 });

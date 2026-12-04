@@ -19,7 +19,7 @@ function group(id: string, name: string, agents: string[], warning: string | nul
         id,
         org_id: ORG,
         name,
-        description: `${name} descrição`,
+        description: `${name} description`,
         status: "active",
         version: 3,
         created_at: 1_700_000_000,
@@ -47,7 +47,7 @@ function item(id: string, title: string, content: string, tags: string[]): Knowl
 }
 
 const ITEMS = [
-    item("trecho_1", "Horário de funcionamento", "Segunda a sexta, das 7h30 às 19h00.", ["agenda"]),
+    item("trecho_1", "Opening hours", "Monday to Friday, from 7:30 am to 7:00 pm.", ["agenda"]),
 ];
 
 const stored = vi.hoisted(() => ({
@@ -80,7 +80,7 @@ function workspace(groups: KnowledgeGroup[], replaceGroups: (next: KnowledgeGrou
             org_id: ORG,
             name: "Bia Atendente",
             slug: "bia-atendente",
-            description: "Atende dúvidas e agenda",
+            description: "Answers questions and books appointments",
             status: "active",
             default_department_id: null,
             human_handoff_department_id: null,
@@ -131,44 +131,44 @@ function build() {
 
 describe("AgentKnowledgeTab", () => {
     beforeEach(() => {
-        setLocale("pt-BR");
+        setLocale("en-US");
         stored.groups = [
-            group("grupo_1", "Políticas e horários", [AGENT]),
-            group("grupo_2", "Convênios", [AGENT]),
-            group("grupo_3", "Outros assuntos", []),
+            group("grupo_1", "Policies and hours", [AGENT]),
+            group("grupo_2", "Agreements", [AGENT]),
+            group("grupo_3", "Other topics", []),
         ];
     });
 
-    it("mostra o resumo, os grupos vinculados e os trechos do grupo", async () => {
+    it("shows the summary, the linked groups and the group snippets", async () => {
         build();
         await waitFor(() => {
-            expect(screen.getByText("2 grupos vinculados · 1 trecho")).toBeDefined();
+            expect(screen.getByText("2 linked groups · 1 snippet")).toBeDefined();
         });
-        expect(screen.getByText("Busca pronta")).toBeDefined();
-        expect(screen.getByRole("button", { name: "Vincular grupo" })).toBeDefined();
-        expect(screen.getByRole("button", { name: "Adicionar conhecimento" })).toBeDefined();
+        expect(screen.getByText("Search ready")).toBeDefined();
+        expect(screen.getByRole("button", { name: "Link existing group" })).toBeDefined();
+        expect(screen.getByRole("button", { name: "Add knowledge" })).toBeDefined();
         expect(
-            screen.getByRole("button", { name: /Políticas e horários/ }),
+            screen.getByRole("button", { name: /Policies and hours/ }),
         ).toBeDefined();
-        expect(screen.getByText("1 outro grupo na biblioteca")).toBeDefined();
+        expect(screen.getByText("1 other group in library")).toBeDefined();
         await waitFor(() => {
-            expect(screen.getByText("Horário de funcionamento")).toBeDefined();
+            expect(screen.getByText("Opening hours")).toBeDefined();
         });
         expect(
-            screen.getByText("Segunda a sexta, das 7h30 às 19h00."),
+            screen.getByText("Monday to Friday, from 7:30 am to 7:00 pm."),
         ).toBeDefined();
-        expect(screen.getByRole("button", { name: "Desvincular" })).toBeDefined();
-        expect(screen.getByRole("button", { name: "Novo trecho" })).toBeDefined();
+        expect(screen.getByRole("button", { name: "Unlink" })).toBeDefined();
+        expect(screen.getByRole("button", { name: "New snippet" })).toBeDefined();
     });
 
-    it("mostra o aviso quando a busca está desatualizada", async () => {
+    it("shows the warning when search is out of date", async () => {
         stored.groups = [
-            group("grupo_1", "Políticas e horários", [AGENT], "índice pendente"),
+            group("grupo_1", "Policies and hours", [AGENT], "pending index"),
         ];
         build();
         await waitFor(() => {
-            expect(screen.getByText("Busca desatualizada")).toBeDefined();
+            expect(screen.getByText("Search out of date")).toBeDefined();
         });
-        expect(screen.getByText("índice pendente")).toBeDefined();
+        expect(screen.getByText("pending index")).toBeDefined();
     });
 });

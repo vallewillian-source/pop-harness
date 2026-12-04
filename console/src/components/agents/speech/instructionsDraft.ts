@@ -6,6 +6,7 @@ import {
     type Structured,
 } from "../../../api/instructions";
 import { translate } from "../../../i18n";
+import { flatCatalogs } from "../../../i18n/catalog";
 
 export type SpeechMode = "guided" | "free";
 
@@ -77,6 +78,22 @@ export function composeMarkdown(
 
 type Section = "intro" | "does" | "doesNot" | "extra";
 
+const SCOPE_HEADINGS = (["en-US", "pt-BR"] as const).map((locale) => ({
+    does: fold(flatCatalogs[locale]["agentSpeech.doesLabel"]),
+    doesNot: fold(flatCatalogs[locale]["agentSpeech.doesNotLabel"]),
+}));
+
+function scopeSection(key: string): Section | null {
+    if (SCOPE_HEADINGS.some((entry) => key.includes(entry.doesNot)) || key.includes("does not")) {
+        return "doesNot";
+    }
+    if (SCOPE_HEADINGS.some((entry) => key.includes(entry.does)) || key.includes("scope")) {
+        return "does";
+    }
+    return null;
+}
+
+
 export function structuredFromMarkdown(
     markdown: string,
     current: Structured,
@@ -110,10 +127,11 @@ export function structuredFromMarkdown(
                 continue;
             }
             const key = fold(text);
-            if (key.includes("nao faz") || key.includes("does not") || key.includes("nao pode")) {
+            const scope = scopeSection(key);
+            if (scope === "doesNot") {
                 section = "doesNot";
                 found = true;
-            } else if (key.includes("faz") || key.includes("does") || key.includes("scope")) {
+            } else if (scope === "does") {
                 section = "does";
                 found = true;
             } else {

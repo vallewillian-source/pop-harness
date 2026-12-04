@@ -31,7 +31,7 @@ export function PreviewFileTest({ preview, onClose, onTryNew }: Props) {
                     : t("testChat.previewTitlePlain")
             }
             description={
-                preview?.origin.from === "agente"
+                preview?.origin.from === "agent"
                     ? t("testChat.previewFromAgent")
                     : t("testChat.previewFromClient")
             }
@@ -56,7 +56,7 @@ export function PreviewFileTest({ preview, onClose, onTryNew }: Props) {
                     className="poph-preview-file__image"
                     src={preview.src}
                     alt={
-                        preview.origin.from === "agente"
+                        preview.origin.from === "agent"
                             ? t("testChat.imageFromAgent", { name: preview.origin.name })
                             : t("testChat.imageFromClient", { name: preview.origin.name })
                     }

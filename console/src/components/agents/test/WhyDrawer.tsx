@@ -131,7 +131,7 @@ function Content({ turn }: { turn: TestTurn }) {
                 <div className="poph-tst__why-cards">
                     {retrieved.excerpts.map((excerpt, index) => (
                         <SofaCard
-                            key={`${excerpt.item ?? "trecho"}-${index}`}
+                            key={`${excerpt.item ?? "passage"}-${index}`}
                             className="poph-tst__why-card"
                         >
                             <span className="poph-tst__why-card-title">{excerpt.title}</span>

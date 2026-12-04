@@ -592,7 +592,7 @@ pub async fn show_revision(
     Ok(Json(full_revision_json(&revision)))
 }
 
-#[doc = " `GET /flows/{flow_id}/diff?de=&para=`: what changed, and the interactions in each"]
+#[doc = " `GET /flows/{flow_id}/diff?from=&to=`: what changed, and the interactions in each"]
 #[doc = " revision."]
 #[doc = ""]
 #[doc = " The count is of **active** executions per revision (FX-20): it tells whether publishing now leaves"]
@@ -611,7 +611,7 @@ pub async fn show_revision(
     ),
     responses(
         (status = 200, description = "Sentences of what changed and, for each revision, how many active executions are in it", body = Value),
-        (status = 400, description = "`de` or `para` that are not revision numbers", body = crate::error::ErrorResponse),
+        (status = 400, description = "`from` or `to` that are not revision numbers", body = crate::error::ErrorResponse),
         (status = 404, description = "Revision does not exist or flow belongs to another org", body = crate::error::ErrorResponse),
         (status = 409, description = "Flow without a published revision (`flow_not_published`) or IR that does not match the text (`ir_divergent`)", body = crate::error::ErrorResponse),
     )
@@ -633,11 +633,11 @@ pub async fn diff(
         })
     };
     let to = match q.to.as_deref() {
-        Some(text) if !text.is_empty() => Some(number(text, "para")?),
+        Some(text) if !text.is_empty() => Some(number(text, "to")?),
         _ => None,
     };
     let from = match q.from.as_deref() {
-        Some(text) if !text.is_empty() => Some(number(text, "de")?),
+        Some(text) if !text.is_empty() => Some(number(text, "from")?),
         _ => None,
     };
     let ops = FlowOperations::new(&e.store, &e.flow_cache, &e.config);
@@ -645,7 +645,7 @@ pub async fn diff(
     Ok(Json(comparison_json(id, &comparison)))
 }
 
-#[doc = " `GET /flows/{flow_id}/preview?etapa=`: prompt block the agent would see at that step."]
+#[doc = " `GET /flows/{flow_id}/preview?step=`: prompt block the agent would see at that step."]
 #[utoipa::path(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/preview",

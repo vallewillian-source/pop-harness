@@ -37,12 +37,12 @@ describe("channelData", () => {
             ["configuration"]: {
                 phone: "(11) 99999-8888",
                 instance: "clinica_aurora_bia",
-                public_url: "chat.clinicaaurora.com.br",
+                public_url: "chat.auroraclinic.example",
             },
         });
         expect(whatsappPhone(channel)).toBe("(11) 99999-8888");
         expect(whatsappInstance(channel)).toBe("clinica_aurora_bia");
-        expect(siteUrl(channel)).toBe("chat.clinicaaurora.com.br");
+        expect(siteUrl(channel)).toBe("chat.auroraclinic.example");
     });
 
     it("prefers the first configured phone and ignores empty values", () => {
@@ -60,17 +60,17 @@ describe("channelData", () => {
 
 describe("site embed", () => {
     it("normalizes the public URL before opening or embedding", () => {
-        expect(siteHref("chat.clinicaaurora.com.br")).toBe(
-            "https://chat.clinicaaurora.com.br",
+        expect(siteHref("chat.auroraclinic.example")).toBe(
+            "https://chat.auroraclinic.example",
         );
-        expect(siteHref("https://chat.clinicaaurora.com.br/")).toBe(
-            "https://chat.clinicaaurora.com.br/",
+        expect(siteHref("https://chat.auroraclinic.example/")).toBe(
+            "https://chat.auroraclinic.example/",
         );
     });
 
     it("builds the snippet without duplicating the protocol", () => {
-        expect(snippetFor("https://chat.clinicaaurora.com.br/", "bia-atendente")).toBe(
-            '<script src="https://chat.clinicaaurora.com.br/widget.js"\n  data-assistant="bia-atendente" async></script>',
+        expect(snippetFor("https://chat.auroraclinic.example/", "bia-attendant")).toBe(
+            '<script src="https://chat.auroraclinic.example/widget.js"\n  data-assistant="bia-attendant" async></script>',
         );
     });
 });

@@ -1,9 +1,8 @@
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Product } from "../api/products";
-import { setLocale } from "../i18n";
 import { waitForModalFocus } from "../testing/modal";
 import { FakeServer, apiError } from "../testing/server";
 import { DialogDeleteProduct } from "../components/DialogDeleteProduct";
@@ -13,8 +12,8 @@ const PRODUCT: Product = {
     id: "prod_1",
     org_id: ORG,
     category_id: "cat_1",
-    name: "Clareamento dental",
-    slug: "clareamento-dental",
+    name: "Dental whitening",
+    slug: "dental-whitening",
     aliases: [],
     description: "",
     price_text: "R$ 450,00",
@@ -48,86 +47,86 @@ function refusalCart(items: number, carts: number) {
     return apiError(
         409,
         "conflict",
-        `o produto está em ${items} item(ns) de ${carts} carrinho(s); excluir faz esses itens ficarem como "produto removido do catálogo" (o preço gravado continua). Para confirmar, repita com force=true`,
+        `the product is in ${items} item(s) across ${carts} cart(s); deleting leaves those items as "product removed from catalog" (the recorded price stays). To confirm, repeat with force=true`,
         { cart_items: items, carts: carts },
     );
 }
 
-describe("DialogoExcluirProduto", () => {
-    it("diz quantos agentes deixam de oferecer o produto e só libera com o nome exato", async () => {
+describe("DialogDeleteProduct", () => {
+    it("tells how many agents stop offering the product and only unlocks with the exact name", async () => {
         const user = userEvent.setup();
         build(2);
         await waitForModalFocus();
 
-        expect(screen.getByText(/2 agentes oferecem este produto/)).toBeInTheDocument();
-        const confirm = screen.getByRole("button", { name: "Excluir produto" });
+        expect(screen.getByText(/2 agents offer this product/)).toBeInTheDocument();
+        const confirm = screen.getByRole("button", { name: "Delete product" });
         expect(confirm).toBeDisabled();
 
-        await user.type(screen.getByLabelText(/Digite/i), "Clareamento");
+        await user.type(screen.getByLabelText(/Type/i), "Dental");
         expect(confirm).toBeDisabled();
 
-        await user.clear(screen.getByLabelText(/Digite/i));
-        await user.type(screen.getByLabelText(/Digite/i), "Clareamento dental");
+        await user.clear(screen.getByLabelText(/Type/i));
+        await user.type(screen.getByLabelText(/Type/i), "Dental whitening");
         expect(confirm).toBeEnabled();
     });
 
-    it("sem agentes que o oferecem, diz isso em vez de contar", async () => {
+    it("with no agent offering it, says so instead of counting", async () => {
         build(0);
-        expect(await screen.findByText("Nenhum agente oferece este produto hoje.")).toBeInTheDocument();
+        expect(await screen.findByText("No agent offers this product today.")).toBeInTheDocument();
     });
 
-    it("se a leitura dos agentes falhou, avisa em vez de ficar carregando", async () => {
+    it("when the agent read failed, warns instead of loading forever", async () => {
         build(null);
-        expect(await screen.findByText(/Não consegui contar os agentes/)).toBeInTheDocument();
+        expect(await screen.findByText(/Could not count the agents/)).toBeInTheDocument();
     });
 
-    it("manda o DELETE sem force, chama aoExcluir com o aviso do índice e fecha", async () => {
+    it("sends the DELETE without force, calls onDelete with the index warning and closes", async () => {
         const user = userEvent.setup();
         const server = new FakeServer()
             .respond("DELETE", `/admin/v1/orgs/${ORG}/products/prod_1`, {
                 status: 200,
                 body: {
                     deleted: true,
-                    index_warning: "índice de produtos não atualizado; execute product reindex",
+                    index_warning: "product index not updated; run product reindex",
                 },
             })
             .install();
         const { onDelete } = build(1);
         await waitForModalFocus();
 
-        await user.type(screen.getByLabelText(/Digite/i), "Clareamento dental");
-        await user.click(screen.getByRole("button", { name: "Excluir produto" }));
+        await user.type(screen.getByLabelText(/Type/i), "Dental whitening");
+        await user.click(screen.getByRole("button", { name: "Delete product" }));
 
         await waitFor(() =>
             expect(onDelete).toHaveBeenCalledWith(
-                "índice de produtos não atualizado; execute product reindex",
+                "product index not updated; run product reindex",
             ),
         );
         const [request] = server.callsFor("DELETE", "/products/prod_1");
         expect(request?.url).not.toContain("force");
     });
 
-    it("quando a API recusa, mostra o motivo real e não fecha", async () => {
+    it("when the API refuses, shows the real reason and does not close", async () => {
         const user = userEvent.setup();
         new FakeServer()
             .respond(
                 "DELETE",
                 `/admin/v1/orgs/${ORG}/products/prod_1`,
-                apiError(404, "not_found", "produto `prod_1` não encontrado"),
+                apiError(404, "not_found", "product `prod_1` not found"),
             )
             .install();
         const { onDelete } = build(0);
         await waitForModalFocus();
 
-        await user.type(screen.getByLabelText(/Digite/i), "Clareamento dental");
-        await user.click(screen.getByRole("button", { name: "Excluir produto" }));
+        await user.type(screen.getByLabelText(/Type/i), "Dental whitening");
+        await user.click(screen.getByRole("button", { name: "Delete product" }));
 
-        expect(await screen.findByText("produto `prod_1` não encontrado")).toBeInTheDocument();
-        expect(screen.getByText("código: not_found")).toBeInTheDocument();
+        expect(await screen.findByText("product `prod_1` not found")).toBeInTheDocument();
+        expect(screen.getByText("code: not_found")).toBeInTheDocument();
         expect(onDelete).not.toHaveBeenCalled();
     });
 
-    it("com itens de carrinho, a 1ª tentativa sai sem force; o 409 mostra a contagem, não apaga e libera a confirmação extra", async () => {
+    it("with cart items, the first attempt goes without force; the 409 shows the count, deletes nothing and unlocks the extra confirmation", async () => {
         const user = userEvent.setup();
         const server = new FakeServer()
             .respond("DELETE", `/admin/v1/orgs/${ORG}/products/prod_1`, (call) =>
@@ -137,17 +136,17 @@ describe("DialogoExcluirProduto", () => {
             )
             .install();
         const { onDelete, onClose } = build(1);
-        const dialog = await screen.findByRole("dialog", { name: "Excluir produto?" });
+        const dialog = await screen.findByRole("dialog", { name: "Delete product?" });
         await waitForModalFocus();
         expect(within(dialog).queryByRole("checkbox")).toBeNull();
 
-        await user.type(screen.getByLabelText(/Digite/i), "Clareamento dental");
-        await user.click(screen.getByRole("button", { name: "Excluir produto" }));
+        await user.type(screen.getByLabelText(/Type/i), "Dental whitening");
+        await user.click(screen.getByRole("button", { name: "Delete product" }));
 
-        expect(await within(dialog).findByText(/o produto está em 3 item\(ns\) de 2 carrinho\(s\)/)).toBeInTheDocument();
-        expect(within(dialog).getByText("código: conflict")).toBeInTheDocument();
+        expect(await within(dialog).findByText(/the product is in 3 item\(s\) across 2 cart\(s\)/)).toBeInTheDocument();
+        expect(within(dialog).getByText("code: conflict")).toBeInTheDocument();
         expect(
-            within(dialog).getByText(/Este produto está em 3 itens de 2 carrinhos/),
+            within(dialog).getByText(/This product is in 3 items across 2 carts/),
         ).toBeInTheDocument();
         expect(onDelete).not.toHaveBeenCalled();
         expect(onClose).not.toHaveBeenCalled();
@@ -155,10 +154,10 @@ describe("DialogoExcluirProduto", () => {
         expect(server.callsFor("DELETE", "/products/prod_1")[0]?.url).not.toContain("force");
 
         const extra = within(dialog).getByRole("checkbox", {
-            name: /Excluir mesmo assim: 3 itens de carrinho/,
+            name: /Delete anyway: 3 cart items will remain/,
         });
         await user.click(extra);
-        await user.click(screen.getByRole("button", { name: "Excluir produto" }));
+        await user.click(screen.getByRole("button", { name: "Delete product" }));
 
         await waitFor(() => expect(onDelete).toHaveBeenCalledWith(null));
         expect(onClose).toHaveBeenCalled();
@@ -167,7 +166,7 @@ describe("DialogoExcluirProduto", () => {
         expect(requests.at(-1)?.url).toContain("force=true");
     });
 
-    it("no segundo passo, Esc fecha sem excluir", async () => {
+    it("on the second step, Esc closes without deleting", async () => {
         const user = userEvent.setup();
         const server = new FakeServer()
             .respond("DELETE", `/admin/v1/orgs/${ORG}/products/prod_1`, refusalCart(1, 1))
@@ -175,10 +174,10 @@ describe("DialogoExcluirProduto", () => {
         const { onDelete, onClose } = build(0);
         await waitForModalFocus();
 
-        await user.type(screen.getByLabelText(/Digite/i), "Clareamento dental");
-        await user.click(screen.getByRole("button", { name: "Excluir produto" }));
-        expect(await screen.findByText(/Este produto está em 1 item de 1 carrinho/)).toBeInTheDocument();
-        expect(screen.getByRole("checkbox", { name: /Excluir mesmo assim/ })).toBeInTheDocument();
+        await user.type(screen.getByLabelText(/Type/i), "Dental whitening");
+        await user.click(screen.getByRole("button", { name: "Delete product" }));
+        expect(await screen.findByText(/This product is in 1 item across 1 cart/)).toBeInTheDocument();
+        expect(screen.getByRole("checkbox", { name: /Delete anyway/ })).toBeInTheDocument();
 
         await user.keyboard("{Escape}");
         await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -186,31 +185,4 @@ describe("DialogoExcluirProduto", () => {
         expect(server.callsFor("DELETE", "/products/prod_1")).toHaveLength(1);
     });
 
-    it("renders consequences and 409 cart count in en-US", async () => {
-        const user = userEvent.setup();
-        setLocale("en-US");
-        new FakeServer()
-            .respond("DELETE", `/admin/v1/orgs/${ORG}/products/prod_1`, refusalCart(3, 2))
-            .install();
-        build(2);
-        await waitForModalFocus();
-
-        expect(screen.getByRole("dialog", { name: "Delete product?" })).toBeInTheDocument();
-        expect(screen.getByText(/2 agents offer this product/)).toBeInTheDocument();
-
-        await user.type(screen.getByLabelText(/Clareamento dental|product name/i), "Clareamento dental");
-        await user.click(screen.getByRole("button", { name: "Delete product" }));
-        expect(
-            await screen.findByText(/This product is in 3 items across 2 carts/),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole("checkbox", {
-                name: /Delete anyway: 3 cart items will remain as "product removed from catalog"/,
-            }),
-        ).toBeInTheDocument();
-    });
-});
-
-afterEach(() => {
-    setLocale("pt-BR");
 });

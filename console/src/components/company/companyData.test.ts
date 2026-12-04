@@ -47,13 +47,13 @@ describe("company retention", () => {
     it("keeps other config keys and manages the description", () => {
         const config = { retention_days: 30, keep: true };
         expect(companyDescription(config)).toBe("");
-        expect(companyConfig(config, "  Clínica  ", 60)).toEqual({
+        expect(companyConfig(config, "  Clinic  ", 60)).toEqual({
             retention_days: 60,
             keep: true,
-            description: "Clínica",
+            description: "Clinic",
         });
-        expect(companyConfig({ description: "Antiga" }, "  ", null)).toEqual({});
-        expect(companyDescription({ description: "Clínica" })).toBe("Clínica");
+        expect(companyConfig({ description: "Old" }, "  ", null)).toEqual({});
+        expect(companyDescription({ description: "Clinic" })).toBe("Clinic");
     });
 });
 
@@ -69,7 +69,7 @@ describe("company status and models", () => {
     it("groups assistants by provider and model", () => {
         const uses = modelUses([
             agent({ id: "a", name: "Bia", provider: "openai", model: "gpt-4.1" }),
-            agent({ id: "b", name: "Léo", provider: "openai", model: "gpt-4.1" }),
+            agent({ id: "b", name: "Leo", provider: "openai", model: "gpt-4.1" }),
             agent({ id: "c", name: "Sofia", provider: "anthropic", model: "claude" }),
         ]);
         expect(uses).toHaveLength(2);

@@ -1,10 +1,5 @@
 
-import { afterEach, describe, expect, it } from "vitest";
-import { setLocale } from "../i18n";
-
-afterEach(() => {
-    setLocale("pt-BR");
-});
+import { describe, expect, it } from "vitest";
 import {
     FACTORY_DEFAULTS,
     gateEffect,
@@ -20,13 +15,13 @@ import type { Agent } from "./agents";
 
 const FULL_JEV = {
     active: true,
-    "despedida": "Até logo, foi um prazer!",
-    "situacoes_de_handoff": ["cliente pede segunda via"],
-    "resposta_segura": "Vou confirmar isso e já te respondo.",
+    "despedida": "Goodbye, it was a pleasure!",
+    "situacoes_de_handoff": ["customer asks for a second copy"],
+    "resposta_segura": "I will confirm that and get back to you.",
     "g7_acao": "responder_padrao",
-    "g7_resposta": "Não consigo ajudar com isso.",
+    "g7_resposta": "I cannot help with that.",
     "unknown_key": { nested: [1, 2, 3] },
-    gates: { g6: true, "gates_key": "fica" },
+    gates: { g6: true, "gates_key": "stays" },
     g1: true,
 };
 
@@ -34,34 +29,34 @@ function valuesOf(jev: Record<string, unknown>): JevValues {
     return agentJev(jev);
 }
 
-describe("leitura dos gates (mesma precedência do motor)", () => {
-    it("valor aninhado em gates vence o da raiz; ausente = herdar", () => {
+describe("gate reading (same precedence as the engine)", () => {
+    it("a value nested in gates beats the root one; absent = inherit", () => {
         const values = agentJev({ g1: false, gates: { g1: true } });
         expect(values.gates.g1).toBe("enabled");
         expect(values.gates.g2).toBe("inherit");
     });
 
-    it("valor só na raiz conta, e não-booleano é ignorado", () => {
-        const values = agentJev({ g4: true, g5: "sim" });
+    it("a value only in the root counts, and a non-boolean is ignored", () => {
+        const values = agentJev({ g4: true, g5: "yes" });
         expect(values.gates.g4).toBe("enabled");
         expect(values.gates.g5).toBe("inherit");
     });
 
-    it("ativo: false vira interruptor desligado; ativo ausente não", () => {
+    it("active: false becomes a disabled switch; an absent active does not", () => {
         expect(agentJev({ active: false })["jevOff"]).toBe(true);
         expect(agentJev({ active: true })["jevOff"]).toBe(false);
         expect(agentJev(undefined)["jevOff"]).toBe(false);
     });
 
-    it("efeito hoje: herdar usa o padrão de fábrica; interruptor vence tudo", () => {
+    it("effect today: inherit uses the factory default; the switch beats everything", () => {
         expect(gateEffect(agentJev({}), "g3")).toBe(FACTORY_DEFAULTS.g3);
         expect(gateEffect(agentJev({}), "g1")).toBe(false);
         expect(gateEffect(agentJev({ active: false, gates: { g3: true } }), "g3")).toBe(false);
     });
 });
 
-describe("mudancaDoJev: preserva o que a tela não edita", () => {
-    it("ligar um gate não toca em nenhuma outra chave", () => {
+describe("jevChange: preserves what the screen does not edit", () => {
+    it("turning a gate on touches no other key", () => {
         const base = valuesOf(FULL_JEV);
         const draft = structuredClone(base);
         draft.gates.g2 = "enabled";
@@ -73,67 +68,67 @@ describe("mudancaDoJev: preserva o que a tela não edita", () => {
         expect(updated["situacoes_de_handoff"]).toEqual(FULL_JEV["situacoes_de_handoff"]);
         expect(updated["resposta_segura"]).toBe(FULL_JEV["resposta_segura"]);
         expect(updated["g7_acao"]).toBe("responder_padrao");
-        expect(updated["g7_resposta"]).toBe("Não consigo ajudar com isso.");
+        expect(updated["g7_resposta"]).toBe("I cannot help with that.");
         expect(updated["unknown_key"]).toEqual({ nested: [1, 2, 3] });
-        expect(updated.gates).toEqual({ g6: true, "gates_key": "fica", g2: true });
+        expect(updated.gates).toEqual({ g6: true, "gates_key": "stays", g2: true });
         expect(updated.active).toBe(true);
     });
 
-    it("gate que muda sai da raiz, para não voltar a valer por trás da tela", () => {
+    it("a gate that changes leaves the root, so it does not apply again behind the screen", () => {
         const base = valuesOf(FULL_JEV);
         const draft = structuredClone(base);
         draft.gates.g1 = "inherit";
 
         const updated = JSON.parse(jevChange(FULL_JEV, base, draft)!);
         expect(updated).not.toHaveProperty("g1");
-        expect(updated.gates).toEqual({ g6: true, "gates_key": "fica" });
+        expect(updated.gates).toEqual({ g6: true, "gates_key": "stays" });
     });
 
-    it("gates vazios depois da mudança saem do jev_json, sem apagar outras chaves", () => {
-        const jev = { "despedida": "Tchau", gates: { g6: true } };
+    it("empty gates after the change leave jev_json, without deleting other keys", () => {
+        const jev = { "despedida": "Bye", gates: { g6: true } };
         const base = valuesOf(jev);
         const draft = structuredClone(base);
         draft.gates.g6 = "inherit";
 
         const updated = JSON.parse(jevChange(jev, base, draft)!);
-        expect(updated).toEqual({ "despedida": "Tchau" });
+        expect(updated).toEqual({ "despedida": "Bye" });
     });
 
-    it("interruptor ativo: false ligado e desligado, sem perder o resto", () => {
-        const base = valuesOf({ "despedida": "Tchau" });
+    it("active switch: false turned on and off, without losing the rest", () => {
+        const base = valuesOf({ "despedida": "Bye" });
         const enabled = structuredClone(base);
         enabled["jevOff"] = true;
-        expect(JSON.parse(jevChange({ "despedida": "Tchau" }, base, enabled)!)).toEqual({
-            "despedida": "Tchau",
+        expect(JSON.parse(jevChange({ "despedida": "Bye" }, base, enabled)!)).toEqual({
+            "despedida": "Bye",
             active: false,
         });
 
         const jevOffCopy = structuredClone(enabled);
         jevOffCopy["jevOff"] = false;
         expect(
-            JSON.parse(jevChange({ "despedida": "Tchau", active: false }, enabled, jevOffCopy)!),
-        ).toEqual({ "despedida": "Tchau" });
+            JSON.parse(jevChange({ "despedida": "Bye", active: false }, enabled, jevOffCopy)!),
+        ).toEqual({ "despedida": "Bye" });
     });
 
-    it("sem mudança de gate nem de interruptor, não há jev_json para mandar", () => {
+    it("with no gate or switch change, there is no jev_json to send", () => {
         const base = valuesOf(FULL_JEV);
         expect(jevChange(FULL_JEV, base, structuredClone(base))).toBeUndefined();
     });
 
-    it("usa o jev atual (relido), não o que a tela tinha: outra mudança de quem salvou antes fica", () => {
+    it("uses the current (re-read) jev, not what the screen had: another change from whoever saved first stays", () => {
         const base = valuesOf({ gates: { g6: true } });
         const draft = structuredClone(base);
         draft.gates.g2 = "enabled";
-        const current = { gates: { g6: true }, "despedida": "Nova despedida", g7: true };
+        const current = { gates: { g6: true }, "despedida": "New goodbye", g7: true };
 
         const updated = JSON.parse(jevChange(current, base, draft)!);
-        expect(updated["despedida"]).toBe("Nova despedida");
+        expect(updated["despedida"]).toBe("New goodbye");
         expect(updated.g7).toBe(true);
         expect(updated.gates).toEqual({ g6: true, g2: true });
     });
 
-    it("não quebra quando gates no jev atual não é objeto", () => {
-        const jev = { gates: "texto estranho" } as unknown as Record<string, unknown>;
+    it("does not break when gates in the current jev is not an object", () => {
+        const jev = { gates: "strange text" } as unknown as Record<string, unknown>;
         const base = valuesOf({});
         const draft = structuredClone(base);
         draft.gates.g3 = "disabled";
@@ -142,7 +137,7 @@ describe("mudancaDoJev: preserva o que a tela não edita", () => {
     });
 });
 
-describe("modelo e RAG: validação e corpo do PATCH", () => {
+describe("model and RAG: validation and PATCH body", () => {
     const base: TextModel = {
         provider: "antigravity2api",
         model: "gemini-3.8-flash-tiered",
@@ -156,17 +151,17 @@ describe("modelo e RAG: validação e corpo do PATCH", () => {
         rag_min_score: "0",
     };
 
-    it("valores válidos passam sem erro", () => {
+    it("valid values pass with no error", () => {
         expect(validateModel(base, base)).toEqual({});
     });
 
-    it("janela acima de 8000 ms e top-k fora de 1–50 são recusados na tela", () => {
+    it("a window above 8000 ms and a top-k outside 1–50 are refused on the screen", () => {
         const errors = validateModel({ ...base, grouping_window_ms: "9000", rag_top_k: "51" }, base);
         expect(errors.grouping_window_ms).toContain("8000");
         expect(errors.rag_top_k).toContain("50");
     });
 
-    it("faixas do banco: contexto mínimo 1000; rodadas 0–20; ferramentas 0–100", () => {
+    it("database ranges: context minimum 1000; rounds 0–20; tools 0–100", () => {
         expect(validateModel({ ...base, max_context_tokens: "999" }, base).max_context_tokens).toContain("1000");
         expect(validateModel({ ...base, max_context_tokens: "1000" }, base)).toEqual({});
         expect(validateModel({ ...base, max_tool_rounds: "0" }, base)).toEqual({});
@@ -174,26 +169,26 @@ describe("modelo e RAG: validação e corpo do PATCH", () => {
         expect(validateModel({ ...base, max_tool_calls: "101" }, base).max_tool_calls).toContain("100");
     });
 
-    it("corte fora de 0–1 e temperatura fora de 0–2 são recusados; vírgula decimal vale", () => {
+    it("a cut-off outside 0–1 and a temperature outside 0–2 are refused; a decimal comma works", () => {
         expect(validateModel({ ...base, rag_min_score: "1,5" }, base).rag_min_score).toBeDefined();
         expect(validateModel({ ...base, temperature: "2,1" }, base).temperature).toBeDefined();
         expect(validateModel({ ...base, temperature: "0,7" }, base)).toEqual({});
     });
 
-    it("temperatura ou máximo de saída já definidos não podem voltar a vazio pela tela", () => {
+    it("a temperature or max output already set cannot go back to empty from the screen", () => {
         const withValue = { ...base, temperature: "0.7", max_output_tokens: "2000" };
         const removed = { ...withValue, temperature: "", max_output_tokens: "" };
         const errors = validateModel(removed, withValue);
-        expect(errors.temperature).toContain("não volta");
-        expect(errors.max_output_tokens).toContain("não volta");
+        expect(errors.temperature).toContain("cannot revert");
+        expect(errors.max_output_tokens).toContain("cannot revert");
     });
 
-    it("gravação manda só os campos que mudaram, com números convertidos", () => {
+    it("the save sends only the fields that changed, with numbers converted", () => {
         const text = { ...base, rag_top_k: "5", rag_min_score: "0,35" };
         expect(modelChanges(base, text)).toEqual({ rag_top_k: 5, rag_min_score: 0.35 });
     });
 
-    it("modeloDoAgente mostra campos nulos como vazio (herda o padrão)", () => {
+    it("agentModel shows null fields as empty (inherits the default)", () => {
         const agent = {
             provider: "antigravity2api",
             model: "m",
@@ -211,11 +206,9 @@ describe("modelo e RAG: validação e corpo do PATCH", () => {
         expect(model.max_tool_calls).toBe("10");
     });
 
-    it("emite validações em inglês quando o idioma ativo é en-US", () => {
-        setLocale("en-US");
+    it("emits the validation messages", () => {
         const errors = validateModel({ ...base, provider: "", grouping_window_ms: "9000" }, base);
         expect(errors.provider).toBe("enter the provider");
         expect(errors.grouping_window_ms).toBe("use a number from 0 to 8000 ms");
-        setLocale("pt-BR");
     });
 });

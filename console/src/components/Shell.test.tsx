@@ -19,24 +19,24 @@ const HEALTH = {
 };
 
 const TWO_ORGS = [
-    { id: "org_1", name: "Loja Antiga", slug: "loja-antiga", status: "active" },
-    { id: "org_2", name: "Clínica Nova", slug: "clinica-nova", status: "active" },
+    { id: "org_1", name: "Old Shop", slug: "old-shop", status: "active" },
+    { id: "org_2", name: "New Clinic", slug: "new-clinic", status: "active" },
 ];
 
 const THREE_AGENTS = {
     items: [
-        { id: "agt_1", name: "Atendente", org_id: "org_1" },
-        { id: "agt_2", name: "Triagem", org_id: "org_1" },
-        { id: "agt_3", name: "Vendas", org_id: "org_1" },
+        { id: "agt_1", name: "Attendant", org_id: "org_1" },
+        { id: "agt_2", name: "Triage", org_id: "org_1" },
+        { id: "agt_3", name: "Sales", org_id: "org_1" },
     ],
     next_cursor: null,
 };
 
 const AGENTS_WITH_STATUS = {
     items: [
-        { id: "agt_1", name: "Atendente", org_id: "org_1", status: "active" },
-        { id: "agt_2", name: "Triagem", org_id: "org_1", status: "inactive" },
-        { id: "agt_3", name: "Vendas", org_id: "org_1", status: "archived" },
+        { id: "agt_1", name: "Attendant", org_id: "org_1", status: "active" },
+        { id: "agt_2", name: "Triage", org_id: "org_1", status: "inactive" },
+        { id: "agt_3", name: "Sales", org_id: "org_1", status: "archived" },
     ],
     next_cursor: null,
 };
@@ -54,7 +54,7 @@ function build(path: string) {
             <SessionProvider>
                 <GuardChangesProvider>
                     <Shell>
-                        <p>Conteúdo da tela</p>
+                        <p>Screen content</p>
                     </Shell>
                 </GuardChangesProvider>
             </SessionProvider>
@@ -65,22 +65,22 @@ function build(path: string) {
 afterEach(() => {
     window.sessionStorage.removeItem(KEY_SESSION);
     window.localStorage.removeItem("poph-console.locale");
-    setLocale("pt-BR");
+    setLocale("en-US");
 });
 
-describe("Casca do Console (HR-61)", () => {
-    it("botão de ajuda no header abre o modal de atalhos", async () => {
+describe("Console shell (HR-61)", () => {
+    it("help button in the header opens the shortcuts modal", async () => {
         const user = userEvent.setup();
         prepareSession();
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
         build("/orgs");
 
-        await user.click(screen.getByRole("button", { name: "Atalhos do teclado" }));
+        await user.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
 
-        expect(await screen.findByRole("dialog", { name: "Atalhos do Console" })).toBeInTheDocument();
+        expect(await screen.findByRole("dialog", { name: "Console shortcuts" })).toBeInTheDocument();
     });
 
-    it("mostra o total de agentes da organização aberta, com uma consulta só ao navegar", async () => {
+    it("shows the agent count of the open organization, with a single request while navigating", async () => {
         const user = userEvent.setup();
         prepareSession();
         const server = new FakeServer()
@@ -89,16 +89,16 @@ describe("Casca do Console (HR-61)", () => {
             .install();
         build("/orgs/org_1/structure");
 
-        const agents = screen.getByRole("link", { name: /Agentes/ });
+        const agents = screen.getByRole("link", { name: /Agents/ });
         await waitFor(() => expect(agents).toHaveTextContent("3"));
 
-        await user.click(screen.getByRole("link", { name: /Produtos e catálogo/ }));
-        await user.click(screen.getByRole("link", { name: /Agentes/ }));
-        expect(screen.getByRole("link", { name: /Agentes/ })).toHaveTextContent("3");
+        await user.click(screen.getByRole("link", { name: /Products and catalog/ }));
+        await user.click(screen.getByRole("link", { name: /Agents/ }));
+        expect(screen.getByRole("link", { name: /Agents/ })).toHaveTextContent("3");
         expect(server.callsFor("GET", "/admin/v1/orgs/org_1/agents")).toHaveLength(1);
     });
 
-    it("lista os agentes da organização no menu, sem segunda consulta", async () => {
+    it("lists the organization agents in the menu, with no second request", async () => {
         const user = userEvent.setup();
         prepareSession();
         const server = new FakeServer()
@@ -110,36 +110,36 @@ describe("Casca do Console (HR-61)", () => {
             .install();
         build("/orgs/org_1/structure");
 
-        expect(await screen.findByRole("link", { name: /Atendente/ })).toHaveAttribute(
+        expect(await screen.findByRole("link", { name: /Attendant/ })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents/agt_1/instructions",
         );
-        expect(screen.getByTitle("Ativo")).toHaveClass("poph-rail__agent-dot--active");
-        expect(screen.getByTitle("Arquivado")).toHaveClass("poph-rail__agent-dot--idle");
+        expect(screen.getByTitle("Active")).toHaveClass("poph-rail__agent-dot--active");
+        expect(screen.getByTitle("Archived")).toHaveClass("poph-rail__agent-dot--idle");
 
-        await user.click(screen.getByRole("link", { name: /Produtos e catálogo/ }));
-        await user.click(screen.getByRole("link", { name: /Agentes/ }));
-        expect(screen.getByRole("link", { name: /Vendas/ })).toBeInTheDocument();
+        await user.click(screen.getByRole("link", { name: /Products and catalog/ }));
+        await user.click(screen.getByRole("link", { name: /Agents/ }));
+        expect(screen.getByRole("link", { name: /Sales/ })).toBeInTheDocument();
         expect(server.callsFor("GET", "/admin/v1/orgs/org_1/agents")).toHaveLength(1);
     });
 
-    it("sem organização aberta, o item Agentes não tem contador nem faz consulta", () => {
+    it("with no open organization, the Agents item has no counter and makes no request", () => {
         prepareSession();
         const server = new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH })
             .install();
         build("/orgs");
 
-        const agents = screen.getByRole("button", { name: /Agentes/ });
+        const agents = screen.getByRole("button", { name: /Agents/ });
         expect(agents).not.toHaveTextContent(/\d/);
         expect(server.callsFor("GET", "/agents")).toHaveLength(0);
     });
 
-    it("se a consulta de agentes falha, o item fica sem contador e a tela segue", async () => {
+    it("when the agent request fails, the item keeps no counter and the screen goes on", async () => {
         prepareSession();
         const server = new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH })
-            .respond("GET", "/admin/v1/orgs/org_1/agents", apiError(500, "interno", "falha de teste"))
+            .respond("GET", "/admin/v1/orgs/org_1/agents", apiError(500, "internal", "test failure"))
             .install();
         build("/orgs/org_1/structure");
 
@@ -148,9 +148,9 @@ describe("Casca do Console (HR-61)", () => {
         );
         await new Promise((resolver) => setTimeout(resolver, 20));
 
-        expect(screen.getByRole("link", { name: /Agentes/ })).not.toHaveTextContent(/\d/);
-        expect(screen.getByText("Conteúdo da tela")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Atalhos do teclado" })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: /Agents/ })).not.toHaveTextContent(/\d/);
+        expect(screen.getByText("Screen content")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Keyboard shortcuts" })).toBeInTheDocument();
     });
 
     it("switches the shortcuts modal to en-US when clicking EN", async () => {
@@ -159,7 +159,7 @@ describe("Casca do Console (HR-61)", () => {
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
         build("/orgs");
 
-        await user.click(screen.getByRole("button", { name: "Inglês (Estados Unidos)" }));
+        await user.click(screen.getByRole("button", { name: "English (United States)" }));
         await user.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
 
         expect(

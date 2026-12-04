@@ -1,8 +1,7 @@
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { setLocale } from "../i18n";
 import { DialogDeleteCategory } from "../components/DialogDeleteCategory";
 import { waitForModalFocus } from "../testing/modal";
 import { FakeServer, apiError } from "../testing/server";
@@ -12,7 +11,7 @@ const ORG = "org_1";
 const category = {
     id: "cat_1",
     org_id: ORG,
-    name: "Clareamento",
+    name: "Whitening",
     description: "",
     status: "active",
     version: 1,
@@ -35,7 +34,7 @@ function build(onDelete = vi.fn(), onClose = vi.fn()) {
 function listProducts(products: Array<{ id: string; name: string; category_id: string }>) {
     return (call: { url: string }) => {
         if (call.url.includes("limit=")) {
-            return apiError(400, "invalid_request", "parâmetros de paginação inválidos");
+            return apiError(400, "invalid_request", "invalid pagination parameters");
         }
         return { status: 200, body: { items: products, next_cursor: null } };
     };
@@ -43,14 +42,14 @@ function listProducts(products: Array<{ id: string; name: string; category_id: s
 
 function serverLinks(usedBy: Array<"ag_1" | "ag_2">, withProducts: boolean) {
     const all = [
-        { id: "p1", name: "Clareamento a laser", category_id: "cat_1" },
-        { id: "p2", name: "Consulta", category_id: "cat_2" },
-        { id: "p3", name: "Clareamento caseiro", category_id: "cat_1" },
+        { id: "p1", name: "Laser whitening", category_id: "cat_1" },
+        { id: "p2", name: "Consultation", category_id: "cat_2" },
+        { id: "p3", name: "Home whitening", category_id: "cat_1" },
     ];
     const products = withProducts ? all : all.filter((product) => product.category_id !== "cat_1");
     const agents = [
-        { id: "ag_1", name: "Atendente" },
-        { id: "ag_2", name: "Triagem" },
+        { id: "ag_1", name: "Attendant" },
+        { id: "ag_2", name: "Triage" },
     ];
     return new FakeServer()
         .respond("GET", "/products?all=true", listProducts(products))
@@ -68,8 +67,8 @@ function serverLinks(usedBy: Array<"ag_1" | "ag_2">, withProducts: boolean) {
         });
 }
 
-describe("DialogoExcluirCategoria", () => {
-    it("categoria sem vínculo não pede force e sai direto", async () => {
+describe("DialogDeleteCategory", () => {
+    it("a category with no links does not ask for force and deletes right away", async () => {
         const user = userEvent.setup();
         const onDelete = vi.fn();
         const onClose = vi.fn();
@@ -78,14 +77,14 @@ describe("DialogoExcluirCategoria", () => {
             .install();
 
         build(onDelete, onClose);
-        const dialog = await screen.findByRole("dialog", { name: "Excluir categoria?" });
+        const dialog = await screen.findByRole("dialog", { name: "Delete category?" });
         await waitForModalFocus();
 
-        expect(await within(dialog).findByText(/Nenhum produto nem agente usa esta categoria/)).toBeInTheDocument();
+        expect(await within(dialog).findByText(/No product or agent uses this category/)).toBeInTheDocument();
         expect(within(dialog).queryByRole("checkbox")).toBeNull();
 
-        await user.type(within(dialog).getByRole("textbox"), "Clareamento");
-        await user.click(within(dialog).getByRole("button", { name: "Excluir categoria" }));
+        await user.type(within(dialog).getByRole("textbox"), "Whitening");
+        await user.click(within(dialog).getByRole("button", { name: "Delete category" }));
 
         await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(1));
         expect(onClose).toHaveBeenCalled();
@@ -93,7 +92,7 @@ describe("DialogoExcluirCategoria", () => {
         expect(request?.url).not.toContain("force");
     });
 
-    it("com produtos e agentes, mostra a contagem, recusa sem force e libera a confirmação extra", async () => {
+    it("with products and agents, shows the count, refuses without force and unlocks the extra confirmation", async () => {
         const user = userEvent.setup();
         const onDelete = vi.fn();
         const server = serverLinks(["ag_1"], true)
@@ -102,35 +101,35 @@ describe("DialogoExcluirCategoria", () => {
                 return apiError(
                     409,
                     "conflict",
-                    "a categoria tem 2 produto(s) e 1 agente(s) vinculados; excluir apaga os produtos dela e tira a categoria dos agentes. Para confirmar, repita com force=true",
+                    "the category has 2 product(s) and 1 agent(s) linked; deleting removes its products and removes the category from the agents. To confirm, repeat with force=true",
                     { products: 2, agents: 1 },
                 );
             })
             .install();
 
         build(onDelete);
-        const dialog = await screen.findByRole("dialog", { name: "Excluir categoria?" });
+        const dialog = await screen.findByRole("dialog", { name: "Delete category?" });
         await waitForModalFocus();
 
-        expect(await within(dialog).findByText(/Clareamento a laser, Clareamento caseiro/)).toBeInTheDocument();
-        expect(within(dialog).getByText("Atendente")).toBeInTheDocument();
-        expect(within(dialog).queryByText("Consulta")).toBeNull();
-        expect(within(dialog).queryByText("Triagem")).toBeNull();
+        expect(await within(dialog).findByText(/Laser whitening, Home whitening/)).toBeInTheDocument();
+        expect(within(dialog).getByText("Attendant")).toBeInTheDocument();
+        expect(within(dialog).queryByText("Consultation")).toBeNull();
+        expect(within(dialog).queryByText("Triage")).toBeNull();
 
-        const confirm = within(dialog).getByRole("button", { name: "Excluir categoria" });
-        await user.type(within(dialog).getByRole("textbox"), "Clareamento");
+        const confirm = within(dialog).getByRole("button", { name: "Delete category" });
+        await user.type(within(dialog).getByRole("textbox"), "Whitening");
         await user.click(confirm);
 
         expect(
-            await within(dialog).findByText(/a categoria tem 2 produto\(s\) e 1 agente\(s\) vinculados/),
+            await within(dialog).findByText(/the category has 2 product\(s\) and 1 agent\(s\) linked/),
         ).toBeInTheDocument();
-        expect(within(dialog).getByText(/código: conflict/)).toBeInTheDocument();
+        expect(within(dialog).getByText(/code: conflict/)).toBeInTheDocument();
         expect(onDelete).not.toHaveBeenCalled();
         expect(server.callsFor("DELETE", "/categories/cat_1")[0]?.url).not.toContain("force");
         expect(dialog).toBeInTheDocument();
 
         const extra = within(dialog).getByRole("checkbox", {
-            name: /Apagar também os 2 produtos desta categoria/,
+            name: /Also delete the 2 products in this category/,
         });
         await user.click(extra);
         await user.click(confirm);
@@ -142,18 +141,18 @@ describe("DialogoExcluirCategoria", () => {
     });
 });
 
-describe("DialogoExcluirCategoria · contagem dos produtos", () => {
-    it("lê todas as páginas de produtos só com cursor, sem mandar limit, e conta as duas", async () => {
+describe("DialogDeleteCategory product count", () => {
+    it("reads every product page with the cursor only, never sending limit, and counts both", async () => {
         const server = new FakeServer()
             .respond("GET", "/products?all=true", (call) => {
                 if (call.url.includes("limit=")) {
-                    return apiError(400, "invalid_request", "parâmetros de paginação inválidos");
+                    return apiError(400, "invalid_request", "invalid pagination parameters");
                 }
                 if (call.url.includes("cursor=cur_1")) {
                     return {
                         status: 200,
                         body: {
-                            items: [{ id: "p3", name: "Clareamento caseiro", category_id: "cat_1" }],
+                            items: [{ id: "p3", name: "Home whitening", category_id: "cat_1" }],
                             next_cursor: null,
                         },
                     };
@@ -161,7 +160,7 @@ describe("DialogoExcluirCategoria · contagem dos produtos", () => {
                 return {
                     status: 200,
                     body: {
-                        items: [{ id: "p1", name: "Clareamento a laser", category_id: "cat_1" }],
+                        items: [{ id: "p1", name: "Laser whitening", category_id: "cat_1" }],
                         next_cursor: "cur_1",
                     },
                 };
@@ -182,13 +181,13 @@ describe("DialogoExcluirCategoria · contagem dos produtos", () => {
                 onDelete={vi.fn()}
             />,
         );
-        const dialog = await screen.findByRole("dialog", { name: "Excluir categoria?" });
+        const dialog = await screen.findByRole("dialog", { name: "Delete category?" });
 
         expect(
-            await within(dialog).findByText(/Esta categoria tem 2 produtos/),
+            await within(dialog).findByText(/This category has 2 products/),
         ).toBeInTheDocument();
-        expect(within(dialog).getByText(/Clareamento a laser, Clareamento caseiro/)).toBeInTheDocument();
-        expect(within(dialog).queryByText(/Não consegui contar/)).toBeNull();
+        expect(within(dialog).getByText(/Laser whitening, Home whitening/)).toBeInTheDocument();
+        expect(within(dialog).queryByText(/Could not count/)).toBeNull();
 
         const listings = server.callsFor("GET", "/products?all=true");
         expect(listings).toHaveLength(2);
@@ -196,48 +195,4 @@ describe("DialogoExcluirCategoria · contagem dos produtos", () => {
         expect(listings[1]?.url).toContain("cursor=cur_1");
     });
 
-    it("renders consequences and force label in en-US", async () => {
-        setLocale("en-US");
-        new FakeServer()
-            .respond("GET", "/products?all=true", {
-                status: 200,
-                body: {
-                    items: [
-                        { id: "p1", name: "Laser whitening", category_id: "cat_1" },
-                        { id: "p2", name: "Home whitening", category_id: "cat_1" },
-                    ],
-                    next_cursor: null,
-                },
-            })
-            .respond("GET", "/agents?limit", {
-                status: 200,
-                body: { items: [], next_cursor: null },
-            })
-            .install();
-
-        render(
-            <DialogDeleteCategory
-                opened
-                onClose={vi.fn()}
-                org={ORG}
-                category={category}
-                onDelete={vi.fn()}
-            />,
-        );
-        const dialog = await screen.findByRole("dialog", { name: "Delete category?" });
-
-        expect(
-            await within(dialog).findByText(/This category has 2 products/),
-        ).toBeInTheDocument();
-        expect(
-            within(dialog).getByRole("checkbox", {
-                name: /Also delete the 2 products in this category/,
-            }),
-        ).toBeInTheDocument();
-        expect(within(dialog).getByRole("button", { name: "Delete category" })).toBeInTheDocument();
-    });
-});
-
-afterEach(() => {
-    setLocale("pt-BR");
 });

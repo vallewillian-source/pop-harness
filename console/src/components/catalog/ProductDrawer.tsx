@@ -138,7 +138,7 @@ export function ProductDrawer({
     const autoText = cents === null ? "—" : formatBRL(cents);
     const previewBase =
         advanced && priceText.trim() !== "" ? priceText.trim() : autoText;
-    const unitPreview = unit.trim().replace(/^por\s+/i, "");
+    const unitPreview = unit.trim().replace(/^per\s+/i, "");
     const preview =
         previewBase === "—"
             ? t("catalog.previewEmpty")

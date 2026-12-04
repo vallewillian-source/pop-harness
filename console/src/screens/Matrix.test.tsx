@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { FakeServer, apiError, type Call } from "../testing/server";
 import { ApiError, setToken, whenExpired } from "../api/client";
-import { setLocale } from "../i18n";
+import { setLocale, translate } from "../i18n";
 import { waitForModalFocus } from "../testing/modal";
 import {
     Matrix,
@@ -40,14 +40,14 @@ const MODULE_ON = {
     connected: true,
     backlog: { messages: 3, oldest_seconds: 65 },
     pending_failures: 1,
-    last_failure: "o WhatsApp recusou o envio",
+    last_failure: "WhatsApp refused the send",
 };
 
 const DEPARTMENTS = {
     items: [
-        { id: "dep_1", org_id: ORG, name: "Vendas", status: "active", version: 1, updated_at: 1 },
-        { id: "dep_2", org_id: ORG, name: "Suporte", status: "active", version: 1, updated_at: 1 },
-        { id: "dep_3", org_id: ORG, name: "Antigo", status: "archived", version: 1, updated_at: 1 },
+        { id: "dep_1", org_id: ORG, name: "Sales", status: "active", version: 1, updated_at: 1 },
+        { id: "dep_2", org_id: ORG, name: "Support", status: "active", version: 1, updated_at: 1 },
+        { id: "dep_3", org_id: ORG, name: "Legacy", status: "archived", version: 1, updated_at: 1 },
     ],
     next_cursor: null,
 };
@@ -56,7 +56,7 @@ const SPACE_SUPPORT = {
     alias: "#dep_dep2:matrix-dev.local",
     created_at: 1,
     department_id: "dep_2",
-    department_name: "Suporte",
+    department_name: "Support",
     origin: "auto",
     space_room_id: "!suporte:matrix-dev.local",
     updated_at: 1,
@@ -115,23 +115,23 @@ function serverDefault(
 
 function first(calls: Call[]): Call {
     const [firstCall] = calls;
-    if (!firstCall) throw new Error("a chamada esperada não aconteceu");
+    if (!firstCall) throw new Error("the expected call did not happen");
     return firstCall;
 }
 
 function rowFrom(name: string): HTMLElement {
-    const table = screen.getByRole("table", { name: "Espaços por departamento" });
+    const table = screen.getByRole("table", { name: "Spaces by department" });
     const row = within(table)
         .getAllByRole("row")
         .find((cell) => within(cell).queryByText(name, { exact: true }) !== null);
-    if (!row) throw new Error(`sem linha para ${name}`);
+    if (!row) throw new Error(`no row for ${name}`);
     return row;
 }
 
 async function dialogOpened(): Promise<HTMLElement> {
     return waitFor(() => {
         const d = document.querySelector('[role="dialog"]');
-        if (!d) throw new Error("sem diálogo");
+        if (!d) throw new Error("no dialog");
         return d as HTMLElement;
     });
 }
@@ -139,7 +139,7 @@ async function dialogOpened(): Promise<HTMLElement> {
 function section(title: string): HTMLElement {
     const header = screen.getByRole("heading", { level: 2, name: title });
     const block = header.closest("section");
-    if (!block) throw new Error(`seção sem bloco: ${title}`);
+    if (!block) throw new Error(`section with no block: ${title}`);
     return block;
 }
 
@@ -150,101 +150,101 @@ afterEach(() => {
     whenExpired(null);
 });
 
-describe("textos da tela", () => {
-    it("conexão: conectado, desconectado e desconhecido quando vem nulo", () => {
-        expect(statusConnection(true)).toEqual({ value: "Conectado" });
-        expect(statusConnection(false).value).toBe("Desconectado");
-        expect(statusConnection(null).value).toBe("Desconhecido");
-        expect(statusConnection(undefined).value).toBe("Desconhecido");
+describe("screen texts", () => {
+    it("connection: connected, disconnected and unknown when it comes as null", () => {
+        expect(statusConnection(true)).toEqual({ value: "Connected" });
+        expect(statusConnection(false).value).toBe("Disconnected");
+        expect(statusConnection(null).value).toBe("Unknown");
+        expect(statusConnection(undefined).value).toBe("Unknown");
     });
 
-    it("atraso e falhas em abreviação de painel", () => {
-        expect(valueLag(0)).toBe("0 msgs atrás");
-        expect(valueLag(1)).toBe("1 msg atrás");
-        expect(valueLag(142)).toBe("142 msgs atrás");
-        expect(valueFailures(0)).toBe("0 pendentes");
-        expect(valueFailures(1)).toBe("1 pendente");
-        expect(textOrigin("auto")).toBe("Automático (módulo)");
-        expect(textOrigin("linked")).toBe("Vinculado (Element)");
+    it("backlog and failures in the panel abbreviation", () => {
+        expect(valueLag(0)).toBe("0 msgs behind");
+        expect(valueLag(1)).toBe("1 msg behind");
+        expect(valueLag(142)).toBe("142 msgs behind");
+        expect(valueFailures(0)).toBe("0 pending");
+        expect(valueFailures(1)).toBe("1 pending");
+        expect(textOrigin("auto")).toBe("Automatic (module)");
+        expect(textOrigin("linked")).toBe("Linked (Element)");
     });
 
-    it("erro 409 e 400 mostram a instrução da API; o resto passa pela tradução comum", () => {
-        expect(messageSpace(new ApiError(409, "x", "convide o bot e dê poder 50"), "o espaço")).toBe(
-            "convide o bot e dê poder 50",
+    it("409 and 400 errors show the API instruction; the rest goes through the common translation", () => {
+        expect(messageSpace(new ApiError(409, "x", "invite the bot and give it power 50"), "the space")).toBe(
+            "invite the bot and give it power 50",
         );
-        expect(messageSpace(new ApiError(404, "x", "cru"), "o departamento")).toBe(
-            "Não encontrei o departamento.",
+        expect(messageSpace(new ApiError(404, "x", "cru"), "the department")).toBe(
+            "Could not find the department.",
         );
     });
 
-    it("linhas: todo departamento ativo aparece; espaço de departamento arquivado não some", () => {
+    it("rows: every active department appears; an archived department space does not vanish", () => {
         const activeList = DEPARTMENTS.items as Parameters<typeof buildRows>[0];
         const rows = buildRows(activeList, [SPACE_SUPPORT]);
         expect(rows.map((row) => [row.name, row.space !== null])).toEqual([
-            ["Vendas", false],
-            ["Suporte", true],
+            ["Sales", false],
+            ["Support", true],
         ]);
-        const orphan = buildRows(activeList, [{ ...SPACE_SUPPORT, department_id: "dep_3", department_name: "Antigo" }]);
-        expect(orphan.find((row) => row.name === "Antigo")?.archived).toBe(true);
+        const orphan = buildRows(activeList, [{ ...SPACE_SUPPORT, department_id: "dep_3", department_name: "Legacy" }]);
+        expect(orphan.find((row) => row.name === "Legacy")?.archived).toBe(true);
     });
 });
 
-describe("módulo nesta organização", () => {
-    it("faixa de indicadores: ligado, corte, Synapse, atraso, falhas e última falha, sem dado de conversa", async () => {
+describe("module in this organization", () => {
+    it("indicator strip: enabled, cut, Synapse, backlog, failures and last failure, with no conversation data", async () => {
         serverDefault({ module: MODULE_ON });
 
         build();
 
         const block = await waitFor(() => {
-            const b = section("Módulo nesta organização");
-            expect(within(b).getByText("Ligado")).toBeInTheDocument();
+            const b = section("Module in this organization");
+            expect(within(b).getByText("Enabled")).toBeInTheDocument();
             return b;
         });
-        expect(within(block).getByText("Conectado")).toBeInTheDocument();
-        expect(within(block).getByText("3 msgs atrás")).toBeInTheDocument();
-        expect(within(block).getByText("a mais antiga há 1 min")).toBeInTheDocument();
-        expect(within(block).getByText("1 pendente")).toBeInTheDocument();
-        expect(within(block).getByText("o WhatsApp recusou o envio")).toBeInTheDocument();
-        expect(within(block).getByText(/ativo · desde/)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Desligar módulo" })).toBeInTheDocument();
+        expect(within(block).getByText("Connected")).toBeInTheDocument();
+        expect(within(block).getByText("3 msgs behind")).toBeInTheDocument();
+        expect(within(block).getByText("the oldest one for 1 min")).toBeInTheDocument();
+        expect(within(block).getByText("1 pending")).toBeInTheDocument();
+        expect(within(block).getByText("WhatsApp refused the send")).toBeInTheDocument();
+        expect(within(block).getByText(/active · since/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Disable module" })).toBeInTheDocument();
     });
 
-    it("conexão nula aparece como desconhecido e módulo nunca ligado diz isso", async () => {
+    it("a null connection appears as unknown and a module never enabled says so", async () => {
         serverDefault({ module: { ...MODULE_OFF, connected: null } });
 
         build();
 
         const block = await waitFor(() => {
-            const b = section("Módulo nesta organização");
-            expect(within(b).getByText("Desconhecido")).toBeInTheDocument();
+            const b = section("Module in this organization");
+            expect(within(b).getByText("Unknown")).toBeInTheDocument();
             return b;
         });
-        expect(within(block).getByText("não configurado nesta instância")).toBeInTheDocument();
-        expect(within(block).getByText("pausado · nunca ligado")).toBeInTheDocument();
+        expect(within(block).getByText("not configured in this instance")).toBeInTheDocument();
+        expect(within(block).getByText("paused · never enabled")).toBeInTheDocument();
         expect(within(block).getByText("—")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Ligar módulo Matrix" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Enable Matrix module" })).toBeInTheDocument();
     });
 
-    it("módulo desligado: diz que ligar não traz o histórico anterior", async () => {
+    it("module disabled: says that enabling does not bring the earlier history", async () => {
         serverDefault({ module: MODULE_OFF });
 
         build();
 
-        expect(await screen.findByText("Módulo Matrix desativado para esta organização")).toBeInTheDocument();
-        expect(screen.getByText(/o histórico anterior não é trazido/)).toBeInTheDocument();
+        expect(await screen.findByText("Matrix module disabled for this organization")).toBeInTheDocument();
+        expect(screen.getByText(/earlier history is not brought over/)).toBeInTheDocument();
     });
 
-    it("Synapse fora com módulo ligado: alerta de espelhamento parado e 'Tentar reconectar'", async () => {
+    it("Synapse down with the module on: warns that mirroring stopped and offers 'Try reconnecting'", async () => {
         const server = serverDefault({ module: { ...MODULE_ON, connected: false } });
 
         build();
 
         expect(
-            await screen.findByText(/o envio para o Element está acumulando fila/),
+            await screen.findByText(/sending to Element is piling up in the queue/),
         ).toBeInTheDocument();
-        expect(screen.getByText(/continuam operando normalmente, sem perda de mensagens/)).toBeInTheDocument();
+        expect(screen.getByText(/keep working normally, with no message loss/)).toBeInTheDocument();
         const before = server.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length;
-        await userEvent.click(screen.getByRole("button", { name: "Tentar reconectar" }));
+        await userEvent.click(screen.getByRole("button", { name: "Try reconnecting" }));
         await waitFor(() =>
             expect(
                 server.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length,
@@ -252,29 +252,29 @@ describe("módulo nesta organização", () => {
         );
     });
 
-    it("carregando: mostra o esqueleto antes de chegar a resposta", async () => {
+    it("loading: shows the skeleton before the answer arrives", async () => {
         vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
 
         build();
 
-        const block = section("Módulo nesta organização");
+        const block = section("Module in this organization");
         expect(block.querySelector(".sofa-skeleton")).not.toBeNull();
-        expect(within(block).queryByText("Ligado")).toBeNull();
-        expect(within(block).queryByText("Desligado")).toBeNull();
+        expect(within(block).queryByText("Enabled")).toBeNull();
+        expect(within(block).queryByText("Disabled")).toBeNull();
     });
 
-    it("erro de leitura mostra 'Tentar de novo' e refaz a consulta", async () => {
+    it("a read error shows 'Try again' and repeats the request", async () => {
         const server = serverDefault({ moduleStatus: 500 });
 
         build();
 
         const block = await waitFor(() => {
-            const b = section("Módulo nesta organização");
-            expect(within(b).getByText("Não consegui ler o estado do módulo")).toBeInTheDocument();
+            const b = section("Module in this organization");
+            expect(within(b).getByText("Could not read the module state")).toBeInTheDocument();
             return b;
         });
         const before = server.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length;
-        await userEvent.click(within(block).getByRole("button", { name: "Tentar de novo" }));
+        await userEvent.click(within(block).getByRole("button", { name: "Try again" }));
 
         await waitFor(() =>
             expect(
@@ -283,44 +283,44 @@ describe("módulo nesta organização", () => {
         );
     });
 
-    it("erro 403 na leitura diz que o token não alcança a organização", async () => {
+    it("a 403 on the read says the token does not reach the organization", async () => {
         new FakeServer()
             .respond("GET", `${PATH}/spaces`, { status: 200, body: { items: [] } })
             .respond("GET", "/departments", { status: 200, body: DEPARTMENTS })
-            .respond("GET", PATH, apiError(403, "forbidden", "token de outra org"))
+            .respond("GET", PATH, apiError(403, "forbidden", "token from another org"))
             .install();
 
         build();
 
         expect(
-            await screen.findByText(/não alcança esta organização/),
+            await screen.findByText(/does not reach this organization/),
         ).toBeInTheDocument();
     });
 
-    it("ligar envia o If-Match com a versão lida e mostra o módulo ligado", async () => {
+    it("enabling sends the If-Match of the version read and shows the module enabled", async () => {
         const server = serverDefault({ module: MODULE_OFF });
         build();
 
-        await userEvent.click(await screen.findByRole("button", { name: "Ligar módulo Matrix" }));
+        await userEvent.click(await screen.findByRole("button", { name: "Enable Matrix module" }));
 
         await waitFor(() => expect(server.callsFor("PUT", PATH)).toHaveLength(1));
         const call = first(server.callsFor("PUT", PATH));
         expect(call.headers["if-match"]).toBe("1700");
         expect(call.body).toEqual({ enabled: true });
-        expect(await screen.findByText("Módulo ligado. Só o que chegar daqui em diante é espelhado.")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Desligar módulo" })).toBeInTheDocument();
+        expect(await screen.findByText("Module enabled. Only what arrives from now on is mirrored.")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Disable module" })).toBeInTheDocument();
     });
 
-    it("desligar pede confirmação e só envia depois dela, com o If-Match da leitura", async () => {
+    it("disabling asks for confirmation and only sends after it, with the If-Match of the read", async () => {
         const server = serverDefault({ module: MODULE_ON });
         build();
 
-        await userEvent.click(await screen.findByRole("button", { name: "Desligar módulo" }));
+        await userEvent.click(await screen.findByRole("button", { name: "Disable module" }));
         const dialog = await dialogOpened();
         await waitForModalFocus();
         expect(server.callsFor("PUT", PATH)).toHaveLength(0);
 
-        await userEvent.click(within(dialog).getByRole("button", { name: "Desligar módulo" }));
+        await userEvent.click(within(dialog).getByRole("button", { name: "Disable module" }));
 
         await waitFor(() => expect(server.callsFor("PUT", PATH)).toHaveLength(1));
         const call = first(server.callsFor("PUT", PATH));
@@ -328,7 +328,7 @@ describe("módulo nesta organização", () => {
         expect(call.body).toEqual({ enabled: false });
     });
 
-    it("412 mostra a frase de conflito e relê o estado", async () => {
+    it("412 shows the conflict sentence and re-reads the state", async () => {
         const server = new FakeServer()
             .respond("GET", `${PATH}/spaces`, { status: 200, body: { items: [] } })
             .respond("GET", "/departments", { status: 200, body: DEPARTMENTS })
@@ -337,7 +337,7 @@ describe("módulo nesta organização", () => {
             .install();
         build();
 
-        await userEvent.click(await screen.findByRole("button", { name: "Ligar módulo Matrix" }));
+        await userEvent.click(await screen.findByRole("button", { name: "Enable Matrix module" }));
 
         expect(await screen.findByText(conflictMessage())).toBeInTheDocument();
         await waitFor(() =>
@@ -347,7 +347,7 @@ describe("módulo nesta organização", () => {
         );
     });
 
-    it("botão fica travado enquanto a gravação não volta", async () => {
+    it("the button stays locked while the save does not come back", async () => {
         let release: () => void = () => {};
         const pending = new Promise<void>((resolver) => {
             release = resolver;
@@ -371,24 +371,24 @@ describe("módulo nesta organização", () => {
         );
         build();
 
-        const button = await screen.findByRole("button", { name: "Ligar módulo Matrix" });
+        const button = await screen.findByRole("button", { name: "Enable Matrix module" });
         await userEvent.click(button);
 
-        expect(await screen.findByRole("button", { name: "Ligar módulo Matrix" })).toBeDisabled();
+        expect(await screen.findByRole("button", { name: "Enable Matrix module" })).toBeDisabled();
         await act(async () => {
             release();
         });
-        expect(await screen.findByRole("button", { name: "Desligar módulo" })).toBeInTheDocument();
+        expect(await screen.findByRole("button", { name: "Disable module" })).toBeInTheDocument();
     });
 
-    it("401 numa sessão aberta dispara o encerramento da sessão", async () => {
+    it("401 in an open session triggers the session end", async () => {
         const end = vi.fn();
         setToken("poph_token_da_sessao");
         whenExpired(end);
         new FakeServer()
             .respond("GET", `${PATH}/spaces`, { status: 200, body: { items: [] } })
             .respond("GET", "/departments", { status: 200, body: DEPARTMENTS })
-            .respond("GET", PATH, apiError(401, "invalid_token", "sessão caiu"))
+            .respond("GET", PATH, apiError(401, "invalid_token", "session dropped"))
             .install();
 
         build();
@@ -397,188 +397,188 @@ describe("módulo nesta organização", () => {
     });
 });
 
-describe("espaços por departamento", () => {
-    it("sem espaço: cada departamento ativo vira linha 'Sem espaço' com as duas ações", async () => {
+describe("spaces by department", () => {
+    it("with no space: each active department becomes a 'No space' row with both actions", async () => {
         serverDefault({ spaces: [] });
 
         build();
 
-        const table = await screen.findByRole("table", { name: "Espaços por departamento" });
-        expect(within(table).getAllByText("Nenhum espaço vinculado")).toHaveLength(2);
-        expect(within(table).getAllByText("Sem espaço")).toHaveLength(2);
-        expect(within(table).getAllByRole("button", { name: /Criar espaço automático/ })).toHaveLength(2);
-        expect(within(table).getAllByRole("button", { name: /Ligar espaço existente/ })).toHaveLength(2);
+        const table = await screen.findByRole("table", { name: "Spaces by department" });
+        expect(within(table).getAllByText("No space linked")).toHaveLength(2);
+        expect(within(table).getAllByText("No space")).toHaveLength(2);
+        expect(within(table).getAllByRole("button", { name: /Create automatic space/ })).toHaveLength(2);
+        expect(within(table).getAllByRole("button", { name: /Link an existing space/ })).toHaveLength(2);
         expect(within(table).queryByText("Antigo")).toBeNull();
     });
 
-    it("sem nenhum departamento ativo mostra o vazio", async () => {
+    it("with no active department shows the empty state", async () => {
         serverDefault({ spaces: [], departments: { items: [], next_cursor: null } });
 
         build();
 
-        expect(await screen.findByText("Nenhum departamento ativo")).toBeInTheDocument();
+        expect(await screen.findByText("No active department")).toBeInTheDocument();
     });
 
-    it("linha com espaço mostra alias, origem, status e o botão de desligar", async () => {
+    it("a row with a space shows the alias, the origin, the status and the disconnect button", async () => {
         serverDefault({ spaces: [SPACE_SUPPORT] });
 
         build();
 
-        const row = await waitFor(() => rowFrom("Suporte"));
+        const row = await waitFor(() => rowFrom("Support"));
         expect(within(row).getByText("#dep_dep2:matrix-dev.local")).toBeInTheDocument();
-        expect(within(row).getByText("Automático (módulo)")).toBeInTheDocument();
-        expect(within(row).getByText("Ativo")).toBeInTheDocument();
-        expect(within(row).getByRole("button", { name: "Desligar espaço do departamento Suporte" })).toBeInTheDocument();
-        expect(within(rowFrom("Vendas")).getByText("Sem espaço")).toBeInTheDocument();
+        expect(within(row).getByText("Automatic (module)")).toBeInTheDocument();
+        expect(within(row).getByText("Active")).toBeInTheDocument();
+        expect(within(row).getByRole("button", { name: "Disconnect the space of department Support" })).toBeInTheDocument();
+        expect(within(rowFrom("Sales")).getByText("No space")).toBeInTheDocument();
     });
 
-    it("regra de operação fixa: desligar só remove o vínculo; sala e histórico ficam no Synapse", async () => {
+    it("fixed operation rule: disconnecting only removes the link; room and history stay in Synapse", async () => {
         serverDefault({ spaces: [SPACE_SUPPORT] });
 
         build();
 
-        expect(await screen.findByText("Regra de operação")).toBeInTheDocument();
+        expect(await screen.findByText("Operation rule")).toBeInTheDocument();
         expect(
-            screen.getByText(/remove apenas o vínculo do departamento no Harness/),
+            screen.getByText(/only removes the department link in the Harness/),
         ).toBeInTheDocument();
     });
 
-    it("erro ao listar mostra 'Tentar de novo' no lugar da tabela", async () => {
+    it("a listing error shows 'Try again' instead of the table", async () => {
         serverDefault({ spacesStatus: 500 });
 
         build();
 
         const block = await waitFor(() => {
-            const b = section("Espaços por departamento");
-            expect(within(b).getByText("Não consegui ler os espaços")).toBeInTheDocument();
+            const b = section("Spaces by department");
+            expect(within(b).getByText("Could not read the spaces")).toBeInTheDocument();
             return b;
         });
-        expect(within(block).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+        expect(within(block).getByRole("button", { name: "Try again" })).toBeInTheDocument();
     });
 
-    it("'Criar auto' envia só o departamento (espaço automático) e cria uma vez", async () => {
+    it("'Create auto' sends only the department (automatic space) and creates once", async () => {
         const server = serverDefault({ spaces: [] });
         build();
 
         await userEvent.click(
-            await screen.findByRole("button", { name: "Criar espaço automático do departamento Vendas" }),
+            await screen.findByRole("button", { name: "Create automatic space for department Sales" }),
         );
 
         await waitFor(() => expect(server.callsFor("PUT", `${PATH}/spaces`)).toHaveLength(1));
         const call = first(server.callsFor("PUT", `${PATH}/spaces`));
         expect(call.body).toEqual({ department_id: "dep_1" });
-        expect(await screen.findByText("Espaço do departamento criado.")).toBeInTheDocument();
+        expect(await screen.findByText("Department space created.")).toBeInTheDocument();
     });
 
-    it("'Ligar existente' abre o diálogo; o id vai no PUT e nada cria segundo espaço", async () => {
+    it("'Link existing' opens the dialog; the id goes in the PUT and nothing creates a second space", async () => {
         const server = serverDefault({ spaces: [] });
         build();
 
         await userEvent.click(
-            await screen.findByRole("button", { name: "Ligar espaço existente ao departamento Vendas" }),
+            await screen.findByRole("button", { name: "Link an existing space to department Sales" }),
         );
         const dialog = await dialogOpened();
-        expect(within(dialog).getByText("Vendas (dep_1)")).toBeInTheDocument();
+        expect(within(dialog).getByText("Sales (dep_1)")).toBeInTheDocument();
         await userEvent.type(
-            within(dialog).getByRole("textbox", { name: /Alias ou room ID/ }),
+            within(dialog).getByRole("textbox", { name: /Alias or room ID/ }),
             "!abc:matrix-dev.local",
         );
-        await userEvent.click(within(dialog).getByRole("button", { name: "Ligar espaço" }));
+        await userEvent.click(within(dialog).getByRole("button", { name: "Link space" }));
 
         await waitFor(() => expect(server.callsFor("PUT", `${PATH}/spaces`)).toHaveLength(1));
         expect(first(server.callsFor("PUT", `${PATH}/spaces`)).body).toEqual({
             department_id: "dep_1",
             space: "!abc:matrix-dev.local",
         });
-        expect(await screen.findByText("Espaço existente ligado ao departamento.")).toBeInTheDocument();
+        expect(await screen.findByText("Existing space linked to the department.")).toBeInTheDocument();
     });
 
-    it("cancelar o diálogo não grava nada", async () => {
+    it("canceling the dialog writes nothing", async () => {
         const server = serverDefault({ spaces: [] });
         build();
 
         await userEvent.click(
-            await screen.findByRole("button", { name: "Ligar espaço existente ao departamento Vendas" }),
+            await screen.findByRole("button", { name: "Link an existing space to department Sales" }),
         );
         const dialog = await dialogOpened();
         await userEvent.type(
-            within(dialog).getByRole("textbox", { name: /Alias ou room ID/ }),
+            within(dialog).getByRole("textbox", { name: /Alias or room ID/ }),
             "#vendas:matrix-dev.local",
         );
-        await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+        await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
         await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
         expect(server.callsFor("PUT", `${PATH}/spaces`)).toHaveLength(0);
     });
 
-    it("'Ligar espaço' fica desabilitado enquanto o campo está vazio (vazio criaria o automático)", async () => {
+    it("'Link space' stays disabled while the field is empty (empty would create the automatic one)", async () => {
         serverDefault({ spaces: [] });
         build();
 
         await userEvent.click(
-            await screen.findByRole("button", { name: "Ligar espaço existente ao departamento Vendas" }),
+            await screen.findByRole("button", { name: "Link an existing space to department Sales" }),
         );
         const dialog = await dialogOpened();
-        expect(within(dialog).getByRole("button", { name: "Ligar espaço" })).toBeDisabled();
+        expect(within(dialog).getByRole("button", { name: "Link space" })).toBeDisabled();
     });
 
-    it("409 do servidor aparece dentro do diálogo com a instrução do que fazer no Element", async () => {
+    it("a server 409 appears inside the dialog with the instruction of what to do in Element", async () => {
         new FakeServer()
             .respond("GET", `${PATH}/spaces`, { status: 200, body: { items: [] } })
             .respond("GET", "/departments", { status: 200, body: DEPARTMENTS })
-            .respond("PUT", `${PATH}/spaces`, apiError(409, "conflito", "convide o bot do módulo e dê a ele poder 50"))
+            .respond("PUT", `${PATH}/spaces`, apiError(409, "conflito", "invite the module bot and give it power 50"))
             .install();
         build();
 
         await userEvent.click(
-            await screen.findByRole("button", { name: "Ligar espaço existente ao departamento Suporte" }),
+            await screen.findByRole("button", { name: "Link an existing space to department Support" }),
         );
         const dialog = await dialogOpened();
         await userEvent.type(
-            within(dialog).getByRole("textbox", { name: /Alias ou room ID/ }),
+            within(dialog).getByRole("textbox", { name: /Alias or room ID/ }),
             "#suporte:matrix-dev.local",
         );
-        await userEvent.click(within(dialog).getByRole("button", { name: "Ligar espaço" }));
+        await userEvent.click(within(dialog).getByRole("button", { name: "Link space" }));
 
         expect(
-            await within(dialog).findByText("convide o bot do módulo e dê a ele poder 50"),
+            await within(dialog).findByText("invite the module bot and give it power 50"),
         ).toBeInTheDocument();
     });
 
-    it("desligar pede confirmação, chama o DELETE do departamento e diz que nada foi apagado", async () => {
+    it("disconnecting asks for confirmation, calls the department DELETE and says nothing was deleted", async () => {
         const server = serverDefault({ spaces: [SPACE_SUPPORT] });
         build();
 
         await userEvent.click(
-            await screen.findByRole("button", { name: "Desligar espaço do departamento Suporte" }),
+            await screen.findByRole("button", { name: "Disconnect the space of department Support" }),
         );
         const dialog = await dialogOpened();
         await waitForModalFocus();
         expect(server.callsFor("DELETE", `${PATH}/spaces/dep_2`)).toHaveLength(0);
-        expect(within(dialog).getByText(/Nada é apagado no Element/)).toBeInTheDocument();
+        expect(within(dialog).getByText(/Nothing is deleted in Element/)).toBeInTheDocument();
 
-        await userEvent.click(within(dialog).getByRole("button", { name: "Desligar espaço" }));
+        await userEvent.click(within(dialog).getByRole("button", { name: "Disconnect space" }));
 
         await waitFor(() => expect(server.callsFor("DELETE", `${PATH}/spaces/dep_2`)).toHaveLength(1));
-        expect(await screen.findByText("Espaço desligado. Nada foi apagado no Element.")).toBeInTheDocument();
+        expect(await screen.findByText("Space disconnected. Nothing was deleted in Element.")).toBeInTheDocument();
     });
 
-    it("espaço de departamento arquivado aparece marcado, sem botão de criar", async () => {
+    it("an archived department space appears marked, with no create button", async () => {
         serverDefault({
-            spaces: [{ ...SPACE_SUPPORT, department_id: "dep_3", department_name: "Antigo" }],
+            spaces: [{ ...SPACE_SUPPORT, department_id: "dep_3", department_name: "Legacy" }],
             departments: { items: [DEPARTMENTS.items[1]], next_cursor: null },
         });
 
         build();
 
-        const row = await waitFor(() => rowFrom("Antigo"));
-        expect(within(row).getByText("Departamento arquivado")).toBeInTheDocument();
-        expect(within(row).queryByRole("button", { name: /Criar espaço automático/ })).toBeNull();
+        const row = await waitFor(() => rowFrom("Legacy"));
+        expect(within(row).getByText("Department archived")).toBeInTheDocument();
+        expect(within(row).queryByRole("button", { name: /Create automatic space/ })).toBeNull();
     });
 });
 
-describe("Matrix em en-US", () => {
-    afterEach(() => setLocale("pt-BR"));
+describe("Matrix labels", () => {
+    afterEach(() => setLocale("en-US"));
 
     it("textos derivados acompanham o idioma ativo", () => {
         setLocale("en-US");
@@ -595,8 +595,7 @@ describe("Matrix em en-US", () => {
         );
     });
 
-    it("tela traduzida: indicadores, colunas, status e ações", async () => {
-        setLocale("en-US");
+    it("shows the indicators, the columns, the statuses and the actions", async () => {
         serverDefault({ module: MODULE_ON, spaces: [SPACE_SUPPORT] });
 
         build();
@@ -618,28 +617,31 @@ describe("Matrix em en-US", () => {
         expect(within(table).getByText("Active")).toBeInTheDocument();
         expect(within(table).getByText("Automatic (module)")).toBeInTheDocument();
         expect(
-            within(table).getByRole("button", { name: "Disconnect the space of department Suporte" }),
+            within(table).getByRole("button", { name: "Disconnect the space of department Support" }),
         ).toBeInTheDocument();
         expect(
             screen.getByRole("heading", { level: 2, name: "Spaces by department" }),
         ).toBeInTheDocument();
     });
 
-    it("troca o idioma da tela aberta sem recarregar", async () => {
+    it("switches the open screen language without reloading", async () => {
         serverDefault({ module: MODULE_ON });
 
         build();
 
-        expect(await screen.findByText("Ligado")).toBeInTheDocument();
+        expect(await screen.findByText("Enabled")).toBeInTheDocument();
 
-        setLocale("en-US");
+        act(() => setLocale("pt-BR"));
+
+        expect(await screen.findByText(translate("matrix.valueEnabled"))).toBeInTheDocument();
+        expect(screen.queryByText("Enabled")).toBeNull();
+
+        act(() => setLocale("en-US"));
 
         expect(await screen.findByText("Enabled")).toBeInTheDocument();
-        expect(screen.queryByText("Ligado")).toBeNull();
     });
 
-    it("desligar pede confirmação em inglês e o aviso sai traduzido", async () => {
-        setLocale("en-US");
+    it("disabling asks for confirmation and the notice comes translated", async () => {
         serverDefault({ module: MODULE_ON });
 
         build();
@@ -661,8 +663,7 @@ describe("Matrix em en-US", () => {
         ).toBeInTheDocument();
     });
 
-    it("módulo desligado e Synapse fora aparecem em inglês", async () => {
-        setLocale("en-US");
+    it("a disabled module and Synapse down appear translated", async () => {
         serverDefault({ module: { ...MODULE_ON, connected: false } });
 
         build();
@@ -673,8 +674,7 @@ describe("Matrix em en-US", () => {
         expect(screen.getByRole("button", { name: "Try reconnecting" })).toBeInTheDocument();
     });
 
-    it("erro de leitura em inglês e 'Try again' refaz a consulta", async () => {
-        setLocale("en-US");
+    it("a read error and 'Try again' repeats the request", async () => {
         const server = serverDefault({ moduleStatus: 500 });
 
         build();
@@ -694,8 +694,7 @@ describe("Matrix em en-US", () => {
         );
     });
 
-    it("criar espaço e ligar existente em inglês", async () => {
-        setLocale("en-US");
+    it("creates a space and links an existing one", async () => {
         serverDefault({ module: MODULE_ON });
 
         build();
@@ -703,17 +702,17 @@ describe("Matrix em en-US", () => {
         const table = await screen.findByRole("table", { name: "Spaces by department" });
         const row = within(table)
             .getAllByRole("row")
-            .find((cell) => within(cell).queryByText("Vendas", { exact: true }) !== null);
-        if (!row) throw new Error("sem linha para Vendas");
+            .find((cell) => within(cell).queryByText("Sales", { exact: true }) !== null);
+        if (!row) throw new Error("no row for Sales");
 
         await userEvent.click(
-            within(row).getByRole("button", { name: "Create automatic space for department Vendas" }),
+            within(row).getByRole("button", { name: "Create automatic space for department Sales" }),
         );
 
         expect(await screen.findByText("Department space created.")).toBeInTheDocument();
 
         await userEvent.click(
-            within(row).getByRole("button", { name: "Link an existing space to department Vendas" }),
+            within(row).getByRole("button", { name: "Link an existing space to department Sales" }),
         );
         const dialog = await dialogOpened();
         await waitForModalFocus();

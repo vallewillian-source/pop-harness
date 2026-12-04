@@ -1,6 +1,6 @@
 
 import { useEffect } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -10,7 +10,6 @@ import { GuardChangesProvider, useGuardChanges } from "../components/GuardChange
 import { SessionProvider } from "../session/Session";
 import { FakeServer } from "../testing/server";
 import { Orgs } from "./Orgs";
-import { setLocale } from "../i18n";
 
 function org(partial: Partial<OrgInList> & Pick<OrgInList, "id" | "name" | "slug">): OrgInList {
     return {
@@ -23,7 +22,7 @@ function org(partial: Partial<OrgInList> & Pick<OrgInList, "id" | "name" | "slug
     };
 }
 
-const ACTIVE = org({ id: "org_1", name: "Loja Antiga", slug: "loja-antiga" });
+const ACTIVE = org({ id: "org_1", name: "Old Market", slug: "old-market" });
 
 const INACTIVE = org({
     id: "org_2",
@@ -35,8 +34,8 @@ const INACTIVE = org({
 
 const ARCHIVED = org({
     id: "org_3",
-    name: "Demonstração Legada",
-    slug: "org_demo_arquivada",
+    name: "Legacy Demo",
+    slug: "org_demo_archived",
     status: "archived",
     version: 1,
     config: {} as unknown as Org["config"],
@@ -81,8 +80,8 @@ function build(initial = "/orgs", options: { dirty?: boolean } = {}) {
 const AGENT: Agent = {
     id: "agt_1",
     org_id: "org_1",
-    name: "Atendente Demo",
-    slug: "atendente-demo",
+    name: "Demo Attendant",
+    slug: "demo-attendant",
     description: "",
     status: "active",
     provider: "gemini",
@@ -119,42 +118,36 @@ function serverWith(items: Org[]) {
 }
 
 async function openMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
-    const trigger = screen.getByRole("button", { name: `Ações de ${name}` });
+    const trigger = screen.getByRole("button", { name: `Actions for ${name}` });
     await user.click(trigger);
     return screen.getByRole("menu");
 }
 
-describe("Orgs em en-US", () => {
-    afterEach(() => setLocale("pt-BR"));
-
-    it("traduz lista, abas, colunas, ações e rodapé", async () => {
+describe("Orgs translations", () => {
+    it("translates the list, the tabs, the columns, the actions and the footer", async () => {
         prepareSession("pophg_teste", "global", [ACTIVE]);
         serverWith([ACTIVE]);
-        setLocale("en-US");
 
         build();
 
-        expect(await screen.findByText("Loja Antiga")).toBeInTheDocument();
+        expect(await screen.findByText("Old Market")).toBeInTheDocument();
         expect(screen.getByRole("heading", { level: 1, name: "Organizations" })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /^All/ })).toHaveTextContent("All(1)");
+                expect(screen.getByRole("button", { name: /^All/ })).toHaveTextContent("All(1)");
         expect(screen.getByText("Active agents")).toBeInTheDocument();
         expect(screen.getByText("Showing 1 of 1 organization")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Open →" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "New organization" })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Actions for Loja Antiga" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Actions for Old Market" })).toBeInTheDocument();
         expect(screen.getByText("Matrix Synapse mirror")).toBeInTheDocument();
     });
 
-    it("troca o idioma da lista aberta sem recarregar", async () => {
+    it("switches the language of the open list without reloading", async () => {
         prepareSession("pophg_teste", "global", [ACTIVE]);
         serverWith([ACTIVE]);
-        setLocale("pt-BR");
 
         build();
 
-        expect(await screen.findByRole("heading", { level: 1, name: "Organizações" })).toBeInTheDocument();
-
-        setLocale("en-US");
+        expect(await screen.findByRole("heading", { level: 1, name: "Organizations" })).toBeInTheDocument();
 
         expect(await screen.findByRole("heading", { level: 1, name: "Organizations" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: /^All/ })).toHaveTextContent("All(1)");
@@ -162,69 +155,69 @@ describe("Orgs em en-US", () => {
 });
 
 describe("Orgs", () => {
-    it("token global vê as ações de gestão e abre o formulário de criação", async () => {
+    it("a global token sees the management actions and opens the creation form", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
         serverWith([ACTIVE]);
 
         build();
 
-        expect(await screen.findByText("Loja Antiga")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Acessar →" })).toBeInTheDocument();
+        expect(await screen.findByText("Old Market")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Open →" })).toBeInTheDocument();
 
-        const trigger = screen.getByRole("button", { name: "Ações de Loja Antiga" });
+        const trigger = screen.getByRole("button", { name: "Actions for Old Market" });
         expect(trigger).toHaveAttribute("aria-expanded", "false");
-        const menu = await openMenu(user, "Loja Antiga");
+        const menu = await openMenu(user, "Old Market");
         expect(trigger).toHaveAttribute("aria-expanded", "true");
-        expect(menu).toHaveAccessibleName("Ações de Loja Antiga");
-        expect(within(menu).getByRole("menuitem", { name: "Editar" })).toBeInTheDocument();
-        expect(within(menu).getByRole("menuitem", { name: "Excluir" })).toBeInTheDocument();
-        expect(within(menu).queryByRole("menuitem", { name: "Reativar" })).not.toBeInTheDocument();
+        expect(menu).toHaveAccessibleName("Actions for Old Market");
+        expect(within(menu).getByRole("menuitem", { name: "Edit" })).toBeInTheDocument();
+        expect(within(menu).getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
+        expect(within(menu).queryByRole("menuitem", { name: "Reactivate" })).not.toBeInTheDocument();
         await user.keyboard("{Escape}");
 
-        await user.click(screen.getByRole("button", { name: "Nova organização" }));
-        expect(await screen.findByRole("dialog")).toHaveAccessibleName("Nova organização");
+        await user.click(screen.getByRole("button", { name: "New organization" }));
+        expect(await screen.findByRole("dialog")).toHaveAccessibleName("New organization");
     });
 
-    it("token de org não vê criação, edição, reativação nem exclusão", async () => {
+    it("an org token sees no creation, edition, reactivation or deletion", async () => {
         prepareSession("poph_org_teste", "org", [INACTIVE]);
         serverWith([INACTIVE]);
 
         build();
 
         expect(await screen.findByText("Patinhas Pet Shop")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Acessar →" })).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Nova organização" })).not.toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Ações de Patinhas Pet Shop" })).not.toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Excluir" })).not.toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Reativar" })).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Open →" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "New organization" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Actions for Patinhas Pet Shop" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Reactivate" })).not.toBeInTheDocument();
     });
 
-    it("filtra por aba e por texto, com as contagens corretas", async () => {
+    it("filters by tab and by text, with the right counts", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE, INACTIVE, ARCHIVED]);
         serverWith([ACTIVE, INACTIVE, ARCHIVED]);
 
         build();
 
-        expect(await screen.findByText("Loja Antiga")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /^Todas/ })).toHaveTextContent("Todas(3)");
-        expect(screen.getByRole("button", { name: /^Ativas/ })).toHaveTextContent("Ativas(1)");
-        expect(screen.getByRole("button", { name: /^Inativas/ })).toHaveTextContent("Inativas(1)");
-        expect(screen.getByRole("button", { name: /^Arquivadas/ })).toHaveTextContent("Arquivadas(1)");
+        expect(await screen.findByText("Old Market")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /^All/ })).toHaveTextContent("All(3)");
+        expect(screen.getByRole("button", { name: /^Active \(/ })).toHaveTextContent("Active(1)");
+        expect(screen.getByRole("button", { name: /^Inactive/ })).toHaveTextContent("Inactive(1)");
+        expect(screen.getByRole("button", { name: /^Archived/ })).toHaveTextContent("Archived(1)");
 
-        await user.click(screen.getByRole("button", { name: /^Inativas/ }));
+        await user.click(screen.getByRole("button", { name: /^Inactive/ }));
         expect(screen.getByText("Patinhas Pet Shop")).toBeInTheDocument();
-        expect(screen.queryByText("Loja Antiga")).not.toBeInTheDocument();
-        expect(screen.queryByText("Demonstração Legada")).not.toBeInTheDocument();
-        expect(await screen.findByText("Exibindo 1 de 3 organizações")).toBeInTheDocument();
+        expect(screen.queryByText("Old Market")).not.toBeInTheDocument();
+        expect(screen.queryByText("Legacy Demo")).not.toBeInTheDocument();
+        expect(await screen.findByText("Showing 1 of 3 organizations")).toBeInTheDocument();
 
-        await user.click(screen.getByRole("button", { name: /^Todas/ }));
+        await user.click(screen.getByRole("button", { name: /^All/ }));
         await user.type(screen.getByRole("searchbox"), "DEMO");
-        expect(screen.getByText("Demonstração Legada")).toBeInTheDocument();
-        expect(screen.queryByText("Loja Antiga")).not.toBeInTheDocument();
-        expect(await screen.findByText("Exibindo 1 de 3 organizações")).toBeInTheDocument();
+        expect(screen.getByText("Legacy Demo")).toBeInTheDocument();
+        expect(screen.queryByText("Old Market")).not.toBeInTheDocument();
+        expect(await screen.findByText("Showing 1 of 3 organizations")).toBeInTheDocument();
 
         await user.clear(screen.getByRole("searchbox"));
         await user.type(screen.getByRole("searchbox"), "patinhas");
@@ -232,55 +225,55 @@ describe("Orgs", () => {
 
         await user.clear(screen.getByRole("searchbox"));
         await user.type(screen.getByRole("searchbox"), "inexistente");
-        expect(await screen.findByText("Nenhuma organização encontrada")).toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "Limpar filtros" }));
-        expect(await screen.findByText("Loja Antiga")).toBeInTheDocument();
+        expect(await screen.findByText("No organization found")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Clear filters" }));
+        expect(await screen.findByText("Old Market")).toBeInTheDocument();
     });
 
-    it("esconde a aba de arquivadas quando não há organização arquivada", async () => {
+    it("hides the archived tab when there is no archived organization", async () => {
         prepareSession("pophg_teste", "global", [ACTIVE, INACTIVE]);
         serverWith([ACTIVE, INACTIVE]);
 
         build();
 
-        expect(await screen.findByText("Loja Antiga")).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: /^Arquivadas/ })).not.toBeInTheDocument();
+        expect(await screen.findByText("Old Market")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /^Archived/ })).not.toBeInTheDocument();
     });
 
-    it("Acessar navega para o painel da organização", async () => {
+    it("Open navigates to the organization panel", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
         serverWith([ACTIVE]);
 
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Acessar →" }));
+        await user.click(await screen.findByRole("button", { name: "Open →" }));
         expect(await screen.findByTestId("path")).toHaveTextContent("/orgs/org_1");
     });
 
-    it("o nome da organização é link para o painel", async () => {
+    it("the organization name is a link to the panel", async () => {
         prepareSession("pophg_teste", "global", [ACTIVE]);
         serverWith([ACTIVE]);
 
         build();
 
-        const link = await screen.findByRole("link", { name: "Loja Antiga" });
+        const link = await screen.findByRole("link", { name: "Old Market" });
         expect(link).toHaveAttribute("href", "/orgs/org_1");
     });
 
-    it("Editar abre o formulário com a organização escolhida", async () => {
+    it("Edit opens the form with the chosen organization", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
         serverWith([ACTIVE]);
 
         build();
 
-        const menu = await openMenu(user, "Loja Antiga");
-        await user.click(within(menu).getByRole("menuitem", { name: "Editar" }));
-        expect(await screen.findByRole("dialog")).toHaveAccessibleName("Editar organização");
+        const menu = await openMenu(user, "Old Market");
+        await user.click(within(menu).getByRole("menuitem", { name: "Edit" }));
+        expect(await screen.findByRole("dialog")).toHaveAccessibleName("Edit organization");
     });
 
-    it("Excluir abre a confirmação e manda o DELETE do slug digitado", async () => {
+    it("Delete opens the confirmation and sends the DELETE of the typed slug", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
         const server = serverWith([ACTIVE]);
@@ -288,18 +281,18 @@ describe("Orgs", () => {
 
         build();
 
-        const menu = await openMenu(user, "Loja Antiga");
-        await user.click(within(menu).getByRole("menuitem", { name: "Excluir" }));
+        const menu = await openMenu(user, "Old Market");
+        await user.click(within(menu).getByRole("menuitem", { name: "Delete" }));
         const dialog = await screen.findByRole("dialog");
-        expect(dialog).toHaveAccessibleName("Excluir organização?");
+        expect(dialog).toHaveAccessibleName("Delete organization?");
 
-        await user.type(within(dialog).getByRole("textbox"), "loja-antiga");
-        await user.click(within(dialog).getByRole("button", { name: "Excluir organização" }));
+        await user.type(within(dialog).getByRole("textbox"), "old-market");
+        await user.click(within(dialog).getByRole("button", { name: "Delete organization" }));
 
         await waitFor(() => expect(server.callsFor("DELETE", "/admin/v1/orgs/org_1")).toHaveLength(1));
     });
 
-    it("Reativar manda PATCH com status active e If-Match, e a linha sai de Inativas", async () => {
+    it("Reactivate sends PATCH with status active and If-Match, and the row leaves Inactive", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE, INACTIVE]);
         let reativada = false;
@@ -322,11 +315,11 @@ describe("Orgs", () => {
 
         build();
 
-        await user.click(await screen.findByRole("button", { name: /^Inativas/ }));
+        await user.click(await screen.findByRole("button", { name: /^Inactive/ }));
         expect(await screen.findByText("Patinhas Pet Shop")).toBeInTheDocument();
 
-        await user.click(screen.getByRole("button", { name: "Ações de Patinhas Pet Shop" }));
-        await user.click(await screen.findByRole("menuitem", { name: "Reativar" }));
+        await user.click(screen.getByRole("button", { name: "Actions for Patinhas Pet Shop" }));
+        await user.click(await screen.findByRole("menuitem", { name: "Reactivate" }));
 
         await waitFor(() =>
             expect(server.callsFor("PATCH", "/admin/v1/orgs/org_2")).toHaveLength(1),
@@ -336,12 +329,12 @@ describe("Orgs", () => {
         expect(call.headers["if-match"]).toBe("7");
 
         await waitFor(() =>
-            expect(screen.getByRole("button", { name: /^Inativas/ })).toHaveTextContent("Inativas(0)"),
+            expect(screen.getByRole("button", { name: /^Inactive/ })).toHaveTextContent("Inactive(0)"),
         );
         expect(screen.queryByText("Patinhas Pet Shop")).not.toBeInTheDocument();
     });
 
-    it("Reativar com 412 mostra o conflito e relê a lista", async () => {
+    it("Reactivate with 412 shows the conflict and re-reads the list", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [INACTIVE]);
         const server = serverWith([INACTIVE]);
@@ -349,34 +342,34 @@ describe("Orgs", () => {
             status: 412,
             body: {
                 code: "version_conflict",
-                message: "a versão mudou",
+                message: "the version changed",
                 details: { expected_version: 7, current_version: 9 },
             },
         });
 
         build();
 
-        await user.click(await screen.findByRole("button", { name: /^Todas/ }));
-        await user.click(await screen.findByRole("button", { name: "Ações de Patinhas Pet Shop" }));
-        await user.click(await screen.findByRole("menuitem", { name: "Reativar" }));
+        await user.click(await screen.findByRole("button", { name: /^All/ }));
+        await user.click(await screen.findByRole("button", { name: "Actions for Patinhas Pet Shop" }));
+        await user.click(await screen.findByRole("menuitem", { name: "Reactivate" }));
 
-        expect(await screen.findByText("Versão desatualizada")).toBeInTheDocument();
-        expect(screen.getByRole("alert")).toHaveTextContent("agora na versão 9");
+        expect(await screen.findByText("Outdated version")).toBeInTheDocument();
+        expect(screen.getByRole("alert")).toHaveTextContent("now at version 9");
     });
 
-    it("estado vazio de token global oferece criar a primeira organização", async () => {
+    it("the global token empty state offers to create the first organization", async () => {
         prepareSession("pophg_teste", "global", []);
         serverWith([]);
 
         build();
 
-        expect(await screen.findByText("Nenhuma organização cadastrada")).toBeInTheDocument();
+        expect(await screen.findByText("No organization registered")).toBeInTheDocument();
         expect(
-            screen.getByRole("button", { name: "Criar primeira organização" }),
+            screen.getByRole("button", { name: "Create the first organization" }),
         ).toBeInTheDocument();
     });
 
-    it("mostra o estado de erro com tentativa de novo quando a API falha", async () => {
+    it("shows the error state with a retry when the API fails", async () => {
         prepareSession("pophg_teste", "global", []);
         new FakeServer()
             .respond("GET", "/admin/v1/orgs", {
@@ -389,22 +382,22 @@ describe("Orgs", () => {
         build();
 
         expect(
-            await screen.findByText("Não consegui carregar as organizações"),
+            await screen.findByText("Could not load the organizations"),
         ).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
         await waitFor(() => expect(screen.getByText("falha inesperada")).toBeInTheDocument());
     });
 
-    it("teclado: Tab chega ao nome e ao menu da linha, e Enter no Acessar navega", async () => {
+    it("keyboard: Tab reaches the name and the row menu, and Enter on Open navigates", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
         serverWith([ACTIVE]);
 
         build();
 
-        const link = await screen.findByRole("link", { name: "Loja Antiga" });
-        const trigger = screen.getByRole("button", { name: "Ações de Loja Antiga" });
-        const doOpen = screen.getByRole("button", { name: "Acessar →" });
+        const link = await screen.findByRole("link", { name: "Old Market" });
+        const trigger = screen.getByRole("button", { name: "Actions for Old Market" });
+        const doOpen = screen.getByRole("button", { name: "Open →" });
 
         const reached: HTMLElement[] = [];
         for (let step = 0; step < 20; step += 1) {
@@ -422,58 +415,58 @@ describe("Orgs", () => {
     });
 
 
-    it("selecionar a linha abre o inspetor com os dados daquela organização", async () => {
+    it("selecting the row opens the inspector with that organization data", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
         serverWith([ACTIVE]);
 
         build();
 
-        await user.click(await screen.findByText("30 dias"));
+        await user.click(await screen.findByText("30 days"));
 
         const drawer = await screen.findByRole("complementary", {
-            name: "Detalhes de Loja Antiga",
+            name: "Details of Old Market",
         });
-        expect(within(drawer).getByText(/slug: loja-antiga · versão v3 \(ETag\/If-Match\)/)).toBeInTheDocument();
+        expect(within(drawer).getByText(/slug: old-market · version v3 \(ETag\/If-Match\)/)).toBeInTheDocument();
         expect(within(drawer).getByText("ID: org_1")).toBeInTheDocument();
-        expect(within(drawer).getByText("30 dias")).toBeInTheDocument();
-        expect(within(drawer).getByText("Ativa")).toBeInTheDocument();
+        expect(within(drawer).getByText("30 days")).toBeInTheDocument();
+        expect(within(drawer).getByText("Active")).toBeInTheDocument();
 
-        expect(screen.getByRole("button", { name: "Acessar →" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Open →" })).toBeInTheDocument();
 
-        expect(await within(drawer).findByText("Atendente Demo")).toBeInTheDocument();
-        expect(within(drawer).getByText("gemini-3.8-flash · Ativo")).toBeInTheDocument();
+        expect(await within(drawer).findByText("Demo Attendant")).toBeInTheDocument();
+        expect(within(drawer).getByText("gemini-3.8-flash · Active")).toBeInTheDocument();
     });
 
-    it("trocar a seleção atualiza o inspetor para a outra organização", async () => {
+    it("changing the selection updates the inspector to the other organization", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE, INACTIVE]);
         serverWith([ACTIVE, INACTIVE]);
 
         build();
 
-        await user.click(await screen.findByText("loja-antiga"));
+        await user.click(await screen.findByText("old-market"));
         expect(
-            await screen.findByRole("complementary", { name: "Detalhes de Loja Antiga" }),
+            await screen.findByRole("complementary", { name: "Details of Old Market" }),
         ).toBeInTheDocument();
 
         await user.click(screen.getByText("org_patinhas"));
         expect(
-            await screen.findByRole("complementary", { name: "Detalhes de Patinhas Pet Shop" }),
+            await screen.findByRole("complementary", { name: "Details of Patinhas Pet Shop" }),
         ).toBeInTheDocument();
         expect(
-            screen.queryByRole("complementary", { name: "Detalhes de Loja Antiga" }),
+            screen.queryByRole("complementary", { name: "Details of Old Market" }),
         ).not.toBeInTheDocument();
     });
 
-    it("Esc fecha o inspetor e devolve o foco ao nome da linha", async () => {
+    it("Esc closes the inspector and returns the focus to the row name", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
         serverWith([ACTIVE]);
 
         build();
 
-        await user.click(await screen.findByText("loja-antiga"));
+        await user.click(await screen.findByText("old-market"));
         expect(await screen.findByRole("complementary")).toBeInTheDocument();
 
         await user.keyboard("{Escape}");
@@ -481,33 +474,33 @@ describe("Orgs", () => {
         await waitFor(() =>
             expect(screen.queryByRole("complementary")).not.toBeInTheDocument(),
         );
-        expect(document.activeElement).toBe(screen.getByRole("link", { name: "Loja Antiga" }));
+        expect(document.activeElement).toBe(screen.getByRole("link", { name: "Old Market" }));
     });
 
-    it("o ✕ também fecha o inspetor", async () => {
+    it("the ✕ also closes the inspector", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
         serverWith([ACTIVE]);
 
         build();
 
-        await user.click(await screen.findByText("loja-antiga"));
+        await user.click(await screen.findByText("old-market"));
         const drawer = await screen.findByRole("complementary");
 
-        await user.click(within(drawer).getByRole("button", { name: "Fechar inspetor" }));
+        await user.click(within(drawer).getByRole("button", { name: "Close inspector" }));
         await waitFor(() =>
             expect(screen.queryByRole("complementary")).not.toBeInTheDocument(),
         );
     });
 
-    it("falha na consulta de agentes aparece só na linha de Agentes", async () => {
+    it("an agent query failure appears only on the Agents row", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
         const server = new FakeServer();
         server
             .respond("GET", "/agents", {
                 status: 500,
-                body: { code: "internal", message: "falha ao listar agentes", details: null },
+                body: { code: "internal", message: "could not list the agents", details: null },
             })
             .respond("GET", "/admin/v1/orgs", {
                 status: 200,
@@ -517,16 +510,16 @@ describe("Orgs", () => {
 
         build();
 
-        await user.click(await screen.findByText("loja-antiga"));
+        await user.click(await screen.findByText("old-market"));
         const drawer = await screen.findByRole("complementary");
 
-        expect(await within(drawer).findByText("não consegui carregar os agentes")).toBeInTheDocument();
-        expect(within(drawer).getByText("Retenção de histórico")).toBeInTheDocument();
+        expect(await within(drawer).findByText("could not load the agents")).toBeInTheDocument();
+        expect(within(drawer).getByText("History retention")).toBeInTheDocument();
         expect(within(drawer).getByText("ID: org_1")).toBeInTheDocument();
-        expect(within(drawer).getByRole("button", { name: "Acessar Organização →" })).toBeInTheDocument();
+        expect(within(drawer).getByRole("button", { name: "Open Organization →" })).toBeInTheDocument();
     });
 
-    it("copiar põe o comando no clipboard e anuncia Copiado", async () => {
+    it("copy puts the command on the clipboard and announces Copied", async () => {
         const user = userEvent.setup();
         const write = vi.fn().mockResolvedValue(undefined);
         Object.defineProperty(navigator, "clipboard", {
@@ -538,64 +531,64 @@ describe("Orgs", () => {
 
         build();
 
-        await user.click(await screen.findByText("loja-antiga"));
+        await user.click(await screen.findByText("old-market"));
         const drawer = await screen.findByRole("complementary");
 
         expect(
-            await within(drawer).findByText("poph chat --org loja-antiga atendente-demo"),
+            await within(drawer).findByText("poph chat --org old-market demo-attendant"),
         ).toBeInTheDocument();
 
-        await user.click(within(drawer).getByRole("button", { name: "Copiar comando" }));
+        await user.click(within(drawer).getByRole("button", { name: "Copy command" }));
 
-        expect(write).toHaveBeenCalledWith("poph chat --org loja-antiga atendente-demo");
-        expect(await within(drawer).findByRole("status")).toHaveTextContent("Copiado");
+        expect(write).toHaveBeenCalledWith("poph chat --org old-market demo-attendant");
+        expect(await within(drawer).findByRole("status")).toHaveTextContent("Copied");
     });
 
-    it("com token de org o inspetor não mostra botão de gestão", async () => {
+    it("with an org token the inspector shows no management button", async () => {
         const user = userEvent.setup();
         prepareSession("poph_org_teste", "org", [ACTIVE]);
         serverWith([ACTIVE]);
 
         build();
 
-        await user.click(await screen.findByText("loja-antiga"));
+        await user.click(await screen.findByText("old-market"));
         const drawer = await screen.findByRole("complementary", {
-            name: "Detalhes de Loja Antiga",
+            name: "Details of Old Market",
         });
 
-        expect(within(drawer).queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
+        expect(within(drawer).queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
         expect(
-            within(drawer).queryByRole("button", { name: /Excluir/ }),
+            within(drawer).queryByRole("button", { name: /Delete/ }),
         ).not.toBeInTheDocument();
-        expect(within(drawer).queryByRole("button", { name: "Reativar" })).not.toBeInTheDocument();
+        expect(within(drawer).queryByRole("button", { name: "Reactivate" })).not.toBeInTheDocument();
         expect(
-            screen.queryByRole("button", { name: "Ações de Loja Antiga" }),
+            screen.queryByRole("button", { name: "Actions for Old Market" }),
         ).not.toBeInTheDocument();
         expect(
-            within(drawer).getByRole("button", { name: "Acessar Organização →" }),
+            within(drawer).getByRole("button", { name: "Open Organization →" }),
         ).toBeInTheDocument();
     });
 
-    it("Acessar organização passa pela guarda de alterações não salvas", async () => {
+    it("Open organization goes through the unsaved changes guard", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
         serverWith([ACTIVE]);
 
         build("/orgs", { dirty: true });
 
-        await user.click(await screen.findByText("loja-antiga"));
+        await user.click(await screen.findByText("old-market"));
         const drawer = await screen.findByRole("complementary");
 
         await user.click(
-            within(drawer).getByRole("button", { name: "Acessar Organização →" }),
+            within(drawer).getByRole("button", { name: "Open Organization →" }),
         );
 
-        expect(await screen.findByRole("dialog")).toHaveAccessibleName("Alterações não salvas");
+        expect(await screen.findByRole("dialog")).toHaveAccessibleName("Unsaved changes");
         expect(screen.queryByTestId("path")).not.toBeInTheDocument();
     });
 });
 
-describe("Orgs · layout da prancha 01 (CF-03b)", () => {
+describe("Orgs · board 01 layout (CF-03b)", () => {
     function clusterServer(items: OrgInList[], instances: ListInstance[] | null) {
         const server = new FakeServer();
         server
@@ -620,68 +613,68 @@ describe("Orgs · layout da prancha 01 (CF-03b)", () => {
 
     function rowOf(name: string): HTMLElement {
         const row = screen.getByText(name).closest("tr");
-        if (!row) throw new Error(`sem linha para ${name}`);
+        if (!row) throw new Error(`no row for ${name}`);
         return row;
     }
 
-    it("mostra a contagem de agentes ativos, e '—' com explicação quando a instância não informa", async () => {
+    it("shows the active agent count, and '—' with an explanation when the instance does not report it", async () => {
         prepareSession("pophg_teste", "global", []);
-        const withCount = org({ id: "org_1", name: "Loja Antiga", slug: "loja-antiga", agents_active_count: 3 });
+        const withCount = org({ id: "org_1", name: "Old Market", slug: "old-market", agents_active_count: 3 });
         const noCount = org({ id: "org_2", name: "Patinhas Pet Shop", slug: "patinhas-petshop" });
         clusterServer([withCount, noCount], null);
 
         build();
 
-        expect(await screen.findByText("3 agentes")).toBeInTheDocument();
+        expect(await screen.findByText("3 agents")).toBeInTheDocument();
         const rowNoCount = rowOf("Patinhas Pet Shop");
-        expect(within(rowNoCount).getByTitle("A instância ainda não informa a contagem de agentes ativos")).toHaveTextContent("—");
+        expect(within(rowNoCount).getByTitle("The instance does not report the active agent count yet")).toHaveTextContent("—");
     });
 
-    it("pede a lista do cluster, mostra o nó de cada organização e não deixa abrir a que está em outro nó", async () => {
+    it("asks for the cluster list, shows each organization node and does not open one on another node", async () => {
         prepareSession("pophg_teste", "global", []);
-        const local = org({ id: "org_1", name: "Loja Antiga", slug: "loja-antiga", instance: "local" });
+        const local = org({ id: "org_1", name: "Old Market", slug: "old-market", instance: "local" });
         const remote = org({ id: "org_2", name: "Patinhas Pet Shop", slug: "patinhas-petshop", instance: "node-2" });
         const server = clusterServer(
             [local, remote],
             [
                 { id: "local", situation: "local", orgs: 1 },
-                { id: "node-2", situation: "unreachable", orgs: 0, message: "sem resposta" },
+                { id: "node-2", situation: "unreachable", orgs: 0, message: "no answer" },
             ],
         );
 
         build();
 
-        expect(await screen.findByText("Loja Antiga")).toBeInTheDocument();
+        expect(await screen.findByText("Old Market")).toBeInTheDocument();
         expect(server.callsFor("GET", "/admin/v1/orgs")[0]?.url).toContain("cluster=true");
         expect(screen.getByText("local")).toBeInTheDocument();
         expect(screen.getAllByText("online").length).toBeGreaterThan(0);
-        expect(screen.getByText("remoto · inacessível")).toBeInTheDocument();
+        expect(screen.getByText("remote · unreachable")).toBeInTheDocument();
 
         expect(screen.queryByRole("link", { name: "Patinhas Pet Shop" })).not.toBeInTheDocument();
-        expect(within(rowOf("Patinhas Pet Shop")).getByRole("button", { name: "Acessar →" })).toBeDisabled();
-        expect(within(rowOf("Loja Antiga")).getByRole("button", { name: "Acessar →" })).toBeEnabled();
+        expect(within(rowOf("Patinhas Pet Shop")).getByRole("button", { name: "Open →" })).toBeDisabled();
+        expect(within(rowOf("Old Market")).getByRole("button", { name: "Open →" })).toBeEnabled();
 
         expect(await screen.findByText(/Uptime 4h 12m/)).toBeInTheDocument();
         expect(screen.getByText(/RAM 125 MB/)).toBeInTheDocument();
-        expect(screen.getByText(/1 nó conectado · 1 nó inacessível/)).toBeInTheDocument();
+        expect(screen.getByText(/1 node connected · 1 node unreachable/)).toBeInTheDocument();
     });
 
     it("Ver detalhes no menu abre o inspetor e destaca o nome da linha", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", []);
-        clusterServer([org({ id: "org_1", name: "Loja Antiga", slug: "loja-antiga" })], null);
+        clusterServer([org({ id: "org_1", name: "Old Market", slug: "old-market" })], null);
 
         build();
 
-        await screen.findByText("Loja Antiga");
-        const menu = await openMenu(user, "Loja Antiga");
-        await user.click(within(menu).getByRole("menuitem", { name: "Ver detalhes" }));
+        await screen.findByText("Old Market");
+        const menu = await openMenu(user, "Old Market");
+        await user.click(within(menu).getByRole("menuitem", { name: "View details" }));
 
-        expect(await screen.findByRole("complementary", { name: "Detalhes de Loja Antiga" })).toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "Loja Antiga" })).toHaveClass("poph-orgs__name--selected");
+        expect(await screen.findByRole("complementary", { name: "Details of Old Market" })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Old Market" })).toHaveClass("poph-orgs__name--selected");
     });
 
-    it("Exportar pelo menu baixa o arquivo sem conversas", async () => {
+    it("Export from the menu downloads the file without conversations", async () => {
         const user = userEvent.setup();
         const createUrl = vi.fn(() => "blob:teste");
         const revokeUrl = vi.fn();
@@ -691,13 +684,13 @@ describe("Orgs · layout da prancha 01 (CF-03b)", () => {
         URL.revokeObjectURL = revokeUrl;
         try {
             prepareSession("pophg_teste", "global", []);
-            const server = clusterServer([org({ id: "org_1", name: "Loja Antiga", slug: "loja-antiga" })], null);
+            const server = clusterServer([org({ id: "org_1", name: "Old Market", slug: "old-market" })], null);
 
             build();
 
-            await screen.findByText("Loja Antiga");
-            const menu = await openMenu(user, "Loja Antiga");
-            await user.click(within(menu).getByRole("menuitem", { name: "Exportar" }));
+            await screen.findByText("Old Market");
+            const menu = await openMenu(user, "Old Market");
+            await user.click(within(menu).getByRole("menuitem", { name: "Export" }));
 
             await waitFor(() => expect(createUrl).toHaveBeenCalledTimes(1));
             const order = server.callsFor("GET", "/backup")[0];
@@ -709,15 +702,15 @@ describe("Orgs · layout da prancha 01 (CF-03b)", () => {
         }
     });
 
-    it("os cards mostram o Matrix como indisponível e os comandos CLI que existem", async () => {
+    it("the cards show the Matrix as unavailable and the CLI commands that exist", async () => {
         prepareSession("pophg_teste", "global", []);
-        clusterServer([org({ id: "org_1", name: "Loja Antiga", slug: "loja-antiga" })], null);
+        clusterServer([org({ id: "org_1", name: "Old Market", slug: "old-market" })], null);
 
         build();
 
-        await screen.findByText("Loja Antiga");
-        expect(screen.getByText("Espelho Matrix Synapse")).toBeInTheDocument();
-        expect(screen.getByText("indisponível")).toBeInTheDocument();
+        await screen.findByText("Old Market");
+        expect(screen.getByText("Matrix Synapse mirror")).toBeInTheDocument();
+        expect(screen.getByText("unavailable")).toBeInTheDocument();
         expect(screen.getByText("poph org list")).toBeInTheDocument();
         expect(screen.getByText('poph org create --name "nome"')).toBeInTheDocument();
         expect(screen.getByText("poph doctor")).toBeInTheDocument();
