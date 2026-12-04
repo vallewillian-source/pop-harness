@@ -169,11 +169,7 @@ async fn request(
     let status = response.status();
     let text = response.text().await.unwrap_or_default();
     let json = serde_json::from_str(&text).unwrap_or(Value::Null);
-    Response {
-        status,
-        json,
-        text,
-    }
+    Response { status, json, text }
 }
 
 async fn list_page(base: &str, org: OrgId, token: &str, limit: u32) -> Vec<Value> {
@@ -214,7 +210,10 @@ async fn detail_close_reopen_and_list_return_name_agent_and_ready_room() {
     c.room(&org, conversation.id, "!ana:matrix-dev.local", true);
     let (base, disable) = serve(c.state()).await;
 
-    let path = format!("/admin/v1/orgs/{}/conversations/{}", org.id, conversation.id);
+    let path = format!(
+        "/admin/v1/orgs/{}/conversations/{}",
+        org.id, conversation.id
+    );
     let detail = request(&base, Method::GET, &path, &token, None).await;
     assert_eq!(detail.status, StatusCode::OK, "{}", detail.text);
     assert_eq!(detail.json["client_name"], "Ana Souza");

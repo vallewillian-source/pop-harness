@@ -2,7 +2,7 @@ use poph_types::{AgentId, KnowledgeGroupId, KnowledgeItemId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
     IndexItem, KnowledgeGroup, KnowledgeGroupChange, KnowledgeItem, KnowledgeItemChange,
     MAX_ITEM_CONTENT, NewKnowledgeGroup, NewKnowledgeItem, Page, Status,
@@ -23,7 +23,11 @@ const COLUMNS_ITEM: &str = "id, org_id, group_id, title, content, tags_json, pos
 pub struct Knowledge<'a>(pub(crate) &'a Store);
 
 impl Knowledge<'_> {
-    pub fn create_group(&self, org: OrgId, new: NewKnowledgeGroup) -> TransitionOutcome<KnowledgeGroup> {
+    pub fn create_group(
+        &self,
+        org: OrgId,
+        new: NewKnowledgeGroup,
+    ) -> TransitionOutcome<KnowledgeGroup> {
         let name = validate_name("group name", &new.name, 120)?;
         let id = KnowledgeGroupId::generate();
         let now = self.0.now();
@@ -163,7 +167,11 @@ impl Knowledge<'_> {
         })
     }
 
-    pub fn create_item(&self, org: OrgId, new: NewKnowledgeItem) -> TransitionOutcome<KnowledgeItem> {
+    pub fn create_item(
+        &self,
+        org: OrgId,
+        new: NewKnowledgeItem,
+    ) -> TransitionOutcome<KnowledgeItem> {
         let title = validate_name("item title", &new.title, 200)?;
         let content = validate_content(&new.content)?;
         let tags = serde_json::to_string(&new.tags).unwrap_or_else(|_| "[]".to_owned());
@@ -328,7 +336,12 @@ impl Knowledge<'_> {
         Ok(())
     }
 
-    pub fn link_agent(&self, org: OrgId, agent: AgentId, group: KnowledgeGroupId) -> TransitionOutcome<()> {
+    pub fn link_agent(
+        &self,
+        org: OrgId,
+        agent: AgentId,
+        group: KnowledgeGroupId,
+    ) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_agent = agent.to_string();
@@ -374,7 +387,11 @@ impl Knowledge<'_> {
         Ok(deleted > 0)
     }
 
-    pub fn agent_groups(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<Vec<KnowledgeGroup>> {
+    pub fn agent_groups(
+        &self,
+        org: OrgId,
+        agent: AgentId,
+    ) -> TransitionOutcome<Vec<KnowledgeGroup>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
@@ -514,13 +531,13 @@ fn validate_name(field: &'static str, text: &str, limit: usize) -> TransitionOut
     let clean_value = text.trim();
     if clean_value.is_empty() {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: field,
+            field,
             reason: "cannot be blank".to_owned(),
         }));
     }
     if clean_value.chars().count() > limit {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: field,
+            field,
             reason: format!(
                 "up to {limit} characters; got {}",
                 clean_value.chars().count()

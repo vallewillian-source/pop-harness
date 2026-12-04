@@ -542,10 +542,7 @@ fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
         panic!("expected stored, got {result:?}");
     };
 
-    assert_eq!(
-        recording.message.direction,
-        poph_store::Direction::Outbound
-    );
+    assert_eq!(recording.message.direction, poph_store::Direction::Outbound);
     assert_eq!(recording.message.origin, Origin::Human);
     assert_eq!(recording.message.text, "");
     assert_eq!(

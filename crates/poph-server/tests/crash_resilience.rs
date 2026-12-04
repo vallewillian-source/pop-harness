@@ -7,7 +7,7 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Flow};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
@@ -281,7 +281,11 @@ impl Server {
     async fn send(&self, conversation: &str, text: &str) -> reqwest::Response {
         let (kind, body) = multipart(text);
         self.client
-            .post(format!("{}{}/{conversation}/messages", self.base, self.root()))
+            .post(format!(
+                "{}{}/{conversation}/messages",
+                self.base,
+                self.root()
+            ))
             .bearer_auth(TOKEN_GLOBAL)
             .header("content-type", kind)
             .body(body)

@@ -119,12 +119,9 @@ impl OrtEmbedder {
         let threads = self.threads;
         let rss_before = memory::rss_bytes();
         let start = Instant::now();
-        let loaded =
-            tokio::task::spawn_blocking(move || open_session(&model, &tokenizer, threads))
-                .await
-                .map_err(|failure| {
-                    RagError::Loading(format!("load task interrupted: {failure}"))
-                })??;
+        let loaded = tokio::task::spawn_blocking(move || open_session(&model, &tokenizer, threads))
+            .await
+            .map_err(|failure| RagError::Loading(format!("load task interrupted: {failure}")))??;
         let load = ModelLoad {
             seconds: start.elapsed().as_secs_f64(),
             rss_before_bytes: rss_before,
@@ -176,11 +173,7 @@ fn process_environment() -> Result<&'static Environment, RagError> {
         .map_err(|failure| RagError::Loading(format!("ONNX Runtime environment: {failure}")))
 }
 
-fn open_session(
-    model: &Path,
-    tokenizer: &Path,
-    threads: usize,
-) -> Result<LoadedSession, RagError> {
+fn open_session(model: &Path, tokenizer: &Path, threads: usize) -> Result<LoadedSession, RagError> {
     let tokenizer = load_tokenizer(tokenizer)?;
     let environment = process_environment()?;
     let mut builder = Session::builder(environment).map_err(session_error)?;

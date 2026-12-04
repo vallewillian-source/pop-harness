@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Flow};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
@@ -627,8 +627,7 @@ impl Synapse {
                 ..FakeRoom::default()
             };
             for ((kind, key), value) in state {
-                room.state
-                    .insert((kind.to_owned(), key.to_owned()), value);
+                room.state.insert((kind.to_owned(), key.to_owned()), value);
             }
             g.rooms.insert(id.to_owned(), room);
         });
@@ -991,7 +990,7 @@ async fn boot_server(
     let channel = EvolutionChannel {
         org: base.org,
         instance: INSTANCE.to_owned(),
-        integration: integration,
+        integration,
         secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
         client: Some(evo_customer),
         attachment_limit: ATTACHMENT_CAP,
@@ -1140,10 +1139,7 @@ async fn reply_leaves_before_slow_synapse_answers() {
     let config = config_matrix(&synapse.address, 50);
     let server = boot_server(&base, Some(config), test_settings(), 2).await;
 
-    assert_eq!(
-        server.webhook("MSG-LENTO-1", "first").await,
-        StatusCode::OK
-    );
+    assert_eq!(server.webhook("MSG-LENTO-1", "first").await, StatusCode::OK);
     let _ = wait_send(&server, 0).await;
     wait_until("the module calls the slow Synapse", || {
         synapse.look(|g| g.requests >= 1)

@@ -69,7 +69,15 @@ pub fn block_volatile_with_base(
     summary: Option<&str>,
     passages: &[RecoveredPassage],
 ) -> String {
-    block_volatile_completo(now_ms, channel, status, conversation, summary, passages, false)
+    block_volatile_completo(
+        now_ms,
+        channel,
+        status,
+        conversation,
+        summary,
+        passages,
+        false,
+    )
 }
 
 pub fn block_volatile_completo(
@@ -165,8 +173,7 @@ pub fn block_base(passages: &[RecoveredPassage]) -> String {
 }
 
 fn without_escape(text: &str) -> String {
-    text
-        .replace(CLOSES_BASE, "‹/base_de_conhecimento›")
+    text.replace(CLOSES_BASE, "‹/base_de_conhecimento›")
         .replace(ABRE_BASE, "‹base_de_conhecimento›")
 }
 

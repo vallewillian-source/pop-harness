@@ -69,16 +69,15 @@ pub fn run(
     org: Option<&str>,
     action: CaseAction,
 ) -> ExitCode {
-    let result =
-        open_with_configuration(flag, environment).and_then(|(store, _configuration)| {
-            let org = org
-                .ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())
-                .and_then(|text| resolve_org(&store, text))?;
-            match action {
-                CaseAction::List(args) => list(&store, org, args),
-                CaseAction::Show(args) => show(&store, org, args),
-            }
-        });
+    let result = open_with_configuration(flag, environment).and_then(|(store, _configuration)| {
+        let org = org
+            .ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())
+            .and_then(|text| resolve_org(&store, text))?;
+        match action {
+            CaseAction::List(args) => list(&store, org, args),
+            CaseAction::Show(args) => show(&store, org, args),
+        }
+    });
     match result {
         Ok(code) => code,
         Err(message) => failure(message),

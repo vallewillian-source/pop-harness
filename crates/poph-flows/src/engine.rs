@@ -480,10 +480,7 @@ fn follow(
                         false,
                     ));
                 }
-                let choice = match context
-                    .evaluator
-                    .evaluate(&decision.condition, &state.data)
-                {
+                let choice = match context.evaluator.evaluate(&decision.condition, &state.data) {
                     Ok(choice) => choice,
                     Err(error) => {
                         return Ok(stop_with_failure(
@@ -735,7 +732,7 @@ fn step_by_id<'a>(ir: &'a Ir, id: &str) -> DomainResult<&'a Step> {
 fn rejection(action: &str, reason: String) -> DomainError {
     DomainError::InvalidAction {
         action: action.to_owned(),
-        reason: reason,
+        reason,
     }
 }
 

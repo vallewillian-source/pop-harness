@@ -211,9 +211,8 @@ async fn relevance_cutoff_excludes_unrelated_chunk() {
             &[ItemRag {
                 id: item,
                 title: "Scheduling deadline".to_owned(),
-                text:
-                    "The deadline to schedule a pest control service is up to 48 business hours."
-                        .to_owned(),
+                text: "The deadline to schedule a pest control service is up to 48 business hours."
+                    .to_owned(),
                 version: 1,
             }],
         )

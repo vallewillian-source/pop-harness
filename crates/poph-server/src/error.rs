@@ -188,8 +188,7 @@ where
     T: std::str::FromStr<Err = DomainError>,
     T: NamedId,
 {
-    text
-        .parse::<T>()
+    text.parse::<T>()
         .map_err(|error| ApiError::invalid_id(T::ENTITY, text, error.to_string()))
 }
 

@@ -317,7 +317,10 @@ fn database_check(name: &str, path: &Path) -> Check {
         )
     } else {
         match poph_store::file_version(path) {
-            Ok(Some(version)) => (Level::Ok, format!("SQLite format, schema version {version}")),
+            Ok(Some(version)) => (
+                Level::Ok,
+                format!("SQLite format, schema version {version}"),
+            ),
             Ok(None) => (
                 Level::Warning,
                 format!(

@@ -112,7 +112,7 @@ fn create(store: &Store, org: OrgId, args: CreateDepartment) -> ExitCode {
         Err(error) => return failure(error),
     };
     let new_department = NewDepartment {
-        name: name,
+        name,
         description: args.description.trim().to_owned(),
     };
     match store.departments().create(org, new_department) {
@@ -191,8 +191,8 @@ fn update(store: &Store, org: OrgId, args: UpdateDepartment) -> ExitCode {
         return failure("nothing to change: pass --name, --description or --status");
     }
     let change = DepartmentChange {
-        name: name,
-        description: description,
+        name,
+        description,
         status,
     };
     match store.departments().update(org, id, args.if_match, change) {

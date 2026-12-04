@@ -718,7 +718,7 @@ impl Actor {
                 self.failures = 0;
                 let _ = reply.send(Ok(health));
             }
-            PluginMessage::Event { event: event } => match event.validate() {
+            PluginMessage::Event { event } => match event.validate() {
                 Ok(()) => {
                     self.shared.counters.increment(&self.shared.counters.events);
                     self.sink.receive(IntegrationEvent::Inbound(event));
@@ -730,7 +730,7 @@ impl Actor {
                     tracing::debug!(target: "poph_plugins", %error, "invalid inbound event ignored");
                 }
             },
-            PluginMessage::State { state: state } => {
+            PluginMessage::State { state } => {
                 self.shared.counters.increment(&self.shared.counters.states);
                 self.sink.receive(IntegrationEvent::State(state));
             }
@@ -882,10 +882,7 @@ impl Actor {
                     generation: origin,
                     line,
                 })) if origin == generation => match serde_json::from_str::<PluginMessage>(&line) {
-                    Ok(PluginMessage::HandshakeOk {
-                        protocol,
-                        manifest,
-                    }) => {
+                    Ok(PluginMessage::HandshakeOk { protocol, manifest }) => {
                         if protocol != PROTOCOL_VERSION {
                             return Err(IntegrationError::IncompatibleProtocol {
                                 expected: PROTOCOL_VERSION,

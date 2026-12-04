@@ -1,36 +1,36 @@
-# Exemplo 1 — o mais simples possível: duas etapas e dois fins, sem decisão.
-# Serve para conferir a forma mínima de um fluxo válido.
+# Example 1 — the simplest possible: two steps and two ends, no decision.
+# It shows the minimal shape of a valid flow.
 flow(
-    id = "agendar_visita",
-    name = "Agendar visita",
-    description = "Marca uma visita técnica no endereço do cliente.",
-    start = "coleta",
+    id = "schedule_visit",
+    name = "Schedule a visit",
+    description = "Books a technical visit at the customer's address.",
+    start = "collect",
     trigger = trigger(
-        when = "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
-        not_when = "Só quer saber preço ou prazo, sem pedir visita.",
-        examples = ["queria agendar uma visita", "pode vir aqui amanhã?"],
+        when = "The customer wants to book, reschedule or cancel a technical visit.",
+        not_when = "The customer only wants to know the price or the deadline, without asking for a visit.",
+        examples = ["I wanted to book a visit", "can you come here tomorrow?"],
     ),
 )
 
 step(
-    id = "coleta",
-    name = "Coletar dados",
-    instruction = "Pergunte o endereço e o período preferido. Uma pergunta por vez.",
+    id = "collect",
+    name = "Collect the details",
+    instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Endereço completo", kind = "text", required = True),
-        field("periodo", "Período", kind = "option", options = ["manhã", "tarde"], required = True),
+        field("address", "Full address", kind = "text", required = True),
+        field("period", "Period", kind = "option", options = ["morning", "afternoon"], required = True),
     ],
     actions = [
-        action("confirmar", "Dados completos", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
-        action("desistir", "Cliente desistiu", goes_to = end("desistencia", result = "Cliente desistiu")),
+        action("confirm", "Details complete", requires = ["address", "period"], goes_to = "confirmation"),
+        action("withdraw", "Customer gave up", goes_to = end("withdrawal", result = "Customer gave up")),
     ],
 )
 
 step(
-    id = "confirmacao",
-    name = "Confirmar visita",
-    instruction = "Repita o endereço e o período combinados e peça a confirmação do cliente.",
+    id = "confirmation",
+    name = "Confirm the visit",
+    instruction = "Repeat the agreed address and period and ask the customer to confirm.",
     actions = [
-        action("ok", "Visita combinada", goes_to = end("concluida", result = "Visita agendada")),
+        action("ok", "Visit agreed", goes_to = end("completed", result = "Visit scheduled")),
     ],
 )

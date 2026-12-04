@@ -19,8 +19,10 @@ and stay untouched, as does `console/src/i18n/pt-BR/`.
 
 ## Status
 
-As of this dictionary: 2,102 rows, 1,028 of them renaming and 1,074 keeping the name, across the 18 classes
-below. `python3 scripts/english-names.py --validate` exits 0 with 0 unresolved sources.
+As of this dictionary: 2,393 rows, 1,048 of them renaming and 1,345 keeping the name, across the 18 classes
+below. `python3 scripts/english-names.py --validate` exits 0 with 0 unresolved sources. EN-25 added the 291
+rows of the names that became English in the residual rename, so every published name the tree now carries has
+a row that keeps it.
 
 ## The four columns
 
@@ -76,7 +78,7 @@ them the way it changes the command path.
 3. **Term-by-term, order preserved.** A compound name is translated term by term and keeps the order of
    the source: `poph_conversas_ativas` → `poph_conversations_active`, `estado` → `state`. Where the
    order would read as broken English the row reverses it and says so in `where`:
-   `CorpoTransferencia`→`TransferBody`, `itens_de_carrinho`→`cart_items`, `id_externo`→`external_id`,
+   `CorpoTransferencia`→`TransferBody`, `itens_de_carrinho`→`cart_items`, `external_id`→`external_id`,
    `max_tokens_saida`→`max_output_tokens`.
 4. **Connective words are rendered, not dropped.** `de`/`da`/`dos`/`das`→`of`, `para`/`ao`→`to`,
    `por`→`by`, `com`→`with`, `em`→`in`; `por` becomes `per` where the sense is a rate
@@ -235,13 +237,13 @@ Names whose English was genuinely a choice, and the reason:
 - **`current_node` / `max_nodes`** for `no_atual` / `max_nos`: `nos` and `no` are also English words the
   allowlist keeps, so the node sense is decided per name, never by a blanket rule.
 - **`external_id`, `format_version`, `accepted_kinds`, `transfer_body`, `*Data`** for
-  `id_externo`, `versao_formato`, `tipos_aceitos`, `CorpoTransferencia`, `Dados…`: the modifier moves to
+  `external_id`, `versao_formato`, `accepted_types`, `CorpoTransferencia`, `Dados…`: the modifier moves to
   the front, which is where English puts it.
 - **`format`** for both `formatar` and `formato`: the only collision between two renamed sources, and the
   one the `where` column justifies.
 - **`in` for the word `em`**, while the allowlist keeps the CSS unit `em`: the row is about the
   preposition inside a name, and a CSS length is not an identifier term.
-- **`poph-extrator`→`poph-extractor` and `plugin-fixtura`→`plugin-fixture`, `README.md`→`README.md`, `docs/MATRIX_*` for `MATRIZ_*`**: the
+- **`poph-extractor`→`poph-extractor` and `plugin-fixtura`→`plugin-fixture`, `README.md`→`README.md`, `docs/MATRIX_*` for `MATRIZ_*`**: the
   file paths follow the term dictionary and the one spelling the project already uses.
 
 ## Maintenance

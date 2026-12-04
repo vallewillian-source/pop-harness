@@ -47,7 +47,7 @@ it); it only leaves the turn path.
 ### D-04 — enabled tool filters for real
 
 `StructuredInstructions::enabled_tools()` is the agent's toolset. The standard list
-(`TOOLS_V1`) contains `consultar_base`, `buscar_produto`, `enviar_arquivo`, `transferir`,
+(`TOOLS_V1`) contains `consultar_base`, `buscar_produto`, `send_file`, `transferir`,
 `cart_add_item`, `cart_remove_item`, `cart_summary`, `cart_clear`, `fluxo_executar_acao`,
 `fluxo_abandonar`, `fluxo_iniciar`, `atendimento_encerrar` and `register_lead`.
 An agent can also enable tools from its organization's [HTTP declarations](CONFIGURATION.md#internal-http-tools).

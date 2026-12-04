@@ -5,8 +5,8 @@
       {
         "id": "<uuid>",
         "seq": 1,
-        "kind": "ficha_aberta",
-        "actor_kind": "sistema",
+        "kind": "case_opened",
+        "actor_kind": "system",
         "actor_ref": null,
         "execution_id": null,
         "payload": {},

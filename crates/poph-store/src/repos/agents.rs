@@ -5,8 +5,8 @@ use poph_types::{AgentId, OrgId, ProductCategoryId};
 use rusqlite::{OptionalExtension, Row, named_params, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
-use crate::model::{AgentChange, Agent, NewAgent, Page, Status};
+use crate::error::{StoreError, TransitionOutcome};
+use crate::model::{Agent, AgentChange, NewAgent, Page, Status};
 use crate::repos::{
     belongs, column_id, column_status, column_u32, column_u64, conflict_or_missing, id_optional,
 };

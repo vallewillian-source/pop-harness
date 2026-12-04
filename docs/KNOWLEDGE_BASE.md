@@ -173,7 +173,7 @@ poph --offline --org <org> kb status [--group <id>]
 - `--if-match` is required for changes (group and item versions).
 - **Every write that changes what the agent knows re-indexes the linked agents right away**: item created,
   edited or deleted, group changed or deleted, and link/unlink. Without the model installed, the write still
-  takes effect and the command warns: the item stays `pendente` (pending) until `poph kb reindex`.
+  takes effect and the command warns: the item stays `pending` (pending) until `poph kb reindex`.
 - `kb item list` and `kb status` show the index state per item: `indexed`, `pending`, `inactive` (item or
   group inactive, D-05), `not_linked` (no agent uses the group) or `error` (no model to check against, or an
   unreadable index).

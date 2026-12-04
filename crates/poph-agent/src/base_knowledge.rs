@@ -73,7 +73,11 @@ impl KnowledgeBase {
         &self.store
     }
 
-    pub async fn synchronise_agent(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<IndexReport> {
+    pub async fn synchronise_agent(
+        &self,
+        org: OrgId,
+        agent: AgentId,
+    ) -> TransitionOutcome<IndexReport> {
         let items = self.store.knowledge().agent_items(org, agent)?;
         let for_index: Vec<poph_rag::ItemRag> = items
             .into_iter()
@@ -100,7 +104,10 @@ impl KnowledgeBase {
         Ok(reports)
     }
 
-    pub async fn synchronise_org(&self, org: OrgId) -> TransitionOutcome<Vec<(AgentId, IndexReport)>> {
+    pub async fn synchronise_org(
+        &self,
+        org: OrgId,
+    ) -> TransitionOutcome<Vec<(AgentId, IndexReport)>> {
         let mut reports = Vec::new();
         let mut page = poph_store::Page::with_limit(200);
         loop {

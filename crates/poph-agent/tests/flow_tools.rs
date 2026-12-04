@@ -1065,7 +1065,11 @@ async fn close_agent_closes_repetition_idempotent() {
         "{replies:?}"
     );
     assert_eq!(
-        c.store.conversations().get(c.org, conversation).unwrap().status,
+        c.store
+            .conversations()
+            .get(c.org, conversation)
+            .unwrap()
+            .status,
         ConversationStatus::Closed
     );
     let case = c.case(conversation);

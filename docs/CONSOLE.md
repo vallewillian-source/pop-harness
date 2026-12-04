@@ -1149,9 +1149,9 @@ comes out 0).
   test; failing to show the turn without an answer fails 1 test. In HR-47c, showing a refused call as "Executed" fails
   1 component test; swapping the translation of `nao_habilitada` fails 2 component tests and 1 read test.
 - End to end in HR-47c, with a real `poph serve` (own database, token reused from a previous round, fake
-  OpenAI-compatible provider asking for `enviar_arquivo`, which was enabled, and `cart_add_item`, which was not): the
+  OpenAI-compatible provider asking for `send_file`, which was enabled, and `cart_add_item`, which was not): the
   history brought the two calls with state, reason and the secrets redacted. In the browser, 22 of 22 checks:
-  enviar_arquivo as Executada, cart_add_item as Recusada with the translated reason, arguments with `[redigido]`, no
+  send_file as Executada, cart_add_item as Recusada with the translated reason, arguments with `[redigido]`, no
   secret in the panel text nor in the console, `Esc` closes and returns the focus. Capture of the panel shown in the
   chat.
 - End to end with a real `poph serve`, knowledge base indexed by the installed embedding model, product and category

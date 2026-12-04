@@ -380,7 +380,7 @@ fn webhook_secret_is_checked() {
 fn embedded_attachment_carries_the_content_in_base64() {
     let attachment = embedded_attachment("note.pdf", "application/pdf", b"%PDF-1.4");
     let InboundAttachment::Bytes {
-        name: name,
+        name,
         mime,
         data_base64: encoded_data,
     } = attachment

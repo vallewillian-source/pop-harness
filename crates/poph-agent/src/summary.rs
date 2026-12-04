@@ -324,11 +324,19 @@ impl Resumidor {
         Ok(write)
     }
 
-    async fn round(&self, org: OrgId, conversation: ConversationId, model: &str) -> TransitionOutcome<Round> {
+    async fn round(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+        model: &str,
+    ) -> TransitionOutcome<Round> {
         let registration = self.store.conversations().get(org, conversation)?;
         let agent = self.store.agents().get(org, registration.agent_id)?;
         let current = Summary::decode(registration.summary.as_deref());
-        let last = self.store.messages().last_set(org, conversation, CAP_READ)?;
+        let last = self
+            .store
+            .messages()
+            .last_set(org, conversation, CAP_READ)?;
         if last.is_empty() {
             return Ok(Round::Nothing);
         }

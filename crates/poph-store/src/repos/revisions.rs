@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::{belongs, column_id, column_u32, column_u64, conflict_or_missing, require};
 use crate::Store;
 use crate::backup_document::sha256_hex;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{FlowRevision, RevisionPublication};
 
 const COLUMNS: &str = "id, org_id, flow_id, number, fonte, source_sha256, definition_json,

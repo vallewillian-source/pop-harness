@@ -367,4 +367,4 @@ the transport:
 - The CLI cannot tell whether Synapse is answering right now — that probe runs in the server, so
   `state` reports `conectado` as `null`. No token or sensitive value appears in the output.
 - Exit codes: `0` ok; `1` error (org, department, configuration, Synapse, database); `3` the version
-  changed between read and write. `--json` has a stable format with `versao_relatorio` = 1.
+  changed between read and write. `--json` has a stable format with `report_version` = 1.

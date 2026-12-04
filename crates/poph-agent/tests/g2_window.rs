@@ -718,8 +718,7 @@ struct ContinuationSet {
 fn read_set() -> Vec<CaseSet> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/jev/g2.jsonl");
     let text = std::fs::read_to_string(&path).expect("reads tests/jev/g2.jsonl");
-    text
-        .lines()
+    text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| serde_json::from_str(line).expect("caso do conjunto em JSON"))

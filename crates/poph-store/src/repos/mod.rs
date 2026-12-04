@@ -46,7 +46,8 @@ pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};
 pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};
 pub use categories::Categories;
 pub use conversations::{
-    Conversations, FilterConversations, LIMIT_NAME_CLIENT, OrderConversations, normalise_name_client,
+    Conversations, FilterConversations, LIMIT_NAME_CLIENT, OrderConversations,
+    normalise_name_client,
 };
 pub use departments::Departments;
 pub use effects::Effects;

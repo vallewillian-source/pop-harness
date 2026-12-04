@@ -343,7 +343,8 @@ async fn ten_cases_total_match_with_server() {
 
     let scenario = Scenario::new("totais", &[NAME_ADD, NAME_REMOVE, NAME_SUMMARY]);
     for (name, operations, total_expected, lines_expected) in cases {
-        let conversation = Scenario::open_conversation(&scenario.store, scenario.org, scenario.agent);
+        let conversation =
+            Scenario::open_conversation(&scenario.store, scenario.org, scenario.agent);
         for operation in operations {
             let (name_tool, arguments) = match operation {
                 Op::Add(index, quantity) => (

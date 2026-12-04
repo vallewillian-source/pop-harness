@@ -8,7 +8,7 @@ use poph_flows::prompt::render_block;
 use poph_flows::rules::{Data, RuleEvaluator, RuleLimits};
 use poph_jev::{G9_NONE, IdGate, JevFlow, JevResult};
 use poph_store::{
-    Execution, ExecutionStart, Case, FlowRevision, Flow, JevDecision, Status, Store, StoreError,
+    Case, Execution, ExecutionStart, Flow, FlowRevision, JevDecision, Status, Store, StoreError,
     TransitionEffect,
 };
 use poph_types::{
@@ -188,11 +188,7 @@ fn ir_vigente(
     load_ir(adjustments, flow, &revision)
 }
 
-fn load_ir(
-    adjustments: &AdjustmentsFlow,
-    flow: &Flow,
-    revision: &FlowRevision,
-) -> Option<Arc<Ir>> {
+fn load_ir(adjustments: &AdjustmentsFlow, flow: &Flow, revision: &FlowRevision) -> Option<Arc<Ir>> {
     let stored = match Ir::from_json(&revision.definition_json) {
         Ok(ir) => ir,
         Err(error) => {
@@ -237,7 +233,11 @@ fn state_of_execution(
             return None;
         }
     };
-    let current_node = if ir.steps.iter().any(|step| step.id == execution.current_node) {
+    let current_node = if ir
+        .steps
+        .iter()
+        .any(|step| step.id == execution.current_node)
+    {
         poph_flows::ir::Destination::Step {
             id: execution.current_node.clone(),
         }
@@ -267,7 +267,7 @@ fn state_of_execution(
         flow_id: ir.flow.id.clone(),
         status: execution.status,
         current_node,
-        data: data,
+        data,
         actors_who_acted: actors_that_acted,
         result: execution.result.clone(),
         reason: execution.end_reason.clone(),

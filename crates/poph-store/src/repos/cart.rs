@@ -2,7 +2,7 @@ use poph_types::{AgentId, CartId, ConversationId, OrgId, ProductId};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::repos::{belongs, id_optional};
 
 pub const LIMIT_QUANTITY: u32 = 999;
@@ -36,7 +36,11 @@ impl CartSummary {
 pub struct Carts<'a>(pub(crate) &'a Store);
 
 impl Carts<'_> {
-    pub fn summary(&self, org: OrgId, conversation: ConversationId) -> TransitionOutcome<CartSummary> {
+    pub fn summary(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+    ) -> TransitionOutcome<CartSummary> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         self.0
@@ -212,7 +216,11 @@ impl Carts<'_> {
         })
     }
 
-    pub fn clean(&self, org: OrgId, conversation: ConversationId) -> TransitionOutcome<(u64, CartSummary)> {
+    pub fn clean(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+    ) -> TransitionOutcome<(u64, CartSummary)> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let now = self.0.now();
@@ -259,7 +267,11 @@ fn limit_exceeded() -> StoreError {
     })
 }
 
-fn cart_open(conn: &Connection, org: &str, conversation: &str) -> TransitionOutcome<Option<String>> {
+fn cart_open(
+    conn: &Connection,
+    org: &str,
+    conversation: &str,
+) -> TransitionOutcome<Option<String>> {
     conn.query_row(
         "SELECT id FROM carts
           WHERE org_id = ?1 AND conversation_id = ?2 AND status = 'open'",

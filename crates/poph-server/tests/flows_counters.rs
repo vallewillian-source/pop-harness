@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use poph_flows::engine::{self, Fields, Context, State as EngineState};
+use poph_flows::engine::{self, Context, Fields, State as EngineState};
 use poph_flows::{Limits, RuleEvaluator, compile};
 use poph_server::ServerState;
 use poph_server::flow_transition::transition_engine;
@@ -244,8 +244,8 @@ impl Scenario {
             .start_execution(
                 self.org,
                 ExecutionStart {
-                    case: case,
-                    flow: flow,
+                    case,
+                    flow,
                     revision,
                     actor: EventActor::Agent,
                     actor_ref: Some("test-attendant"),
@@ -368,8 +368,8 @@ fn open_counts_once_and_repeat_key_does_not_count_again() {
         .start_execution(
             scenario.org,
             ExecutionStart {
-                case: case,
-                flow: flow,
+                case,
+                flow,
                 revision,
                 actor: EventActor::Agent,
                 actor_ref: Some("test-attendant"),
@@ -443,13 +443,8 @@ fn abandon_by_agent_counts_abandoned() {
     let execution = scenario.open(case, flow, revision, "abandono-1");
 
     let state = db_state(&execution);
-    let result = engine::abandon(
-        &state,
-        "cliente desistiu",
-        ActionActor::Agent,
-        Some("ab-1"),
-    )
-    .expect("the abandonment comes back with the outcome");
+    let result = engine::abandon(&state, "cliente desistiu", ActionActor::Agent, Some("ab-1"))
+        .expect("the abandonment comes back with the outcome");
     scenario
         .store()
         .executions()
@@ -487,7 +482,12 @@ fn closing_case_with_active_execution_counts_abandon() {
     scenario
         .store()
         .conversations()
-        .close_audited(scenario.org, conversation, version, "test-attendant".to_owned())
+        .close_audited(
+            scenario.org,
+            conversation,
+            version,
+            "test-attendant".to_owned(),
+        )
         .expect("fecha o atendimento");
 
     assert_eq!(

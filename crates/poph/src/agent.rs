@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 use poph_agent::compose_instructions;
-use poph_store::{AgentChange, Agent as Agent, Instructions, NewAgent, Page, Status, Store};
+use poph_store::{Agent, AgentChange, Instructions, NewAgent, Page, Status, Store};
 use poph_types::{
     AgentId, DepartmentId, HarnessConfig, OrgId, ProductCategoryId, StructuredInstructions,
 };

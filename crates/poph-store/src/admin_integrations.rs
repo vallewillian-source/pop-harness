@@ -1,6 +1,6 @@
 use crate::{
     Store,
-    error::{TransitionOutcome, StoreError},
+    error::{StoreError, TransitionOutcome},
     model::Page,
 };
 use poph_types::{AgentId, DomainError, IntegrationId, OrgId};

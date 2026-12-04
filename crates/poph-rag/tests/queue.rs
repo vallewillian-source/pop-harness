@@ -213,14 +213,8 @@ async fn metrics_count_chunks_batches_and_errors() {
         .expect("embedding");
 
     let text = registration.render();
-    assert!(
-        text.contains("poph_embedding_passages_total 3\n"),
-        "{text}"
-    );
-    assert!(
-        text.contains("poph_embedding_batches_total 1\n"),
-        "{text}"
-    );
+    assert!(text.contains("poph_embedding_passages_total 3\n"), "{text}");
+    assert!(text.contains("poph_embedding_batches_total 1\n"), "{text}");
     assert!(text.contains("poph_embedding_errors_total 0\n"), "{text}");
     assert!(
         text.contains("# TYPE poph_embedding_batch_seconds histogram"),

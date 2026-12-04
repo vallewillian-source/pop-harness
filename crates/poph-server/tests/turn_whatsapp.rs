@@ -11,7 +11,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Flow};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
@@ -304,10 +304,7 @@ impl Scenario {
             .with_evolution_channels(vec![self.channel()]);
         let (state, llm) = if enable_turn {
             let (flow, llm) = self.flow(&state.registry, scripts, options);
-            (
-                state.with_turn(flow, Duration::from_millis(20)),
-                Some(llm),
-            )
+            (state.with_turn(flow, Duration::from_millis(20)), Some(llm))
         } else {
             (state, None)
         };
@@ -520,11 +517,7 @@ async fn client_message_becomes_reply_via_evolution_once() {
     })
     .await;
 
-    assert_eq!(
-        server.llm_received(),
-        1,
-        "one turn, one call to the model"
-    );
+    assert_eq!(server.llm_received(), 1, "one turn, one call to the model");
     let sends = scenario.evo.sends();
     assert_eq!(sends.len(), 1, "the answer goes out once");
     assert_eq!(sends[0].apikey.as_deref(), Some(EVO_KEY));

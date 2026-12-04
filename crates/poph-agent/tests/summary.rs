@@ -102,7 +102,10 @@ impl LlmProvider for ProviderSlow {
 fn response(text: &str) -> Script {
     Script::Events(vec![
         LlmEvent::Text(text.to_owned()),
-        LlmEvent::Usage(Usage { input: 1, output: 1 }),
+        LlmEvent::Usage(Usage {
+            input: 1,
+            output: 1,
+        }),
         LlmEvent::End(FinishReason::Completed),
     ])
 }

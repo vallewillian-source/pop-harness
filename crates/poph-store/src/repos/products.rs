@@ -2,7 +2,7 @@ use poph_types::{AgentId, OrgId, ProductCategoryId, ProductId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{NewProduct, Page, Product, ProductChange, ProductForIndex, Status, slugificar};
 use crate::repos::{belongs, column_id, column_status, column_u64, conflict_or_missing};
 
@@ -123,7 +123,12 @@ impl Products<'_> {
         self.list_with(org, page, true)
     }
 
-    fn list_with(&self, org: OrgId, page: Page, only_active: bool) -> TransitionOutcome<Vec<Product>> {
+    fn list_with(
+        &self,
+        org: OrgId,
+        page: Page,
+        only_active: bool,
+    ) -> TransitionOutcome<Vec<Product>> {
         let text_org = org.to_string();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);

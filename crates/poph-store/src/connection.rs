@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
 
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 
 pub const MAX_WAIT_MS: u64 = 2_000;
 

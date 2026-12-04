@@ -7,7 +7,7 @@
         "flow_id": "<uuid>",
         "number": 1,
         "schema_version": 1,
-        "source_sha256": "60e1ffcf99603cd9caae0babdad19f173a0840ce396172d38cb0ff2795819e25",
+        "source_sha256": "475ed28d8f9e2f4bb521cc401e424deeeb3bea2ebdbcb6f0f3562d85008a23e6",
         "published_at": 1700000000000,
         "published_by": "cli",
         "resolutions": {}
@@ -17,7 +17,7 @@
         "flow_id": "<uuid>",
         "number": 2,
         "schema_version": 1,
-        "source_sha256": "60e1ffcf99603cd9caae0babdad19f173a0840ce396172d38cb0ff2795819e25",
+        "source_sha256": "475ed28d8f9e2f4bb521cc401e424deeeb3bea2ebdbcb6f0f3562d85008a23e6",
         "published_at": 1700000000000,
         "published_by": "cli",
         "resolutions": {}

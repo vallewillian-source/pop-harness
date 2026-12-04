@@ -2,7 +2,7 @@ use poph_types::{AgentId, ConversationId, DepartmentId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{Conversation, ConversationStatus, NewConversation, Page};
 use crate::repos::{belongs, column_id, column_u64, conflict_or_missing, id_optional};
 
@@ -736,7 +736,12 @@ impl Conversations<'_> {
         })
     }
 
-    pub fn define_summary(&self, org: OrgId, id: ConversationId, summary: &str) -> TransitionOutcome<()> {
+    pub fn define_summary(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        summary: &str,
+    ) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let summary = summary.to_owned();
@@ -750,7 +755,12 @@ impl Conversations<'_> {
         })
     }
 
-    pub fn set_customer_name(&self, org: OrgId, id: ConversationId, name: &str) -> TransitionOutcome<bool> {
+    pub fn set_customer_name(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        name: &str,
+    ) -> TransitionOutcome<bool> {
         let name = name.to_owned();
         let now = self.0.now();
         let text_org = org.to_string();

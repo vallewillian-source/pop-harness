@@ -192,9 +192,7 @@ fn transition_partial(step: &str) -> FlowTransition {
             TransitionEvent {
                 kind: RecordEventKind::FieldsFilled,
                 actor_kind: EventActor::Agent,
-                payload_json: format!(
-                    "{{\"step\":\"{step}\",\"fields\":{{\"address\":\"x\"}}}}"
-                ),
+                payload_json: format!("{{\"step\":\"{step}\",\"fields\":{{\"address\":\"x\"}}}}"),
             },
             TransitionEvent {
                 kind: RecordEventKind::ActionExecuted,

@@ -4,7 +4,7 @@ use std::fmt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::backup::{BACKUP_FORMAT, OrgSnapshot, FORMAT_VERSION};
+use crate::backup::{BACKUP_FORMAT, FORMAT_VERSION, OrgSnapshot};
 
 #[derive(Debug)]
 pub struct BackupDocument {
@@ -125,9 +125,7 @@ pub fn document_blobs(document: &Value) -> Result<BTreeMap<String, Vec<u8>>, Doc
     let list = document
         .get("blobs")
         .and_then(Value::as_array)
-        .ok_or_else(|| {
-            DocumentError::Format("the file does not carry the blob list".to_owned())
-        })?;
+        .ok_or_else(|| DocumentError::Format("the file does not carry the blob list".to_owned()))?;
     let mut blobs = BTreeMap::new();
     for item in list {
         let sha = item

@@ -6,8 +6,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::cases::register_event_conn;
 use super::{belongs, column_id, column_status, column_u64, conflict_or_missing};
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
-use crate::model::{FlowChange, FlowFilter, Flow, NewFlow, NewRecordEvent, Page, Status};
+use crate::error::{StoreError, TransitionOutcome};
+use crate::model::{Flow, FlowChange, FlowFilter, NewFlow, NewRecordEvent, Page, Status};
 
 pub const CAP_FLOWS_BY_AGENT: u32 = 20;
 
@@ -80,7 +80,12 @@ impl Flows<'_> {
         })
     }
 
-    pub fn list(&self, org: OrgId, filter: &FlowFilter, page: Page) -> TransitionOutcome<Vec<Flow>> {
+    pub fn list(
+        &self,
+        org: OrgId,
+        filter: &FlowFilter,
+        page: Page,
+    ) -> TransitionOutcome<Vec<Flow>> {
         let mut conditions = vec!["org_id = ?1".to_owned()];
         let mut values: Vec<rusqlite::types::Value> =
             vec![rusqlite::types::Value::Text(org.to_string())];
@@ -437,7 +442,12 @@ fn cap_error(agent: AgentId, requests: u32) -> StoreError {
     })
 }
 
-fn permission_exists(conn: &Connection, org: &str, agent: &str, flow: &str) -> TransitionOutcome<bool> {
+fn permission_exists(
+    conn: &Connection,
+    org: &str,
+    agent: &str,
+    flow: &str,
+) -> TransitionOutcome<bool> {
     let exists: Option<i64> = conn
         .query_row(
             "SELECT 1 FROM agent_flows WHERE org_id = ?1 AND agent_id = ?2 AND flow_id = ?3",
@@ -484,7 +494,12 @@ fn active_executions_of_flow(
     Ok(active_list)
 }
 
-fn agent_version_advances(conn: &Connection, org: &str, agent: &str, now: i64) -> TransitionOutcome<()> {
+fn agent_version_advances(
+    conn: &Connection,
+    org: &str,
+    agent: &str,
+    now: i64,
+) -> TransitionOutcome<()> {
     conn.execute(
         "UPDATE agents SET version = version + 1, updated_at = ?3
           WHERE org_id = ?1 AND id = ?2",

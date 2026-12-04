@@ -660,10 +660,7 @@ async fn g8_failure_or_doubt_judge_follows_as_today() {
         let trigger = scenario.say(ENDS);
         let summary = scenario.turn(&engine, trigger).await;
 
-        assert_eq!(
-            summary.text, "Certo, qualquer coisa estou aqui.",
-            "{label}"
-        );
+        assert_eq!(summary.text, "Certo, qualquer coisa estou aqui.", "{label}");
         assert_eq!(provider.received().len(), 1, "{label}: o modelo responde");
         assert_eq!(
             scenario.metrics.closed_g8.value(),

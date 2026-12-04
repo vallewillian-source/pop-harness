@@ -94,7 +94,7 @@ fn serve() -> i32 {
                     error: None,
                 });
                 if let Some(event) = event {
-                    respond(&PluginMessage::Event { event: event });
+                    respond(&PluginMessage::Event { event });
                 }
             }
             HostMessage::Health { id } => {

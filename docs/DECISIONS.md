@@ -222,7 +222,7 @@ were not decided by him and stay in force by default:
    **Confirmed by the maintainer on 23/11/2026 (D-31).**
 2. Cases are never deleted; there is no retention for Cases yet. **Confirmed by the maintainer on 23/11/2026 (D-31).**
 3. No "grant to all agents" option; permission is per agent. *Not decided by the maintainer (D-31); in force by default.*
-4. `notify_whatsapp` without a WhatsApp integration stays `pendente`. The PRD proposed `falhou` after the attempt
+4. `notify_whatsapp` without a WhatsApp integration stays `pending`. The PRD proposed `failed` after the attempt
    limit; the implementation does not do that. **Confirmed by the maintainer on 23/11/2026 (D-31).**
 5. The cap of 20 flows per agent is implemented. It is a proposal from the PRD, not a decision.
    *Not decided by the maintainer (D-31); in force by default.*
@@ -239,8 +239,8 @@ running.
    `atendimento_encerrar`. Evidence: FX-25 and the flow proof (`FLOWS.md` §7).
 2. **Cases are never deleted; there is no retention of their own for Cases** (D-30 item 2). The retention job does not
    touch them. Evidence: FX-34, `RETENTION.md`.
-3. **`notify_whatsapp` without a WhatsApp integration stays `pendente`** (D-30 item 4): the effect does not move to
-   `falhou` after the attempt limit. Evidence: FX-21, `FLOWS.md` §4.
+3. **`notify_whatsapp` without a WhatsApp integration stays `pending`** (D-30 item 4): the effect does not move to
+   `failed` after the attempt limit. Evidence: FX-21, `FLOWS.md` §4.
 4. **The measured numeric targets are official** (D-30 item 6): message write throughput **≥ 50,000 msg/s** and **p95 ≤
    5 ms** at 2,000 msg/s. Evidence: FX-36 — 57,075–66,832 msg/s with 32 and 256 writers, p95 96–115 µs; numbers in
    `FLOWS.md`, section Measurements. The FX-01 target of **≤ 300 KB per loaded flow remains a proposal**, and the rest

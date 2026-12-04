@@ -206,7 +206,10 @@ impl Store {
         self.writer.run(task)
     }
 
-    pub(crate) fn read<T>(&self, query: impl FnOnce(&Connection) -> TransitionOutcome<T>) -> TransitionOutcome<T> {
+    pub(crate) fn read<T>(
+        &self,
+        query: impl FnOnce(&Connection) -> TransitionOutcome<T>,
+    ) -> TransitionOutcome<T> {
         self.reads.fetch_add(1, Ordering::Relaxed);
         self.readers.run(query)
     }

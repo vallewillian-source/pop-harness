@@ -215,7 +215,11 @@ impl Scenario {
     fn outputs(&self) -> Vec<String> {
         self.store
             .messages()
-            .list(self.org, self.conversation, poph_store::Page::with_limit(200))
+            .list(
+                self.org,
+                self.conversation,
+                poph_store::Page::with_limit(200),
+            )
             .expect("lista as mensagens")
             .into_iter()
             .filter(|message| message.direction == Direction::Outbound)

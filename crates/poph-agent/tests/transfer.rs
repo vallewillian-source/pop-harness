@@ -399,8 +399,7 @@ async fn transfers_with_guidance_not_calls_model() {
     );
 
     let turn = scenario.last_turn(conversation);
-    let stored: serde_json::Value =
-        serde_json::from_str(&turn.jev_json).expect("jev_json is JSON");
+    let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("jev_json is JSON");
     assert_eq!(stored["decisoes"][0]["gate"], "g1");
     assert_eq!(stored["decisoes"][0]["escolha"], G1_TRANSFER);
     assert_eq!(stored["risco"]["tipo"], INGESTION_RISK);

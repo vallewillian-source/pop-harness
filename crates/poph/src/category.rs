@@ -122,7 +122,7 @@ fn create(store: &Store, org: OrgId, args: CreateCategory) -> ExitCode {
         Err(error) => return failure(error),
     };
     let new_category = NewCategory {
-        name: name,
+        name,
         description: args.description.trim().to_owned(),
     };
     match store.categories().create(org, new_category) {
@@ -196,8 +196,8 @@ fn update(store: &Store, org: OrgId, args: UpdateCategory) -> ExitCode {
         return failure("nothing to change: pass --name, --description or --status");
     }
     let change = CategoryChange {
-        name: name,
-        description: description,
+        name,
+        description,
         status,
     };
     match store.categories().update(org, id, args.if_match, change) {

@@ -89,7 +89,7 @@ fn run_chat(
     )?;
     let assembly::Assembly {
         engine,
-        flow: flow,
+        flow,
         base,
         catalog,
         ..

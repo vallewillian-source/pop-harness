@@ -3,7 +3,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{Direction, Origin, Role};
 use crate::repos::{belongs, column_id, column_u64, id_optional, require};
 
@@ -371,7 +371,11 @@ impl AdapterChat<'_> {
     }
 }
 
-fn load(conn: &Connection, org: OrgId, id: ConversationId) -> TransitionOutcome<AdapterConversation> {
+fn load(
+    conn: &Connection,
+    org: OrgId,
+    id: ConversationId,
+) -> TransitionOutcome<AdapterConversation> {
     let found = conn
         .query_row(
             "SELECT c.id, c.org_id, c.agent_id, a.channel, a.external_ref, a.create_case,

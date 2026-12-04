@@ -2,7 +2,7 @@ use poph_types::{AuditId, ConversationId, InboxId, IntegrationId, OrgId, OutboxI
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
     AttachmentRecord, InboxItem, Message, NewChannelInboxItem, NewDeviceMessage, NewInboxItem,
     NewInboxItemWithMessage, NewOutboxItem, Origin, OutboxItem, OutboxState, Received,
@@ -45,7 +45,11 @@ pub(crate) fn new_output_item(
 pub struct Inbox<'a>(pub(crate) &'a Store);
 
 impl Inbox<'_> {
-    pub fn receive(&self, org: OrgId, fresh: NewInboxItem) -> TransitionOutcome<(Received, InboxItem)> {
+    pub fn receive(
+        &self,
+        org: OrgId,
+        fresh: NewInboxItem,
+    ) -> TransitionOutcome<(Received, InboxItem)> {
         let id = InboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -110,7 +114,12 @@ impl Inbox<'_> {
         })
     }
 
-    pub fn mark_processed(&self, org: OrgId, id: InboxId, error: Option<&str>) -> TransitionOutcome<()> {
+    pub fn mark_processed(
+        &self,
+        org: OrgId,
+        id: InboxId,
+        error: Option<&str>,
+    ) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -283,7 +292,13 @@ impl Inbox<'_> {
         })
     }
 
-    pub fn adiar(&self, org: OrgId, ids: &[InboxId], next_at: i64, error: &str) -> TransitionOutcome<()> {
+    pub fn adiar(
+        &self,
+        org: OrgId,
+        ids: &[InboxId],
+        next_at: i64,
+        error: &str,
+    ) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let texts: Vec<String> = ids.iter().map(ToString::to_string).collect();
         let error = error.to_owned();
@@ -342,7 +357,11 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn enqueue(&self, org: OrgId, fresh: NewOutboxItem) -> TransitionOutcome<(bool, OutboxItem)> {
+    pub fn enqueue(
+        &self,
+        org: OrgId,
+        fresh: NewOutboxItem,
+    ) -> TransitionOutcome<(bool, OutboxItem)> {
         let id = OutboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -740,8 +759,8 @@ impl Inbox<'_> {
                         entry_row,
                     )
                     .map_err(StoreError::from)?;
-                let message = delivery_message(conn, &text_integration, &external_id)?
-                    .ok_or_else(|| {
+                let message =
+                    delivery_message(conn, &text_integration, &external_id)?.ok_or_else(|| {
                         StoreError::Internal(
                             "inbox already recorded without the matching message".to_owned(),
                         )
@@ -1114,7 +1133,11 @@ fn delivery_message(
 }
 
 impl Messages<'_> {
-    pub fn attachments(&self, org: OrgId, message: MessageId) -> TransitionOutcome<Vec<AttachmentRecord>> {
+    pub fn attachments(
+        &self,
+        org: OrgId,
+        message: MessageId,
+    ) -> TransitionOutcome<Vec<AttachmentRecord>> {
         let text_org = org.to_string();
         let text_message = message.to_string();
         self.0.read(move |conn| {

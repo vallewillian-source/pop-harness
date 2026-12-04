@@ -1,61 +1,61 @@
 {
-  "versao_relatorio": 1,
-  "status": "erro",
-  "binario": {
-    "nome": "poph",
-    "versao": "0.1.0",
+  "report_version": 1,
+  "status": "error",
+  "binary": {
+    "name": "poph",
+    "version": "0.1.0",
     "rustc": "rustc <version>"
   },
-  "verificacoes": [
+  "checks": [
     {
-      "nome": "binary and toolchain",
-      "nivel": "ok",
-      "detalhe": "poph 0.1.0, compiled with rustc <version>"
+      "name": "binary and toolchain",
+      "level": "ok",
+      "detail": "poph 0.1.0, compiled with rustc <version>"
     },
     {
-      "nome": "configuration file",
-      "nivel": "ok",
-      "detalhe": "no file given; using defaults and environment"
+      "name": "configuration file",
+      "level": "ok",
+      "detail": "no file given; using defaults and environment"
     },
     {
-      "nome": "configuration",
-      "nivel": "ok",
-      "detalhe": "valid values"
+      "name": "configuration",
+      "level": "ok",
+      "detail": "valid values"
     },
     {
-      "nome": "data folder",
-      "nivel": "ok",
-      "detalhe": "<data_dir>/data does not exist yet; it will be created (the folder above accepts writes)"
+      "name": "data folder",
+      "level": "ok",
+      "detail": "<data_dir>/data does not exist yet; it will be created (the folder above accepts writes)"
     },
     {
-      "nome": "database harness.db",
-      "nivel": "aviso",
-      "detalhe": "data/harness.db does not exist yet; create it with `poph migrate`"
+      "name": "database harness.db",
+      "level": "warning",
+      "detail": "data/harness.db does not exist yet; create it with `poph migrate`"
     },
     {
-      "nome": "database rag.db",
-      "nivel": "aviso",
-      "detalhe": "data/rag.db does not exist yet; create it with `poph migrate`"
+      "name": "database rag.db",
+      "level": "warning",
+      "detail": "data/rag.db does not exist yet; create it with `poph migrate`"
     },
     {
-      "nome": "flows.active",
-      "nivel": "ok",
-      "detalhe": "yes: the flow engine runs"
+      "name": "flows.active",
+      "level": "ok",
+      "detail": "yes: the flow engine runs"
     },
     {
-      "nome": "flows.caps",
-      "nivel": "ok",
-      "detalhe": "flows per org 100; script 32768 bytes; nodes 60; data 65536 bytes; rule steps 10000; rule memory 1048576 bytes; decision hops 10; revision cache 16 MB"
+      "name": "flows.caps",
+      "level": "ok",
+      "detail": "flows per org 100; script 32768 bytes; nodes 60; data 65536 bytes; rule steps 10000; rule memory 1048576 bytes; decision hops 10; revision cache 16 MB"
     },
     {
-      "nome": "variable POPH_CIPHER_KEY",
-      "nivel": "erro",
-      "detalhe": "missing; set POPH_CIPHER_KEY in the environment"
+      "name": "variable POPH_CIPHER_KEY",
+      "level": "error",
+      "detail": "missing; set POPH_CIPHER_KEY in the environment"
     },
     {
-      "nome": "variable ANTIGRAVITY_API_KEY",
-      "nivel": "erro",
-      "detalhe": "missing; set ANTIGRAVITY_API_KEY in the environment"
+      "name": "variable ANTIGRAVITY_API_KEY",
+      "level": "error",
+      "detail": "missing; set ANTIGRAVITY_API_KEY in the environment"
     }
   ]
 }

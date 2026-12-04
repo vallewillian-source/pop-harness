@@ -300,9 +300,7 @@ fn response(choice: &str, confidence: f64) -> ReplyJudge {
 fn judge_by_text(table: &[(&str, (&'static str, f64))]) -> Arc<FakeJev> {
     let table: Vec<(String, String, f64)> = table
         .iter()
-        .map(|(text, (choice, confidence))| {
-            ((*text).to_owned(), (*choice).to_owned(), *confidence)
-        })
+        .map(|(text, (choice, confidence))| ((*text).to_owned(), (*choice).to_owned(), *confidence))
         .collect();
     Arc::new(FakeJev::new(move |request| {
         let last = request.state["conversa"]["mensagens"]

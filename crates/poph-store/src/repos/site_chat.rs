@@ -3,7 +3,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::repos::{belongs, column_id, id_optional, require};
 
 pub struct SiteChat<'a>(pub(crate) &'a Store);

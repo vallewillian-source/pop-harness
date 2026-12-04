@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use poph_agent::actors::{ActorOptions, Actors, BoxFuture, Processor, Task};
-use poph_agent::entry_output::{FlowOptions, Flow, OutputTransport, SendFuture};
+use poph_agent::entry_output::{Flow, FlowOptions, OutputTransport, SendFuture};
 use poph_agent::metrics::MetricsMemory;
 use poph_store::{
     NewAgent, NewConversation, NewOrg, NewOutboxItem, OutboxItem, OutboxState, Store,

@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use rusqlite::Connection;
 
 use crate::connection::open_for_read;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 
 const MAX_READERS: usize = 8;
 
@@ -21,7 +21,10 @@ impl ReaderPool {
         }
     }
 
-    pub fn run<T>(&self, query: impl FnOnce(&Connection) -> TransitionOutcome<T>) -> TransitionOutcome<T> {
+    pub fn run<T>(
+        &self,
+        query: impl FnOnce(&Connection) -> TransitionOutcome<T>,
+    ) -> TransitionOutcome<T> {
         let mut connection = {
             let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
             free.pop()

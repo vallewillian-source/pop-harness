@@ -165,27 +165,27 @@ organisation's `[http_effects]` (see [CONFIGURATION.md](CONFIGURATION.md#flow-ef
 `Idempotency-Key` equal to the effect id and a JSON body of up to 16 KiB: `context` (organisation, Case, execution,
 effect id, key `<node>/<index>` and flow), `operation` and, in `create` and `update`, `event` with `start`, and the
 optional `end`, `title`, `location` and `executor_id` when filled. In `remove` there is no `event`. The response
-status maps like this: `200`, `201` and `202` become `enviado`; `408`, `425`, `429`, `5xx`, timeout and connection
-drop go back to `pendente` with the same wait and the same attempt limit; any other `4xx` (and any status outside
-those) goes to `falhou`. The stored reason is fixed and carries only the service's `error.code`, when it comes in
+status maps like this: `200`, `201` and `202` become `sent`; `408`, `425`, `429`, `5xx`, timeout and connection
+drop go back to `pending` with the same wait and the same attempt limit; any other `4xx` (and any status outside
+those) goes to `failed`. The stored reason is fixed and carries only the service's `error.code`, when it comes in
 `error.code`; the raw body and the credential are neither stored nor logged. Without an address, credential or with
-the credential missing in the environment, the effect stays `pendente` and does not consume an attempt. Whoever
+the credential missing in the environment, the effect stays `pending` and does not consume an attempt. Whoever
 decides whether the calendar changes is the cases service (pop-api), which checks organisation, Case and executor;
 the Harness only delivers.
 
 **Writing and delivery.** The effects are written in the same transaction as the step transition. The delivery loop
 runs once per second, and only with the engine on.
 
-**States.** `pendente` → `enviando` → `enviado` or `falhou`. The attempt is written before the external call. A
-transient failure (network, 429, 5xx, timeout) goes back to `pendente` with an increasing wait. A definitive failure
-(4xx, department that does not exist, conversation closed, Case without a conversation) goes to `falhou`, with the
-reason. After 8 attempts (`max_attempts`), too. Without a WhatsApp integration, the effect stays `pendente` and
+**States.** `pending` → `sending` → `sent` or `failed`. The attempt is written before the external call. A
+transient failure (network, 429, 5xx, timeout) goes back to `pending` with an increasing wait. A definitive failure
+(4xx, department that does not exist, conversation closed, Case without a conversation) goes to `failed`, with the
+reason. After 8 attempts (`max_attempts`), too. Without a WhatsApp integration, the effect stays `pending` and
 does not consume an attempt.
 
 **Failure does not undo the transition.** The step transition keeps applying. The failure becomes the event
 `efeito_falhou` in the Case, and the service continues (PRD L11).
 
-**"At least once" delivery.** If the server goes down after the send and before writing `enviado`, the effect may
+**"At least once" delivery.** If the server goes down after the send and before writing `sent`, the effect may
 come out again. That is accepted and documented. An effect already sent does not come out again when the execution
 continues: the end-to-end proof runs an extra cycle of effects and output and checks that nothing is resent
 (`flows_e2e.rs`, `example_single_notification_and_transfer_with_open_case`).
@@ -203,11 +203,11 @@ the three examples with effects in `flows_e2e.rs`.
 
 - Text above 4,000 characters is cut at the channel cap and ends in `…`, so the customer sees that there was a cut.
 - The customer's phone and the team's do not appear in a log nor in the reason stored in the effect (`last_error`).
-- Department that does not exist: the effect goes to `falhou` and the reason says which department was missing.
+- Department that does not exist: the effect goes to `failed` and the reason says which department was missing.
   Conversation, execution and Case stay open.
-- `message_to_customer` with the conversation already closed goes to `falhou` (definitive failure), without a
+- `message_to_customer` with the conversation already closed goes to `failed` (definitive failure), without a
   resend.
-- A transient error (503) goes back to `pendente` with one attempt counted and a wait marked. Before the wait
+- A transient error (503) goes back to `pending` with one attempt counted and a wait marked. Before the wait
   expires, the loop does not try again.
 
 
@@ -256,7 +256,7 @@ A value outside the range is refused with the name of the key. The G9 gate comes
 - `poph case list|show`, with filters `--status`, `--agent`, `--channel` and `--since`. It reads the database
   directly and uses the same functions as the API, so its JSON is the same. Exit codes: `0` success; `1` business
   error (case not found or from another org, invalid filter); `2` wrong usage, decided by the parser. With `--json`,
-  `versao_relatorio` is `1` and changes only if the shape changes.
+  `report_version` is `1` and changes only if the shape changes.
 - `poph doctor` reports whether the engine is running and shows the active limits.
 - `poph --offline backup export|import`: backups include flows, revisions and permissions. With `--with-conversations`, they also include Cases and their history. Imports refuse to overwrite by default ([BACKUP.md](BACKUP.md)).
 
@@ -319,7 +319,7 @@ The step by step to discover the reason is in [RUNBOOKS.md](RUNBOOKS.md), in the
 - **Execution counters only in the instance that serves.** They are counted in the `poph-store`, from the catalogue
   that `poph serve` publishes on startup (FX-40); the CLI and `poph migrate` do not publish and do not count. After
   restarting the process, the counters start at zero with the rest of `/metrics`.
-- **A "once" notification is guaranteed in layers.** A server crash between the send and the write of `enviado` may
+- **A "once" notification is guaranteed in layers.** A server crash between the send and the write of `sent` may
   repeat the effect (accepted, see §4).
 - **Measurements on a loaded machine.** The station had other builds running; the comparisons were interleaved. The
   RAM was measured with a flow of 8 steps; the target of 40 nodes is a linear extrapolation, not a measurement.
@@ -330,7 +330,7 @@ The step by step to discover the reason is in [RUNBOOKS.md](RUNBOOKS.md), in the
   retention of their own (D-31 in [DECISIONS.md](DECISIONS.md)).
 - **PRD §15 decisions confirmed by Willian on 23/11/2026** (D-31 in [DECISIONS.md](DECISIONS.md)): the G8 does not
   close the service, Cases are not deleted and the `notify_whatsapp` effect without an integration stays
-  `pendente` (it does not go to `falhou` after the attempt limit). They remain in force without his decision:
+  `pending` (it does not go to `failed` after the attempt limit). They remain in force without his decision:
   there is no "for all agents" grant (only the per-agent permission) and the cap of 20 flows per agent is
   implemented.
 - **No interface.** The Console UI does not change (decision W8). The visual flow editor is left for later.
@@ -438,7 +438,7 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   step, with no values filled. A step the IR does not have is "not found" (HTTP 404).
 - The text is plain English, one piece of information per line, always ending with a newline. Order: the
   flow in progress; the current step with its instruction; who is still missing (only when the
-  step is `parcial`); the step fields (type, required, value already filled); the actions (what
+  step is `partial`); the step fields (type, required, value already filled); the actions (what
   each requires, who runs it and where it leads, in words); and the step map last.
 - The essential sections come before the map on purpose: when the cap cuts, the map is cut first.
 - The only text that comes from the client is the field values. Each value is quoted as JSON text,
@@ -599,7 +599,7 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   unrestricted action requires nobody; an action that goes to `end(...)` requires nobody and is
   decisive (it reaches the outcome even with another actor pending); an actor that only appears in
   the step list does not block the step; the client is never an action actor. While someone is
-  missing, the step stays `parcial` and `waiting` names who.
+  missing, the step stays `partial` and `waiting` names who.
 - Each accepted mutation with an idempotency key stores a `Receipt` in the state. Repeating the
   key returns `repeated = true` with the same outcome and **no** new event; in the database the
   guarantee is the unique index on the idempotency key.
@@ -650,7 +650,7 @@ marks the dependency as used, because the Rust `unused_dependencies` lint breaks
   always open (a composed rule reads as a list); and text is never split, because breaking a literal
   would change the value.
 - Optional arguments at their default are not written: without `actors` the stage is `["agente"]`,
-  without `required` the field is optional, without `options` the field is not `opcao`, and an
+  without `required` the field is optional, without `options` the field is not `option`, and an
   empty list is not written. The three examples under `tests/flows/examples/` fit in `WIDTH` and
   come back identical once their `def`s are not out of place.
 - Comments: one **attached** to a declaration — the block of `#` lines whose last line is

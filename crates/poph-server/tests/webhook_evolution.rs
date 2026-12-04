@@ -188,7 +188,7 @@ impl Scenario {
             EvolutionChannel {
                 org,
                 instance: "loja".to_owned(),
-                integration: integration,
+                integration,
                 secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
                 client: Some(evolution_client),
                 attachment_limit: ATTACHMENT_CAP,
@@ -204,7 +204,7 @@ impl Scenario {
             EvolutionChannel {
                 org,
                 instance: "without-secret".to_owned(),
-                integration: integration,
+                integration,
                 secret: None,
                 client: None,
                 attachment_limit: ATTACHMENT_CAP,
@@ -759,10 +759,7 @@ async fn body_that_is_not_json_object_gives_400() {
         .expect("resposta");
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let text = response.text().await.expect("corpo");
-    assert!(
-        text.contains("invalid_request"),
-        "API error format: {text}"
-    );
+    assert!(text.contains("invalid_request"), "API error format: {text}");
     assert_eq!(c.pending_count(), 0);
 }
 
@@ -1003,7 +1000,10 @@ async fn push_name_creates_conversation_with_customer_name() {
 
     let conversations = c.conversations();
     assert_eq!(conversations.len(), 1);
-    assert_eq!(conversations[0].customer_name.as_deref(), Some("Test Customer"));
+    assert_eq!(
+        conversations[0].customer_name.as_deref(),
+        Some("Test Customer")
+    );
     assert_eq!(
         conversations[0].version, 1,
         "the name does not raise the version"
@@ -1062,7 +1062,11 @@ async fn group_and_device_echo_do_not_record_name() {
     let response = c.deliver(group).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     let conversations = c.conversations();
-    assert_eq!(conversations.len(), 1, "the group opens its own conversation");
+    assert_eq!(
+        conversations.len(),
+        1,
+        "the group opens its own conversation"
+    );
     assert_eq!(conversations[0].customer_name, None);
 
     let mut eco = event_with_name("MSG-ECO-1", "eco", json!("Dono da Loja"));
@@ -1285,7 +1289,10 @@ async fn echo_of_own_send_is_discarded() {
         0,
         "the echo does not pause the agent"
     );
-    let state = c.one_row("SELECT status FROM conversations WHERE id = ?1", &conversation);
+    let state = c.one_row(
+        "SELECT status FROM conversations WHERE id = ?1",
+        &conversation,
+    );
     assert_eq!(
         state[0].as_deref(),
         Some("open"),

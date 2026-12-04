@@ -308,7 +308,12 @@ impl Flow {
         Ok(stored)
     }
 
-    pub fn concluir_entry(&self, org: OrgId, id: InboxId, error: Option<&str>) -> TransitionOutcome<()> {
+    pub fn concluir_entry(
+        &self,
+        org: OrgId,
+        id: InboxId,
+        error: Option<&str>,
+    ) -> TransitionOutcome<()> {
         self.internal.store.inbox().mark_processed(org, id, error)?;
         self.internal.em_voo().remove(&id);
         self.internal.schedule_entry().remove(&id);
@@ -583,7 +588,10 @@ impl Flow {
         }
     }
 
-    pub async fn retomar(&self, transport: &dyn OutputTransport) -> TransitionOutcome<ResumeReport> {
+    pub async fn retomar(
+        &self,
+        transport: &dyn OutputTransport,
+    ) -> TransitionOutcome<ResumeReport> {
         let orgs = self.orgs()?;
         let mut resends = 0u32;
         for org in &orgs {

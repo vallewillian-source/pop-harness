@@ -1,4 +1,4 @@
-use poph_flows::engine::{Fields, Context, abandon, entry_effects, execute_action, start};
+use poph_flows::engine::{Context, Fields, abandon, entry_effects, execute_action, start};
 use poph_flows::ir::{
     Action, Decision, Destination, Effect, End, Field, Flow, Ir, Rule, Step, Trigger,
 };

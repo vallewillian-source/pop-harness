@@ -158,10 +158,7 @@ async fn text_goes_out_in_the_whatsapp_format_with_the_key_in_the_header() {
     let request = &requests[0];
     assert_eq!(request.method(), "POST");
     assert_eq!(request.path(), "/message/sendText/pop-atende");
-    assert_eq!(
-        request.headers.get("apikey").map(String::as_str),
-        Some(KEY)
-    );
+    assert_eq!(request.headers.get("apikey").map(String::as_str), Some(KEY));
     let body = request.body_json();
     assert_eq!(body["number"], "5511999999999");
     assert_eq!(body["text"], "*bold* and _italic_");
@@ -334,10 +331,7 @@ async fn network_error_does_not_show_the_address() {
     .expect("client");
     let error = client.connection_state().await.expect_err("no server");
     let text = format!("{error} {error:?}");
-    assert!(
-        !text.contains("127.0.0.1"),
-        "the address appeared: {text}"
-    );
+    assert!(!text.contains("127.0.0.1"), "the address appeared: {text}");
     assert!(
         !text.contains("pop-atende"),
         "the instance appeared: {text}"
@@ -459,10 +453,7 @@ async fn error_400_is_not_retried_and_does_not_leak_the_key() {
         EvolutionError::Response { status: 400, .. }
     ));
     let text = format!("{error} {error:?}");
-    assert!(
-        !text.contains(KEY),
-        "the key appeared in the error: {text}"
-    );
+    assert!(!text.contains(KEY), "the key appeared in the error: {text}");
     assert!(!error.is_transient());
     assert!(matches!(
         error.to_integration("enviar_texto"),

@@ -326,8 +326,8 @@ impl Scenario {
                 org,
                 poph_store::ExecutionStart {
                     idempotency_key: None,
-                    case: case,
-                    flow: flow,
+                    case,
+                    flow,
                     revision,
                     actor: EventActor::Agent,
                     actor_ref: Some("test-attendant"),

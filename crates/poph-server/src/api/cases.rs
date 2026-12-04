@@ -8,7 +8,7 @@ use axum::{
 };
 use poph_flows::cache::RevisionKey;
 use poph_flows::engine::{
-    Fields, Context, State as EngineState, abandon as abandon_run, entry_effects, execute_action,
+    Context, Fields, State as EngineState, abandon as abandon_run, entry_effects, execute_action,
     start,
 };
 use poph_flows::ir::Destination;
@@ -207,7 +207,7 @@ fn query_filter(q: &CasesQuery) -> Result<RecordFilter, ApiError> {
     Ok(RecordFilter {
         status,
         agent,
-        channel: channel,
+        channel,
         since,
     })
 }
@@ -348,7 +348,8 @@ pub async fn start_flow(
         .with_case(&case_text)
         .with_client(&peer);
     let state = start(&ir).map_err(domain)?;
-    let effect = entry_effects(&ir, state.current_node.id(), &state.data, &context).map_err(domain)?;
+    let effect =
+        entry_effects(&ir, state.current_node.id(), &state.data, &context).map_err(domain)?;
     let token = ident.actor_id();
     let stored = e.store.executions().start_execution(
         org,

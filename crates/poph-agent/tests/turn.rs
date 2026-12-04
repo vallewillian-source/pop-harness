@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Flow, OutputTransport, ReceivedMessage, SendFuture};
+use poph_agent::entry_output::{Flow, FlowOptions, OutputTransport, ReceivedMessage, SendFuture};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::turn::{
@@ -252,8 +252,7 @@ impl Scenario {
             ActorOptions::default(),
             MetricsMemory::own(),
         );
-        let flow =
-            Flow::with_metrics(Arc::clone(&self.store), actors, options, MetricsFlow::own());
+        let flow = Flow::with_metrics(Arc::clone(&self.store), actors, options, MetricsFlow::own());
         processor.attach_io(flow.clone());
         flow
     }
@@ -708,18 +707,17 @@ async fn cancellation_ends_turn_concludes_entry() {
     let shared = Cancellation::new();
     let flow = scenario.flow(Arc::new(engine.with_cancellation(shared.clone())));
 
-    flow
-        .receive_message(
-            scenario.org,
-            ReceivedMessage {
-                integration_id: scenario.integration,
-                external_id: "ext-cancel-1".to_owned(),
-                conversation: scenario.conversation,
-                text: "tell me everything, in detail".to_owned(),
-                attachments_json: "[]".to_owned(),
-            },
-        )
-        .expect("records the entry");
+    flow.receive_message(
+        scenario.org,
+        ReceivedMessage {
+            integration_id: scenario.integration,
+            external_id: "ext-cancel-1".to_owned(),
+            conversation: scenario.conversation,
+            text: "tell me everything, in detail".to_owned(),
+            attachments_json: "[]".to_owned(),
+        },
+    )
+    .expect("records the entry");
     flow.dispatch(scenario.org).expect("despacha");
 
     tokio::time::sleep(Duration::from_millis(150)).await;
@@ -787,8 +785,7 @@ async fn error_provider_records_turn_not_leaves_item_stuck() {
     wait_attempts(&scenario, incoming.item.id, 1).await;
 
     let transport = TransportTest::default();
-    flow
-        .send_pending(scenario.org, &transport)
+    flow.send_pending(scenario.org, &transport)
         .await
         .expect("envia");
 
@@ -868,18 +865,17 @@ async fn without_slot_leaves_entry_pending_for_new_attempt() {
     .with_pause(scenario.pause());
     let flow = scenario.flow(Arc::new(engine));
 
-    flow
-        .receive_message(
-            scenario.org,
-            ReceivedMessage {
-                integration_id: scenario.integration,
-                external_id: "ext-vaga-1".to_owned(),
-                conversation: scenario.conversation,
-                text: "oi".to_owned(),
-                attachments_json: "[]".to_owned(),
-            },
-        )
-        .expect("records the entry");
+    flow.receive_message(
+        scenario.org,
+        ReceivedMessage {
+            integration_id: scenario.integration,
+            external_id: "ext-vaga-1".to_owned(),
+            conversation: scenario.conversation,
+            text: "oi".to_owned(),
+            attachments_json: "[]".to_owned(),
+        },
+    )
+    .expect("records the entry");
     flow.dispatch(scenario.org).expect("despacha");
     wait_turn_closed(&scenario).await;
 
@@ -1217,8 +1213,7 @@ async fn flow_complete_inbox_until_outbox_delivers_reply() {
         attachments_json: "[]".to_owned(),
     };
     assert_eq!(
-        flow
-            .receive_message(scenario.org, delivers())
+        flow.receive_message(scenario.org, delivers())
             .expect("grava")
             .situation,
         poph_store::Received::New
@@ -1303,26 +1298,20 @@ fn failure_provider() -> Script {
     })
 }
 
-fn deliver(
-    flow: &Flow,
-    scenario: &Scenario,
-    external_id: &str,
-    text: &str,
-) -> poph_types::InboxId {
-    flow
-        .receive_message(
-            scenario.org,
-            ReceivedMessage {
-                integration_id: scenario.integration,
-                external_id: external_id.to_owned(),
-                conversation: scenario.conversation,
-                text: text.to_owned(),
-                attachments_json: "[]".to_owned(),
-            },
-        )
-        .expect("records the entry")
-        .item
-        .id
+fn deliver(flow: &Flow, scenario: &Scenario, external_id: &str, text: &str) -> poph_types::InboxId {
+    flow.receive_message(
+        scenario.org,
+        ReceivedMessage {
+            integration_id: scenario.integration,
+            external_id: external_id.to_owned(),
+            conversation: scenario.conversation,
+            text: text.to_owned(),
+            attachments_json: "[]".to_owned(),
+        },
+    )
+    .expect("records the entry")
+    .item
+    .id
 }
 
 async fn wait_attempts(scenario: &Scenario, id: poph_types::InboxId, minimum: u32) {
@@ -1384,9 +1373,7 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
         "nothing went to the output because of the failure"
     );
 
-    flow
-        .dispatch(scenario.org)
-        .expect("despacha antes da hora");
+    flow.dispatch(scenario.org).expect("despacha antes da hora");
     leave_pass(60).await;
     assert_eq!(scenario.turns().len(), 1, "nada roda antes do instante");
     assert_eq!(fake.received().len(), 1);
@@ -1397,8 +1384,7 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
     assert_eq!(fake.received().len(), 2);
 
     scenario.advance(3_000);
-    flow
-        .dispatch(scenario.org)
+    flow.dispatch(scenario.org)
         .expect("despacha antes da segunda espera");
     leave_pass(60).await;
     assert_eq!(fake.received().len(), 2, "growing wait: not due yet");
@@ -1556,8 +1542,7 @@ async fn time_maximum_turn_counts_as_failure_model_enters_ladder() {
     let turn = scenario.turns().into_iter().next().expect("um turno");
     assert_eq!(turn.state, TurnState::Failed);
     assert!(
-        turn
-            .error
+        turn.error
             .as_deref()
             .unwrap_or_default()
             .contains("maximum time"),
@@ -1656,8 +1641,7 @@ async fn item_deferred_return_together_with_message_new_not_before_instant() {
     wait_attempts(&scenario, first, 1).await;
     assert_eq!(scenario.turns().len(), 1);
 
-    flow
-        .dispatch(scenario.org)
+    flow.dispatch(scenario.org)
         .expect("dispatches without being due");
     leave_pass(60).await;
     assert_eq!(

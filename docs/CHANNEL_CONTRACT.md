@@ -97,9 +97,9 @@ presence).
 
 | Command | Fields | Note |
 |---|---|---|
-| `enviar_texto` (`SendText`) | `idempotencia`, `peer`, `text` | on WhatsApp, text longer than 4000 characters is cut with `…`, in a single message |
-| `enviar_arquivo` (`SendFile`) | `idempotencia`, `peer`, `name`, `mime`, `tamanho_bytes`, `sha256`, `blob_ref`, `caption?` | only files from the agent's library (D13); `blob_ref` is `<org>/<sha256>` |
-| `definir_presenca` (`SetPresence`) | `peer`, `state` (`digitando` = typing, or `pausado` = paused) | |
+| `send_text` (`SendText`) | `idempotencia`, `peer`, `text` | on WhatsApp, text longer than 4000 characters is cut with `…`, in a single message |
+| `send_file` (`SendFile`) | `idempotencia`, `peer`, `name`, `mime`, `tamanho_bytes`, `sha256`, `blob_ref`, `caption?` | only files from the agent's library (D13); `blob_ref` is `<org>/<sha256>` |
+| `set_presence` (`SetPresence`) | `peer`, `state` (`digitando` = typing, or `pausado` = paused) | |
 
 States of an `outbox` row: `pending`, `sending` (saved **before** calling the channel), `sent`, `failed`. On
 resume, what was left in `sending` is sent again: this is the only situation in which the customer can receive a

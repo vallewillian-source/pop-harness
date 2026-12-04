@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use poph_agent::actors::{ActorOptions, Actors, BoxFuture, Processor, Task};
-use poph_agent::entry_output::{FlowOptions, Flow};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::metrics::MetricsMemory;
 use poph_agent::queue_integration::{ConversationChannel, InboxChannel, SendByChannel};
 use poph_plugins::{Backoff, PluginOptions, Supervisor, SupervisorLimits};

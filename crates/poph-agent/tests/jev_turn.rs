@@ -280,8 +280,7 @@ async fn turn_records_decision_judge_record() {
     assert_eq!(jev.call.decided_by_cache, 0);
 
     let turn = scenario.last_turn(conversation);
-    let stored: serde_json::Value =
-        serde_json::from_str(&turn.jev_json).expect("jev_json is JSON");
+    let stored: serde_json::Value = serde_json::from_str(&turn.jev_json).expect("jev_json is JSON");
     assert_eq!(stored["decisoes"][0]["gate"], "g1");
     assert_eq!(stored["decisoes"][0]["escolha"], G1_CONTINUE);
     assert_eq!(stored["chamada"]["perguntas"], 1);

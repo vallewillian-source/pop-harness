@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use poph_agent::Backoff;
 use poph_agent::entry_output::SendFailure;
-use poph_agent::queue_integration::{idempotency_key, command_item};
+use poph_agent::queue_integration::{command_item, idempotency_key};
 use poph_evolution::{AttachmentSource, DiskBlobs, WhatsAppEvolution};
 use poph_store::{OutboxItem, Store, StoreError};
 use poph_types::{IntegrationId, OrgId, OutboxId};

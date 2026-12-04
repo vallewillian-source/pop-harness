@@ -99,11 +99,9 @@ fn contact_conversation_with_cache_by_contact() {
         .list(scenario.org, None, poph_store::Page::with_limit(10))
         .expect("lista as conversas");
     assert_eq!(conversations.len(), 2);
-    assert!(
-        conversations
-            .iter()
-            .all(|conversation| conversation.channel == "eco" && conversation.agent_id == scenario.agent)
-    );
+    assert!(conversations.iter().all(
+        |conversation| conversation.channel == "eco" && conversation.agent_id == scenario.agent
+    ));
 }
 
 #[test]

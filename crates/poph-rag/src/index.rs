@@ -607,12 +607,7 @@ impl Index {
             .map_err(database_error)?;
         let matches: Vec<(i64, f64)> = stmt
             .query_map(
-                params![
-                    expression,
-                    org.to_string(),
-                    agent.to_string(),
-                    limit as i64
-                ],
+                params![expression, org.to_string(), agent.to_string(), limit as i64],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(database_error)?
@@ -1387,12 +1382,7 @@ fn product_words_with_rowid(
         .map_err(database_error)?;
     let matches: Vec<(i64, f64)> = stmt
         .query_map(
-            params![
-                expression,
-                org.to_string(),
-                agent.to_string(),
-                limit as i64
-            ],
+            params![expression, org.to_string(), agent.to_string(), limit as i64],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map_err(database_error)?

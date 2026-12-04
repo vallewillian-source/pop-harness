@@ -284,7 +284,11 @@ impl Scenario {
             .id
     }
 
-    fn case_with_conversation(&self, org: &str, agent: &str) -> (poph_store::Conversation, RecordId) {
+    fn case_with_conversation(
+        &self,
+        org: &str,
+        agent: &str,
+    ) -> (poph_store::Conversation, RecordId) {
         let conversation = self
             .store
             .conversations()
@@ -511,11 +515,8 @@ async fn base(c: &Scenario, slug: &str) -> Base {
     let agent = c
         .create_agent(&org, &token, &format!("agente-{slug}"))
         .await;
-    let (flow, _revision) = c.released_flow(
-        &org,
-        &agent,
-        &format!("agendar_{}", slug.replace('-', "_")),
-    );
+    let (flow, _revision) =
+        c.released_flow(&org, &agent, &format!("agendar_{}", slug.replace('-', "_")));
     Base {
         org,
         token,
@@ -544,14 +545,7 @@ async fn start_requires_if_match_key_and_correct_version() {
     assert_eq!(code(&body), "validation_error");
 
     let (status, body) = c
-        .start_flow(
-            &b.org,
-            &b.token,
-            case,
-            Some(version + 7),
-            b.flow,
-            "chave-1",
-        )
+        .start_flow(&b.org, &b.token, case, Some(version + 7), b.flow, "chave-1")
         .await;
     assert_eq!(status, StatusCode::PRECONDITION_FAILED, "{body}");
     assert_eq!(code(&body), "version_conflict");

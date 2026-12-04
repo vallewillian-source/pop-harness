@@ -55,7 +55,12 @@ where
 }
 
 #[allow(dead_code)]
-pub fn turn_context(org: OrgId, agent: AgentId, conversation: ConversationId, turn: TurnId) -> Span {
+pub fn turn_context(
+    org: OrgId,
+    agent: AgentId,
+    conversation: ConversationId,
+    turn: TurnId,
+) -> Span {
     tracing::info_span!(
         "turn",
         org = %org,
@@ -166,7 +171,10 @@ mod tests {
         });
         let output = capture.text();
         assert!(output.contains("message received"));
-        assert!(!output.contains("private-client-text-42"), "leaked: {output}");
+        assert!(
+            !output.contains("private-client-text-42"),
+            "leaked: {output}"
+        );
     }
 
     #[test]

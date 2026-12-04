@@ -85,7 +85,11 @@ impl Scenario {
     fn texts(&self) -> Vec<String> {
         self.store
             .messages()
-            .list(self.org, self.conversation, poph_store::Page::with_limit(200))
+            .list(
+                self.org,
+                self.conversation,
+                poph_store::Page::with_limit(200),
+            )
             .expect("lista as mensagens")
             .into_iter()
             .map(|message| message.text)
@@ -117,8 +121,7 @@ impl Processor for Serializador {
         Box::pin(async move {
             let current = data.executing.fetch_add(1, Ordering::SeqCst) + 1;
             data.maximum.fetch_max(current, Ordering::SeqCst);
-            data
-                .order
+            data.order
                 .lock()
                 .expect("without poison")
                 .push(task.message);

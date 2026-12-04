@@ -9,7 +9,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use tracing::debug;
 
 use crate::connection::open_for_write;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 
 type Boxed = Box<dyn Any + Send>;
 type Task = Box<dyn FnOnce(&Connection) -> TransitionOutcome<Boxed> + Send>;

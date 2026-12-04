@@ -125,15 +125,9 @@ async fn revision_loaded_by_engine_appears_in_cache_series() {
     load(&state, "schedule_visit", 1);
     let text = metrics_http(state).await;
     let _ = fs::remove_dir_all(&dir);
-    assert!(
-        text.contains("poph_flows_cache_loads_total 1\n"),
-        "{text}"
-    );
+    assert!(text.contains("poph_flows_cache_loads_total 1\n"), "{text}");
     assert!(text.contains("poph_flows_cache_hits_total 1\n"), "{text}");
-    assert!(
-        text.contains("poph_flows_revisions_in_cache 1\n"),
-        "{text}"
-    );
+    assert!(text.contains("poph_flows_revisions_in_cache 1\n"), "{text}");
     assert!(
         !text.contains("poph_flows_cache_bytes 0\n"),
         "the revision weight appears"
@@ -161,10 +155,7 @@ async fn cache_zero_does_not_store_and_counts_uncached() {
         text.contains("poph_flows_cache_not_cached_total 1\n"),
         "{text}"
     );
-    assert!(
-        text.contains("poph_flows_revisions_in_cache 0\n"),
-        "{text}"
-    );
+    assert!(text.contains("poph_flows_revisions_in_cache 0\n"), "{text}");
 }
 
 #[tokio::test]

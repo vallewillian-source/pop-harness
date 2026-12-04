@@ -2,7 +2,7 @@ use poph_types::{AttachmentId, ConversationId, DomainError, OrgId};
 use rusqlite::{OptionalExtension, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::repos::{column_id, column_u32, column_u64};
 
 pub const LIMIT_ERROR_ASSET: usize = 64;
@@ -284,14 +284,14 @@ fn require_text(
 ) -> TransitionOutcome<()> {
     if value.trim().is_empty() {
         return Err(StoreError::Domain(DomainError::Validation {
-            field: field,
+            field,
             reason: format!("{entity} cannot be empty"),
         }));
     }
     let size = value.chars().count();
     if size > cap {
         return Err(StoreError::Domain(DomainError::Validation {
-            field: field,
+            field,
             reason: format!("{entity} exceeds {cap} characters ({size})"),
         }));
     }

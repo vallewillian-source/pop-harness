@@ -1886,7 +1886,9 @@ async fn agent_crud_enforces_scope_version_and_audit() {
     for action in ["create", "update", "delete"] {
         let record = records
             .iter()
-            .find(|r| r.entity == "agent" && r.action == action && r.entity_id.as_deref() == Some(id))
+            .find(|r| {
+                r.entity == "agent" && r.action == action && r.entity_id.as_deref() == Some(id)
+            })
             .unwrap();
         assert_eq!(record.actor_kind, "admin_token");
         assert_eq!(record.actor_id.as_deref(), Some(token_id));
@@ -3126,7 +3128,9 @@ async fn integration_lifecycle_isolation_and_secrets() {
         let line = records
             .iter()
             .find(|r| {
-                r.entity == "integration" && r.action == action && r.entity_id.as_deref() == Some(id)
+                r.entity == "integration"
+                    && r.action == action
+                    && r.entity_id.as_deref() == Some(id)
             })
             .unwrap();
         assert_eq!(line.actor_kind, "admin_token");

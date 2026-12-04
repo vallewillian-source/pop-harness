@@ -41,10 +41,7 @@ pub fn compose_instructions(data: &StructuredInstructions) -> String {
             sections.push(format!("**What you do:** {}\n", data.scope.does));
         }
         if !data.scope.does_not.is_empty() {
-            sections.push(format!(
-                "**What you do NOT do:** {}\n",
-                data.scope.does_not
-            ));
+            sections.push(format!("**What you do NOT do:** {}\n", data.scope.does_not));
         }
     }
 

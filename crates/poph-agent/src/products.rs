@@ -82,7 +82,11 @@ impl ProductCatalog {
         &self.store
     }
 
-    pub async fn synchronise_agent(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<IndexReport> {
+    pub async fn synchronise_agent(
+        &self,
+        org: OrgId,
+        agent: AgentId,
+    ) -> TransitionOutcome<IndexReport> {
         let items = self.store.products().for_index(org, agent)?;
         let for_index: Vec<ProductRag> = items
             .into_iter()
@@ -96,7 +100,10 @@ impl ProductCatalog {
         Ok(self.index.index_products(org, agent, &for_index).await?)
     }
 
-    pub async fn synchronise_org(&self, org: OrgId) -> TransitionOutcome<Vec<(AgentId, IndexReport)>> {
+    pub async fn synchronise_org(
+        &self,
+        org: OrgId,
+    ) -> TransitionOutcome<Vec<(AgentId, IndexReport)>> {
         let mut reports = Vec::new();
         let mut page = Page::with_limit(200);
         loop {
@@ -125,7 +132,11 @@ impl ProductCatalog {
         )
     }
 
-    fn resolver_category(&self, org: OrgId, text: &str) -> TransitionOutcome<Option<ProductCategoryId>> {
+    fn resolver_category(
+        &self,
+        org: OrgId,
+        text: &str,
+    ) -> TransitionOutcome<Option<ProductCategoryId>> {
         let clean = text.trim();
         if clean.is_empty() {
             return Ok(None);

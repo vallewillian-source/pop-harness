@@ -212,7 +212,8 @@ fn different_is_inverse_of_equal() {
 
 #[test]
 fn greater_and_less_compare_number_and_numeric_text() {
-    let base = data(r#"{"collect": {"dias": 12, "dias_text": "12", "name": "doze", "nulo": null}}"#);
+    let base =
+        data(r#"{"collect": {"dias": 12, "dias_text": "12", "name": "doze", "nulo": null}}"#);
     assert!(
         evaluate(
             &Rule::Greater {

@@ -112,11 +112,8 @@ impl Scenario {
     }
 
     fn store(&self) -> Store {
-        Store::open_at(
-            &self.data().join("harness.db"),
-            &self.data().join("rag.db"),
-        )
-        .expect("abre o banco do teste")
+        Store::open_at(&self.data().join("harness.db"), &self.data().join("rag.db"))
+            .expect("abre o banco do teste")
     }
 }
 
@@ -380,8 +377,14 @@ fn diff_shows_what_changed_and_the_cases_in_each_revision() {
     let scenario = Scenario::new("diff");
     let org = scenario.create_org("clinica-leste");
     publish_ok(&scenario, &org, "v1.fluxo", SCRIPT_V1);
-    let version = json(&scenario.poph(&["--org", &org, "flow", "show", "schedule_visit", "--json"]))
-        ["version"]
+    let version = json(&scenario.poph(&[
+        "--org",
+        &org,
+        "flow",
+        "show",
+        "schedule_visit",
+        "--json",
+    ]))["version"]
         .as_u64()
         .expect("version");
     let v2 = scenario.write_file("v2.fluxo", SCRIPT_V2);

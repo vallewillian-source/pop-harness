@@ -410,7 +410,7 @@ impl Scenario {
         EvolutionChannel {
             org: self.org,
             instance: INSTANCE.to_owned(),
-            integration: integration,
+            integration,
             secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
             client: Some(client),
             attachment_limit: ATTACHMENT_CAP,
@@ -805,7 +805,11 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
             })
         );
         let attachments = scenario.attachments(index);
-        assert_eq!(attachments.len(), 1, "each message carries its own attachment");
+        assert_eq!(
+            attachments.len(),
+            1,
+            "each message carries its own attachment"
+        );
         assert_eq!(attachments[0].name, name);
         assert_eq!(attachments[0].mime, mime);
         assert_eq!(attachments[0].size_bytes, size as u64);
@@ -956,11 +960,7 @@ async fn redelivery_of_same_file_does_not_duplicate_send() {
     assert_eq!(scenario.messages().len(), 1, "one message in the history");
     assert_eq!(scenario.files_in_queue().len(), 1, "um item na fila");
     assert_eq!(
-        server
-            .delivery
-            .counters()
-            .duplicates
-            .load(Ordering::SeqCst),
+        server.delivery.counters().duplicates.load(Ordering::SeqCst),
         1,
         "the new transaction with the same event was recognized as duplicated"
     );
@@ -1282,7 +1282,11 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
         assert_eq!(message.origin, Origin::Human);
         assert_eq!(message.author_name.as_deref(), Some(ATTENDANT_NAME));
         let attachments = scenario.attachments(index);
-        assert_eq!(attachments.len(), 1, "each message carries its own attachment");
+        assert_eq!(
+            attachments.len(),
+            1,
+            "each message carries its own attachment"
+        );
         assert_eq!(attachments[0].name, name);
         assert_eq!(attachments[0].mime, mime);
         assert_eq!(attachments[0].size_bytes, size as u64);
@@ -1315,11 +1319,7 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
     assert_eq!(scenario.messages().len(), 2, "two messages in the history");
     assert_eq!(scenario.files_in_queue().len(), 2, "dois itens na fila");
     assert_eq!(
-        server
-            .delivery
-            .counters()
-            .duplicates
-            .load(Ordering::SeqCst),
+        server.delivery.counters().duplicates.load(Ordering::SeqCst),
         2,
         "both events of the new transaction were recognized as duplicated"
     );

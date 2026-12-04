@@ -97,6 +97,10 @@ MANUAL_ENTRIES = (
     ("path", "tests/contracts/base/flows/schedule_visit.star", "contract baseline copy of a published flow example"),
     ("path", "tests/contracts/base/flows/confirm_delivery.star", "contract baseline copy of a published flow example"),
     ("path", "tests/contracts/base/flows/triage_support.star", "contract baseline copy of a published flow example"),
+    ("path", "crates/poph-store/migrations/harness/0012_cases_and_events.sql", "published migration, immutable: it keeps the old stored values so 0024 can translate them"),
+    ("path", "crates/poph-store/migrations/harness/0013_flows_revisions_executions_and_effects.sql", "published migration, immutable: it keeps the old stored values so 0024 can translate them"),
+    ("path", "crates/poph-store/migrations/harness/0020_flow_http_effects.sql", "published migration, immutable: it keeps the old stored values so 0024 can translate them"),
+    ("path", "crates/poph-store/migrations/harness/0024_english_stored_values.sql", "migration that translates the stored values: it names the old values on purpose"),
 
     ("name", "agentes", "published JSON field of the Harness HTTP response"),
     ("name", "antes", "published JSON field of the Harness HTTP response"),

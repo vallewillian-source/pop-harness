@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 
 pub const BACKUP_FORMAT: &str = "poph-backup-org";
 pub const FORMAT_VERSION: u32 = 2;
@@ -272,7 +272,11 @@ impl ImportUpdates {
 }
 
 impl Store {
-    pub fn org_snapshot(&self, org: OrgId, with_conversations: bool) -> TransitionOutcome<OrgSnapshot> {
+    pub fn org_snapshot(
+        &self,
+        org: OrgId,
+        with_conversations: bool,
+    ) -> TransitionOutcome<OrgSnapshot> {
         let tables: Vec<&'static Table> = ALWAYS_TABLES
             .iter()
             .chain(CONVERSATION_TABLES.iter().filter(|_| with_conversations))
@@ -374,7 +378,10 @@ fn read_table(conn: &Connection, table: &str, org: OrgId) -> TransitionOutcome<V
     Ok(values)
 }
 
-fn read_encrypted_secrets(conn: &Connection, org: OrgId) -> TransitionOutcome<BTreeMap<String, Vec<u8>>> {
+fn read_encrypted_secrets(
+    conn: &Connection,
+    org: OrgId,
+) -> TransitionOutcome<BTreeMap<String, Vec<u8>>> {
     let mut query = conn.prepare(
         "SELECT id, secrets_enc FROM integrations \
          WHERE org_id = ?1 AND secrets_enc IS NOT NULL",

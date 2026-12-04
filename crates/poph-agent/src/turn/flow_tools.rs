@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use poph_flows::engine::{self, Context as ContextEngine, State as StateEngine, execute_action};
 use poph_flows::ir::{Destination, Ir};
-use poph_store::{Execution, Case, Store, StoreError, TransitionExtras};
+use poph_store::{Case, Execution, Store, StoreError, TransitionExtras};
 use poph_types::{ActionActor, FlowsConfig, RecordStatus};
 use serde_json::{Map, Value};
 
@@ -285,7 +285,12 @@ impl FlowTurn {
         let informed = key_optional(&arguments)?;
         let (_case, execution) = self.case_execution(&context)?;
         let key = informed.unwrap_or_else(|| {
-            key_derived(&execution, &execution.current_node, "abandonar", &Value::Null)
+            key_derived(
+                &execution,
+                &execution.current_node,
+                "abandonar",
+                &Value::Null,
+            )
         });
         if self
             .store
@@ -557,8 +562,7 @@ fn list_of_actions(step: &poph_flows::ir::Step) -> String {
     if step.actions.is_empty() {
         return "none (the step has no exit)".to_owned();
     }
-    step
-        .actions
+    step.actions
         .iter()
         .map(|action| format!("`{}` (\"{}\")", action.id, action.label))
         .collect::<Vec<_>>()

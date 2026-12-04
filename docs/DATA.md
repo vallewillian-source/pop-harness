@@ -107,7 +107,8 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
   `HARNESS_MIGRATIONS` with the next number. Never edit an already published migration.
 - `rag.db` has an empty list today; its version is `0` and the doctor shows `schema version 0`.
 - The numbering skips `0014`: the file does not exist in the repository and `migrations.rs` does not register it.
-  The migrations of the Flows and Cases module are `0012` and `0013`; the next free number is `0017`.
+  The migrations of the Flows and Cases module are `0012` and `0013`; `0024_english_stored_values` translates the
+  stored values and renames the `tipo` and `resultado` columns; the next free number is `0025`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -196,8 +197,8 @@ three differences:
   event's `mimetype`) and `extraction_status = 'skipped'`: the attendant's file does not go through the
   extractor, because no agent turn reads what the attendant sends;
 - the `outbox` item is `file`, seq 0, with the HR-24 payload plus the channel caption:
-  `{"blob_ref": "<org>/<sha256>", "arquivo_id": "<id do anexo>", "nome": …, "mime": …,
-  "tamanho_bytes": …, "sha256": …, "legenda": …}`. The `blob_ref` is relative to the blobs folder
+  `{"blob_ref": "<org>/<sha256>", "file_id": "<id do anexo>", "name": …, "mime": …,
+  "size_bytes": …, "sha256": …, "caption": …}`. The `blob_ref` is relative to the blobs folder
   (`config.blobs()`), the same place from which the queue consumer reads the file.
 
 The blob is already on the disk when the operation runs: whoever downloads the file from the room (with a 16 MB
@@ -318,7 +319,7 @@ conversation creates no new Case (test
 **Closing the conversation closes the Case, in the same transaction** (PRD L5 and L6). The paths are
 `Conversations::close_audited` (`POST …/close`, with `closed_by = 'admin'`) and
 `Conversations::change_status(Closed)` (`closed_by = 'sistema'`, because that generic path receives no author). In
-the same write, the `ativa` flow execution of the Case becomes `abandonada` with
+the same write, the `active` flow execution of the Case becomes `abandoned` with
 `end_reason = 'atendimento_encerrado'`, and the timeline gains `execucao_abandonada` (when there was an
 execution) and `ficha_fechada`, in that order. The writer savepoint is the guarantee: a failure injected in the
 middle does not leave a closed conversation with an open Case (test
@@ -351,14 +352,14 @@ list, which was missing in 0012).
 | `flows` | `slug` (unique per org, comes from the `id` of the script), `name`, `description`, `status` (`active`/`inactive`), `draft_source`, `current_revision`, `version` |
 | `flow_revisions` | `flow_id`, `number` (unique per flow), `source`, `source_sha256`, `definition_json` (the IR), `schema_version`, `published_at`, `published_by`, `resolutions_json`. **Immutable** |
 | `agent_flows` | `agent_id` + `flow_id` (primary key with `org_id`), `released_at` — the permission |
-| `flow_executions` | `case_id`, `flow_id`, `revision_id`, `status` (`ativa`/`concluida`/`abandonada`/`falha`), `current_node`, `data_json`, `result`, `end_reason`, `started_at`, `completed_at`, `version` |
-| `flow_execution_steps` | `execution_id`, `no_id`, `order`, `status` (`pendente`/`parcial`/`concluida`), `data_json`, `actors_that_acted_json`, `entered_at`, `finished_at` |
+| `flow_executions` | `case_id`, `flow_id`, `revision_id`, `status` (`active`/`completed`/`abandoned`/`failed`), `current_node`, `data_json`, `result`, `end_reason`, `started_at`, `completed_at`, `version` |
+| `flow_execution_steps` | `execution_id`, `no_id`, `order`, `status` (`pending`/`partial`/`completed`), `data_json`, `actors_that_acted_json`, `entered_at`, `finished_at` |
 | `flow_effects` | `case_id`, `execution_id`, `key` (unique per execution), `kind`, `payload_json`, `state`, `attempts`, `last_error`, `next_attempt_at`, `sent_at`, `created_at` |
 
 Rules that the database guarantees on its own (test `crates/poph-store/tests/flows_migration.rs`):
 
-- **One `ativa` execution per Case**: `ux_flow_executions_active` is a **partial** unique index
-  (`WHERE status = 'ativa'`). Closed executions accumulate as a history of which flow went through that service.
+- **One `active` execution per Case**: `ux_flow_executions_active` is a **partial** unique index
+  (`WHERE status = 'active'`). Closed executions accumulate as a history of which flow went through that service.
 - **A published revision is immutable**: the triggers `tr_flow_revisions_without_update` and
   `tr_flow_revisions_without_delete` refuse `UPDATE` and `DELETE` with an explanatory message. The deletion trigger has
   a `WHEN` on purpose: deleting the **flow** (`DELETE /flows/{id}?force=true`) keeps working and takes its revisions
@@ -375,12 +376,17 @@ Rules that the database guarantees on its own (test `crates/poph-store/tests/flo
   transition generates no second message.
 - **Coherence between situation and instant**: `CHECK`s tie `flow_executions.status` to `completed_at`,
   `flow_execution_steps.status` to `finished_at` and `flow_effects.state` to `sent_at`, in both directions.
+- **The stored values are English** since migration `0024_english_stored_values`: it rebuilds `cases`,
+  `case_events`, `flow_executions`, `flow_execution_steps`, `flow_effects` and `matrix_failure_notices`
+  with the English checks, renames `case_events.tipo` and `flow_effects.tipo` to `kind` and
+  `flow_executions.resultado` to `result`, and translates the stored texts (`ativa`→`active`, `pendente`→`pending`,
+  `mensagem_ao_cliente`→`message_to_customer`, `sem_sala`→`without_room`, and so on).
 - **The situation texts** (`status`, `state`) and the effect types (`kind`) are a closed list; the test crosses
   them with the `poph-types` vocabulary (FX-03) and confirms that an invented value is refused.
   The effect types are `message_to_customer`, `notify_whatsapp` and `forward` (migration `0013`), plus
-  `sync_calendar` and `agendar_transicao`, added by migration `0020_flow_http_effects`. The `0020` migration
+  `sync_calendar` and `schedule_transition`, added by migration `0020_flow_http_effects`. The `0020` migration
   rebuilds `flow_effects` in one transaction, keeps every id, state, payload and index, and only widens the `kind` check.
-  `agendar_transicao` is accepted by the database but is not enabled (PA-138b not released).
+  `schedule_transition` is accepted by the database but is not enabled (PA-138b not released).
 
 The HTTP delivery of `sync_calendar` creates no table or column. The configuration is in `[http_effects]`
 ([CONFIGURATION.md](CONFIGURATION.md)) and the state of the effect continues in the columns above (`state`,
@@ -439,7 +445,7 @@ tables. It does not compile a script and does not publish a revision: whoever wr
   - Without an active execution: deletes and returns `0`.
   - With an active execution and `force = false`: refuses (`Conflito`, 409) with the count in the message; nothing
     changes.
-  - With `force = true`: each active execution becomes `abandonada` with `end_reason = fluxo_excluido` and
+  - With `force = true`: each active execution becomes `abandoned` with `end_reason = fluxo_excluido` and
     `completed_at` now, and gains the event `execucao_abandonada` in the timeline of the Case (actor `sistema`).
     Revisions and permissions leave with it (cascade). **Executions and Cases stay**: the history of the service
     has no foreign key to the flow.
@@ -971,7 +977,7 @@ computed in the same write), the effects in the durable queue and, when the flow
 conversation `closed` with the Case closed in the same transaction.
 
 - **Order of the refusals:** idempotency **before** the version — repeating the key of a transition that already
-  entered returns the same outcome, not 412; then version (412), execution that is not `ativa` (409) and Case closed
+  entered returns the same outcome, not 412; then version (412), execution that is not `active` (409) and Case closed
   (409). Only then the write.
 - The idempotency key is mandatory (empty is 400): without it, two different transitions would collide on the same
   marker and the second would be read as a repetition.

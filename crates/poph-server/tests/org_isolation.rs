@@ -13,7 +13,7 @@ use poph_agent::base_knowledge::{
     KnowledgeBase, KnowledgeSearcher, QueryKnowledge, SearchParameters,
 };
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Flow};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::products::{ProductCatalog, ProductParameters, ProductSearcher, SearchProduct};

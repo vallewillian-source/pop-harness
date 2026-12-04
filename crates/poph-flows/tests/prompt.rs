@@ -1,4 +1,4 @@
-use poph_flows::engine::{Fields, Context, State, execute_action, start};
+use poph_flows::engine::{Context, Fields, State, execute_action, start};
 use poph_flows::ir::{Action, Destination, End, Field, Flow, Ir, Step, Trigger};
 use poph_flows::prompt::{BLOCK_CAP, render_block, stage_block};
 use poph_flows::rules::RuleEvaluator;
@@ -601,7 +601,9 @@ fn empty_or_null_field_counts_as_not_filled() {
     );
     let text = render_block(&ir, &state);
     assert!(text.contains("- address (Endereço): text, required. Not filled.\n"));
-    assert!(text.contains("- period (Period): option (morning, afternoon), optional. Not filled.\n"));
+    assert!(
+        text.contains("- period (Period): option (morning, afternoon), optional. Not filled.\n")
+    );
     assert!(text.contains("- obs (Observação): text, optional. Not filled.\n"));
     assert!(!text.contains("Filled: null"));
 }

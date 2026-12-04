@@ -2,7 +2,7 @@ use poph_types::OrgId;
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{NewOrg, Org, OrgChange, Page, Status};
 use crate::repos::{column_id, column_status, column_u64};
 

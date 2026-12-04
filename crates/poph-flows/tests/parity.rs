@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use poph_flows::engine::{Fields, Context, entry_effects, execute_action, required_actors, start};
+use poph_flows::engine::{Context, Fields, entry_effects, execute_action, required_actors, start};
 use poph_flows::ir::{
     Action, Decision, Destination, Effect, End, Field, Flow, Ir, Rule, Step, Trigger,
 };

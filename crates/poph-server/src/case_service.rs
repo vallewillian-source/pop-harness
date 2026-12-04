@@ -1,4 +1,4 @@
-use poph_store::{Execution, ExecutionStep, Case, Flow, RecordEvent, Store, StoreError};
+use poph_store::{Case, Execution, ExecutionStep, Flow, RecordEvent, Store, StoreError};
 use poph_types::{OrgId, RecordId};
 use serde_json::{Value, json};
 

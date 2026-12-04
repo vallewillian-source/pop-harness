@@ -339,7 +339,7 @@ impl Context {
         match self.store.knowledge().create_group(
             self.org,
             NewKnowledgeGroup {
-                name: name,
+                name,
                 description: args.description.trim().to_owned(),
             },
         ) {

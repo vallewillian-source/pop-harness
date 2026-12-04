@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Flow, ReceivedMessage};
+use poph_agent::entry_output::{Flow, FlowOptions, ReceivedMessage};
 use poph_agent::library::{self, NAME_TOOL};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
@@ -541,18 +541,17 @@ async fn failure_model_after_file_enqueued_not_repeats_send() {
     );
     processor.attach_io(flow.clone());
 
-    flow
-        .receive_message(
-            scenario.org,
-            ReceivedMessage {
-                integration_id: poph_types::IntegrationId::generate(),
-                external_id: "ext-arquivo-falha-1".to_owned(),
-                conversation: scenario.conversation,
-                text: "send the catalog".to_owned(),
-                attachments_json: "[]".to_owned(),
-            },
-        )
-        .expect("records the entry");
+    flow.receive_message(
+        scenario.org,
+        ReceivedMessage {
+            integration_id: poph_types::IntegrationId::generate(),
+            external_id: "ext-arquivo-falha-1".to_owned(),
+            conversation: scenario.conversation,
+            text: "send the catalog".to_owned(),
+            attachments_json: "[]".to_owned(),
+        },
+    )
+    .expect("records the entry");
     flow.dispatch(scenario.org).expect("despacha");
 
     for _ in 0..500 {

@@ -1,4 +1,4 @@
-# Agent file library and `enviar_arquivo` (HR-24)
+# Agent file library and `send_file` (HR-24)
 
 The agent only sends the customer a file that is in **its library** (decision D13). The model never chooses a disk path
 or content: it chooses an **id** from a list it sees in its own request. The `poph-files` crate (HR-23) writes the file;
@@ -50,14 +50,14 @@ CLI rules:
 PDF and Office need the `poph-extractor` next to the executable (see `docs/FILES.md`). Without it, uploading a document
 fails with a clear message; images keep working.
 
-## `enviar_arquivo` tool
+## `send_file` tool
 
-- Name: `enviar_arquivo`. Arguments: **only** `id` (`additionalProperties: false`). Any other key (path, name, content)
+- Name: `send_file`. Arguments: **only** `id` (`additionalProperties: false`). Any other key (path, name, content)
   is refused with a readable error.
 - The id is checked against the library **of the same agent and the same org**. An id from another agent, another org,
   or a non-existent id returns `error: there is no file with that id in your library…` to the model (the message is the one
   the code emits). The turn continues and the model can carry on without the file.
-- Per-agent enablement (D-04): without `enviar_arquivo` in the agent's tool list, the tool is not sent to the model.
+- Per-agent enablement (D-04): without `send_file` in the agent's tool list, the tool is not sent to the model.
 - The tool **description** is completed, on every turn, with the agent's library list:
 
   ```
@@ -78,7 +78,7 @@ Item `kind = 'file'` with `payload_json`:
   "file_id": "<uuid v7>",
   "name": "catalogo.pdf",
   "mime": "application/pdf",
-  "tamanho_bytes": 4096,
+  "size_bytes": 4096,
   "sha256": "<64 hex>"
 }
 ```

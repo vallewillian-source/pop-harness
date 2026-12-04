@@ -80,7 +80,7 @@ local instance): it is what forwarding sends in `x-poph-mapa`, and what `show` p
 
 ```bash
 poph cluster show            # effective map: mode, local instance, orgs per instance, fingerprint
-poph cluster show --json     # stable format: versao_relatorio = 1, no secret
+poph cluster show --json     # stable format: report_version = 1, no secret
 poph cluster check           # validates and lists ALL problems; exits with 1 when there is any
 poph cluster check --json
 ```

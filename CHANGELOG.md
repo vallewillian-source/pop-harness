@@ -17,6 +17,14 @@ change; it is always marked **Breaking** in the notes.
   or `poph migrate` build it. A flow script (`.star`) written before the rename is not migrated: rewrite it
   against [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md). The only Portuguese kept is the Console translation
   catalogue, `console/src/i18n/pt-BR/`.
+- **The stored values and keys are English too.** Migration `0024_english_stored_values` rebuilds
+  `cases`, `case_events`, `flow_executions`, `flow_execution_steps`, `flow_effects` and
+  `matrix_failure_notices` with English checks and values, renames the columns `case_events.tipo` and
+  `flow_effects.tipo` to `kind` and `flow_executions.resultado` to `result`, and translates the rows it
+  finds (`ativa`→`active`, `mensagem_ao_cliente`→`message_to_customer`, `sem_sala`→`without_room`). The
+  plugin protocol, the flow event payloads, the tool-call record, the outbox and library file payloads and
+  the agent configuration keys are English as well; the Jev wire format keeps the names the external Jev
+  service expects.
 
 ### Added
 

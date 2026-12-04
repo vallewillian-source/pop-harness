@@ -1,5 +1,5 @@
 use poph_flows::engine::{
-    Fields, Context, State, execute_action, missing_fields, required_actors, start,
+    Context, Fields, State, execute_action, missing_fields, required_actors, start,
 };
 use poph_flows::ir::{Action, Destination, End, Field, Flow, Ir, Step, Trigger};
 use poph_flows::rules::RuleEvaluator;
@@ -145,7 +145,7 @@ fn flow_with_two_actors() -> Ir {
 
 fn reason(error: &DomainError) -> String {
     match error {
-        DomainError::InvalidAction { reason: reason, .. } => reason.clone(),
+        DomainError::InvalidAction { reason, .. } => reason.clone(),
         other => panic!("esperava action_invalida e veio {other:?}"),
     }
 }

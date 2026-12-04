@@ -4,7 +4,7 @@ use std::sync::Arc;
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::base_knowledge::KnowledgeBase;
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Flow};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::providers::{Providers, ResolvedProvider};

@@ -375,8 +375,9 @@ fn text(bytes: &[u8]) -> String {
 }
 
 fn json_output(output: &Output) -> Value {
-    serde_json::from_slice(&output.stdout)
-        .unwrap_or_else(|error| panic!("the output is not JSON ({error}): {}", text(&output.stdout)))
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!("the output is not JSON ({error}): {}", text(&output.stdout))
+    })
 }
 
 fn without_tokens(output: &Output) {

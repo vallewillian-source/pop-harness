@@ -8,12 +8,12 @@ document defines the terms the domain uses.
 
 Commands:
 
-- `--medir [--top N]`: counts the identifier terms of the code and configuration files, ordered by
+- `--measure [--top N]`: counts the identifier terms of the code and configuration files, ordered by
   frequency. It is the measurement the term dictionary of `scripts/glossary-map.txt` rests on.
-- `--publicados`: extracts the published names (contract) by kind: binary, environment variable,
+- `--published`: extracts the published names (contract) by kind: binary, environment variable,
   metric, table, column, index, trigger, route, `operationId`, JSON field, CLI command and flag,
   `poph.toml` key, plugin protocol term and backup format key.
-- `--validar`: checks that `docs/GLOSSARY.md` states every domain term, with a definition, and that
+- `--validate`: checks that `docs/GLOSSARY.md` states every domain term, with a definition, and that
   it carries no Portuguese translation table. It exits non zero on the first problem.
 
 The string and comment reader is the one of `scripts/strip-comments.py` (imported, not copied): it
@@ -22,7 +22,7 @@ and ends. Only the space between one and the other is used to read an identifier
 comment never become a term.
 
 Classification: a term is Portuguese when it is in `scripts/glossary-map.txt`. The map covers the
-Portuguese terms measured with high frequency; `--medir --candidatos` lists the measured terms that
+Portuguese terms measured with high frequency; `--measure --candidates` lists the measured terms that
 are not in the map yet, for the next translation round. Nothing here invents a term: a map line
 whose term does not appear in the tree fails the validation.
 
@@ -1012,27 +1012,27 @@ def main(argv):
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
-        "--medir", dest="measure", action="store_true", help="counts the terms and lists the most frequent ones"
+        "--measure", dest="measure", action="store_true", help="counts the terms and lists the most frequent ones"
     )
     group.add_argument(
-        "--publicados", dest="published", action="store_true", help="lists the published names by kind"
+        "--published", dest="published", action="store_true", help="lists the published names by kind"
     )
     group.add_argument(
-        "--validar", dest="validate", action="store_true", help="checks the domain terms of docs/GLOSSARY.md"
+        "--validate", dest="validate", action="store_true", help="checks the domain terms of docs/GLOSSARY.md"
     )
-    parser.add_argument("--top", type=int, default=40, help="how many rows to show with --medir (default: 40)")
+    parser.add_argument("--top", type=int, default=40, help="how many rows to show with --measure (default: 40)")
     parser.add_argument(
-        "--minimo",
+        "--minimum",
         dest="minimum",
         type=int,
         default=20,
-        help="cut of the candidates with --medir (default: 20)",
+        help="cut of the candidates with --measure (default: 20)",
     )
     parser.add_argument(
-        "--candidatos",
+        "--candidates",
         dest="candidates",
         action="store_true",
-        help="with --medir, lists the terms outside the map",
+        help="with --measure, lists the terms outside the map",
     )
     arguments = parser.parse_args(argv)
 

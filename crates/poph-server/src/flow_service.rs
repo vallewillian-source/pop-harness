@@ -2,13 +2,13 @@ use std::fmt;
 use std::sync::Arc;
 
 use poph_flows::{
-    Compiled, Department, Ir, Limits, RevisionKey, compile, diff, format_with,
-    resolve_departments, stage_block, validate,
+    Compiled, Department, Ir, Limits, RevisionKey, compile, diff, format_with, resolve_departments,
+    stage_block, validate,
 };
 
 pub use poph_flows::{Change, Diagnostic, Resolution, RevisionCache};
 use poph_store::{
-    FlowRevision, Flow, NewAuditEntry, NewFlow, Page, RevisionPublication, Store, StoreError,
+    Flow, FlowRevision, NewAuditEntry, NewFlow, Page, RevisionPublication, Store, StoreError,
 };
 use poph_types::{DomainError, FlowId, HarnessConfig, OrgId};
 use serde_json::{Value, json};
@@ -303,9 +303,9 @@ impl<'a> FlowOperations<'a> {
             RevisionPublication {
                 expected,
                 source: source.to_owned(),
-                definition_json: definition_json,
+                definition_json,
                 schema_version: Some(ir.schema_version),
-                resolutions_json: resolutions_json,
+                resolutions_json,
                 actor_kind: actor.kind.clone(),
                 actor_id: actor.id.clone(),
             },

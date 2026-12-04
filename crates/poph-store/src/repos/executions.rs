@@ -10,7 +10,7 @@ use super::cases::{
 };
 use super::{column_id, column_u32, column_u64, conflict_or_missing};
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
     Execution, ExecutionStart, ExecutionState, ExecutionStep, FlowEffect, FlowTransition,
     NewRecordEvent, StoredExecution, TransitionEffect, TransitionEvent, TransitionExtras,
@@ -335,8 +335,8 @@ impl Executions<'_> {
                     "the marked opening has no execution linked".to_owned(),
                 ));
             };
-            let execution =
-                read_execution(conn, &text_org, &execution_id.to_string())?.ok_or_else(|| {
+            let execution = read_execution(conn, &text_org, &execution_id.to_string())?
+                .ok_or_else(|| {
                     StoreError::Internal(
                         "the execution of the marked opening disappeared".to_owned(),
                     )
@@ -593,7 +593,11 @@ impl Executions<'_> {
         }
     }
 
-    pub fn active_of_case(&self, org: OrgId, case: RecordId) -> TransitionOutcome<Option<Execution>> {
+    pub fn active_of_case(
+        &self,
+        org: OrgId,
+        case: RecordId,
+    ) -> TransitionOutcome<Option<Execution>> {
         let text_org = org.to_string();
         let text_case = case.to_string();
         self.0.read(move |conn| {
@@ -610,7 +614,12 @@ impl Executions<'_> {
         })
     }
 
-    pub fn from_case(&self, org: OrgId, case: RecordId, limit: u32) -> TransitionOutcome<Vec<Execution>> {
+    pub fn from_case(
+        &self,
+        org: OrgId,
+        case: RecordId,
+        limit: u32,
+    ) -> TransitionOutcome<Vec<Execution>> {
         let text_org = org.to_string();
         let text_case = case.to_string();
         let limit = i64::from(limit.clamp(1, 500));
@@ -661,7 +670,11 @@ impl Executions<'_> {
         })
     }
 
-    pub fn stages(&self, org: OrgId, execution: ExecutionId) -> TransitionOutcome<Vec<ExecutionStep>> {
+    pub fn stages(
+        &self,
+        org: OrgId,
+        execution: ExecutionId,
+    ) -> TransitionOutcome<Vec<ExecutionStep>> {
         self.get(org, execution)?;
         let text_org = org.to_string();
         let text_execution = execution.to_string();
@@ -683,7 +696,11 @@ impl Executions<'_> {
         })
     }
 
-    pub fn effects(&self, org: OrgId, execution: ExecutionId) -> TransitionOutcome<Vec<FlowEffect>> {
+    pub fn effects(
+        &self,
+        org: OrgId,
+        execution: ExecutionId,
+    ) -> TransitionOutcome<Vec<FlowEffect>> {
         self.get(org, execution)?;
         let text_org = org.to_string();
         let text_execution = execution.to_string();
@@ -885,7 +902,11 @@ fn write_effects(
     Ok(stored_rows)
 }
 
-fn read_execution(conn: &Connection, org: &str, execution: &str) -> TransitionOutcome<Option<Execution>> {
+fn read_execution(
+    conn: &Connection,
+    org: &str,
+    execution: &str,
+) -> TransitionOutcome<Option<Execution>> {
     conn.query_row(
         &format!("SELECT {COLUMNS} FROM flow_executions WHERE org_id = ?1 AND id = ?2"),
         params![org, execution],

@@ -251,9 +251,7 @@ type ReplyScripted = (&'static str, f64);
 fn judge_by_text(table: &[(&str, ReplyScripted)]) -> Arc<FakeJev> {
     let table: Vec<(String, String, f64)> = table
         .iter()
-        .map(|(text, (choice, confidence))| {
-            ((*text).to_owned(), (*choice).to_owned(), *confidence)
-        })
+        .map(|(text, (choice, confidence))| ((*text).to_owned(), (*choice).to_owned(), *confidence))
         .collect();
     Arc::new(FakeJev::new(move |request| {
         let candidate = request.state["resposta_candidata"]
@@ -261,8 +259,7 @@ fn judge_by_text(table: &[(&str, ReplyScripted)]) -> Arc<FakeJev> {
             .unwrap_or_default()
             .to_owned();
         let mut replies = BTreeMap::new();
-        if let Some((_, choice, confidence)) =
-            table.iter().find(|(text, _, _)| *text == candidate)
+        if let Some((_, choice, confidence)) = table.iter().find(|(text, _, _)| *text == candidate)
         {
             replies.insert(
                 "g6_revisao".to_owned(),
@@ -411,10 +408,7 @@ async fn g6_two_rejections_use_reply_safe() {
     let summary = scenario.turn(&engine, trigger).await;
 
     assert_eq!(summary.state, TurnState::Completed);
-    assert_eq!(
-        summary.text, SAFE,
-        "the safe answer is the one that leaves"
-    );
+    assert_eq!(summary.text, SAFE, "the safe answer is the one that leaves");
     assert_eq!(provider.received().len(), 2, "no third attempt");
     assert_eq!(scenario.outputs(), vec![SAFE]);
     assert_eq!(scenario.queue().len(), 1);

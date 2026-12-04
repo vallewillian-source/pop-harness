@@ -142,11 +142,7 @@ async fn request(
     let status = response.status();
     let text = response.text().await.unwrap_or_default();
     let json = serde_json::from_str(&text).unwrap_or(Value::Null);
-    Response {
-        status,
-        json,
-        text,
-    }
+    Response { status, json, text }
 }
 
 fn conversation_for_client(c: &Scenario, org: &Org, agent: AgentId, peer: &str) -> Conversation {
@@ -333,12 +329,7 @@ async fn sort_recent_orders_by_activity_and_returns_null_next_cursor() {
         None,
     )
     .await;
-    assert_eq!(
-        empty_cursor.status,
-        StatusCode::OK,
-        "{}",
-        empty_cursor.text
-    );
+    assert_eq!(empty_cursor.status, StatusCode::OK, "{}", empty_cursor.text);
 
     let by_client = request(
         &base,

@@ -317,8 +317,7 @@ impl FlowEffects {
             "notify_whatsapp" => {
                 let (Some(to), Some(message)) = (text("to"), text("message")) else {
                     return Ok(Plan::Fail(
-                        "notification without `to` or without `message` in the effect"
-                            .to_owned(),
+                        "notification without `to` or without `message` in the effect".to_owned(),
                     ));
                 };
                 let case = self.store.cases().get(org, effect.case_id)?;
@@ -539,7 +538,7 @@ impl FlowEffects {
         .to_string();
         let new = poph_store::NewRecordEvent {
             execution_id: Some(effect.execution_id),
-            kind: kind,
+            kind,
             actor_kind: EventActor::System,
             actor_ref: Some("fluxo"),
             payload_json: payload,

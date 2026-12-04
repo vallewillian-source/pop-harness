@@ -4,7 +4,7 @@ use poph_types::{ConversationId, DepartmentId, DomainError, MessageId, OrgId, Ou
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::ConversationStatus;
 use crate::repos::{LIMIT_NAME_CLIENT, column_id, column_u32, column_u64};
 
@@ -335,7 +335,11 @@ impl Matrix<'_> {
         stored.ok_or_else(|| room_missing(&conversation.to_string()))
     }
 
-    pub fn room(&self, org: OrgId, conversation: ConversationId) -> TransitionOutcome<Option<RoomMatrix>> {
+    pub fn room(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+    ) -> TransitionOutcome<Option<RoomMatrix>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         self.0
@@ -379,7 +383,11 @@ impl Matrix<'_> {
         })
     }
 
-    pub fn room_by_room_id(&self, org: OrgId, room_id: &str) -> TransitionOutcome<Option<RoomMatrix>> {
+    pub fn room_by_room_id(
+        &self,
+        org: OrgId,
+        room_id: &str,
+    ) -> TransitionOutcome<Option<RoomMatrix>> {
         let text_org = org.to_string();
         let room = room_id.to_owned();
         self.0.read(move |conn| {
@@ -499,7 +507,11 @@ impl Matrix<'_> {
         })
     }
 
-    pub fn space(&self, org: OrgId, department: DepartmentId) -> TransitionOutcome<Option<SpaceMatrix>> {
+    pub fn space(
+        &self,
+        org: OrgId,
+        department: DepartmentId,
+    ) -> TransitionOutcome<Option<SpaceMatrix>> {
         let text_org = org.to_string();
         let text_department = department.to_string();
         self.0
@@ -975,13 +987,13 @@ fn require_text(
     let size = value.chars().count();
     if value.trim().is_empty() {
         return Err(StoreError::Domain(DomainError::Validation {
-            field: field,
+            field,
             reason: format!("{entity} cannot be empty"),
         }));
     }
     if size > cap {
         return Err(StoreError::Domain(DomainError::Validation {
-            field: field,
+            field,
             reason: format!("{entity} exceeds {cap} characters ({size})"),
         }));
     }

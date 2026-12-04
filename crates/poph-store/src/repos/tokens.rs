@@ -2,7 +2,7 @@ use poph_types::{AdminTokenId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{Page, TokenAdmin};
 use crate::repos::{column_id, id_optional};
 
@@ -11,7 +11,12 @@ const COLUMNS: &str = "id, org_id, label, token_hash, created_at, revoked_at";
 pub struct Tokens<'a>(pub(crate) &'a Store);
 
 impl Tokens<'_> {
-    pub fn create(&self, org: Option<OrgId>, label: &str, hash: &str) -> TransitionOutcome<TokenAdmin> {
+    pub fn create(
+        &self,
+        org: Option<OrgId>,
+        label: &str,
+        hash: &str,
+    ) -> TransitionOutcome<TokenAdmin> {
         let id = AdminTokenId::generate();
         let now = self.0.now();
         let text_id = id.to_string();

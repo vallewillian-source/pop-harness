@@ -232,8 +232,7 @@ pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<V
     );
     body.insert("operation".to_owned(), json!(operation));
     if operation != "remove" {
-        let start =
-            optional("start").ok_or("sync_calendar without `start` in the effect")?;
+        let start = optional("start").ok_or("sync_calendar without `start` in the effect")?;
         let mut event = Map::new();
         event.insert("start".to_owned(), json!(start));
         for (member, field) in [

@@ -102,7 +102,10 @@ async fn turn_ignored_records_audit_with_actor_system() {
         .id;
 
     let summary = engine
-        .run(TurnInput::new(org, conversation, message), &mut NoopObserver)
+        .run(
+            TurnInput::new(org, conversation, message),
+            &mut NoopObserver,
+        )
         .await
         .expect("o turno roda");
     assert_eq!(summary.state.as_text(), "skipped");

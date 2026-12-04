@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::migrations::migrate;
 use poph_store::{
-    CategoryAsset, Conversation, HARNESS_MIGRATIONS, NewAgent, NewAsset, NewConversation, NewOrg, Org,
-    RoomAsset, Store, StoreError, file_version, harness_target_version,
+    CategoryAsset, Conversation, HARNESS_MIGRATIONS, NewAgent, NewAsset, NewConversation, NewOrg,
+    Org, RoomAsset, Store, StoreError, file_version, harness_target_version,
 };
 use poph_types::{AttachmentId, DomainError};
 
@@ -221,7 +221,7 @@ fn refuses_asset_without_room_or_without_agent() {
             .register(org.id, &defeituosa)
             .expect_err("incomplete media must be refused");
         match error {
-            StoreError::Domain(DomainError::Validation { field: field, .. }) => {
+            StoreError::Domain(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, label)
             }
             another => panic!("expected validation error in {label}, got {another:?}"),

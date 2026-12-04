@@ -262,7 +262,7 @@ impl Scenario {
         let channels = vec![EvolutionChannel {
             org,
             instance: "loja".to_owned(),
-            integration: integration,
+            integration,
             secret: None,
             client,
             attachment_limit: ATTACHMENT_CAP,

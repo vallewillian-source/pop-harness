@@ -589,9 +589,9 @@ fn department_org_lacks_becomes_flx65_notice_without_id() {
     assert_eq!(diagnostics[0].code, Code::UnknownDepartment);
     assert!(!diagnostics[0].is_error(), "FLX65 é aviso, não erro");
     assert!(
-        diagnostics[0].path().is_some_and(
-            |path| path.contains("steps[2] (id \"loss\") > actions[0] > effects[0]")
-        ),
+        diagnostics[0]
+            .path()
+            .is_some_and(|path| path.contains("steps[2] (id \"loss\") > actions[0] > effects[0]")),
         "{:?}",
         diagnostics[0].path()
     );

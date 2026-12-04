@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Store,
-    error::{TransitionOutcome, StoreError},
+    error::{StoreError, TransitionOutcome},
 };
 use poph_types::OrgId;
 use rusqlite::params;

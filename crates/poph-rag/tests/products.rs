@@ -229,9 +229,7 @@ async fn changing_price_keeps_index_hash() {
         .index_products(org, agent, std::slice::from_ref(&product))
         .await
         .expect("indexa");
-    let before = index
-        .indexed_products(org, agent)
-        .expect("read the hashes");
+    let before = index.indexed_products(org, agent).expect("read the hashes");
 
     let after = index
         .index_products(org, agent, std::slice::from_ref(&product))

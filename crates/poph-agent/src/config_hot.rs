@@ -171,8 +171,7 @@ fn build(agent: Agent, instructions: Option<Instructions>) -> HotAgent {
     let tools: Vec<String> = structured
         .as_ref()
         .map(|data| {
-            data
-                .enabled_tools()
+            data.enabled_tools()
                 .into_iter()
                 .map(|tool| tool.name.clone())
                 .collect()

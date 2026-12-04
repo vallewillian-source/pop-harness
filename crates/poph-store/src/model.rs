@@ -5,7 +5,7 @@ use poph_types::{
     RecordEventKind, RecordId, RecordStatus, RevisionId, StepStatus, TurnId,
 };
 
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {

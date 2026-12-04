@@ -2,7 +2,7 @@ use poph_types::{OrgId, ProductCategoryId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{CategoryChange, NewCategory, Page, ProductCategory, Status};
 use crate::repos::{column_id, column_status, column_u64, conflict_or_missing};
 

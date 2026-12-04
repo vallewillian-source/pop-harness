@@ -230,7 +230,7 @@ fn text_error(error: &poph_store::StoreError) -> String {
              available files; if the list is empty, tell the customer that there is no file to send."
                 .to_owned()
         }
-        poph_store::StoreError::Domain(poph_types::DomainError::Validation { field: field, reason: reason }) => {
+        poph_store::StoreError::Domain(poph_types::DomainError::Validation { field, reason }) => {
             format!("error: {field}: {reason}.")
         }
         _ => "error: could not prepare the file sending right now. Try again in a moment or carry \

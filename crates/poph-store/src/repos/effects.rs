@@ -3,7 +3,7 @@ use rusqlite::{OptionalExtension, params};
 
 use super::executions::{COLUMNS_EFFECT, effect_row};
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::FlowEffect;
 
 pub struct Effects<'a>(pub(crate) &'a Store);

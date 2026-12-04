@@ -8,7 +8,7 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Flow};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::{DefaultRegistry, ToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
@@ -97,10 +97,8 @@ fn multipart(text: Option<&str>, files: &[(&str, &[u8])]) -> (String, Vec<u8>) {
     let mut body = Vec::new();
     if let Some(text) = text {
         body.extend_from_slice(
-            format!(
-                "--{limit}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{text}\r\n"
-            )
-            .as_bytes(),
+            format!("--{limit}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{text}\r\n")
+                .as_bytes(),
         );
     }
     for (name, bytes) in files {

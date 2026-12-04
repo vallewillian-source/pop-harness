@@ -365,11 +365,7 @@ impl Synapse {
             .expect("lock")
             .rooms
             .get(room)
-            .and_then(|room| {
-                room.state
-                    .get(&(kind.to_owned(), key.to_owned()))
-                    .cloned()
-            })
+            .and_then(|room| room.state.get(&(kind.to_owned(), key.to_owned())).cloned())
     }
 
     fn messages(&self, room: &str) -> Vec<String> {

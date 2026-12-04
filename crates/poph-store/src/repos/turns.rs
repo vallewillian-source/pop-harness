@@ -2,8 +2,8 @@ use poph_types::{AgentId, AuditId, ConversationId, OrgId, TurnId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
-use crate::model::{AuditEntry, NewAuditEntry, Page, TurnFinalization, TurnState, Turn};
+use crate::error::{StoreError, TransitionOutcome};
+use crate::model::{AuditEntry, NewAuditEntry, Page, Turn, TurnFinalization, TurnState};
 use crate::repos::{belongs, column_id, id_optional};
 
 const COLUMNS_TURN: &str = "id, org_id, conversation_id, agent_id, state, jev_json,
@@ -49,7 +49,12 @@ impl Turns<'_> {
         self.get(org, id)
     }
 
-    pub fn finalise(&self, org: OrgId, id: TurnId, end: TurnFinalization) -> TransitionOutcome<Turn> {
+    pub fn finalise(
+        &self,
+        org: OrgId,
+        id: TurnId,
+        end: TurnFinalization,
+    ) -> TransitionOutcome<Turn> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -186,7 +191,11 @@ impl Audit<'_> {
         })
     }
 
-    pub fn register(&self, org: Option<OrgId>, new: NewAuditEntry) -> TransitionOutcome<AuditEntry> {
+    pub fn register(
+        &self,
+        org: Option<OrgId>,
+        new: NewAuditEntry,
+    ) -> TransitionOutcome<AuditEntry> {
         let registration = AuditEntry {
             id: AuditId::generate(),
             org_id: org,

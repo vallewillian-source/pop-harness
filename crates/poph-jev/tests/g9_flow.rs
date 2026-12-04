@@ -246,11 +246,7 @@ fn none_low_confidence_short_margin_and_invented_option_fall_back_with_reason() 
         none_decision.reason
     );
 
-    let low = gate.interpret(
-        &state(),
-        Some(&response("schedule_visit", 0.4)),
-        thresholds,
-    );
+    let low = gate.interpret(&state(), Some(&response("schedule_visit", 0.4)), thresholds);
     assert_eq!(low.origin, DecisionOrigin::Fallback);
     assert_eq!(low.choice, None);
     assert!(
@@ -336,10 +332,7 @@ async fn three_gates_with_flow_make_one_request_only() {
         request.questions["g9_iniciar_fluxo"].rubric["invoice_second_copy"]
             .contains("When to use:")
     );
-    assert_eq!(
-        result.reliable_choice(IdGate::G9),
-        Some("schedule_visit")
-    );
+    assert_eq!(result.reliable_choice(IdGate::G9), Some("schedule_visit"));
 }
 
 #[tokio::test]
@@ -377,10 +370,7 @@ async fn agent_flag_and_global_govern_the_question() {
     assert!(engine.effective_gates(Some(enabled)).g9);
     let result = engine.evaluate(state(), Some(enabled)).await;
     assert_eq!(jev.calls(), 1);
-    assert_eq!(
-        result.reliable_choice(IdGate::G9),
-        Some("schedule_visit")
-    );
+    assert_eq!(result.reliable_choice(IdGate::G9), Some("schedule_visit"));
 
     let only = GateOverrides::only(IdGate::G9);
     assert_eq!(only.g9, Some(true));

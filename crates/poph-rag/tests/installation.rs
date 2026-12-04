@@ -154,10 +154,7 @@ fn server_error_response_reports_clear_message() {
     let error = install_files(folder.path(), &items).expect_err("404 is an error");
 
     match &error {
-        RagError::Download {
-            file,
-            reason: reason,
-        } => {
+        RagError::Download { file, reason } => {
             assert_eq!(file, "model.bin");
             assert!(reason.contains("404"), "{reason}");
         }

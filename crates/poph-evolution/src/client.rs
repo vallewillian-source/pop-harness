@@ -374,10 +374,7 @@ impl EvolutionClient {
                 "the requested id is not the one of the message sent in `data`".to_owned(),
             ));
         }
-        let path = format!(
-            "/chat/getBase64FromMediaMessage/{}",
-            self.0.config.instance
-        );
+        let path = format!("/chat/getBase64FromMediaMessage/{}", self.0.config.instance);
         let response = match self
             .request(
                 reqwest::Method::POST,

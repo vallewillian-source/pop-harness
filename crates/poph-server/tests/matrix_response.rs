@@ -426,7 +426,7 @@ impl Scenario {
         EvolutionChannel {
             org,
             instance: INSTANCE.to_owned(),
-            integration: integration,
+            integration,
             secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
             client: Some(client),
             attachment_limit: ATTACHMENT_CAP,

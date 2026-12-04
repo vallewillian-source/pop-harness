@@ -5,7 +5,7 @@ use poph_types::{
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::metrics::ExecutionMetrics;
 use crate::model::{Case, NewRecord, NewRecordEvent, Page, RecordEvent, RecordFilter};
 use crate::repos::{column_id, column_u64, id_optional, require};
@@ -94,7 +94,12 @@ impl Cases<'_> {
         })
     }
 
-    pub fn list(&self, org: OrgId, filter: &RecordFilter, page: Page) -> TransitionOutcome<Vec<Case>> {
+    pub fn list(
+        &self,
+        org: OrgId,
+        filter: &RecordFilter,
+        page: Page,
+    ) -> TransitionOutcome<Vec<Case>> {
         let mut conditions = vec!["org_id = ?1".to_owned()];
         let mut values: Vec<rusqlite::types::Value> =
             vec![rusqlite::types::Value::Text(org.to_string())];
@@ -296,7 +301,11 @@ impl Cases<'_> {
     }
 }
 
-fn case_situation(conn: &Connection, org: &str, case: &str) -> TransitionOutcome<Option<RecordStatus>> {
+fn case_situation(
+    conn: &Connection,
+    org: &str,
+    case: &str,
+) -> TransitionOutcome<Option<RecordStatus>> {
     let text: Option<String> = conn
         .query_row(
             "SELECT status FROM cases WHERE org_id = ?1 AND id = ?2",
@@ -305,8 +314,7 @@ fn case_situation(conn: &Connection, org: &str, case: &str) -> TransitionOutcome
         )
         .optional()
         .map_err(StoreError::from)?;
-    text
-        .map(|text| RecordStatus::from_text(&text).map_err(StoreError::from))
+    text.map(|text| RecordStatus::from_text(&text).map_err(StoreError::from))
         .transpose()
 }
 
@@ -612,7 +620,12 @@ pub(crate) fn register_event_conn(
     Ok(id)
 }
 
-fn belongs_to_case(conn: &Connection, org: &str, case: &str, execution: &str) -> TransitionOutcome<()> {
+fn belongs_to_case(
+    conn: &Connection,
+    org: &str,
+    case: &str,
+    execution: &str,
+) -> TransitionOutcome<()> {
     let exists: Option<i64> = conn
         .query_row(
             "SELECT 1 FROM flow_executions WHERE org_id = ?1 AND case_id = ?2 AND id = ?3",

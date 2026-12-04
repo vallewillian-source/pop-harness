@@ -61,8 +61,8 @@ pub use prompt::{
 };
 pub use site_chat::{SiteRun, SiteTurnError};
 pub use tools::{
-    CAP_SUMMARY_TOOL, CallRecorded, DefaultRegistry, Outcome, InternalTool, MARK_OF_CUTOFF,
-    NoTools, ProductUsed, REASON_ARGUMENT_INVALID, REASON_ERROR_OF_EXECUTION,
+    CAP_SUMMARY_TOOL, CallRecorded, DefaultRegistry, InternalTool, MARK_OF_CUTOFF, NoTools,
+    Outcome, ProductUsed, REASON_ARGUMENT_INVALID, REASON_ERROR_OF_EXECUTION,
     REASON_LIMIT_OF_CALLS, REASON_NOT_ENABLED, REASON_OUTSIDE_DO_TURN, REASON_UNKNOWN, RecordCalls,
     ToolContext, ToolFuture, ToolRegistry, UseTools, cut, offered, record_turn,
     summary_of_arguments,
@@ -688,7 +688,12 @@ impl TurnEngine {
         &self.options
     }
 
-    fn store_reply(&self, org: OrgId, fresh: NewMessage, delivery: TurnDelivery) -> TransitionOutcome<()> {
+    fn store_reply(
+        &self,
+        org: OrgId,
+        fresh: NewMessage,
+        delivery: TurnDelivery,
+    ) -> TransitionOutcome<()> {
         if delivery == TurnDelivery::WithoutOutbox {
             self.store.messages().write(org, fresh)?;
             return Ok(());
@@ -832,7 +837,8 @@ impl TurnEngine {
         if self.g2_enabled(&hot_agent.agent) {
             let on_arrival = self.read_recent_messages(org, conversation_id)?;
             batch_started_at = last_customer_input(&on_arrival);
-            if let Some(future) = self.start_jev(org, &hot_agent, &on_arrival, &conversation, g9_flows)
+            if let Some(future) =
+                self.start_jev(org, &hot_agent, &on_arrival, &conversation, g9_flows)
             {
                 arrival_jev = Some(future.await);
             }
@@ -2494,10 +2500,11 @@ impl TurnEngine {
         org: OrgId,
         conversation: ConversationId,
     ) -> TransitionOutcome<Vec<StoredMessage>> {
-        Ok(self
-            .store
-            .messages()
-            .last_set(org, conversation, self.options.message_read_limit.max(1))?)
+        Ok(self.store.messages().last_set(
+            org,
+            conversation,
+            self.options.message_read_limit.max(1),
+        )?)
     }
 
     fn record_g9_result(&self, outcome: &flow::FlowOutcome) {
@@ -2921,7 +2928,8 @@ impl TurnEngine {
         let override_config: Option<GateOverrides> =
             poph_jev::agent_overrides(&hot_agent.agent.jev_json);
         let gates: JevGates = evaluator.effective_gates(override_config);
-        let Some(state) = self.jev_state(org, hot_agent, recent_messages, conversation, gates, None)
+        let Some(state) =
+            self.jev_state(org, hot_agent, recent_messages, conversation, gates, None)
         else {
             return GuidanceResult::not_queried("no message to judge");
         };
@@ -3276,7 +3284,9 @@ fn turn_items(
             Some(item.id) == own
                 || messages.iter().any(|message| {
                     InputEvent::of_json(&item.event_json)
-                        .map(|event| event.conversation == conversation && event.message == *message)
+                        .map(|event| {
+                            event.conversation == conversation && event.message == *message
+                        })
                         .unwrap_or(false)
                 })
         })

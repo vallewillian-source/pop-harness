@@ -8,7 +8,9 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::http::StatusCode;
 use poph_server::ServerState;
-use poph_store::{Agent, Conversation, NewAgent, NewConversation, NewDepartment, NewOrg, Org, Store};
+use poph_store::{
+    Agent, Conversation, NewAgent, NewConversation, NewDepartment, NewOrg, Org, Store,
+};
 use poph_types::{AgentId, HarnessConfig, OrgId};
 use rand_core::OsRng;
 use reqwest::{Client, Method};
@@ -154,11 +156,7 @@ async fn request(
     let status = response.status();
     let text = response.text().await.unwrap_or_default();
     let json = serde_json::from_str(&text).unwrap_or(Value::Null);
-    Response {
-        status,
-        json,
-        text,
-    }
+    Response { status, json, text }
 }
 
 fn conversation(c: &Scenario, org: &Org, agent: AgentId, peer: &str) -> Conversation {

@@ -358,9 +358,5 @@ async fn category_and_justification_appear_in_the_report() {
         summary.contains("explicit_request: 1 cases · 1 correct"),
         "{summary}"
     );
-    assert!(
-        report
-            .text("conjunto.jsonl")
-            .contains("· explicit_request")
-    );
+    assert!(report.text("conjunto.jsonl").contains("· explicit_request"));
 }

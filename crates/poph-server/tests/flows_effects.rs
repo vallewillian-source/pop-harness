@@ -266,7 +266,7 @@ impl Scenario {
             (_, Some(integration)) => vec![EvolutionChannel {
                 org,
                 instance: "loja".to_owned(),
-                integration: integration,
+                integration,
                 secret: None,
                 client: customer,
                 attachment_limit: CAP,
@@ -348,7 +348,7 @@ impl Scenario {
                 self.org,
                 ExecutionStart {
                     idempotency_key: None,
-                    case: case,
+                    case,
                     flow: self.flow,
                     revision: self.revision,
                     actor: EventActor::Agent,

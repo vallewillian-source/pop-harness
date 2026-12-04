@@ -8,8 +8,8 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_server::ServerState;
 use poph_store::{
-    Conversation, ExecutionStart, ExecutionState, FlowTransition, NewConversation, NewRecord, Store,
-    StoredExecution, TransitionEvent, TransitionExtras,
+    Conversation, ExecutionStart, ExecutionState, FlowTransition, NewConversation, NewRecord,
+    Store, StoredExecution, TransitionEvent, TransitionExtras,
 };
 use poph_types::config::GlobalTokenConfig;
 use poph_types::{
@@ -284,8 +284,8 @@ impl Scenario {
                 parse_org(org),
                 ExecutionStart {
                     idempotency_key: None,
-                    case: case,
-                    flow: flow,
+                    case,
+                    flow,
                     revision,
                     actor: EventActor::Agent,
                     actor_ref: Some("agente-de-teste"),

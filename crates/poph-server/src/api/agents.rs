@@ -10,7 +10,7 @@ use axum::{
     extract::{Path, Query, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
 };
-use poph_store::{AgentChange, Agent, NewAgent};
+use poph_store::{Agent, AgentChange, NewAgent};
 use poph_types::{AgentId, DepartmentId, OrgId, ProductCategoryId};
 use serde::Deserialize;
 use serde_json::{Value, json};

@@ -496,7 +496,7 @@ async fn example_single_notification_and_transfer_with_open_case() {
     let channel = EvolutionChannel {
         org: c.org,
         instance: "teste".into(),
-        integration: integration,
+        integration,
         secret: None,
         client: Some(
             EvolutionClient::new(

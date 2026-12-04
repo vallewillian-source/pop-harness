@@ -256,10 +256,7 @@ async fn idle_agent_is_evicted_at_budget_and_returns_correct_results() {
             item("A", &format!("Subject {n} first item.")),
             item("B", &format!("Subject {n} second item.")),
         ];
-        index
-            .index_agent(org, *agent, &items)
-            .await
-            .expect("index");
+        index.index_agent(org, *agent, &items).await.expect("index");
     }
 
     let mut first_hits = Vec::new();

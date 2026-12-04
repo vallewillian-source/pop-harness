@@ -519,11 +519,11 @@ fn starlark_value<'v>(
 }
 
 fn invalid(reason: String) -> RuleError {
-    DomainError::InvalidRule { reason: reason }
+    DomainError::InvalidRule { reason }
 }
 
 fn limit(reason: String) -> RuleError {
-    DomainError::RuleLimit { reason: reason }
+    DomainError::RuleLimit { reason }
 }
 
 fn first_line(text: &str) -> String {

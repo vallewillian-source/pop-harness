@@ -1009,9 +1009,7 @@ fn seed_effects_version_19(conn: &Connection) {
             None,
         ),
     ];
-    for (index, (state, kind, attempts, failure, next_try, sent_at)) in
-        effects.iter().enumerate()
-    {
+    for (index, (state, kind, attempts, failure, next_try, sent_at)) in effects.iter().enumerate() {
         conn.execute(
             "INSERT INTO flow_effects
                 (id, org_id, case_id, execution_id, key, tipo, payload_json, state,

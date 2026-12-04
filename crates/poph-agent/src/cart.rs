@@ -259,10 +259,7 @@ fn text_error(error: StoreError) -> String {
         StoreError::Domain(DomainError::NotFound { .. }) => {
             "error: the conversation was not found for this cart.".to_owned()
         }
-        StoreError::Domain(DomainError::Validation {
-            field: field,
-            reason: reason,
-        }) => {
+        StoreError::Domain(DomainError::Validation { field, reason }) => {
             format!("error: {field}: {reason}.")
         }
         _ => "error: could not update the cart right now. Try again in a moment.".to_owned(),

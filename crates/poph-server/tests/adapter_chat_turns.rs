@@ -1205,11 +1205,7 @@ async fn notification_effect_on_adapter_conversation_stays_pending() {
         assert!(effect.last_error.is_none());
         assert!(effect.next_attempt.is_some());
     }
-    assert!(
-        queued
-            .iter()
-            .any(|effect| effect.kind == "notify_whatsapp")
-    );
+    assert!(queued.iter().any(|effect| effect.kind == "notify_whatsapp"));
     assert!(
         queued
             .iter()

@@ -2,7 +2,7 @@ use poph_types::{AgentId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{Instructions, Page};
 use crate::repos::{column_id, column_u64, conflict_or_missing};
 

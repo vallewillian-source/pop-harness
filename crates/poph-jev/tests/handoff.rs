@@ -154,9 +154,7 @@ async fn second_question_deadline_becomes_failure() {
     );
     let evaluator = engine(Arc::clone(&jev));
     let start = std::time::Instant::now();
-    let risk = evaluator
-        .orientar(state(), Duration::from_millis(40))
-        .await;
+    let risk = evaluator.orientar(state(), Duration::from_millis(40)).await;
     let elapsed = start.elapsed();
 
     assert!(risk.queried);

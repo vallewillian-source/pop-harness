@@ -376,7 +376,9 @@ async fn beginning_happens_before_call_model() {
     let summary = scenario.turn(&engine, conversation, trigger).await;
     assert_eq!(summary.state, poph_store::TurnState::Completed);
 
-    let active = scenario.active(conversation).expect("the execution was opened");
+    let active = scenario
+        .active(conversation)
+        .expect("the execution was opened");
     assert_eq!(active.flow_id, flow.id);
     assert_eq!(active.current_node, "collect");
 
@@ -898,7 +900,10 @@ async fn gate_disabled_agent_delivers_reservation_without_ask() {
     scenario.turn(&engine, conversation, trigger).await;
 
     assert_eq!(jev.calls(), 0, "a disabled gate is not asked");
-    assert!(scenario.active(conversation).is_none(), "e nada inicia sozinho");
+    assert!(
+        scenario.active(conversation).is_none(),
+        "e nada inicia sozinho"
+    );
     let requests = provider.received();
     assert!(
         request(&requests[0], "<fluxos_de_atendimento>"),

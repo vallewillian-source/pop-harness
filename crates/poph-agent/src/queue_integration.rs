@@ -139,7 +139,7 @@ pub fn command_item(
             };
             Ok(OutboundCommand::Presence(SetPresence {
                 peer: peer.to_owned(),
-                state: state,
+                state,
             }))
         }
         other => Err(SendFailure::definitive(format!(
@@ -259,9 +259,13 @@ impl ConversationChannel {
             if conversations.is_empty() {
                 break;
             }
-            after = conversations.last().map(|conversation| conversation.id.as_uuid());
+            after = conversations
+                .last()
+                .map(|conversation| conversation.id.as_uuid());
             for conversation in conversations {
-                if conversation.channel != self.channel || conversation.external_peer.as_deref() != Some(peer) {
+                if conversation.channel != self.channel
+                    || conversation.external_peer.as_deref() != Some(peer)
+                {
                     continue;
                 }
                 if conversation.status == ConversationStatus::Open {

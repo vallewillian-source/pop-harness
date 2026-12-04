@@ -463,7 +463,9 @@ async fn department_inactive_falls_default() {
     scenario.turn(&engine, conversation, trigger).await;
 
     assert_eq!(
-        scenario.conversation_recorded(conversation).target_department,
+        scenario
+            .conversation_recorded(conversation)
+            .target_department,
         Some(default)
     );
 }
@@ -486,7 +488,9 @@ async fn department_deleted_falls_default() {
     scenario.turn(&engine, conversation, trigger).await;
 
     assert_eq!(
-        scenario.conversation_recorded(conversation).target_department,
+        scenario
+            .conversation_recorded(conversation)
+            .target_department,
         Some(default)
     );
 }
@@ -532,7 +536,9 @@ async fn abstention_g4_falls_default_without_lock_turn() {
 
         assert_eq!(summary.state, TurnState::Completed, "caso {label}");
         assert_eq!(
-            scenario.conversation_recorded(conversation).target_department,
+            scenario
+                .conversation_recorded(conversation)
+                .target_department,
             Some(default),
             "caso {label}"
         );
@@ -662,7 +668,12 @@ async fn without_default_configured_transfers_without_department() {
         scenario
             .store
             .conversations()
-            .reopen_audited(scenario.org, conversation, stored.version, "teste".to_owned())
+            .reopen_audited(
+                scenario.org,
+                conversation,
+                stored.version,
+                "teste".to_owned(),
+            )
             .expect("reabre");
     }
 }
@@ -678,7 +689,10 @@ async fn choice_department_not_changes_text_client() {
         jev(Some(("Financeiro", 0.95)), true),
         true,
     )));
-    let trigger = scenario.say(conversation, "I want to speak to an attendant about the charge");
+    let trigger = scenario.say(
+        conversation,
+        "I want to speak to an attendant about the charge",
+    );
     let summary = scenario.turn(&engine, conversation, trigger).await;
     assert_eq!(summary.text, HandoffGuidance::default().automatic_message);
 }

@@ -2,7 +2,7 @@ use poph_types::{AttachmentId, AuditId, ConversationId, MessageId, OrgId, Outbox
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
     ConversationStatus, Direction, HumanRecording, HumanResponse, HumanResponseWithFile, Message,
     NewChannelAttachment, NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page,

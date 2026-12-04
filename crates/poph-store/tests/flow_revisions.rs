@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::{
-    ACTION_PUBLISH, FlowRevision, Flow, NewFlow, NewOrg, Org, RevisionPublication, Store,
+    ACTION_PUBLISH, Flow, FlowRevision, NewFlow, NewOrg, Org, RevisionPublication, Store,
     StoreError,
 };
 use poph_types::{DomainError, FlowId, OrgId};
@@ -164,7 +164,10 @@ fn publishing_writes_revision_one_and_updates_flow() {
     assert_eq!(revision.definition_json, IR_1);
     assert_eq!(revision.schema_version, 1);
     assert_eq!(revision.published_by, "admin_token");
-    assert_eq!(revision.resolutions_json, "{\"sales_department\":\"dep-1\"}");
+    assert_eq!(
+        revision.resolutions_json,
+        "{\"sales_department\":\"dep-1\"}"
+    );
     assert!(revision.published_at > 0);
     assert_eq!(revision.org_id, org.id);
     assert_eq!(revision.flow_id, flow.id);
@@ -584,7 +587,7 @@ fn incoherent_ir_empty_source_and_unknown_actor_are_refused() {
         match error {
             StoreError::Domain(DomainError::Validation {
                 field: named,
-                reason: reason,
+                reason,
             }) => {
                 assert_eq!(named, field, "field refused in `{label}`");
                 assert!(!reason.is_empty(), "`{label}` states the reason");
@@ -736,5 +739,8 @@ fn flow_from_other_org_is_neither_read_nor_published() {
 
     let conn = scenario.connection();
     assert_eq!(scenario.revisions(&conn, &org_a, &flow), 1);
-    assert_eq!(scenario.flow_current(&org_a, &flow).current_revision, Some(1));
+    assert_eq!(
+        scenario.flow_current(&org_a, &flow).current_revision,
+        Some(1)
+    );
 }

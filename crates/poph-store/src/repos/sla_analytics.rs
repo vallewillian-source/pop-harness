@@ -1,6 +1,6 @@
 use crate::{
     Store,
-    error::{TransitionOutcome, StoreError},
+    error::{StoreError, TransitionOutcome},
 };
 use poph_types::OrgId;
 use rusqlite::params;
@@ -23,7 +23,13 @@ pub struct SlaReport {
 }
 pub struct SlaAnalytics<'a>(pub(crate) &'a Store);
 impl SlaAnalytics<'_> {
-    pub fn report(&self, org: OrgId, to: i64, now: i64, limit: usize) -> TransitionOutcome<SlaReport> {
+    pub fn report(
+        &self,
+        org: OrgId,
+        to: i64,
+        now: i64,
+        limit: usize,
+    ) -> TransitionOutcome<SlaReport> {
         let org = org.to_string();
         self.0.read(move |conn| {
             let tx = conn.unchecked_transaction().map_err(StoreError::from)?;

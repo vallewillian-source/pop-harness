@@ -743,12 +743,12 @@ fn sse_event(event: TurnEvent) -> Event {
             .event("base")
             .json_data(json!({ "sources": sources }))
             .unwrap_or_else(|_| Event::default().event("base").data("{}")),
-        TurnEvent::Tool { name: name, round } => Event::default()
+        TurnEvent::Tool { name, round } => Event::default()
             .event("ferramenta")
             .json_data(json!({ "name": name, "round": round }))
             .unwrap_or_else(|_| Event::default().event("ferramenta").data("{}")),
         TurnEvent::Handoff {
-            department: department,
+            department,
             risk_kind: risk_type,
             guidance,
         } => Event::default()
@@ -759,10 +759,7 @@ fn sse_event(event: TurnEvent) -> Event {
                 "guidance": guidance,
             }))
             .unwrap_or_else(|_| Event::default().event("transferencia").data("{}")),
-        TurnEvent::End {
-            state: state,
-            reason: reason,
-        } => Event::default()
+        TurnEvent::End { state, reason } => Event::default()
             .event("fim")
             .json_data(json!({ "state": state, "reason": reason }))
             .unwrap_or_else(|_| Event::default().event("fim").data("{}")),

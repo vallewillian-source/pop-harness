@@ -2,7 +2,7 @@ use poph_types::{AgentId, FileId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{LibraryFile, NewLibraryFile, Page};
 use crate::repos::{belongs, column_id, require};
 
@@ -88,7 +88,15 @@ impl Library<'_> {
                      created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
-                    text_id, text_org, text_agent, name, description, mime, size, sha256, blob_path,
+                    text_id,
+                    text_org,
+                    text_agent,
+                    name,
+                    description,
+                    mime,
+                    size,
+                    sha256,
+                    blob_path,
                     now
                 ],
             )
@@ -117,7 +125,12 @@ impl Library<'_> {
         require(located, ENTITY, &id.to_string())
     }
 
-    pub fn list(&self, org: OrgId, agent: AgentId, page: Page) -> TransitionOutcome<Vec<LibraryFile>> {
+    pub fn list(
+        &self,
+        org: OrgId,
+        agent: AgentId,
+        page: Page,
+    ) -> TransitionOutcome<Vec<LibraryFile>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         let after = page.after.map(|id| id.to_string());
@@ -190,13 +203,13 @@ fn validate_text(field: &'static str, value: &str, limit: usize) -> TransitionOu
     let clean_value = value.trim().to_owned();
     if clean_value.is_empty() {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: field,
+            field,
             reason: "cannot be empty".to_owned(),
         }));
     }
     if clean_value.chars().count() > limit {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: field,
+            field,
             reason: format!("use at most {limit} characters"),
         }));
     }

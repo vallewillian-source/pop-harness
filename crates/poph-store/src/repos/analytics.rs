@@ -2,7 +2,7 @@ use poph_types::OrgId;
 use rusqlite::params;
 
 use crate::Store;
-use crate::error::{TransitionOutcome, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeCount {

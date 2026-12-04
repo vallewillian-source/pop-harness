@@ -5,8 +5,8 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use poph_store::{
-    AgentChange, Agent, CategoryChange, Conversation, ConversationStatus, DepartmentChange, Direction,
-    ExecutionStart, ExecutionState, FlowChange, FlowFilter, FlowTransition, NewAgent,
+    Agent, AgentChange, CategoryChange, Conversation, ConversationStatus, DepartmentChange,
+    Direction, ExecutionStart, ExecutionState, FlowChange, FlowFilter, FlowTransition, NewAgent,
     NewAuditEntry, NewCategory, NewConversation, NewDepartment, NewFlow, NewInboxItem, NewMessage,
     NewOrg, NewOutboxItem, NewRecord, NewRecordEvent, Org, OrgChange, OutboxState, Page, Received,
     RevisionPublication, Role, Status, Store, StoreError, TransitionEffect, TransitionExtras,
@@ -294,12 +294,7 @@ fn no_repository_reads_record_of_other_org() {
             .expect("list")
             .is_empty()
     );
-    not_found(
-        store
-            .departments()
-            .get(org_b.id, department.id)
-            .map(|_| ()),
-    );
+    not_found(store.departments().get(org_b.id, department.id).map(|_| ()));
     assert!(
         store
             .departments()

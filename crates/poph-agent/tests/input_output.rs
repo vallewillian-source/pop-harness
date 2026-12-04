@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use poph_agent::actors::{ActorOptions, Actors, BoxFuture, Processor, Task};
 use poph_agent::entry_output::{
-    Backoff, FlowOptions, Flow, InputEvent, OutputTransport, ReceivedMessage, SendFailure,
+    Backoff, Flow, FlowOptions, InputEvent, OutputTransport, ReceivedMessage, SendFailure,
     SendFuture,
 };
 use poph_agent::metrics::MetricsMemory;
@@ -348,8 +348,7 @@ async fn same_message_delivered_two_times_processed_once() {
 
     assert_eq!(registration.quantity(), 1, "a single processing");
     assert_eq!(
-        flow
-            .statistics(scenario.org)
+        flow.statistics(scenario.org)
             .expect("statistics")
             .entry_pending,
         0,
@@ -635,8 +634,7 @@ async fn failure_repeated_goes_for_failed_with_reason_counter() {
     let item = enqueue_text(&flow, &scenario, TurnId::generate(), 0);
 
     for _ in 0..4 {
-        flow
-            .send_pending(scenario.org, transport.as_ref())
+        flow.send_pending(scenario.org, transport.as_ref())
             .await
             .expect("envia");
     }
@@ -666,12 +664,10 @@ async fn failure_definitive_not_retries() {
     let transport = TransportTest::with_failure(SendFailure::definitive("invalid recipient"));
     let item = enqueue_text(&flow, &scenario, TurnId::generate(), 0);
 
-    flow
-        .send_pending(scenario.org, transport.as_ref())
+    flow.send_pending(scenario.org, transport.as_ref())
         .await
         .expect("envia");
-    flow
-        .send_pending(scenario.org, transport.as_ref())
+    flow.send_pending(scenario.org, transport.as_ref())
         .await
         .expect("envia de novo");
 
@@ -862,7 +858,11 @@ async fn boxes_not_cross_org() {
             == 0
     );
     assert!(
-        scenario.store.outbox().start_send(other, output.id).is_err(),
+        scenario
+            .store
+            .outbox()
+            .start_send(other, output.id)
+            .is_err(),
         "the output state of another org cannot be touched"
     );
     assert_eq!(
@@ -958,18 +958,17 @@ async fn list_read_before_completion_not_repeats_item_processed() {
     let scenario = Scenario::new("lista-antiga");
     let (flow, actors, registration) =
         build_flow(&scenario, options_fast(), options_actors(4), Duration::ZERO);
-    flow
-        .receive_message(
-            scenario.org,
-            ReceivedMessage {
-                integration_id: scenario.integration,
-                external_id: "wamid-lista-antiga".to_owned(),
-                conversation: scenario.conversation,
-                text: "single message".to_owned(),
-                attachments_json: "[]".to_owned(),
-            },
-        )
-        .expect("grava");
+    flow.receive_message(
+        scenario.org,
+        ReceivedMessage {
+            integration_id: scenario.integration,
+            external_id: "wamid-lista-antiga".to_owned(),
+            conversation: scenario.conversation,
+            text: "single message".to_owned(),
+            attachments_json: "[]".to_owned(),
+        },
+    )
+    .expect("grava");
 
     let previous = scenario
         .store
@@ -1019,18 +1018,17 @@ async fn two_dispatches_concurrent_not_duplicate_event() {
         Duration::ZERO,
     );
     for index in 0..6 {
-        flow
-            .receive_message(
-                scenario.org,
-                ReceivedMessage {
-                    integration_id: scenario.integration,
-                    external_id: format!("wamid-concorrente-{index}"),
-                    conversation: scenario.conversation,
-                    text: format!("concorrente {index}"),
-                    attachments_json: "[]".to_owned(),
-                },
-            )
-            .expect("grava");
+        flow.receive_message(
+            scenario.org,
+            ReceivedMessage {
+                integration_id: scenario.integration,
+                external_id: format!("wamid-concorrente-{index}"),
+                conversation: scenario.conversation,
+                text: format!("concorrente {index}"),
+                attachments_json: "[]".to_owned(),
+            },
+        )
+        .expect("grava");
     }
 
     let handle = tokio::runtime::Handle::current();
@@ -1086,8 +1084,7 @@ async fn two_sends_concurrent_not_duplicate_output() {
         "as duas passagens somam os quatro envios"
     );
     assert_eq!(
-        flow
-            .statistics(scenario.org)
+        flow.statistics(scenario.org)
             .expect("statistics")
             .output_pending,
         0
@@ -1137,18 +1134,17 @@ async fn measure_ingestion() {
                 for index in 0..BY_THREAD {
                     let id = format!("wamid-medir-{thread}-{index}");
                     let comeco = Instant::now();
-                    flow
-                        .receive_message(
-                            org,
-                            ReceivedMessage {
-                                integration_id: integration,
-                                external_id: id,
-                                conversation,
-                                text: "measurement message".to_owned(),
-                                attachments_json: "[]".to_owned(),
-                            },
-                        )
-                        .expect("ingere");
+                    flow.receive_message(
+                        org,
+                        ReceivedMessage {
+                            integration_id: integration,
+                            external_id: id,
+                            conversation,
+                            text: "measurement message".to_owned(),
+                            attachments_json: "[]".to_owned(),
+                        },
+                    )
+                    .expect("ingere");
                     micros.push(u64::try_from(comeco.elapsed().as_micros()).unwrap_or(u64::MAX));
                 }
                 micros
