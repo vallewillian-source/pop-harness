@@ -176,7 +176,7 @@ export function InboxList() {
                     <InboxListSkeleton />
                 ) : forbidden ? (
                     <InboxDenied onBack={() => navigate(`/orgs/${encodeURIComponent(orgId)}/inbox`)} />
-                ) : list.error !== null ? (
+                ) : list.error !== null && list.items.length === 0 ? (
                     <InboxError onRetry={list.reload} onBack={goHome} />
                 ) : list.items.length === 0 ? (
                     <InboxEmpty
