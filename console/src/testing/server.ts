@@ -15,7 +15,18 @@ type ApiResponse = {
     "body"?: unknown;
     text?: string;
     "headers"?: Record<string, string>;
+    stream?: string | ReadableStream<Uint8Array>;
 };
+
+export function textStream(chunks: string[]): ReadableStream<Uint8Array> {
+    const encoder = new TextEncoder();
+    return new ReadableStream<Uint8Array>({
+        start(controller) {
+            for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+            controller.close();
+        },
+    });
+}
 
 type Route = {
     "method": string;
@@ -80,14 +91,14 @@ export class FakeServer {
                 if (!route) {
                     throw new Error(`no fake route for ${method} ${url}`);
                 }
-                const { status, "body": data, text, "headers": responseHeaders } = route["respond"](call);
+                const { status, "body": data, text, "headers": responseHeaders, stream } = route["respond"](call);
                 const content =
                     text !== undefined
                         ? text
                         : data === undefined || status === 204
                           ? ""
                           : JSON.stringify(data);
-                return {
+                const response = {
                     status,
                     ok: status >= 200 && status < 300,
                     headers: new Headers(responseHeaders),
@@ -95,6 +106,11 @@ export class FakeServer {
                     json: async () => JSON.parse(content),
                     blob: async () => new Blob([content]),
                 } as unknown as Response;
+                if (stream !== undefined) {
+                    const body = typeof stream === "string" ? textStream([stream]) : stream;
+                    Object.defineProperty(response, "body", { value: body });
+                }
+                return response;
             }),
         );
         return this;
