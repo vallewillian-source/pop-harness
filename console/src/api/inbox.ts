@@ -1,0 +1,104 @@
+import { request } from "./client";
+
+export const LIMIT_UNREAD = 200;
+
+export type InboxConversation = {
+    id: string;
+    org_id: string;
+    agent_id: string;
+    channel: string;
+    status: string;
+    external_peer: string | null;
+    client_name?: string | null;
+    agent_name?: string | null;
+    summary: string | null;
+    target_department_id: string | null;
+    assignee_id: string | null;
+    assigned_at?: number | null;
+    version: number;
+    created_at: number;
+    updated_at: number;
+    last_message_at: number | null;
+    unread?: number;
+};
+
+export type InboxQuery = {
+    limit?: number;
+    cursor?: string | null;
+    status?: "open" | "transferred" | "closed";
+    sort?: "recent";
+    channel?: string;
+    department?: string;
+    assignee?: string;
+    unassigned?: boolean;
+    unread?: boolean;
+    q?: string;
+};
+
+export type InboxPage = {
+    items: InboxConversation[];
+    next_cursor: string | null;
+};
+
+export type ConversationRead = {
+    conversation_id: string;
+    actor_id: string;
+    last_read_message_id: string | null;
+    updated_at: number;
+};
+
+export function conversationsPath(org: string): string {
+    return `/admin/v1/orgs/${encodeURIComponent(org)}/conversations`;
+}
+
+export function conversationPath(org: string, conversationId: string): string {
+    return `${conversationsPath(org)}/${encodeURIComponent(conversationId)}`;
+}
+
+function queryString(query: InboxQuery): string {
+    const parameters = new URLSearchParams();
+    if (query.limit !== undefined) parameters.set("limit", String(query.limit));
+    if (query.cursor) parameters.set("cursor", query.cursor);
+    if (query.status) parameters.set("status", query.status);
+    if (query.sort) parameters.set("sort", query.sort);
+    if (query.channel) parameters.set("channel", query.channel);
+    if (query.department) parameters.set("department", query.department);
+    if (query.assignee) parameters.set("assignee", query.assignee);
+    if (query.unassigned !== undefined) parameters.set("unassigned", String(query.unassigned));
+    if (query.unread !== undefined) parameters.set("unread", String(query.unread));
+    if (query.q) parameters.set("q", query.q);
+    const text = parameters.toString();
+    return text ? `?${text}` : "";
+}
+
+export async function listConversations(
+    org: string,
+    query: InboxQuery = {},
+): Promise<InboxPage> {
+    return request<InboxPage>(`${conversationsPath(org)}${queryString(query)}`);
+}
+
+export async function markConversationRead(
+    org: string,
+    conversationId: string,
+    lastReadMessageId: string | null = null,
+): Promise<ConversationRead> {
+    return request<ConversationRead>(`${conversationPath(org, conversationId)}/read`, {
+        method: "POST",
+        body: JSON.stringify({ last_read_message_id: lastReadMessageId }),
+    });
+}
+
+export function unreadCounts(page: InboxPage): Record<string, number> {
+    const counts: Record<string, number> = {};
+    for (const item of page.items) {
+        const unread = item.unread ?? 0;
+        if (unread > 0) counts[item.id] = unread;
+    }
+    return counts;
+}
+
+export async function loadUnreadCounts(org: string): Promise<Record<string, number>> {
+    const page = await listConversations(org, { unread: true, limit: LIMIT_UNREAD });
+    return unreadCounts(page);
+}

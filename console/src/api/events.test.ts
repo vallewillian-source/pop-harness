@@ -1,0 +1,231 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError, setToken } from "./client";
+import {
+    BASE_RETRY_MS,
+    MAX_RETRY_MS,
+    backoffDelay,
+    eventsPath,
+    parseOrgEventFrame,
+    readOrgEvents,
+    streamOrgEvents,
+    type OrgEvent,
+} from "./events";
+import { FakeServer, textStream } from "../testing/server";
+
+const encoder = new TextEncoder();
+
+function heldStream(chunks: string[], onCancel?: () => void): ReadableStream<Uint8Array> {
+    return new ReadableStream<Uint8Array>({
+        start(controller) {
+            for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+        },
+        cancel() {
+            onCancel?.();
+        },
+    });
+}
+
+function immediate(): Promise<void> {
+    return Promise.resolve();
+}
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    setToken(null);
+});
+
+describe("parseOrgEventFrame", () => {
+    it("keeps the sequential id, the event name and the JSON payload", () => {
+        const event = parseOrgEventFrame(
+            'id: 7\nevent: message.created\ndata: {"conversation_id":"conv_1","direction":"in"}',
+        );
+        expect(event).toEqual({
+            id: 7,
+            kind: "message.created",
+            conversationId: "conv_1",
+            data: { conversation_id: "conv_1", direction: "in" },
+        });
+    });
+
+    it("joins the data lines of a multi-line payload", () => {
+        const event = parseOrgEventFrame('id: 2\nevent: conversation.updated\ndata: {"status":\ndata: "open"}');
+        expect(event?.data).toEqual({ status: "open" });
+    });
+
+    it("ignores keep-alive comments and frames without data", () => {
+        expect(parseOrgEventFrame(": keep-alive")).toBeNull();
+        expect(parseOrgEventFrame("id: 9")).toBeNull();
+    });
+
+    it("delivers an unknown event instead of dropping it", () => {
+        const event = parseOrgEventFrame('id: 12\nevent: custom.happened\ndata: {"value":1}');
+        expect(event?.kind).toBe("custom.happened");
+        expect(event?.data).toEqual({ value: 1 });
+    });
+
+    it("keeps the event when the payload is not JSON, with an empty object", () => {
+        const event = parseOrgEventFrame("id: 4\nevent: read.updated\ndata: not-json");
+        expect(event).toEqual({ id: 4, kind: "read.updated", conversationId: null, data: {} });
+    });
+
+    it("refuses a frame without a usable cursor", () => {
+        expect(parseOrgEventFrame('id: abc\nevent: message.created\ndata: {"a":1}')).toBeNull();
+    });
+});
+
+describe("paths and backoff", () => {
+    it("encodes the organization in the feed path", () => {
+        expect(eventsPath("a/b")).toBe("/admin/v1/orgs/a%2Fb/events");
+    });
+
+    it("doubles the delay up to the ceiling", () => {
+        expect(backoffDelay(0)).toBe(BASE_RETRY_MS);
+        expect(backoffDelay(1)).toBe(BASE_RETRY_MS * 2);
+        expect(backoffDelay(3)).toBe(BASE_RETRY_MS * 8);
+        expect(backoffDelay(50)).toBe(MAX_RETRY_MS);
+        expect(backoffDelay(10, 1_000)).toBe(1_000);
+    });
+});
+
+describe("readOrgEvents", () => {
+    it("delivers every frame, even split across chunks and with CRLF", async () => {
+        const received: OrgEvent[] = [];
+        const body = textStream([
+            'id: 1\nevent: message.created\ndata: {"conversation_id":"conv_1"}\n',
+            "\nid: 2\r\nevent: conversation.updated\r\ndata: {}\r\n\r\n",
+        ]);
+
+        await readOrgEvents(body, (event) => received.push(event));
+
+        expect(received.map((event) => event.id)).toEqual([1, 2]);
+        expect(received[0]?.kind).toBe("message.created");
+    });
+
+    it("cancels the reader and stops when the signal aborts", async () => {
+        let cancelled = false;
+        const controller = new AbortController();
+        const received: OrgEvent[] = [];
+        const body = heldStream(
+            ['id: 1\nevent: message.created\ndata: {"conversation_id":"conv_1"}\n\n'],
+            () => {
+                cancelled = true;
+            },
+        );
+
+        const reading = readOrgEvents(
+            body,
+            (event) => {
+                received.push(event);
+                controller.abort();
+            },
+            controller.signal,
+        );
+
+        await reading;
+        expect(received).toHaveLength(1);
+        expect(cancelled).toBe(true);
+    });
+});
+
+describe("streamOrgEvents", () => {
+    it("opens the feed with the bearer token and no cursor on the first call", async () => {
+        setToken("token_human");
+        const server = new FakeServer()
+            .respond("GET", "/events", { status: 200, stream: heldStream([]) })
+            .install();
+        const controller = new AbortController();
+
+        await streamOrgEvents("org_1", {
+            signal: controller.signal,
+            delay: immediate,
+            onOpen: () => controller.abort(),
+            onEvent: () => undefined,
+        });
+
+        const [call] = server.callsFor("GET", "/admin/v1/orgs/org_1/events");
+        expect(call?.headers["authorization"]).toBe("Bearer token_human");
+        expect(call?.headers["accept"]).toBe("text/event-stream");
+        expect(call?.headers["last-event-id"]).toBeUndefined();
+    });
+
+    it("reconnects from the last delivered id and keeps an unknown event", async () => {
+        const server = new FakeServer();
+        let round = 0;
+        server.respond("GET", "/events", () => {
+            round += 1;
+            return round === 1
+                ? {
+                      status: 200,
+                      stream: textStream([
+                          'id: 4\nevent: message.created\ndata: {"conversation_id":"conv_1"}\n\n',
+                          'id: 5\nevent: custom.happened\ndata: {"value":1}\n\n',
+                      ]),
+                  }
+                : {
+                      status: 200,
+                      stream: heldStream([
+                          'id: 6\nevent: message.created\ndata: {"conversation_id":"conv_1"}\n\n',
+                      ]),
+                  };
+        });
+        server.install();
+
+        const controller = new AbortController();
+        const received: OrgEvent[] = [];
+        await streamOrgEvents("org_1", {
+            signal: controller.signal,
+            delay: immediate,
+            onEvent: (event) => {
+                received.push(event);
+                if (event.id === 6) controller.abort();
+            },
+        });
+
+        expect(received.map((event) => event.id)).toEqual([4, 5, 6]);
+        expect(received[1]?.kind).toBe("custom.happened");
+
+        const calls = server.callsFor("GET", "/admin/v1/orgs/org_1/events");
+        expect(calls).toHaveLength(2);
+        expect(calls[0]?.headers["last-event-id"]).toBeUndefined();
+        expect(calls[1]?.headers["last-event-id"]).toBe("5");
+    });
+
+    it("cancels the open connection when the signal aborts", async () => {
+        let cancelled = false;
+        const server = new FakeServer()
+            .respond("GET", "/events", {
+                status: 200,
+                stream: heldStream(["id: 1\nevent: message.created\ndata: {}\n\n"], () => {
+                    cancelled = true;
+                }),
+            })
+            .install();
+
+        const controller = new AbortController();
+        await streamOrgEvents("org_1", {
+            signal: controller.signal,
+            delay: immediate,
+            onEvent: () => controller.abort(),
+        });
+
+        expect(cancelled).toBe(true);
+        expect(server.callsFor("GET", "/events")).toHaveLength(1);
+    });
+
+    it("does not retry an authentication failure", async () => {
+        setToken("expired");
+        const server = new FakeServer()
+            .respond("GET", "/events", { status: 401, body: { code: "unauthorized", message: "no" } })
+            .install();
+
+        await expect(
+            streamOrgEvents("org_1", {
+                signal: new AbortController().signal,
+                delay: immediate,
+                onEvent: () => undefined,
+            }),
+        ).rejects.toBeInstanceOf(ApiError);
+
+        expect(server.callsFor("GET", "/events")).toHaveLength(1);
+    });
+});
