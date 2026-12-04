@@ -45,6 +45,7 @@ function withoutDescribedBy(control: SofaFieldControlProps) {
 export type CompanyDataTabProps = {
     org: Org;
     advanced: boolean;
+    readOnly?: boolean;
     onSaved: (org: Org) => void;
     onDeleted: () => void;
 };
@@ -52,6 +53,7 @@ export type CompanyDataTabProps = {
 export function CompanyDataTab({
     org,
     advanced,
+    readOnly = false,
     onSaved,
     onDeleted,
 }: CompanyDataTabProps) {
@@ -214,13 +216,15 @@ export function CompanyDataTab({
                     className="poph-co-notice"
                     title={t("company.archivedBannerTitle")}
                     action={
-                        <SofaButton
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => void setStatus("active", t("company.unarchived"))}
-                        >
-                            {t("company.reactivate")}
-                        </SofaButton>
+                        readOnly ? undefined : (
+                            <SofaButton
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => void setStatus("active", t("company.unarchived"))}
+                            >
+                                {t("company.reactivate")}
+                            </SofaButton>
+                        )
                     }
                 >
                     {t("company.archivedBannerBody")}
@@ -264,6 +268,7 @@ export function CompanyDataTab({
                             <SofaInput
                                 {...withoutDescribedBy(control)}
                                 value={name}
+                                disabled={readOnly}
                                 autoComplete="off"
                                 onChange={(event) => setName(event.target.value)}
                             />
@@ -279,6 +284,7 @@ export function CompanyDataTab({
                                 {...withoutDescribedBy(control)}
                                 rows={3}
                                 value={description}
+                                disabled={readOnly}
                                 onChange={(event) => setDescription(event.target.value)}
                             />
                         )}
@@ -296,7 +302,7 @@ export function CompanyDataTab({
                     label={t("company.activeLabel")}
                     description={t("company.activeHint")}
                     checked={active && !archived}
-                    disabled={archived}
+                    disabled={archived || readOnly}
                     onChange={(event) => setActive(event.target.checked)}
                 />
             </section>
@@ -317,6 +323,7 @@ export function CompanyDataTab({
                             <SofaSelect
                                 {...withoutDescribedBy(control)}
                                 value={choice}
+                                disabled={readOnly}
                                 onChange={(event) =>
                                     setChoice(event.target.value as RetentionChoice)
                                 }
@@ -341,6 +348,7 @@ export function CompanyDataTab({
                                     {...withoutDescribedBy(control)}
                                     inputMode="numeric"
                                     value={custom}
+                                    disabled={readOnly}
                                     onChange={(event) => setCustom(event.target.value)}
                                 />
                             )}
@@ -404,70 +412,74 @@ export function CompanyDataTab({
                 </section>
             )}
 
-            <div className="poph-co-savebar" role="group" aria-label={t("company.save")}>
-                <span className="poph-co-savebar__state">
-                    {dirty ? "" : t("company.nothingToSave")}
-                </span>
-                <div className="poph-co-savebar__actions">
-                    <SofaButton
-                        variant="secondary"
-                        disabled={!dirty || busy}
-                        onClick={() => {
-                            setName(org.name);
-                            setDescription(companyDescription(org.config));
-                            setActive(org.status === "active");
-                            const saved = retentionChoice(retentionDays(org));
-                            setChoice(saved.choice);
-                            setCustom(saved.custom);
-                        }}
-                    >
-                        {t("company.discard")}
-                    </SofaButton>
-                    <SofaButton
-                        variant="primary"
-                        loading={busy}
-                        disabled={!dirty || busy}
-                        onClick={requestSave}
-                    >
-                        {t("company.save")}
-                    </SofaButton>
+            {!readOnly && (
+                <div className="poph-co-savebar" role="group" aria-label={t("company.save")}>
+                    <span className="poph-co-savebar__state">
+                        {dirty ? "" : t("company.nothingToSave")}
+                    </span>
+                    <div className="poph-co-savebar__actions">
+                        <SofaButton
+                            variant="secondary"
+                            disabled={!dirty || busy}
+                            onClick={() => {
+                                setName(org.name);
+                                setDescription(companyDescription(org.config));
+                                setActive(org.status === "active");
+                                const saved = retentionChoice(retentionDays(org));
+                                setChoice(saved.choice);
+                                setCustom(saved.custom);
+                            }}
+                        >
+                            {t("company.discard")}
+                        </SofaButton>
+                        <SofaButton
+                            variant="primary"
+                            loading={busy}
+                            disabled={!dirty || busy}
+                            onClick={requestSave}
+                        >
+                            {t("company.save")}
+                        </SofaButton>
+                    </div>
                 </div>
-            </div>
+            )}
 
-            <section className="poph-co-risk" aria-labelledby="poph-co-risco">
-                <div className="poph-co-risk__texts">
-                    <h2 id="poph-co-risco" className="poph-co-panel__title">
-                        {t("company.riskTitle")}
-                    </h2>
-                    <p className="poph-co-muted">{t("company.riskBody")}</p>
-                </div>
-                <div className="poph-co-risk__actions">
-                    {archived ? (
+            {!readOnly && (
+                <section className="poph-co-risk" aria-labelledby="poph-co-risco">
+                    <div className="poph-co-risk__texts">
+                        <h2 id="poph-co-risco" className="poph-co-panel__title">
+                            {t("company.riskTitle")}
+                        </h2>
+                        <p className="poph-co-muted">{t("company.riskBody")}</p>
+                    </div>
+                    <div className="poph-co-risk__actions">
+                        {archived ? (
+                            <SofaButton
+                                variant="secondary"
+                                icon={<IconRefresh size={14} aria-hidden="true" />}
+                                onClick={() => void setStatus("active", t("company.unarchived"))}
+                            >
+                                {t("company.reactivate")}
+                            </SofaButton>
+                        ) : (
+                            <SofaButton
+                                variant="secondary"
+                                icon={<IconArchive size={14} aria-hidden="true" />}
+                                onClick={() => setConfirmArchive(true)}
+                            >
+                                {t("company.archive")}
+                            </SofaButton>
+                        )}
                         <SofaButton
-                            variant="secondary"
-                            icon={<IconRefresh size={14} aria-hidden="true" />}
-                            onClick={() => void setStatus("active", t("company.unarchived"))}
+                            variant="danger"
+                            icon={<IconTrash size={14} aria-hidden="true" />}
+                            onClick={() => setConfirmDelete(true)}
                         >
-                            {t("company.reactivate")}
+                            {t("company.delete")}
                         </SofaButton>
-                    ) : (
-                        <SofaButton
-                            variant="secondary"
-                            icon={<IconArchive size={14} aria-hidden="true" />}
-                            onClick={() => setConfirmArchive(true)}
-                        >
-                            {t("company.archive")}
-                        </SofaButton>
-                    )}
-                    <SofaButton
-                        variant="danger"
-                        icon={<IconTrash size={14} aria-hidden="true" />}
-                        onClick={() => setConfirmDelete(true)}
-                    >
-                        {t("company.delete")}
-                    </SofaButton>
-                </div>
-            </section>
+                    </div>
+                </section>
+            )}
 
             <SofaConfirmDialog
                 open={confirmForever}

@@ -48,16 +48,51 @@ export class ApiError extends Error {
 }
 
 type ExpiryListener = () => void;
+type RefreshHandler = () => Promise<string | null>;
 
 let currentToken: string | null = null;
 let onExpire: ExpiryListener | null = null;
+let refreshHandler: RefreshHandler | null = null;
+let refreshing: Promise<string | null> | null = null;
 
 export function setToken(token: string | null): void {
     currentToken = token;
 }
 
+export function getToken(): string | null {
+    return currentToken;
+}
+
+export function setRefreshHandler(handler: RefreshHandler | null): void {
+    refreshHandler = handler;
+}
+
 export function whenExpired(listener: ExpiryListener | null): void {
     onExpire = listener;
+}
+
+async function renewSession(): Promise<string | null> {
+    if (refreshHandler === null) return null;
+    if (refreshing !== null) return refreshing;
+    refreshing = refreshHandler()
+        .then((token) => {
+            if (token !== null) currentToken = token;
+            return token;
+        })
+        .catch(() => null)
+        .finally(() => {
+            refreshing = null;
+        });
+    return refreshing;
+}
+
+function authorization(headers: Headers): Headers {
+    if (currentToken !== null) {
+        headers.set("authorization", `Bearer ${currentToken}`);
+    } else {
+        headers.delete("authorization");
+    }
+    return headers;
 }
 
 const BASE = "";
@@ -80,16 +115,29 @@ export async function request<T>(
     if (init.body !== undefined && !headers.has("content-type")) {
         headers.set("content-type", "application/json");
     }
-    if (currentToken) {
-        headers.set("authorization", `Bearer ${currentToken}`);
-    }
     headers.set("accept", "application/json");
 
-    let response: Response;
-    try {
-        response = await fetch(`${BASE}${path}`, { ...init, headers: headers });
-    } catch (error) {
-        throw new ApiError(0, "network", networkMessage(error));
+    const send = async (): Promise<Response> => {
+        try {
+            return await fetch(`${BASE}${path}`, {
+                ...init,
+                headers: authorization(headers),
+            });
+        } catch (error) {
+            throw new ApiError(0, "network", networkMessage(error));
+        }
+    };
+
+    let response = await send();
+    if (
+        response.status === 401 &&
+        (options["closeSession"] ?? true) &&
+        currentToken !== null
+    ) {
+        const renewed = await renewSession();
+        if (renewed !== null) {
+            response = await send();
+        }
     }
 
     if (response.status === 204) {
@@ -133,17 +181,30 @@ export async function requestFlow(
     options: RequestOptions = {},
 ): Promise<Response> {
     const headers = new Headers(init.headers);
-    if (currentToken) {
-        headers.set("authorization", `Bearer ${currentToken}`);
-    }
     headers.set("accept", "text/event-stream");
 
-    let response: Response;
-    try {
-        response = await fetch(`${BASE}${path}`, { ...init, headers: headers });
-    } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") throw error;
-        throw new ApiError(0, "network", networkMessage(error));
+    const send = async (): Promise<Response> => {
+        try {
+            return await fetch(`${BASE}${path}`, {
+                ...init,
+                headers: authorization(headers),
+            });
+        } catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") throw error;
+            throw new ApiError(0, "network", networkMessage(error));
+        }
+    };
+
+    let response = await send();
+    if (
+        response.status === 401 &&
+        (options["closeSession"] ?? true) &&
+        currentToken !== null
+    ) {
+        const renewed = await renewSession();
+        if (renewed !== null) {
+            response = await send();
+        }
     }
 
     if (response.ok) {
@@ -163,15 +224,28 @@ export async function requestBytes(
     options: RequestOptions = {},
 ): Promise<BinaryResponse> {
     const headers = new Headers();
-    if (currentToken) {
-        headers.set("authorization", `Bearer ${currentToken}`);
-    }
 
-    let response: Response;
-    try {
-        response = await fetch(`${BASE}${path}`, { method: "GET", headers: headers });
-    } catch (error) {
-        throw new ApiError(0, "network", networkMessage(error));
+    const send = async (): Promise<Response> => {
+        try {
+            return await fetch(`${BASE}${path}`, {
+                method: "GET",
+                headers: authorization(headers),
+            });
+        } catch (error) {
+            throw new ApiError(0, "network", networkMessage(error));
+        }
+    };
+
+    let response = await send();
+    if (
+        response.status === 401 &&
+        (options["closeSession"] ?? true) &&
+        currentToken !== null
+    ) {
+        const renewed = await renewSession();
+        if (renewed !== null) {
+            response = await send();
+        }
     }
 
     if (!response.ok) {

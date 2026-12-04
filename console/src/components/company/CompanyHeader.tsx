@@ -11,10 +11,21 @@ export type CompanyHeaderProps = {
     org: Org;
     tab: CompanyTab;
     onChangeTab: (tab: CompanyTab) => void;
+    admin: boolean;
 };
 
-export function CompanyHeader({ org, tab, onChangeTab }: CompanyHeaderProps) {
+export function CompanyHeader({ org, tab, onChangeTab, admin }: CompanyHeaderProps) {
     const { translate: t } = useI18n();
+    const tabs = [
+        { id: "data", label: t("company.tabData") },
+        { id: "ai", label: t("company.tabAi") },
+        ...(admin
+            ? [
+                  { id: "access", label: t("company.tabAccess") },
+                  { id: "backup", label: t("company.tabBackup") },
+              ]
+            : []),
+    ];
 
     return (
         <header className="poph-co-head">
@@ -42,12 +53,7 @@ export function CompanyHeader({ org, tab, onChangeTab }: CompanyHeaderProps) {
                 label={t("company.tabsLabel")}
                 value={tab}
                 onChange={(value) => onChangeTab(value as CompanyTab)}
-                tabs={[
-                    { id: "data", label: t("company.tabData") },
-                    { id: "ai", label: t("company.tabAi") },
-                    { id: "access", label: t("company.tabAccess") },
-                    { id: "backup", label: t("company.tabBackup") },
-                ]}
+                tabs={tabs}
             />
         </header>
     );

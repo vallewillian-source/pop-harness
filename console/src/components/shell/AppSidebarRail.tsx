@@ -8,11 +8,13 @@ import {
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
+import { useSession } from "../../session/Session";
 import { useHealth } from "../health";
 import { IconBotOutline } from "./icons";
 import { useConsoleMode } from "./mode";
 import type { HomeCounts } from "./homeData";
 import {
+    allowedShellNav,
     isShellNavActive,
     SHELL_NAV,
     SHELL_NAV_ADVANCED,
@@ -66,9 +68,10 @@ export function AppSidebarRail({ orgId, counts, onOpenShortcuts }: AppSidebarRai
     const { translate } = useI18n();
     const { health } = useHealth();
     const { advanced } = useConsoleMode();
+    const { canAdmin } = useSession();
     const { pathname } = useLocation();
     const version = health?.version ?? "—";
-    const items = advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : SHELL_NAV;
+    const items = allowedShellNav(advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : SHELL_NAV, canAdmin);
 
     return (
         <SofaSidebarRail

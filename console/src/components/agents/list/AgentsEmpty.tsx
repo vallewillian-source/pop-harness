@@ -21,7 +21,7 @@ const TEMPLATES: { id: string; title: TranslationKey; description: TranslationKe
     },
 ];
 
-export function AgentsEmpty({ orgId }: { orgId: string }) {
+export function AgentsEmpty({ orgId, canCreate = true }: { orgId: string; canCreate?: boolean }) {
     const { translate } = useI18n();
     const navigate = useNavigate();
     const create = () => navigate(`/orgs/${encodeURIComponent(orgId)}/agents/new`);
@@ -33,37 +33,41 @@ export function AgentsEmpty({ orgId }: { orgId: string }) {
                 title={translate("assistantsScreen.emptyTitle")}
                 description={translate("assistantsScreen.emptyDescription")}
                 action={
-                    <SofaButton
-                        variant="primary"
-                        icon={<IconPlus size={14} aria-hidden="true" />}
-                        onClick={create}
-                    >
-                        {translate("assistantsScreen.createFirst")}
-                    </SofaButton>
+                    canCreate ? (
+                        <SofaButton
+                            variant="primary"
+                            icon={<IconPlus size={14} aria-hidden="true" />}
+                            onClick={create}
+                        >
+                            {translate("assistantsScreen.createFirst")}
+                        </SofaButton>
+                    ) : undefined
                 }
             />
-            <div className="poph-al-templates">
-                {TEMPLATES.map((template) => (
-                    <SofaCard
-                        key={template.id}
-                        padding="none"
-                        interactive
-                        className="poph-al-template"
-                        onClick={() =>
-                            navigate(
-                                `/orgs/${encodeURIComponent(orgId)}/agents/new?modelo=${template.id}`,
-                            )
-                        }
-                    >
-                        <span className="poph-al-template__title">
-                            {translate(template.title)}
-                        </span>
-                        <span className="poph-al-template__description">
-                            {translate(template.description)}
-                        </span>
-                    </SofaCard>
-                ))}
-            </div>
+            {canCreate && (
+                <div className="poph-al-templates">
+                    {TEMPLATES.map((template) => (
+                        <SofaCard
+                            key={template.id}
+                            padding="none"
+                            interactive
+                            className="poph-al-template"
+                            onClick={() =>
+                                navigate(
+                                    `/orgs/${encodeURIComponent(orgId)}/agents/new?modelo=${template.id}`,
+                                )
+                            }
+                        >
+                            <span className="poph-al-template__title">
+                                {translate(template.title)}
+                            </span>
+                            <span className="poph-al-template__description">
+                                {translate(template.description)}
+                            </span>
+                        </SofaCard>
+                    ))}
+                </div>
+            )}
         </SofaCard>
     );
 }

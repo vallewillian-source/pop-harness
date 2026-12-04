@@ -5,9 +5,10 @@ export type AgentsPageHeaderProps = {
     orgName: string;
     total: number;
     onNew: () => void;
+    canCreate?: boolean;
 };
 
-export function AgentsPageHeader({ orgName, total, onNew }: AgentsPageHeaderProps) {
+export function AgentsPageHeader({ orgName, total, onNew, canCreate = true }: AgentsPageHeaderProps) {
     const { translate } = useI18n();
 
     return (
@@ -28,14 +29,16 @@ export function AgentsPageHeader({ orgName, total, onNew }: AgentsPageHeaderProp
                     {translate("assistantsScreen.pageDescription")}
                 </p>
             </div>
-            <SofaButton
-                variant="primary"
-                className="poph-al-head__new"
-                icon={<IconPlus size={14} aria-hidden="true" />}
-                onClick={onNew}
-            >
-                {translate("assistantsScreen.newAgent")}
-            </SofaButton>
+            {canCreate && (
+                <SofaButton
+                    variant="primary"
+                    className="poph-al-head__new"
+                    icon={<IconPlus size={14} aria-hidden="true" />}
+                    onClick={onNew}
+                >
+                    {translate("assistantsScreen.newAgent")}
+                </SofaButton>
+            )}
         </header>
     );
 }

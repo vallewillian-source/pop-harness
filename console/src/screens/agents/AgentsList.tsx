@@ -39,7 +39,7 @@ export function AgentsList() {
     const navigate = useNavigate();
     const { translate } = useI18n();
     const { advanced } = useConsoleMode();
-    const { session } = useSession();
+    const { session, canWrite } = useSession();
     const { agents, groups, departments, integrations, loading, error, reload } =
         useAgentsOverview(orgId);
 
@@ -155,6 +155,7 @@ export function AgentsList() {
                 orgName={orgName}
                 total={rows.length}
                 onNew={() => navigate(`${orgBase}/agents/new`)}
+                canCreate={canWrite}
             />
             {actionError !== "" && (
                 <SofaBanner
@@ -195,9 +196,10 @@ export function AgentsList() {
                     onToggleStatus={(agent) => void toggleStatus(agent)}
                     onDelete={(agent) => setPendingDelete(agent)}
                     onClearFilters={() => setFilter(CLEARED_FILTER)}
+                    canWrite={canWrite}
                 />
             ) : (
-                <AgentsEmpty orgId={orgId} />
+                <AgentsEmpty orgId={orgId} canCreate={canWrite} />
             )}
             <span className="poph-al-sr" role="status" aria-live="polite">
                 {copiedId === "" ? "" : translate("assistantsScreen.copiedId")}

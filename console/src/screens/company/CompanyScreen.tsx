@@ -26,7 +26,7 @@ export function CompanyScreen({ tab }: { tab: CompanyTab }) {
     const navigate = useNavigate();
     const { translate: t } = useI18n();
     const { advanced } = useConsoleMode();
-    const { reloadOrgs } = useSession();
+    const { reloadOrgs, canAdmin, canWrite } = useSession();
 
     const [org, setOrg] = useState<Org | null>(null);
     const [loading, setLoading] = useState(true);
@@ -111,11 +111,12 @@ export function CompanyScreen({ tab }: { tab: CompanyTab }) {
 
     return (
         <main className="poph-co">
-            <CompanyHeader org={org} tab={tab} onChangeTab={changeTab} />
+            <CompanyHeader org={org} tab={tab} onChangeTab={changeTab} admin={canAdmin} />
             {tab === "data" && (
                 <CompanyDataTab
                     org={org}
                     advanced={advanced}
+                    readOnly={!canWrite}
                     onSaved={onSaved}
                     onDeleted={onDeleted}
                 />

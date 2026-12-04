@@ -83,3 +83,25 @@
     flex: 1 1 auto;
     min-width: 0;
 }
+
+.poph-login__switch {
+    align-self: center;
+    border: 0;
+    padding: 4px 6px;
+    background: transparent;
+    color: var(--pop-accent);
+    font: inherit;
+    font-size: var(--pop-font-size-body-sm, 12px);
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.poph-login__switch:hover {
+    color: var(--pop-accent-strong, var(--pop-accent));
+}
+
+.poph-login__switch:focus-visible {
+    outline: 2px solid var(--pop-accent);
+    outline-offset: 2px;
+}
+
