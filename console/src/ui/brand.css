@@ -1,0 +1,38 @@
+.poph-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--pop-spacing-md, 8px);
+    color: inherit;
+}
+
+.poph-brand__logo {
+    display: block;
+    width: auto;
+    height: 28px;
+}
+
+.poph-brand__monogram {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--pop-line-strong);
+    border-radius: var(--poph-radius-chip);
+    background: var(--pop-surface-raised);
+    color: var(--pop-accent);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 14px;
+    font-weight: var(--pop-font-weight-bold, 700);
+    line-height: 1;
+}
+
+.poph-brand__name {
+    color: var(--pop-text-primary);
+    font-size: 13px;
+    font-weight: var(--pop-font-weight-bold, 700);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}

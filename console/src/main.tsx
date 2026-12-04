@@ -9,6 +9,7 @@ import "./styles/relayout.css";
 import { App } from "./App";
 import { I18nProvider } from "./i18n";
 import { SessionProvider } from "./session/Session";
+import { UiConfigProvider } from "./ui/UiConfigProvider";
 
 const root = document.getElementById("root");
 if (!root) {
@@ -19,9 +20,11 @@ createRoot(root).render(
     <StrictMode>
         <BrowserRouter>
             <I18nProvider>
-                <SessionProvider>
-                    <App />
-                </SessionProvider>
+                <UiConfigProvider>
+                    <SessionProvider>
+                        <App />
+                    </SessionProvider>
+                </UiConfigProvider>
             </I18nProvider>
         </BrowserRouter>
     </StrictMode>,
