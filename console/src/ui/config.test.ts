@@ -44,6 +44,13 @@ describe("parseUiConfig", () => {
         });
     });
 
+    it("keeps the server login parameter defaults for a missing body", () => {
+        const config = parseUiConfig({});
+
+        expect(config.return_param).toBe("return_to");
+        expect(config.token_param).toBe("token");
+    });
+
     it("keeps the default for a missing help field", () => {
         expect(parseUiConfig({ help: { text: "Need help?" } })).toEqual({
             ...DEFAULT_UI_CONFIG,
