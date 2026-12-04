@@ -865,6 +865,17 @@ fn cases() -> Vec<IsolationCase> {
         isolation_case("post", &format!("{CV}/takeover"), Empty),
         isolation_case("post", &format!("{CV}/handback"), Empty),
         isolation_case("post", &format!("{CV}/read"), Empty),
+        isolation_case(
+            "post",
+            &format!("{CV}/assign"),
+            Json(r#"{"actor_id":null}"#),
+        ),
+        isolation_case("get", "/admin/v1/orgs/{org_id}/members", Empty),
+        isolation_case(
+            "put",
+            "/admin/v1/orgs/{org_id}/departments/{department_id}/members",
+            Json(r#"{"actor_ids":[]}"#),
+        ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/departments", Empty),
         isolation_case("get", "/admin/v1/orgs/{org_id}/events", Empty),
         isolation_case(

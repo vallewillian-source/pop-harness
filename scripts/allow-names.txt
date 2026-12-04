@@ -196,6 +196,7 @@ name	actions	published route: actions
 name	active	published cli flag: active
 name	active_flow_nodes	published json field: active_flow_nodes
 name	actor_id	published column: actor_id
+name	actor_ids	published json field: actor_ids
 name	actor_kind	published column: actor_kind
 name	actor_ref	published column: actor_ref
 name	actors_that_acted_json	published column: actors_that_acted_json
@@ -254,6 +255,7 @@ name	ANTIGRAVITY_API_KEY	published environment variable: ANTIGRAVITY_API_KEY
 name	any	flow language word, frozen by P6
 name	any_of	flow language word, frozen by P6
 name	apikey	published plugin protocol: apikey
+name	assign	published route: assign
 name	assigned_at	published column: assigned_at
 name	assignee_id	published column: assignee_id
 name	attachment_ids	published json field: attachment_ids
@@ -335,9 +337,11 @@ name	conversation_id	published column: conversation_id
 name	conversation_participants	published table: conversation_participants
 name	conversation_reads	published table: conversation_reads
 name	conversation_to_case_rate	published json field: conversation_to_case_rate
+name	ConversationAssignmentBody	published openapi schema: ConversationAssignmentBody
 name	ConversationReadBody	published openapi schema: ConversationReadBody
 name	ConversationReportJson	published openapi schema: ConversationReportJson
 name	conversations	published table: conversations
+name	conversations_assign	published operation id: conversations_assign
 name	conversations_close	published operation id: conversations_close
 name	conversations_cursor_at	published column: conversations_cursor_at
 name	conversations_cursor_id	published column: conversations_cursor_id
@@ -384,9 +388,11 @@ name	delete	published cli command: delete
 name	deleted_at	published column: deleted_at
 name	department	published json field: department
 name	department_id	published column: department_id
+name	department_members_replace	published operation id: department_members_replace
 name	department_memberships	published table: department_memberships
 name	department_name	published json field: department_name
 name	DepartmentJson	published openapi schema: DepartmentJson
+name	DepartmentMembersBody	published openapi schema: DepartmentMembersBody
 name	departments	published table: departments
 name	departments_create	published operation id: departments_create
 name	departments_delete	published operation id: departments_delete
@@ -687,6 +693,8 @@ name	max_text_bytes	published toml key: max_text_bytes
 name	max_tool_calls	published json field: max_tool_calls
 name	max_tool_calls_per_message	published column: max_tool_calls_per_message
 name	max_tool_rounds	published column: max_tool_rounds
+name	members	published route: members
+name	members_list	published operation id: members_list
 name	memory_bytes	published json field: memory_bytes
 name	message	published json field: message
 name	message_id	published column: message_id
