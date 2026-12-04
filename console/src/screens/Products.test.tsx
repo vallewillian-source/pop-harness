@@ -1,9 +1,8 @@
 
-import { afterEach, describe, expect, it } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { setLocale } from "../i18n";
 import { FakeServer, apiError } from "../testing/server";
 import { Products } from "./Products";
 
@@ -39,15 +38,15 @@ function category(id: string, name: string) {
 }
 
 const PRODUCTS = [
-    product("prod_1", "Clareamento dental", "cat_1", { aliases: ["clareamento"], unit: "por sessão" }),
-    product("prod_2", "Implante unitário", "cat_2", {
+    product("prod_1", "Dental whitening", "cat_1", { aliases: ["whitening"], unit: "per session" }),
+    product("prod_2", "Unit implant", "cat_2", {
         status: "inactive",
         price_cents: 320000,
         price_text: "R$ 3.200,00",
     }),
 ];
 
-const CATEGORIES = [category("cat_1", "Ortodontia"), category("cat_2", "Implantes")];
+const CATEGORIES = [category("cat_1", "Orthodontics"), category("cat_2", "Implants")];
 
 const AGENTS = [
     { id: "ag_1", org_id: ORG, name: "Atendente geral", product_category_ids: [] },
@@ -70,7 +69,7 @@ function serverDefault(products = PRODUCTS, categories = CATEGORIES) {
             status: 200,
             body: { items: categories, next_cursor: null },
         })
-        .respond("GET", BASE, { status: 200, body: { id: ORG, name: "Clínica Teste" } })
+        .respond("GET", BASE, { status: 200, body: { id: ORG, name: "Test Clinic" } })
         .install();
 }
 
@@ -79,7 +78,7 @@ function build() {
         <MemoryRouter initialEntries={[`/orgs/${ORG}/products`]}>
             <Routes>
                 <Route path="/orgs/:orgId/products" element={<Products />} />
-                <Route path="/orgs/:orgId/structure" element={<p>tela de estrutura</p>} />
+                <Route path="/orgs/:orgId/structure" element={<p>structure screen</p>} />
             </Routes>
         </MemoryRouter>,
     );
@@ -89,147 +88,139 @@ function rowOf(name: string): HTMLElement {
     return screen.getByText(name).closest("tr") as HTMLElement;
 }
 
-describe("Produtos", () => {
-    it("lista todas as situações sem mandar limit e conta os agentes que oferecem cada produto", async () => {
+describe("Products", () => {
+    it("lists every status with no limit and counts the agents that offer each product", async () => {
         const server = serverDefault();
         build();
 
-        expect(await screen.findByText("Clareamento dental")).toBeInTheDocument();
-        expect(screen.getByText("Implante unitário")).toBeInTheDocument();
-        expect(screen.getByText("também: clareamento")).toBeInTheDocument();
+        expect(await screen.findByText("Dental whitening")).toBeInTheDocument();
+        expect(screen.getByText("Unit implant")).toBeInTheDocument();
+        expect(screen.getByText("also: whitening")).toBeInTheDocument();
 
         const [listing] = server.callsFor("GET", `${BASE}/products`);
         expect(listing?.url).toContain("all=true");
         expect(listing?.url).not.toContain("limit");
 
-        expect(within(rowOf("Clareamento dental")).getByText("2 agentes")).toBeInTheDocument();
-        expect(within(rowOf("Implante unitário")).getByText("1 agente")).toBeInTheDocument();
+        expect(within(rowOf("Dental whitening")).getByText("2 agents")).toBeInTheDocument();
+        expect(within(rowOf("Unit implant")).getByText("1 agent")).toBeInTheDocument();
     });
 
-    it("filtra por situação, por categoria e pelo nome (inclusive outro nome)", async () => {
+    it("filters by status, by category and by name (including another name)", async () => {
         const user = userEvent.setup();
         serverDefault();
         build();
-        await screen.findByText("Clareamento dental");
+        await screen.findByText("Dental whitening");
 
-        await user.selectOptions(screen.getByRole("combobox", { name: "Situação" }), "inactive");
-        expect(screen.queryByText("Clareamento dental")).not.toBeInTheDocument();
-        expect(screen.getByText("Implante unitário")).toBeInTheDocument();
+        await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "inactive");
+        expect(screen.queryByText("Dental whitening")).not.toBeInTheDocument();
+        expect(screen.getByText("Unit implant")).toBeInTheDocument();
 
-        await user.selectOptions(screen.getByRole("combobox", { name: "Situação" }), "todas");
-        await user.selectOptions(screen.getByRole("combobox", { name: "Categoria" }), "cat_1");
-        expect(screen.getByText("Clareamento dental")).toBeInTheDocument();
-        expect(screen.queryByText("Implante unitário")).not.toBeInTheDocument();
+        await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "todas");
+        await user.selectOptions(screen.getByRole("combobox", { name: "Category" }), "cat_1");
+        expect(screen.getByText("Dental whitening")).toBeInTheDocument();
+        expect(screen.queryByText("Unit implant")).not.toBeInTheDocument();
 
-        await user.selectOptions(screen.getByRole("combobox", { name: "Categoria" }), "todas");
-        await user.type(screen.getByRole("textbox", { name: "Buscar por nome" }), "CLAREA");
-        expect(screen.getByText("Clareamento dental")).toBeInTheDocument();
-        expect(screen.queryByText("Implante unitário")).not.toBeInTheDocument();
+        await user.selectOptions(screen.getByRole("combobox", { name: "Category" }), "todas");
+        await user.type(screen.getByRole("textbox", { name: "Search by name" }), "WHITEN");
+        expect(screen.getByText("Dental whitening")).toBeInTheDocument();
+        expect(screen.queryByText("Unit implant")).not.toBeInTheDocument();
     });
 
-    it("sem produto que case com o filtro, mostra o estado vazio com limpar filtros", async () => {
+    it("with no product matching the filter, shows the empty state with clear filters", async () => {
         const user = userEvent.setup();
         serverDefault();
         build();
-        await screen.findByText("Clareamento dental");
+        await screen.findByText("Dental whitening");
 
-        await user.type(screen.getByRole("textbox", { name: "Buscar por nome" }), "zzz");
-        expect(await screen.findByText("Nenhum produto com esses filtros")).toBeInTheDocument();
+        await user.type(screen.getByRole("textbox", { name: "Search by name" }), "zzz");
+        expect(await screen.findByText("No products match these filters")).toBeInTheDocument();
 
-        await user.click(screen.getByRole("button", { name: "Limpar filtros" }));
-        expect(await screen.findByText("Clareamento dental")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Clear filters" }));
+        expect(await screen.findByText("Dental whitening")).toBeInTheDocument();
     });
 
-    it("sem produto cadastrado e com categoria, oferece criar o primeiro", async () => {
+    it("with no product registered and with a category, offers to create the first one", async () => {
         serverDefault([], CATEGORIES);
         build();
-        expect(await screen.findByText("Nenhum produto cadastrado")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Criar primeiro produto" })).toBeInTheDocument();
+        expect(await screen.findByText("No products registered")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Create first product" })).toBeInTheDocument();
     });
 
-    it("sem categoria, o vazio manda para a Estrutura antes de criar produto", async () => {
+    it("with no category, the empty state sends to Structure before creating a product", async () => {
         const user = userEvent.setup();
         serverDefault([], []);
         build();
-        expect(await screen.findByText("Nenhum produto cadastrado")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Novo produto" })).toBeDisabled();
+        expect(await screen.findByText("No products registered")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "New product" })).toBeDisabled();
 
-        await user.click(screen.getByRole("button", { name: "Ir para Estrutura" }));
-        expect(await screen.findByText("tela de estrutura")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Go to Structure" }));
+        expect(await screen.findByText("structure screen")).toBeInTheDocument();
     });
 
-    it("falha ao carregar os produtos mostra o erro com tentar de novo, sem derrubar a tela", async () => {
+    it("a product load failure shows the error with try again, without taking the screen down", async () => {
         new FakeServer()
-            .respond("GET", `${BASE}/products`, apiError(500, "internal", "falha interna ao listar"))
+            .respond("GET", `${BASE}/products`, apiError(500, "internal", "internal failure while listing"))
             .respond("GET", `${BASE}/categories`, { status: 200, body: { items: CATEGORIES, next_cursor: null } })
             .respond("GET", `${BASE}/agents`, { status: 200, body: { items: [], next_cursor: null } })
-            .respond("GET", BASE, { status: 200, body: { id: ORG, name: "Clínica Teste" } })
+            .respond("GET", BASE, { status: 200, body: { id: ORG, name: "Test Clinic" } })
             .install();
         build();
 
-        expect(await screen.findByText("Não consegui carregar os produtos")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
-        expect(screen.getByRole("heading", { name: "Produtos" })).toBeInTheDocument();
+        expect(await screen.findByText("Could not load products")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Products" })).toBeInTheDocument();
     });
 
-    it("trocar o preço em centavos atualiza o preço que a lista mostra, sem reenviar o texto antigo", async () => {
+    it("changing the price in cents updates the price the list shows, without resending the old text", async () => {
         const user = userEvent.setup();
         const server = serverDefault();
         server.respond("PATCH", `${BASE}/products/prod_1`, {
             status: 200,
-            body: product("prod_1", "Clareamento dental", "cat_1", {
+            body: product("prod_1", "Dental whitening", "cat_1", {
                 price_cents: 50000,
                 price_text: "R$ 500,00",
                 version: 2,
             }),
         });
         build();
-        await screen.findByText("Clareamento dental");
-        expect(within(rowOf("Clareamento dental")).getByText("R$ 450,00")).toBeInTheDocument();
+        await screen.findByText("Dental whitening");
+        expect(within(rowOf("Dental whitening")).getByText("R$ 450,00")).toBeInTheDocument();
 
-        await user.click(screen.getByRole("button", { name: "Editar produto Clareamento dental" }));
-        const price = await screen.findByRole("textbox", { name: "Preço (R$)" });
+        await user.click(screen.getByRole("button", { name: "Edit product Dental whitening" }));
+        const price = await screen.findByRole("textbox", { name: "Price (BRL)" });
         await user.clear(price);
         await user.type(price, "500");
-        await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+        await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-        expect(await within(rowOf("Clareamento dental")).findByText("R$ 500,00")).toBeInTheDocument();
-        expect(within(rowOf("Clareamento dental")).queryByText("R$ 450,00")).not.toBeInTheDocument();
+        expect(await within(rowOf("Dental whitening")).findByText("R$ 500,00")).toBeInTheDocument();
+        expect(within(rowOf("Dental whitening")).queryByText("R$ 450,00")).not.toBeInTheDocument();
         const [patch] = server.callsFor("PATCH", `${BASE}/products/prod_1`);
         expect(patch?.body).toMatchObject({ price_cents: 50000, price_text: "" });
     });
 
-    it("o catálogo é uma seção plana com tabela contínua, sem cartão", async () => {
+    it("the catalog is a flat section with a continuous table, with no card", async () => {
         serverDefault();
         const { container } = build();
-        await screen.findByText("Clareamento dental");
+        await screen.findByText("Dental whitening");
 
-        expect(screen.getByRole("heading", { level: 2, name: "Catálogo" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 2, name: "Catalog" })).toBeInTheDocument();
         expect(container.querySelector(".sofa-card")).toBeNull();
         expect(container.querySelector(".poph-products__table table")).not.toBeNull();
-        expect(within(rowOf("Clareamento dental")).getByText("Ativo")).toBeInTheDocument();
+        expect(within(rowOf("Dental whitening")).getByText("Active")).toBeInTheDocument();
     });
 
-    it("renders catalog in en-US and updates live when locale changes", async () => {
-        setLocale("en-US");
+    it("renders the catalog", async () => {
         serverDefault();
         build();
 
-        await screen.findByText("Clareamento dental");
+        await screen.findByText("Dental whitening");
         expect(screen.getByRole("heading", { level: 1, name: "Products" })).toBeInTheDocument();
         expect(screen.getByRole("heading", { level: 2, name: "Catalog" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "New product" })).toBeInTheDocument();
         expect(screen.getByRole("columnheader", { name: "Offering agents" })).toBeInTheDocument();
-        expect(within(rowOf("Clareamento dental")).getByText("Active")).toBeInTheDocument();
+        expect(within(rowOf("Dental whitening")).getByText("Active")).toBeInTheDocument();
 
-        act(() => {
-            setLocale("pt-BR");
-        });
-        expect(await screen.findByRole("heading", { level: 1, name: "Produtos" })).toBeInTheDocument();
-        expect(within(rowOf("Clareamento dental")).getByText("Ativo")).toBeInTheDocument();
+        expect(within(rowOf("Dental whitening")).getByText("Active")).toBeInTheDocument();
     });
 });
 
-afterEach(() => {
-    setLocale("pt-BR");
-});

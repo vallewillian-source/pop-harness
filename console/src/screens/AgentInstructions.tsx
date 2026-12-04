@@ -43,14 +43,14 @@ export function validateInstructions(value: Structured): ErrorsForm {
     return errors;
 }
 
-function fieldError(failure: ApiError): "tools" | "nome" | null {
+function fieldError(failure: ApiError): "tools" | "name" | null {
     const details = failure.details as Record<string, unknown> | null | undefined;
     const field = typeof details?.["field"] === "string" ? details["field"] : "";
     if (field.startsWith("tools")) return "tools";
-    if (field.startsWith("identity")) return "nome";
+    if (field.startsWith("identity")) return "name";
     if (field === "structured") {
         const reason = typeof details?.["reason"] === "string" ? details["reason"] : "";
-        if (reason.includes("ferramenta")) return "tools";
+        if (reason.includes("tool")) return "tools";
     }
     return null;
 }
@@ -168,7 +168,7 @@ export function AgentInstructions() {
                 const reason = reasonError(failure);
                 if (field === "tools") {
                     setErrors({ tools: reason });
-                } else if (field === "nome") {
+                } else if (field === "name") {
                     setErrors({ name: reason });
                 } else {
                     setGeneralError(

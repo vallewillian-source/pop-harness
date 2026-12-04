@@ -1,10 +1,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { GuardChangesProvider } from "../components/GuardChanges";
-import { setLocale } from "../i18n";
 import { AgentChatTest } from "./AgentChatTest";
 
 const ORG = "org_1";
@@ -85,17 +84,17 @@ const TURN_DONE = {
     },
     retrieved: [
         {
-            kind: "trecho",
+            kind: "passage",
             item: "item-1",
-            title: "Prazo de entrega",
-            group: "Logística",
-            text: "Entregamos em 5 dias úteis.",
+            title: "Delivery deadline",
+            group: "Logistics",
+            text: "We deliver within 5 business days.",
             similarity: 0.8,
             relevance: 0.02,
         },
     ],
     tools: ["consultar_base"],
-    timings: { queue_ms: 1, assembly_ms: 20, first_text_ms: 300, total_ms: 600, tool_rounds: 1, model: "modelo-teste", end_reason: "concluido" },
+    timings: { queue_ms: 1, assembly_ms: 20, first_text_ms: 300, total_ms: 600, tool_rounds: 1, model: "test-model", end_reason: "completed" },
     input_tokens: 100,
     output_tokens: 20,
     cost_micros: null,
@@ -114,7 +113,7 @@ const TURN_FAILED = {
     input_tokens: null,
     output_tokens: null,
     cost_micros: null,
-    error: "chamada ao LLM cancelada",
+    error: "LLM call cancelled",
     started_at: 2_100,
     finished_at: 2_300,
 };
@@ -123,9 +122,9 @@ function historyConversation1() {
     return {
         conversation: conversation("conv_1", { message_count: 3 }),
         messages: [
-            message("m1", "in", "qual o prazo?", 1_000),
-            message("m2", "out", "Recebi: o prazo é de 5 dias úteis.", 1_800, "turno-1"),
-            message("m3", "in", "e para outra cidade?", 2_000),
+            message("m1", "in", "what is the deadline?", 1_000),
+            message("m2", "out", "Received: the deadline is 5 business days.", 1_800, "turn-1"),
+            message("m3", "in", "and for another city?", 2_000),
         ],
         turns: [TURN_DONE, TURN_FAILED],
     };
@@ -133,7 +132,7 @@ function historyConversation1() {
 
 function server() {
     routes = [
-        { method: "GET", path: `/admin/v1/orgs/${ORG}`, respond: () => json(200, { id: ORG, name: "Clínica" }) },
+        { method: "GET", path: `/admin/v1/orgs/${ORG}`, respond: () => json(200, { id: ORG, name: "Clinic" }) },
         {
             method: "GET",
             path: `/admin/v1/orgs/${ORG}/agents/${AGENT}`,
@@ -186,7 +185,7 @@ function installServer() {
             const path = url.split("?")[0] ?? url;
             const method = (init?.method ?? "GET").toUpperCase();
             const route = routes.find((candidate) => candidate.method === method && candidate.path === path);
-            if (!route) throw new Error(`sem rota falsa para ${method} ${url}`);
+            if (!route) throw new Error(`no fake route for ${method} ${url}`);
             return route.respond();
         }),
     );
@@ -216,41 +215,41 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe("abrir o por quê a partir da conversa", () => {
-    it("o botão da resposta abre o painel com o turno gravado e relê a conversa", async () => {
+describe("open the why from the conversation", () => {
+    it("the response button opens the panel with the recorded turn and re-reads the conversation", async () => {
         const user = userEvent.setup();
         build();
-        const button = await screen.findByRole("button", { name: "Ver por quê (turno 1)" });
+        const button = await screen.findByRole("button", { name: "See why (turn 1)" });
         const readsBefore = readsConversation1;
 
         await user.click(button);
 
-        const dialog = await screen.findByRole("dialog", { name: "Por quê do turno 1" });
-        expect(within(dialog).getByText("Prazo de entrega")).toBeInTheDocument();
-        expect(within(dialog).getByText("Respondida pelo Jev")).toBeInTheDocument();
+        const dialog = await screen.findByRole("dialog", { name: "Why for turn 1" });
+        expect(within(dialog).getByText("Delivery deadline")).toBeInTheDocument();
+        expect(within(dialog).getByText("Answered by Jev")).toBeInTheDocument();
         expect(within(dialog).getByText("consultar_base")).toBeInTheDocument();
         await waitFor(() => expect(readsConversation1).toBeGreaterThan(readsBefore));
     });
 
-    it("um turno que falhou aparece no registro com o erro e abre o painel dele", async () => {
+    it("a failed turn appears in the log with the error and opens its panel", async () => {
         const user = userEvent.setup();
         build();
-        await screen.findByText("e para outra cidade?");
+        await screen.findByText("and for another city?");
 
-        const row = screen.getByText("Turno #2 · Falhou").closest("div") as HTMLElement;
-        expect(within(row).getByText("chamada ao LLM cancelada")).toBeInTheDocument();
+        const row = screen.getByText("Turn #2 · Failed").closest("div") as HTMLElement;
+        expect(within(row).getByText("LLM call cancelled")).toBeInTheDocument();
 
-        await user.click(within(row).getByRole("button", { name: "Ver por quê (turno 2)" }));
+        await user.click(within(row).getByRole("button", { name: "See why (turn 2)" }));
 
-        const dialog = await screen.findByRole("dialog", { name: "Por quê do turno 2" });
-        expect(within(dialog).getByText("Nenhum gate decidiu neste turno.")).toBeInTheDocument();
-        expect(within(dialog).getAllByText("chamada ao LLM cancelada").length).toBeGreaterThan(0);
+        const dialog = await screen.findByRole("dialog", { name: "Why for turn 2" });
+        expect(within(dialog).getByText("No gate decided in this turn.")).toBeInTheDocument();
+        expect(within(dialog).getAllByText("LLM call cancelled").length).toBeGreaterThan(0);
     });
 
-    it("Esc fecha e o foco volta ao botão que abriu", async () => {
+    it("Esc closes and the focus goes back to the button that opened it", async () => {
         const user = userEvent.setup();
         build();
-        const button = await screen.findByRole("button", { name: "Ver por quê (turno 1)" });
+        const button = await screen.findByRole("button", { name: "See why (turn 1)" });
         await user.click(button);
         await screen.findByRole("dialog");
 
@@ -262,47 +261,42 @@ describe("abrir o por quê a partir da conversa", () => {
 });
 
 describe("leitura e troca de conversa", () => {
-    it("falha ao reler a conversa mostra o erro no painel e Tentar de novo recarrega", async () => {
+    it("a failure to re-read the conversation shows the error in the panel and Try again reloads", async () => {
         const user = userEvent.setup();
         build();
-        const button = await screen.findByRole("button", { name: "Ver por quê (turno 1)" });
+        const button = await screen.findByRole("button", { name: "See why (turn 1)" });
 
-        readConversation1 = () => json(500, { code: "internal", message: "falha ao ler o histórico", details: null });
+        readConversation1 = () => json(500, { code: "internal", message: "could not read the history", details: null });
         await user.click(button);
 
-        const dialog = await screen.findByRole("dialog", { name: "Por quê do turno 1" });
-        expect(await within(dialog).findByText("Não consegui atualizar os dados deste turno")).toBeInTheDocument();
-        expect(within(dialog).getByText("Prazo de entrega")).toBeInTheDocument();
+        const dialog = await screen.findByRole("dialog", { name: "Why for turn 1" });
+        expect(await within(dialog).findByText("Could not refresh this turn's data")).toBeInTheDocument();
+        expect(within(dialog).getByText("Delivery deadline")).toBeInTheDocument();
 
         readConversation1 = () => json(200, historyConversation1());
-        await user.click(within(dialog).getByRole("button", { name: "Tentar de novo" }));
+        await user.click(within(dialog).getByRole("button", { name: "Try again" }));
 
         await waitFor(() =>
-            expect(within(screen.getByRole("dialog")).queryByText("Não consegui atualizar os dados deste turno")).not.toBeInTheDocument(),
+            expect(within(screen.getByRole("dialog")).queryByText("Could not refresh this turn's data")).not.toBeInTheDocument(),
         );
     });
 
-    it("o botão Fechar do painel fecha e devolve o foco ao botão que abriu", async () => {
+    it("the panel Close button closes and returns the focus to the button that opened it", async () => {
         const user = userEvent.setup();
         build();
-        const button = await screen.findByRole("button", { name: "Ver por quê (turno 1)" });
+        const button = await screen.findByRole("button", { name: "See why (turn 1)" });
         await user.click(button);
         const dialog = await screen.findByRole("dialog");
 
-        await user.click(within(dialog).getByRole("button", { name: "Fechar o painel do por quê" }));
+        await user.click(within(dialog).getByRole("button", { name: "Close the why panel" }));
 
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
         await waitFor(() => expect(button).toHaveFocus());
     });
 });
 
-describe("I18N-10: o por quê da conversa em en-US", () => {
-    afterEach(() => {
-        act(() => setLocale("pt-BR"));
-    });
-
-    it("o botão, o painel e o turno falho falam inglês", async () => {
-        setLocale("en-US");
+describe("why panel from the conversation", () => {
+    it("the button, the panel and the failed turn are translated", async () => {
         const user = userEvent.setup();
         build();
 
@@ -310,7 +304,7 @@ describe("I18N-10: o por quê da conversa em en-US", () => {
         await user.click(button);
 
         const dialog = await screen.findByRole("dialog", { name: "Why for turn 1" });
-        expect(within(dialog).getByText("Prazo de entrega")).toBeInTheDocument();
+        expect(within(dialog).getByText("Delivery deadline")).toBeInTheDocument();
         expect(within(dialog).getByText("Answered by Jev")).toBeInTheDocument();
         expect(within(dialog).getByText("consultar_base")).toBeInTheDocument();
         expect(within(dialog).getByText("Turn summary")).toBeInTheDocument();
@@ -319,20 +313,19 @@ describe("I18N-10: o por quê da conversa em en-US", () => {
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
         const row = screen.getByText("Turn #2 · Failed").closest("div") as HTMLElement;
-        expect(within(row).getByText("chamada ao LLM cancelada")).toBeInTheDocument();
+        expect(within(row).getByText("LLM call cancelled")).toBeInTheDocument();
         await user.click(within(row).getByRole("button", { name: "See why (turn 2)" }));
 
         const dialogTwo = await screen.findByRole("dialog", { name: "Why for turn 2" });
         expect(within(dialogTwo).getByText("No gate decided in this turn.")).toBeInTheDocument();
     });
 
-    it("erro de leitura e Tentar de novo aparecem em inglês", async () => {
-        setLocale("en-US");
+    it("the read error and Try again appear", async () => {
         const user = userEvent.setup();
         build();
         const button = await screen.findByRole("button", { name: "See why (turn 1)" });
 
-        readConversation1 = () => json(500, { code: "internal", message: "falha ao ler o histórico", details: null });
+        readConversation1 = () => json(500, { code: "internal", message: "could not read the history", details: null });
         await user.click(button);
 
         const dialog = await screen.findByRole("dialog", { name: "Why for turn 1" });

@@ -1,5 +1,5 @@
 
-import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -13,7 +13,6 @@ import {
     messageFailure,
 } from "./Operation";
 import { ApiError } from "../api/client";
-import { setLocale } from "../i18n";
 import { waitForModalFocus } from "../testing/modal";
 
 const HEALTH_OK = {
@@ -49,7 +48,7 @@ const LIST_TWO_PLUGINS = {
             kind: "quebrado",
             situation: "unavailable",
             message:
-                "o plugin deste tipo não respondeu ao handshake; verifique o programa declarado em `[plugins].integrations`",
+                "the plugin of this kind did not answer the handshake; check the program declared in `[plugins].integrations`",
         },
     ],
 };
@@ -75,7 +74,7 @@ function build(path = "/orgs/org_1/operacao") {
 function section(title: string): HTMLElement {
     const header = screen.getByRole("heading", { level: 2, name: title });
     const block = header.closest("section");
-    if (!block) throw new Error(`seção sem bloco: ${title}`);
+    if (!block) throw new Error(`section with no block: ${title}`);
     return block;
 }
 
@@ -90,155 +89,155 @@ function serverDefault(
         .install();
 }
 
-describe("formatação", () => {
-    it("tempo no ar em linguagem de operador", () => {
-        expect(formatUptime(30)).toBe("menos de 1 min");
+describe("formatting", () => {
+    it("uptime in operator language", () => {
+        expect(formatUptime(30)).toBe("less than 1 min");
         expect(formatUptime(300)).toBe("5 min");
-        expect(formatUptime(3_725)).toBe("1 h e 2 min");
-        expect(formatUptime(90_000)).toBe("1 dia e 1 h");
-        expect(formatUptime(2 * 86_400 + 7_200)).toBe("2 dias e 2 h");
+        expect(formatUptime(3_725)).toBe("1 h and 2 min");
+        expect(formatUptime(90_000)).toBe("1 day and 1 h");
+        expect(formatUptime(2 * 86_400 + 7_200)).toBe("2 days and 2 h");
     });
 
-    it("memória em KB, MB ou GB com vírgula brasileira", () => {
+    it("memory in KB, MB or GB with the locale separator", () => {
         expect(formatMemory(512 * 1024)).toBe("512 KB");
-        expect(formatMemory(1_572_864)).toBe("1,5 MB");
+        expect(formatMemory(1_572_864)).toBe("1.5 MB");
         expect(formatMemory(2 * 1024 ** 3)).toBe("2 GB");
     });
 
-    it("versão de banco zero quer dizer que não foi possível ler", () => {
-        expect(formatDatabaseVersion(0)).toBe("sem versão gravada ainda");
-        expect(formatDatabaseVersion(12)).toBe("esquema 12");
+    it("database version zero means it could not be read", () => {
+        expect(formatDatabaseVersion(0)).toBe("no version stored yet");
+        expect(formatDatabaseVersion(12)).toBe("schema 12");
     });
 
-    it("mensagens de erro em português, sem corpo cru", () => {
-        expect(messageFailure(new ApiError(403, "x", "cru"), "o plugin")).toMatch(/não alcança esta organização/);
-        expect(messageFailure(new ApiError(404, "x", "cru"), "o plugin")).toBe("Não encontrei o plugin.");
-        expect(messageFailure(new ApiError(500, "x", "cru"), "o plugin")).toMatch(/respondeu com erro \(500\)/);
-        expect(messageFailure(new ApiError(0, "rede", "cru"), "o plugin")).toMatch(/sem conexão|Confira se/);
+    it("error messages, without the raw body", () => {
+        expect(messageFailure(new ApiError(403, "x", "cru"), "the plugin")).toMatch(/does not reach this organization/);
+        expect(messageFailure(new ApiError(404, "x", "cru"), "the plugin")).toBe("Could not find the plugin.");
+        expect(messageFailure(new ApiError(500, "x", "cru"), "the plugin")).toMatch(/error \(500\)/);
+        expect(messageFailure(new ApiError(0, "rede", "cru"), "the plugin")).toMatch(/Could not reach the instance/);
     });
 });
 
-describe("Operacao: saúde e métricas", () => {
-    it("mostra o servidor no ar, o tempo no ar, as filas e os recursos", async () => {
+describe("Operation: health and metrics", () => {
+    it("shows the server up, the uptime, the queues and the resources", async () => {
         serverDefault();
 
         build();
 
-        expect(await screen.findByRole("heading", { level: 1, name: "Saúde da instância" })).toBeInTheDocument();
+        expect(await screen.findByRole("heading", { level: 1, name: "Instance health" })).toBeInTheDocument();
         const server = await waitFor(() => {
-            const block = section("Servidor");
-            expect(within(block).getByText("No ar, com os bancos respondendo")).toBeInTheDocument();
+            const block = section("Server");
+            expect(within(block).getByText("Up, with the databases responding")).toBeInTheDocument();
             return block;
         });
         expect(within(server).getByText("0.9.1")).toBeInTheDocument();
-        expect(within(server).getByText("1 dia e 1 h")).toBeInTheDocument();
-        expect(within(server).getByText("esquema 12")).toBeInTheDocument();
+        expect(within(server).getByText("1 day and 1 h")).toBeInTheDocument();
+        expect(within(server).getByText("schema 12")).toBeInTheDocument();
 
-        const queues = section("Filas e recursos");
-        expect(within(queues).getByText("Turnos esperando na fila")).toBeInTheDocument();
+        const queues = section("Queues and resources");
+        expect(within(queues).getByText("Turns waiting in the queue")).toBeInTheDocument();
         expect(within(queues).getByText("4")).toBeInTheDocument();
         expect(within(queues).getByText("64 MB")).toBeInTheDocument();
-        expect(within(queues).getByText("15 · com erro: 1")).toBeInTheDocument();
-        expect(within(queues).getByText("4.800")).toBeInTheDocument();
+        expect(within(queues).getByText("15 · with errors: 1")).toBeInTheDocument();
+        expect(within(queues).getByText("4,800")).toBeInTheDocument();
     });
 
-    it("saúde 503 com corpo aparece como no ar, com um banco sem resposta", async () => {
+    it("a 503 health with a body appears as up, with one database not answering", async () => {
         serverDefault({ status: 503, body: { ...HEALTH_OK, status: "degraded" } });
 
         build();
 
-        expect(await screen.findByText("No ar, mas um dos bancos não respondeu")).toBeInTheDocument();
-        expect(within(section("Servidor")).getByText("0.9.1")).toBeInTheDocument();
+        expect(await screen.findByText("Up, but one of the databases did not respond")).toBeInTheDocument();
+        expect(within(section("Server")).getByText("0.9.1")).toBeInTheDocument();
     });
 
-    it("erro no servidor mostra 'Tentar de novo' e não derruba as métricas", async () => {
-        serverDefault({ status: 500, body: { code: "interno", message: "failure" } });
+    it("a server error shows 'Try again' and does not take the metrics down", async () => {
+        serverDefault({ status: 500, body: { code: "internal", message: "failure" } });
 
         build();
 
         const block = await waitFor(() => {
-            const b = section("Servidor");
-            expect(within(b).getByText("Não consegui ler o estado do servidor")).toBeInTheDocument();
+            const b = section("Server");
+            expect(within(b).getByText("Could not read the server state")).toBeInTheDocument();
             return b;
         });
-        expect(within(block).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
-        expect(within(section("Filas e recursos")).getByText("Turnos esperando na fila")).toBeInTheDocument();
+        expect(within(block).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+        expect(within(section("Queues and resources")).getByText("Turns waiting in the queue")).toBeInTheDocument();
     });
 
-    it("'Tentar de novo' refaz a consulta da seção com erro", async () => {
+    it("'Try again' repeats the request of the section with an error", async () => {
         const server = new FakeServer()
-            .respond("GET", "/healthz", apiError(500, "interno", "failure"))
+            .respond("GET", "/healthz", apiError(500, "internal", "failure"))
             .respond("GET", "/metrics", { status: 200, text: METRICS })
             .respond("GET", "/manifests", { status: 200, body: { items: [] } })
             .install();
         build();
 
         const block = await waitFor(() => {
-            const b = section("Servidor");
-            expect(within(b).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+            const b = section("Server");
+            expect(within(b).getByRole("button", { name: "Try again" })).toBeInTheDocument();
             return b;
         });
         const before = server.callsFor("GET", "/healthz").length;
-        await userEvent.click(within(block).getByRole("button", { name: "Tentar de novo" }));
+        await userEvent.click(within(block).getByRole("button", { name: "Try again" }));
 
         await waitFor(() => expect(server.callsFor("GET", "/healthz").length).toBeGreaterThan(before));
     });
 
-    it("métricas sem nenhum valor conhecido mostram 'não informado', sem zero inventado", async () => {
+    it("metrics with no known value show 'not reported', with no invented zero", async () => {
         new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", { status: 200, text: "# só comentário\n" })
+            .respond("GET", "/metrics", { status: 200, text: "# only a comment\n" })
             .respond("GET", "/manifests", { status: 200, body: { items: [] } })
             .install();
 
         build();
 
         const queues = await waitFor(() => {
-            const b = section("Filas e recursos");
-            expect(within(b).getAllByText("não informado").length).toBeGreaterThan(0);
+            const b = section("Queues and resources");
+            expect(within(b).getAllByText("not reported").length).toBeGreaterThan(0);
             return b;
         });
         expect(within(queues).queryByText("0")).toBeNull();
     });
 
-    it("erro nas métricas mostra 'Tentar de novo' e segue com a saúde", async () => {
+    it("a metrics error shows 'Try again' and goes on with the health", async () => {
         new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", apiError(500, "interno", "failure"))
+            .respond("GET", "/metrics", apiError(500, "internal", "failure"))
             .respond("GET", "/manifests", { status: 200, body: { items: [] } })
             .install();
 
         build();
 
         const queues = await waitFor(() => {
-            const b = section("Filas e recursos");
-            expect(within(b).getByText("Não consegui ler as métricas")).toBeInTheDocument();
+            const b = section("Queues and resources");
+            expect(within(b).getByText("Could not read the metrics")).toBeInTheDocument();
             return b;
         });
-        expect(within(queues).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
-        expect(within(section("Servidor")).getByText("No ar, com os bancos respondendo")).toBeInTheDocument();
+        expect(within(queues).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+        expect(within(section("Server")).getByText("Up, with the databases responding")).toBeInTheDocument();
     });
 
-    it("o botão Atualizar refaz as consultas", async () => {
+    it("the Refresh button repeats the requests", async () => {
         const server = serverDefault();
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
         const before = server.callsFor("GET", "/healthz").length;
 
-        await userEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+        await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
 
         await waitFor(() => expect(server.callsFor("GET", "/healthz").length).toBeGreaterThan(before));
         expect(server.callsFor("GET", "/metrics").length).toBeGreaterThanOrEqual(2);
         expect(server.callsFor("GET", "/manifests").length).toBeGreaterThanOrEqual(2);
     });
 
-    it("atualiza sozinha a cada 15 s, e não quando a aba está escondida", async () => {
+    it("updates alone every 15 s, and not when the tab is hidden", async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
         try {
             expect(REFRESH_INTERVAL_MS).toBe(15_000);
             const server = serverDefault();
             build();
-            await screen.findByText("No ar, com os bancos respondendo");
+            await screen.findByText("Up, with the databases responding");
             const start = server.callsFor("GET", "/healthz").length;
 
             let visible = "hidden";
@@ -263,50 +262,50 @@ describe("Operacao: saúde e métricas", () => {
     });
 });
 
-describe("Operacao: lista de plugins declarados (HR-48c)", () => {
-    it("mostra a lista: o plugin no ar com botão de detalhe, e o indisponível marcado sem botão", async () => {
+describe("Operation: list of declared plugins (HR-48c)", () => {
+    it("shows the list: the plugin up with a detail button, and the unavailable one flagged without a button", async () => {
         serverDefault(undefined, { status: 200, body: LIST_TWO_PLUGINS });
         build();
 
-        const list = await screen.findByRole("list", { name: "Plugins declarados" });
+        const list = await screen.findByRole("list", { name: "Declared plugins" });
         const items = within(list).getAllByRole("listitem");
         expect(items).toHaveLength(2);
 
         const eco = items[0] as HTMLElement;
         expect(within(eco).getByText("Plugin Eco")).toBeInTheDocument();
-        expect(within(eco).getByText("No ar")).toBeInTheDocument();
-        expect(within(eco).getByText(/versão 0\.1\.0/)).toBeInTheDocument();
-        expect(within(eco).getByRole("button", { name: "Ver detalhes do plugin eco" })).toBeInTheDocument();
+        expect(within(eco).getByText("Up")).toBeInTheDocument();
+        expect(within(eco).getByText(/version 0\.1\.0/)).toBeInTheDocument();
+        expect(within(eco).getByRole("button", { name: "See details of plugin eco" })).toBeInTheDocument();
 
         const quebrado = items[1] as HTMLElement;
-        expect(within(quebrado).getByText("Indisponível")).toBeInTheDocument();
-        expect(within(quebrado).getByText(/não respondeu ao handshake/)).toBeInTheDocument();
+        expect(within(quebrado).getByText("Unavailable")).toBeInTheDocument();
+        expect(within(quebrado).getByText(/did not answer the handshake/)).toBeInTheDocument();
         expect(quebrado.textContent).toContain("[plugins].integrations");
         expect(quebrado.textContent).not.toContain("`");
         expect(within(quebrado).queryByRole("button")).toBeNull();
     });
 
-    it("lista vazia mostra a explicação de como declarar, sem tratar como erro", async () => {
+    it("an empty list shows the explanation of how to declare, without treating it as an error", async () => {
         serverDefault(undefined, { status: 200, body: { items: [] } });
         build();
 
         expect(
-            await screen.findByText(/Nenhum plugin declarado nesta instância/),
+            await screen.findByText(/No plugin declared in this instance/),
         ).toBeInTheDocument();
         expect(screen.getByText("[plugins].integrations")).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     });
 
-    it("enquanto a lista carrega, avisa que a primeira consulta pode demorar", async () => {
+    it("while the list loads, warns that the first request can take a while", async () => {
         serverDefault(undefined, { status: 200, body: LIST_TWO_PLUGINS });
         build();
 
-        expect(screen.getByText(/Consultando plugins/)).toBeInTheDocument();
-        await screen.findByRole("list", { name: "Plugins declarados" });
-        expect(screen.queryByText(/Consultando plugins/)).toBeNull();
+        expect(screen.getByText(/Checking plugins/)).toBeInTheDocument();
+        await screen.findByRole("list", { name: "Declared plugins" });
+        expect(screen.queryByText(/Checking plugins/)).toBeNull();
     });
 
-    it("erro 403 na lista explica o token e 'Tentar de novo' recupera a lista", async () => {
+    it("erro 403 na lista explica o token e 'Try again' recupera a lista", async () => {
         let calls = 0;
         new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
@@ -314,35 +313,35 @@ describe("Operacao: lista de plugins declarados (HR-48c)", () => {
             .respond("GET", "/manifests", () => {
                 calls += 1;
                 return calls === 1
-                    ? apiError(403, "forbidden", "outra org")
+                    ? apiError(403, "forbidden", "another org")
                     : { status: 200, body: LIST_TWO_PLUGINS };
             })
             .install();
         build();
 
         const block = await waitFor(() => {
-            const b = section("Plugins declarados");
-            expect(within(b).getByText("Não consegui ler a lista de plugins")).toBeInTheDocument();
+            const b = section("Declared plugins");
+            expect(within(b).getByText("Could not read the plugin list")).toBeInTheDocument();
             return b;
         });
-        expect(within(block).getByText(/não alcança esta organização/)).toBeInTheDocument();
+        expect(within(block).getByText(/does not reach this organization/)).toBeInTheDocument();
 
-        await userEvent.click(within(block).getByRole("button", { name: "Tentar de novo" }));
+        await userEvent.click(within(block).getByRole("button", { name: "Try again" }));
 
-        expect(await screen.findByRole("button", { name: "Ver detalhes do plugin eco" })).toBeInTheDocument();
-        expect(screen.queryByText("Não consegui ler a lista de plugins")).toBeNull();
+        expect(await screen.findByRole("button", { name: "See details of plugin eco" })).toBeInTheDocument();
+        expect(screen.queryByText("Could not read the plugin list")).toBeNull();
     });
 
-    it("erro na lista não derruba a saúde nem as métricas", async () => {
-        serverDefault(undefined, apiError(500, "interno", "failure"));
+    it("a list error takes neither the health nor the metrics down", async () => {
+        serverDefault(undefined, apiError(500, "internal", "failure"));
         build();
 
-        await screen.findByText("No ar, com os bancos respondendo");
-        expect(within(section("Filas e recursos")).getByText("Turnos esperando na fila")).toBeInTheDocument();
-        expect(within(section("Plugins declarados")).getByText("Não consegui ler a lista de plugins")).toBeInTheDocument();
+        await screen.findByText("Up, with the databases responding");
+        expect(within(section("Queues and resources")).getByText("Turns waiting in the queue")).toBeInTheDocument();
+        expect(within(section("Declared plugins")).getByText("Could not read the plugin list")).toBeInTheDocument();
     });
 
-    it("o detalhe abre pela linha da lista e mostra nome, versão e a contagem de campos", async () => {
+    it("the detail opens from the list row and shows name, version and the field count", async () => {
         const server = new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
             .respond("GET", "/metrics", { status: 200, text: METRICS })
@@ -351,10 +350,10 @@ describe("Operacao: lista de plugins declarados (HR-48c)", () => {
             .install();
         build();
 
-        await userEvent.click(await screen.findByRole("button", { name: "Ver detalhes do plugin eco" }));
+        await userEvent.click(await screen.findByRole("button", { name: "See details of plugin eco" }));
 
         const detail = await waitFor(() => {
-            const block = document.querySelector('dl[aria-label="Detalhes do plugin eco"]');
+            const block = document.querySelector('dl[aria-label="Details of plugin eco"]');
             expect(block).not.toBeNull();
             return block as HTMLElement;
         });
@@ -364,41 +363,41 @@ describe("Operacao: lista de plugins declarados (HR-48c)", () => {
         expect(within(detail).getByText("1")).toBeInTheDocument();
         expect(server.callsFor("GET", "/manifests/eco")).toHaveLength(1);
         expect(
-            screen.getByRole("button", { name: "Ver detalhes do plugin eco" }),
+            screen.getByRole("button", { name: "See details of plugin eco" }),
         ).toHaveAttribute("aria-pressed", "true");
     });
 
-    it("plugin que não responde no detalhe (503) explica e oferece 'Tentar de novo'", async () => {
+    it("a plugin that does not answer in the detail (503) explains and offers 'Try again'", async () => {
         new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
             .respond("GET", "/metrics", { status: 200, text: METRICS })
-            .respond("GET", "/admin/v1/orgs/org_1/manifests/eco", apiError(503, "manifest_unavailable", "sem resposta"))
+            .respond("GET", "/admin/v1/orgs/org_1/manifests/eco", apiError(503, "manifest_unavailable", "no answer"))
             .respond("GET", "/manifests", { status: 200, body: LIST_TWO_PLUGINS })
             .install();
         build();
 
-        await userEvent.click(await screen.findByRole("button", { name: "Ver detalhes do plugin eco" }));
+        await userEvent.click(await screen.findByRole("button", { name: "See details of plugin eco" }));
 
         expect(
-            await screen.findByText("O plugin está declarado, mas não respondeu ao teste de conexão."),
+            await screen.findByText("The plugin is declared, but it did not answer the connection test."),
         ).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     });
 });
 
-describe("Operacao: exportar e importar a organização (HR-48e-2)", () => {
-    it("a tela de operação mostra a seção, e a atualização automática não baixa nem envia nada", async () => {
+describe("Operation: export and import the organization (HR-48e-2)", () => {
+    it("the operation screen shows the section, and the automatic refresh downloads and sends nothing", async () => {
         const server = serverDefault(undefined, { status: 200, body: { items: [] } });
         build();
 
-        expect(await screen.findByRole("heading", { level: 2, name: "Exportar e importar a organização" })).toBeInTheDocument();
-        await screen.findByText("No ar, com os bancos respondendo");
+        expect(await screen.findByRole("heading", { level: 2, name: "Export and import the organization" })).toBeInTheDocument();
+        await screen.findByText("Up, with the databases responding");
         expect(server.callsFor("GET", "/backup")).toHaveLength(0);
         expect(server.callsFor("POST", "/backup/import")).toHaveLength(0);
     });
 });
 
-describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
+describe("Operation: cluster, map reload (HR-48f)", () => {
     const MAP_UNIQUE = {
         mode: "instancia_unica",
         instance_id: "",
@@ -462,7 +461,7 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
     }
 
     async function openConfirmation(): Promise<HTMLElement> {
-        await userEvent.click(within(section("Cluster")).getByRole("button", { name: "Recarregar mapa do cluster" }));
+        await userEvent.click(within(section("Cluster")).getByRole("button", { name: "Reload cluster map" }));
         const dialog = await screen.findByRole("dialog");
         await waitForModalFocus();
         return dialog;
@@ -470,168 +469,168 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
 
     async function confirmReload() {
         const dialog = await openConfirmation();
-        await userEvent.click(within(dialog).getByRole("button", { name: "Recarregar agora" }));
+        await userEvent.click(within(dialog).getByRole("button", { name: "Reload now" }));
     }
 
-    it("a seção aparece, e o botão só abre a confirmação: nada é enviado antes de confirmar", async () => {
+    it("the section appears, and the button only opens the confirmation: nothing is sent before confirming", async () => {
         const server = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
 
         const dialog = await openConfirmation();
 
-        expect(within(dialog).getByText(/relê o arquivo de cluster/i)).toBeInTheDocument();
+        expect(within(dialog).getByText(/re-reads this installation's cluster file/i)).toBeInTheDocument();
         expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
     });
 
-    it("cancelar a confirmação não envia nada", async () => {
+    it("canceling the confirmation sends nothing", async () => {
         const server = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
         const dialog = await openConfirmation();
 
-        await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+        await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
         expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
-        expect(screen.getByText(/Nenhuma recarga feita nesta sessão ainda/)).toBeInTheDocument();
+        expect(screen.getByText(/No reload made in this session yet/)).toBeInTheDocument();
     });
 
-    it("200 com mudança: mostra o que mudou, a impressão digital completa no title e as orgs que trocaram", async () => {
+    it("200 with a change: shows what changed, the full fingerprint in the title and the orgs that swapped", async () => {
         const server = serverWithReload({ status: 200, body: REPORT_WITH_CHANGE });
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
 
         await confirmReload();
 
         const block = await waitFor(() => {
             const b = section("Cluster");
-            expect(within(b).getByText("Mapa recarregado: houve mudança")).toBeInTheDocument();
+            expect(within(b).getByText("Map reloaded: there were changes")).toBeInTheDocument();
             return b;
         });
         expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(1);
         expect(within(block).getByText("1111aaaa2222…")).toHaveAttribute("title", "1111aaaa2222bbbb3333");
         expect(within(block).getByText("9999cccc8888…")).toHaveAttribute("title", "9999cccc8888dddd7777");
-        const table = within(block).getByRole("table", { name: "Mapa antes e depois da recarga" });
-        expect(within(table).getByRole("rowheader", { name: "Modo" }).closest("tr")).toHaveTextContent("Instância únicaCluster");
-        const orgs = within(block).getByRole("list", { name: "Orgs que trocaram de instância" });
-        expect(within(orgs).getByText("org_2: de sem destino para b")).toBeInTheDocument();
-        expect(within(orgs).getByText("org_1: de a para b")).toBeInTheDocument();
-        expect(within(block).getByText(/Instâncias removidas:/).textContent).toContain("c");
+        const table = within(block).getByRole("table", { name: "Map before and after the reload" });
+        expect(within(table).getByRole("rowheader", { name: "Mode" }).closest("tr")).toHaveTextContent("Single instanceCluster");
+        const orgs = within(block).getByRole("list", { name: "Orgs that changed instance" });
+        expect(within(orgs).getByText("org_2: from no destination to b")).toBeInTheDocument();
+        expect(within(orgs).getByText("org_1: from a to b")).toBeInTheDocument();
+        expect(within(block).getByText(/Instances removed:/).textContent).toContain("c");
     });
 
-    it("sem segredo na tela: aparece só 'configurado' ou 'não configurado'", async () => {
+    it("with no secret on screen: only 'configured' or 'not configured' appears", async () => {
         serverWithReload({ status: 200, body: REPORT_WITH_CHANGE });
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
 
         await confirmReload();
 
-        await waitFor(() => expect(within(section("Cluster")).getByText("configurado")).toBeInTheDocument());
+        await waitFor(() => expect(within(section("Cluster")).getByText("configured")).toBeInTheDocument());
         expect(document.body.textContent).not.toMatch(/segredo_configurado/);
         expect(document.body.textContent).not.toMatch(/internal:8080/);
     });
 
-    it("200 sem mudança: diz que nada mudou e que o conteúdo já estava em uso", async () => {
+    it("200 with no change: says nothing changed and the content was already in use", async () => {
         serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
 
         await confirmReload();
 
         const block = await waitFor(() => {
             const b = section("Cluster");
-            expect(within(b).getByText("Mapa recarregado: nada mudou")).toBeInTheDocument();
+            expect(within(b).getByText("Map reloaded: nothing changed")).toBeInTheDocument();
             return b;
         });
-        expect(within(block).getByText("O arquivo tem o mesmo conteúdo do mapa que já estava em uso.")).toBeInTheDocument();
-        expect(within(block).getByText("Nenhuma org trocou de instância.")).toBeInTheDocument();
+        expect(within(block).getByText("The file has the same content as the map that was already in use.")).toBeInTheDocument();
+        expect(within(block).getByText("No org changed instance.")).toBeInTheDocument();
     });
 
-    it("modo instância única aparece como situação normal, não como erro", async () => {
+    it("single instance mode appears as a normal situation, not as an error", async () => {
         serverWithReload({ status: 200, body: REPORT_SINGLE_INSTANCE });
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
 
         await confirmReload();
 
         const block = await waitFor(() => {
             const b = section("Cluster");
-            expect(within(b).getByText(/modo instância única/)).toBeInTheDocument();
+            expect(within(b).getByText(/runs in single instance mode/)).toBeInTheDocument();
             return b;
         });
-        expect(within(block).getByText(/Não é erro/)).toBeInTheDocument();
+        expect(within(block).getByText(/This is not an error/)).toBeInTheDocument();
         expect(within(block).queryByRole("alert")).toBeNull();
     });
 
-    it("400 cluster_invalido: lista os problemas, diz que o mapa anterior segue, e mostra o arquivo", async () => {
+    it("400 invalid_cluster: lists the problems, says the previous map stays, and shows the file", async () => {
         serverWithReload(
-            apiError(400, "invalid_cluster", "cluster.toml inválido: instância 'b' sem endereço", {
+            apiError(400, "invalid_cluster", "invalid cluster.toml: instance 'b' has no address", {
                 file: "/etc/poph/cluster.toml",
-                problems: ["instância 'b' sem endereço", "org 'org_9' aponta para instância inexistente"],
+                problems: ["instance 'b' has no address", "'org_9' points to an instance that does not exist"],
             }),
         );
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
 
         await confirmReload();
 
         const block = await waitFor(() => {
             const b = section("Cluster");
-            expect(within(b).getByText("O arquivo de cluster tem erros")).toBeInTheDocument();
+            expect(within(b).getByText("The cluster file has errors")).toBeInTheDocument();
             return b;
         });
-        expect(within(block).getByText(/Nada mudou: a instância segue com o mapa que já estava em uso/)).toBeInTheDocument();
-        expect(within(block).getByText("Arquivo: /etc/poph/cluster.toml")).toBeInTheDocument();
-        const list = within(block).getByRole("list", { name: "Problemas encontrados no arquivo de cluster" });
+        expect(within(block).getByText(/Nothing changed: the instance keeps the map that was already in use/)).toBeInTheDocument();
+        expect(within(block).getByText("File: /etc/poph/cluster.toml")).toBeInTheDocument();
+        const list = within(block).getByRole("list", { name: "Problems found in the cluster file" });
         expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-        expect(within(list).getByText("org 'org_9' aponta para instância inexistente")).toBeInTheDocument();
+        expect(within(list).getByText("'org_9' points to an instance that does not exist")).toBeInTheDocument();
     });
 
-    it("400 depois de uma recarga que deu certo: mantém o último resultado, marcado como anterior", async () => {
+    it("400 after a reload that worked: keeps the last result, marked as previous", async () => {
         let calls = 0;
         serverWithReload(() => {
             calls += 1;
             return calls === 1
                 ? { status: 200, body: REPORT_WITH_CHANGE }
-                : apiError(400, "invalid_cluster", "cluster.toml inválido", { file: "/x/cluster.toml", problems: ["linha 3: erro"] });
+                : apiError(400, "invalid_cluster", "invalid cluster.toml", { file: "/x/cluster.toml", problems: ["line 3: error"] });
         });
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
         await confirmReload();
-        await waitFor(() => expect(within(section("Cluster")).getByText("Resultado da recarga")).toBeInTheDocument());
+        await waitFor(() => expect(within(section("Cluster")).getByText("Reload result")).toBeInTheDocument());
 
         await confirmReload();
 
         const block = await waitFor(() => {
             const b = section("Cluster");
-            expect(within(b).getByText("O arquivo de cluster tem erros")).toBeInTheDocument();
+            expect(within(b).getByText("The cluster file has errors")).toBeInTheDocument();
             return b;
         });
-        expect(within(block).getByText("Última recarga que deu certo nesta sessão")).toBeInTheDocument();
-        expect(within(block).getByText("Mapa recarregado: houve mudança")).toBeInTheDocument();
+        expect(within(block).getByText("Last successful reload in this session")).toBeInTheDocument();
+        expect(within(block).getByText("Map reloaded: there were changes")).toBeInTheDocument();
     });
 
-    it("403: diz que a ação exige token global, em vez de erro genérico", async () => {
-        serverWithReload(apiError(403, "forbidden", "token de org não pode esta ação"));
+    it("403: says the action requires a global token, instead of a generic error", async () => {
+        serverWithReload(apiError(403, "forbidden", "an org token cannot do this action"));
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
 
         await confirmReload();
 
         const block = await waitFor(() => {
             const b = section("Cluster");
-            expect(within(b).getByText("Esta ação exige token global")).toBeInTheDocument();
+            expect(within(b).getByText("This action requires a global token")).toBeInTheDocument();
             return b;
         });
-        expect(within(block).getByText(/o token de uma organização não alcança/)).toBeInTheDocument();
+        expect(within(block).getByText(/an organization token does not reach this action/)).toBeInTheDocument();
     });
 
-    it("enquanto a recarga roda, o botão fica bloqueado e um segundo clique não envia outro pedido", async () => {
+    it("while the reload runs, the button stays locked and a second click sends no other request", async () => {
         const server = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
         const fetchFake = fetch as unknown as Mock;
         const original = fetchFake.getMockImplementation();
-        if (!original) throw new Error("fetch falso sem implementação");
+        if (!original) throw new Error("fake fetch with no implementation");
         let release: () => void = () => undefined;
         const hold = new Promise<void>((resolver) => {
             release = resolver;
@@ -641,209 +640,50 @@ describe("Operacao: cluster, recarga do mapa (HR-48f)", () => {
             return original(input, init);
         });
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
 
         await confirmReload();
 
         const button = await waitFor(() => {
-            const b = within(section("Cluster")).getByRole("button", { name: /Recarregar mapa do cluster/ });
+            const b = within(section("Cluster")).getByRole("button", { name: /Reload cluster map/ });
             expect(b).toBeDisabled();
             return b;
         });
         await userEvent.click(button);
-        expect(within(section("Cluster")).getByText("Recarregando o mapa…")).toBeInTheDocument();
+        expect(within(section("Cluster")).getByText("Reloading the map…")).toBeInTheDocument();
         expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
 
         release();
 
-        await waitFor(() => expect(within(section("Cluster")).getByText("Mapa recarregado: nada mudou")).toBeInTheDocument());
+        await waitFor(() => expect(within(section("Cluster")).getByText("Map reloaded: nothing changed")).toBeInTheDocument());
         expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(1);
-        expect(within(section("Cluster")).getByRole("button", { name: /Recarregar mapa do cluster/ })).toBeEnabled();
+        expect(within(section("Cluster")).getByRole("button", { name: /Reload cluster map/ })).toBeEnabled();
     });
 
-    it("falha de rede não quebra a tela: avisa que não sabe se foi aplicada e oferece 'Tentar de novo'", async () => {
+    it("a network failure does not break the screen: warns it does not know whether it was applied and offers 'Try again'", async () => {
         const server = serverWithReload({ status: 200, body: REPORT_NO_CHANGE });
         const fetchFake = fetch as unknown as Mock;
         const original = fetchFake.getMockImplementation();
-        if (!original) throw new Error("fetch falso sem implementação");
+        if (!original) throw new Error("fake fetch with no implementation");
         fetchFake.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
             if ((init?.method ?? "GET").toUpperCase() === "POST") throw new TypeError("Failed to fetch");
             return original(input, init);
         });
         build();
-        await screen.findByText("No ar, com os bancos respondendo");
+        await screen.findByText("Up, with the databases responding");
 
         await confirmReload();
 
         const block = await waitFor(() => {
             const b = section("Cluster");
-            expect(within(b).getByText("Não consegui recarregar o mapa")).toBeInTheDocument();
+            expect(within(b).getByText("Could not reload the map")).toBeInTheDocument();
             return b;
         });
-        expect(within(block).getByText(/não sei se a recarga chegou a ser aplicada/)).toBeInTheDocument();
-        expect(within(section("Servidor")).getByText("No ar, com os bancos respondendo")).toBeInTheDocument();
+        expect(within(block).getByText(/do not know whether the reload was applied/)).toBeInTheDocument();
+        expect(within(section("Server")).getByText("Up, with the databases responding")).toBeInTheDocument();
 
-        await userEvent.click(within(block).getByRole("button", { name: "Tentar de novo" }));
+        await userEvent.click(within(block).getByRole("button", { name: "Try again" }));
         expect(await screen.findByRole("dialog")).toBeInTheDocument();
         expect(server.callsFor("POST", "/admin/v1/cluster/reload")).toHaveLength(0);
-    });
-});
-
-describe("Operacao em en-US", () => {
-    afterEach(() => setLocale("pt-BR"));
-
-    it("formatações e mensagens de erro acompanham o idioma", () => {
-        setLocale("en-US");
-        expect(formatUptime(30)).toBe("less than 1 min");
-        expect(formatUptime(300)).toBe("5 min");
-        expect(formatUptime(3_725)).toBe("1 h and 2 min");
-        expect(formatUptime(90_000)).toBe("1 day and 1 h");
-        expect(formatMemory(1_572_864)).toBe("1.5 MB");
-        expect(formatDatabaseVersion(0)).toBe("no version stored yet");
-        expect(formatDatabaseVersion(12)).toBe("schema 12");
-        expect(messageFailure(new ApiError(404, "x", "cru"), "the plugin")).toBe("Could not find the plugin.");
-        expect(messageFailure(new ApiError(403, "x", "cru"), "the plugin")).toMatch(
-            /does not reach this organization/,
-        );
-        expect(messageFailure(new ApiError(500, "x", "cru"), "the plugin")).toMatch(/error \(500\)/);
-    });
-
-    it("tela traduzida: título, seções, situação, métricas e números no formato inglês", async () => {
-        setLocale("en-US");
-        serverDefault();
-        build();
-
-        expect(await screen.findByRole("heading", { level: 1, name: "Instance health" })).toBeInTheDocument();
-        const server = await waitFor(() => {
-            const block = section("Server");
-            expect(within(block).getByText("Up, with the databases responding")).toBeInTheDocument();
-            return block;
-        });
-        expect(within(server).getByText("1 day and 1 h")).toBeInTheDocument();
-        expect(within(server).getByText("schema 12")).toBeInTheDocument();
-        expect(within(server).getByText("Conversations database")).toBeInTheDocument();
-
-        const queues = section("Queues and resources");
-        expect(within(queues).getByText("Turns waiting in the queue")).toBeInTheDocument();
-        expect(within(queues).getByText("64 MB")).toBeInTheDocument();
-        expect(within(queues).getByText("15 · with errors: 1")).toBeInTheDocument();
-        expect(within(queues).getByText("4,800")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
-    });
-
-    it("troca o idioma da tela aberta sem recarregar", async () => {
-        serverDefault();
-        build();
-
-        expect(await screen.findByRole("heading", { level: 1, name: "Saúde da instância" })).toBeInTheDocument();
-
-        setLocale("en-US");
-
-        expect(await screen.findByRole("heading", { level: 1, name: "Instance health" })).toBeInTheDocument();
-        expect(screen.getByText("Up, with the databases responding")).toBeInTheDocument();
-        expect(screen.getByRole("heading", { level: 2, name: "Declared plugins" })).toBeInTheDocument();
-    });
-
-    it("erro de seção em inglês, com o botão de tentar de novo", async () => {
-        setLocale("en-US");
-        serverDefault({ status: 500, body: { code: "interno", message: "failure" } });
-        build();
-
-        const block = await waitFor(() => {
-            const b = section("Server");
-            expect(within(b).getByText("Could not read the server state")).toBeInTheDocument();
-            return b;
-        });
-        expect(within(block).getByRole("button", { name: "Try again" })).toBeInTheDocument();
-        expect(within(block).getByText(/The instance answered with an error \(500\)/)).toBeInTheDocument();
-    });
-
-    it("lista de plugins e detalhe em inglês", async () => {
-        setLocale("en-US");
-        new FakeServer()
-            .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", { status: 200, text: METRICS })
-            .respond("GET", "/admin/v1/orgs/org_1/manifests/eco", { status: 200, body: MANIFEST_ECHO })
-            .respond("GET", "/manifests", { status: 200, body: LIST_TWO_PLUGINS })
-            .install();
-        build();
-
-        const list = await screen.findByRole("list", { name: "Declared plugins" });
-        const items = within(list).getAllByRole("listitem");
-        expect(within(items[0] as HTMLElement).getByText("Up")).toBeInTheDocument();
-        expect(within(items[0] as HTMLElement).getByText(/version 0\.1\.0/)).toBeInTheDocument();
-        expect(within(items[1] as HTMLElement).getByText("Unavailable")).toBeInTheDocument();
-
-        await userEvent.click(screen.getByRole("button", { name: "See details of plugin eco" }));
-
-        const detail = await waitFor(() => {
-            const block = document.querySelector('dl[aria-label="Details of plugin eco"]');
-            expect(block).not.toBeNull();
-            return block as HTMLElement;
-        });
-        expect(within(detail).getByText("Plugin Eco")).toBeInTheDocument();
-        expect(within(detail).getByText("Configuration fields")).toBeInTheDocument();
-        expect(within(detail).getByText("Secret fields")).toBeInTheDocument();
-    });
-
-    it("cluster em inglês: confirmação, relatório e orgs que trocaram", async () => {
-        setLocale("en-US");
-        const uniqueMap = {
-            mode: "instancia_unica",
-            instance_id: "",
-            default_instance: null,
-            secret_configured: false,
-            instances: [],
-            orgs: {},
-        };
-        const mapTwo = {
-            mode: "cluster",
-            instance_id: "a",
-            default_instance: "a",
-            secret_configured: true,
-            instances: [
-                { id: "a", local: true },
-                { id: "b", local: false },
-            ],
-            orgs: { org_1: "b" },
-        };
-        const report = {
-            changed: true,
-            fingerprint_before: "1111aaaa2222bbbb",
-            fingerprint_after: "9999cccc8888dddd",
-            before: uniqueMap,
-            after: mapTwo,
-            orgs_that_swapped: [{ org: "org_1", from: null, to: "b" }],
-            instances_added: ["b"],
-            instances_removed: [],
-        };
-        new FakeServer()
-            .respond("GET", "/healthz", { status: 200, body: HEALTH_OK })
-            .respond("GET", "/metrics", { status: 200, text: METRICS })
-            .respond("GET", "/manifests", { status: 200, body: { items: [] } })
-            .respond("POST", "/admin/v1/cluster/reload", { status: 200, body: report })
-            .install();
-        build();
-        await screen.findByText("Up, with the databases responding");
-
-        await userEvent.click(within(section("Cluster")).getByRole("button", { name: "Reload cluster map" }));
-        const dialog = await screen.findByRole("dialog");
-        await waitForModalFocus();
-        expect(within(dialog).getByText("Reload the cluster map?")).toBeInTheDocument();
-
-        await userEvent.click(within(dialog).getByRole("button", { name: "Reload now" }));
-
-        const block = await waitFor(() => {
-            const b = section("Cluster");
-            expect(within(b).getByText("Map reloaded: there were changes")).toBeInTheDocument();
-            return b;
-        });
-        const table = within(block).getByRole("table", { name: "Map before and after the reload" });
-        expect(within(table).getByRole("rowheader", { name: "Mode" }).closest("tr")).toHaveTextContent(
-            "Single instanceCluster",
-        );
-        const orgs = within(block).getByRole("list", { name: "Orgs that changed instance" });
-        expect(within(orgs).getByText("org_1: from no destination to b")).toBeInTheDocument();
-        expect(within(block).getByText("Instances added: b.")).toBeInTheDocument();
     });
 });

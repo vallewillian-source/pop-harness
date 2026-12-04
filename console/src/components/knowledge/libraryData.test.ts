@@ -28,7 +28,7 @@ function group(
         id,
         org_id: ORG,
         name,
-        description: `${name} descrição`,
+        description: `${name} description`,
         status,
         version: 2,
         created_at: 1_700_000_000,
@@ -91,26 +91,26 @@ function row(
     };
 }
 
-const policies = group("group-1", "Políticas e horários", [bia.id]);
-const prices = group("group-2", "Convênios e preços", []);
-const campaign = group("group-3", "Campanha antiga", [], "archived");
+const policies = group("group-1", "Policies and hours", [bia.id]);
+const prices = group("group-2", "Agreements and prices", []);
+const campaign = group("group-3", "Old campaign", [], "archived");
 
 const rows = [
     row(
         policies,
         [
-            item("item-1", "Horário de funcionamento", "Aos sábados atendemos das 8h às 12h.", 1, policies.id),
-            item("item-2", "Política de cancelamento", "Cancelamentos com 24h de antecedência são gratuitos.", 0, policies.id),
+            item("item-1", "Opening hours", "On Saturdays we answer from 8 am to noon.", 1, policies.id),
+            item("item-2", "Cancellation policy", "Cancellations 24 hours in advance are free.", 0, policies.id),
         ],
         [bia],
     ),
     row(
         prices,
-        [item("item-3", "Reembolso", "Reembolsos em até sete dias úteis.", 0, prices.id)],
+        [item("item-3", "Refund", "Refunds within seven business days.", 0, prices.id)],
     ),
     row(
         campaign,
-        [item("item-4", "Check-up", "Valores promocionais encerrados.", 0, campaign.id)],
+        [item("item-4", "Check-up", "Promotional prices closed.", 0, campaign.id)],
     ),
 ];
 
@@ -119,17 +119,17 @@ describe("libraryData filters", () => {
         const essential = filterRows(rows, { ...EMPTY_FILTERS, status: "active" }, false);
         const advanced = filterRows(rows, { ...EMPTY_FILTERS, status: "all" }, true);
         expect(essential.map((entry) => entry.group.name)).toEqual([
-            "Políticas e horários",
-            "Convênios e preços",
+            "Policies and hours",
+            "Agreements and prices",
         ]);
-        expect(advanced.map((entry) => entry.group.name)).toContain("Campanha antiga");
+        expect(advanced.map((entry) => entry.group.name)).toContain("Old campaign");
         expect(statusVisible("archived", "all", false)).toBe(false);
         expect(statusVisible("archived", "all", true)).toBe(true);
     });
 
     it("searches group names and snippet content without accents", () => {
-        const byName = filterRows(rows, { ...EMPTY_FILTERS, status: "all", search: "convenios" }, true);
-        const byContent = filterRows(rows, { ...EMPTY_FILTERS, status: "all", search: "sabado" }, true);
+        const byName = filterRows(rows, { ...EMPTY_FILTERS, status: "all", search: "agreements" }, true);
+        const byContent = filterRows(rows, { ...EMPTY_FILTERS, status: "all", search: "saturday" }, true);
         expect(byName.map((entry) => entry.group.id)).toEqual(["group-2"]);
         expect(byContent.map((entry) => entry.group.id)).toEqual(["group-1"]);
     });
@@ -149,7 +149,7 @@ describe("libraryData filters", () => {
         expect(all.map((entry) => entry.id)).toEqual(["item-2", "item-1"]);
         const filtered = visibleSnippets(selected, {
             ...EMPTY_FILTERS,
-            snippetFilter: "sabado",
+            snippetFilter: "saturday",
         });
         expect(filtered.map((entry) => entry.id)).toEqual(["item-1"]);
     });
@@ -163,19 +163,19 @@ describe("libraryData helpers", () => {
     it("finds pending index warnings and their linked agents", () => {
         const warned: KnowledgeRow = {
             ...rows[0]!,
-            warning: "índice não atualizado",
-            group: { ...rows[0]!.group, index_warning: "índice não atualizado" },
+            warning: "index not updated",
+            group: { ...rows[0]!.group, index_warning: "index not updated" },
         };
-        expect(rowWarning(warned)).toBe("índice não atualizado");
+        expect(rowWarning(warned)).toBe("index not updated");
         expect(pendingAgentIds([warned, rows[1]!])).toEqual([bia.id]);
-        const onlyRowWarning = { ...rows[0]!, warning: "índice pendente" };
+        const onlyRowWarning = { ...rows[0]!, warning: "index pending" };
         expect(pendingAgentIds([onlyRowWarning])).toEqual([bia.id]);
     });
 
     it("formats identifiers and assistant names", () => {
         expect(shortId("01a2372b-e54e-735b-98fb-083b8a8f35c7")).toBe("01a2372b");
-        expect(agentShortName("Bia Atendente")).toBe("Bia");
-        expect(agentInitials("Bia Atendente")).toBe("BA");
+        expect(agentShortName("Bia Attendant")).toBe("Bia");
+        expect(agentInitials("Bia Attendant")).toBe("BA");
         expect(agentInitials("")).toBe("?");
     });
 });

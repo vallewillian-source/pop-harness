@@ -11,7 +11,7 @@ if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
 }
 
 beforeEach(() => {
-    setLocale("pt-BR");
+    setLocale("en-US");
 });
 
 afterEach(() => {

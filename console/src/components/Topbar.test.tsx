@@ -21,9 +21,9 @@ const HEALTH = {
 };
 
 const THREE_ORGS = [
-    { id: "org_1", name: "Loja Antiga", slug: "loja-antiga", status: "active" },
-    { id: "org_2", name: "Clínica Nova", slug: "clinica-nova", status: "active" },
-    { id: "org_3", name: "Padaria Sol", slug: "padaria-sol", status: "active" },
+    { id: "org_1", name: "Old Market", slug: "old-market", status: "active" },
+    { id: "org_2", name: "New Clinic", slug: "new-clinic", status: "active" },
+    { id: "org_3", name: "Sun Bakery", slug: "sun-bakery", status: "active" },
 ];
 
 function prepareSession(token: string, scope: "global" | "org", orgs = THREE_ORGS.slice(0, 1)) {
@@ -59,15 +59,15 @@ function build(
         <MemoryRouter initialEntries={[path]}>
             <SessionProvider>
                 <GuardChangesProvider>
-                    {options.withFieldExternal && <input aria-label="Campo de outra tela" />}
+                    {options.withFieldExternal && <input aria-label="Field from another screen" />}
                     <Routes>
                         <Route
                             path="*"
                             element={
-                                <Topbar orgs={[{ id: "org_1", name: "Loja Antiga" }]} onOpenShortcuts={() => {}} />
+                                <Topbar orgs={[{ id: "org_1", name: "Old Market" }]} onOpenShortcuts={() => {}} />
                             }
                         />
-                        <Route path="/login" element={<p>Tela de login</p>} />
+                        <Route path="/login" element={<p>Login screen</p>} />
                     </Routes>
                     {options.dirty && <Dirty />}
                     <Probe />
@@ -78,71 +78,71 @@ function build(
 }
 
 function fieldSearch() {
-    return screen.getByRole("combobox", { name: "Buscar organizações, telas e comandos" });
+    return screen.getByRole("combobox", { name: "Search organizations, screens, and commands" });
 }
 
 afterEach(() => {
     window.sessionStorage.removeItem(KEY_SESSION);
     window.localStorage.removeItem("poph-console.locale");
-    setLocale("pt-BR");
+    setLocale("en-US");
 });
 
 describe("Topbar", () => {
-    it("mostra 'Token global' e o endereço local na sessão global", () => {
+    it("shows 'Global token' and the local address in the global session", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
 
         build();
 
-        expect(screen.getByText("Token global")).toBeInTheDocument();
-        expect(screen.getByTitle(/^Local :\d+ · Token global/)).toBeInTheDocument();
+        expect(screen.getByText("Global token")).toBeInTheDocument();
+        expect(screen.getByTitle(/^Local :\d+ · Global token/)).toBeInTheDocument();
         expect(screen.getByText("POP HARNESS")).toBeInTheDocument();
         expect(document.querySelector(".poph-topbar__monograma")).toBeNull();
     });
 
-    it("mostra 'Token de org' com token de organização", () => {
+    it("shows 'Org token' with an organization token", () => {
         prepareSession("poph_org_teste", "org");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
 
         build();
 
-        expect(screen.getByText("Token de org")).toBeInTheDocument();
-        expect(screen.queryByText("Token global")).not.toBeInTheDocument();
+        expect(screen.getByText("Org token")).toBeInTheDocument();
+        expect(screen.queryByText("Global token")).not.toBeInTheDocument();
     });
 
-    it("mostra 'Sem conexão' quando a consulta de saúde falha", async () => {
+    it("shows 'Offline' when the health query fails", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().install();
 
         build();
 
-        expect(await screen.findByText("Sem conexão")).toBeInTheDocument();
+        expect(await screen.findByText("Offline")).toBeInTheDocument();
         expect(screen.queryByText(/Engine:/)).not.toBeInTheDocument();
     });
 
-    it("o botão sair limpa a sessão e vai para /login", async () => {
+    it("the sign-out button clears the session and goes to /login", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
 
         build();
 
-        await user.click(screen.getByRole("button", { name: "Sair do Console" }));
+        await user.click(screen.getByRole("button", { name: "Sign out of Console" }));
 
-        expect(await screen.findByText("Tela de login")).toBeInTheDocument();
+        expect(await screen.findByText("Login screen")).toBeInTheDocument();
         expect(window.sessionStorage.getItem(KEY_SESSION)).toBeNull();
     });
 
-    it("a trilha mostra 'Modelo e Jev' na aba model-jev", () => {
+    it("a trilha mostra 'Model and Jev' na aba model-jev", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
 
         build("/orgs/org_1/agents/agt_1/model-jev");
 
-        expect(screen.getByText("Modelo e Jev")).toBeInTheDocument();
+        expect(screen.getByText("Model and Jev")).toBeInTheDocument();
     });
 
-    it("não renderiza mais o selo 'DEV LOCAL'", () => {
+    it("does not render the 'DEV LOCAL' badge anymore", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
 
@@ -152,8 +152,8 @@ describe("Topbar", () => {
     });
 });
 
-describe("busca rápida de organizações (RL-04)", () => {
-    it("o campo tem nome acessível de verdade", () => {
+describe("quick organization search (RL-04)", () => {
+    it("the field has a real accessible name", () => {
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
 
@@ -162,7 +162,7 @@ describe("busca rápida de organizações (RL-04)", () => {
         expect(fieldSearch()).toBeInTheDocument();
     });
 
-    it("Ctrl+K foca o campo de busca", async () => {
+    it("Ctrl+K focuses the search field", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
@@ -173,7 +173,7 @@ describe("busca rápida de organizações (RL-04)", () => {
         expect(fieldSearch()).toHaveFocus();
     });
 
-    it("⌘K (Meta+K) também foca o campo de busca", async () => {
+    it("⌘K (Meta+K) also focuses the search field", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
@@ -184,13 +184,13 @@ describe("busca rápida de organizações (RL-04)", () => {
         expect(fieldSearch()).toHaveFocus();
     });
 
-    it("o atalho não sequestra a combinação quando o foco está em outro campo de texto", async () => {
+    it("the shortcut does not hijack the combination when focus is on another text field", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
 
         build("/orgs", { withFieldExternal: true });
-        const other = screen.getByRole("textbox", { name: "Campo de outra tela" });
+        const other = screen.getByRole("textbox", { name: "Field from another screen" });
         await user.click(other);
         await user.keyboard("{Control>}k{/Control}");
 
@@ -198,7 +198,7 @@ describe("busca rápida de organizações (RL-04)", () => {
         expect(fieldSearch()).not.toHaveFocus();
     });
 
-    it("filtra por nome e por slug, sem acento e sem caixa", async () => {
+    it("filters by name and by slug, with no accent and no case", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
@@ -206,26 +206,26 @@ describe("busca rápida de organizações (RL-04)", () => {
         build();
         await user.click(fieldSearch());
 
-        await user.type(fieldSearch(), "CLINICA");
-        let list = screen.getByRole("listbox", { name: "Resultados da busca" });
+        await user.type(fieldSearch(), "CLINIC");
+        let list = screen.getByRole("listbox", { name: "Search results" });
         expect(within(list).getAllByRole("option")).toHaveLength(1);
-        expect(within(list).getByText("Clínica Nova")).toBeInTheDocument();
+        expect(within(list).getByText("New Clinic")).toBeInTheDocument();
 
         await user.clear(fieldSearch());
-        await user.type(fieldSearch(), "LOJA-ANTI");
-        list = screen.getByRole("listbox", { name: "Resultados da busca" });
+        await user.type(fieldSearch(), "OLD-MARK");
+        list = screen.getByRole("listbox", { name: "Search results" });
         expect(within(list).getAllByRole("option")).toHaveLength(1);
-        expect(within(list).getByText("Loja Antiga")).toBeInTheDocument();
+        expect(within(list).getByText("Old Market")).toBeInTheDocument();
     });
 
-    it("setas escolhem a organização e Enter abre /orgs/:id", async () => {
+    it("arrows choose the organization and Enter opens /orgs/:id", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
 
         build();
-        await user.type(fieldSearch(), "a");
-        const group = screen.getByRole("group", { name: "Organizações" });
+        await user.type(fieldSearch(), "e");
+        const group = screen.getByRole("group", { name: "Organizations" });
         const options = within(group).getAllByRole("option");
         expect(options).toHaveLength(3);
         expect(options[0]).toHaveAttribute("aria-selected", "true");
@@ -237,37 +237,37 @@ describe("busca rápida de organizações (RL-04)", () => {
         expect(screen.getByTestId("path")).toHaveTextContent("/orgs/org_2");
     });
 
-    it("Enter com alterações não salvas abre o aviso e não sai da tela", async () => {
+    it("Enter with unsaved changes opens the warning and does not leave the screen", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
 
         build("/orgs", { dirty: true });
-        await user.type(fieldSearch(), "padaria");
+        await user.type(fieldSearch(), "sun");
         await user.keyboard("{Enter}");
 
-        expect(await screen.findByText("Alterações não salvas")).toBeInTheDocument();
+        expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
         expect(screen.getByTestId("path")).toHaveTextContent("/orgs");
-        expect(screen.getByDisplayValue("padaria")).toBeInTheDocument();
+        expect(screen.getByDisplayValue("sun")).toBeInTheDocument();
     });
 
-    it("Esc limpa o campo e fecha a lista", async () => {
+    it("Esc clears the field and closes the list", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
 
         build();
-        await user.type(fieldSearch(), "loja");
+        await user.type(fieldSearch(), "old");
         expect(screen.getByRole("listbox")).toBeInTheDocument();
 
         await user.keyboard("{Escape}");
 
         expect(fieldSearch()).toHaveValue("");
         expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-        expect(screen.queryByText(/Nada encontrado/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Nothing found/)).not.toBeInTheDocument();
     });
 
-    it("sem resultado mostra 'Nenhuma organização encontrada'", async () => {
+    it("with no result shows 'Nothing found'", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
@@ -275,12 +275,12 @@ describe("busca rápida de organizações (RL-04)", () => {
         build();
         await user.type(fieldSearch(), "zzzz");
 
-        expect(screen.getByText("Nada encontrado para “zzzz”")).toBeInTheDocument();
+        expect(screen.getByText("Nothing found for “zzzz”")).toBeInTheDocument();
         expect(screen.queryByRole("option")).not.toBeInTheDocument();
     });
 });
 
-describe("busca global, versão e estado da instância (CF-04)", () => {
+describe("global search, version and instance state (CF-04)", () => {
     const HEALTH_VERSION = { ...HEALTH, version: "0.1.0" };
 
     afterEach(() => {
@@ -288,7 +288,7 @@ describe("busca global, versão e estado da instância (CF-04)", () => {
         Reflect.deleteProperty(navigator, "clipboard");
     });
 
-    it("mostra o chip de versão da instância ao lado da marca", async () => {
+    it("shows the instance version chip next to the brand", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_VERSION }).install();
 
@@ -297,7 +297,7 @@ describe("busca global, versão e estado da instância (CF-04)", () => {
         expect(await screen.findByText("v0.1.0")).toBeInTheDocument();
     });
 
-    it("mostra 'Engine: 200 OK · 125 MB' com a memória lida de /metrics", async () => {
+    it("shows 'Engine: 200 OK · 125 MB' with the memory read from /metrics", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH_VERSION })
@@ -312,7 +312,7 @@ describe("busca global, versão e estado da instância (CF-04)", () => {
         expect(await screen.findByText("Engine: 200 OK · 125 MB")).toBeInTheDocument();
     });
 
-    it("sem a memória, mostra só 'Engine: 200 OK' (sem MB inventado)", async () => {
+    it("without the memory, shows only 'Engine: 200 OK' (no invented MB)", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_VERSION }).install();
 
@@ -322,7 +322,7 @@ describe("busca global, versão e estado da instância (CF-04)", () => {
         expect(screen.queryByText(/MB/)).not.toBeInTheDocument();
     });
 
-    it("saúde 503 aparece como 'degradada', e não como 'Sem conexão'", async () => {
+    it("a 503 health appears as 'degraded', not as 'Offline'", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer()
             .respond("GET", "/healthz", { status: 503, body: { ...HEALTH_VERSION, status: "degraded" } })
@@ -330,11 +330,11 @@ describe("busca global, versão e estado da instância (CF-04)", () => {
 
         build();
 
-        expect(await screen.findByText("Engine: 503 · degradada")).toBeInTheDocument();
-        expect(screen.queryByText("Sem conexão")).not.toBeInTheDocument();
+        expect(await screen.findByText("Engine: 503 · degraded")).toBeInTheDocument();
+        expect(screen.queryByText("Offline")).not.toBeInTheDocument();
     });
 
-    it("agrupa o resultado em Organizações, Telas e Comandos do poph", async () => {
+    it("groups the result into Organizations, Screens and poph commands", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_VERSION }).install();
@@ -342,38 +342,38 @@ describe("busca global, versão e estado da instância (CF-04)", () => {
         build();
         await user.type(fieldSearch(), "organiz");
 
-        expect(screen.queryByRole("group", { name: "Organizações" })).not.toBeInTheDocument();
-        expect(screen.getByRole("group", { name: "Telas" })).toBeInTheDocument();
-        expect(screen.getByRole("group", { name: "Comandos do poph" })).toBeInTheDocument();
+        expect(screen.queryByRole("group", { name: "Organizations" })).not.toBeInTheDocument();
+        expect(screen.getByRole("group", { name: "Screens" })).toBeInTheDocument();
+        expect(screen.getByRole("group", { name: "poph commands" })).toBeInTheDocument();
     });
 
-    it("tela do menu só aparece na busca quando a organização está aberta na URL", async () => {
+    it("a menu screen only appears in the search when the organization is open in the URL", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_VERSION }).install();
 
         build("/orgs/org_2/structure");
-        await user.type(fieldSearch(), "produtos");
+        await user.type(fieldSearch(), "products");
 
-        const view = screen.getByRole("option", { name: /Produtos e catálogo/ });
+        const view = screen.getByRole("option", { name: /Products and catalog/ });
         expect(view).toBeInTheDocument();
         await user.click(view);
         expect(screen.getByTestId("path")).toHaveTextContent("/orgs/org_2/products");
     });
 
-    it("sem organização aberta, as telas que exigem organização não aparecem", async () => {
+    it("with no organization open, the screens that require one do not appear", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_VERSION }).install();
 
         build("/orgs");
-        await user.type(fieldSearch(), "produtos");
+        await user.type(fieldSearch(), "products");
 
-        expect(screen.queryByRole("option", { name: /Produtos e catálogo/ })).not.toBeInTheDocument();
-        expect(screen.getByText("Nada encontrado para “produtos”")).toBeInTheDocument();
+        expect(screen.queryByRole("option", { name: /Products and catalog/ })).not.toBeInTheDocument();
+        expect(screen.getByText("Nothing found for “products”")).toBeInTheDocument();
     });
 
-    it("Enter num comando copia o texto e avisa que foi copiado", async () => {
+    it("Enter on a command copies the text and says it was copied", async () => {
         const user = userEvent.setup();
         const copy = vi.fn().mockResolvedValue(undefined);
         Object.defineProperty(navigator, "clipboard", {
@@ -385,15 +385,15 @@ describe("busca global, versão e estado da instância (CF-04)", () => {
 
         build();
         await user.type(fieldSearch(), "doctor");
-        expect(screen.getByRole("group", { name: "Comandos do poph" })).toBeInTheDocument();
+        expect(screen.getByRole("group", { name: "poph commands" })).toBeInTheDocument();
         await user.keyboard("{Enter}");
 
         expect(copy).toHaveBeenCalledWith("poph doctor");
-        expect(await screen.findByText("Comando copiado: poph doctor")).toBeInTheDocument();
+        expect(await screen.findByText("Command copied: poph doctor")).toBeInTheDocument();
         expect(screen.getByTestId("path")).toHaveTextContent("/orgs");
     });
 
-    it("sem área de transferência, o comando aparece no aviso para copiar à mão", async () => {
+    it("with no clipboard, the command appears in the warning to copy by hand", async () => {
         const user = userEvent.setup();
         Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
         prepareSession("pophg_teste", "global", THREE_ORGS);
@@ -403,26 +403,26 @@ describe("busca global, versão e estado da instância (CF-04)", () => {
         await user.type(fieldSearch(), "doctor");
         await user.keyboard("{Enter}");
 
-        expect(await screen.findByText("Não consegui copiar. Comando: poph doctor")).toBeInTheDocument();
+        expect(await screen.findByText("Could not copy. Command: poph doctor")).toBeInTheDocument();
     });
 
-    it("Enter numa organização continua abrindo /orgs/:id pela busca global", async () => {
+    it("Enter on an organization still opens /orgs/:id from the global search", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_VERSION }).install();
 
         build();
-        await user.type(fieldSearch(), "padaria");
+        await user.type(fieldSearch(), "sun");
         await user.keyboard("{Enter}");
 
         expect(screen.getByTestId("path")).toHaveTextContent("/orgs/org_3");
     });
 });
 
-describe("cabeçalho da visão do agente (CF-10)", () => {
+describe("agent view header (CF-10)", () => {
     const HEALTH_OK = { ...HEALTH, version: "0.1.0" };
 
-    it("a busca da visão do agente usa o placeholder contextual", () => {
+    it("the agent view search uses the contextual placeholder", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -430,19 +430,19 @@ describe("cabeçalho da visão do agente (CF-10)", () => {
 
         expect(fieldSearch()).toHaveAttribute(
             "placeholder",
-            "Buscar instruções, parâmetros ou turnos deste agente…",
+            "Search instructions, parameters, or turns for this agent…",
         );
     });
 
-    it("a busca da visão do agente abre a aba do agente pela rota real", async () => {
+    it("the agent view search opens the agent tab through the real route", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
         build("/orgs/org_1/agents/agt_busca/instructions");
-        await user.type(fieldSearch(), "roteamento");
+        await user.type(fieldSearch(), "routing");
 
-        const tab = screen.getByRole("option", { name: "Roteamento & Habilidades" });
+        const tab = screen.getByRole("option", { name: "Routing & Skills" });
         await user.click(tab);
 
         expect(screen.getByTestId("path")).toHaveTextContent(
@@ -450,33 +450,33 @@ describe("cabeçalho da visão do agente (CF-10)", () => {
         );
     });
 
-    it("a busca da visão do agente lista as seis abas com rota", async () => {
+    it("the agent view search lists the six tabs with a route", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
         build("/orgs/org_1/agents/agt_abas/instructions");
-        await user.type(fieldSearch(), "e");
+        await user.type(fieldSearch(), "s");
 
-        const group = screen.getByRole("group", { name: "Telas" });
+        const group = screen.getByRole("group", { name: "Screens" });
         const labels = within(group)
             .getAllByRole("option")
             .map((option) => option.textContent);
 
         expect(labels).toEqual(
             expect.arrayContaining([
-                "Instruções & Prompts",
-                "Base de Conhecimento",
-                "Arquivos do Agente",
-                "Roteamento & Habilidades",
-                "Modelo & Parâmetros (Jev)",
-                "Chat de Teste",
+                "Instructions & Prompts",
+                "Knowledge Base",
+                "Agent Files",
+                "Routing & Skills",
+                "Model & Parameters (Jev)",
+                "Test Chat",
             ]),
         );
-        expect(labels).not.toContain("Inspeção de Turnos");
+        expect(labels).not.toContain("Turn Inspection");
     });
 
-    it("fora da visão do agente a busca continua global", () => {
+    it("outside the agent view the search stays global", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -484,43 +484,43 @@ describe("cabeçalho da visão do agente (CF-10)", () => {
 
         expect(fieldSearch()).toHaveAttribute(
             "placeholder",
-            "Buscar organizações, rotas ou comandos globais…",
+            "Search organizations, routes, or global commands…",
         );
     });
 
-    it("a busca da organização não oferece as abas do agente", async () => {
+    it("the organization search does not offer the agent tabs", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
         build("/orgs/org_1/structure");
-        await user.type(fieldSearch(), "conhecimento");
+        await user.type(fieldSearch(), "knowledge");
 
-        expect(screen.queryByRole("option", { name: /Base de Conhecimento/ })).not.toBeInTheDocument();
-        expect(screen.getByText("Nada encontrado para “conhecimento”")).toBeInTheDocument();
+        expect(screen.queryByRole("option", { name: /Knowledge Base/ })).not.toBeInTheDocument();
+        expect(screen.getByText("Nothing found for “knowledge”")).toBeInTheDocument();
     });
 
-    it("o chip mostra o modelo do agente aberto e a saúde da instância", async () => {
+    it("the chip shows the open agent model and the instance health", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
         publishAgentModel("agt_chip", "gemini-3.8-flash");
 
         build("/orgs/org_1/agents/agt_chip/instructions");
 
-        expect(await screen.findByText("Modelo: gemini-3.8-flash")).toBeInTheDocument();
+        expect(await screen.findByText("Model: gemini-3.8-flash")).toBeInTheDocument();
         expect(screen.getByText("200 OK")).toBeInTheDocument();
     });
 
-    it("sem modelo publicado o chip mostra 'Modelo: —'", async () => {
+    it("with no model published the chip shows 'Model: —'", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
-        build("/orgs/org_1/agents/agt_sem_modelo/instructions");
+        build("/orgs/org_1/agents/agt_without_model/instructions");
 
-        expect(await screen.findByText("Modelo: —")).toBeInTheDocument();
+        expect(await screen.findByText("Model: —")).toBeInTheDocument();
     });
 
-    it("o chip avisa quando a instância responde 503", async () => {
+    it("the chip warns when the instance answers 503", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer()
             .respond("GET", "/healthz", { status: 503, body: { ...HEALTH_OK, status: "degraded" } })
@@ -529,76 +529,76 @@ describe("cabeçalho da visão do agente (CF-10)", () => {
 
         build("/orgs/org_1/agents/agt_degradado/instructions");
 
-        expect(await screen.findByText("503 · degradada")).toBeInTheDocument();
-        expect(screen.getByText("Modelo: gemini-3.8-flash")).toHaveClass("poph-topbar__state-text");
+        expect(await screen.findByText("503 · degraded")).toBeInTheDocument();
+        expect(screen.getByText("Model: gemini-3.8-flash")).toHaveClass("poph-topbar__state-text");
     });
 
-    it("o chip avisa quando a instância não responde", async () => {
+    it("the chip warns when the instance does not answer", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().install();
-        publishAgentModel("agt_sem_conexao", "gemini-3.8-flash");
+        publishAgentModel("agt_no_connection", "gemini-3.8-flash");
 
-        build("/orgs/org_1/agents/agt_sem_conexao/instructions");
+        build("/orgs/org_1/agents/agt_no_connection/instructions");
 
-        expect(await screen.findByText("sem conexão")).toBeInTheDocument();
+        expect(await screen.findByText("offline")).toBeInTheDocument();
     });
 
-    it("na visão do agente o botão de sair aparece com o texto 'Sair'", () => {
+    it("in the agent view the sign-out button appears with the text 'Sign out'", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
         build("/orgs/org_1/agents/agt_sair/instructions");
 
-        const button = screen.getByRole("button", { name: "Sair do Console" });
-        expect(within(button).getByText("Sair")).toBeInTheDocument();
+        const button = screen.getByRole("button", { name: "Sign out of Console" });
+        expect(within(button).getByText("Sign out")).toBeInTheDocument();
     });
 
-    it("fora da visão do agente o botão de sair continua só com o ícone", () => {
+    it("outside the agent view the sign-out button stays icon only", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
         build("/orgs/org_1/structure");
 
-        expect(screen.getByRole("button", { name: "Sair do Console" })).toBeInTheDocument();
-        expect(screen.queryByText("Sair")).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Sign out of Console" })).toBeInTheDocument();
+        expect(screen.queryByText("Sign out")).not.toBeInTheDocument();
     });
 });
 
-describe("cabeçalho da visão do agente sem selo de token e com trilha curta (CF-11)", () => {
+describe("agent view header without the token badge and with a short trail (CF-11)", () => {
     const HEALTH_OK = { ...HEALTH, version: "0.1.0" };
 
-    it("na visão do agente o selo de token sai e o escopo fica só na dica do chip", async () => {
+    it("in the agent view the token badge goes away and the scope stays only in the chip hint", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
         build("/orgs/org_1/agents/agt_selo/instructions");
 
-        expect(await screen.findByText(/Modelo:/)).toBeInTheDocument();
-        expect(screen.queryByText("Token global")).not.toBeInTheDocument();
-        expect(screen.queryByText("Token de org")).not.toBeInTheDocument();
-        expect(screen.getByTitle(/^Local :\d+ · Token global/)).toBeInTheDocument();
+        expect(await screen.findByText(/Model:/)).toBeInTheDocument();
+        expect(screen.queryByText("Global token")).not.toBeInTheDocument();
+        expect(screen.queryByText("Org token")).not.toBeInTheDocument();
+        expect(screen.getByTitle(/^Local :\d+ · Global token/)).toBeInTheDocument();
     });
 
-    it("na visão do agente com token de organização o selo também sai", async () => {
+    it("in the agent view with an organization token the badge also goes away", async () => {
         prepareSession("poph_org_teste", "org");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
         build("/orgs/org_1/agents/agt_selo_org/instructions");
 
-        expect(await screen.findByText(/Modelo:/)).toBeInTheDocument();
-        expect(screen.queryByText("Token de org")).not.toBeInTheDocument();
+        expect(await screen.findByText(/Model:/)).toBeInTheDocument();
+        expect(screen.queryByText("Org token")).not.toBeInTheDocument();
     });
 
-    it("fora da visão do agente o selo de token continua", () => {
+    it("outside the agent view the token badge stays", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
         build("/orgs/org_1/structure");
 
-        expect(screen.getByText("Token global")).toBeInTheDocument();
+        expect(screen.getByText("Global token")).toBeInTheDocument();
     });
 
-    it("a trilha da visão do agente tem três passos, sem Organizações e sem Agentes", () => {
+    it("the agent view trail has three steps, without Organizations and without Agents", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -606,15 +606,15 @@ describe("cabeçalho da visão do agente sem selo de token e com trilha curta (C
 
         const steps = [...document.querySelectorAll(".poph-topbar__step")];
         expect(steps.map((step) => step.textContent?.replace("/", "").trim())).toEqual([
-            "Loja Antiga",
-            "Agente",
-            "Instruções",
+            "Old Market",
+            "Agent",
+            "Instructions",
         ]);
-        expect(screen.queryByText("Organizações")).not.toBeInTheDocument();
-        expect(screen.queryByText("Agentes")).not.toBeInTheDocument();
+        expect(screen.queryByText("Organizations")).not.toBeInTheDocument();
+        expect(screen.queryByText("Agents")).not.toBeInTheDocument();
     });
 
-    it("na lista de agentes da organização a trilha continua como era", () => {
+    it("in the organization agent list the trail stays as it was", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -622,30 +622,30 @@ describe("cabeçalho da visão do agente sem selo de token e com trilha curta (C
 
         const steps = [...document.querySelectorAll(".poph-topbar__step")];
         expect(steps.map((step) => step.textContent?.replace("/", "").trim())).toEqual([
-            "Organizações",
-            "Loja Antiga",
-            "Agentes",
+            "Organizations",
+            "Old Market",
+            "Agents",
         ]);
     });
 });
 
-describe("trilha do agente de três passos em 1280 (CF-11 rodada 1)", () => {
+describe("three-step agent trail at 1280 (CF-11 round 1)", () => {
     const HEALTH_OK = { ...HEALTH, version: "0.1.0" };
 
-    it("na visão do agente o cabeçalho e a trilha levam a marca --agent", async () => {
+    it("in the agent view the header and the trail carry the --agent mark", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
         const { container } = build("/orgs/org_1/agents/agt_largura/instructions");
 
-        expect(await screen.findByText(/Modelo:/)).toBeInTheDocument();
+        expect(await screen.findByText(/Model:/)).toBeInTheDocument();
         expect(container.querySelector("header.poph-topbar")).toHaveClass("poph-topbar--agent");
         expect(container.querySelector("nav.poph-topbar__trail")).toHaveClass(
             "poph-topbar__trail--agent",
         );
     });
 
-    it("na rota de organização nem o cabeçalho nem a trilha levam a marca", () => {
+    it("on the organization route neither the header nor the trail carries the mark", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -657,7 +657,7 @@ describe("trilha do agente de três passos em 1280 (CF-11 rodada 1)", () => {
         );
     });
 
-    it("na lista de agentes da organização a trilha também fica sem a marca", () => {
+    it("in the organization agent list the trail also stays without the mark", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -669,15 +669,15 @@ describe("trilha do agente de três passos em 1280 (CF-11 rodada 1)", () => {
     });
 });
 
-describe("Topbar i18n", () => {
-    it("switches Topbar, global search, and unsaved guard to en-US", async () => {
+describe("Topbar labels", () => {
+    it("switches the Topbar, the global search and the unsaved guard", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
 
         build("/orgs", { dirty: true });
 
-        await user.click(screen.getByRole("button", { name: "Inglês (Estados Unidos)" }));
+        await user.click(screen.getByRole("button", { name: "English (United States)" }));
 
         expect(screen.getByText("Global token")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Sign out of Console" })).toBeInTheDocument();
@@ -692,7 +692,7 @@ describe("Topbar i18n", () => {
         expect(screen.getByText("Starts the instance HTTP server")).toBeInTheDocument();
 
         await user.clear(searchInput);
-        await user.type(searchInput, "padaria");
+        await user.type(searchInput, "sun");
         await user.keyboard("{Enter}");
 
         expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();

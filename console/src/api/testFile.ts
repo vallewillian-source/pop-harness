@@ -8,7 +8,7 @@ export type FileOrigin = {
     key: string;
     name: string;
     mime: string;
-    from: "cliente" | "agente";
+    from: "client" | "agent";
     "path": string;
 };
 
@@ -68,10 +68,10 @@ export function clientAttachmentOrigin(
     attachment: { id: string; name: string; mime: string },
 ): FileOrigin {
     return {
-        key: `anexo:${attachment.id}`,
+        key: `attachment:${attachment.id}`,
         name: attachment.name,
         mime: attachment.mime,
-        from: "cliente",
+        from: "client",
         "path": attachmentPath(org, agent, conversation, message, attachment.id),
     };
 }
@@ -82,10 +82,10 @@ export function agentFileOrigin(
     file: { id: string; "file_id": string; name: string; mime: string },
 ): FileOrigin {
     return {
-        key: `envio:${file.id}`,
+        key: `send:${file.id}`,
         name: file.name,
         mime: file.mime,
-        from: "agente",
+        from: "agent",
         "path": agentFilePath(org, agent, file["file_id"]),
     };
 }

@@ -5,15 +5,15 @@ console="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$console"
 
 if [ ! -d node_modules ]; then
-    echo "PULADO: console/node_modules ausente — sem testes de componente."
-    echo "        Rode \`cd apps/pop-harness/console && pnpm install\` (exige rede uma vez) e repita."
+    echo "SKIPPED: console/node_modules is missing — no component tests."
+    echo "        Run \`cd apps/pop-harness/console && pnpm install\` (needs network once) and repeat."
     exit 0
 fi
 
 if ! command -v pnpm >/dev/null; then
-    echo "pnpm não encontrado no PATH; instale o pnpm (corepack enable)." >&2
+    echo "pnpm not found in PATH; install it (corepack enable)." >&2
     exit 1
 fi
 
 pnpm run testar
-echo "OK: testes de componente do Console"
+echo "OK: Console component tests"

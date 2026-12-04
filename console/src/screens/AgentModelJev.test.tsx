@@ -7,7 +7,7 @@ import { GuardChangesProvider } from "../components/GuardChanges";
 import { I18nProvider, setLocale } from "../i18n";
 
 afterEach(() => {
-    setLocale("pt-BR");
+    setLocale("en-US");
 });
 import { FakeServer, apiError } from "../testing/server";
 import { AgentModelJev } from "./AgentModelJev";
@@ -37,8 +37,8 @@ function agentJson(partial: Record<string, unknown> = {}) {
         rag_top_k: 3,
         rag_min_score: 0,
         jev: {
-            farewell: "Até logo!",
-            situacoes_de_handoff: ["cliente pede segunda via"],
+            farewell: "Goodbye!",
+            situacoes_de_handoff: ["customer asks for a second copy"],
             gates: { g8: false },
         },
         version: 1,
@@ -55,8 +55,8 @@ function build() {
                 <GuardChangesProvider>
                     <Routes>
                         <Route path="/orgs/:orgId/agents/:agentId/model-jev" element={<AgentModelJev />} />
-                        <Route path="/orgs/:orgId/agents" element={<div>Tela de agentes</div>} />
-                        <Route path="/orgs/:orgId/agents/:agentId/routing" element={<div>Tela de roteamento</div>} />
+                        <Route path="/orgs/:orgId/agents" element={<div>Agents screen</div>} />
+                        <Route path="/orgs/:orgId/agents/:agentId/routing" element={<div>Routing screen</div>} />
                     </Routes>
                 </GuardChangesProvider>
             </MemoryRouter>
@@ -87,7 +87,7 @@ function serverWith(options: {
         })
         .respond("GET", `/admin/v1/orgs/${ORG}`, {
             status: 200,
-            body: { id: ORG, name: "Clínica Teste", status: "active", version: 1 },
+            body: { id: ORG, name: "Test Clinic", status: "active", version: 1 },
         });
     return server.install();
 }
@@ -96,57 +96,57 @@ function patchBody(server: FakeServer, index = 0): Record<string, unknown> {
     return server.callsFor("PATCH", `/agents/${AGENT}`)[index]!.body as Record<string, unknown>;
 }
 
-describe("Aba Modelo e Jev", () => {
-    it("carrega modelo, RAG, gates e mostra o que é herdado do servidor", async () => {
+describe("Model and Jev tab", () => {
+    it("loads the model, the RAG and the gates and shows what is inherited from the server", async () => {
         serverWith();
         build();
 
-        expect(await screen.findByLabelText("Provedor")).toHaveValue("antigravity2api");
-        expect(screen.getByLabelText("Modelo")).toHaveValue("gemini-3.8-flash-tiered");
-        expect(screen.getByLabelText("Temperatura")).toHaveValue("");
-        expect(screen.getByLabelText("Temperatura")).toHaveAttribute("placeholder", "herda o padrão do servidor");
-        expect(screen.getByLabelText("Máximo de tokens de saída")).toHaveAttribute(
+        expect(await screen.findByLabelText("Provider")).toHaveValue("antigravity2api");
+        expect(screen.getByLabelText("Model")).toHaveValue("gemini-3.8-flash-tiered");
+        expect(screen.getByLabelText("Temperature")).toHaveValue("");
+        expect(screen.getByLabelText("Temperature")).toHaveAttribute("placeholder", "inherits server default");
+        expect(screen.getByLabelText("Max output tokens")).toHaveAttribute(
             "placeholder",
-            "herda o padrão do servidor",
+            "inherits server default",
         );
-        expect(screen.getByLabelText("Trechos recuperados (top-k)")).toHaveValue("3");
-        expect(screen.getByLabelText("G8 · A conversa foi encerrada pelo cliente?")).toHaveValue("disabled");
-        expect(screen.getByLabelText("G3 · Precisa de base, de produto ou de nada?")).toHaveValue("inherit");
+        expect(screen.getByLabelText("Retrieved chunks (top-k)")).toHaveValue("3");
+        expect(screen.getByLabelText("G8 · Did the customer end the conversation?")).toHaveValue("disabled");
+        expect(screen.getByLabelText("G3 · Needs knowledge base, product, or neither?")).toHaveValue("inherit");
         expect(screen.getByText(/situacoes_de_handoff/)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Salvar modelo e Jev" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Save model and Jev" })).toBeDisabled();
 
         expect(screen.getByRole("heading", { level: 1, name: "Beatriz" })).toBeInTheDocument();
-        expect(screen.getByRole("region", { name: "Modelo de linguagem" })).toBeInTheDocument();
-        expect(screen.getByRole("region", { name: "Jev: portões de decisão" })).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "Language model" })).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "Jev: decision gates" })).toBeInTheDocument();
         expect(document.querySelector(".sofa-card")).not.toBeInTheDocument();
     });
 
-    it("grava só o que mudou no modelo e no RAG, com If-Match da versão", async () => {
+    it("saves only what changed in the model and in the RAG, with the version If-Match", async () => {
         const server = serverWith();
         build();
-        await screen.findByLabelText("Modelo");
+        await screen.findByLabelText("Model");
         const user = userEvent.setup();
 
-        await user.clear(screen.getByLabelText("Modelo"));
-        await user.type(screen.getByLabelText("Modelo"), "gemini-3.8-flash-high");
-        await user.clear(screen.getByLabelText("Trechos recuperados (top-k)"));
-        await user.type(screen.getByLabelText("Trechos recuperados (top-k)"), "5");
-        await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
+        await user.clear(screen.getByLabelText("Model"));
+        await user.type(screen.getByLabelText("Model"), "gemini-3.8-flash-high");
+        await user.clear(screen.getByLabelText("Retrieved chunks (top-k)"));
+        await user.type(screen.getByLabelText("Retrieved chunks (top-k)"), "5");
+        await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
         await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
         const send = server.callsFor("PATCH", `/agents/${AGENT}`)[0]!;
         expect(send.headers["if-match"]).toBe("1");
         expect(send.body).toEqual({ model: "gemini-3.8-flash-high", rag_top_k: 5 });
-        expect(await screen.findByRole("status")).toHaveTextContent("Modelo e Jev gravados (versão 2)");
+        expect(await screen.findByRole("status")).toHaveTextContent("Model and Jev saved (version 2)");
     });
 
-    it("ligar um gate manda o jev_json com despedida, motivos e chaves desconhecidas preservadas", async () => {
+    it("turning a gate on sends the jev_json with the farewell, the reasons and unknown keys preserved", async () => {
         const server = serverWith({
             agent: agentJson({
                 jev: {
-                    farewell: "Até logo!",
-                    situacoes_de_handoff: ["cliente pede segunda via"],
-                    response_safe: "Vou confirmar e já te respondo.",
+                    farewell: "Goodbye!",
+                    situacoes_de_handoff: ["customer asks for a second copy"],
+                    response_safe: "I will confirm and get back to you.",
                     g7_action: "registrar",
                     unknown_key: 7,
                     gates: { g8: false },
@@ -154,147 +154,147 @@ describe("Aba Modelo e Jev", () => {
             }),
         });
         build();
-        await screen.findByLabelText("G2 · Esperar mais mensagens ou responder agora?");
+        await screen.findByLabelText("G2 · Wait for more messages or reply now?");
         const user = userEvent.setup();
 
-        await user.selectOptions(screen.getByLabelText("G2 · Esperar mais mensagens ou responder agora?"), "enabled");
-        await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
+        await user.selectOptions(screen.getByLabelText("G2 · Wait for more messages or reply now?"), "enabled");
+        await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
         await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
         const body = patchBody(server);
         expect(Object.keys(body)).toEqual(["jev_json"]);
         expect(JSON.parse(body.jev_json as string)).toEqual({
-            farewell: "Até logo!",
-            situacoes_de_handoff: ["cliente pede segunda via"],
-            response_safe: "Vou confirmar e já te respondo.",
+            farewell: "Goodbye!",
+            situacoes_de_handoff: ["customer asks for a second copy"],
+            response_safe: "I will confirm and get back to you.",
             g7_action: "registrar",
             unknown_key: 7,
             gates: { g8: false, g2: true },
         });
     });
 
-    it("herdar um gate tira a chave dele, mas não mexe no resto", async () => {
+    it("inheriting a gate removes its key, but touches nothing else", async () => {
         const server = serverWith();
         build();
-        await screen.findByLabelText("G8 · A conversa foi encerrada pelo cliente?");
+        await screen.findByLabelText("G8 · Did the customer end the conversation?");
         const user = userEvent.setup();
 
-        await user.selectOptions(screen.getByLabelText("G8 · A conversa foi encerrada pelo cliente?"), "inherit");
-        await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
+        await user.selectOptions(screen.getByLabelText("G8 · Did the customer end the conversation?"), "inherit");
+        await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
         await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
         expect(JSON.parse(patchBody(server).jev_json as string)).toEqual({
-            farewell: "Até logo!",
-            situacoes_de_handoff: ["cliente pede segunda via"],
+            farewell: "Goodbye!",
+            situacoes_de_handoff: ["customer asks for a second copy"],
         });
     });
 
-    it("desligar o Jev no agente manda ativo: false e preserva o resto", async () => {
+    it("turning the Jev off on the agent sends active: false and preserves the rest", async () => {
         const server = serverWith();
         build();
-        await screen.findByLabelText("Modelo");
+        await screen.findByLabelText("Model");
         const user = userEvent.setup();
 
-        await user.click(screen.getByRole("switch", { name: /Desligar o Jev neste agente/ }));
-        await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
+        await user.click(screen.getByRole("switch", { name: /Turn off Jev on this agent/ }));
+        await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
         await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
         expect(JSON.parse(patchBody(server).jev_json as string)).toEqual({
-            farewell: "Até logo!",
-            situacoes_de_handoff: ["cliente pede segunda via"],
+            farewell: "Goodbye!",
+            situacoes_de_handoff: ["customer asks for a second copy"],
             gates: { g8: false },
             active: false,
         });
     });
 
-    it("validação de faixa recusa a janela de 9000 ms sem chamar a API", async () => {
+    it("range validation refuses the 9000 ms window without calling the API", async () => {
         const server = serverWith();
         build();
-        await screen.findByLabelText("Janela de agrupamento (ms)");
+        await screen.findByLabelText("Grouping window (ms)");
         const user = userEvent.setup();
 
-        await user.clear(screen.getByLabelText("Janela de agrupamento (ms)"));
-        await user.type(screen.getByLabelText("Janela de agrupamento (ms)"), "9000");
-        await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
+        await user.clear(screen.getByLabelText("Grouping window (ms)"));
+        await user.type(screen.getByLabelText("Grouping window (ms)"), "9000");
+        await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
-        expect(await screen.findByText(/use um número de 0 a 8000 ms/)).toBeInTheDocument();
+        expect(await screen.findByText(/use a number from 0 to 8000 ms/)).toBeInTheDocument();
         expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(0);
     });
 
-    it("temperatura já definida não volta a vazio pela tela: avisa, sem chamar a API", async () => {
+    it("a temperature already set does not go back to empty from the screen: warns, without calling the API", async () => {
         const server = serverWith({ agent: agentJson({ temperature: 0.7 }) });
         build();
-        const temperature = await screen.findByLabelText("Temperatura");
+        const temperature = await screen.findByLabelText("Temperature");
         expect(temperature).toHaveValue("0.7");
         const user = userEvent.setup();
 
         await user.clear(temperature);
-        await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
+        await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
-        expect(await screen.findByText(/a tela não volta ao padrão do servidor/)).toBeInTheDocument();
+        expect(await screen.findByText(/the screen cannot revert to the server default/)).toBeInTheDocument();
         expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(0);
     });
 
-    it("412 relê, adota a versão atual e mantém o que foi digitado; o próximo salvamento usa a nova versão", async () => {
+    it("412 re-reads, adopts the current version and keeps what was typed; the next save uses the new version", async () => {
         const server = serverWith({
             patches: [
-                { status: 412, body: { code: "version_conflict", message: "versão desatualizada", details: { current_version: 2, expected_version: 1 } } },
+                { status: 412, body: { code: "version_conflict", message: "outdated version", details: { current_version: 2, expected_version: 1 } } },
                 { status: 200, body: agentJson({ version: 3, model: "gemini-3.8-flash-high" }) },
             ],
-            relido: agentJson({ version: 2, model: "outro-modelo" }),
+            relido: agentJson({ version: 2, model: "another-model" }),
         });
         build();
-        await screen.findByLabelText("Modelo");
+        await screen.findByLabelText("Model");
         const user = userEvent.setup();
 
-        await user.clear(screen.getByLabelText("Modelo"));
-        await user.type(screen.getByLabelText("Modelo"), "gemini-3.8-flash-high");
-        await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
+        await user.clear(screen.getByLabelText("Model"));
+        await user.type(screen.getByLabelText("Model"), "gemini-3.8-flash-high");
+        await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
-        expect(await screen.findByText(/Outra pessoa salvou este agente antes de você/)).toBeInTheDocument();
-        expect(screen.getByLabelText("Modelo")).toHaveValue("gemini-3.8-flash-high");
+        expect(await screen.findByText(/Someone else saved this agent before you/)).toBeInTheDocument();
+        expect(screen.getByLabelText("Model")).toHaveValue("gemini-3.8-flash-high");
 
-        await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
+        await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
         await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(2));
         expect(server.callsFor("PATCH", `/agents/${AGENT}`)[1]!.headers["if-match"]).toBe("2");
         expect(patchBody(server, 1)).toEqual({ model: "gemini-3.8-flash-high" });
     });
 
-    it("erro de campo da API aparece no campo, com a mensagem da API", async () => {
+    it("an API field error appears on the field, with the API message", async () => {
         serverWith({
             patches: [
                 {
                     status: 400,
                     body: {
                         code: "validation_error",
-                        message: "dados inválidos",
-                        details: { field: "max_tool_calls", reason: "use no mínimo 1 chamada" },
+                        message: "invalid data",
+                        details: { field: "max_tool_calls", reason: "use at least 1 call" },
                     },
                 },
             ],
         });
         build();
-        await screen.findByLabelText("Ferramentas por mensagem");
+        await screen.findByLabelText("Tool calls per message");
         const user = userEvent.setup();
 
-        await user.clear(screen.getByLabelText("Ferramentas por mensagem"));
-        await user.type(screen.getByLabelText("Ferramentas por mensagem"), "1");
-        await user.click(screen.getByRole("button", { name: "Salvar modelo e Jev" }));
+        await user.clear(screen.getByLabelText("Tool calls per message"));
+        await user.type(screen.getByLabelText("Tool calls per message"), "1");
+        await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
-        expect(await screen.findByText("use no mínimo 1 chamada")).toBeInTheDocument();
+        expect(await screen.findByText("use at least 1 call")).toBeInTheDocument();
     });
 
-    it("erro ao carregar mostra o estado de erro com nova tentativa", async () => {
+    it("a load error shows the error state with a retry", async () => {
         serverWith({ readFailure: true });
         build();
-        expect(await screen.findByText("Não consegui carregar o modelo e o Jev do agente")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+        expect(await screen.findByText("Could not load the agent's model and Jev")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     });
 
-    it("reage à troca para en-US com a tela aberta e mantém o formulário em inglês", async () => {
+    it("reacts to the locale change with the screen open and keeps the form translated", async () => {
         serverWith();
         build();
-        expect(await screen.findByLabelText("Provedor")).toBeInTheDocument();
+        expect(await screen.findByLabelText("Provider")).toBeInTheDocument();
 
         act(() => {
             setLocale("en-US");
@@ -306,6 +306,6 @@ describe("Aba Modelo e Jev", () => {
         expect(screen.getByRole("region", { name: "Language model" })).toBeInTheDocument();
         expect(screen.getByRole("region", { name: "Jev: decision gates" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Save model and Jev" })).toBeDisabled();
-        setLocale("pt-BR");
+        setLocale("en-US");
     });
 });

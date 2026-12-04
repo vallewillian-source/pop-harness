@@ -261,7 +261,7 @@ export function InspectorOrg({
 
     const agentsList = agents.state === "pronto" ? agents.data : [];
     const firstActive = agentsList.find((agent) => agent.status === "active") ?? null;
-    const command = `poph chat --org ${org.slug} ${firstActive?.slug ?? "<agente>"}`;
+    const command = `poph chat --org ${org.slug} ${firstActive?.slug ?? "<agent>"}`;
     const describeNode = nodeText(no);
     const idShort = org.id.length > 8 ? `${org.id.slice(0, 8)}…` : org.id;
     const agentsBlock = agentsList.slice(0, AGENTS_BLOCK);

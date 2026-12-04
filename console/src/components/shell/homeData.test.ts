@@ -17,8 +17,8 @@ const NOW = 1_800_000_000_000;
 
 const org = {
     id: "org-1",
-    name: "Clínica Aurora",
-    slug: "clinica-aurora",
+    name: "Aurora Clinic",
+    slug: "aurora-clinic",
     status: "active",
     config: {},
     version: 1,
@@ -29,9 +29,9 @@ const org = {
 const agent = {
     id: "agent-1",
     org_id: org.id,
-    name: "Bia Atendente",
-    slug: "bia-atendente",
-    description: "Atende dúvidas e agenda",
+    name: "Bia Attendant",
+    slug: "bia-attendant",
+    description: "Answers questions and books appointments",
     status: "active",
     provider: "antigravity2api",
     model: "gemini",
@@ -45,7 +45,7 @@ const agent = {
 const group = {
     id: "group-1",
     org_id: org.id,
-    name: "Políticas e horários",
+    name: "Policies and hours",
     description: "",
     status: "active",
     version: 1,

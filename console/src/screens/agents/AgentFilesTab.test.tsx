@@ -105,53 +105,53 @@ function build(initial: LibraryFile[]) {
 
 describe("AgentFilesTab", () => {
     beforeEach(() => {
-        setLocale("pt-BR");
+        setLocale("en-US");
         mocks.deleteFile.mockClear();
     });
 
-    it("mostra o banner, a tabela e o tamanho do arquivo", () => {
+    it("shows the banner, the table and the file size", () => {
         build([
             file({
                 id: "arq_1",
                 name: "tabela-valores-2026.pdf",
-                description: "Enviar quando o cliente pedir valores particulares",
+                description: "Send when the customer asks for specific prices",
                 size_bytes: Math.round(1.4 * 1024 * 1024),
             }),
         ]);
-        expect(screen.getByText("O agente só envia ao cliente os arquivos desta lista.")).toBeDefined();
-        expect(screen.getByRole("button", { name: "Enviar arquivo" })).toBeDefined();
+        expect(screen.getByText("The assistant only sends files listed here.")).toBeDefined();
+        expect(screen.getByRole("button", { name: "Upload file" })).toBeDefined();
         expect(screen.getAllByText("tabela-valores-2026.pdf").length).toBeGreaterThan(0);
         expect(screen.getByText("PDF")).toBeDefined();
         expect(
-            screen.getByText("Enviar quando o cliente pedir valores particulares"),
+            screen.getByText("Send when the customer asks for specific prices"),
         ).toBeDefined();
-        expect(screen.getByText("1,4 MB")).toBeDefined();
-        expect(screen.getByText("1 arquivo · Limite de 16 MB por arquivo")).toBeDefined();
+        expect(screen.getByText("1.4 MB")).toBeDefined();
+        expect(screen.getByText("1 file · Limit 16 MB per file")).toBeDefined();
         expect(
-            screen.getByRole("button", { name: /Editar nome e descrição/ }).hasAttribute("disabled"),
+            screen.getByRole("button", { name: /Edit name and description/ }).hasAttribute("disabled"),
         ).toBe(true);
     });
 
-    it("exclui o arquivo depois da confirmação", async () => {
+    it("deletes the file after confirmation", async () => {
         const user = userEvent.setup();
         build([file({ id: "arq_1", name: "preparo-jejum.pdf" })]);
-        await user.click(screen.getByRole("button", { name: "Excluir preparo-jejum.pdf" }));
+        await user.click(screen.getByRole("button", { name: "Delete preparo-jejum.pdf" }));
         await waitFor(() => {
-            expect(screen.getByText("Excluir este arquivo?")).toBeDefined();
+            expect(screen.getByText("Delete this file?")).toBeDefined();
         });
-        await user.click(screen.getByRole("button", { name: "Excluir arquivo" }));
+        await user.click(screen.getByRole("button", { name: "Delete file" }));
         await waitFor(() => {
             expect(mocks.deleteFile).toHaveBeenCalledWith(ORG, AGENT, "arq_1");
         });
         await waitFor(() => {
             expect(screen.queryByText("preparo-jejum.pdf")).toBeNull();
         });
-        expect(screen.getByText("Arquivo excluído.")).toBeDefined();
+        expect(screen.getByText("File deleted.")).toBeDefined();
     });
 
-    it("mostra o estado vazio quando não há arquivos", () => {
+    it("shows the empty state when there are no files", () => {
         build([]);
-        expect(screen.getByText("Nenhum arquivo na biblioteca")).toBeDefined();
-        expect(screen.getByRole("button", { name: "Enviar primeiro arquivo" })).toBeDefined();
+        expect(screen.getByText("No files in the library")).toBeDefined();
+        expect(screen.getByRole("button", { name: "Send first file" })).toBeDefined();
     });
 });

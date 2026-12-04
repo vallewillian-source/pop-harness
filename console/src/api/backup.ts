@@ -202,7 +202,7 @@ export function overwriteRefusal(error: unknown): OverwriteRefusal | null {
     }
     const sumOfTables = Object.values(tables).reduce((sum, value) => sum + value, 0);
     const lines = detailNumber(details, "lines") ?? sumOfTables;
-    const examples = detailList(details, "exemplos").slice(0, SHOWN_EXAMPLES);
+    const examples = detailList(details, "examples").slice(0, SHOWN_EXAMPLES);
     return { tables, "lines": lines, "examples": examples };
 }
 

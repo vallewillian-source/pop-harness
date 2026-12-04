@@ -11,7 +11,7 @@ function department() {
     return {
         id: "dep_1",
         org_id: ORG,
-        name: "Recepção",
+        name: "Front desk",
         description: "",
         status: "active",
         version: 1,
@@ -24,7 +24,7 @@ function group() {
     return {
         id: "grp_1",
         org_id: ORG,
-        name: "Políticas e horários",
+        name: "Policies and hours",
         description: "",
         status: "active",
         version: 1,
@@ -102,7 +102,7 @@ function server() {
         })
         .respond("GET", `/admin/v1/orgs/${ORG}`, {
             status: 200,
-            body: { id: ORG, name: "Clínica Aurora" },
+            body: { id: ORG, name: "Aurora Clinic" },
         })
         .install();
 }
@@ -114,30 +114,30 @@ function build(path = `/orgs/${ORG}/agents/new`) {
                 <Route path="/orgs/:orgId/agents/new" element={<AgentWizard />} />
                 <Route
                     path="/orgs/:orgId/agents/:agentId/test-chat"
-                    element={<p>tela de teste</p>}
+                    element={<p>test screen</p>}
                 />
                 <Route
                     path="/orgs/:orgId/agents/:agentId/instructions"
-                    element={<p>tela de instruções</p>}
+                    element={<p>instructions screen</p>}
                 />
-                <Route path="/orgs/:orgId/agents" element={<p>lista de agentes</p>} />
+                <Route path="/orgs/:orgId/agents" element={<p>assistant list</p>} />
             </Routes>
         </MemoryRouter>,
     );
 }
 
 async function goToReview(user: ReturnType<typeof userEvent.setup>, selectGroup = false) {
-    await user.type(await screen.findByLabelText(/Nome do agente/), "Bia Atendente");
-    await screen.findByRole("option", { name: "Recepção" });
-    await user.selectOptions(screen.getByLabelText(/Setor padrão/), "dep_1");
-    await user.click(screen.getByRole("button", { name: /Próximo: Como ele fala/ }));
-    await user.click(screen.getByRole("button", { name: /Próximo: O que ele sabe/ }));
+    await user.type(await screen.findByLabelText(/Assistant name/), "Bia Atendente");
+    await screen.findByRole("option", { name: "Front desk" });
+    await user.selectOptions(screen.getByLabelText(/Default department/), "dep_1");
+    await user.click(screen.getByRole("button", { name: /Next: How it speaks/ }));
+    await user.click(screen.getByRole("button", { name: /Next: What it knows/ }));
     if (selectGroup) {
         await user.click(
-            await screen.findByRole("checkbox", { name: /Políticas e horários/ }),
+            await screen.findByRole("checkbox", { name: /Policies and hours/ }),
         );
     }
-    await user.click(screen.getByRole("button", { name: /Próximo: Revisar e criar/ }));
+    await user.click(screen.getByRole("button", { name: /Next: Review and create/ }));
 }
 
 describe("AgentWizard", () => {
@@ -146,11 +146,11 @@ describe("AgentWizard", () => {
         const user = userEvent.setup();
         build();
 
-        await user.click(await screen.findByRole("button", { name: /Próximo: Como ele fala/ }));
+        await user.click(await screen.findByRole("button", { name: /Next: How it speaks/ }));
 
-        expect(screen.getByText("Informe pelo menos 3 caracteres.")).toBeInTheDocument();
-        expect(screen.getByText("Escolha o setor padrão.")).toBeInTheDocument();
-        expect(screen.getByText("Quem é este agente?")).toBeInTheDocument();
+        expect(screen.getByText("Enter at least 3 characters.")).toBeInTheDocument();
+        expect(screen.getByText("Choose the default department.")).toBeInTheDocument();
+        expect(screen.getByText("Who is this assistant?")).toBeInTheDocument();
     });
 
     it("walks the identity through to the step 4 review", async () => {
@@ -160,12 +160,12 @@ describe("AgentWizard", () => {
 
         await goToReview(user);
 
-        expect(screen.getByText("Tudo certo para criar")).toBeInTheDocument();
+        expect(screen.getByText("Ready to create")).toBeInTheDocument();
         expect(
             screen.getByText("Bia Atendente", { selector: ".poph-wz-review__value" }),
         ).toBeInTheDocument();
         expect(
-            screen.getByText("Recepção", { selector: ".poph-wz-summary__value" }),
+            screen.getByText("Front desk", { selector: ".poph-wz-summary__value" }),
         ).toBeInTheDocument();
     });
 
@@ -174,16 +174,16 @@ describe("AgentWizard", () => {
         const user = userEvent.setup();
         build(`/orgs/${ORG}/agents/new?modelo=clinica`);
 
-        await user.type(await screen.findByLabelText(/Nome do agente/), "Bia Atendente");
+        await user.type(await screen.findByLabelText(/Assistant name/), "Bia Atendente");
         await user.selectOptions(
-            screen.getByLabelText(/Setor padrão/),
+            screen.getByLabelText(/Default department/),
             "dep_1",
         );
-        await user.click(screen.getByRole("button", { name: /Próximo: Como ele fala/ }));
+        await user.click(screen.getByRole("button", { name: /Next: How it speaks/ }));
 
-        expect(screen.getByRole("radio", { name: "Acolhedor" })).toBeChecked();
-        expect(screen.getByLabelText("O que ele faz")).toHaveValue(
-            "Responde dúvidas sobre especialidades, valores particulares e convênios, e ajuda a agendar consultas.",
+        expect(screen.getByRole("radio", { name: "Welcoming" })).toBeChecked();
+        expect(screen.getByLabelText("What it does")).toHaveValue(
+            "Answers questions about specialties, private prices and insurance plans, and helps book appointments.",
         );
     });
 
@@ -193,10 +193,10 @@ describe("AgentWizard", () => {
         build();
 
         await goToReview(user, true);
-        expect(screen.getByText("Políticas e horários (0)")).toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "Criar e testar" }));
+        expect(screen.getByText("Policies and hours (0)")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Create and test" }));
 
-        expect(await screen.findByText("tela de teste")).toBeInTheDocument();
+        expect(await screen.findByText("test screen")).toBeInTheDocument();
 
         const create = fake.calls.find(
             (call) =>
@@ -217,7 +217,7 @@ describe("AgentWizard", () => {
         );
         expect(instructions?.body).toMatchObject({
             structured: {
-                identity: { name: "Bia Atendente", company: "Clínica Aurora" },
+                identity: { name: "Bia Atendente", company: "Aurora Clinic" },
                 tone: { language: "pt-BR" },
             },
         });
@@ -248,13 +248,13 @@ describe("AgentWizard", () => {
             })
             .respond("GET", `/admin/v1/orgs/${ORG}`, {
                 status: 200,
-                body: { id: ORG, name: "Clínica Aurora" },
+                body: { id: ORG, name: "Aurora Clinic" },
             })
             .respond("POST", `/admin/v1/orgs/${ORG}/agents`, {
                 status: 422,
                 body: {
                     code: "validation",
-                    message: "já existe um agente com este slug",
+                    message: "an assistant with this slug already exists",
                     details: null,
                 },
             })
@@ -263,13 +263,13 @@ describe("AgentWizard", () => {
         build();
 
         await goToReview(user);
-        await user.click(screen.getByRole("button", { name: "Criar e testar" }));
+        await user.click(screen.getByRole("button", { name: "Create and test" }));
 
-        expect(await screen.findByText("Não consegui criar o agente")).toBeInTheDocument();
-        expect(screen.getByText(/já existe um agente com este slug/)).toBeInTheDocument();
+        expect(await screen.findByText("Could not create the assistant")).toBeInTheDocument();
+        expect(screen.getByText(/an assistant with this slug already exists/)).toBeInTheDocument();
         await waitFor(() =>
             expect(
-                screen.getByRole("button", { name: "Criar e testar" }),
+                screen.getByRole("button", { name: "Create and test" }),
             ).toBeEnabled(),
         );
     });

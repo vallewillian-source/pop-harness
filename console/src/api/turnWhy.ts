@@ -147,7 +147,7 @@ export function readTurnRetrieved(value: unknown): TurnRetrieved {
     const products: TurnProduct[] = [];
     for (const item of list(value)) {
         if (!isObject(item)) continue;
-        if (item.kind === "produto") {
+        if (item.kind === "product") {
             products.push({
                 "product": text(item["product"]),
                 name: text(item.name) ?? translate("testChat.productWithoutName"),
@@ -156,7 +156,7 @@ export function readTurnRetrieved(value: unknown): TurnRetrieved {
                 "unit": text(item["unit"]) ?? "",
                 "conditions": text(item["conditions"]) ?? "",
             });
-        } else if (item.kind === "trecho" || text(item["title"]) !== null) {
+        } else if (item.kind === "passage" || text(item["title"]) !== null) {
             excerpts.push({
                 item: text(item["item"]),
                 "title": text(item["title"]) ?? translate("testChat.snippetWithoutTitle"),
@@ -178,7 +178,7 @@ export type ToolCall = {
     name: string;
     "round": number | null;
     order: number | null;
-    state: "executada" | "recusada" | "nao_registrado";
+    state: "executed" | "refused" | "not_recorded";
     reason: string | null;
     "durationMs": number | null;
     "arguments": string | null;
@@ -192,13 +192,13 @@ export function readToolCalls(value: unknown): ToolCall[] {
         const name = text(item.name);
         if (name === null) continue;
         const state =
-            item.state === "executada" || item.state === "recusada" ? item.state : "nao_registrado";
+            item.state === "executed" || item.state === "refused" ? item.state : "not_recorded";
         calls.push({
             name,
             "round": number(item["round"]),
             order: number(item.order),
             state,
-            reason: state === "recusada" ? text(item["reason"]) : null,
+            reason: state === "refused" ? text(item["reason"]) : null,
             "durationMs": number(item["duration_ms"]),
             "arguments": text(item["arguments"]),
             result: text(item["result"]),
@@ -209,17 +209,17 @@ export function readToolCalls(value: unknown): ToolCall[] {
 
 export function refusalReasonLabel(reason: string | null): string {
     switch (reason) {
-        case "nao_habilitada":
+        case "not_enabled":
             return translate("testChat.reasonNotEnabled");
-        case "desconhecida":
+        case "unknown":
             return translate("testChat.reasonUnknownTool");
-        case "argumento_invalido":
+        case "argument_invalid":
             return translate("testChat.reasonInvalidArgument");
-        case "erro_de_execucao":
+        case "execution_error":
             return translate("testChat.reasonExecutionError");
-        case "limite_de_chamadas":
+        case "call_limit":
             return translate("testChat.reasonCallLimit");
-        case "fora_do_turno":
+        case "outside_turn":
             return translate("testChat.reasonOutOfTurn");
         case null:
             return translate("testChat.reasonNotRecorded");
@@ -342,11 +342,11 @@ export function originLabel(origin: string | null): string {
 
 export function endReasonLabel(reason: string | null): string {
     switch (reason) {
-        case "concluido":
+        case "completed":
             return translate("testChat.endCompleted");
-        case "chamadas_ferramenta":
+        case "tool_calls":
             return translate("testChat.endToolCalls");
-        case "limite_de_tokens":
+        case "token_limit":
             return translate("testChat.endTokenLimit");
         case null:
             return translate("testChat.notRecorded");
