@@ -96,7 +96,6 @@ export class ActionExecutor {
 
     async run(actions: ExecutorAction[]): Promise<ExecutorResult> {
         const before = this.snapshot();
-        let trayCandidate: TrayCandidate | undefined;
 
         const stop = (outcome: ExecutorOutcome, failedAt: number): ExecutorResult => {
             this.restoreFocus();
@@ -104,7 +103,6 @@ export class ActionExecutor {
                 outcome,
                 failedAt,
                 snapshotDiff: diffSnapshots(before, this.snapshot()),
-                ...(trayCandidate ? { trayCandidate } : {}),
             };
         };
 
@@ -113,8 +111,11 @@ export class ActionExecutor {
             const action = actions[index]!;
             const status = await this.perform(action);
             if (status === "commit") {
-                trayCandidate = this.candidate(action, before);
-                return stop("ok", index);
+                return {
+                    outcome: "ok",
+                    snapshotDiff: diffSnapshots(before, this.snapshot()),
+                    trayCandidate: this.candidate(action, before),
+                };
             }
             if (status !== "ok") return stop(status, index);
         }
