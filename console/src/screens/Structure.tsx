@@ -76,9 +76,9 @@ type ColumnProps = {
 function SectionStructure({ kind, org, agentCount, onChange }: ColumnProps) {
     const { translate } = useI18n();
     const [state, setState] = useState<State>(STATE_INITIAL);
-    const [edit, setEdit] = useState<{ opened: boolean; registro: StructureRecord | null }>({
+    const [edit, setEdit] = useState<{ opened: boolean; record: StructureRecord | null }>({
         opened: false,
-        registro: null,
+        record: null,
     });
     const [toDelete, setToDelete] = useState<Department | null>(null);
     const [categoryDelete, setCategoryToDelete] = useState<Category | null>(null);
@@ -109,12 +109,12 @@ function SectionStructure({ kind, org, agentCount, onChange }: ColumnProps) {
         void load();
     }, [load]);
 
-    function onSaveRecord(registro: StructureRecord) {
+    function onSaveRecord(record: StructureRecord) {
         setState((current) => {
-            const exists = current.items.some((item) => item.id === registro.id);
+            const exists = current.items.some((item) => item.id === record.id);
             const items = exists
-                ? current.items.map((item) => (item.id === registro.id ? registro : item))
-                : [...current.items, registro];
+                ? current.items.map((item) => (item.id === record.id ? record : item))
+                : [...current.items, record];
             return { ...current, items: items };
         });
         onChange?.();
@@ -125,7 +125,7 @@ function SectionStructure({ kind, org, agentCount, onChange }: ColumnProps) {
         <SofaButton
             variant="primary"
             icon={<IconPlus aria-hidden="true" />}
-            onClick={() => setEdit({ opened: true, registro: null })}
+            onClick={() => setEdit({ opened: true, record: null })}
         >
             {isDepartment
                 ? translate("structure.modalTitleNewDepartment")
@@ -178,7 +178,7 @@ function SectionStructure({ kind, org, agentCount, onChange }: ColumnProps) {
                     <SofaButton
                         variant="primary"
                         icon={<IconPlus aria-hidden="true" />}
-                        onClick={() => setEdit({ opened: true, registro: null })}
+                        onClick={() => setEdit({ opened: true, record: null })}
                     >
                         {isDepartment
                             ? translate("structure.createFirstDepartment")
@@ -223,7 +223,7 @@ function SectionStructure({ kind, org, agentCount, onChange }: ColumnProps) {
                                         ? translate("structure.editDepartmentAria", { name: item.name })
                                         : translate("structure.editCategoryAria", { name: item.name })
                                 }
-                                onClick={() => setEdit({ opened: true, registro: item })}
+                                onClick={() => setEdit({ opened: true, record: item })}
                             >
                                 {translate("structure.edit")}
                             </SofaButton>
@@ -283,8 +283,8 @@ function SectionStructure({ kind, org, agentCount, onChange }: ColumnProps) {
                 kind={kind}
                 org={org}
                 opened={edit.opened}
-                registration={edit.registro}
-                onClose={() => setEdit({ opened: false, registro: null })}
+                registration={edit.record}
+                onClose={() => setEdit({ opened: false, record: null })}
                 onSave={onSaveRecord}
             />
 

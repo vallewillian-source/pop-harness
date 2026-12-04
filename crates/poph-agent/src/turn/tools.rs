@@ -13,24 +13,19 @@ pub type ToolFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send
 #[derive(Debug, Clone)]
 pub struct ToolContext {
     pub org: OrgId,
-    pub conversa: ConversationId,
-    pub agente: AgentId,
-    pub turno: TurnId,
+    pub conversation: ConversationId,
+    pub agent: AgentId,
+    pub turn: TurnId,
     pub usage: Arc<UseTools>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProductUsed {
-    #[serde(rename = "produto")]
     pub product: ProductId,
-    pub nome: String,
-    #[serde(rename = "preco_centavos")]
+    pub name: String,
     pub price_cents: i64,
-    #[serde(rename = "preco_texto")]
     pub price_text: String,
-    #[serde(rename = "unidade")]
     pub unit: String,
-    #[serde(rename = "condicoes")]
     pub conditions: String,
 }
 
@@ -65,7 +60,7 @@ impl UseTools {
             .clone()
     }
 
-    pub fn vazio(&self) -> bool {
+    pub fn empty(&self) -> bool {
         self.products
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -77,32 +72,29 @@ pub const CAP_SUMMARY_TOOL: usize = 1024;
 
 pub const MARK_OF_CUTOFF: &str = "…[truncated]";
 
-pub const REASON_NOT_ENABLED: &str = "nao_habilitada";
-pub const REASON_UNKNOWN: &str = "desconhecida";
-pub const REASON_ARGUMENT_INVALID: &str = "argumento_invalido";
-pub const REASON_ERROR_OF_EXECUTION: &str = "erro_de_execucao";
-pub const REASON_LIMIT_OF_CALLS: &str = "limite_de_chamadas";
-pub const REASON_OUTSIDE_DO_TURN: &str = "fora_do_turno";
+pub const REASON_NOT_ENABLED: &str = "not_enabled";
+pub const REASON_UNKNOWN: &str = "unknown";
+pub const REASON_ARGUMENT_INVALID: &str = "argument_invalid";
+pub const REASON_ERROR_OF_EXECUTION: &str = "execution_error";
+pub const REASON_LIMIT_OF_CALLS: &str = "call_limit";
+pub const REASON_OUTSIDE_DO_TURN: &str = "outside_turn";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Desfecho {
+pub enum Outcome {
     Executed,
     Refused(&'static str),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CallRecorded {
-    pub nome: String,
-    #[serde(rename = "rodada")]
+    pub name: String,
     pub round: u32,
-    pub ordem: u32,
-    pub estado: &'static str,
-    pub motivo: Option<&'static str>,
-    #[serde(rename = "duracao_ms")]
+    pub order: u32,
+    pub state: &'static str,
+    pub reason: Option<&'static str>,
     pub duration_ms: u64,
-    #[serde(rename = "argumentos")]
     pub arguments: String,
-    pub resultado: String,
+    pub result: String,
 }
 
 #[derive(Debug, Default)]
@@ -117,30 +109,30 @@ impl RecordCalls {
 
     pub fn register(
         &self,
-        nome: &str,
+        name: &str,
         round: u32,
-        desfecho: Desfecho,
+        outcome: Outcome,
         duration: Duration,
         arguments: &serde_json::Value,
-        resultado: &str,
+        result: &str,
     ) {
         let mut list = self.calls.lock().unwrap_or_else(|error| error.into_inner());
-        let ordem = u32::try_from(list.len())
+        let order = u32::try_from(list.len())
             .unwrap_or(u32::MAX)
             .saturating_add(1);
-        let (estado, motivo) = match desfecho {
-            Desfecho::Executed => ("executada", None),
-            Desfecho::Refused(motivo) => ("recusada", Some(motivo)),
+        let (state, reason) = match outcome {
+            Outcome::Executed => ("executed", None),
+            Outcome::Refused(reason) => ("refused", Some(reason)),
         };
         list.push(CallRecorded {
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             round,
-            ordem,
-            estado,
-            motivo,
+            order,
+            state,
+            reason,
             duration_ms: u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
             arguments: summary_of_arguments(arguments),
-            resultado: cut(resultado),
+            result: cut(result),
         });
     }
 
@@ -155,7 +147,7 @@ impl RecordCalls {
         serde_json::to_value(self.calls()).unwrap_or_else(|_| serde_json::Value::Array(Vec::new()))
     }
 
-    pub fn vazio(&self) -> bool {
+    pub fn empty(&self) -> bool {
         self.calls
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -165,8 +157,8 @@ impl RecordCalls {
 
 pub fn record_turn(names: &[String], calls: &RecordCalls) -> String {
     serde_json::json!({
-        "nomes": names,
-        "chamadas": calls.for_json(),
+        "names": names,
+        "calls": calls.for_json(),
     })
     .to_string()
 }
@@ -179,13 +171,13 @@ fn draft(value: &serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Object(map) => serde_json::Value::Object(
             map.iter()
-                .map(|(chave, value)| {
-                    let value = if key_sensitive(chave) {
+                .map(|(key, value)| {
+                    let value = if key_sensitive(key) {
                         serde_json::Value::String("[redigido]".to_owned())
                     } else {
                         draft(value)
                     };
-                    (chave.clone(), value)
+                    (key.clone(), value)
                 })
                 .collect(),
         ),
@@ -196,7 +188,7 @@ fn draft(value: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-fn key_sensitive(chave: &str) -> bool {
+fn key_sensitive(key: &str) -> bool {
     const SENSIVEIS: &[&str] = &[
         "senha",
         "token",
@@ -209,28 +201,28 @@ fn key_sensitive(chave: &str) -> bool {
         "authorization",
         "credencial",
     ];
-    let lowercase = chave.to_lowercase();
+    let lowercase = key.to_lowercase();
     SENSIVEIS.iter().any(|word| lowercase.contains(word))
 }
 
-pub fn cut(texto: &str) -> String {
-    if texto.chars().count() <= CAP_SUMMARY_TOOL {
-        return texto.to_owned();
+pub fn cut(text: &str) -> String {
+    if text.chars().count() <= CAP_SUMMARY_TOOL {
+        return text.to_owned();
     }
-    let mut saida: String = texto.chars().take(CAP_SUMMARY_TOOL).collect();
-    saida.push_str(MARK_OF_CUTOFF);
-    saida
+    let mut output: String = text.chars().take(CAP_SUMMARY_TOOL).collect();
+    output.push_str(MARK_OF_CUTOFF);
+    output
 }
 
 pub trait InternalTool: Send + Sync {
-    fn nome(&self) -> &'static str;
-    fn descricao(&self) -> &'static str;
+    fn name(&self) -> &'static str;
+    fn description(&self) -> &'static str;
     fn parameters(&self) -> serde_json::Value;
     fn run(&self, context: ToolContext, arguments: serde_json::Value) -> ToolFuture;
 }
 
 pub trait ToolRegistry: Send + Sync {
-    fn tool(&self, nome: &str) -> Option<Arc<dyn InternalTool>>;
+    fn tool(&self, name: &str) -> Option<Arc<dyn InternalTool>>;
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -253,7 +245,7 @@ impl DefaultRegistry {
     }
 
     pub fn register(&mut self, tool: Arc<dyn InternalTool>) {
-        self.tools.insert(tool.nome().to_owned(), tool);
+        self.tools.insert(tool.name().to_owned(), tool);
     }
 
     pub fn with(mut self, tool: Arc<dyn InternalTool>) -> Self {
@@ -269,18 +261,18 @@ impl DefaultRegistry {
 }
 
 impl ToolRegistry for DefaultRegistry {
-    fn tool(&self, nome: &str) -> Option<Arc<dyn InternalTool>> {
-        self.tools.get(nome).cloned()
+    fn tool(&self, name: &str) -> Option<Arc<dyn InternalTool>> {
+        self.tools.get(name).cloned()
     }
 }
 
 pub fn offered(registration: &dyn ToolRegistry, enabled: &[String]) -> Vec<Tool> {
     enabled
         .iter()
-        .filter_map(|nome| registration.tool(nome))
+        .filter_map(|name| registration.tool(name))
         .map(|tool| Tool {
-            nome: tool.nome().to_owned(),
-            descricao: tool.descricao().to_owned(),
+            name: tool.name().to_owned(),
+            description: tool.description().to_owned(),
             parameters: tool.parameters(),
         })
         .collect()
@@ -293,11 +285,11 @@ mod tests {
     struct Sempre;
 
     impl InternalTool for Sempre {
-        fn nome(&self) -> &'static str {
+        fn name(&self) -> &'static str {
             "consultar_base"
         }
 
-        fn descricao(&self) -> &'static str {
+        fn description(&self) -> &'static str {
             "consulta a base"
         }
 
@@ -313,8 +305,8 @@ mod tests {
     struct Record;
 
     impl ToolRegistry for Record {
-        fn tool(&self, nome: &str) -> Option<Arc<dyn InternalTool>> {
-            (nome == "consultar_base").then(|| Arc::new(Sempre) as Arc<dyn InternalTool>)
+        fn tool(&self, name: &str) -> Option<Arc<dyn InternalTool>> {
+            (name == "consultar_base").then(|| Arc::new(Sempre) as Arc<dyn InternalTool>)
         }
     }
 
@@ -336,7 +328,7 @@ mod tests {
             ],
         );
         assert_eq!(list.len(), 1);
-        assert_eq!(list[0].nome, "consultar_base");
+        assert_eq!(list[0].name, "consultar_base");
     }
 
     #[test]
@@ -345,21 +337,21 @@ mod tests {
         registration.register(
             "consultar_base",
             0,
-            Desfecho::Executed,
+            Outcome::Executed,
             Duration::from_millis(7),
             &serde_json::json!({"consulta": "deadline"}),
             "Deadline of 5 business days.",
         );
         let calls = registration.calls();
         assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].nome, "consultar_base");
+        assert_eq!(calls[0].name, "consultar_base");
         assert_eq!(calls[0].round, 0);
-        assert_eq!(calls[0].ordem, 1);
-        assert_eq!(calls[0].estado, "executada");
-        assert_eq!(calls[0].motivo, None);
+        assert_eq!(calls[0].order, 1);
+        assert_eq!(calls[0].state, "executed");
+        assert_eq!(calls[0].reason, None);
         assert_eq!(calls[0].duration_ms, 7);
         assert!(calls[0].arguments.contains("deadline"));
-        assert_eq!(calls[0].resultado, "Deadline of 5 business days.");
+        assert_eq!(calls[0].result, "Deadline of 5 business days.");
     }
 
     #[test]
@@ -368,14 +360,14 @@ mod tests {
         registration.register(
             "cart_add_item",
             1,
-            Desfecho::Refused(REASON_NOT_ENABLED),
+            Outcome::Refused(REASON_NOT_ENABLED),
             Duration::ZERO,
             &serde_json::Value::Null,
             "error: the `cart_add_item` tool is not enabled for this agent",
         );
         let calls = registration.calls();
-        assert_eq!(calls[0].estado, "recusada");
-        assert_eq!(calls[0].motivo, Some(REASON_NOT_ENABLED));
+        assert_eq!(calls[0].state, "refused");
+        assert_eq!(calls[0].reason, Some(REASON_NOT_ENABLED));
         assert_eq!(calls[0].duration_ms, 0);
     }
 
@@ -417,7 +409,7 @@ mod tests {
         registration.register(
             "consultar_base",
             0,
-            Desfecho::Executed,
+            Outcome::Executed,
             Duration::ZERO,
             &serde_json::json!({}),
             "ok",
@@ -425,7 +417,7 @@ mod tests {
         let json: serde_json::Value =
             serde_json::from_str(&record_turn(&["consultar_base".to_owned()], &registration))
                 .expect("JSON do registro");
-        assert_eq!(json["nomes"], serde_json::json!(["consultar_base"]));
-        assert_eq!(json["chamadas"].as_array().expect("lista").len(), 1);
+        assert_eq!(json["names"], serde_json::json!(["consultar_base"]));
+        assert_eq!(json["calls"].as_array().expect("lista").len(), 1);
     }
 }

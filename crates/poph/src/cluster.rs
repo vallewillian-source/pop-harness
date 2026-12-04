@@ -236,7 +236,7 @@ fn show_text(live: &LiveCluster) -> String {
 
 fn show_json(live: &LiveCluster) -> String {
     let value = json!({
-        "versao_relatorio": 1,
+        "report_version": 1,
         "arquivo": live.path.display().to_string(),
         "fingerprint": live.fingerprint(),
         "fingerprint_mapa": live.map_fingerprint(),
@@ -262,7 +262,7 @@ fn check_json(
         _ => (false, None, 0, 0),
     };
     let value = json!({
-        "versao_relatorio": 1,
+        "report_version": 1,
         "ok": ok,
         "arquivo": path.display().to_string(),
         "fingerprint": fingerprint,

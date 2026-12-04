@@ -92,7 +92,7 @@ fn doctor_json_is_valid_and_shows_no_secret() {
     assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
     without_sentinels(&stdout);
     let json: serde_json::Value = serde_json::from_str(&stdout).expect("stdout is valid JSON");
-    assert_eq!(json["versao_relatorio"], 1);
+    assert_eq!(json["report_version"], 1);
     assert_eq!(json["status"], "ok");
 }
 
@@ -120,7 +120,7 @@ fn secrets_do_not_leak_in_log_even_at_trace_level_and_json() {
     let output = poph(&dir, &["doctor", "--json"], &as_refs(&environment));
     let stderr = text(&output.stderr);
     assert!(
-        stderr.contains("verificacao"),
+        stderr.contains("doctor check"),
         "the trace log should have events: {stderr}"
     );
     for line in stderr.lines().filter(|l| !l.trim().is_empty()) {
@@ -161,12 +161,12 @@ fn file_and_environment_precedence_shows_in_doctor() {
     let output = poph(&dir, &args, &as_refs(&environment));
     let stdout = text(&output.stdout);
     let json: serde_json::Value = serde_json::from_str(&stdout).expect("JSON");
-    let data_dir = json["verificacoes"]
+    let data_dir = json["checks"]
         .as_array()
         .expect("lista")
         .iter()
-        .find(|v| v["nome"] == "data folder")
-        .expect("has a data folder")["detalhe"]
+        .find(|v| v["name"] == "data folder")
+        .expect("has a data folder")["detail"]
         .as_str()
         .expect("texto")
         .to_owned();

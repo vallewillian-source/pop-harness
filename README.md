@@ -164,7 +164,7 @@ flowchart LR
 4. **In parallel:** one Jev call with the questions of every enabled gate, and the knowledge-base and product
    search. If G1 says transfer, the turn ends without calling the model.
 5. **Agent loop.** A prompt with a stable prefix (to benefit from provider-side caching) and a volatile block
-   after it. Streaming model with the enabled tools: `consultar_base`, `buscar_produto`, `enviar_arquivo`,
+   after it. Streaming model with the enabled tools: `consultar_base`, `buscar_produto`, `send_file`,
    quote cart and the flow tools. File text and retrieved passages enter marked as **data**, never as
    instructions.
 6. **Output.** The reply goes to the `outbox`, idempotent per turn and sequence, and the channel sends it.
@@ -368,8 +368,8 @@ step(
     name = "Hear the report",
     instruction = "Ask what happened and whether the work is stopped right now. One question at a time.",
     fields = [
-        field("summary", "What happened", kind = "texto", required = True),
-        field("affects_now", "Is it stopped right now?", kind = "opcao", options = ["yes", "no"], required = True),
+        field("summary", "What happened", kind = "text", required = True),
+        field("affects_now", "Is it stopped right now?", kind = "option", options = ["yes", "no"], required = True),
     ],
     actions = [
         action("recorded", "Report recorded", requires = ["summary", "affects_now"], goes_to = "classify"),

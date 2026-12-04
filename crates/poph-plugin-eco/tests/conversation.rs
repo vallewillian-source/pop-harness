@@ -35,7 +35,7 @@ async fn text_goes_out_through_the_plugin_and_comes_back_inverted_through_the_in
         .await;
     let messages = scenario.messages();
     assert_eq!(messages.len(), 1, "{messages:#?}");
-    assert_eq!(messages[0].texto, "dlrow ,olleh");
+    assert_eq!(messages[0].text, "dlrow ,olleh");
     assert_eq!(messages[0].direction.as_text(), "in");
     assert_eq!(
         messages[0].external_id.as_deref(),
@@ -96,13 +96,13 @@ async fn library_file_becomes_a_send_command() {
                 conversation_id: scenario.conversation_id(),
                 turn_id: turn,
                 seq: 4,
-                tipo: "file".to_owned(),
+                kind: "file".to_owned(),
                 content_json: serde_json::json!({
                     "blob_ref": format!("{}/{sha256}", scenario.org),
-                    "arquivo_id": "01a1f6a5-cd9b-7000-8000-000000000000",
-                    "nome": "manual.pdf",
+                    "file_id": "01a1f6a5-cd9b-7000-8000-000000000000",
+                    "name": "manual.pdf",
                     "mime": "application/pdf",
-                    "tamanho_bytes": 1234,
+                    "size_bytes": 1234,
                     "sha256": sha256,
                 })
                 .to_string(),
@@ -144,7 +144,7 @@ async fn conversation_without_a_contact_fails_without_blocking_the_queue() {
         .get(scenario.org, item.id)
         .expect("read the item");
     assert_eq!(stored.state, OutboxState::Failed);
-    let reason = stored.ultimo_erro.unwrap_or_default();
+    let reason = stored.last_error.unwrap_or_default();
     assert!(reason.contains("peer"), "{reason}");
 
     assert_eq!(scenario.inbox.counters().stored, 0);
@@ -189,7 +189,7 @@ async fn agent_without_a_contact_uses_the_one_from_the_event() {
 
     let from_the_first = scenario.messages();
     assert_eq!(from_the_first.len(), 1);
-    assert_eq!(from_the_first[0].texto, "cba");
+    assert_eq!(from_the_first[0].text, "cba");
 
     let conversations = scenario
         .store
@@ -218,7 +218,7 @@ async fn transport_rejects_item_of_unknown_type_without_calling_the_plugin() {
                 conversation_id: scenario.conversation_id(),
                 turn_id: TurnId::generate(),
                 seq: 1,
-                tipo: "text".to_owned(),
+                kind: "text".to_owned(),
                 content_json: serde_json::json!({"other": 1}).to_string(),
             },
         )

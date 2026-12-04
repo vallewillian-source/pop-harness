@@ -70,7 +70,7 @@ fn value(v: AdminIntegration, key: Option<&CipherKey>) -> Value {
         "connection_state": v.connection_state,
         "version": v.version,
         "has_secret": v.has_secret,
-        "configuration": v.configuracao,
+        "configuration": v.configuration,
         "secrets_filled": filled,
     })
 }
@@ -105,7 +105,7 @@ fn check(
 
 async fn kind_manifest(e: &ServerState, kind: &str) -> Result<Option<Manifest>, ApiError> {
     match e.manifests.manifest(kind).await {
-        Ok(manifesto) => Ok(Some(manifesto)),
+        Ok(manifest) => Ok(Some(manifest)),
         Err(ManifestFailure::Undeclared) => Ok(None),
         Err(failure @ ManifestFailure::Unavailable { .. }) => Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -187,7 +187,7 @@ struct Prepared {
 
 fn prepare(
     e: &ServerState,
-    manifesto: &Manifest,
+    manifest: &Manifest,
     configuration: Option<&Value>,
     secrets: Option<BTreeMap<String, String>>,
 ) -> Result<Prepared, ApiError> {
@@ -195,7 +195,7 @@ fn prepare(
         None => None,
         Some(Value::Null) => Some(empty_object()),
         Some(value) => {
-            check("config_json", Some(value), &manifesto.configuration)?;
+            check("config_json", Some(value), &manifest.configuration)?;
             Some(value.clone())
         }
     };
@@ -215,7 +215,7 @@ fn prepare(
             .map(|(name, value)| (name.clone(), Value::String(value.clone())))
             .collect(),
     );
-    check("secrets", Some(&as_value), &manifesto.secrets)?;
+    check("secrets", Some(&as_value), &manifest.secrets)?;
     if secrets.is_empty() {
         return Ok(Prepared {
             configuration,
@@ -337,11 +337,11 @@ pub async fn create(
     let send = sent_configuration(&d.config_json) || sent_secrets(&d.secrets);
     let instance = whatsapp_instance(d.config_json.as_ref())?;
     let (configuration, secrets) = match kind_manifest(&e, &kind).await? {
-        Some(manifesto) => {
+        Some(manifest) => {
             let without_configuration = empty_object();
             let prepared = prepare(
                 &e,
-                &manifesto,
+                &manifest,
                 Some(d.config_json.as_ref().unwrap_or(&without_configuration)),
                 Some(d.secrets.clone().unwrap_or_default()),
             )?;
@@ -400,7 +400,7 @@ pub async fn update(
     let prepared = if touches_configuration {
         let current = e.store.get_integration(org, agent_id, id)?;
         match kind_manifest(&e, &current.kind).await? {
-            Some(manifesto) => {
+            Some(manifest) => {
                 let secrets = match d.secrets.clone() {
                     None => None,
                     Some(new) => Some(merge_secrets(
@@ -409,7 +409,7 @@ pub async fn update(
                         current.encrypted_secrets.as_deref(),
                     )?),
                 };
-                Some(prepare(&e, &manifesto, d.config_json.as_ref(), secrets)?)
+                Some(prepare(&e, &manifest, d.config_json.as_ref(), secrets)?)
             }
             None if whatsapp_kind(&current.kind) && !sent_secrets(&d.secrets) => Some(Prepared {
                 configuration: Some(whatsapp_configuration(d.config_json.as_ref())?),
@@ -435,8 +435,8 @@ pub async fn update(
             version,
             status: status.as_deref(),
             state: d.connection_state.as_deref(),
-            configuracao: configuration.as_ref(),
-            segredos: secrets.as_ref().map(|blob| blob.as_deref()),
+            configuration: configuration.as_ref(),
+            secrets: secrets.as_ref().map(|blob| blob.as_deref()),
         },
     )?;
     super::audit::register(

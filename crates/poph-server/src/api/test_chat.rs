@@ -11,8 +11,8 @@ use futures::stream;
 use poph_agent::turn::{TransportConsole, TurnEvent, TurnInput, TurnObserver, TurnSummary};
 use poph_files::{Content, FileError};
 use poph_store::{
-    AttachmentRecord, Conversa, Direction, Mensagem, NewChannelAttachment, NewConversation,
-    NewMessage, OutboxItem, Page, Role, Turno,
+    AttachmentRecord, Conversation, Direction, Message, NewChannelAttachment, NewConversation,
+    NewMessage, OutboxItem, Page, Role, Turn,
 };
 use poph_types::{AgentId, AttachmentId, ConversationId, MessageId, OrgId};
 use serde::Deserialize;
@@ -61,8 +61,8 @@ struct SseObserver {
 }
 
 impl TurnObserver for SseObserver {
-    fn evento(&mut self, event: TurnEvent) {
-        if matches!(event, TurnEvent::Fim { .. }) {
+    fn event(&mut self, event: TurnEvent) {
+        if matches!(event, TurnEvent::End { .. }) {
             return;
         }
         let _ = self.tx.send(StreamOutput::Event(event));
@@ -94,12 +94,12 @@ impl Drop for SseGuard {
     }
 }
 
-fn conversation_json(c: &Conversa, messages: u64) -> Value {
+fn conversation_json(c: &Conversation, messages: u64) -> Value {
     json!({
         "id": c.id.to_string(),
         "org_id": c.org_id.to_string(),
         "agent_id": c.agent_id.to_string(),
-        "channel": c.canal,
+        "channel": c.channel,
         "status": c.status.as_text(),
         "summary": c.summary,
         "version": c.version,
@@ -122,20 +122,20 @@ fn attachment_json(a: &AttachmentRecord) -> Value {
     })
 }
 
-fn message_json(m: &Mensagem, attachments: &[AttachmentRecord]) -> Value {
+fn message_json(m: &Message, attachments: &[AttachmentRecord]) -> Value {
     json!({
         "id": m.id.to_string(),
         "conversation_id": m.conversation_id.to_string(),
         "direction": m.direction.as_text(),
         "role": m.role.as_text(),
-        "text": m.texto,
+        "text": m.text,
         "attachments": attachments.iter().map(attachment_json).collect::<Vec<_>>(),
         "turn_id": m.turn_id.map(|v| v.to_string()),
         "created_at": m.created_at,
     })
 }
 
-fn turn_json(t: &Turno, file: &[Value]) -> Value {
+fn turn_json(t: &Turn, file: &[Value]) -> Value {
     let (names, call) = super::tool_parts(&t.tools_json);
     json!({
         "id": t.id.to_string(),
@@ -162,10 +162,10 @@ fn sent_file_json(item: &OutboxItem) -> Value {
         "id": item.id.to_string(),
         "turn_id": item.turn_id.to_string(),
         "seq": item.seq,
-        "file_id": field("arquivo_id"),
-        "name": field("nome"),
+        "file_id": field("file_id"),
+        "name": field("name"),
         "mime": field("mime"),
-        "size_bytes": field("tamanho_bytes"),
+        "size_bytes": field("size_bytes"),
         "sha256": field("sha256"),
         "state": item.state.as_text(),
         "created_at": item.created_at,
@@ -177,10 +177,10 @@ fn agent_and_conversation(
     org: OrgId,
     agent_id: AgentId,
     conversation: ConversationId,
-) -> Result<Conversa, ApiError> {
+) -> Result<Conversation, ApiError> {
     state.store.agents().get(org, agent_id)?;
     let conversation = state.store.conversations().get(org, conversation)?;
-    if conversation.agent_id != agent_id || conversation.canal != CHANNEL_OF_TEST {
+    if conversation.agent_id != agent_id || conversation.channel != CHANNEL_OF_TEST {
         return Err(ApiError::not_found(
             "test conversation",
             &conversation.id.to_string(),
@@ -205,8 +205,8 @@ pub async fn create(
         NewConversation {
             agent_id,
             integration_id: None,
-            canal: CHANNEL_OF_TEST.to_owned(),
-            peer_externo: None,
+            channel: CHANNEL_OF_TEST.to_owned(),
+            external_peer: None,
             target_department: None,
         },
     )?;
@@ -459,11 +459,11 @@ pub async fn send_message(
             conversation_id,
             direction: Direction::Inbound,
             role: Role::User,
-            texto: text.clone(),
+            text: text.clone(),
             attachments_json: "[]".to_owned(),
             external_id: None,
             turn_id: None,
-            origin: poph_store::Origin::Agente,
+            origin: poph_store::Origin::Agent,
             author_name: None,
         },
         &attachments,
@@ -628,7 +628,7 @@ async fn receive_files(
     let mut summary = Vec::with_capacity(processed.len());
     for item in processed {
         let (received, submitted_name) = item.map_err(file_error)?;
-        let metadata = received.metadados;
+        let metadata = received.metadata;
         let blob_path = metadata
             .blob_path
             .strip_prefix(&folder_blobs)
@@ -636,7 +636,7 @@ async fn receive_files(
             .map_err(|_| ApiError::internal())?;
         let (extracted_text, extraction_status) = match received.content {
             Content::Image { .. } => (None, "skipped"),
-            Content::Texto { envelopado, .. } => (Some(envelopado), "ok"),
+            Content::Text { envelopado, .. } => (Some(envelopado), "ok"),
             Content::NoText => (None, "failed"),
         };
         summary.push(json!({
@@ -671,7 +671,7 @@ fn file_error(error: FileError) -> ApiError {
                 "the file is {upload_size_mb:.1} MB and the per-file limit is {upload_limit_mb:.0} MB"
             ),
         ),
-        FileError::Vazio => ApiError::validation("file", "the file is empty"),
+        FileError::Empty => ApiError::validation("file", "the file is empty"),
         FileError::UnsupportedType(reason) => {
             ApiError::validation("file", format!("file refused: {reason}"))
         }
@@ -688,7 +688,7 @@ fn file_error(error: FileError) -> ApiError {
             "file",
             format!("the file read passed {time_limit_seconds} s and was interrupted"),
         ),
-        FileError::Extrator(detail) => {
+        FileError::Extractor(detail) => {
             tracing::error!(detail = %detail, "file reader unavailable");
             ApiError::internal()
         }
@@ -696,7 +696,7 @@ fn file_error(error: FileError) -> ApiError {
             tracing::error!(detail = %detail, "could not write the attachment blob");
             ApiError::internal()
         }
-        FileError::Configuracao(detail) => {
+        FileError::Configuration(detail) => {
             tracing::error!(detail = %detail, "invalid file configuration");
             ApiError::internal()
         }
@@ -724,9 +724,9 @@ fn message_event(
 fn sse_event(event: TurnEvent) -> Event {
     match event {
         TurnEvent::Started {
-            turno: turn,
-            agente: agent_id,
-            conversa: conversation,
+            turn,
+            agent: agent_id,
+            conversation,
         } => Event::default()
             .event("inicio")
             .json_data(json!({
@@ -735,7 +735,7 @@ fn sse_event(event: TurnEvent) -> Event {
                 "conversation_id": conversation.to_string(),
             }))
             .unwrap_or_else(|_| Event::default().event("inicio").data("{}")),
-        TurnEvent::Texto(delta) => Event::default()
+        TurnEvent::Text(delta) => Event::default()
             .event("texto")
             .json_data(json!({ "delta": delta }))
             .unwrap_or_else(|_| Event::default().event("texto").data("{}")),
@@ -743,12 +743,12 @@ fn sse_event(event: TurnEvent) -> Event {
             .event("base")
             .json_data(json!({ "sources": sources }))
             .unwrap_or_else(|_| Event::default().event("base").data("{}")),
-        TurnEvent::Tool { nome: name, round } => Event::default()
+        TurnEvent::Tool { name, round } => Event::default()
             .event("ferramenta")
             .json_data(json!({ "name": name, "round": round }))
             .unwrap_or_else(|_| Event::default().event("ferramenta").data("{}")),
         TurnEvent::Handoff {
-            departamento: department,
+            department,
             risk_kind: risk_type,
             guidance,
         } => Event::default()
@@ -759,10 +759,7 @@ fn sse_event(event: TurnEvent) -> Event {
                 "guidance": guidance,
             }))
             .unwrap_or_else(|_| Event::default().event("transferencia").data("{}")),
-        TurnEvent::Fim {
-            estado: state,
-            motivo: reason,
-        } => Event::default()
+        TurnEvent::End { state, reason } => Event::default()
             .event("fim")
             .json_data(json!({ "state": state, "reason": reason }))
             .unwrap_or_else(|_| Event::default().event("fim").data("{}")),
@@ -773,16 +770,16 @@ fn end_event(summary: &TurnSummary) -> Event {
     Event::default()
         .event("fim")
         .json_data(json!({
-            "turn_id": summary.turno.to_string(),
-            "state": summary.estado.as_text(),
-            "reason": summary.motivo_fim,
-            "text": summary.texto,
+            "turn_id": summary.turn.to_string(),
+            "state": summary.state.as_text(),
+            "reason": summary.end_reason,
+            "text": summary.text,
             "error": summary.error,
             "model_call_failed": summary.model_failure,
             "messages": summary.messages.iter().map(|m| m.to_string()).collect::<Vec<_>>(),
             "input_tokens": summary.input_tokens,
             "output_tokens": summary.output_tokens,
-            "model": summary.modelo,
+            "model": summary.model,
             "timings": {
                 "queue_ms": summary.timings.queue_ms,
                 "assembly_ms": summary.timings.assembly_ms,

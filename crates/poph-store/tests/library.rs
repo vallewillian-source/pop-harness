@@ -39,15 +39,15 @@ impl Scenario {
         self.store.library()
     }
 
-    fn new_file(&self, agent: AgentId, nome: &str) -> NewLibraryFile {
+    fn new_file(&self, agent: AgentId, name: &str) -> NewLibraryFile {
         NewLibraryFile {
             agent_id: agent,
-            name: nome.to_owned(),
+            name: name.to_owned(),
             description: "description".to_owned(),
             mime: "application/pdf".to_owned(),
             size_bytes: 1_024,
             sha256: "a".repeat(64),
-            blob_path: format!("{}/{nome}", self.org),
+            blob_path: format!("{}/{name}", self.org),
         }
     }
 }

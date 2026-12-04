@@ -106,8 +106,8 @@ fn create_conversation(store: &Store, org: OrgId, agent: AgentId, peer: &str) ->
             NewConversation {
                 agent_id: agent,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some(peer.to_owned()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(peer.to_owned()),
                 target_department: None,
             },
         )
@@ -122,7 +122,7 @@ fn client_message(store: &Store, org: OrgId, conversation: ConversationId, text:
         conversation,
         Direction::Inbound,
         Role::User,
-        Origin::Agente,
+        Origin::Agent,
         text,
     )
 }
@@ -134,7 +134,7 @@ fn agent_message(store: &Store, org: OrgId, conversation: ConversationId, text: 
         conversation,
         Direction::Outbound,
         Role::Assistant,
-        Origin::Agente,
+        Origin::Agent,
         text,
     )
 }
@@ -158,7 +158,7 @@ fn write_message(
                 role,
                 origin,
                 author_name: None,
-                texto: text.to_owned(),
+                text: text.to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
@@ -192,7 +192,7 @@ struct Created {
 struct Fake {
     mode: Mutex<Mode>,
     created_events: Mutex<Vec<Created>>,
-    tentativas: Mutex<HashMap<String, u32>>,
+    attempts: Mutex<HashMap<String, u32>>,
     room_calls: AtomicUsize,
     send_calls: AtomicUsize,
     device_calls: AtomicUsize,
@@ -205,7 +205,7 @@ impl Fake {
         Arc::new(Self {
             mode: Mutex::new(mode),
             created_events: Mutex::new(Vec::new()),
-            tentativas: Mutex::new(HashMap::new()),
+            attempts: Mutex::new(HashMap::new()),
             room_calls: AtomicUsize::new(0),
             send_calls: AtomicUsize::new(0),
             device_calls: AtomicUsize::new(0),
@@ -242,7 +242,7 @@ impl Fake {
     }
 
     fn attempts_for(&self, txn: &str) -> u32 {
-        *self.tentativas.lock().unwrap().get(txn).unwrap_or(&0)
+        *self.attempts.lock().unwrap().get(txn).unwrap_or(&0)
     }
 }
 
@@ -271,9 +271,9 @@ struct Signal(Arc<Fake>);
 impl MatrixTarget for Signal {
     fn ensure_room(
         &self,
-        dados: &ConversationToRoom,
+        data: &ConversationToRoom,
     ) -> impl std::future::Future<Output = Result<String, RoomError>> + Send {
-        let room = format!("!{}:matrix-dev.local", dados.conversation);
+        let room = format!("!{}:matrix-dev.local", data.conversation);
         self.0.room_calls.fetch_add(1, Ordering::SeqCst);
         async move { Ok(room) }
     }
@@ -315,7 +315,7 @@ impl MatrixTarget for Signal {
         let body = send.body.clone();
         let sender = send.sender.user_id().to_owned();
         *fake
-            .tentativas
+            .attempts
             .lock()
             .unwrap()
             .entry(txn.clone())
@@ -326,7 +326,7 @@ impl MatrixTarget for Signal {
                 .lock()
                 .unwrap()
                 .contains(&(room.clone(), sender.clone()));
-        let resultado = match mode {
+        let result = match mode {
             _ if outside_room => Err(refused_error()),
             Mode::Down => Err(transient()),
             Mode::Venenoso(text) if body.contains(text) => Err(refused_error()),
@@ -337,7 +337,7 @@ impl MatrixTarget for Signal {
             _ => Ok(()),
         };
         let mut created_events = fake.created_events.lock().unwrap();
-        if resultado.is_ok()
+        if result.is_ok()
             && !created_events
                 .iter()
                 .any(|c| c.room == room && c.txn == txn)
@@ -350,7 +350,7 @@ impl MatrixTarget for Signal {
             });
         }
         drop(created_events);
-        async move { resultado }
+        async move { result }
     }
 
     fn send_asset(
@@ -366,12 +366,12 @@ impl MatrixTarget for Signal {
         let body = send.asset.name.clone();
         let sender = send.sender.user_id().to_owned();
         *fake
-            .tentativas
+            .attempts
             .lock()
             .unwrap()
             .entry(txn.clone())
             .or_insert(0) += 1;
-        let resultado = match mode {
+        let result = match mode {
             Mode::Down => Err(transient()),
             Mode::Venenoso(text) if body.contains(text) => Err(refused_error()),
             Mode::FailureOnCall(k) if n == k => {
@@ -384,7 +384,7 @@ impl MatrixTarget for Signal {
         let new = !created_events
             .iter()
             .any(|c| c.room == room && c.txn == txn);
-        if resultado.is_ok() && new {
+        if result.is_ok() && new {
             created_events.push(Created {
                 room: room.clone(),
                 txn: txn.clone(),
@@ -397,7 +397,7 @@ impl MatrixTarget for Signal {
             event: format!("$midia-{txn}:matrix-dev.local"),
             mxc: format!("mxc://matrix-dev.local/{txn}"),
         };
-        async move { resultado.map(|()| published) }
+        async move { result.map(|()| published) }
     }
 
     fn send_notice(
@@ -632,7 +632,7 @@ async fn poison_message_does_not_block_queue() {
 
     let failures = store.matrix().list_failures(org, 10).expect("falhas");
     assert_eq!(failures.len(), 1, "the poisoned one was isolated once");
-    assert_eq!(failures[0].motivo, "M_FORBIDDEN");
+    assert_eq!(failures[0].reason, "M_FORBIDDEN");
     assert_eq!(failures[0].attempts, DEFINITIVE_ATTEMPTS);
 }
 
@@ -768,7 +768,7 @@ async fn human_response_and_tool_become_no_event() {
         conversation,
         Direction::Outbound,
         Role::System,
-        Origin::Agente,
+        Origin::Agent,
         "instruction",
     );
     client_message(&store, org, conversation, "   ");
@@ -917,8 +917,8 @@ async fn stop_ends_loop() {
     let task = tokio::spawn(Arc::clone(&mirror).run());
     tokio::time::sleep(Duration::from_millis(50)).await;
     mirror.request_stop();
-    let resultado = tokio::time::timeout(Duration::from_secs(5), task).await;
-    assert!(resultado.is_ok(), "the loop exits after the stop request");
+    let result = tokio::time::timeout(Duration::from_secs(5), task).await;
+    assert!(result.is_ok(), "the loop exits after the stop request");
 }
 
 #[tokio::test]
@@ -960,22 +960,22 @@ const DEVICE_PEER: &str = "5511999990000";
 fn org_with_device(store: &Store) -> (OrgId, AgentId, IntegrationId) {
     let org = create_org(store, "ap");
     let agent = create_agent(store, org);
-    let integracao: IntegrationId = store
+    let integration: IntegrationId = store
         .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
         .expect("creates the integration")
         .id
         .parse()
         .expect("integration id");
     store.matrix().enable(org).expect("liga");
-    (org, agent, integracao)
+    (org, agent, integration)
 }
 
 fn receive_device_message(
     store: &Store,
     org: OrgId,
     agent: AgentId,
-    integracao: IntegrationId,
-    id_externo: &str,
+    integration: IntegrationId,
+    external_id: &str,
     text: &str,
 ) -> (ConversationId, MessageId) {
     let received = store
@@ -983,22 +983,22 @@ fn receive_device_message(
         .receive_from_device(
             org,
             NewDeviceMessage {
-                integration_id: integracao,
+                integration_id: integration,
                 agent_id: agent,
-                canal: "whatsapp".to_owned(),
+                channel: "whatsapp".to_owned(),
                 peer: DEVICE_PEER.to_owned(),
-                external_id: id_externo.to_owned(),
-                texto: text.to_owned(),
+                external_id: external_id.to_owned(),
+                text: text.to_owned(),
             },
         )
         .expect("recebe a mensagem do aparelho");
-    (received.conversation, received.mensagem.id)
+    (received.conversation, received.message.id)
 }
 
-fn device_ghost(integracao: IntegrationId) -> String {
+fn device_ghost(integration: IntegrationId) -> String {
     GhostIds::new("ph", "matrix-dev.local")
         .expect("ids")
-        .device(&integracao.to_string())
+        .device(&integration.to_string())
         .expect("id do aparelho")
         .user_id()
         .to_owned()
@@ -1015,12 +1015,12 @@ fn count_outbox(scenario: &Scenario) -> i64 {
 async fn device_message_enters_room_through_device_user() {
     let scenario = Scenario::new("aparelho-sala");
     let store = scenario.store();
-    let (org, agent, integracao) = org_with_device(&store);
+    let (org, agent, integration) = org_with_device(&store);
     let (conversation, message) = receive_device_message(
         &store,
         org,
         agent,
-        integracao,
+        integration,
         "AP-1",
         "I already sent it, thanks",
     );
@@ -1038,7 +1038,7 @@ async fn device_message_enters_room_through_device_user() {
         .expect("ciclo");
 
     assert_eq!(report.sent, 2, "a do cliente e a do aparelho");
-    let of_device = destination.created_by(&device_ghost(integracao));
+    let of_device = destination.created_by(&device_ghost(integration));
     assert_eq!(of_device.len(), 1, "the device user speaks once");
     assert_eq!(of_device[0].txn, txn_for(&message.to_string()));
     assert_eq!(of_device[0].body, "I already sent it, thanks");
@@ -1076,11 +1076,11 @@ async fn device_message_enters_room_through_device_user() {
 async fn device_enters_once_per_pass_and_repetition_does_not_duplicate() {
     let scenario = Scenario::new("aparelho-repeticao");
     let store = scenario.store();
-    let (org, agent, integracao) = org_with_device(&store);
+    let (org, agent, integration) = org_with_device(&store);
     let (conversation, first_message) =
-        receive_device_message(&store, org, agent, integracao, "AP-1", "first");
+        receive_device_message(&store, org, agent, integration, "AP-1", "first");
     let (_, second_message) =
-        receive_device_message(&store, org, agent, integracao, "AP-2", "second");
+        receive_device_message(&store, org, agent, integration, "AP-2", "second");
     assert_eq!(
         store
             .conversations()
@@ -1107,7 +1107,7 @@ async fn device_enters_once_per_pass_and_repetition_does_not_duplicate() {
         .expect("recua o cursor");
     mirror.cycle().await.expect("cycle 2");
 
-    let of_device = destination.created_by(&device_ghost(integracao));
+    let of_device = destination.created_by(&device_ghost(integration));
     assert_eq!(of_device.len(), 2, "each message appears once");
     for id in [first_message, second_message] {
         assert!(
@@ -1121,9 +1121,9 @@ async fn device_enters_once_per_pass_and_repetition_does_not_duplicate() {
 async fn device_outside_room_defers_message_without_losing_it() {
     let scenario = Scenario::new("aparelho-adia");
     let store = scenario.store();
-    let (org, agent, integracao) = org_with_device(&store);
+    let (org, agent, integration) = org_with_device(&store);
     let (_, message) =
-        receive_device_message(&store, org, agent, integracao, "AP-1", "oi do celular");
+        receive_device_message(&store, org, agent, integration, "AP-1", "oi do celular");
 
     let destination = Fake::new(Mode::Normal);
     destination.set_device_failure(true);
@@ -1136,7 +1136,7 @@ async fn device_outside_room_defers_message_without_losing_it() {
     destination.set_device_failure(false);
     let second = mirror.cycle().await.expect("cycle 2");
     assert_eq!(second.sent, 1);
-    let of_device = destination.created_by(&device_ghost(integracao));
+    let of_device = destination.created_by(&device_ghost(integration));
     assert_eq!(of_device.len(), 1);
     assert_eq!(of_device[0].txn, txn_for(&message.to_string()));
 }

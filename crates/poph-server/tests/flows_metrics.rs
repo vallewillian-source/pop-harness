@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use poph_flows::{Limites, RevisionKey, compile};
+use poph_flows::{Limits, RevisionKey, compile};
 use poph_server::ServerState;
 use poph_store::Store;
 use poph_types::HarnessConfig;
 
-const FLUXO: &str = include_str!("../../../tests/flows/examples/schedule_visit.star");
+const FLOW: &str = include_str!("../../../tests/flows/examples/schedule_visit.star");
 
 const SERIES: [&str; 22] = [
     "poph_flows_cache_hits_total",
@@ -35,7 +35,7 @@ const SERIES: [&str; 22] = [
     "poph_flows_rule_errors_total",
 ];
 
-fn estado(label: &str, cfg: impl FnOnce(&mut HarnessConfig)) -> (ServerState, PathBuf) {
+fn state(label: &str, cfg: impl FnOnce(&mut HarnessConfig)) -> (ServerState, PathBuf) {
     let dir = std::env::temp_dir().join(format!(
         "poph-fluxos-metricas-{label}-{}",
         std::process::id()
@@ -46,18 +46,18 @@ fn estado(label: &str, cfg: impl FnOnce(&mut HarnessConfig)) -> (ServerState, Pa
     config.data.directory = dir.join("dados");
     cfg(&mut config);
     let store = Arc::new(Store::open(&config).expect("opens the database"));
-    let estado = ServerState::new(store, config).expect("server state");
-    (estado, dir)
+    let state = ServerState::new(store, config).expect("server state");
+    (state, dir)
 }
 
-async fn metrics_http(estado: ServerState) -> String {
+async fn metrics_http(state: ServerState) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("ephemeral port");
     let address = listener.local_addr().expect("address");
     let (disable, signal) = tokio::sync::oneshot::channel::<()>();
-    let servidor = tokio::spawn(async move {
-        let _ = poph_server::serve_at(listener, estado, async {
+    let server = tokio::spawn(async move {
+        let _ = poph_server::serve_at(listener, state, async {
             let _ = signal.await;
         })
         .await;
@@ -79,109 +79,100 @@ async fn metrics_http(estado: ServerState) -> String {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let _ = disable.send(());
-    let _ = servidor.await;
+    let _ = server.await;
     body.expect("o /metrics respondeu")
 }
 
-fn load(estado: &ServerState, fluxo: &str, numero: u32) {
-    let limites = Limites::default();
-    let compiled = compile(FLUXO, &limites);
+fn load(state: &ServerState, flow: &str, number: u32) {
+    let limits = Limits::default();
+    let compiled = compile(FLOW, &limits);
     let ir = compiled
         .ir()
         .unwrap_or_else(|diagnostics| panic!("example does not compile: {diagnostics:?}"))
         .clone();
-    let chave = RevisionKey::new(fluxo, numero, FLUXO);
-    estado
+    let key = RevisionKey::new(flow, number, FLOW);
+    state
         .flow_cache
-        .load(&chave, &ir, FLUXO, &limites)
+        .load(&key, &ir, FLOW, &limits)
         .unwrap_or_else(|failure| panic!("carga falhou: {failure:?}"));
 }
 
 #[tokio::test]
 async fn flow_series_appear_once_with_engine_on() {
-    let (estado, dir) = estado("ligado", |_| {});
+    let (state, dir) = state("ligado", |_| {});
     assert!(
-        estado.flow_metrics().is_some(),
+        state.flow_metrics().is_some(),
         "the enabled engine declares the metrics"
     );
-    let texto = metrics_http(estado).await;
+    let text = metrics_http(state).await;
     let _ = fs::remove_dir_all(&dir);
-    for nome in SERIES {
+    for name in SERIES {
         assert_eq!(
-            texto.matches(&format!("# HELP {nome} ")).count(),
+            text.matches(&format!("# HELP {name} ")).count(),
             1,
-            "{nome} must appear exactly once in /metrics"
+            "{name} must appear exactly once in /metrics"
         );
     }
-    for line in texto.lines().filter(|l| l.starts_with("poph_flows_")) {
+    for line in text.lines().filter(|l| l.starts_with("poph_flows_")) {
         assert!(!line.contains('{'), "series with a label: {line}");
     }
 }
 
 #[tokio::test]
 async fn revision_loaded_by_engine_appears_in_cache_series() {
-    let (estado, dir) = estado("cache", |_| {});
-    load(&estado, "agendar_visita", 1);
-    load(&estado, "agendar_visita", 1);
-    let texto = metrics_http(estado).await;
+    let (state, dir) = state("cache", |_| {});
+    load(&state, "schedule_visit", 1);
+    load(&state, "schedule_visit", 1);
+    let text = metrics_http(state).await;
     let _ = fs::remove_dir_all(&dir);
+    assert!(text.contains("poph_flows_cache_loads_total 1\n"), "{text}");
+    assert!(text.contains("poph_flows_cache_hits_total 1\n"), "{text}");
+    assert!(text.contains("poph_flows_revisions_in_cache 1\n"), "{text}");
     assert!(
-        texto.contains("poph_flows_cache_loads_total 1\n"),
-        "{texto}"
-    );
-    assert!(texto.contains("poph_flows_cache_hits_total 1\n"), "{texto}");
-    assert!(
-        texto.contains("poph_flows_revisions_in_cache 1\n"),
-        "{texto}"
-    );
-    assert!(
-        !texto.contains("poph_flows_cache_bytes 0\n"),
+        !text.contains("poph_flows_cache_bytes 0\n"),
         "the revision weight appears"
     );
 }
 
 #[tokio::test]
 async fn cache_cap_comes_from_config() {
-    let (standard, dir_standard) = estado("teto-padrao", |_| {});
+    let (standard, dir_standard) = state("teto-padrao", |_| {});
     assert_eq!(standard.flow_cache.byte_cap(), 16 * 1024 * 1024);
     let _ = fs::remove_dir_all(&dir_standard);
 
-    let (changed, dir_changed) = estado("teto-3", |cfg| cfg.flows.revision_cache_mb = 3);
+    let (changed, dir_changed) = state("teto-3", |cfg| cfg.flows.revision_cache_mb = 3);
     assert_eq!(changed.flow_cache.byte_cap(), 3 * 1024 * 1024);
     let _ = fs::remove_dir_all(&dir_changed);
 }
 
 #[tokio::test]
 async fn cache_zero_does_not_store_and_counts_uncached() {
-    let (estado, dir) = estado("teto-zero", |cfg| cfg.flows.revision_cache_mb = 0);
-    load(&estado, "agendar_visita", 1);
-    let texto = metrics_http(estado).await;
+    let (state, dir) = state("teto-zero", |cfg| cfg.flows.revision_cache_mb = 0);
+    load(&state, "schedule_visit", 1);
+    let text = metrics_http(state).await;
     let _ = fs::remove_dir_all(&dir);
     assert!(
-        texto.contains("poph_flows_cache_not_cached_total 1\n"),
-        "{texto}"
+        text.contains("poph_flows_cache_not_cached_total 1\n"),
+        "{text}"
     );
-    assert!(
-        texto.contains("poph_flows_revisions_in_cache 0\n"),
-        "{texto}"
-    );
+    assert!(text.contains("poph_flows_revisions_in_cache 0\n"), "{text}");
 }
 
 #[tokio::test]
 async fn engine_off_declares_no_flow_series() {
-    let (estado, dir) = estado("desligado", |cfg| cfg.flows.enabled = false);
+    let (state, dir) = state("desligado", |cfg| cfg.flows.enabled = false);
     assert!(
-        estado.flow_metrics().is_none(),
+        state.flow_metrics().is_none(),
         "the disabled engine does not declare the metrics"
     );
-    let texto = metrics_http(estado).await;
+    let text = metrics_http(state).await;
     let _ = fs::remove_dir_all(&dir);
     assert!(
-        texto.contains("poph_process_memory_bytes"),
+        text.contains("poph_process_memory_bytes"),
         "sanity: /metrics answers"
     );
     assert!(
-        !texto.contains("poph_flows_"),
-        "with the engine disabled, no flow series:\n{texto}"
+        !text.contains("poph_flows_"),
+        "with the engine disabled, no flow series:\n{text}"
     );
 }

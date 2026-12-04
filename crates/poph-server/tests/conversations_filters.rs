@@ -9,7 +9,7 @@ use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::http::StatusCode;
 use poph_server::ServerState;
 use poph_store::{
-    Agente, Conversa, ConversationStatus, NewAgent, NewConversation, NewOrg, Org, Store,
+    Agent, Conversation, ConversationStatus, NewAgent, NewConversation, NewOrg, Org, Store,
 };
 use poph_types::{AgentId, HarnessConfig, OrgId};
 use rand_core::OsRng;
@@ -47,7 +47,7 @@ impl Scenario {
         }
     }
 
-    fn estado(&self) -> ServerState {
+    fn state(&self) -> ServerState {
         ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
     }
 
@@ -77,13 +77,13 @@ impl Scenario {
         format!("poph_{}_{secret}", created.id)
     }
 
-    fn agente(&self, org: &Org, slug: &str, nome: &str) -> Agente {
+    fn agent(&self, org: &Org, slug: &str, name: &str) -> Agent {
         self.store
             .agents()
             .create(
                 org.id,
                 NewAgent {
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     slug: slug.to_owned(),
                     ..NewAgent::default()
                 },
@@ -98,8 +98,8 @@ impl Drop for Scenario {
     }
 }
 
-async fn serve(estado: ServerState) -> (String, oneshot::Sender<()>) {
-    let app = poph_server::router(estado);
+async fn serve(state: ServerState) -> (String, oneshot::Sender<()>) {
+    let app = poph_server::router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("ephemeral port");
@@ -118,7 +118,7 @@ async fn serve(estado: ServerState) -> (String, oneshot::Sender<()>) {
 struct Response {
     status: StatusCode,
     json: Value,
-    texto: String,
+    text: String,
 }
 
 async fn request(
@@ -140,25 +140,21 @@ async fn request(
     }
     let response = call.send().await.expect("HTTP request");
     let status = response.status();
-    let texto = response.text().await.unwrap_or_default();
-    let json = serde_json::from_str(&texto).unwrap_or(Value::Null);
-    Response {
-        status,
-        json,
-        texto,
-    }
+    let text = response.text().await.unwrap_or_default();
+    let json = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Response { status, json, text }
 }
 
-fn conversation_for_client(c: &Scenario, org: &Org, agente: AgentId, peer: &str) -> Conversa {
+fn conversation_for_client(c: &Scenario, org: &Org, agent: AgentId, peer: &str) -> Conversation {
     c.store
         .conversations()
         .create(
             org.id,
             NewConversation {
-                agent_id: agente,
+                agent_id: agent,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some(peer.to_owned()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(peer.to_owned()),
                 target_department: None,
             },
         )
@@ -166,7 +162,7 @@ fn conversation_for_client(c: &Scenario, org: &Org, agente: AgentId, peer: &str)
 }
 
 fn items_of(response: &Response) -> Vec<Value> {
-    assert_eq!(response.status, StatusCode::OK, "{}", response.texto);
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text);
     response.json["items"]
         .as_array()
         .cloned()
@@ -190,8 +186,8 @@ async fn client_and_status_filters_stay_inside_org() {
     let a = c.org("a");
     let b = c.org("b");
     let token_a = c.token(a.id, "a");
-    let agent_a = c.agente(&a, "bia", "Bia");
-    let agent_b = c.agente(&b, "leo", "Leo");
+    let agent_a = c.agent(&a, "bia", "Bia");
+    let agent_b = c.agent(&b, "leo", "Leo");
     let c1 = conversation_for_client(&c, &a, agent_a.id, "5511");
     let c2 = conversation_for_client(&c, &a, agent_a.id, "5511");
     let c3 = conversation_for_client(&c, &a, agent_a.id, "5522");
@@ -204,7 +200,7 @@ async fn client_and_status_filters_stay_inside_org() {
         .conversations()
         .change_status(a.id, c3.id, 1, ConversationStatus::Closed, None)
         .expect("fecha c3");
-    let (base, disable) = serve(c.estado()).await;
+    let (base, disable) = serve(c.state()).await;
     let list_url = list_path(a.id);
 
     let by_client = request(
@@ -278,10 +274,10 @@ async fn sort_recent_orders_by_activity_and_returns_null_next_cursor() {
     let c = Scenario::new("recente");
     let org = c.org("a");
     let token = c.token(org.id, "a");
-    let agente = c.agente(&org, "bia", "Bia");
-    let c1 = conversation_for_client(&c, &org, agente.id, "5511");
-    let c2 = conversation_for_client(&c, &org, agente.id, "5522");
-    let c3 = conversation_for_client(&c, &org, agente.id, "5533");
+    let agent = c.agent(&org, "bia", "Bia");
+    let c1 = conversation_for_client(&c, &org, agent.id, "5511");
+    let c2 = conversation_for_client(&c, &org, agent.id, "5522");
+    let c3 = conversation_for_client(&c, &org, agent.id, "5533");
     c.store
         .conversations()
         .touch(org.id, c1.id, 9_000_000)
@@ -290,7 +286,7 @@ async fn sort_recent_orders_by_activity_and_returns_null_next_cursor() {
         .conversations()
         .touch(org.id, c3.id, 9_000_000)
         .expect("toca c3");
-    let (base, disable) = serve(c.estado()).await;
+    let (base, disable) = serve(c.state()).await;
     let list_url = list_path(org.id);
 
     let ordered = request(
@@ -301,7 +297,7 @@ async fn sort_recent_orders_by_activity_and_returns_null_next_cursor() {
         None,
     )
     .await;
-    assert_eq!(ordered.status, StatusCode::OK, "{}", ordered.texto);
+    assert_eq!(ordered.status, StatusCode::OK, "{}", ordered.text);
     assert_eq!(
         ids_of(&items_of(&ordered)),
         vec![c3.id.to_string(), c1.id.to_string(), c2.id.to_string()]
@@ -333,12 +329,7 @@ async fn sort_recent_orders_by_activity_and_returns_null_next_cursor() {
         None,
     )
     .await;
-    assert_eq!(
-        empty_cursor.status,
-        StatusCode::OK,
-        "{}",
-        empty_cursor.texto
-    );
+    assert_eq!(empty_cursor.status, StatusCode::OK, "{}", empty_cursor.text);
 
     let by_client = request(
         &base,
@@ -358,15 +349,15 @@ async fn sort_recent_rejects_cursor_and_out_of_range_limit_with_400() {
     let c = Scenario::new("recente-400");
     let org = c.org("a");
     let token = c.token(org.id, "a");
-    let agente = c.agente(&org, "bia", "Bia");
-    let conversa = conversation_for_client(&c, &org, agente.id, "5511");
-    let (base, disable) = serve(c.estado()).await;
+    let agent = c.agent(&org, "bia", "Bia");
+    let conversation = conversation_for_client(&c, &org, agent.id, "5511");
+    let (base, disable) = serve(c.state()).await;
     let list_url = list_path(org.id);
 
     let with_cursor = request(
         &base,
         Method::GET,
-        &format!("{list_url}?sort=recent&cursor={}", conversa.id),
+        &format!("{list_url}?sort=recent&cursor={}", conversation.id),
         &token,
         None,
     )
@@ -375,7 +366,7 @@ async fn sort_recent_rejects_cursor_and_out_of_range_limit_with_400() {
         with_cursor.status,
         StatusCode::BAD_REQUEST,
         "a cursor with sort=recent is refused, not ignored: {}",
-        with_cursor.texto
+        with_cursor.text
     );
 
     for limit in ["0", "201"] {
@@ -391,7 +382,7 @@ async fn sort_recent_rejects_cursor_and_out_of_range_limit_with_400() {
             outside.status,
             StatusCode::BAD_REQUEST,
             "limit={limit} with sort=recent: {}",
-            outside.texto
+            outside.text
         );
     }
 
@@ -403,7 +394,7 @@ async fn invalid_filter_value_returns_400_without_echoing_value() {
     let c = Scenario::new("invalidos");
     let org = c.org("a");
     let token = c.token(org.id, "a");
-    let (base, disable) = serve(c.estado()).await;
+    let (base, disable) = serve(c.state()).await;
     let list_url = list_path(org.id);
     const ODD_VALUE: &str = "xyzzy-valor-estranho";
 
@@ -419,12 +410,12 @@ async fn invalid_filter_value_returns_400_without_echoing_value() {
             response.status,
             StatusCode::BAD_REQUEST,
             "{query}: {}",
-            response.texto
+            response.text
         );
         assert!(
-            !response.texto.contains(ODD_VALUE),
+            !response.text.contains(ODD_VALUE),
             "the received value does not come back in the error message: {}",
-            response.texto
+            response.text
         );
     }
 
@@ -436,15 +427,15 @@ async fn without_sort_list_follows_id_with_cursor_and_adjusted_limit() {
     let c = Scenario::new("without-sort");
     let org = c.org("a");
     let token = c.token(org.id, "a");
-    let agente = c.agente(&org, "bia", "Bia");
+    let agent = c.agent(&org, "bia", "Bia");
     let ids: Vec<String> = (0..5)
         .map(|n| {
-            conversation_for_client(&c, &org, agente.id, &format!("55{n}"))
+            conversation_for_client(&c, &org, agent.id, &format!("55{n}"))
                 .id
                 .to_string()
         })
         .collect();
-    let (base, disable) = serve(c.estado()).await;
+    let (base, disable) = serve(c.state()).await;
     let list_url = list_path(org.id);
 
     let first = request(

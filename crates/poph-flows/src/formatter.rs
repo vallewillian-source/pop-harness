@@ -4,7 +4,7 @@ use std::fmt;
 use poph_types::ActionActor;
 use starlark::syntax::ast::{Argument, AstLiteral, AstNoPayload, AstStmt, CallArgsP, Expr, Stmt};
 
-use crate::compiler::{Limites, compile};
+use crate::compiler::{Limits, compile};
 use crate::diagnostics::Diagnostic;
 use crate::ir::{Action, Decision, Destination, Effect, Field, Ir, Rule, Step, Trigger};
 use crate::language::parse_ast;
@@ -47,11 +47,11 @@ impl fmt::Display for FormatFailure {
 impl std::error::Error for FormatFailure {}
 
 pub fn format(source: &str) -> Result<String, FormatFailure> {
-    format_with(source, &Limites::default())
+    format_with(source, &Limits::default())
 }
 
-pub fn format_with(source: &str, limites: &Limites) -> Result<String, FormatFailure> {
-    let compiled = compile(source, limites);
+pub fn format_with(source: &str, limits: &Limits) -> Result<String, FormatFailure> {
+    let compiled = compile(source, limits);
     let Some(ir) = compiled.ir else {
         return Err(FormatFailure {
             diagnostics: compiled.diagnostics,
@@ -656,7 +656,7 @@ mod tests {
         };
         assert_eq!(
             value_in_one_line(&field_value(&field)),
-            "field(\"idade\", \"Idade\", kind = \"numero\")"
+            "field(\"idade\", \"Idade\", kind = \"number\")"
         );
     }
 
@@ -720,12 +720,12 @@ mod tests {
     fn the_ir_end_list_prints_the_same() {
         let end = End {
             id: "desistiu".to_owned(),
-            result: Some("Cliente desistiu".to_owned()),
+            result: Some("Customer gave up".to_owned()),
             ends_service: true,
         };
         assert_eq!(
             value_in_one_line(&end_value(&end.id, end.result.as_deref(), end.ends_service)),
-            "end(\"desistiu\", result = \"Cliente desistiu\", ends_service = True)"
+            "end(\"desistiu\", result = \"Customer gave up\", ends_service = True)"
         );
     }
 }

@@ -27,7 +27,7 @@ const HS_TOKEN: &str = "CANARIO-HS-mx44-7b21-TAO-SECRETO";
 
 const AS_TOKEN: &str = "CANARIO-AS-mx44-c4d8-TAO-SECRETO";
 
-const INSTANCIA: &str = "loja";
+const INSTANCE: &str = "loja";
 const EVO_KEY: &str = "chave-evo-mx44-teste";
 const WEBHOOK_SECRET: &str = "segredo-webhook-mx44";
 
@@ -65,7 +65,7 @@ const VIDEO_MP4: &[u8] = &[
 #[derive(Clone, Debug)]
 struct Write {
     room: String,
-    tipo: String,
+    kind: String,
     body: Value,
     masquerade: Option<String>,
 }
@@ -118,7 +118,7 @@ async fn fake_profile(
 
 async fn send_fake(
     State(fake): State<FakeSynapse>,
-    Path((room, tipo, txn)): Path<(String, String, String)>,
+    Path((room, kind, txn)): Path<(String, String, String)>,
     Query(query): Query<HashMap<String, String>>,
     Json(body): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
@@ -131,7 +131,7 @@ async fn send_fake(
     let position = writes.len() + 1;
     writes.push(Write {
         room,
-        tipo,
+        kind,
         body,
         masquerade,
     });
@@ -321,7 +321,7 @@ impl Scenario {
             )
             .expect("creates the agent")
             .id;
-        let integracao: IntegrationId = store
+        let integration: IntegrationId = store
             .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
             .expect("creates the integration")
             .id
@@ -333,9 +333,9 @@ impl Scenario {
                 org,
                 NewConversation {
                     agent_id: agent,
-                    integration_id: Some(integracao),
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some(PHONE.to_owned()),
+                    integration_id: Some(integration),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(PHONE.to_owned()),
                     target_department: None,
                 },
             )
@@ -394,13 +394,13 @@ impl Scenario {
         let client = EvolutionClient::new(
             ConfigEvolution::new(
                 self.url_evo.clone(),
-                INSTANCIA,
+                INSTANCE,
                 Secret::new(EVO_KEY.to_owned()),
             )
             .expect("fake Evolution configuration"),
         )
         .expect("fake Evolution client");
-        let integracao = self
+        let integration = self
             .store
             .conversations()
             .get(self.org, self.conversation)
@@ -409,15 +409,15 @@ impl Scenario {
             .expect("the conversation has an integration");
         EvolutionChannel {
             org: self.org,
-            instance: INSTANCIA.to_owned(),
-            integration: integracao,
+            instance: INSTANCE.to_owned(),
+            integration,
             secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
             client: Some(client),
             attachment_limit: ATTACHMENT_CAP,
         }
     }
 
-    async fn boot(&self) -> Servidor {
+    async fn boot(&self) -> Server {
         let matrix_customer = MatrixClient::new(
             ClientConfig::new(
                 self.url_synapse.clone(),
@@ -460,7 +460,7 @@ impl Scenario {
             })
             .await;
         });
-        let servidor = Servidor {
+        let server = Server {
             base: format!("http://{address}"),
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
@@ -469,18 +469,18 @@ impl Scenario {
             delivery,
             disable: Some(disable),
         };
-        servidor.wait_boot().await;
-        servidor
+        server.wait_boot().await;
+        server
     }
 
-    fn messages(&self) -> Vec<poph_store::Mensagem> {
+    fn messages(&self) -> Vec<poph_store::Message> {
         self.store
             .messages()
             .list(self.org, self.conversation, Page::with_limit(50))
             .expect("lists the messages")
     }
 
-    fn anexos(&self, index: usize) -> Vec<poph_store::AttachmentRecord> {
+    fn attachments(&self, index: usize) -> Vec<poph_store::AttachmentRecord> {
         let messages = self.messages();
         self.store
             .messages()
@@ -533,14 +533,14 @@ impl Drop for Scenario {
     }
 }
 
-struct Servidor {
+struct Server {
     base: String,
     client: Client,
     delivery: Arc<AttendantResponse>,
     disable: Option<oneshot::Sender<()>>,
 }
 
-impl Servidor {
+impl Server {
     async fn wait_boot(&self) {
         let start = Instant::now();
         loop {
@@ -600,7 +600,7 @@ impl Servidor {
     }
 }
 
-impl Drop for Servidor {
+impl Drop for Server {
     fn drop(&mut self) {
         if let Some(disable) = self.disable.take() {
             let _ = disable.send(());
@@ -633,7 +633,7 @@ fn decode_base64(text: &str) -> Vec<u8> {
             _ => None,
         }
     }
-    let mut saida = Vec::new();
+    let mut output = Vec::new();
     let mut group = [0u8; 4];
     let mut size = 0;
     for byte in text.bytes() {
@@ -643,21 +643,21 @@ fn decode_base64(text: &str) -> Vec<u8> {
         group[size] = value(byte).unwrap_or_else(|| panic!("invalid base64: {byte}"));
         size += 1;
         if size == 4 {
-            saida.push((group[0] << 2) | (group[1] >> 4));
-            saida.push((group[1] << 4) | (group[2] >> 2));
-            saida.push((group[2] << 6) | group[3]);
+            output.push((group[0] << 2) | (group[1] >> 4));
+            output.push((group[1] << 4) | (group[2] >> 2));
+            output.push((group[2] << 6) | group[3]);
             size = 0;
         }
     }
     match size {
-        2 => saida.push((group[0] << 2) | (group[1] >> 4)),
+        2 => output.push((group[0] << 2) | (group[1] >> 4)),
         3 => {
-            saida.push((group[0] << 2) | (group[1] >> 4));
-            saida.push((group[1] << 4) | (group[2] >> 2));
+            output.push((group[0] << 2) | (group[1] >> 4));
+            output.push((group[1] << 4) | (group[2] >> 2));
         }
         _ => {}
     }
-    saida
+    output
 }
 
 fn single_notice(scenario: &Scenario) -> String {
@@ -667,7 +667,7 @@ fn single_notice(scenario: &Scenario) -> String {
         notices[0].room, ROOM,
         "the notice goes to the attendant room"
     );
-    assert_eq!(notices[0].tipo, "m.room.message");
+    assert_eq!(notices[0].kind, "m.room.message");
     assert_eq!(notices[0].body["msgtype"], json!("m.notice"));
     assert_eq!(
         notices[0].masquerade.as_deref(),
@@ -688,11 +688,11 @@ fn single_notice(scenario: &Scenario) -> String {
 #[tokio::test]
 async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
     let scenario = Scenario::new("ok").await;
-    let servidor = scenario.boot().await;
+    let server = scenario.boot().await;
     let url_png = scenario.publish("png-mx44", PNG);
     let url_pdf = scenario.publish("pdf-mx44", PDF);
 
-    let status = servidor
+    let status = server
         .transaction(
             "txn-midia",
             &json!({
@@ -795,7 +795,7 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
         let message = &messages[index];
         assert_eq!(message.origin, Origin::Human);
         assert_eq!(message.author_name.as_deref(), Some(ATTENDANT_NAME));
-        assert_eq!(message.texto, "", "the attendant did not type text");
+        assert_eq!(message.text, "", "the attendant did not type text");
         assert_eq!(
             message.external_id.as_deref(),
             Some(if index == 0 {
@@ -804,13 +804,17 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
                 "$pdf-mx44:matrix-dev.local"
             })
         );
-        let anexos = scenario.anexos(index);
-        assert_eq!(anexos.len(), 1, "each message carries its own attachment");
-        assert_eq!(anexos[0].name, name);
-        assert_eq!(anexos[0].mime, mime);
-        assert_eq!(anexos[0].size_bytes, size as u64);
-        assert_eq!(anexos[0].extraction_status, "skipped");
-        let blob = scenario.blob_dir.join(&anexos[0].blob_path);
+        let attachments = scenario.attachments(index);
+        assert_eq!(
+            attachments.len(),
+            1,
+            "each message carries its own attachment"
+        );
+        assert_eq!(attachments[0].name, name);
+        assert_eq!(attachments[0].mime, mime);
+        assert_eq!(attachments[0].size_bytes, size as u64);
+        assert_eq!(attachments[0].extraction_status, "skipped");
+        let blob = scenario.blob_dir.join(&attachments[0].blob_path);
         assert!(blob.is_file(), "o blob ficou no disco: {}", blob.display());
     }
 
@@ -820,11 +824,11 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
         .iter()
         .zip([("foto.png", "image/png"), ("laudo.pdf", "application/pdf")])
     {
-        assert_eq!(item.tipo, "file");
+        assert_eq!(item.kind, "file");
         let payload: Value = serde_json::from_str(&item.content_json).expect("payload em JSON");
-        assert_eq!(payload["nome"], json!(name));
+        assert_eq!(payload["name"], json!(name));
         assert_eq!(payload["mime"], json!(mime));
-        assert_eq!(payload["legenda"], json!("**[Ana Attendant]**"));
+        assert_eq!(payload["caption"], json!("**[Ana Attendant]**"));
         assert!(
             payload["blob_ref"]
                 .as_str()
@@ -833,7 +837,7 @@ async fn element_image_and_pdf_reach_whatsapp_with_attendant_caption() {
             payload["blob_ref"]
         );
         assert_eq!(payload["sha256"].as_str().map(str::len), Some(64));
-        assert!(payload["arquivo_id"].is_string());
+        assert!(payload["file_id"].is_string());
     }
 
     assert_eq!(
@@ -902,10 +906,10 @@ async fn fake_synapse_refuses_human_masquerade_and_delivers_to_agent_ghost() {
 #[tokio::test]
 async fn redelivery_of_same_file_does_not_duplicate_send() {
     let scenario = Scenario::new("reentrega").await;
-    let servidor = scenario.boot().await;
+    let server = scenario.boot().await;
     let url = scenario.publish("png-reentrega", PNG);
 
-    let first = servidor
+    let first = server
         .attendant_file(
             "txn-1",
             "$img-rep:matrix-dev.local",
@@ -914,7 +918,7 @@ async fn redelivery_of_same_file_does_not_duplicate_send() {
             Some(&url),
         )
         .await;
-    let second = servidor
+    let second = server
         .attendant_file(
             "txn-1",
             "$img-rep:matrix-dev.local",
@@ -923,7 +927,7 @@ async fn redelivery_of_same_file_does_not_duplicate_send() {
             Some(&url),
         )
         .await;
-    let third = servidor
+    let third = server
         .attendant_file(
             "txn-2",
             "$img-rep:matrix-dev.local",
@@ -956,11 +960,7 @@ async fn redelivery_of_same_file_does_not_duplicate_send() {
     assert_eq!(scenario.messages().len(), 1, "one message in the history");
     assert_eq!(scenario.files_in_queue().len(), 1, "um item na fila");
     assert_eq!(
-        servidor
-            .delivery
-            .counters()
-            .duplicates
-            .load(Ordering::SeqCst),
+        server.delivery.counters().duplicates.load(Ordering::SeqCst),
         1,
         "the new transaction with the same event was recognized as duplicated"
     );
@@ -969,11 +969,11 @@ async fn redelivery_of_same_file_does_not_duplicate_send() {
 #[tokio::test]
 async fn file_over_limit_becomes_room_notice_not_sent() {
     let scenario = Scenario::new("grande").await;
-    let servidor = scenario.boot().await;
+    let server = scenario.boot().await;
     let large = vec![0u8; (16 * 1024 * 1024) + 1];
     let url = scenario.publish("grande-mx44", &large);
 
-    let status = servidor
+    let status = server
         .attendant_file(
             "txn-grande",
             "$img-grande:matrix-dev.local",
@@ -1009,10 +1009,10 @@ async fn file_over_limit_becomes_room_notice_not_sent() {
 #[tokio::test]
 async fn refused_type_becomes_room_notice_not_sent() {
     let scenario = Scenario::new("tipo").await;
-    let servidor = scenario.boot().await;
+    let server = scenario.boot().await;
     let url = scenario.publish("zip-mx44", ZIP);
 
-    let status = servidor
+    let status = server
         .attendant_file(
             "txn-zip",
             "$zip-mx44:matrix-dev.local",
@@ -1042,9 +1042,9 @@ async fn refused_type_becomes_room_notice_not_sent() {
 #[tokio::test]
 async fn file_without_url_becomes_room_notice() {
     let scenario = Scenario::new("without-url").await;
-    let servidor = scenario.boot().await;
+    let server = scenario.boot().await;
 
-    let status = servidor
+    let status = server
         .attendant_file(
             "txn-without-url",
             "$without-url:matrix-dev.local",
@@ -1070,7 +1070,7 @@ async fn file_without_url_becomes_room_notice() {
 async fn closed_conversation_does_not_send_file_and_notifies_room() {
     let scenario = Scenario::new("encerrada").await;
     let url = scenario.publish("png-encerrada", PNG);
-    let versao = scenario
+    let version = scenario
         .store
         .conversations()
         .get(scenario.org, scenario.conversation)
@@ -1082,13 +1082,13 @@ async fn closed_conversation_does_not_send_file_and_notifies_room() {
         .close_audited(
             scenario.org,
             scenario.conversation,
-            versao,
+            version,
             "teste".to_owned(),
         )
         .expect("ends the conversation");
 
-    let servidor = scenario.boot().await;
-    let status = servidor
+    let server = scenario.boot().await;
+    let status = server
         .attendant_file(
             "txn-fechada",
             "$fechada:matrix-dev.local",
@@ -1130,11 +1130,11 @@ async fn closed_conversation_does_not_send_file_and_notifies_room() {
 #[tokio::test]
 async fn synapse_down_no_notice_returns_on_resend() {
     let scenario = Scenario::new("transitoria").await;
-    let servidor = scenario.boot().await;
+    let server = scenario.boot().await;
     scenario.refuse("png-instavel", 503);
     let url = format!("mxc://{SERVER_NAME}/png-instavel");
 
-    let status = servidor
+    let status = server
         .attendant_file(
             "txn-instavel",
             "$instavel:matrix-dev.local",
@@ -1158,7 +1158,7 @@ async fn synapse_down_no_notice_returns_on_resend() {
 
     scenario.publish("png-instavel", PNG);
     scenario.synapse.errors.lock().unwrap().clear();
-    let status = servidor
+    let status = server
         .attendant_file(
             "txn-instavel-2",
             "$instavel:matrix-dev.local",
@@ -1181,7 +1181,7 @@ async fn synapse_down_no_notice_returns_on_resend() {
 #[tokio::test]
 async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
     let scenario = Scenario::new("audio-video").await;
-    let servidor = scenario.boot().await;
+    let server = scenario.boot().await;
     let url_audio = scenario.publish("ogg-mx48", AUDIO_OGG);
     let url_video = scenario.publish("mp4-mx48", VIDEO_MP4);
 
@@ -1216,7 +1216,7 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
         ]
     });
 
-    let status = servidor.transaction("txn-mx48", &transaction).await;
+    let status = server.transaction("txn-mx48", &transaction).await;
     assert_eq!(status, StatusHttp::OK);
 
     wait("the audio and the video go out to the customer", || {
@@ -1281,26 +1281,30 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
         let message = &messages[index];
         assert_eq!(message.origin, Origin::Human);
         assert_eq!(message.author_name.as_deref(), Some(ATTENDANT_NAME));
-        let anexos = scenario.anexos(index);
-        assert_eq!(anexos.len(), 1, "each message carries its own attachment");
-        assert_eq!(anexos[0].name, name);
-        assert_eq!(anexos[0].mime, mime);
-        assert_eq!(anexos[0].size_bytes, size as u64);
-        assert_eq!(anexos[0].extraction_status, "skipped");
-        let blob = scenario.blob_dir.join(&anexos[0].blob_path);
+        let attachments = scenario.attachments(index);
+        assert_eq!(
+            attachments.len(),
+            1,
+            "each message carries its own attachment"
+        );
+        assert_eq!(attachments[0].name, name);
+        assert_eq!(attachments[0].mime, mime);
+        assert_eq!(attachments[0].size_bytes, size as u64);
+        assert_eq!(attachments[0].extraction_status, "skipped");
+        let blob = scenario.blob_dir.join(&attachments[0].blob_path);
         assert!(blob.is_file(), "o blob ficou no disco: {}", blob.display());
     }
 
     let files = scenario.files_in_queue();
     assert_eq!(files.len(), 2);
     for (item, mime) in files.iter().zip(["audio/ogg", "video/mp4"]) {
-        assert_eq!(item.tipo, "file");
+        assert_eq!(item.kind, "file");
         let payload: Value = serde_json::from_str(&item.content_json).expect("payload em JSON");
         assert_eq!(payload["mime"], json!(mime));
-        assert_eq!(payload["legenda"], json!("**[Ana Attendant]**"));
+        assert_eq!(payload["caption"], json!("**[Ana Attendant]**"));
     }
 
-    let status = servidor.transaction("txn-mx48-2", &transaction).await;
+    let status = server.transaction("txn-mx48-2", &transaction).await;
     assert_eq!(status, StatusHttp::OK);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
@@ -1315,11 +1319,7 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
     assert_eq!(scenario.messages().len(), 2, "two messages in the history");
     assert_eq!(scenario.files_in_queue().len(), 2, "dois itens na fila");
     assert_eq!(
-        servidor
-            .delivery
-            .counters()
-            .duplicates
-            .load(Ordering::SeqCst),
+        server.delivery.counters().duplicates.load(Ordering::SeqCst),
         2,
         "both events of the new transaction were recognized as duplicated"
     );

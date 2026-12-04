@@ -1,4 +1,4 @@
-use poph_flows::{Ir, Limites, RevisionCache, RevisionKey, compile, entry_weight};
+use poph_flows::{Ir, Limits, RevisionCache, RevisionKey, compile, entry_weight};
 
 const CAP_DEFAULT_MB: usize = 16;
 
@@ -34,7 +34,7 @@ fn script(flow: &str, steps: usize, enchimento: usize) -> String {
 }
 
 fn ir_do_script(source: &str) -> Ir {
-    compile(source, &Limites::default())
+    compile(source, &Limits::default())
         .ir()
         .cloned()
         .unwrap_or_else(|diagnostics| panic!("script do teste não compila: {diagnostics:?}"))
@@ -55,14 +55,14 @@ fn ram_with_0_100_and_1000_revisions_loaded() {
     let without_revision = rss_kb();
 
     let mut rss_100 = without_revision;
-    for numero in 1..=REVISIONS {
-        let source = script(&format!("pedido{numero}"), 8, 200);
+    for number in 1..=REVISIONS {
+        let source = script(&format!("pedido{number}"), 8, 200);
         let ir = ir_do_script(&source);
-        let key = RevisionKey::new(format!("flow{numero}"), 1, &source);
+        let key = RevisionKey::new(format!("flow{number}"), 1, &source);
         cache
-            .load(&key, &ir, &source, &Limites::default())
-            .unwrap_or_else(|failure| panic!("revisão {numero} não carregou: {failure:?}"));
-        if numero == 100 {
+            .load(&key, &ir, &source, &Limits::default())
+            .unwrap_or_else(|failure| panic!("revisão {number} não carregou: {failure:?}"));
+        if number == 100 {
             rss_100 = rss_kb();
         }
     }

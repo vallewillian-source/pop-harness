@@ -10,33 +10,33 @@ pub const VAR_RUST_LOG: &str = "RUST_LOG";
 
 #[derive(Debug, Error)]
 pub enum LogError {
-    #[error("invalid log level ({value}): {motivo}")]
-    Filter { value: String, motivo: String },
+    #[error("invalid log level ({value}): {reason}")]
+    Filter { value: String, reason: String },
     #[error("could not start the logs: {0}")]
     Start(String),
 }
 
 pub fn start(config: &LogConfig, rust_log: Option<&str>) -> Result<(), LogError> {
-    let fonte = rust_log
+    let source = rust_log
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or(config.level.as_str());
-    let fonte = if fonte.contains("ort=") {
-        fonte.to_owned()
+    let source = if source.contains("ort=") {
+        source.to_owned()
     } else {
-        format!("{fonte},ort=warn")
+        format!("{source},ort=warn")
     };
-    let filter = parse_filter(&fonte)?;
+    let filter = parse_filter(&source)?;
     let assinante = build(config.format, filter, io::stderr);
     tracing::dispatcher::set_global_default(assinante)
         .map_err(|error| LogError::Start(error.to_string()))
 }
 
-pub fn build<W>(formato: Format, filter: EnvFilter, writer: W) -> Dispatch
+pub fn build<W>(format: Format, filter: EnvFilter, writer: W) -> Dispatch
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
-    match formato {
+    match format {
         Format::Legible => Dispatch::new(
             tracing_subscriber::fmt()
                 .with_env_filter(filter)
@@ -55,20 +55,25 @@ where
 }
 
 #[allow(dead_code)]
-pub fn turn_context(org: OrgId, agente: AgentId, conversa: ConversationId, turno: TurnId) -> Span {
+pub fn turn_context(
+    org: OrgId,
+    agent: AgentId,
+    conversation: ConversationId,
+    turn: TurnId,
+) -> Span {
     tracing::info_span!(
         "turn",
         org = %org,
-        agent = %agente,
-        conversation = %conversa,
-        turn = %turno
+        agent = %agent,
+        conversation = %conversation,
+        turn = %turn
     )
 }
 
-fn parse_filter(nivel: &str) -> Result<EnvFilter, LogError> {
-    EnvFilter::try_new(nivel).map_err(|error| LogError::Filter {
-        value: nivel.to_owned(),
-        motivo: error.to_string(),
+fn parse_filter(level: &str) -> Result<EnvFilter, LogError> {
+    EnvFilter::try_new(level).map_err(|error| LogError::Filter {
+        value: level.to_owned(),
+        reason: error.to_string(),
     })
 }
 
@@ -85,7 +90,7 @@ mod tests {
     struct Capture(Arc<Mutex<Vec<u8>>>);
 
     impl Capture {
-        fn texto(&self) -> String {
+        fn text(&self) -> String {
             String::from_utf8_lossy(&self.0.lock().expect("trava")).into_owned()
         }
     }
@@ -101,10 +106,10 @@ mod tests {
         }
     }
 
-    fn capture_with(formato: Format, nivel: &str) -> (Dispatch, Capture) {
+    fn capture_with(format: Format, level: &str) -> (Dispatch, Capture) {
         let capture = Capture::default();
         let handle = capture.clone();
-        let dispatch = build(formato, parse_filter(nivel).expect("filtro"), move || {
+        let dispatch = build(format, parse_filter(level).expect("filtro"), move || {
             handle.clone()
         });
         (dispatch, capture)
@@ -114,26 +119,26 @@ mod tests {
     fn turn_span_carries_org_agent_conversation_and_turn_in_json() {
         let (dispatch, capture) = capture_with(Format::Json, "info");
         let org = OrgId::generate();
-        let agente = AgentId::generate();
-        let conversa = ConversationId::generate();
-        let turno = TurnId::generate();
+        let agent = AgentId::generate();
+        let conversation = ConversationId::generate();
+        let turn = TurnId::generate();
         tracing::dispatcher::with_default(&dispatch, || {
-            let span = turn_context(org, agente, conversa, turno);
+            let span = turn_context(org, agent, conversation, turn);
             let _inside = span.enter();
             tracing::info!("turno iniciado");
         });
-        let saida = capture.texto();
-        assert!(saida.contains(&org.to_string()), "missing org: {saida}");
+        let output = capture.text();
+        assert!(output.contains(&org.to_string()), "missing org: {output}");
         assert!(
-            saida.contains(&agente.to_string()),
-            "missing agent: {saida}"
+            output.contains(&agent.to_string()),
+            "missing agent: {output}"
         );
         assert!(
-            saida.contains(&conversa.to_string()),
-            "missing conversation: {saida}"
+            output.contains(&conversation.to_string()),
+            "missing conversation: {output}"
         );
-        assert!(saida.contains(&turno.to_string()), "missing turn: {saida}");
-        for line in saida.lines() {
+        assert!(output.contains(&turn.to_string()), "missing turn: {output}");
+        for line in output.lines() {
             serde_json::from_str::<serde_json::Value>(line)
                 .unwrap_or_else(|error| panic!("log line is not valid JSON ({error}): {line}"));
         }
@@ -153,7 +158,7 @@ mod tests {
             let _inside = span.enter();
             tracing::info!("test event");
         });
-        assert!(capture.texto().contains(&org.to_string()));
+        assert!(capture.text().contains(&org.to_string()));
     }
 
     #[test]
@@ -164,9 +169,12 @@ mod tests {
             tracing::info!(content = %content, "message received");
             tracing::debug!(content = ?content, "debug");
         });
-        let saida = capture.texto();
-        assert!(saida.contains("message received"));
-        assert!(!saida.contains("private-client-text-42"), "leaked: {saida}");
+        let output = capture.text();
+        assert!(output.contains("message received"));
+        assert!(
+            !output.contains("private-client-text-42"),
+            "leaked: {output}"
+        );
     }
 
     #[test]
@@ -176,9 +184,9 @@ mod tests {
             tracing::info!("must not appear");
             tracing::warn!("must appear");
         });
-        let saida = capture.texto();
-        assert!(!saida.contains("must not appear"));
-        assert!(saida.contains("must appear"));
+        let output = capture.text();
+        assert!(!output.contains("must not appear"));
+        assert!(output.contains("must appear"));
     }
 
     #[test]

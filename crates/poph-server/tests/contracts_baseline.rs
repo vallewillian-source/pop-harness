@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
-use poph_flows::{Ir, Limites, compile};
+use poph_flows::{Ir, Limits, compile};
 use poph_server::ServerState;
 use poph_store::{
     Direction, NewAgent, NewCategory, NewConversation, NewDepartment, NewFlow, NewKnowledgeGroup,
@@ -185,7 +185,7 @@ struct Seeds {
     flow: poph_types::FlowId,
     conversation: poph_types::ConversationId,
     test_chat: poph_types::ConversationId,
-    ficha: poph_types::RecordId,
+    case: poph_types::RecordId,
     token: poph_types::AdminTokenId,
     integration: String,
 }
@@ -195,7 +195,7 @@ impl Scenario {
         let folder = work_dir();
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "contracts".to_owned(),
             hash: hash_argon2(GLOBAL_TOKEN),
         }];
@@ -399,7 +399,7 @@ impl Scenario {
             )
             .expect("file");
 
-        let compiled = compile(FLOW_SCRIPT, &Limites::default());
+        let compiled = compile(FLOW_SCRIPT, &Limits::default());
         let ir: Ir = compiled.ir().expect("valid flow script").clone();
         let flow = store
             .flows()
@@ -409,7 +409,7 @@ impl Scenario {
                     slug: "schedule_visit".to_owned(),
                     name: "Schedule visit".to_owned(),
                     description: "Schedules the technical visit".to_owned(),
-                    rascunho_fonte: String::new(),
+                    draft_source: String::new(),
                 },
             )
             .expect("flow");
@@ -425,14 +425,14 @@ impl Scenario {
                     flow.id,
                     RevisionPublication {
                         expected,
-                        fonte: script.clone(),
-                        definicao_json: compile(&script, &Limites::default())
+                        source: script.clone(),
+                        definition_json: compile(&script, &Limits::default())
                             .ir()
                             .expect("valid flow script")
                             .to_json(),
-                        schema_versao: Some(ir.schema_version),
-                        resolucoes_json: String::new(),
-                        ator_tipo: "cli".to_owned(),
+                        schema_version: Some(ir.schema_version),
+                        resolutions_json: String::new(),
+                        actor_kind: "cli".to_owned(),
                         actor_id: Some("contracts".to_owned()),
                     },
                 )
@@ -450,8 +450,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some("5521000000000".to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some("5521000000000".to_owned()),
                     target_department: Some(department.id),
                 },
             )
@@ -465,7 +465,7 @@ impl Scenario {
             (
                 Direction::Outbound,
                 Role::Assistant,
-                Origin::Agente,
+                Origin::Agent,
                 "Hello, how can I help?",
             ),
         ] {
@@ -479,7 +479,7 @@ impl Scenario {
                         role,
                         origin,
                         author_name: None,
-                        texto: text.to_owned(),
+                        text: text.to_owned(),
                         attachments_json: "[]".to_owned(),
                         external_id: None,
                         turn_id: Some(turn.id),
@@ -494,8 +494,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent.id,
                     integration_id: None,
-                    canal: "test".to_owned(),
-                    peer_externo: None,
+                    channel: "test".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -508,16 +508,16 @@ impl Scenario {
                     conversation_id: test_chat.id,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    origin: Origin::Agente,
+                    origin: Origin::Agent,
                     author_name: None,
-                    texto: "Test chat message".to_owned(),
+                    text: "Test chat message".to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
                 },
             )
             .expect("test chat message");
-        let ficha = store
+        let case = store
             .cases()
             .by_conversation(org.id, conversation.id)
             .expect("case lookup")
@@ -529,8 +529,8 @@ impl Scenario {
                         NewRecord {
                             conversation_id: Some(conversation.id),
                             agent_id: agent.id,
-                            canal: "whatsapp".to_owned(),
-                            peer_externo: Some("5521000000000".to_owned()),
+                            channel: "whatsapp".to_owned(),
+                            external_peer: Some("5521000000000".to_owned()),
                         },
                     )
                     .expect("ficha")
@@ -566,7 +566,7 @@ impl Scenario {
             flow: flow.id,
             conversation: conversation.id,
             test_chat: test_chat.id,
-            ficha: ficha.id,
+            case: case.id,
             token: token.id,
             integration: integration.id.clone(),
         }
@@ -693,7 +693,7 @@ async fn capture_contracts() {
     let agent = seeds.agent.to_string();
     let base = format!("/admin/v1/orgs/{org}");
     let flow = seeds.flow.to_string();
-    let ficha = seeds.ficha.to_string();
+    let case = seeds.case.to_string();
     let group = seeds.group.to_string();
     let item = seeds.item.to_string();
     let conversation = seeds.conversation.to_string();
@@ -758,8 +758,8 @@ async fn capture_contracts() {
         ),
         ("flows-preview", format!("{base}/flows/{flow}/preview")),
         ("cases", format!("{base}/cases")),
-        ("cases-id", format!("{base}/cases/{ficha}")),
-        ("cases-events", format!("{base}/cases/{ficha}/events")),
+        ("cases-id", format!("{base}/cases/{case}")),
+        ("cases-events", format!("{base}/cases/{case}/events")),
         ("knowledge", format!("{base}/knowledge")),
         ("knowledge-group", format!("{base}/knowledge/{group}")),
         ("knowledge-items", format!("{base}/knowledge/{group}/items")),
@@ -850,7 +850,7 @@ async fn capture_contracts() {
             env!("CARGO_MANIFEST_DIR")
         ))
         .expect("flow example");
-        let compiled = compile(&text, &Limites::default());
+        let compiled = compile(&text, &Limits::default());
         assert!(
             compiled.diagnostics.is_empty(),
             "{example}: {:?}",

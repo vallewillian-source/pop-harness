@@ -56,12 +56,12 @@ fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
 
 fn fake_manifest() -> Value {
     json!({
-        "nome": "Test plugin",
+        "name": "Test plugin",
         "kind": "fake",
-        "versao": "0.1.0-teste",
-        "protocolo": 1,
-        "capacidades": { "text": true },
-        "limites": {},
+        "version": "0.1.0-test",
+        "protocol": 1,
+        "capabilities": { "text": true },
+        "limits": {},
         "configuration": {
             "type": "object",
             "properties": {
@@ -84,26 +84,26 @@ fn fake_manifest() -> Value {
 
 fn write_plugin(folder: &std::path::Path) -> PathBuf {
     let counter = folder.join("subidas.txt");
-    let manifesto = serde_json::to_string(&fake_manifest()).expect("manifesto em JSON");
+    let manifest = serde_json::to_string(&fake_manifest()).expect("manifesto em JSON");
     let script = folder.join("plugin_falso.py");
     let code = format!(
         r#"import io, json, sys
 with io.open({counter:?}, "a", encoding="utf-8") as registro:
     registro.write("started\n")
-manifesto = json.loads({manifesto:?})
+manifesto = json.loads({manifest:?})
 for linha in sys.stdin:
     linha = linha.strip()
     if not linha:
         continue
     mensagem = json.loads(linha)
-    if mensagem.get("tipo") == "handshake":
-        print(json.dumps({{"tipo": "handshake_ok", "protocolo": 1, "manifesto": manifesto}}), flush=True)
-    elif mensagem.get("tipo") == "encerrar":
+    if mensagem.get("type") == "handshake":
+        print(json.dumps({{"type": "handshake_ok", "protocol": 1, "manifest": manifesto}}), flush=True)
+    elif mensagem.get("type") == "shutdown":
         sys.exit(0)
     # Any other message is ignored: this fake only serves the manifest.
 "#,
         counter = counter.display().to_string(),
-        manifesto = manifesto,
+        manifest = manifest,
     );
     fs::write(&script, code).expect("plugin falso");
     script
@@ -114,7 +114,7 @@ struct Scenario {
     client: Client,
     folder: PathBuf,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
     counter: PathBuf,
     logs: Arc<Mutex<Vec<u8>>>,
     disable: Option<oneshot::Sender<()>>,
@@ -151,7 +151,7 @@ impl Scenario {
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
@@ -179,7 +179,7 @@ impl Scenario {
             })
             .expect("creates the org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -192,7 +192,7 @@ impl Scenario {
             .expect("creates the agent")
             .id;
 
-        let estado = ServerState::new(Arc::clone(&store), config)
+        let state = ServerState::new(Arc::clone(&store), config)
             .expect("server state")
             .with_encryption_key(Some(CipherKey::derive(CIPHER_KEY).expect("cipher key")));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -201,7 +201,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -215,7 +215,7 @@ impl Scenario {
                 .expect("HTTP client"),
             folder: folder.clone(),
             org,
-            agente,
+            agent,
             counter: folder.join("subidas.txt"),
             logs,
             disable: Some(disable),
@@ -243,7 +243,7 @@ impl Scenario {
     fn integrations_route(&self) -> String {
         format!(
             "/admin/v1/orgs/{}/agents/{}/integrations",
-            self.org, self.agente
+            self.org, self.agent
         )
     }
 
@@ -267,8 +267,8 @@ impl Scenario {
         if !token.is_empty() {
             request_body = request_body.bearer_auth(token);
         }
-        if let Some(versao) = if_match {
-            request_body = request_body.header("If-Match", versao.to_string());
+        if let Some(version) = if_match {
+            request_body = request_body.header("If-Match", version.to_string());
         }
         if let Some(value) = body {
             request_body = request_body.json(&value);
@@ -282,7 +282,7 @@ impl Scenario {
 
     fn plugin_starts(&self) -> usize {
         fs::read_to_string(&self.counter)
-            .map(|texto| texto.lines().count())
+            .map(|text| text.lines().count())
             .unwrap_or(0)
     }
 
@@ -334,7 +334,7 @@ async fn manifest_comes_from_handshake_and_is_cached() {
     };
     assert_eq!(status, reqwest::StatusCode::OK, "{body}");
     assert_eq!(body["kind"], "fake");
-    assert_eq!(body["nome"], "Test plugin");
+    assert_eq!(body["name"], "Test plugin");
     assert_eq!(
         body["configuration"]["required"],
         json!(["remetente"]),
@@ -470,10 +470,10 @@ async fn create_stores_config_and_encrypted_secret_without_exposing_it() {
     assert!(!list.raw.contains(SECRET), "{}", list.raw);
 
     let database = c.bytes_on_disk();
-    let contem = database
+    let contains = database
         .windows(SECRET.len())
         .any(|window| window == SECRET.as_bytes());
-    assert!(!contem, "the secret may not be in clear in `harness.db`");
+    assert!(!contains, "the secret may not be in clear in `harness.db`");
 
     assert!(
         !c.logs().contains(SECRET),
@@ -499,14 +499,14 @@ async fn config_and_secret_are_validated_field_by_field() {
         ),
         (json!({"modo": "inverter"}), "field `config_json.remetente`"),
     ];
-    for (configuracao, campo) in cases {
+    for (configuration, field) in cases {
         let r = c
             .request(
                 Method::POST,
                 &c.integrations_route(),
                 TOKEN_GLOBAL,
                 Some(
-                    json!({"kind": "fake", "config_json": configuracao, "secrets": {"token": "x"}}),
+                    json!({"kind": "fake", "config_json": configuration, "secrets": {"token": "x"}}),
                 ),
                 None,
             )
@@ -517,11 +517,11 @@ async fn config_and_secret_are_validated_field_by_field() {
             r.body["message"]
                 .as_str()
                 .unwrap_or_default()
-                .contains(campo),
-            "esperava {campo}: {}",
+                .contains(field),
+            "esperava {field}: {}",
             r.raw
         );
-        assert_eq!(r.body["details"]["field"], &campo[7..campo.len() - 1]);
+        assert_eq!(r.body["details"]["field"], &field[7..field.len() - 1]);
     }
 
     let r = c
@@ -748,9 +748,9 @@ async fn other_org_token_cannot_read_manifest() {
 
 #[test]
 fn public_manifest_types_serialize() {
-    let manifesto = fake_manifest();
-    let texto = serde_json::to_string(&manifesto).expect("JSON");
-    assert!(texto.contains("configuration"));
+    let manifest = fake_manifest();
+    let text = serde_json::to_string(&manifest).expect("JSON");
+    assert!(text.contains("configuration"));
 }
 
 #[tokio::test]
@@ -766,7 +766,7 @@ async fn list_returns_declared_types_and_flags_broken_one() {
     assert_eq!(items[0]["kind"], "fake");
     assert_eq!(items[0]["situation"], "ok");
     assert_eq!(items[0]["name"], "Test plugin");
-    assert_eq!(items[0]["version"], "0.1.0-teste");
+    assert_eq!(items[0]["version"], "0.1.0-test");
     assert!(
         items[0].get("message").is_none(),
         "a plugin ok brings no error sentence: {}",

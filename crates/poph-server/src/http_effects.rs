@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::flow_effects::DeliveryFailure;
 
-pub const CALENDAR_KIND: &str = "sincronizar_agenda";
+pub const CALENDAR_KIND: &str = "sync_calendar";
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
 const MAX_ERROR_BODY_BYTES: usize = 4 * 1024;
 const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
@@ -30,7 +30,7 @@ pub struct HttpEffect {
 
 pub struct CalendarContext<'a> {
     pub org: OrgId,
-    pub ficha: RecordId,
+    pub case: RecordId,
     pub execution: ExecutionId,
     pub effect: EffectId,
     pub key: &'a str,
@@ -204,9 +204,9 @@ async fn error_code(mut response: reqwest::Response) -> Option<String> {
 
 pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<Vec<u8>, String> {
     let operation = payload
-        .get("operacao")
+        .get("operation")
         .and_then(Value::as_str)
-        .ok_or("sincronizar_agenda without `operacao` in the effect")?;
+        .ok_or("sync_calendar without `operation` in the effect")?;
     if !matches!(operation, "create" | "update" | "remove") {
         return Err(format!("unknown schedule operation: `{operation}`"));
     }
@@ -223,7 +223,7 @@ pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<V
         "context".to_owned(),
         json!({
             "org_id": context.org.to_string(),
-            "case_id": context.ficha.to_string(),
+            "case_id": context.case.to_string(),
             "execution_id": context.execution.to_string(),
             "effect_id": context.effect.to_string(),
             "effect_key": context.key,
@@ -232,14 +232,13 @@ pub fn calendar_body(context: &CalendarContext<'_>, payload: &Value) -> Result<V
     );
     body.insert("operation".to_owned(), json!(operation));
     if operation != "remove" {
-        let start =
-            optional("inicio").ok_or("sincronizar_agenda without `inicio` in the effect")?;
+        let start = optional("start").ok_or("sync_calendar without `start` in the effect")?;
         let mut event = Map::new();
         event.insert("start".to_owned(), json!(start));
         for (member, field) in [
-            ("end", "fim"),
-            ("title", "titulo"),
-            ("location", "local"),
+            ("end", "end"),
+            ("title", "title"),
+            ("location", "location"),
             ("executor_id", "executor"),
         ] {
             if let Some(value) = optional(field) {

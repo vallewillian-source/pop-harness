@@ -143,13 +143,13 @@ impl Change {
 }
 
 pub fn diff(old_ir: &Ir, new_ir: &Ir) -> Vec<Change> {
-    let mut saida = Vec::new();
-    header(old_ir, new_ir, &mut saida);
-    steps(old_ir, new_ir, &mut saida);
-    decisions(old_ir, new_ir, &mut saida);
-    ends(old_ir, new_ir, &mut saida);
-    defs(old_ir, new_ir, &mut saida);
-    saida
+    let mut output = Vec::new();
+    header(old_ir, new_ir, &mut output);
+    steps(old_ir, new_ir, &mut output);
+    decisions(old_ir, new_ir, &mut output);
+    ends(old_ir, new_ir, &mut output);
+    defs(old_ir, new_ir, &mut output);
+    output
 }
 
 fn header(a: &Ir, b: &Ir, out: &mut Vec<Change>) {

@@ -276,7 +276,7 @@ step(
     id = "collection",                        # FLX13 if the id has an uppercase letter or a space
     # missing `name`                        # FLX11
     actors = ["customer"],                 # FLX19: customer is not an actor; use agent or attendant
-    fields = [field("zip", "ZIP", kind = "opcao")],   # FLX18: option without options
+    fields = [field("zip", "ZIP", kind = "option")],   # FLX18: option without options
     actions = [action("complete", "Complete", requires = ["address"], goes_to = "end_x")],  # FLX17 and FLX15
 )
 ```
@@ -284,17 +284,17 @@ step(
 ### 4.4 `field(...)` — a datum the step collects
 
 ```python
-field("address", "Full address", kind = "texto", required = True)
-field("period", "Period", kind = "opcao", options = ["morning", "afternoon"])
+field("address", "Full address", kind = "text", required = True)
+field("period", "Period", kind = "option", options = ["morning", "afternoon"])
 ```
 
 | Argument | Type | Required | Default | What it does |
 |---|---|---|---|---|
 | `id` (positional) | text (id) | yes | — | name of the field inside the step; it is the second piece of `{step.field}` |
 | `label` (positional) | text | yes | — | what the agent uses to ask and the attendant sees |
-| `kind` | `text` \| `number` \| `data` \| `booleano` \| `opcao` \| `anexo` | no | `text` | validates the value the agent records (§5) |
+| `kind` | `text` \| `number` \| `data` \| `boolean` \| `option` \| `attachment` | no | `text` | validates the value the agent records (§5) |
 | `required` | boolean | no | `False` | marks the field as necessary for the step to be complete |
-| `options` | list of texts (2+) | only when `kind = "opcao"` | `[]` | the accepted values; any other is refused |
+| `options` | list of texts (2+) | only when `kind = "option"` | `[]` | the accepted values; any other is refused |
 | `help` | text | no | empty | hint for whoever edits the flow (future UI); the engine ignores it |
 
 **You configure → what happens in the service**
@@ -313,8 +313,8 @@ Valid: the two examples above. Invalid:
 ```python
 field("cep", "CEP")                                   # valid: text type, optional
 field("zip", "ZIP", kind = "phone")                # FLX20: unknown kind
-field("turn", "Turn", kind = "opcao")               # FLX18: option needs 2 options or more
-field("turn", "Turn", kind = "opcao", options = ["morning", "morning"])   # FLX18: repeated option
+field("turn", "Turn", kind = "option")               # FLX18: option needs 2 options or more
+field("turn", "Turn", kind = "option", options = ["morning", "morning"])   # FLX18: repeated option
 field("name", "Name", required = "yes")            # FLX06: `required` is a boolean
 field("name", "Name", obrigatorioo = True)            # FLX12: unknown argument
 ```
@@ -420,7 +420,7 @@ end("completed", result = "Visit booked", ends_service = True)
 | You configure | In the service |
 |---|---|
 | `id`/`result` | they appear in the Case history and in the metrics; the customer does not see them |
-| `ends_service = False` (default) | the execution stays `concluida`; the conversation **continues** with the agent, without an active flow — the customer may enter another flow in the same Case |
+| `ends_service = False` (default) | the execution stays `completed`; the conversation **continues** with the agent, without an active flow — the customer may enter another flow in the same Case |
 | `ends_service = True` | closes the service: it closes conversation and Case and records `closed_by = fluxo`; the customer's next message opens another conversation and another Case |
 | (no reachable end) | what appears is `FLX51` (step without an action, the common case) or `FLX52` (unreachable step): there is no diagnostic of "a flow that never ends". A cycle of steps (always going back to the same step) is accepted by the compiler and only stops in the service |
 
@@ -496,14 +496,14 @@ An effect is what happens **outside** the flow: talking to the customer, warning
 | `message_to_customer` in `effects` of an action | the text leaves together with the transition the action caused |
 | `notify_whatsapp` | the team receives it on the number indicated; `to` is required and needs a country code (`FLX28`) |
 | `forward` | the conversation goes to the department; the person who takes over sees the Case open; the agent stops answering in that conversation (D12) |
-| `forward("Logistics")` with the department stored with an accent | warning `FLX65` on publication (the name does not match) and effect `falhou` in the service; the matching ignores case and leading/trailing spaces, but **does not** ignore accents |
-| `forward` with a name that exists in two departments of the org | warning `FLX65` (the name does not say where to go) and effect `falhou` in the service |
+| `forward("Logistics")` with the department stored with an accent | warning `FLX65` on publication (the name does not match) and effect `failed` in the service; the matching ignores case and leading/trailing spaces, but **does not** ignore accents |
+| `forward` with a name that exists in two departments of the org | warning `FLX65` (the name does not say where to go) and effect `failed` in the service |
 | `sync_calendar("create"...)` in `on_enter` | the event is born when the step is entered; use `on_enter` to create on the entry and `effects` of the action to create/update/remove on the exit |
 | `sync_calendar` with a fixed `start` outside ISO 8601 with a time zone | error `FLX29` on publication (an interpolated value is only checked in production and in the receiver) |
 | `sync_calendar("remove")` | removes the Case's event; it accepts no other argument (`FLX12`) |
 | effect without a variable | warning `FLX58` (the team always receives the same text) |
 | effect with a variable that does not exist | warning `FLX59` on publication; in the service, the segment comes out empty |
-| delivery failure | the effect stays `falhou` with attempts and an increasing wait; **the transition is not undone** and the case becomes an event in the Case |
+| delivery failure | the effect stays `failed` with attempts and an increasing wait; **the transition is not undone** and the case becomes an event in the Case |
 
 Valid: the example of `confirm_delivery.star` (§11). Invalid:
 
@@ -543,9 +543,9 @@ The data stays in `flow_executions.data_json`, in the format `{"step": {"field":
 | `text` | string | the string itself, without leading or trailing spaces | customer text is **data**, never an instruction |
 | `number` | JSON number | `123`, `12.5` (decimal point, no trailing zero) | `greater`/`less` only apply here |
 | `data` | ISO 8601 string (`AAAA-MM-DD` or `AAAA-MM-DDTHH:MM:SS-03:00`) | the string itself | `data` comparison is by instant; `equal` compares the text |
-| `booleano` | `true` / `false` | `sim` / `nao` | in the script, `equal(..., "sim")`, `"nao"`, `"true"`, `"false"`, `"1"` and `"0"` are accepted and normalised |
-| `opcao` | string with the **id of the option** | the id of the option | `options` is closed; a value outside is refused |
-| `anexo` | object `{"name", "kind", "size"}` | `name` of the file | the content does not pass through the flow |
+| `boolean` | `true` / `false` | `sim` / `nao` | in the script, `equal(..., "sim")`, `"nao"`, `"true"`, `"false"`, `"1"` and `"0"` are accepted and normalised |
+| `option` | string with the **id of the option** | the id of the option | `options` is closed; a value outside is refused |
+| `attachment` | object `{"name", "kind", "size"}` | `name` of the file | the content does not pass through the flow |
 
 General rules:
 
@@ -637,8 +637,8 @@ Whoever marks the execution as `failure` and writes the event `execucao_falhou` 
 |---|---|
 | the action leads to a decision | the decision is evaluated with the data already recorded and the branch is followed **in the same pass**, without an intermediate action; each resolved decision writes `decisao_resolvida` with the result and the destination |
 | two or more decisions in a chain | followed up to the jump cap (`flows.max_decision_jumps`, 10 by default); past the cap, or going back to a decision already visited in the same pass (cycle), the execution stays `failure` with the reason in the history |
-| the execution reaches a `end(...)` | the execution stays `concluida`, with the `result` of the end, and writes `execucao_concluida`; only with `ends_service = True` does the engine **ask** for the closing of the service, and whoever closes conversation and Case is the writer |
-| the agent or the attendant abandons (`fluxo_abandonar`) | the execution stays `abandonada` with the reason in the history, writes `execucao_abandonada` and fires **no** effect at all; an abandonment without a reason is refused |
+| the execution reaches a `end(...)` | the execution stays `completed`, with the `result` of the end, and writes `execucao_concluida`; only with `ends_service = True` does the engine **ask** for the closing of the service, and whoever closes conversation and Case is the writer |
+| the agent or the attendant abandons (`fluxo_abandonar`) | the execution stays `abandoned` with the reason in the history, writes `execucao_abandonada` and fires **no** effect at all; an abandonment without a reason is refused |
 | effects of `actions[].effects` | they enter the queue **after** the transition is accepted, in the declared order |
 | effects of `steps[].on_enter` | they enter the queue on entering the step, **before** any of its fields |
 
@@ -690,9 +690,9 @@ Behaviour:
 | `steps[].action_actors` | list of `"agente"`/`"atendente"` | yes, default `["agente"]` | who executes an action |
 | `steps[].fields[]` | list of field | no | see below |
 | `fields[].id` / `.label` | text | yes | — |
-| `fields[].kind` | `text`/`number`/`data`/`booleano`/`opcao`/`anexo` | yes | — |
+| `fields[].kind` | `text`/`number`/`data`/`boolean`/`option`/`attachment` | yes | — |
 | `fields[].required` | boolean | yes, default `false` | — |
-| `fields[].options` | list of texts | no | only with `kind = "opcao"` |
+| `fields[].options` | list of texts | no | only with `kind = "option"` |
 | `fields[].help` | text | no | editing hint; no effect in the service |
 | `steps[].actions[].id` / `.label` | text | yes | — |
 | `actions[].requires` | list of texts | yes, default `[]` | fields of the step itself |
@@ -749,7 +749,7 @@ The comparison of `carregar` (FX-10) is between the **canonical JSON** (compact,
 {"kind": "sync_calendar", "operation": "create", "start": "{agendamento.data}", "end": null, "title": "Visit {case.id}", "location": null, "executor": null}
 ```
 
-`forward` keeps the **name** of the department; the department id at the moment of publication goes to `flow_revisions.resolutions_json` (the same mechanism foreseen in PRD §7.1). A department that does not exist in the org is a warning on publication and an effect `falhou` in the service, with an event.
+`forward` keeps the **name** of the department; the department id at the moment of publication goes to `flow_revisions.resolutions_json` (the same mechanism foreseen in PRD §7.1). A department that does not exist in the org is a warning on publication and an effect `failed` in the service, with an event.
 
 ### 8.3 Real example: IR of `schedule_visit.star`
 
@@ -799,7 +799,7 @@ Below, the IR as the spike validator generated it (it omits the empty keys). The
             "afternoon"
           ],
           "label": "Period",
-          "kind": "opcao"
+          "kind": "option"
         }
       ],
       "id": "collection",
@@ -947,9 +947,9 @@ The validator exists for the structure that did **not** go through the compiler 
 | `FLX15` | destination that does not exist in `start`, `goes_to`, `then`, `otherwise` | "Action `collection.confirm` goes to `confirmation_final`, which does not exist. Use the id of a step or of a decision." |
 | `FLX16` | the same `end` declared with different arguments | "The end `concluido` appears with a different `result` in two places; use the same `end(...)` in both actions." |
 | `FLX17` | `requires` cites a field that does not exist in the step | "Action `collection.confirm` requires `zip`, which is not a field of step `collection`." |
-| `FLX18` | problem in the `options`: `opcao` with fewer than 2, repeated option, `options` in a field that is not `opcao` | "Field `collection.period` is `opcao` and needs at least two `options`." |
+| `FLX18` | problem in the `options`: `option` with fewer than 2, repeated option, `options` in a field that is not `option` | "Field `collection.period` is `option` and needs at least two `options`." |
 | `FLX19` | invalid rule or actor: `condition` is not a combinator nor `function`; `function` cites a `def` that does not exist; actor outside `actors` of the step | "Action `collection.confirm` belongs to actor `atendente`, which is not in `actors` of step `collection`." |
-| `FLX20` | unknown field type | "Field `collection.cep` has type `telefone`; use texto, numero, data, booleano, opcao or anexo." |
+| `FLX20` | unknown field type | "Field `collection.cep` has type `telefone`; use text, number, data, boolean, option or attachment." |
 | `FLX21` | malformed combinator: field outside `step.field`, wrong arity (`all_of`/`any_of` < 2, `not_` ≠ 1), unknown combinator | "`equal` needs `step.field` and a value: `equal("collection.period", "morning")`." |
 | `FLX22` | combinator cites a step or field that does not exist | "The rule compares `report.zip`, but step `report` has no field `zip`." |
 | `FLX23` | cycle between decisions (including a decision that points at itself) | "The decisions form a cycle: `a → b → a`. A flow cannot go back to a decision already evaluated." |
@@ -993,7 +993,7 @@ The validator exists for the structure that did **not** go through the compiler 
 | `FLXR05` | unreadable `data_json` or value of an invalid type written in the execution | execution `failure`; nothing is overwritten |
 | `FLXR06` | stored IR diverges from the recompilation of the text (`ir_divergent`) | execution `failure` **closed**: the engine does not guess which of the two is right |
 
-An **effect** failure (message, notification, forwarding) is not an execution failure: it stays `falhou`, with attempts and an event in the Case, and the transition keeps applying (PRD L11).
+An **effect** failure (message, notification, forwarding) is not an execution failure: it stays `failed`, with attempts and an event in the Case, and the transition keeps applying (PRD L11).
 
 ### 10.4 Revalidation of an IR and department resolution (FX-11)
 
@@ -1023,7 +1023,7 @@ Two pure operations work over the IR, without a database, without network, witho
 
 **Another difference in relation to the compiler:** the revalidation compares the **destination to an end** with the declaration in `ends` (`FLX16`) and refuses an end that is not declared (`FLX15`) — in the IR the same `end` appears twice (in the destination and in the list), and the two copies have to say the same thing.
 
-**Department matching:** it ignores leading and trailing spaces and case; **accents count** (an accented letter makes the stored name different from the one written in the script). A name that does not match or that matches more than one department comes out with `FLX65` and without an id: publication writes the empty resolution and the service records the effect as `falhou`, with an event in the Case (the transition is not undone, L11).
+**Department matching:** it ignores leading and trailing spaces and case; **accents count** (an accented letter makes the stored name different from the one written in the script). A name that does not match or that matches more than one department comes out with `FLX65` and without an id: publication writes the empty resolution and the service records the effect as `failed`, with an event in the Case (the transition is not undone, L11).
 
 ## 11. The three example flows
 

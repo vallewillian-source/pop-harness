@@ -62,7 +62,7 @@ impl TurnEngine {
             .conversations()
             .get(org, id)
             .map_err(|_| SiteTurnError::Failed)?;
-        if conversation.canal != "site"
+        if conversation.channel != "site"
             || conversation.agent_id != job.agent
             || conversation.status != poph_store::ConversationStatus::Open
         {
@@ -91,7 +91,7 @@ impl TurnEngine {
             .map_err(|_| SiteTurnError::Failed)?;
         recent.retain(|message| {
             matches!(message.role, Role::User | Role::Assistant)
-                && message.origin == poph_store::Origin::Agente
+                && message.origin == poph_store::Origin::Agent
         });
         let trigger = recent
             .iter()
@@ -109,21 +109,21 @@ impl TurnEngine {
         let context = summary::build(
             &recent,
             &summary,
-            u64::from(hot.agente.max_context_tokens),
-            hot.agente
+            u64::from(hot.agent.max_context_tokens),
+            hot.agent
                 .max_context_messages
                 .clamp(1, self.options.message_read_limit.max(1)),
         );
         let block = prompt::BlockVolatile {
             now_ms: self.store.now(),
-            canal: &conversation.canal,
+            channel: &conversation.channel,
             status: conversation_status(conversation.status),
-            conversa: &id.to_string(),
+            conversation: &id.to_string(),
             summary: context.summary.as_deref(),
             passages: &passages,
             catalog_of_products: hot.tool_enabled("buscar_produto"),
             product_chosen: None,
-            fluxos: None,
+            flows: None,
         }
         .build();
         let messages = Prompt::new(hot.markdown.clone())
@@ -141,8 +141,8 @@ impl TurnEngine {
             .run_model_loop(
                 TurnTarget {
                     org,
-                    conversa: id,
-                    turno: job.key.turn,
+                    conversation: id,
+                    turn: job.key.turn,
                     adapter_turn: None,
                 },
                 &hot,
@@ -164,14 +164,14 @@ impl TurnEngine {
             )
             .await
             .map_err(|_| SiteTurnError::Failed)?;
-        let text = reply.texto.trim().to_owned();
+        let text = reply.text.trim().to_owned();
         if text.is_empty() {
             return Err(SiteTurnError::Failed);
         }
         Ok(SiteReply {
             text,
             input_tokens: u32::try_from(reply.usage.input).unwrap_or(u32::MAX),
-            output_tokens: u32::try_from(reply.usage.saida).unwrap_or(u32::MAX),
+            output_tokens: u32::try_from(reply.usage.output).unwrap_or(u32::MAX),
         })
     }
 }

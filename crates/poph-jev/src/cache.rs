@@ -34,57 +34,57 @@ struct Entry {
 #[derive(Debug)]
 pub struct DecisionCache {
     options: CacheOptions,
-    entries: Mutex<Estado>,
+    entries: Mutex<State>,
 }
 
 #[derive(Debug, Default)]
-struct Estado {
+struct State {
     map: HashMap<DecisionKey, Entry>,
-    ordem: VecDeque<DecisionKey>,
+    order: VecDeque<DecisionKey>,
 }
 
 impl DecisionCache {
     pub fn new(options: CacheOptions) -> Self {
         Self {
             options,
-            entries: Mutex::new(Estado::default()),
+            entries: Mutex::new(State::default()),
         }
     }
 
-    pub fn get(&self, chave: u64) -> Option<JevResponse> {
-        self.get_key(DecisionKey::Legacy(chave))
+    pub fn get(&self, key: u64) -> Option<JevResponse> {
+        self.get_key(DecisionKey::Legacy(key))
     }
 
-    pub(crate) fn get_key(&self, chave: DecisionKey) -> Option<JevResponse> {
-        let mut estado = self.lock();
-        let entry = estado.map.get(&chave)?;
+    pub(crate) fn get_key(&self, key: DecisionKey) -> Option<JevResponse> {
+        let mut state = self.lock();
+        let entry = state.map.get(&key)?;
         if entry.created.elapsed() > self.options.ttl {
-            estado.map.remove(&chave);
-            estado.ordem.retain(|item| *item != chave);
+            state.map.remove(&key);
+            state.order.retain(|item| *item != key);
             return None;
         }
         Some(entry.response.clone())
     }
 
-    pub fn insert(&self, chave: u64, response: JevResponse) {
-        self.insert_key(DecisionKey::Legacy(chave), response);
+    pub fn insert(&self, key: u64, response: JevResponse) {
+        self.insert_key(DecisionKey::Legacy(key), response);
     }
 
-    pub(crate) fn insert_key(&self, chave: DecisionKey, response: JevResponse) {
-        let mut estado = self.lock();
-        self.remove_expired(&mut estado);
-        while estado.map.len() >= self.options.capacity.max(1) {
-            match estado.ordem.pop_front() {
+    pub(crate) fn insert_key(&self, key: DecisionKey, response: JevResponse) {
+        let mut state = self.lock();
+        self.remove_expired(&mut state);
+        while state.map.len() >= self.options.capacity.max(1) {
+            match state.order.pop_front() {
                 Some(oldest) => {
-                    estado.map.remove(&oldest);
+                    state.map.remove(&oldest);
                 }
                 None => break,
             }
         }
-        if estado
+        if state
             .map
             .insert(
-                chave,
+                key,
                 Entry {
                     response,
                     created: Instant::now(),
@@ -92,7 +92,7 @@ impl DecisionCache {
             )
             .is_none()
         {
-            estado.ordem.push_back(chave);
+            state.order.push_back(key);
         }
     }
 
@@ -105,19 +105,19 @@ impl DecisionCache {
     }
 
     pub fn clear(&self) {
-        let mut estado = self.lock();
-        estado.map.clear();
-        estado.ordem.clear();
+        let mut state = self.lock();
+        state.map.clear();
+        state.order.clear();
     }
 
-    fn remove_expired(&self, estado: &mut Estado) {
+    fn remove_expired(&self, state: &mut State) {
         let ttl = self.options.ttl;
-        estado.map.retain(|_, entry| entry.created.elapsed() <= ttl);
-        let live_keys: Vec<DecisionKey> = estado.map.keys().copied().collect();
-        estado.ordem.retain(|chave| live_keys.contains(chave));
+        state.map.retain(|_, entry| entry.created.elapsed() <= ttl);
+        let live_keys: Vec<DecisionKey> = state.map.keys().copied().collect();
+        state.order.retain(|key| live_keys.contains(key));
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Estado> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         match self.entries.lock() {
             Ok(guard) => guard,
             Err(poison) => poison.into_inner(),
@@ -125,7 +125,7 @@ impl DecisionCache {
     }
 }
 
-pub fn chave(gate: crate::types::IdGate, state_hash: u64) -> u64 {
+pub fn key(gate: crate::types::IdGate, state_hash: u64) -> u64 {
     let base = state_hash.rotate_left(7) ^ ((gate as u64) << 59);
     base.wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }

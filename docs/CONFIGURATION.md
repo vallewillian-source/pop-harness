@@ -165,7 +165,7 @@ Harness times out waiting for the response.
 Flow effects that go to an external service are declared per organization under
 `[http_effects."<organization UUID>".<effect kind>]`. The only kind delivered today is
 `sync_calendar`, which sends the calendar effect of a Case to the cases service. The kind
-`agendar_transicao` is accepted in this section, but it has no producer and no delivery yet (PA-138b).
+`schedule_transition` is accepted in this section, but it has no producer and no delivery yet (PA-138b).
 Any other kind is a configuration error.
 
 ~~~toml
@@ -182,7 +182,7 @@ holds the complete `Authorization` header value, such as `Bearer <service token>
 at startup and never written to the configuration file, logs or the effect row.
 
 A missing organization, a missing kind or a missing credential is not a failure: the effect stays
-`pendente` and is checked again later, without consuming an attempt. A variable that is set but
+`pending` and is checked again later, without consuming an attempt. A variable that is set but
 not a valid header value stops the server at startup. An unknown kind, a bad URL or a bad
 `timeout_ms` stops the configuration at startup, with the field named in the error.
 
@@ -307,14 +307,14 @@ poph --offline --org loja matrix space disable --department <id> [--json]
   On the next conversation change for that department, the room is placed back into the same space.
 - `space` without `--department` lists the org's spaces.
 - Output: `0` ok; `1` error (org or department does not exist, configuration, Synapse or database); `3` the version
-  changed between the read and the write. `--json` has a stable format, with `versao_relatorio` = 1.
+  changed between the read and the write. `--json` has a stable format, with `report_version` = 1.
 - Unlike the API, the command writes audit records with the actor `cli`.
 
 ## `poph doctor`
 
 ```
 poph doctor            # readable output
-poph doctor --json     # stable output for machines (versao_relatorio = 1)
+poph doctor --json     # stable output for machines (report_version = 1)
 poph --config config.toml doctor
 ```
 
@@ -333,7 +333,7 @@ accepts writes, or can be created); `harness.db` and `rag.db` (SQLite format and
 
 ```
 poph migrate            # text: version before → after and what was applied
-poph migrate --json     # versao_relatorio = 1: harness, rag, ja_estava_em_dia
+poph migrate --json     # report_version = 1: harness, rag, ja_estava_em_dia
 ```
 
 Creates and/or updates `harness.db` and `rag.db` from the configuration. It is **idempotent**: running it again
@@ -345,7 +345,7 @@ the tables and the storage decisions are in `docs/DATA.md`.
 
 ```
 poph model install           # text
-poph model install --json    # versao_relatorio = 1: files, bytes, sha256 and situation
+poph model install --json    # report_version = 1: files, bytes, sha256 and situation
 ```
 
 Downloads to `data.models` the embedding model (int8, 118 MB) and the tokenizer (9 MB). Each file is downloaded to a

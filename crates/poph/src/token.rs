@@ -123,7 +123,7 @@ fn create(store: &Store, org: OrgId, args: CreateToken) -> ExitCode {
             let value = format!("{PREFIX}{}_{secret}", record.id);
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "token": token_json(&record),
                     "valor_do_token": value,
@@ -157,7 +157,7 @@ fn generate_global(args: GenerateGlobal) -> ExitCode {
         format!("[admin]\nglobal_tokens = [\n  {{ label = \"{label}\", hash = \"{hash}\" }},\n]\n");
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "label": label,
             "valor_do_token": value,
             "hash": hash,
@@ -187,7 +187,7 @@ fn list(store: &Store, org: OrgId, args: ListTokens) -> ExitCode {
             if args.json {
                 let items: Vec<Value> = tokens.iter().map(token_json).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "tokens": items,
@@ -213,7 +213,7 @@ fn show(store: &Store, org: OrgId, args: TokenRef) -> ExitCode {
     };
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org_id": org.to_string(),
             "token": token_json(&token),
             "valor_disponivel": false,
@@ -236,7 +236,7 @@ fn revoke(store: &Store, org: OrgId, args: TokenRef) -> ExitCode {
     }
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org_id": org.to_string(),
             "token_id": token.id.to_string(),
             "revogado": true,

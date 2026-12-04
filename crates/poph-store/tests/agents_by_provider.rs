@@ -44,14 +44,14 @@ impl Scenario {
             .id
     }
 
-    fn agent(&self, org: OrgId, nome: &str) -> poph_types::AgentId {
+    fn agent(&self, org: OrgId, name: &str) -> poph_types::AgentId {
         self.store()
             .agents()
             .create(
                 org,
                 NewAgent {
-                    name: nome.to_owned(),
-                    slug: nome.to_lowercase().replace(' ', "-"),
+                    name: name.to_owned(),
+                    slug: name.to_lowercase().replace(' ', "-"),
                     ..NewAgent::default()
                 },
             )

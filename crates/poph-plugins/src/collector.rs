@@ -25,7 +25,7 @@ impl EventCollector {
             .into_iter()
             .filter_map(|event| match event {
                 IntegrationEvent::Inbound(inbound) => Some(inbound),
-                IntegrationEvent::Estado(_) => None,
+                IntegrationEvent::State(_) => None,
             })
             .collect()
     }
@@ -34,7 +34,7 @@ impl EventCollector {
         self.all()
             .into_iter()
             .filter_map(|event| match event {
-                IntegrationEvent::Estado(state) => Some(state),
+                IntegrationEvent::State(state) => Some(state),
                 IntegrationEvent::Inbound(_) => None,
             })
             .collect()

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use poph_agent::Backoff;
 use poph_agent::entry_output::SendFailure;
-use poph_agent::queue_integration::{chave_idempotencia, command_item};
+use poph_agent::queue_integration::{command_item, idempotency_key};
 use poph_evolution::{AttachmentSource, DiskBlobs, WhatsAppEvolution};
 use poph_store::{OutboxItem, Store, StoreError};
 use poph_types::{IntegrationId, OrgId, OutboxId};
@@ -152,7 +152,7 @@ impl WhatsAppOutput {
         report: &mut WhatsAppOutputReport,
     ) -> Result<(), StoreError> {
         let conversation = self.store.conversations().get(org, item.conversation_id)?;
-        let external_peer = conversation.peer_externo.clone();
+        let external_peer = conversation.external_peer.clone();
         let Some(integration) = conversation.integration_id else {
             return Ok(());
         };
@@ -166,7 +166,7 @@ impl WhatsAppOutput {
 
         let id = item.id;
         let conversation_id = item.conversation_id;
-        let kind = kind_label(&item.tipo);
+        let kind = kind_label(&item.kind);
         if self.waiting(id) {
             report.deferred += 1;
             return Ok(());
@@ -206,12 +206,12 @@ impl WhatsAppOutput {
             );
             return Ok(());
         };
-        let command = match command_item(&item, &peer, &chave_idempotencia(&item)) {
+        let command = match command_item(&item, &peer, &idempotency_key(&item)) {
             Ok(command) => command,
             Err(failure) => {
                 self.store
                     .outbox()
-                    .fail_send(org, id, &failure.motivo, true)?;
+                    .fail_send(org, id, &failure.reason, true)?;
                 self.clear_retry(id);
                 report.permanent_failures += 1;
                 tracing::warn!(
@@ -219,7 +219,7 @@ impl WhatsAppOutput {
                     outbox_id = %id,
                     conversation_id = %conversation_id,
                     kind,
-                    reason = %failure.motivo,
+                    reason = %failure.reason,
                     "WhatsApp outbox item could not be built: it will not be retried"
                 );
                 return Ok(());
@@ -245,7 +245,7 @@ impl WhatsAppOutput {
                 let failure = SendFailure::transient(error.to_string());
                 self.store
                     .outbox()
-                    .fail_send(org, id, &failure.motivo, false)?;
+                    .fail_send(org, id, &failure.reason, false)?;
                 self.schedule_retry(id, self.options.backoff.wait(attempt));
                 report.transient_failures += 1;
                 tracing::warn!(
@@ -254,7 +254,7 @@ impl WhatsAppOutput {
                     conversation_id = %conversation_id,
                     kind,
                     "attempt" = attempt,
-                    reason = %failure.motivo,
+                    reason = %failure.reason,
                     "WhatsApp sending deferred: transient failure, new attempt later"
                 );
             }
@@ -262,7 +262,7 @@ impl WhatsAppOutput {
                 let failure = SendFailure::definitive(error.to_string());
                 self.store
                     .outbox()
-                    .fail_send(org, id, &failure.motivo, true)?;
+                    .fail_send(org, id, &failure.reason, true)?;
                 self.clear_retry(id);
                 report.permanent_failures += 1;
                 tracing::warn!(
@@ -271,7 +271,7 @@ impl WhatsAppOutput {
                     conversation_id = %conversation_id,
                     kind,
                     "attempt" = attempt,
-                    reason = %failure.motivo,
+                    reason = %failure.reason,
                     "WhatsApp sending failed for good: it will not be retried"
                 );
             }

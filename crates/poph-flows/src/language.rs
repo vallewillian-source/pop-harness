@@ -210,15 +210,15 @@ pub struct StarlarkLimits {
 pub fn load_module(
     source: &str,
     name: &str,
-    limites: &StarlarkLimits,
+    limits: &StarlarkLimits,
 ) -> Result<FrozenModule, starlark::Error> {
     let ast = parse_ast(source, name)?;
     let environment = environment();
-    let deadline = Instant::now() + limites.deadline;
+    let deadline = Instant::now() + limits.deadline;
     let (max_ticks, max_heap, max_callstack) = (
-        limites.max_ticks,
-        limites.max_heap_bytes,
-        limites.max_callstack,
+        limits.max_ticks,
+        limits.max_heap_bytes,
+        limits.max_callstack,
     );
     Module::with_temp_heap(|module| {
         let mut eval = Evaluator::new(&module);
@@ -302,7 +302,7 @@ mod tests {
             "if x == 1:\n    pass\n",
             "f = lambda: 1\n",
             "s = f\"{1}\"\n",
-            "def gira(dados):\n    while True: pass\n",
+            "def gira(data):\n    while True: pass\n",
         ] {
             assert!(
                 parse_ast(source, "t.star").is_err(),

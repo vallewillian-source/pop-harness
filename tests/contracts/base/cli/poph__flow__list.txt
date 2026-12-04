@@ -9,5 +9,5 @@ Options:
       --org <ORG>        Context org (UUID v7 id or slug). Required by the commands that touch org data
       --cursor <CURSOR>  `next_cursor` of the previous page
       --offline          Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
-      --json             JSON output (stable format, with `versao_relatorio`)
+      --json             JSON output (stable format, with `report_version`)
   -h, --help             Print help

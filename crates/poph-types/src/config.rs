@@ -43,7 +43,7 @@ pub type HttpToolsConfig = BTreeMap<OrgId, BTreeMap<String, HttpToolConfig>>;
 
 pub type HttpEffectsConfig = BTreeMap<OrgId, BTreeMap<String, HttpEffectConfig>>;
 
-pub const HTTP_EFFECT_KINDS: [&str; 2] = ["sincronizar_agenda", "agendar_transicao"];
+pub const HTTP_EFFECT_KINDS: [&str; 2] = ["sync_calendar", "schedule_transition"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -134,7 +134,7 @@ impl Default for AdapterChatConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct AdminConfig {
     #[serde(rename = "global_tokens")]
-    pub tokens_globais: Vec<GlobalTokenConfig>,
+    pub global_tokens: Vec<GlobalTokenConfig>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -922,7 +922,7 @@ fn validate_handoff(handoff: &HandoffConfig) -> DomainResult<()> {
 }
 
 fn validate_admin(admin: &AdminConfig) -> DomainResult<()> {
-    for (position, token) in admin.tokens_globais.iter().enumerate() {
+    for (position, token) in admin.global_tokens.iter().enumerate() {
         let label = token.label.trim();
         if label.is_empty() || label.chars().count() > 80 {
             return Err(invalid(
@@ -1479,15 +1479,15 @@ mod tests {
 
     #[test]
     fn http_effects_accept_calendar_and_parked_schedule_kinds() {
-        let cfg = http_effect_config("sincronizar_agenda", valid_http_effect());
+        let cfg = http_effect_config("sync_calendar", valid_http_effect());
         assert_eq!(cfg.validate(), Ok(()));
-        let cfg = http_effect_config("agendar_transicao", valid_http_effect());
+        let cfg = http_effect_config("schedule_transition", valid_http_effect());
         assert_eq!(cfg.validate(), Ok(()));
     }
 
     #[test]
     fn http_effects_refuse_kinds_without_http_delivery() {
-        let cfg = http_effect_config("notificar_whatsapp", valid_http_effect());
+        let cfg = http_effect_config("notify_whatsapp", valid_http_effect());
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => assert_eq!(field, "http_effects"),
             other => panic!("expected a validation error, got {other:?}"),
@@ -1498,7 +1498,7 @@ mod tests {
     fn http_effects_name_the_bad_timeout_and_credential_variable() {
         let mut definition = valid_http_effect();
         definition.timeout_ms = 0;
-        let cfg = http_effect_config("sincronizar_agenda", definition);
+        let cfg = http_effect_config("sync_calendar", definition);
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.timeout_ms")
@@ -1508,7 +1508,7 @@ mod tests {
 
         let mut definition = valid_http_effect();
         definition.authorization_env = "POPH_HTTP_TOOL_CALENDAR".to_owned();
-        let cfg = http_effect_config("sincronizar_agenda", definition);
+        let cfg = http_effect_config("sync_calendar", definition);
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.authorization_env")
@@ -1521,7 +1521,7 @@ mod tests {
     fn http_effects_url_must_be_http_or_https() {
         let mut definition = valid_http_effect();
         definition.url = "pop-api-cases.internal/calendar".to_owned();
-        let cfg = http_effect_config("sincronizar_agenda", definition);
+        let cfg = http_effect_config("sync_calendar", definition);
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => {
                 assert_eq!(field, "http_effects.url")
@@ -1760,7 +1760,7 @@ mod tests {
     #[test]
     fn global_token_without_argon2_hash_is_rejected() {
         let mut cfg = HarnessConfig::default();
-        cfg.admin.tokens_globais.push(GlobalTokenConfig {
+        cfg.admin.global_tokens.push(GlobalTokenConfig {
             label: "console".to_owned(),
             hash: "plain-text".to_owned(),
         });
@@ -1776,7 +1776,7 @@ mod tests {
     #[test]
     fn global_token_with_hash_and_label_passes() {
         let mut cfg = HarnessConfig::default();
-        cfg.admin.tokens_globais.push(GlobalTokenConfig {
+        cfg.admin.global_tokens.push(GlobalTokenConfig {
             label: "console".to_owned(),
             hash: "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA".to_owned(),
         });

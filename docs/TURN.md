@@ -77,12 +77,12 @@ window), and G4 since HR-32 (it chooses the transfer department, validated by th
 
 - Only the tools **enabled on the agent** *and* implemented in the process are offered to the model.
   In this task the production registry (`WithoutTools`) is empty: `consultar_base` is HR-17,
-  `buscar_produto`/cart are HR-18/19, `enviar_arquivo` is HR-24, and `transferir` depends on the Jev.
+  `buscar_produto`/cart are HR-18/19, `send_file` is HR-24, and `transferir` depends on the Jev.
   Each one registers in `RecordTools` without touching the loop.
-- The tool registry **does not depend on the knowledge base** (HR-46f): `enviar_arquivo` and the four cart
+- The tool registry **does not depend on the knowledge base** (HR-46f): `send_file` and the four cart
   tools use only the database and are always registered; `consultar_base` and `buscar_produto` only appear
   when the embedding index has opened. Without `poph model install`, the request to the model still includes
-  `enviar_arquivo`, so the agent can still send files.
+  `send_file`, so the agent can still send files.
 - A disabled (or invented) tool call becomes an **error result** for the model, not an execution.
 - `max_tool_rounds` limits the rounds: on the last pass the request goes **without tools**, which is how the
   turn ends in text. `max_tool_calls_per_message` limits the calls in one reply; the calls past the limit

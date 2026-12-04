@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use clap::{Args, Subcommand};
 use poph_retention::config::days_of_org;
 use poph_retention::{
-    ExecutionReport, HarnessDatabase, Options, OrgReport, Situacao, Warehouse, run_all, run_org,
+    ExecutionReport, HarnessDatabase, Options, OrgReport, Situation, Warehouse, run_all, run_org,
 };
 use poph_store::Store;
 use poph_types::HarnessConfig;
@@ -29,13 +29,13 @@ pub enum RetentionAction {
 pub struct RunArgs {
     #[arg(long, help = "Only counts and lists what would go. Deletes nothing")]
     dry_run: bool,
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     json: bool,
 }
 
 #[derive(Debug, Args)]
 pub struct ShowArgs {
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     json: bool,
 }
 
@@ -101,7 +101,7 @@ fn run_sweep(
     let has_failure = report
         .orgs
         .iter()
-        .any(|org| org.situacao == Situacao::Failed);
+        .any(|org| org.situation == Situation::Failed);
     if has_failure {
         ExitCode::from(1)
     } else {
@@ -141,26 +141,26 @@ fn show_settings(
                 Ok(days) => json!({
                     "org_id": org.id.to_string(),
                     "slug": org.slug,
-                    "dias": days,
-                    "origem": if has_org_override { "org" } else { "padrao" },
-                    "erro": Value::Null,
+                    "days": days,
+                    "source": if has_org_override { "org" } else { "default" },
+                    "error": Value::Null,
                 }),
                 Err(error) => json!({
                     "org_id": org.id.to_string(),
                     "slug": org.slug,
-                    "dias": Value::Null,
-                    "origem": if has_org_override { "org" } else { "padrao" },
-                    "erro": error.to_string(),
+                    "days": Value::Null,
+                    "source": if has_org_override { "org" } else { "default" },
+                    "error": error.to_string(),
                 }),
             }
         })
         .collect();
-    let has_error = rows.iter().any(|row| !row["erro"].is_null());
+    let has_error = rows.iter().any(|row| !row["error"].is_null());
 
     if args.json {
         print_json(&json!({
-            "versao_relatorio": REPORT_VERSION,
-            "padrao_dias": default_days,
+            "report_version": REPORT_VERSION,
+            "default_days": default_days,
             "orgs": rows,
         }));
     } else {
@@ -176,14 +176,14 @@ fn show_settings(
 fn has_retention_override(config_json: &str) -> bool {
     serde_json::from_str::<Value>(config_json)
         .ok()
-        .and_then(|value| value.get("retencao")?.get("dias").cloned())
+        .and_then(|value| value.get("retention")?.get("days").cloned())
         .is_some()
 }
 
 fn json_run(report: &ExecutionReport) -> Value {
     let mut value = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
     if let Some(object) = value.as_object_mut() {
-        object.insert("versao_relatorio".to_owned(), json!(REPORT_VERSION));
+        object.insert("report_version".to_owned(), json!(REPORT_VERSION));
     }
     value
 }
@@ -204,14 +204,14 @@ fn print_run(report: &ExecutionReport) {
 }
 
 fn print_org(org: &OrgReport, simulation: bool) {
-    let status_label = match org.situacao {
-        Situacao::Swept if simulation => "simulated",
-        Situacao::Swept => "swept",
-        Situacao::Skipped => "skipped",
-        Situacao::Failed => "error",
+    let status_label = match org.situation {
+        Situation::Swept if simulation => "simulated",
+        Situation::Swept => "swept",
+        Situation::Skipped => "skipped",
+        Situation::Failed => "error",
     };
     println!("Org {}: {status_label}", org.slug);
-    if let Some(days) = org.dias {
+    if let Some(days) = org.days {
         if days == 0 {
             println!("  Retention: never delete");
         } else {
@@ -227,11 +227,11 @@ fn print_org(org: &OrgReport, simulation: bool) {
         println!(
             "  {history_label}: {} messages, {} attachments, {} turns, {} inbox entries, {} outbox entries, {} conversations",
             database.messages,
-            database.anexos,
+            database.attachments,
             database.turns,
             database.inbox,
             database.outbox,
-            database.conversas
+            database.conversations
         );
         if !database.conversation_ids.is_empty() {
             println!(
@@ -250,7 +250,7 @@ fn print_org(org: &OrgReport, simulation: bool) {
         };
         println!("  Files without owner: {files}");
     }
-    if let Some(reason) = &org.motivo {
+    if let Some(reason) = &org.reason {
         println!("  Reason: {reason}");
     }
     println!();
@@ -264,17 +264,17 @@ fn print_show(default_days: u32, rows: &[Value]) {
     }
     for row in rows {
         let slug = row["slug"].as_str().unwrap_or("?");
-        if let Some(error) = row["erro"].as_str() {
+        if let Some(error) = row["error"].as_str() {
             println!("Org {slug}: invalid configuration. {error}");
             continue;
         }
-        let days = row["dias"].as_u64().unwrap_or(0);
+        let days = row["days"].as_u64().unwrap_or(0);
         let text = if days == 0 {
             "never delete".to_owned()
         } else {
             format!("{days} days")
         };
-        let source = if row["origem"] == "org" {
+        let source = if row["source"] == "org" {
             "set in the org"
         } else {
             "instance default"

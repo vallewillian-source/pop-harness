@@ -15,10 +15,10 @@ fn globals(g1: bool) -> JevGates {
     }
 }
 
-fn labeled_case(texto: &str, expected: &str) -> LabeledCase {
+fn labeled_case(text: &str, expected: &str) -> LabeledCase {
     LabeledCase {
-        estado: JevState::new("whatsapp")
-            .with_messages([JevMessage::from_customer(texto)])
+        state: JevState::new("whatsapp")
+            .with_messages([JevMessage::from_customer(text)])
             .with_handoff(Vec::new(), true),
         expected: expected.to_owned(),
         category: None,
@@ -28,13 +28,13 @@ fn labeled_case(texto: &str, expected: &str) -> LabeledCase {
 
 fn test_jev() -> Arc<FakeJev> {
     Arc::new(FakeJev::new(|request| {
-        let texto = request.estado["conversa"]["mensagens"][0]["texto"]
+        let text = request.state["conversa"]["mensagens"][0]["texto"]
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        let (choice, certainty) = if texto.contains("agent") {
+        let (choice, certainty) = if text.contains("agent") {
             (G1_TRANSFER, 0.95)
-        } else if texto.contains("maybe") {
+        } else if text.contains("maybe") {
             (G1_CONTINUE, 0.2)
         } else {
             (G1_CONTINUE, 0.9)
@@ -82,8 +82,8 @@ async fn measures_hits_abstentions_and_latency() {
     assert!((report.accuracy_rate() - 2.0 / 3.0).abs() < 1e-9);
     assert!((report.abstention_rate() - 1.0 / 3.0).abs() < 1e-9);
     assert_eq!(report.latencies_ms.len(), 3);
-    assert_eq!(report.details[2].resultado, "abstencao");
-    assert!(!report.texto("dataset.jsonl").is_empty());
+    assert_eq!(report.details[2].result, "abstencao");
+    assert!(!report.text("dataset.jsonl").is_empty());
 }
 
 #[tokio::test]
@@ -95,21 +95,21 @@ async fn gate_that_does_not_apply_counts_as_not_applicable() {
         "jev-latest",
     ));
     let mut case = labeled_case("I want to talk to an agent", G1_TRANSFER);
-    case.estado = case.estado.with_handoff(Vec::new(), false);
+    case.state = case.state.with_handoff(Vec::new(), false);
     let cases = vec![case];
 
     let report = evaluate_dataset(engine.as_ref(), IdGate::G1, &cases).await;
 
     assert_eq!(report.abstentions, 1);
     assert_eq!(report.correct, 0);
-    assert_eq!(report.details[0].resultado, "nao_aplicavel");
+    assert_eq!(report.details[0].result, "nao_aplicavel");
 }
 
 #[tokio::test]
 async fn call_failure_counts_as_abstention() {
     let jev = Arc::new(FakeJev::failing(poph_jev::JevError::Status {
         code: 500,
-        motivo: "Internal Server Error".to_owned(),
+        reason: "Internal Server Error".to_owned(),
     }));
     let engine = Arc::new(JevEngine::new(jev, globals(true), "jev-latest"));
     let cases = vec![labeled_case("I want to talk to an agent", G1_TRANSFER)];
@@ -190,24 +190,24 @@ async fn abstention_shows_the_jev_choice_and_reason() {
     assert_eq!(detail.confidence, "0.55");
     assert!(
         detail
-            .motivo
+            .reason
             .as_deref()
             .unwrap_or_default()
             .contains("below the threshold"),
         "motivo: {:?}",
-        detail.motivo
+        detail.reason
     );
 
-    let texto = report.texto("dataset.jsonl");
-    assert!(texto.contains("case detail"), "output: {texto}");
-    assert!(texto.contains("jev transferir_agora"), "output: {texto}");
-    assert!(texto.contains("reason:"), "output: {texto}");
+    let text = report.text("dataset.jsonl");
+    assert!(text.contains("case detail"), "output: {text}");
+    assert!(text.contains("jev transferir_agora"), "output: {text}");
+    assert!(text.contains("reason:"), "output: {text}");
 
     let value = serde_json::to_value(&report).expect("serializa");
     assert_eq!(value["detalhes"][0]["escolha"], G1_TRANSFER);
     assert_eq!(value["detalhes"][0]["obtido"], serde_json::Value::Null);
     assert!(
-        value["detalhes"][0]["motivo"]
+        value["detalhes"][0]["reason"]
             .as_str()
             .unwrap_or_default()
             .contains("below the threshold")
@@ -249,10 +249,10 @@ async fn call_usage_appears_in_the_report() {
     assert_eq!(report.usage.input, Some(60), "two calls of 30");
     assert_eq!(report.usage.output, Some(8));
     assert_eq!(report.usage.total, Some(68));
-    let texto = report.texto("dataset.jsonl");
+    let text = report.text("dataset.jsonl");
     assert!(
-        texto.contains("tokens: input 60 · output 8 · total 68"),
-        "output: {texto}"
+        text.contains("tokens: input 60 · output 8 · total 68"),
+        "output: {text}"
     );
     let value = serde_json::to_value(&report).expect("serializa");
     assert_eq!(value["usage"]["entrada"], 60);
@@ -270,8 +270,8 @@ async fn without_usage_the_report_says_not_reported() {
     let report = evaluate_dataset(engine.as_ref(), IdGate::G1, &cases).await;
 
     assert!(!report.usage.reported());
-    let texto = report.texto("dataset.jsonl");
-    assert!(texto.contains("tokens: not reported"), "output: {texto}");
+    let text = report.text("dataset.jsonl");
+    assert!(text.contains("tokens: not reported"), "output: {text}");
     let value = serde_json::to_value(&report).expect("serializa");
     assert_eq!(value["usage"]["informado"], false);
     assert_eq!(value["usage"]["entrada"], serde_json::Value::Null);
@@ -289,7 +289,7 @@ fn reads_set_with_comments_and_blank_lines() {
     let cases = read_dataset(&path).expect("reads the set");
     assert_eq!(cases.len(), 1);
     assert_eq!(cases[0].expected, "continuar_agente");
-    assert_eq!(cases[0].estado.messages.len(), 1);
+    assert_eq!(cases[0].state.messages.len(), 1);
 
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -312,11 +312,11 @@ fn invalid_set_reports_the_line() {
         other => panic!("unexpected error: {other:?}"),
     }
 
-    let vazio = folder.join("empty.jsonl");
-    std::fs::write(&vazio, "# comment only\n").expect("writes");
+    let empty = folder.join("empty.jsonl");
+    std::fs::write(&empty, "# comment only\n").expect("writes");
     assert!(matches!(
-        read_dataset(&vazio).expect_err("empty set"),
-        DatasetError::Vazio { .. }
+        read_dataset(&empty).expect_err("empty set"),
+        DatasetError::Empty { .. }
     ));
 
     let _ = std::fs::remove_dir_all(&folder);
@@ -358,9 +358,5 @@ async fn category_and_justification_appear_in_the_report() {
         summary.contains("explicit_request: 1 cases · 1 correct"),
         "{summary}"
     );
-    assert!(
-        report
-            .texto("conjunto.jsonl")
-            .contains("· explicit_request")
-    );
+    assert!(report.text("conjunto.jsonl").contains("· explicit_request"));
 }

@@ -6,12 +6,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use poph_agent::actors::{ActorOptions, Actors, BoxFuture, Processor, Task};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::metrics::MetricsMemory;
 use poph_agent::queue_integration::{ConversationChannel, InboxChannel, SendByChannel};
 use poph_plugins::{Backoff, PluginOptions, Supervisor, SupervisorLimits};
 use poph_store::{
-    Conversa, NewAgent, NewConversation, NewOrg, NewOutboxItem, OutboxItem, OutboxState, Page,
+    Conversation, NewAgent, NewConversation, NewOrg, NewOutboxItem, OutboxItem, OutboxState, Page,
     Store,
 };
 use poph_types::{ConversationId, EventSink, Integration, IntegrationId, OrgId};
@@ -56,8 +56,8 @@ pub struct Scenario {
     pub store: Arc<Store>,
     pub org: OrgId,
     pub agent: poph_types::AgentId,
-    pub conversation: Conversa,
-    pub flow: Fluxo,
+    pub conversation: Conversation,
+    pub flow: Flow,
     pub inbox: Arc<InboxChannel>,
     pub supervisor: Supervisor,
     pub channel: Arc<dyn Integration>,
@@ -99,8 +99,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent,
                     integration_id: None,
-                    canal: "eco".to_owned(),
-                    peer_externo: peer.map(str::to_owned),
+                    channel: "eco".to_owned(),
+                    external_peer: peer.map(str::to_owned),
                     target_department: None,
                 },
             )
@@ -111,7 +111,7 @@ impl Scenario {
             ActorOptions::default(),
             MetricsMemory::own(),
         );
-        let flow = Fluxo::new(Arc::clone(&store), actors, FlowOptions::default());
+        let flow = Flow::new(Arc::clone(&store), actors, FlowOptions::default());
         let resolver = Arc::new(ConversationChannel::new(
             Arc::clone(&store),
             agent,
@@ -155,8 +155,8 @@ impl Scenario {
                     conversation_id: self.conversation.id,
                     turn_id: turn,
                     seq: 0,
-                    tipo: "text".to_owned(),
-                    content_json: serde_json::json!({"texto": text}).to_string(),
+                    kind: "text".to_owned(),
+                    content_json: serde_json::json!({"text": text}).to_string(),
                 },
             )
             .expect("enqueue the text")
@@ -171,7 +171,7 @@ impl Scenario {
             .state
     }
 
-    pub fn messages(&self) -> Vec<poph_store::Mensagem> {
+    pub fn messages(&self) -> Vec<poph_store::Message> {
         self.store
             .messages()
             .list(self.org, self.conversation.id, Page::with_limit(50))

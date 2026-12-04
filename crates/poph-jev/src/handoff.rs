@@ -66,41 +66,41 @@ impl HandoffGuidance {
         self
     }
 
-    pub fn with_text(mut self, tipo: &str, texto: impl Into<String>) -> Self {
-        self.texts.insert(tipo.to_owned(), texto.into());
+    pub fn with_text(mut self, kind: &str, text: impl Into<String>) -> Self {
+        self.texts.insert(kind.to_owned(), text.into());
         self
     }
 
-    pub fn texto(&self, tipo: &str) -> &str {
-        self.texts.get(tipo).map(String::as_str).unwrap_or("")
+    pub fn text(&self, kind: &str) -> &str {
+        self.texts.get(kind).map(String::as_str).unwrap_or("")
     }
 
     pub fn question(&self) -> Question {
         risk_question()
     }
 
-    pub fn reliable_type(&self, resultado: &GuidanceResult) -> Option<String> {
-        if !self.active || !resultado.queried || resultado.failure.is_some() {
+    pub fn reliable_type(&self, result: &GuidanceResult) -> Option<String> {
+        if !self.active || !result.queried || result.failure.is_some() {
             return None;
         }
-        let tipo = resultado.tipo.as_deref()?;
-        if !RISK_TYPES.contains(&tipo) {
+        let kind = result.kind.as_deref()?;
+        if !RISK_TYPES.contains(&kind) {
             return None;
         }
-        if resultado.confidence < self.confidence {
+        if result.confidence < self.confidence {
             return None;
         }
-        if self.texto(tipo).trim().is_empty() {
+        if self.text(kind).trim().is_empty() {
             return None;
         }
-        Some(tipo.to_owned())
+        Some(kind.to_owned())
     }
 
-    pub fn compose(&self, tipo: Option<&str>) -> String {
+    pub fn compose(&self, kind: Option<&str>) -> String {
         let automatic_message = self.automatic_message.clone();
-        match tipo {
-            Some(tipo) if !self.texto(tipo).trim().is_empty() => {
-                format!("{}\n\n{automatic_message}", self.texto(tipo))
+        match kind {
+            Some(kind) if !self.text(kind).trim().is_empty() => {
+                format!("{}\n\n{automatic_message}", self.text(kind))
             }
             _ => automatic_message,
         }
@@ -148,7 +148,7 @@ fn options() -> BTreeMap<String, String> {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GuidanceResult {
     pub queried: bool,
-    pub tipo: Option<String>,
+    pub kind: Option<String>,
     pub confidence: f64,
     pub ms: u64,
     pub tokens: u64,
@@ -156,10 +156,10 @@ pub struct GuidanceResult {
 }
 
 impl GuidanceResult {
-    pub fn not_queried(motivo: impl Into<String>) -> Self {
+    pub fn not_queried(reason: impl Into<String>) -> Self {
         Self {
             queried: false,
-            failure: Some(motivo.into()),
+            failure: Some(reason.into()),
             ..Self::default()
         }
     }
@@ -171,11 +171,11 @@ impl GuidanceResult {
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::json!({
             "consultado": self.queried,
-            "tipo": self.tipo,
+            "tipo": self.kind,
             "confianca": self.confidence,
             "ms": self.ms,
             "tokens": self.tokens,
-            "falha": self.failure,
+            "failure": self.failure,
         })
     }
 
@@ -185,7 +185,7 @@ impl GuidanceResult {
         }
         format!(
             "risk={} (confidence {:.2})",
-            self.tipo.as_deref().unwrap_or("—"),
+            self.kind.as_deref().unwrap_or("—"),
             self.confidence
         )
     }

@@ -245,8 +245,8 @@ async fn read(response: Response, status: StatusCode) -> Value {
 
 fn answer(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(text.to_owned()),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::Text(text.to_owned()),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -288,7 +288,7 @@ fn prompt_text(request: &Request) -> String {
         .iter()
         .filter_map(|message| match message {
             Message::User(parts) => Some(parts.iter().filter_map(|part| match part {
-                Part::Texto(text) => Some(text.as_str()),
+                Part::Text(text) => Some(text.as_str()),
                 _ => None,
             })),
             _ => None,
@@ -354,10 +354,10 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
         .conversations()
         .get(account.org, one.parse().expect("id"))
         .expect("stored conversation");
-    assert_eq!(conversation.canal, "site");
+    assert_eq!(conversation.channel, "site");
     assert_eq!(conversation.integration_id, None);
     assert_eq!(
-        conversation.peer_externo.as_deref(),
+        conversation.external_peer.as_deref(),
         Some("primeiro visitante")
     );
 
@@ -541,8 +541,8 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
                 NewRecord {
                     conversation_id: Some(id),
                     agent_id: account.agent,
-                    canal: "site".to_owned(),
-                    peer_externo: None,
+                    channel: "site".to_owned(),
+                    external_peer: None,
                 }
             )
             .is_err()
@@ -557,7 +557,7 @@ async fn two_visitors_exchange_messages_with_isolated_history_and_replays() {
                     conversation_id: id,
                     turn_id: turn,
                     seq: 0,
-                    tipo: "text".to_owned(),
+                    kind: "text".to_owned(),
                     content_json: "{}".to_owned(),
                 }
             )
@@ -587,7 +587,7 @@ async fn overlapping_turns_cancel_and_resume_without_owning_the_subscription() {
     let fixture = Fixture::new();
     let fake = Arc::new(FakeProvider::with_scripts(vec![
         Script::Pending {
-            events: vec![LlmEvent::Texto("Trecho inicial.".to_owned())],
+            events: vec![LlmEvent::Text("Trecho inicial.".to_owned())],
             after: Duration::from_secs(50),
             error: LlmError::Cancelled,
         },
@@ -876,7 +876,7 @@ async fn measure(provider: Arc<dyn LlmProvider>, label: &str, samples: usize) {
             account.agent,
             agent.version,
             poph_store::AgentChange {
-                modelo: Some(label.to_owned()),
+                model: Some(label.to_owned()),
                 max_output_tokens: Some(64),
                 ..Default::default()
             },
@@ -949,8 +949,8 @@ async fn measure_site_real_model() {
     let provider = OpenAiCompatibleClient::new(
         OpenAiCompatibleConfig {
             url_base: std::env::var("PA82B_MODEL_URL").expect("PA82B_MODEL_URL"),
-            chave: Secret::new(std::env::var("PA82B_MODEL_KEY").expect("PA82B_MODEL_KEY")),
-            modelo: model.clone(),
+            key: Secret::new(std::env::var("PA82B_MODEL_KEY").expect("PA82B_MODEL_KEY")),
+            model: model.clone(),
             timeout: Duration::from_secs(40),
             retries: 0,
             base_wait: Duration::from_secs(1),
@@ -1003,7 +1003,7 @@ async fn lead_stub(
 fn register_lead_call(id: &str, consent: Option<bool>) -> Script {
     Script::Events(vec![LlmEvent::Tool(ToolCall {
         id: id.to_owned(),
-        nome: "register_lead".to_owned(),
+        name: "register_lead".to_owned(),
         arguments: json!({"consent": consent, "org_id": "ignorar", "message_id": "ignorar"}),
     })])
 }
@@ -1206,11 +1206,11 @@ response_fields = {{ status = "/lead/status" }}
     assert!(requests[7].tools.is_empty());
     assert!(matches!(
         requests[8].messages.last(),
-        Some(Message::Resultado { id, content })
+        Some(Message::TransitionOutcome { id, content })
             if id == "foreign-call" && content.starts_with("error:")
     ));
     let tool = &requests[0].tools[0];
-    assert_eq!(tool.nome, "register_lead");
+    assert_eq!(tool.name, "register_lead");
     assert_eq!(tool.parameters, json!({"type": "object"}));
     for (request, id, result) in [
         (
@@ -1236,7 +1236,7 @@ response_fields = {{ status = "/lead/status" }}
     ] {
         assert_eq!(
             request.messages.last(),
-            Some(&Message::Resultado {
+            Some(&Message::TransitionOutcome {
                 id: id.to_owned(),
                 content: result.to_owned()
             }),

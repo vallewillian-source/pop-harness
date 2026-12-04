@@ -62,7 +62,7 @@ impl std::fmt::Debug for AssetExpiry {
             .field("token_admin", &self.token_admin)
             .field("retencao_dias", &self.retention_days)
             .field("lote", &self.batch)
-            .field("periodo", &self.period)
+            .field("period", &self.period)
             .finish_non_exhaustive()
     }
 }
@@ -321,7 +321,7 @@ impl AssetExpiry {
         let id = asset.id.to_string();
         let expired_asset = AssetToExpire {
             id: &id,
-            name: &asset.nome,
+            name: &asset.name,
             mime: &asset.mime,
             category: asset.category.as_text(),
             size_bytes: asset.size_bytes,
@@ -331,7 +331,7 @@ impl AssetExpiry {
             &self.client,
             &ghost,
             &asset.room,
-            &asset.evento,
+            &asset.event,
             &expired_asset,
         )
         .await

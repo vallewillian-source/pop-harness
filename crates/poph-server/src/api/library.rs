@@ -182,7 +182,7 @@ pub async fn create(
     let new_file = tokio::task::spawn_blocking(move || {
         let receive = poph_files::receive(&config, org, &params.filename, &bytes).map_err(
             |error| match error {
-                poph_files::FileError::Vazio
+                poph_files::FileError::Empty
                 | poph_files::FileError::Large { .. }
                 | poph_files::FileError::UnsupportedType(_)
                 | poph_files::FileError::MisleadingExtension { .. }
@@ -192,7 +192,7 @@ pub async fn create(
                 _ => ApiError::internal(),
             },
         )?;
-        let metadata = receive.metadados;
+        let metadata = receive.metadata;
         let blob_path = metadata
             .blob_path
             .strip_prefix(&config.blob_folder)

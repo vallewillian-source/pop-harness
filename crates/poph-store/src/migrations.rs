@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Migration {
@@ -122,6 +122,11 @@ pub const HARNESS_MIGRATIONS: &[Migration] = &[
         name: "0023_adapter_events",
         sql: include_str!("../migrations/harness/0023_adapter_events.sql"),
     },
+    Migration {
+        version: 24,
+        name: "0024_english_stored_values",
+        sql: include_str!("../migrations/harness/0024_english_stored_values.sql"),
+    },
 ];
 
 pub const RAG_MIGRATIONS: &[Migration] = &[];
@@ -196,7 +201,7 @@ pub fn migrate(
     path: &Path,
     migrations: &[Migration],
     now: i64,
-) -> Resultado<MigrationReport> {
+) -> TransitionOutcome<MigrationReport> {
     conn.execute_batch(BOOTSTRAP)?;
     let version_before = current_version(conn)?;
     let mut applied = Vec::new();
@@ -234,7 +239,7 @@ pub fn migrate(
     })
 }
 
-pub fn current_version(conn: &Connection) -> Resultado<u32> {
+pub fn current_version(conn: &Connection) -> TransitionOutcome<u32> {
     let exists: Option<String> = conn
         .query_row(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
@@ -252,7 +257,7 @@ pub fn current_version(conn: &Connection) -> Resultado<u32> {
     Ok(version.unwrap_or(0))
 }
 
-pub fn file_version(path: &Path) -> Resultado<Option<u32>> {
+pub fn file_version(path: &Path) -> TransitionOutcome<Option<u32>> {
     use rusqlite::OpenFlags;
 
     let conn = Connection::open_with_flags(

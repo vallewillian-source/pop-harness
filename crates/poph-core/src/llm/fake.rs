@@ -60,7 +60,7 @@ impl LlmProvider for FakeProvider {
                 Err(poisoned) => poisoned.into_inner().push(request),
             }
             let script = self.next_script().ok_or_else(|| {
-                LlmError::Configuracao("fake provider without a script for this call".to_owned())
+                LlmError::Configuration("fake provider without a script for this call".to_owned())
             })?;
             match script {
                 Script::Failure(error) => Err(error),
@@ -98,12 +98,12 @@ mod tests {
     #[tokio::test]
     async fn delivers_script_and_records_request() {
         let fake = FakeProvider::with_scripts(vec![Script::Events(vec![
-            LlmEvent::Texto("hi".into()),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::Text("hi".into()),
+            LlmEvent::End(FinishReason::Completed),
         ])]);
         let request = Request::new(
             OrgId::generate(),
-            vec![Message::User(vec![Part::Texto("hello".into())])],
+            vec![Message::User(vec![Part::Text("hello".into())])],
         );
         let mut events = fake.stream(request).await.expect("opens");
         let received: Vec<_> = events.by_ref().collect().await;
@@ -114,12 +114,12 @@ mod tests {
     #[tokio::test]
     async fn script_failure_is_open_error() {
         let fake = FakeProvider::with_scripts(vec![Script::Failure(LlmError::Unavailable {
-            tentativas: 3,
+            attempts: 3,
             last_error: "HTTP 503".into(),
         })]);
         let request = Request::new(
             OrgId::generate(),
-            vec![Message::User(vec![Part::Texto("x".into())])],
+            vec![Message::User(vec![Part::Text("x".into())])],
         );
         assert!(matches!(
             fake.stream(request).await,
@@ -130,17 +130,17 @@ mod tests {
     #[tokio::test]
     async fn pending_respects_cancellation() {
         let fake = FakeProvider::with_scripts(vec![Script::Pending {
-            events: vec![LlmEvent::Texto("partial".into())],
+            events: vec![LlmEvent::Text("partial".into())],
             after: Duration::from_secs(30),
             error: LlmError::TimedOut { seconds: 30 },
         }]);
         let request = Request::new(
             OrgId::generate(),
-            vec![Message::User(vec![Part::Texto("x".into())])],
+            vec![Message::User(vec![Part::Text("x".into())])],
         );
         let cancellation = request.cancellation.clone();
         let mut events = fake.stream(request).await.expect("opens");
-        assert!(matches!(events.next().await, Some(Ok(LlmEvent::Texto(_)))));
+        assert!(matches!(events.next().await, Some(Ok(LlmEvent::Text(_)))));
         cancellation.cancel();
         assert_eq!(events.next().await, Some(Err(LlmError::Cancelled)));
     }

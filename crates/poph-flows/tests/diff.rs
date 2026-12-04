@@ -171,9 +171,9 @@ fn json_round_trip_produces_no_change() {
 fn same_input_always_same_list_in_same_order() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta").name = "Colher dados".to_owned();
-        in_action(ir, "coleta", "confirmar").goes_to =
-            end("concluida", Some("Visita agendada"), false);
+        in_step(ir, "collect").name = "Colher dados".to_owned();
+        in_action(ir, "collect", "confirm").goes_to =
+            end("completed", Some("Visit scheduled"), false);
         ir.trigger.when = "Quando o client pedir remarcação.".to_owned();
     });
     let first_pass = diff(&a, &b);
@@ -239,7 +239,7 @@ fn new_step_receiving_arrival_changes_route() {
     let b = with(&a, |ir| {
         ir.steps
             .push(make_step("revisao", "Revisar dados", None, Vec::new()));
-        in_action(ir, "coleta", "confirmar").goes_to = step("revisao");
+        in_action(ir, "collect", "confirm").goes_to = step("revisao");
     });
     let list = diff(&a, &b);
     let new_stage = single(&list, ChangeType::NewStage);
@@ -254,17 +254,17 @@ fn new_step_receiving_arrival_changes_route() {
 fn removed_step_that_was_reached_changes_route() {
     let a = base();
     let b = with(&a, |ir| {
-        ir.steps.retain(|step| step.id != "confirmacao");
-        in_action(ir, "coleta", "confirmar").goes_to =
-            end("concluida", Some("Visita agendada"), false);
+        ir.steps.retain(|step| step.id != "confirmation");
+        in_action(ir, "collect", "confirm").goes_to =
+            end("completed", Some("Visit scheduled"), false);
     });
     let list = diff(&a, &b);
     let removed_stage = single(&list, ChangeType::RemovedStage);
     assert_eq!(removed_stage.impact, Impact::RouteChanged);
-    assert_eq!(removed_stage.target, "step:confirmacao");
+    assert_eq!(removed_stage.target, "step:confirmation");
     assert_eq!(
         removed_stage.text,
-        "step `confirmacao` (Confirmar visita) was removed: new conversations no longer go through it."
+        "step `confirmation` (Confirm the visit) was removed: new conversations no longer go through it."
     );
 }
 
@@ -288,15 +288,15 @@ fn removed_step_without_arrival_does_not_change_conversation() {
 fn instruction_changed_applies_only_to_new_conversations() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta").instruction = Some("Pergunte só o endereço.".to_owned());
+        in_step(ir, "collect").instruction = Some("Just ask for the address.".to_owned());
     });
     let list = diff(&a, &b);
     let changed = single(&list, ChangeType::InstructionChanged);
     assert_eq!(changed.impact, Impact::NewServices);
-    assert_eq!(changed.target, "step:coleta");
+    assert_eq!(changed.target, "step:collect");
     assert_eq!(
         changed.text,
-        "the instruction of step `coleta` changed from \"Pergunte o endereço e o período preferido. Uma pergunta por vez.\" to \"Pergunte só o endereço.\": it applies to new conversations."
+        "the instruction of step `collect` changed from \"Ask for the address and the preferred period. One question at a time.\" to \"Just ask for the address.\": it applies to new conversations."
     );
 }
 
@@ -304,14 +304,14 @@ fn instruction_changed_applies_only_to_new_conversations() {
 fn actors_step_changed_changes_route() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta").action_actors = vec![ActionActor::Agent, ActionActor::Attendant];
+        in_step(ir, "collect").action_actors = vec![ActionActor::Agent, ActionActor::Attendant];
     });
     let list = diff(&a, &b);
     let changed = single(&list, ChangeType::StageActorsChanged);
     assert_eq!(changed.impact, Impact::RouteChanged);
     assert_eq!(
         changed.text,
-        "the actions of step `coleta` are now performed by agent or attendant."
+        "the actions of step `collect` are now performed by agent or attendant."
     );
 }
 
@@ -319,30 +319,30 @@ fn actors_step_changed_changes_route() {
 fn renaming_step_and_field_does_not_change_conversation() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta").name = "Colher dados".to_owned();
-        in_step(ir, "coleta").fields[0].label = "Endereço".to_owned();
+        in_step(ir, "collect").name = "Colher dados".to_owned();
+        in_step(ir, "collect").fields[0].label = "Endereço".to_owned();
     });
     let list = diff(&a, &b);
     assert_eq!(list.len(), 2, "{list:#?}");
     assert!(list.iter().all(|m| m.impact == Impact::None), "{list:#?}");
     let name = list
         .iter()
-        .find(|m| m.target == "step:coleta")
+        .find(|m| m.target == "step:collect")
         .expect("o name da step aparece");
     assert_eq!(name.kind, ChangeType::TextChanged);
-    assert_eq!(name.target, "step:coleta");
+    assert_eq!(name.target, "step:collect");
     assert_eq!(
         name.text,
-        "the name of step `coleta` changed from \"Coletar dados\" to \"Colher dados\"."
+        "the name of step `collect` changed from \"Collect the details\" to \"Colher dados\"."
     );
     let label = list
         .iter()
-        .find(|m| m.target == "step:coleta/field:endereco")
+        .find(|m| m.target == "step:collect/field:address")
         .expect("o rótulo do field aparece");
     assert_eq!(label.kind, ChangeType::TextChanged);
     assert_eq!(
         label.text,
-        "the label of field `endereco` in step `coleta` changed from \"Endereço completo\" to \"Endereço\": the agent now uses the new name when asking."
+        "the label of field `address` in step `collect` changed from \"Full address\" to \"Endereço\": the agent now uses the new name when asking."
     );
 }
 
@@ -350,17 +350,17 @@ fn renaming_step_and_field_does_not_change_conversation() {
 fn field_new_asks_given_new() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta")
+        in_step(ir, "collect")
             .fields
             .push(field("cep", "CEP", FieldKind::Text, false, &[]));
     });
     let list = diff(&a, &b);
     let new_item = single(&list, ChangeType::NewField);
     assert_eq!(new_item.impact, Impact::NewDataRequested);
-    assert_eq!(new_item.target, "step:coleta/field:cep");
+    assert_eq!(new_item.target, "step:collect/field:cep");
     assert_eq!(
         new_item.text,
-        "step `coleta` now collects field `cep` (CEP): the agent will ask for this data in new conversations."
+        "step `collect` now collects field `cep` (CEP): the agent will ask for this data in new conversations."
     );
 }
 
@@ -368,34 +368,34 @@ fn field_new_asks_given_new() {
 fn removed_field_no_longer_requested_in_new_conversations() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta")
+        in_step(ir, "collect")
             .fields
-            .retain(|field| field.id != "periodo");
-        in_action(ir, "coleta", "confirmar").requires = vec!["endereco".to_owned()];
+            .retain(|field| field.id != "period");
+        in_action(ir, "collect", "confirm").requires = vec!["address".to_owned()];
     });
     let list = diff(&a, &b);
     let removed_item = single(&list, ChangeType::RemovedField);
     assert_eq!(removed_item.impact, Impact::NewServices);
-    assert_eq!(removed_item.target, "step:coleta/field:periodo");
+    assert_eq!(removed_item.target, "step:collect/field:period");
     assert_eq!(
         removed_item.text,
-        "step `coleta` no longer collects field `periodo` (Período): in new conversations, the agent will not ask for this data."
+        "step `collect` no longer collects field `period` (Period): in new conversations, the agent will not ask for this data."
     );
 }
 
 #[test]
 fn field_becoming_required_asks_new_value() {
     let a = with(&base(), |ir| {
-        in_step(ir, "coleta").fields[0].required = false;
+        in_step(ir, "collect").fields[0].required = false;
     });
     let b = base();
     let list = diff(&a, &b);
     let now = single(&list, ChangeType::FieldNowRequired);
     assert_eq!(now.impact, Impact::NewDataRequested);
-    assert_eq!(now.target, "step:coleta/field:endereco");
+    assert_eq!(now.target, "step:collect/field:address");
     assert_eq!(
         now.text,
-        "field `endereco` of step `coleta` is now required: the agent will ask for it before completing the step."
+        "field `address` of step `collect` is now required: the agent will ask for it before completing the step."
     );
 }
 
@@ -403,14 +403,14 @@ fn field_becoming_required_asks_new_value() {
 fn field_no_longer_required_applies_to_new_conversations() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta").fields[0].required = false;
+        in_step(ir, "collect").fields[0].required = false;
     });
     let list = diff(&a, &b);
     let left = single(&list, ChangeType::FieldNoLongerRequired);
     assert_eq!(left.impact, Impact::NewServices);
     assert_eq!(
         left.text,
-        "field `endereco` of step `coleta` is no longer required: in new conversations, the step can be completed without it."
+        "field `address` of step `collect` is no longer required: in new conversations, the step can be completed without it."
     );
 }
 
@@ -418,14 +418,14 @@ fn field_no_longer_required_applies_to_new_conversations() {
 fn field_with_other_kind_asks_given_new_way() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta").fields[1].kind = FieldKind::Text;
+        in_step(ir, "collect").fields[1].kind = FieldKind::Text;
     });
     let list = diff(&a, &b);
     let changed = single(&list, ChangeType::FieldTypeChanged);
     assert_eq!(changed.impact, Impact::NewDataRequested);
     assert_eq!(
         changed.text,
-        "field `periodo` of step `coleta` changed from option to text: the agent will now ask for the data in the new way."
+        "field `period` of step `collect` changed from option to text: the agent will now ask for the data in the new way."
     );
 }
 
@@ -433,16 +433,16 @@ fn field_with_other_kind_asks_given_new_way() {
 fn option_field_with_other_options_asks_new_value() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta").fields[1]
+        in_step(ir, "collect").fields[1]
             .options
-            .push("noite".to_owned());
+            .push("evening".to_owned());
     });
     let list = diff(&a, &b);
     let changed = single(&list, ChangeType::FieldOptionsChanged);
     assert_eq!(changed.impact, Impact::NewDataRequested);
     assert_eq!(
         changed.text,
-        "the options of field `periodo` in step `coleta` changed from (manhã, tarde) to (manhã, tarde, noite)."
+        "the options of field `period` in step `collect` changed from (morning, afternoon) to (morning, afternoon, evening)."
     );
 }
 
@@ -450,43 +450,43 @@ fn option_field_with_other_options_asks_new_value() {
 fn action_new_changes_route() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta").actions.push(action(
+        in_step(ir, "collect").actions.push(action(
             "remarcar",
             "Cliente quer remarcar",
             &[],
             None,
-            step("confirmacao"),
+            step("confirmation"),
         ));
     });
     let list = diff(&a, &b);
     let new_stage = single(&list, ChangeType::NewAction);
     assert_eq!(new_stage.impact, Impact::RouteChanged);
-    assert_eq!(new_stage.target, "step:coleta/action:remarcar");
+    assert_eq!(new_stage.target, "step:collect/action:remarcar");
     assert_eq!(
         new_stage.text,
-        "step `coleta` gained action `remarcar` (Cliente quer remarcar), which leads to step `confirmacao` (Confirmar visita)."
+        "step `collect` gained action `remarcar` (Cliente quer remarcar), which leads to step `confirmation` (Confirm the visit)."
     );
 }
 
 #[test]
 fn action_removed_changes_route() {
     let a = with(&base(), |ir| {
-        in_step(ir, "coleta").actions.push(action(
+        in_step(ir, "collect").actions.push(action(
             "remarcar",
             "Cliente quer remarcar",
             &[],
             None,
-            step("confirmacao"),
+            step("confirmation"),
         ));
     });
     let b = base();
     let list = diff(&a, &b);
     let removed_stage = single(&list, ChangeType::RemovedAction);
     assert_eq!(removed_stage.impact, Impact::RouteChanged);
-    assert_eq!(removed_stage.target, "step:coleta/action:remarcar");
+    assert_eq!(removed_stage.target, "step:collect/action:remarcar");
     assert_eq!(
         removed_stage.text,
-        "step `coleta` lost action `remarcar` (Cliente quer remarcar): the agent can no longer use it."
+        "step `collect` lost action `remarcar` (Cliente quer remarcar): the agent can no longer use it."
     );
 }
 
@@ -494,16 +494,16 @@ fn action_removed_changes_route() {
 fn target_action_changed_changes_route() {
     let a = base();
     let b = with(&a, |ir| {
-        in_action(ir, "coleta", "confirmar").goes_to =
-            end("concluida", Some("Visita agendada"), false);
+        in_action(ir, "collect", "confirm").goes_to =
+            end("completed", Some("Visit scheduled"), false);
     });
     let list = diff(&a, &b);
     let target = single(&list, ChangeType::DestinationChanged);
     assert_eq!(target.impact, Impact::RouteChanged);
-    assert_eq!(target.target, "step:coleta/action:confirmar");
+    assert_eq!(target.target, "step:collect/action:confirm");
     assert_eq!(
         target.text,
-        "action `confirmar` of step `coleta` now leads to end `concluida`, and before it led to step `confirmacao` (Confirmar visita)."
+        "action `confirm` of step `collect` now leads to end `completed`, and before it led to step `confirmation` (Confirm the visit)."
     );
 }
 
@@ -511,10 +511,10 @@ fn target_action_changed_changes_route() {
 fn action_that_passes_require_field_asks_given() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "coleta")
+        in_step(ir, "collect")
             .fields
             .push(field("cep", "CEP", FieldKind::Text, false, &[]));
-        in_action(ir, "coleta", "confirmar")
+        in_action(ir, "collect", "confirm")
             .requires
             .push("cep".to_owned());
     });
@@ -525,10 +525,10 @@ fn action_that_passes_require_field_asks_given() {
     );
     let requires = single(&list, ChangeType::ActionNowRequires);
     assert_eq!(requires.impact, Impact::NewDataRequested);
-    assert_eq!(requires.target, "step:coleta/action:confirmar");
+    assert_eq!(requires.target, "step:collect/action:confirm");
     assert_eq!(
         requires.text,
-        "action `confirmar` of step `coleta` now requires field `cep` (CEP): the agent will ask for this data before moving on."
+        "action `confirm` of step `collect` now requires field `cep` (CEP): the agent will ask for this data before moving on."
     );
 }
 
@@ -536,16 +536,16 @@ fn action_that_passes_require_field_asks_given() {
 fn action_that_leaves_require_field_applies_for_services_new() {
     let a = base();
     let b = with(&a, |ir| {
-        in_action(ir, "coleta", "confirmar")
+        in_action(ir, "collect", "confirm")
             .requires
-            .retain(|field| field != "endereco");
+            .retain(|field| field != "address");
     });
     let list = diff(&a, &b);
     let left = single(&list, ChangeType::ActionNoLongerRequires);
     assert_eq!(left.impact, Impact::NewServices);
     assert_eq!(
         left.text,
-        "action `confirmar` of step `coleta` no longer requires field `endereco`: in new conversations, the agent can move on without it."
+        "action `confirm` of step `collect` no longer requires field `address`: in new conversations, the agent can move on without it."
     );
 }
 
@@ -553,14 +553,14 @@ fn action_that_leaves_require_field_applies_for_services_new() {
 fn actor_action_changed_changes_route() {
     let a = base();
     let b = with(&a, |ir| {
-        in_action(ir, "coleta", "confirmar").actor = Some(ActionActor::Attendant);
+        in_action(ir, "collect", "confirm").actor = Some(ActionActor::Attendant);
     });
     let list = diff(&a, &b);
     let actor = single(&list, ChangeType::ActionActorChanged);
     assert_eq!(actor.impact, Impact::RouteChanged);
     assert_eq!(
         actor.text,
-        "action `confirmar` of step `coleta` is now performed only by the atendente."
+        "action `confirm` of step `collect` is now performed only by the attendant."
     );
 }
 
@@ -569,25 +569,25 @@ fn rule_decision_changed_changes_route() {
     let with_decision = |condition: Rule| {
         with(&base(), |ir| {
             ir.decisions.push(decision(
-                "classificar",
+                "classify",
                 condition,
-                step("confirmacao"),
-                end("desistencia", Some("Cliente desistiu"), false),
+                step("confirmation"),
+                end("withdrawal", Some("Customer gave up"), false),
             ));
         })
     };
-    let a = with_decision(equal("coleta.periodo", "manhã"));
+    let a = with_decision(equal("collect.period", "morning"));
     let b = with_decision(Rule::Different {
-        field: "coleta.periodo".to_owned(),
-        value: "manhã".to_owned(),
+        field: "collect.period".to_owned(),
+        value: "morning".to_owned(),
     });
     let list = diff(&a, &b);
     let rule = single(&list, ChangeType::RuleChanged);
     assert_eq!(rule.impact, Impact::RouteChanged);
-    assert_eq!(rule.target, "decision:classificar");
+    assert_eq!(rule.target, "decision:classify");
     assert_eq!(
         rule.text,
-        "the condition of decision `classificar` changed: it is now true when `coleta.periodo` is different from \"manhã\"."
+        "the condition of decision `classify` changed: it is now true when `collect.period` is different from \"morning\"."
     );
 }
 
@@ -596,22 +596,22 @@ fn branch_decision_that_changes_target_changes_route() {
     let with_decision = |r#else: Destination| {
         with(&base(), |ir| {
             ir.decisions.push(decision(
-                "classificar",
-                equal("coleta.periodo", "manhã"),
-                step("confirmacao"),
+                "classify",
+                equal("collect.period", "morning"),
+                step("confirmation"),
                 r#else,
             ));
         })
     };
-    let a = with_decision(end("desistencia", Some("Cliente desistiu"), false));
-    let b = with_decision(end("concluida", Some("Visita agendada"), false));
+    let a = with_decision(end("withdrawal", Some("Customer gave up"), false));
+    let b = with_decision(end("completed", Some("Visit scheduled"), false));
     let list = diff(&a, &b);
     let target = single(&list, ChangeType::DestinationChanged);
     assert_eq!(target.impact, Impact::RouteChanged);
-    assert_eq!(target.target, "decision:classificar/branch:otherwise");
+    assert_eq!(target.target, "decision:classify/branch:otherwise");
     assert_eq!(
         target.text,
-        "the false branch of decision `classificar` now leads to end `concluida`, and before it led to end `desistencia`."
+        "the false branch of decision `classify` now leads to end `completed`, and before it led to end `withdrawal`."
     );
 }
 
@@ -620,22 +620,22 @@ fn branch_true_decision_that_changes_target_changes_route() {
     let with_decision = |then: Destination| {
         with(&base(), |ir| {
             ir.decisions.push(decision(
-                "classificar",
-                equal("coleta.periodo", "manhã"),
+                "classify",
+                equal("collect.period", "morning"),
                 then,
-                end("desistencia", Some("Cliente desistiu"), false),
+                end("withdrawal", Some("Customer gave up"), false),
             ));
         })
     };
-    let a = with_decision(step("confirmacao"));
-    let b = with_decision(end("concluida", Some("Visita agendada"), false));
+    let a = with_decision(step("confirmation"));
+    let b = with_decision(end("completed", Some("Visit scheduled"), false));
     let list = diff(&a, &b);
     let target = single(&list, ChangeType::DestinationChanged);
     assert_eq!(target.impact, Impact::RouteChanged);
-    assert_eq!(target.target, "decision:classificar/branch:then");
+    assert_eq!(target.target, "decision:classify/branch:then");
     assert_eq!(
         target.text,
-        "the true branch of decision `classificar` now leads to end `concluida`, and before it led to step `confirmacao` (Confirmar visita)."
+        "the true branch of decision `classify` now leads to end `completed`, and before it led to step `confirmation` (Confirm the visit)."
     );
 }
 
@@ -644,19 +644,19 @@ fn new_decision_without_arrival_does_not_change_conversation() {
     let a = base();
     let b = with(&a, |ir| {
         ir.decisions.push(decision(
-            "classificar",
-            equal("coleta.periodo", "manhã"),
-            step("confirmacao"),
-            end("desistencia", Some("Cliente desistiu"), false),
+            "classify",
+            equal("collect.period", "morning"),
+            step("confirmation"),
+            end("withdrawal", Some("Customer gave up"), false),
         ));
     });
     let list = diff(&a, &b);
     let new_stage = single(&list, ChangeType::NewDecision);
     assert_eq!(new_stage.impact, Impact::None);
-    assert_eq!(new_stage.target, "decision:classificar");
+    assert_eq!(new_stage.target, "decision:classify");
     assert_eq!(
         new_stage.text,
-        "decision `classificar` is new, but no action or decision leads to it: nothing changes in the conversation."
+        "decision `classify` is new, but no action or decision leads to it: nothing changes in the conversation."
     );
 }
 
@@ -665,13 +665,13 @@ fn new_decision_receiving_arrival_changes_route() {
     let a = base();
     let b = with(&a, |ir| {
         ir.decisions.push(decision(
-            "classificar",
-            equal("coleta.periodo", "manhã"),
-            step("confirmacao"),
-            end("desistencia", Some("Cliente desistiu"), false),
+            "classify",
+            equal("collect.period", "morning"),
+            step("confirmation"),
+            end("withdrawal", Some("Customer gave up"), false),
         ));
-        in_action(ir, "coleta", "confirmar").goes_to = Destination::Decision {
-            id: "classificar".to_owned(),
+        in_action(ir, "collect", "confirm").goes_to = Destination::Decision {
+            id: "classify".to_owned(),
         };
     });
     let list = diff(&a, &b);
@@ -679,7 +679,7 @@ fn new_decision_receiving_arrival_changes_route() {
     assert_eq!(new_stage.impact, Impact::RouteChanged);
     assert_eq!(
         new_stage.text,
-        "decision `classificar` is new and is already the destination of some action or decision: new conversations go through it."
+        "decision `classify` is new and is already the destination of some action or decision: new conversations go through it."
     );
 }
 
@@ -687,10 +687,10 @@ fn new_decision_receiving_arrival_changes_route() {
 fn removed_decision_without_arrival_does_not_change_conversation() {
     let a = with(&base(), |ir| {
         ir.decisions.push(decision(
-            "classificar",
-            equal("coleta.periodo", "manhã"),
-            step("confirmacao"),
-            end("desistencia", Some("Cliente desistiu"), false),
+            "classify",
+            equal("collect.period", "morning"),
+            step("confirmation"),
+            end("withdrawal", Some("Customer gave up"), false),
         ));
     });
     let b = base();
@@ -699,7 +699,7 @@ fn removed_decision_without_arrival_does_not_change_conversation() {
     assert_eq!(removed_stage.impact, Impact::None);
     assert_eq!(
         removed_stage.text,
-        "decision `classificar` was removed, but no action or decision used it: nothing changes in the conversation."
+        "decision `classify` was removed, but no action or decision used it: nothing changes in the conversation."
     );
 }
 
@@ -736,17 +736,17 @@ fn end_that_starts_closing_service_changes_route() {
     let b = with(&a, |ir| {
         ir.ends
             .iter_mut()
-            .find(|end| end.id == "desistencia")
-            .expect("o end existe")
+            .find(|end| end.id == "withdrawal")
+            .expect("the end exists")
             .ends_service = true;
     });
     let list = diff(&a, &b);
     let changed = single(&list, ChangeType::EndChanged);
     assert_eq!(changed.impact, Impact::RouteChanged);
-    assert_eq!(changed.target, "end:desistencia");
+    assert_eq!(changed.target, "end:withdrawal");
     assert_eq!(
         changed.text,
-        "end `desistencia` now also closes the service: the conversation and the Case are closed when it is reached."
+        "end `withdrawal` now also closes the service: the conversation and the Case are closed when it is reached."
     );
 }
 
@@ -756,16 +756,16 @@ fn summary_end_changed_does_not_change_conversation() {
     let b = with(&a, |ir| {
         ir.ends
             .iter_mut()
-            .find(|end| end.id == "concluida")
-            .expect("o end existe")
-            .result = Some("Visita confirmada".to_owned());
+            .find(|end| end.id == "completed")
+            .expect("the end exists")
+            .result = Some("Visit confirmed".to_owned());
     });
     let list = diff(&a, &b);
     let changed = single(&list, ChangeType::EndChanged);
     assert_eq!(changed.impact, Impact::None);
     assert_eq!(
         changed.text,
-        "the result of end `concluida` changed from \"Visita agendada\" to \"Visita confirmada\"."
+        "the result of end `completed` changed from \"Visit scheduled\" to \"Visit confirmed\"."
     );
 }
 
@@ -774,12 +774,12 @@ fn special_rule_used_by_decision_changes_route_when_text_changes() {
     let with_def = |source: &str| {
         with(&base(), |ir| {
             ir.decisions.push(decision(
-                "classificar",
+                "classify",
                 Rule::Function {
                     name: "afinidade".to_owned(),
                 },
-                step("confirmacao"),
-                end("desistencia", Some("Cliente desistiu"), false),
+                step("confirmation"),
+                end("withdrawal", Some("Customer gave up"), false),
             ));
             ir.defs.push(Def {
                 name: "afinidade".to_owned(),
@@ -787,8 +787,8 @@ fn special_rule_used_by_decision_changes_route_when_text_changes() {
             });
         })
     };
-    let a = with_def("def afinidade(dados):\n    return True\n");
-    let b = with_def("def afinidade(dados):\n    return False\n");
+    let a = with_def("def afinidade(data):\n    return True\n");
+    let b = with_def("def afinidade(data):\n    return False\n");
     let list = diff(&a, &b);
     let rule = single(&list, ChangeType::RuleChanged);
     assert_eq!(rule.impact, Impact::RouteChanged);
@@ -805,7 +805,7 @@ fn new_special_rule_unused_does_not_change_conversation() {
     let b = with(&a, |ir| {
         ir.defs.push(Def {
             name: "sem_uso".to_owned(),
-            source: "def sem_uso(dados):\n    return True\n".to_owned(),
+            source: "def sem_uso(data):\n    return True\n".to_owned(),
         });
     });
     let list = diff(&a, &b);
@@ -822,7 +822,7 @@ fn new_special_rule_unused_does_not_change_conversation() {
 fn new_effect_in_action_fires_effect() {
     let a = base();
     let b = with(&a, |ir| {
-        in_action(ir, "coleta", "confirmar")
+        in_action(ir, "collect", "confirm")
             .effects
             .push(Effect::MessageToCustomer {
                 text: "Visita marcada!".to_owned(),
@@ -831,17 +831,17 @@ fn new_effect_in_action_fires_effect() {
     let list = diff(&a, &b);
     let new_item = single(&list, ChangeType::NewEffect);
     assert_eq!(new_item.impact, Impact::EffectTriggered);
-    assert_eq!(new_item.target, "step:coleta/action:confirmar");
+    assert_eq!(new_item.target, "step:collect/action:confirm");
     assert_eq!(
         new_item.text,
-        "action `confirmar` of step `coleta` will now send to the customer: \"Visita marcada!\"."
+        "action `confirm` of step `collect` will now send to the customer: \"Visita marcada!\"."
     );
 }
 
 #[test]
 fn effect_removed_from_action_fires_effect() {
     let a = with(&base(), |ir| {
-        in_action(ir, "coleta", "confirmar")
+        in_action(ir, "collect", "confirm")
             .effects
             .push(Effect::MessageToCustomer {
                 text: "Visita marcada!".to_owned(),
@@ -853,7 +853,7 @@ fn effect_removed_from_action_fires_effect() {
     assert_eq!(removed_item.impact, Impact::EffectTriggered);
     assert_eq!(
         removed_item.text,
-        "action `confirmar` of step `coleta` will no longer send to the customer: \"Visita marcada!\"."
+        "action `confirm` of step `collect` will no longer send to the customer: \"Visita marcada!\"."
     );
 }
 
@@ -861,13 +861,13 @@ fn effect_removed_from_action_fires_effect() {
 fn entry_effect_and_team_notice_have_own_text() {
     let a = base();
     let b = with(&a, |ir| {
-        in_step(ir, "confirmacao")
+        in_step(ir, "confirmation")
             .on_enter
             .push(Effect::NotifyWhatsApp {
                 to: "+55 11 90000-0000".to_owned(),
                 message: "Nova visita".to_owned(),
             });
-        in_step(ir, "confirmacao").on_enter.push(Effect::Forward {
+        in_step(ir, "confirmation").on_enter.push(Effect::Forward {
             department: "Comercial".to_owned(),
         });
     });
@@ -878,11 +878,11 @@ fn entry_effect_and_team_notice_have_own_text() {
     );
     assert_eq!(
         list[0].text,
-        "on entering step `confirmacao`, the flow will now send to the team, at number +55 11 90000-0000: \"Nova visita\"."
+        "on entering step `confirmation`, the flow will now send to the team, at number +55 11 90000-0000: \"Nova visita\"."
     );
     assert_eq!(
         list[1].text,
-        "on entering step `confirmacao`, the flow will now forward the service to department `Comercial`."
+        "on entering step `confirmation`, the flow will now forward the service to department `Comercial`."
     );
     assert!(list.iter().all(|m| m.impact == Impact::EffectTriggered));
 }
@@ -905,7 +905,7 @@ fn effect_of_new_step_without_arrival_does_not_fire() {
 #[test]
 fn effect_that_already_existed_does_not_appear_again() {
     let with_effect_1 = |ir: &mut Ir| {
-        in_action(ir, "coleta", "confirmar")
+        in_action(ir, "collect", "confirm")
             .effects
             .push(Effect::MessageToCustomer {
                 text: "Visita marcada!".to_owned(),
@@ -913,7 +913,7 @@ fn effect_that_already_existed_does_not_appear_again() {
     };
     let a = with(&base(), with_effect_1);
     let b = with(&a, |ir| {
-        in_action(ir, "coleta", "confirmar")
+        in_action(ir, "collect", "confirm")
             .effects
             .push(Effect::Forward {
                 department: "Comercial".to_owned(),
@@ -923,7 +923,7 @@ fn effect_that_already_existed_does_not_appear_again() {
     assert_eq!(kinds(&list), vec![ChangeType::NewEffect], "{list:#?}");
     assert_eq!(
         list[0].text,
-        "action `confirmar` of step `coleta` will now forward the service to department `Comercial`."
+        "action `confirm` of step `collect` will now forward the service to department `Comercial`."
     );
 }
 
@@ -950,14 +950,14 @@ fn trigger_changed_applies_to_new_conversations() {
 #[test]
 fn initial_step_changed_applies_to_new_conversations() {
     let a = base();
-    let b = with(&a, |ir| ir.start = "confirmacao".to_owned());
+    let b = with(&a, |ir| ir.start = "confirmation".to_owned());
     let list = diff(&a, &b);
     let beginning = single(&list, ChangeType::StartChanged);
     assert_eq!(beginning.impact, Impact::NewServices);
     assert_eq!(beginning.target, "flow");
     assert_eq!(
         beginning.text,
-        "new conversations now start at step `confirmacao` instead of step `coleta`."
+        "new conversations now start at step `confirmation` instead of step `collect`."
     );
 }
 
@@ -977,7 +977,7 @@ fn flow_name_changed_does_not_change_conversation() {
     assert_eq!(name.target, "flow");
     assert_eq!(
         name.text,
-        "the flow name changed from \"Agendar visita\" to \"Marcar visita\"."
+        "the flow name changed from \"Schedule a visit\" to \"Marcar visita\"."
     );
 }
 
@@ -985,17 +985,17 @@ fn flow_name_changed_does_not_change_conversation() {
 fn list_order_in_large_change_is_always_same() {
     let a = base();
     let b = with(&a, |ir| {
-        ir.start = "confirmacao".to_owned();
-        in_step(ir, "coleta").fields[0].required = false;
-        in_step(ir, "coleta")
+        ir.start = "confirmation".to_owned();
+        in_step(ir, "collect").fields[0].required = false;
+        in_step(ir, "collect")
             .fields
             .push(field("cep", "CEP", FieldKind::Text, false, &[]));
-        in_action(ir, "coleta", "confirmar")
+        in_action(ir, "collect", "confirm")
             .requires
             .push("cep".to_owned());
-        in_action(ir, "coleta", "confirmar").goes_to =
-            end("concluida", Some("Visita agendada"), false);
-        ir.steps.retain(|step| step.id != "confirmacao");
+        in_action(ir, "collect", "confirm").goes_to =
+            end("completed", Some("Visit scheduled"), false);
+        ir.steps.retain(|step| step.id != "confirmation");
     });
     let list = diff(&a, &b);
     assert_eq!(

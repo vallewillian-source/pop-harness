@@ -66,7 +66,7 @@ fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, A
         .with_details(json!({ "kind": integration.kind })));
     }
     let channel = e.evolution_channel_for_integration(org, id);
-    let instance = whatsapp_instance_name(&integration.configuracao)
+    let instance = whatsapp_instance_name(&integration.configuration)
         .map(str::to_owned)
         .or_else(|| channel.map(|channel| channel.instance.clone()))
         .ok_or_else(|| {
@@ -273,7 +273,7 @@ pub async fn disconnect(
     check_version(&target, &h)?;
     target
         .client
-        .desconectar()
+        .disconnect()
         .await
         .map_err(|error| evolution_error(error, "disconnect"))?;
     write_state(&e, &target, "disconnected")?;

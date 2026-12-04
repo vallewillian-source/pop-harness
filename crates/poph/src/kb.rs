@@ -249,7 +249,7 @@ pub fn run(
     environment: &config::Environment,
     offline: bool,
     org: Option<&str>,
-    acao: KbAction,
+    action: KbAction,
 ) -> ExitCode {
     if !offline {
         return failure(
@@ -257,29 +257,29 @@ pub fn run(
              server mode does not exist",
         );
     }
-    let (store, org, configuracao) = match open_base(flag, environment, org) {
+    let (store, org, configuration) = match open_base(flag, environment, org) {
         Ok(trio) => trio,
         Err(error) => return failure(error),
     };
     let context = Context {
         store,
         org,
-        configuracao,
+        configuration,
     };
-    match acao {
+    match action {
         KbAction::Group(GroupAction::Create(args)) => context.create_group(args),
         KbAction::Group(GroupAction::List(args)) => context.list_groups(args),
         KbAction::Group(GroupAction::Show(args)) => context.show_group(args),
         KbAction::Group(GroupAction::Update(args)) => context.update_group(args),
         KbAction::Group(GroupAction::Delete(args)) => context.delete_group(args),
-        KbAction::Item(ItemAction::Create(args)) => context.criar_item(args),
-        KbAction::Item(ItemAction::List(args)) => context.listar_itens(args),
-        KbAction::Item(ItemAction::Show(args)) => context.mostrar_item(args),
-        KbAction::Item(ItemAction::Update(args)) => context.atualizar_item(args),
-        KbAction::Item(ItemAction::Delete(args)) => context.excluir_item(args),
-        KbAction::Link(args) => context.vincular(args, true),
-        KbAction::Unlink(args) => context.vincular(args, false),
-        KbAction::Reindex(args) => context.reindexar(args),
+        KbAction::Item(ItemAction::Create(args)) => context.create_item(args),
+        KbAction::Item(ItemAction::List(args)) => context.list_items(args),
+        KbAction::Item(ItemAction::Show(args)) => context.show_item(args),
+        KbAction::Item(ItemAction::Update(args)) => context.update_item(args),
+        KbAction::Item(ItemAction::Delete(args)) => context.delete_item(args),
+        KbAction::Link(args) => context.link(args, true),
+        KbAction::Unlink(args) => context.link(args, false),
+        KbAction::Reindex(args) => context.reindex(args),
         KbAction::Search(args) => context.search(args),
         KbAction::Status(args) => context.status(args),
     }
@@ -290,17 +290,17 @@ fn open_base(
     environment: &config::Environment,
     org: Option<&str>,
 ) -> Result<(Arc<Store>, OrgId, HarnessConfig), String> {
-    let texto = org.ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())?;
+    let text = org.ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())?;
     let dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &dir);
-    let configuracao =
+    let configuration =
         config::load(file.as_deref(), environment).map_err(|error| format!("{error}"))?;
     let store = Arc::new(
-        Store::open(&configuracao)
+        Store::open(&configuration)
             .map_err(|error| format!("could not open the database: {error}"))?,
     );
-    let org = crate::support::resolve_org(&store, texto)?;
-    Ok((store, org, configuracao))
+    let org = crate::support::resolve_org(&store, text)?;
+    Ok((store, org, configuration))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -327,26 +327,26 @@ impl IndexState {
 struct Context {
     store: Arc<Store>,
     org: OrgId,
-    configuracao: HarnessConfig,
+    configuration: HarnessConfig,
 }
 
 impl Context {
     fn create_group(&self, args: CreateGroupArgs) -> ExitCode {
-        let nome = match validate_text("group name", &args.name, 120) {
-            Ok(nome) => nome,
+        let name = match validate_text("group name", &args.name, 120) {
+            Ok(name) => name,
             Err(error) => return failure(error),
         };
         match self.store.knowledge().create_group(
             self.org,
             NewKnowledgeGroup {
-                name: nome,
+                name,
                 description: args.description.trim().to_owned(),
             },
         ) {
             Ok(group) => {
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group": group_json(&group),
                     }));
                 } else {
@@ -369,7 +369,7 @@ impl Context {
                 if args.json {
                     let items: Vec<Value> = groups.iter().map(group_json).collect();
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "org_id": self.org.to_string(),
                         "total": items.len(),
                         "groups": items,
@@ -407,7 +407,7 @@ impl Context {
                     .unwrap_or_default();
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group": group_json(&group),
                         "agents": agents.iter().map(AgentId::to_string).collect::<Vec<_>>(),
                     }));
@@ -460,7 +460,7 @@ impl Context {
                 let notice = self.sync_group(id);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group": group_json(&group),
                         "index": notice,
                     }));
@@ -499,7 +499,7 @@ impl Context {
                 let notice = self.reindex_agents(&agents);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "deleted": id.to_string(),
                         "index": notice,
                     }));
@@ -515,7 +515,7 @@ impl Context {
         }
     }
 
-    fn criar_item(&self, args: CreateItemArgs) -> ExitCode {
+    fn create_item(&self, args: CreateItemArgs) -> ExitCode {
         let group: KnowledgeGroupId = match parse_id(&args.group) {
             Ok(id) => id,
             Err(error) => return failure(error),
@@ -537,14 +537,14 @@ impl Context {
         };
         match self.store.knowledge().create_item(self.org, new_item) {
             Ok(item) => {
-                let estado = self.sync_group(group);
-                self.output_item(&item, args.json, "item created", estado)
+                let state = self.sync_group(group);
+                self.output_item(&item, args.json, "item created", state)
             }
             Err(error) => failure(describe(&error)),
         }
     }
 
-    fn listar_itens(&self, args: ListItemsArgs) -> ExitCode {
+    fn list_items(&self, args: ListItemsArgs) -> ExitCode {
         let group: KnowledgeGroupId = match parse_id(&args.group) {
             Ok(id) => id,
             Err(error) => return failure(error),
@@ -557,15 +557,15 @@ impl Context {
                     let list: Vec<Value> = items
                         .iter()
                         .map(|item| {
-                            let estado = base
+                            let state = base
                                 .as_ref()
                                 .map(|base| self.item_state(base, item))
                                 .unwrap_or(IndexState::Error);
-                            json_item(item, estado)
+                            json_item(item, state)
                         })
                         .collect();
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "group_id": group.to_string(),
                         "total": list.len(),
                         "items": list,
@@ -575,7 +575,7 @@ impl Context {
                 } else {
                     let base = self.base().ok();
                     for item in &items {
-                        let estado = base
+                        let state = base
                             .as_ref()
                             .map(|base| self.item_state(base, item))
                             .unwrap_or(IndexState::Error);
@@ -583,7 +583,7 @@ impl Context {
                             "{}  {:<9} {:<14} {}",
                             item.id,
                             status_label(item.status),
-                            estado.as_text(),
+                            state.as_text(),
                             item.title
                         );
                     }
@@ -595,7 +595,7 @@ impl Context {
         }
     }
 
-    fn mostrar_item(&self, args: RefItem) -> ExitCode {
+    fn show_item(&self, args: RefItem) -> ExitCode {
         let id: KnowledgeItemId = match parse_id(&args.item) {
             Ok(id) => id,
             Err(error) => return failure(error),
@@ -603,21 +603,21 @@ impl Context {
         match self.store.knowledge().get_item(self.org, id) {
             Ok(item) => {
                 let base = self.base().ok();
-                let estado = base
+                let state = base
                     .as_ref()
                     .map(|base| self.item_state(base, &item))
                     .unwrap_or(IndexState::Error);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
-                        "item": json_item(&item, estado),
+                        "report_version": 1,
+                        "item": json_item(&item, state),
                     }));
                 } else {
                     println!("id:        {}", item.id);
                     println!("group:     {}", item.group_id);
                     println!("title:     {}", item.title);
                     println!("status:    {}", status_label(item.status));
-                    println!("index:     {}", estado.as_text());
+                    println!("index:     {}", state.as_text());
                     println!("version:   {}", item.version);
                     println!("tags:      {}", item.tags.join(", "));
                     println!("\n{}\n", item.content);
@@ -628,7 +628,7 @@ impl Context {
         }
     }
 
-    fn atualizar_item(&self, args: UpdateItemArgs) -> ExitCode {
+    fn update_item(&self, args: UpdateItemArgs) -> ExitCode {
         let id: KnowledgeItemId = match parse_id(&args.item) {
             Ok(id) => id,
             Err(error) => return failure(error),
@@ -668,14 +668,14 @@ impl Context {
             .update_item(self.org, id, args.if_match, change)
         {
             Ok(item) => {
-                let estado = self.sync_group(item.group_id);
-                self.output_item(&item, args.json, "item updated", estado)
+                let state = self.sync_group(item.group_id);
+                self.output_item(&item, args.json, "item updated", state)
             }
             Err(error) => failure(describe(&error)),
         }
     }
 
-    fn excluir_item(&self, args: DeleteItemArgs) -> ExitCode {
+    fn delete_item(&self, args: DeleteItemArgs) -> ExitCode {
         let id: KnowledgeItemId = match parse_id(&args.item) {
             Ok(id) => id,
             Err(error) => return failure(error),
@@ -691,7 +691,7 @@ impl Context {
                 let notice = group.and_then(|group| self.sync_group(group));
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
+                        "report_version": 1,
                         "deleted": id.to_string(),
                         "index": notice,
                     }));
@@ -707,30 +707,30 @@ impl Context {
         }
     }
 
-    fn vincular(&self, args: LinkArgs, enable: bool) -> ExitCode {
+    fn link(&self, args: LinkArgs, enable: bool) -> ExitCode {
         let group: KnowledgeGroupId = match parse_id(&args.group) {
             Ok(id) => id,
             Err(error) => return failure(error),
         };
-        let agente = match self.resolve_agent(&args.agent) {
-            Ok(agente) => agente,
+        let agent = match self.resolve_agent(&args.agent) {
+            Ok(agent) => agent,
             Err(error) => return failure(error),
         };
-        let resultado = if enable {
+        let result = if enable {
             self.store
                 .knowledge()
-                .link_agent(self.org, agente, group)
+                .link_agent(self.org, agent, group)
                 .map(|()| true)
         } else {
-            self.store.knowledge().unlink_agent(self.org, agente, group)
+            self.store.knowledge().unlink_agent(self.org, agent, group)
         };
-        match resultado {
+        match result {
             Ok(changed) => {
-                let notice = self.reindex_agents(&[agente]);
+                let notice = self.reindex_agents(&[agent]);
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
-                        "agent": agente.to_string(),
+                        "report_version": 1,
+                        "agent": agent.to_string(),
                         "group": group.to_string(),
                         "linked": enable,
                         "changed": changed,
@@ -742,7 +742,7 @@ impl Context {
                         if enable { "link" } else { "unlink" },
                         group,
                         if enable { "linked to" } else { "unlinked from" },
-                        agente
+                        agent
                     );
                     if let Some(notice) = notice {
                         println!("[warning] index not updated: {notice}");
@@ -754,14 +754,14 @@ impl Context {
         }
     }
 
-    fn reindexar(&self, args: ReindexArgs) -> ExitCode {
+    fn reindex(&self, args: ReindexArgs) -> ExitCode {
         let base = match self.base() {
             Ok(base) => base,
             Err(error) => return failure(error),
         };
         let agents = match &args.agent {
             Some(reference) => match self.resolve_agent(reference) {
-                Ok(agente) => vec![agente],
+                Ok(agent) => vec![agent],
                 Err(error) => return failure(error),
             },
             None => match self.all_agents() {
@@ -770,10 +770,10 @@ impl Context {
             },
         };
         let mut reports = Vec::new();
-        for agente in agents {
-            match self.sync(&base, agente) {
+        for agent in agents {
+            match self.sync(&base, agent) {
                 Ok(report) => reports.push(json!({
-                    "agent": agente.to_string(),
+                    "agent": agent.to_string(),
                     "indexed": index_json(&report),
                 })),
                 Err(error) => return failure(error),
@@ -781,7 +781,7 @@ impl Context {
         }
         if args.json {
             print_json(&json!({
-                "versao_relatorio": 1,
+                "report_version": 1,
                 "agents": reports,
             }));
         } else if reports.is_empty() {
@@ -806,12 +806,12 @@ impl Context {
             Ok(base) => base,
             Err(error) => return failure(error),
         };
-        let agente = match self.resolve_agent(&args.agent) {
-            Ok(agente) => agente,
+        let agent = match self.resolve_agent(&args.agent) {
+            Ok(agent) => agent,
             Err(error) => return failure(error),
         };
-        let agent_record = match self.store.agents().get(self.org, agente) {
-            Ok(agente) => agente,
+        let agent_record = match self.store.agents().get(self.org, agent) {
+            Ok(agent) => agent,
             Err(error) => return failure(describe(&error)),
         };
         let top_k = args
@@ -827,7 +827,7 @@ impl Context {
             searcher
                 .search(
                     self.org,
-                    agente,
+                    agent,
                     args.query.clone(),
                     SearchParameters {
                         top_k,
@@ -840,8 +840,8 @@ impl Context {
             Ok(chunks) => {
                 if args.json {
                     print_json(&json!({
-                        "versao_relatorio": 1,
-                        "agent": agente.to_string(),
+                        "report_version": 1,
+                        "agent": agent.to_string(),
                         "query": args.query,
                         "total": chunks.len(),
                         "chunks": chunks,
@@ -857,7 +857,7 @@ impl Context {
                             chunk.title,
                             chunk.group
                         );
-                        println!("    {}\n", chunk.texto.replace('\n', " "));
+                        println!("    {}\n", chunk.text.replace('\n', " "));
                     }
                 }
                 ExitCode::SUCCESS
@@ -868,7 +868,7 @@ impl Context {
 
     fn status(&self, args: StatusArgs) -> ExitCode {
         let groups = match &args.group {
-            Some(texto) => match parse_id::<KnowledgeGroupId>(texto) {
+            Some(text) => match parse_id::<KnowledgeGroupId>(text) {
                 Ok(id) => match self.store.knowledge().get_group(self.org, id) {
                     Ok(group) => vec![group],
                     Err(error) => return failure(describe(&error)),
@@ -893,7 +893,7 @@ impl Context {
                 .list_items(self.org, group.id, Page::with_limit(200))
                 .unwrap_or_default();
             for item in items {
-                let estado = base
+                let state = base
                     .as_ref()
                     .map(|base| self.item_state(base, &item))
                     .unwrap_or(IndexState::Error);
@@ -902,13 +902,13 @@ impl Context {
                     "group": group.name,
                     "title": item.title,
                     "status": item.status.as_text(),
-                    "index": estado.as_text(),
+                    "index": state.as_text(),
                 }));
             }
         }
         if args.json {
             print_json(&json!({
-                "versao_relatorio": 1,
+                "report_version": 1,
                 "groups": groups.len(),
                 "items": lines,
             }));
@@ -932,17 +932,17 @@ impl Context {
 
     fn base(&self) -> Result<Arc<KnowledgeBase>, String> {
         crate::rag::open_queued_knowledge_base(
-            &self.configuracao,
+            &self.configuration,
             Arc::clone(&self.store),
             self.org,
         )
     }
 
-    fn sync(&self, base: &KnowledgeBase, agente: AgentId) -> Result<poph_rag::IndexReport, String> {
+    fn sync(&self, base: &KnowledgeBase, agent: AgentId) -> Result<poph_rag::IndexReport, String> {
         let runtime = runtime()?;
         runtime
-            .block_on(base.synchronise_agent(self.org, agente))
-            .map_err(|error| format!("could not reindex agent {agente}: {error}"))
+            .block_on(base.synchronise_agent(self.org, agent))
+            .map_err(|error| format!("could not reindex agent {agent}: {error}"))
     }
 
     fn sync_group(&self, group: KnowledgeGroupId) -> Option<String> {
@@ -962,8 +962,8 @@ impl Context {
             Ok(base) => base,
             Err(error) => return Some(format!("{error}; run `poph kb reindex` later")),
         };
-        for agente in agents {
-            if let Err(error) = self.sync(&base, *agente) {
+        for agent in agents {
+            if let Err(error) = self.sync(&base, *agent) {
                 return Some(format!("{error}; run `poph kb reindex` later"));
             }
         }
@@ -982,8 +982,8 @@ impl Context {
             if batch.is_empty() {
                 return Ok(agents);
             }
-            page.after = batch.last().map(|agente| agente.id.as_uuid());
-            agents.extend(batch.into_iter().map(|agente| agente.id));
+            page.after = batch.last().map(|agent| agent.id.as_uuid());
+            agents.extend(batch.into_iter().map(|agent| agent.id));
         }
     }
 
@@ -1009,8 +1009,8 @@ impl Context {
             return IndexState::NotLinked;
         }
         let expected = source_hash(base.index().identity(), &item.title, &item.content);
-        for agente in agents {
-            let Ok(map) = base.index().indexed_items(self.org, agente) else {
+        for agent in agents {
+            let Ok(map) = base.index().indexed_items(self.org, agent) else {
                 return IndexState::Error;
             };
             if map.get(&item.id) != Some(&expected) {
@@ -1028,20 +1028,20 @@ impl Context {
             .unwrap_or(0)
     }
 
-    fn resolve_agent(&self, texto: &str) -> Result<AgentId, String> {
-        if uuid::Uuid::parse_str(texto).is_ok() {
-            let id: AgentId = parse_id(texto)?;
+    fn resolve_agent(&self, text: &str) -> Result<AgentId, String> {
+        if uuid::Uuid::parse_str(text).is_ok() {
+            let id: AgentId = parse_id(text)?;
             return self
                 .store
                 .agents()
                 .get(self.org, id)
-                .map(|agente| agente.id)
+                .map(|agent| agent.id)
                 .map_err(|error| describe(&error));
         }
         self.store
             .agents()
-            .by_slug(self.org, texto)
-            .map(|agente| agente.id)
+            .by_slug(self.org, text)
+            .map(|agent| agent.id)
             .map_err(|error| describe(&error))
     }
 
@@ -1052,15 +1052,15 @@ impl Context {
         label: &str,
         notice: Option<String>,
     ) -> ExitCode {
-        let estado = self
+        let state = self
             .base()
             .ok()
             .map(|base| self.item_state(&base, item))
             .unwrap_or(IndexState::Error);
         if json_output {
             print_json(&json!({
-                "versao_relatorio": 1,
-                "item": json_item(item, estado),
+                "report_version": 1,
+                "item": json_item(item, state),
                 "index": notice,
             }));
         } else {
@@ -1070,7 +1070,7 @@ impl Context {
                 item.title,
                 item.group_id,
                 item.version,
-                estado.as_text()
+                state.as_text()
             );
             if let Some(notice) = notice {
                 println!("[warning] index not updated: {notice}");
@@ -1081,8 +1081,8 @@ impl Context {
 }
 
 fn read_content(inline: Option<&str>, file: Option<&std::path::Path>) -> Result<String, String> {
-    let texto = match (inline, file) {
-        (Some(texto), None) => texto.to_owned(),
+    let text = match (inline, file) {
+        (Some(text), None) => text.to_owned(),
         (None, Some(path)) => std::fs::read_to_string(path)
             .map_err(|error| format!("could not read {}: {error}", path.display()))?,
         (None, None) => {
@@ -1090,7 +1090,7 @@ fn read_content(inline: Option<&str>, file: Option<&std::path::Path>) -> Result<
         }
         (Some(_), Some(_)) => unreachable!("clap blocks --content with --content-file"),
     };
-    let char_count = texto.trim().chars().count();
+    let char_count = text.trim().chars().count();
     if char_count == 0 {
         return Err("the item content cannot be empty".to_owned());
     }
@@ -1099,7 +1099,7 @@ fn read_content(inline: Option<&str>, file: Option<&std::path::Path>) -> Result<
             "the item content is longer than {CONTENT_LIMIT} characters ({char_count} came)"
         ));
     }
-    Ok(texto.trim().to_owned())
+    Ok(text.trim().to_owned())
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime, String> {
@@ -1139,7 +1139,7 @@ fn index_json(report: &poph_rag::IndexReport) -> Value {
     })
 }
 
-fn json_item(item: &KnowledgeItem, estado: IndexState) -> Value {
+fn json_item(item: &KnowledgeItem, state: IndexState) -> Value {
     json!({
         "id": item.id.to_string(),
         "group_id": item.group_id.to_string(),
@@ -1148,7 +1148,7 @@ fn json_item(item: &KnowledgeItem, estado: IndexState) -> Value {
         "tags": item.tags,
         "position": item.position,
         "status": item.status.as_text(),
-        "index": estado.as_text(),
+        "index": state.as_text(),
         "version": item.version,
         "created_at": item.created_at,
         "updated_at": item.updated_at,

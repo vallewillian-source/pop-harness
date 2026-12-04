@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use poph_agent::actors::{ActorOptions, Actors, BoxFuture, Processor, Task};
-use poph_agent::entry_output::{FlowOptions, Fluxo, OutputTransport, SendFuture};
+use poph_agent::entry_output::{Flow, FlowOptions, OutputTransport, SendFuture};
 use poph_agent::metrics::MetricsMemory;
 use poph_store::{
     NewAgent, NewConversation, NewOrg, NewOutboxItem, OutboxItem, OutboxState, Store,
@@ -73,7 +73,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -85,8 +85,8 @@ impl Scenario {
             )
             .expect("cria o agente")
             .id;
-        let integracao = store
-            .create_integration(org, agente, "whatsapp".to_owned(), "active".to_owned())
+        let integration = store
+            .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
             .expect("creates the integration")
             .id
             .parse()
@@ -96,10 +96,10 @@ impl Scenario {
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente,
+                    agent_id: agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -110,10 +110,10 @@ impl Scenario {
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente,
-                    integration_id: Some(integracao),
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some("test-client".to_owned()),
+                    agent_id: agent,
+                    integration_id: Some(integration),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some("test-client".to_owned()),
                     target_department: None,
                 },
             )
@@ -128,7 +128,7 @@ impl Scenario {
         }
     }
 
-    fn fluxo(&self) -> Fluxo {
+    fn flow(&self) -> Flow {
         let actors = Actors::new(
             Arc::new(NoProcess),
             ActorOptions {
@@ -138,28 +138,28 @@ impl Scenario {
             },
             MetricsMemory::own(),
         );
-        Fluxo::new(Arc::clone(&self.store), actors, FlowOptions::default())
+        Flow::new(Arc::clone(&self.store), actors, FlowOptions::default())
     }
 
-    fn enqueue(&self, conversa: ConversationId, seq: u32) -> OutboxItem {
+    fn enqueue(&self, conversation: ConversationId, seq: u32) -> OutboxItem {
         let (_new, item) = self
             .store
             .outbox()
             .enqueue(
                 self.org,
                 NewOutboxItem {
-                    conversation_id: conversa,
+                    conversation_id: conversation,
                     turn_id: TurnId::generate(),
                     seq,
-                    tipo: "text".to_owned(),
-                    content_json: format!("{{\"texto\":\"resposta {seq}\"}}"),
+                    kind: "text".to_owned(),
+                    content_json: format!("{{\"text\":\"resposta {seq}\"}}"),
                 },
             )
             .expect("enqueues the output");
         item
     }
 
-    fn estado(&self, item: &OutboxItem) -> OutboxState {
+    fn state(&self, item: &OutboxItem) -> OutboxState {
         self.store
             .outbox()
             .get(self.org, item.id)
@@ -182,7 +182,7 @@ async fn chat_confirms_console_does_not_touch_whatsapp() {
     let transport = TransportTest::default();
 
     let report = scenario
-        .fluxo()
+        .flow()
         .send_pending_console(scenario.org, &transport)
         .await
         .expect("sends what belongs to the console");
@@ -194,9 +194,9 @@ async fn chat_confirms_console_does_not_touch_whatsapp() {
         vec![scenario.console],
         "the only call is from the console conversation"
     );
-    assert_eq!(scenario.estado(&do_console), OutboxState::Sent);
+    assert_eq!(scenario.state(&do_console), OutboxState::Sent);
     assert_eq!(
-        scenario.estado(&whatsapp_item),
+        scenario.state(&whatsapp_item),
         OutboxState::Pending,
         "o item de WhatsApp continua pendente"
     );
@@ -206,7 +206,7 @@ async fn chat_confirms_console_does_not_touch_whatsapp() {
         .get(scenario.org, whatsapp_item.id)
         .expect("reads the WhatsApp item");
     assert_eq!(stored.attempts, 0, "nenhuma tentativa foi gasta nele");
-    assert!(stored.ultimo_erro.is_none(), "nenhum erro foi gravado nele");
+    assert!(stored.last_error.is_none(), "nenhum erro foi gravado nele");
 }
 
 #[tokio::test]
@@ -216,13 +216,13 @@ async fn general_send_would_take_whatsapp_but_this_chat_does_not_use_it() {
     let transport = TransportTest::default();
 
     scenario
-        .fluxo()
+        .flow()
         .send_pending(scenario.org, &transport)
         .await
         .expect("envio geral");
 
     assert_eq!(transport.sends(), 1, "o geral tocou no item de WhatsApp");
-    assert_eq!(scenario.estado(&whatsapp_item), OutboxState::Sent);
+    assert_eq!(scenario.state(&whatsapp_item), OutboxState::Sent);
 }
 
 #[tokio::test]
@@ -233,7 +233,7 @@ async fn whatsapp_pending_does_not_call_transport() {
     let transport = TransportTest::default();
 
     let report = scenario
-        .fluxo()
+        .flow()
         .send_pending_console(scenario.org, &transport)
         .await
         .expect("envio do console");

@@ -8,7 +8,7 @@ use poph_jev::{
 };
 use poph_types::{BaseMetrics, JevConfig, Registry, Secret};
 
-const CHAVE: &str = "jev-key-must-not-leak";
+const KEY: &str = "jev-key-must-not-leak";
 
 struct Script {
     code: u16,
@@ -32,31 +32,31 @@ fn status(code: u16) -> Script {
     }
 }
 
-fn servidor(script: Vec<Script>) -> (String, Arc<Mutex<Vec<String>>>) {
+fn server(script: Vec<Script>) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
     let port = listener.local_addr().expect("local address").port();
     let received = Arc::new(Mutex::new(Vec::new()));
     let registration = Arc::clone(&received);
     std::thread::spawn(move || {
         for step in script {
-            let Ok((fluxo, _)) = listener.accept() else {
+            let Ok((flow, _)) = listener.accept() else {
                 return;
             };
-            let request = read_request(&fluxo);
+            let request = read_request(&flow);
             if let Ok(mut guard) = registration.lock() {
                 guard.push(request);
             }
             if !step.delay.is_zero() {
                 std::thread::sleep(step.delay);
             }
-            let _ = respond(&fluxo, step.code, &step.body);
+            let _ = respond(&flow, step.code, &step.body);
         }
     });
     (format!("http://127.0.0.1:{port}"), received)
 }
 
-fn read_request(fluxo: &TcpStream) -> String {
-    let mut reader = BufReader::new(fluxo);
+fn read_request(flow: &TcpStream) -> String {
+    let mut reader = BufReader::new(flow);
     let mut headers = String::new();
     loop {
         let mut line = String::new();
@@ -82,13 +82,13 @@ fn read_request(fluxo: &TcpStream) -> String {
     format!("{headers}\r\n{}", String::from_utf8_lossy(&body))
 }
 
-fn respond(mut fluxo: &TcpStream, code: u16, body: &str) -> std::io::Result<()> {
+fn respond(mut flow: &TcpStream, code: u16, body: &str) -> std::io::Result<()> {
     let answer = format!(
         "HTTP/1.1 {code} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    fluxo.write_all(answer.as_bytes())?;
-    fluxo.flush()
+    flow.write_all(answer.as_bytes())?;
+    flow.flush()
 }
 
 fn config(url_base: &str, timeout_ms: u64, retries: u32) -> JevClientConfig {
@@ -100,7 +100,7 @@ fn config(url_base: &str, timeout_ms: u64, retries: u32) -> JevClientConfig {
         retries,
         ..JevConfig::default()
     };
-    JevClientConfig::from_config(&jev, Secret::new(CHAVE.to_owned()))
+    JevClientConfig::from_config(&jev, Secret::new(KEY.to_owned()))
         .expect("client configuration")
         .with_timeout(Duration::from_millis(timeout_ms))
 }
@@ -118,15 +118,15 @@ fn sample_request() -> JevRequest {
         poph_jev::Question::choice("judge", rubric),
     );
     JevRequest {
-        estado: serde_json::json!({"canal": "cli"}),
-        modelo: "jev-latest".to_owned(),
+        state: serde_json::json!({"canal": "cli"}),
+        model: "jev-latest".to_owned(),
         questions: question_map,
     }
 }
 
 #[tokio::test]
 async fn sends_the_contract_and_reads_the_answer() {
-    let (url, received) = servidor(vec![ok(
+    let (url, received) = server(vec![ok(
         r#"{"answers":{"g1_transferir":{"type":"choice","choice":"transferir_agora","probabilities":{"transferir_agora":0.9,"continuar_agente":0.1},"confidence":0.9}},"usage":{"input_tokens":21}}"#,
     )]);
     let client = JevClient::new(config(&url, 2_000, 1), metrics()).expect("cliente");
@@ -147,7 +147,7 @@ async fn sends_the_contract_and_reads_the_answer() {
         &requests[0][..40.min(requests[0].len())]
     );
     let lowercase = requests[0].to_ascii_lowercase();
-    assert!(lowercase.contains(&format!("authorization: bearer {}", CHAVE.to_lowercase())));
+    assert!(lowercase.contains(&format!("authorization: bearer {}", KEY.to_lowercase())));
     assert!(lowercase.contains("content-type: application/json"));
     assert!(requests[0].contains("\"questions\""));
     assert!(requests[0].contains("\"g1_transferir\""));
@@ -155,7 +155,7 @@ async fn sends_the_contract_and_reads_the_answer() {
 
 #[tokio::test]
 async fn retries_once_on_transient_error() {
-    let (url, received) = servidor(vec![
+    let (url, received) = server(vec![
         status(429),
         ok(r#"{"answers":{"g1_transferir":{"choice":"continuar_agente","confidence":1.0}}}"#),
     ]);
@@ -178,7 +178,7 @@ async fn retries_once_on_transient_error() {
 
 #[tokio::test]
 async fn does_not_retry_definitive_error_and_does_not_leak_key() {
-    let (url, received) = servidor(vec![status(400)]);
+    let (url, received) = server(vec![status(400)]);
     let client = JevClient::new(config(&url, 2_000, 1), metrics()).expect("cliente");
 
     let error = client
@@ -187,14 +187,14 @@ async fn does_not_retry_definitive_error_and_does_not_leak_key() {
         .expect_err("400 is not retried");
 
     assert!(matches!(error, JevError::Status { code: 400, .. }));
-    assert!(!error.to_string().contains(CHAVE));
-    assert!(!format!("{error:?}").contains(CHAVE));
+    assert!(!error.to_string().contains(KEY));
+    assert!(!format!("{error:?}").contains(KEY));
     assert_eq!(received.lock().expect("record").len(), 1);
 }
 
 #[tokio::test]
 async fn per_attempt_deadline_returns_timeout_error() {
-    let (url, _received) = servidor(vec![Script {
+    let (url, _received) = server(vec![Script {
         code: 200,
         body: "{}".to_owned(),
         delay: Duration::from_secs(3),
@@ -242,7 +242,7 @@ fn config_accepts_https_rejects_invalid_address_and_empty_key() {
     let without_key = JevClientConfig::from_config(&http, Secret::new("   ".to_owned()))
         .expect_err("refuses an empty key");
     assert!(matches!(without_key, JevError::MissingKey));
-    assert!(!format!("{http:?}").contains(CHAVE));
+    assert!(!format!("{http:?}").contains(KEY));
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn batch_reads_the_api_answer_format() {
     assert!(note.choice.is_none());
 
     let question = poph_jev::Question::choice("judge", Default::default());
-    assert_eq!(question.tipo, QuestionType::Choice);
+    assert_eq!(question.kind, QuestionType::Choice);
 }
 
 #[test]

@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 use poph_agent::compose_instructions;
-use poph_store::{AgentChange, Agente as Agent, Instructions, NewAgent, Page, Status, Store};
+use poph_store::{Agent, AgentChange, Instructions, NewAgent, Page, Status, Store};
 use poph_types::{
     AgentId, DepartmentId, HarnessConfig, OrgId, ProductCategoryId, StructuredInstructions,
 };
@@ -384,7 +384,7 @@ fn create(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Create
         category: args.category,
         default_department: args.department,
         provider: args.provider,
-        modelo: args.model,
+        model: args.model,
         temperature: args.temperature,
         max_output_tokens: args.max_output_tokens,
         max_context_tokens: args.max_context_tokens,
@@ -426,7 +426,7 @@ fn list(store: &Store, org: OrgId, args: ListAgents) -> ExitCode {
             if args.json {
                 let items: Vec<Value> = agents.iter().map(agent_json).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "agentes": items,
@@ -477,7 +477,7 @@ fn show(store: &Store, org: OrgId, args: AgentReference) -> ExitCode {
             );
         }
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org_id": org.to_string(),
             "agent": value,
         }));
@@ -550,7 +550,7 @@ fn update(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Update
         handoff_active: args.handoff,
         handoff_department: args.handoff_department,
         provider: args.provider,
-        modelo: args.model,
+        model: args.model,
         temperature: args.temperature,
         max_output_tokens: args.max_output_tokens,
         max_context_tokens: args.max_context_tokens,
@@ -598,7 +598,7 @@ fn delete(store: &Store, org: OrgId, args: AgentReference) -> ExitCode {
         Ok(()) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "removido": true,
                     "agent_id": agent.id.to_string(),
                 }));
@@ -673,7 +673,7 @@ fn write_instructions(
         Ok(instructions) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "instructions": instructions_json(&instructions),
                 }));
             } else {
@@ -698,7 +698,7 @@ fn show_instructions(store: &Store, org: OrgId, args: AgentReference) -> ExitCod
         Ok(instructions) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "instructions": instructions_json(&instructions),
                 }));
             } else {
@@ -727,7 +727,7 @@ fn delete_instructions(store: &Store, org: OrgId, args: AgentReference) -> ExitC
         Ok(()) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "removido": true,
                     "agent_id": agent.id.to_string(),
                 }));
@@ -746,7 +746,7 @@ fn list_instructions(store: &Store, org: OrgId, args: ListInstructions) -> ExitC
             if args.json {
                 let items: Vec<Value> = instructions.iter().map(instructions_json).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "instructions": items,
@@ -869,7 +869,7 @@ fn summary_line(agent: &Agent) -> String {
         truncate(&agent.name, 24),
         agent.slug,
         status,
-        agent.modelo
+        agent.model
     )
 }
 
@@ -917,7 +917,7 @@ fn agent_text(agent: &Agent, categories: &[ProductCategoryId]) -> String {
             "disabled"
         },
         handoff,
-        agent.modelo,
+        agent.model,
         agent.provider,
         agent
             .temperature
@@ -962,7 +962,7 @@ fn agent_json(agent: &Agent) -> Value {
         "human_handoff_enabled": agent.handoff_active,
         "human_handoff_department_id": agent.handoff_department.map(|id| id.to_string()),
         "provider": agent.provider,
-        "model": agent.modelo,
+        "model": agent.model,
         "temperature": agent.temperature,
         "max_output_tokens": agent.max_output_tokens,
         "max_context_messages": agent.max_context_messages,
@@ -1012,7 +1012,7 @@ fn truncate(text: &str, limit: usize) -> String {
 fn agent_success(agent: &Agent, json: bool, message: &str) -> ExitCode {
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "mensagem": message,
             "agent": agent_json(agent),
         }));

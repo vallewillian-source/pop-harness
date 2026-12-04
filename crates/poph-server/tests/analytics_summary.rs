@@ -48,14 +48,14 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
         config.server.port = 7483;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(GLOBAL_TOKEN),
         }];
         config.validate().expect("valid configuration");
 
         let store = Arc::new(Store::open(&config).expect("opens the database"));
-        let estado = ServerState::new(Arc::clone(&store), config).expect("server state");
+        let state = ServerState::new(Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -63,7 +63,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (shutdown, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -200,7 +200,7 @@ impl Scenario {
                                      status, opened_at, closed_at, closed_by, closed_reason,
                                      version)
                  VALUES (?1, ?2, NULL, ?3, 'whatsapp', 'cliente-ficticio', 'closed', ?4, ?5,
-                         'cliente', 'atendimento encerrado', 1)",
+                         'customer', 'atendimento encerrado', 1)",
                 rusqlite::params![id, org, agent, opened_at, closed_at],
             )
             .expect("inserts the closed case");
@@ -231,11 +231,11 @@ impl Scenario {
         started: i64,
     ) -> String {
         let id = uuid::Uuid::now_v7().to_string();
-        let finished = (situation != "ativa").then_some(started + 1000);
+        let finished = (situation != "active").then_some(started + 1000);
         self.connection()
             .execute(
                 "INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, status,
-                                              current_node, data_json, resultado, end_reason,
+                                              current_node, data_json, result, end_reason,
                                               started_at, completed_at, version)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '{}', NULL, NULL, ?8, ?9, 1)",
                 rusqlite::params![
@@ -360,10 +360,10 @@ async fn active_flow_runs_are_counted_per_node() {
     let closed = scenario.insert_closed_case(&org, &agent, 100, 400);
     let later = scenario.insert_open_case(&org, &agent, 2500);
 
-    scenario.insert_flow_run(&org, &open, "ativa", "aprovacao_orcamento", 700);
-    scenario.insert_flow_run(&org, &other_open, "ativa", "aprovacao_orcamento", 800);
-    scenario.insert_flow_run(&org, &closed, "concluida", "aprovacao_orcamento", 200);
-    scenario.insert_flow_run(&org, &later, "ativa", "aprovacao_orcamento", 2600);
+    scenario.insert_flow_run(&org, &open, "active", "aprovacao_orcamento", 700);
+    scenario.insert_flow_run(&org, &other_open, "active", "aprovacao_orcamento", 800);
+    scenario.insert_flow_run(&org, &closed, "completed", "aprovacao_orcamento", 200);
+    scenario.insert_flow_run(&org, &later, "active", "aprovacao_orcamento", 2600);
 
     let (status, body) = scenario
         .get(&format!("{}?from=1000&to=2000", summary_path(&org)), &token)

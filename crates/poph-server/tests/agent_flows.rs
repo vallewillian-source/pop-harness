@@ -48,14 +48,14 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7481;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
         config.validate().expect("valid configuration");
 
         let store = Arc::new(Store::open(&config).expect("opens the database"));
-        let estado = ServerState::new(Arc::clone(&store), config).expect("server state");
+        let state = ServerState::new(Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -63,7 +63,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -117,30 +117,30 @@ impl Scenario {
             .client
             .request(method, format!("{}{path}", self.base))
             .bearer_auth(token);
-        if let Some(versao) = if_match {
-            http_request = http_request.header("If-Match", versao.to_string());
+        if let Some(version) = if_match {
+            http_request = http_request.header("If-Match", version.to_string());
         }
         if let Some(value) = body {
             http_request = http_request.json(&value);
         }
         let response = http_request.send().await.expect("HTTP request");
         let status = response.status();
-        let texto = response.text().await.unwrap_or_default();
-        let json = if texto.trim().is_empty() {
+        let text = response.text().await.unwrap_or_default();
+        let json = if text.trim().is_empty() {
             Value::Null
         } else {
-            serde_json::from_str(&texto).unwrap_or(Value::String(texto))
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
         };
         (status, json)
     }
 
-    async fn create_org(&self, nome: &str, slug: &str) -> String {
+    async fn create_org(&self, name: &str, slug: &str) -> String {
         let (status, body) = self
             .request(
                 Method::POST,
                 "/admin/v1/orgs",
                 TOKEN_GLOBAL,
-                Some(json!({ "name": nome, "slug": slug })),
+                Some(json!({ "name": name, "slug": slug })),
                 None,
             )
             .await;
@@ -186,7 +186,7 @@ impl Scenario {
                     slug: slug.to_owned(),
                     name: format!("Fluxo {slug}"),
                     description: String::new(),
-                    rascunho_fonte: String::new(),
+                    draft_source: String::new(),
                 },
             )
             .expect("creates the flow")
@@ -196,10 +196,10 @@ impl Scenario {
 
     fn agent_version(&self, org_id: &str, agent_id: &str) -> u64 {
         let org: OrgId = org_id.parse().expect("valid org");
-        let agente: AgentId = agent_id.parse().expect("valid agent");
+        let agent: AgentId = agent_id.parse().expect("valid agent");
         self.store()
             .agents()
-            .version(org, agente)
+            .version(org, agent)
             .expect("agent version")
     }
 }
@@ -459,14 +459,14 @@ async fn agent_flows_list_replace_version_cap_isolation_and_audit() {
     let from_agent: Vec<_> = records
         .iter()
         .filter(|r| {
-            r.acao == "agent_flows_update"
+            r.action == "agent_flows_update"
                 && r.entity == "agent"
                 && r.entity_id.as_deref() == Some(ag.as_str())
         })
         .collect();
     assert_eq!(from_agent.len(), 6, "um registro por PUT bem-sucedido");
     for registration in from_agent {
-        assert_eq!(registration.ator_tipo, "admin_token");
+        assert_eq!(registration.actor_kind, "admin_token");
         assert_eq!(registration.actor_id.as_deref(), Some(id_do_token(&ta)));
         assert!(!format!("{registration:?}").contains(&ta));
     }

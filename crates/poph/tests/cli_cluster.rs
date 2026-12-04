@@ -93,7 +93,7 @@ fn show_json_has_stable_format_and_no_secret() {
     assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
     assert!(!stdout.contains(SECRET));
     let json: serde_json::Value = serde_json::from_str(&stdout).expect("stdout is JSON");
-    assert_eq!(json["versao_relatorio"], 1);
+    assert_eq!(json["report_version"], 1);
     assert_eq!(json["mapa"]["mode"], "cluster");
     assert_eq!(json["mapa"]["instance_id"], "a");
     assert_eq!(json["mapa"]["secret_configured"], true);

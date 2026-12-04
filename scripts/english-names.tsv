@@ -2103,3 +2103,294 @@ validate	validate	term	word of a published name; same English name as validar
 verificar	verify	term	word of a published name
 whatsapp	whatsapp	term	allowlisted word
 window	window	term	word of a published name
+agendar_transicao	schedule_transition	flow_keyword	stored effect kind accepted without a producer
+ativa	active	json_field	stored execution status, translated by migration 0024
+concluida	completed	json_field	stored execution and step status, translated by migration 0024
+abandonada	abandoned	json_field	stored execution status, translated by migration 0024
+parcial	partial	json_field	stored step status, translated by migration 0024
+pendente	pending	json_field	stored step and effect status, translated by migration 0024
+enviando	sending	json_field	stored effect status, translated by migration 0024
+enviado	sent	json_field	stored effect status, translated by migration 0024
+falhou	failed	json_field	stored effect status, translated by migration 0024
+atendente	attendant	json_field	stored actor, translated by migration 0024
+sistema	system	json_field	stored actor, translated by migration 0024
+migracao	migration	json_field	stored closing author, translated by migration 0024
+ficha_aberta	case_opened	json_field	stored case event kind, translated by migration 0024
+fluxo_iniciado	flow_started	json_field	stored case event kind, translated by migration 0024
+etapa_entrou	step_entered	json_field	stored case event kind, translated by migration 0024
+etapa_concluida	step_completed	json_field	stored case event kind, translated by migration 0024
+ficha_fechada	case_closed	json_field	stored case event kind, translated by migration 0024
+avisado	notified	json_field	stored matrix failure notice outcome, translated by migration 0024
+sem_sala	without_room	json_field	stored matrix failure notice outcome, translated by migration 0024
+recusado	refused	json_field	stored matrix failure notice outcome, translated by migration 0024
+--address-only	--address-only	cli_flag	name kept after the EN-25 rename
+--channel	--channel	cli_flag	name kept after the EN-25 rename
+--conversation	--conversation	cli_flag	name kept after the EN-25 rename
+--flow	--flow	cli_flag	name kept after the EN-25 rename
+--from	--from	cli_flag	name kept after the EN-25 rename
+--output	--output	cli_flag	name kept after the EN-25 rename
+--overwrite	--overwrite	cli_flag	name kept after the EN-25 rename
+--remote	--remote	cli_flag	name kept after the EN-25 rename
+--space	--space	cli_flag	name kept after the EN-25 rename
+--to	--to	cli_flag	name kept after the EN-25 rename
+--verify	--verify	cli_flag	name kept after the EN-25 rename
+--with-conversations	--with-conversations	cli_flag	name kept after the EN-25 rename
+--write	--write	cli_flag	name kept after the EN-25 rename
+POPH_ACCEPTANCE_DIR	POPH_ACCEPTANCE_DIR	env_var	name kept after the EN-25 rename
+POPH_CIPHER_KEY	POPH_CIPHER_KEY	env_var	name kept after the EN-25 rename
+POPH_DATA_DIRECTORY	POPH_DATA_DIRECTORY	env_var	name kept after the EN-25 rename
+POPH_EVOLUTION_REAL_KEY	POPH_EVOLUTION_REAL_KEY	env_var	name kept after the EN-25 rename
+POPH_EVO_SECRET_STORE	POPH_EVO_SECRET_STORE	env_var	name kept after the EN-25 rename
+POPH_FLOWS_ACTIVE	POPH_FLOWS_ACTIVE	env_var	name kept after the EN-25 rename
+POPH_FLOWS_CACHE_REVISIONS_MB	POPH_FLOWS_CACHE_REVISIONS_MB	env_var	name kept after the EN-25 rename
+POPH_FLOWS_MAX_DATA_BYTES	POPH_FLOWS_MAX_DATA_BYTES	env_var	name kept after the EN-25 rename
+POPH_FLOWS_MAX_DECISION_JUMPS	POPH_FLOWS_MAX_DECISION_JUMPS	env_var	name kept after the EN-25 rename
+POPH_FLOWS_MAX_FLOWS_PER_ORG	POPH_FLOWS_MAX_FLOWS_PER_ORG	env_var	name kept after the EN-25 rename
+POPH_FLOWS_MAX_HEAP_RULE	POPH_FLOWS_MAX_HEAP_RULE	env_var	name kept after the EN-25 rename
+POPH_FLOWS_MAX_NODES	POPH_FLOWS_MAX_NODES	env_var	name kept after the EN-25 rename
+POPH_FLOWS_MAX_SOURCE_BYTES	POPH_FLOWS_MAX_SOURCE_BYTES	env_var	name kept after the EN-25 rename
+POPH_FLOWS_MAX_TICKS_RULE	POPH_FLOWS_MAX_TICKS_RULE	env_var	name kept after the EN-25 rename
+POPH_JEV_ACTIVE	POPH_JEV_ACTIVE	env_var	name kept after the EN-25 rename
+POPH_LLM_MODEL	POPH_LLM_MODEL	env_var	name kept after the EN-25 rename
+POPH_LOG_FORMAT	POPH_LOG_FORMAT	env_var	name kept after the EN-25 rename
+POPH_LOG_LEVEL	POPH_LOG_LEVEL	env_var	name kept after the EN-25 rename
+POPH_MATRIX_DEV_IMAGE	POPH_MATRIX_DEV_IMAGE	env_var	name kept after the EN-25 rename
+POPH_MATRIX_DEV_PORT	POPH_MATRIX_DEV_PORT	env_var	name kept after the EN-25 rename
+POPH_MATRIX_DEV_PORT_H	POPH_MATRIX_DEV_PORT_H	env_var	name kept after the EN-25 rename
+POPH_MATRIX_DEV_PORT_PY	POPH_MATRIX_DEV_PORT_PY	env_var	name kept after the EN-25 rename
+POPH_MATRIX_DEV_REGISTRATION_H	POPH_MATRIX_DEV_REGISTRATION_H	env_var	name kept after the EN-25 rename
+POPH_MATRIX_DEV_REUSE_TOKENS	POPH_MATRIX_DEV_REUSE_TOKENS	env_var	name kept after the EN-25 rename
+POPH_RAM_CAP_MB	POPH_RAM_CAP_MB	env_var	name kept after the EN-25 rename
+POPH_RETENTION_DAYS	POPH_RETENTION_DAYS	env_var	name kept after the EN-25 rename
+POPH_SERVER_ADDRESS	POPH_SERVER_ADDRESS	env_var	name kept after the EN-25 rename
+POPH_SERVER_PORT	POPH_SERVER_PORT	env_var	name kept after the EN-25 rename
+accepted_kinds	accepted_kinds	json_field	name kept after the EN-25 rename
+action_actor_changed	action_actor_changed	flow_keyword	name kept after the EN-25 rename
+action_no_longer_requires	action_no_longer_requires	flow_keyword	name kept after the EN-25 rename
+action_now_requires	action_now_requires	flow_keyword	name kept after the EN-25 rename
+actor	actor	flow_keyword	name kept after the EN-25 rename
+actors	actors	flow_keyword	name kept after the EN-25 rename
+address	address	term	name kept after the EN-25 rename
+admin.global_tokens	admin.global_tokens	config_key	name kept after the EN-25 rename
+all_of	all_of	flow_keyword	name kept after the EN-25 rename
+any_of	any_of	flow_keyword	name kept after the EN-25 rename
+automatic_message	automatic_message	term	name kept after the EN-25 rename
+capabilities	capabilities	json_field	name kept after the EN-25 rename
+case	case	term	name kept after the EN-25 rename
+condition	condition	flow_keyword	name kept after the EN-25 rename
+configuration	configuration	json_field	name kept after the EN-25 rename
+contains	contains	flow_keyword	name kept after the EN-25 rename
+crates/poph-store/migrations/harness/0012_cases_and_events.sql	crates/poph-store/migrations/harness/0012_cases_and_events.sql	file_path	name kept after the EN-25 rename
+crates/poph-store/migrations/harness/0013_flows_revisions_executions_and_effects.sql	crates/poph-store/migrations/harness/0013_flows_revisions_executions_and_effects.sql	file_path	name kept after the EN-25 rename
+crates/poph-store/migrations/harness/0020_flow_http_effects.sql	crates/poph-store/migrations/harness/0020_flow_http_effects.sql	file_path	name kept after the EN-25 rename
+crates/poph-store/migrations/harness/0024_english_stored_values.sql	crates/poph-store/migrations/harness/0024_english_stored_values.sql	file_path	name kept after the EN-25 rename
+data.directory	data.directory	config_key	name kept after the EN-25 rename
+days	days	term	name kept after the EN-25 rename
+destination_changed	destination_changed	flow_keyword	name kept after the EN-25 rename
+different	different	flow_keyword	name kept after the EN-25 rename
+directory	directory	term	name kept after the EN-25 rename
+disable	disable	term	name kept after the EN-25 rename
+dispatch_interval_ms	dispatch_interval_ms	term	name kept after the EN-25 rename
+effect_triggered	effect_triggered	flow_keyword	name kept after the EN-25 rename
+effects	effects	flow_keyword	name kept after the EN-25 rename
+empty	empty	flow_keyword	name kept after the EN-25 rename
+enable	enable	term	name kept after the EN-25 rename
+end	end	flow_keyword	name kept after the EN-25 rename
+end_changed	end_changed	flow_keyword	name kept after the EN-25 rename
+ends_service	ends_service	flow_keyword	name kept after the EN-25 rename
+equal	equal	flow_keyword	name kept after the EN-25 rename
+examples	examples	flow_keyword	name kept after the EN-25 rename
+exported_at	exported_at	json_field	name kept after the EN-25 rename
+field	field	flow_keyword	name kept after the EN-25 rename
+field_no_longer_required	field_no_longer_required	flow_keyword	name kept after the EN-25 rename
+field_now_required	field_now_required	flow_keyword	name kept after the EN-25 rename
+field_options_changed	field_options_changed	flow_keyword	name kept after the EN-25 rename
+field_type_changed	field_type_changed	flow_keyword	name kept after the EN-25 rename
+fixture	fixture	term	name kept after the EN-25 rename
+flows.active	flows.active	config_key	name kept after the EN-25 rename
+flows.max_data_bytes	flows.max_data_bytes	config_key	name kept after the EN-25 rename
+flows.max_decision_jumps	flows.max_decision_jumps	config_key	name kept after the EN-25 rename
+flows.max_flows_per_org	flows.max_flows_per_org	config_key	name kept after the EN-25 rename
+flows.max_nodes	flows.max_nodes	config_key	name kept after the EN-25 rename
+flows.max_rule_heap	flows.max_rule_heap	config_key	name kept after the EN-25 rename
+flows.max_rule_ticks	flows.max_rule_ticks	config_key	name kept after the EN-25 rename
+flows.max_source_bytes	flows.max_source_bytes	config_key	name kept after the EN-25 rename
+flows.revision_cache_mb	flows.revision_cache_mb	config_key	name kept after the EN-25 rename
+format_version	format_version	json_field	name kept after the EN-25 rename
+forward	forward	flow_keyword	name kept after the EN-25 rename
+from	from	term	name kept after the EN-25 rename
+function	function	flow_keyword	name kept after the EN-25 rename
+global_tokens	global_tokens	term	name kept after the EN-25 rename
+goes_to	goes_to	flow_keyword	name kept after the EN-25 rename
+greater	greater	flow_keyword	name kept after the EN-25 rename
+guidance_active	guidance_active	term	name kept after the EN-25 rename
+guidance_confidence	guidance_confidence	term	name kept after the EN-25 rename
+guidance_contact_product_ingestion	guidance_contact_product_ingestion	term	name kept after the EN-25 rename
+guidance_other_health_risk	guidance_other_health_risk	term	name kept after the EN-25 rename
+guidance_timeout_seconds	guidance_timeout_seconds	term	name kept after the EN-25 rename
+guidance_venomous_animal	guidance_venomous_animal	term	name kept after the EN-25 rename
+handoff.automatic_message	handoff.automatic_message	config_key	name kept after the EN-25 rename
+handoff.guidance_active	handoff.guidance_active	config_key	name kept after the EN-25 rename
+handoff.guidance_confidence	handoff.guidance_confidence	config_key	name kept after the EN-25 rename
+handoff.guidance_contact_product_ingestion	handoff.guidance_contact_product_ingestion	config_key	name kept after the EN-25 rename
+handoff.guidance_other_health_risk	handoff.guidance_other_health_risk	config_key	name kept after the EN-25 rename
+handoff.guidance_timeout_seconds	handoff.guidance_timeout_seconds	config_key	name kept after the EN-25 rename
+handoff.guidance_venomous_animal	handoff.guidance_venomous_animal	config_key	name kept after the EN-25 rename
+instruction	instruction	flow_keyword	name kept after the EN-25 rename
+instruction_changed	instruction_changed	flow_keyword	name kept after the EN-25 rename
+integration	integration	json_field	name kept after the EN-25 rename
+jev.active	jev.active	config_key	name kept after the EN-25 rename
+jev.model	jev.model	config_key	name kept after the EN-25 rename
+jev.retries	jev.retries	config_key	name kept after the EN-25 rename
+jev.timeout_seconds	jev.timeout_seconds	config_key	name kept after the EN-25 rename
+key_env	key_env	term	name kept after the EN-25 rename
+less	less	flow_keyword	name kept after the EN-25 rename
+level	level	term	name kept after the EN-25 rename
+limits	limits	config_key	name kept after the EN-25 rename
+limits.rate_per_org_per_minute	limits.rate_per_org_per_minute	config_key	name kept after the EN-25 rename
+limits.simultaneous_turns	limits.simultaneous_turns	config_key	name kept after the EN-25 rename
+limits.simultaneous_turns_per_org	limits.simultaneous_turns_per_org	config_key	name kept after the EN-25 rename
+llm.key_env	llm.key_env	config_key	name kept after the EN-25 rename
+llm.max_output_tokens	llm.max_output_tokens	config_key	name kept after the EN-25 rename
+llm.model	llm.model	config_key	name kept after the EN-25 rename
+llm.model_turn_refusal	llm.model_turn_refusal	config_key	name kept after the EN-25 rename
+llm.provider	llm.provider	config_key	name kept after the EN-25 rename
+llm.retries	llm.retries	config_key	name kept after the EN-25 rename
+llm.simultaneous	llm.simultaneous	config_key	name kept after the EN-25 rename
+llm.temperature	llm.temperature	config_key	name kept after the EN-25 rename
+llm.timeout_seconds	llm.timeout_seconds	config_key	name kept after the EN-25 rename
+location	location	flow_keyword	name kept after the EN-25 rename
+log.format	log.format	config_key	name kept after the EN-25 rename
+log.level	log.level	config_key	name kept after the EN-25 rename
+manifest	manifest	json_field	name kept after the EN-25 rename
+max_attachment_bytes	max_attachment_bytes	json_field	name kept after the EN-25 rename
+max_data_bytes	max_data_bytes	term	name kept after the EN-25 rename
+max_decision_jumps	max_decision_jumps	term	name kept after the EN-25 rename
+max_flows_per_org	max_flows_per_org	term	name kept after the EN-25 rename
+max_nodes	max_nodes	term	name kept after the EN-25 rename
+max_rule_heap	max_rule_heap	term	name kept after the EN-25 rename
+max_rule_ticks	max_rule_ticks	term	name kept after the EN-25 rename
+max_source_bytes	max_source_bytes	term	name kept after the EN-25 rename
+message_to_customer	message_to_customer	flow_keyword	name kept after the EN-25 rename
+metadata	metadata	json_field	name kept after the EN-25 rename
+model_failure_attempts	model_failure_attempts	term	name kept after the EN-25 rename
+model_failure_delay_ms	model_failure_delay_ms	term	name kept after the EN-25 rename
+model_turn_refusal	model_turn_refusal	term	name kept after the EN-25 rename
+new_action	new_action	flow_keyword	name kept after the EN-25 rename
+new_data_requested	new_data_requested	flow_keyword	name kept after the EN-25 rename
+new_decision	new_decision	flow_keyword	name kept after the EN-25 rename
+new_effect	new_effect	flow_keyword	name kept after the EN-25 rename
+new_end	new_end	flow_keyword	name kept after the EN-25 rename
+new_field	new_field	flow_keyword	name kept after the EN-25 rename
+new_services	new_services	flow_keyword	name kept after the EN-25 rename
+new_stage	new_stage	flow_keyword	name kept after the EN-25 rename
+none	none	flow_keyword	name kept after the EN-25 rename
+not_	not_	flow_keyword	name kept after the EN-25 rename
+not_when	not_when	flow_keyword	name kept after the EN-25 rename
+notify_whatsapp	notify_whatsapp	flow_keyword	name kept after the EN-25 rename
+occurred_at	occurred_at	json_field	name kept after the EN-25 rename
+on_enter	on_enter	flow_keyword	name kept after the EN-25 rename
+options	options	flow_keyword	name kept after the EN-25 rename
+otherwise	otherwise	flow_keyword	name kept after the EN-25 rename
+overwrite	overwrite	term	name kept after the EN-25 rename
+plugin-fixture	plugin-fixture	cli_command	name kept after the EN-25 rename
+poph case	poph case	cli_command	name kept after the EN-25 rename
+poph case list	poph case list	cli_command	name kept after the EN-25 rename
+poph case show	poph case show	cli_command	name kept after the EN-25 rename
+poph flow format	poph flow format	cli_command	name kept after the EN-25 rename
+poph flow list	poph flow list	cli_command	name kept after the EN-25 rename
+poph flow publish	poph flow publish	cli_command	name kept after the EN-25 rename
+poph flow release	poph flow release	cli_command	name kept after the EN-25 rename
+poph flow show	poph flow show	cli_command	name kept after the EN-25 rename
+poph flow validate	poph flow validate	cli_command	name kept after the EN-25 rename
+poph flow withdraw	poph flow withdraw	cli_command	name kept after the EN-25 rename
+poph matrix disable	poph matrix disable	cli_command	name kept after the EN-25 rename
+poph matrix enable	poph matrix enable	cli_command	name kept after the EN-25 rename
+poph matrix registration	poph matrix registration	cli_command	name kept after the EN-25 rename
+poph matrix space	poph matrix space	cli_command	name kept after the EN-25 rename
+poph matrix space disable	poph matrix space disable	cli_command	name kept after the EN-25 rename
+poph matrix state	poph matrix state	cli_command	name kept after the EN-25 rename
+poph_agents_loaded	poph_agents_loaded	metric	name kept after the EN-25 rename
+poph_calls_evolution_total	poph_calls_evolution_total	metric	name kept after the EN-25 rename
+poph_calls_jev_total	poph_calls_jev_total	metric	name kept after the EN-25 rename
+poph_calls_llm_total	poph_calls_llm_total	metric	name kept after the EN-25 rename
+poph_conversations_active	poph_conversations_active	metric	name kept after the EN-25 rename
+poph_errors_evolution_total	poph_errors_evolution_total	metric	name kept after the EN-25 rename
+poph_errors_jev_total	poph_errors_jev_total	metric	name kept after the EN-25 rename
+poph_errors_llm_total	poph_errors_llm_total	metric	name kept after the EN-25 rename
+poph_flows_cache_bytes	poph_flows_cache_bytes	metric	name kept after the EN-25 rename
+poph_flows_cache_errors_total	poph_flows_cache_errors_total	metric	name kept after the EN-25 rename
+poph_flows_cache_hits_total	poph_flows_cache_hits_total	metric	name kept after the EN-25 rename
+poph_flows_cache_in_use_saved_total	poph_flows_cache_in_use_saved_total	metric	name kept after the EN-25 rename
+poph_flows_cache_loads_total	poph_flows_cache_loads_total	metric	name kept after the EN-25 rename
+poph_flows_cache_not_cached_total	poph_flows_cache_not_cached_total	metric	name kept after the EN-25 rename
+poph_flows_cache_waits_total	poph_flows_cache_waits_total	metric	name kept after the EN-25 rename
+poph_flows_effects_failures_total	poph_flows_effects_failures_total	metric	name kept after the EN-25 rename
+poph_flows_effects_pending_total	poph_flows_effects_pending_total	metric	name kept after the EN-25 rename
+poph_flows_effects_sent_total	poph_flows_effects_sent_total	metric	name kept after the EN-25 rename
+poph_flows_evictions_total	poph_flows_evictions_total	metric	name kept after the EN-25 rename
+poph_flows_executions_abandoned_total	poph_flows_executions_abandoned_total	metric	name kept after the EN-25 rename
+poph_flows_executions_completed_total	poph_flows_executions_completed_total	metric	name kept after the EN-25 rename
+poph_flows_executions_failures_total	poph_flows_executions_failures_total	metric	name kept after the EN-25 rename
+poph_flows_executions_started_total	poph_flows_executions_started_total	metric	name kept after the EN-25 rename
+poph_flows_g9_below_threshold_total	poph_flows_g9_below_threshold_total	metric	name kept after the EN-25 rename
+poph_flows_g9_fallback_total	poph_flows_g9_fallback_total	metric	name kept after the EN-25 rename
+poph_flows_g9_none_total	poph_flows_g9_none_total	metric	name kept after the EN-25 rename
+poph_flows_g9_started_total	poph_flows_g9_started_total	metric	name kept after the EN-25 rename
+poph_flows_revisions_in_cache	poph_flows_revisions_in_cache	metric	name kept after the EN-25 rename
+poph_flows_revisions_in_use	poph_flows_revisions_in_use	metric	name kept after the EN-25 rename
+poph_flows_rule_errors_total	poph_flows_rule_errors_total	metric	name kept after the EN-25 rename
+poph_latency_step_seconds	poph_latency_step_seconds	metric	name kept after the EN-25 rename
+poph_output_queue	poph_output_queue	metric	name kept after the EN-25 rename
+poph_process_memory_bytes	poph_process_memory_bytes	metric	name kept after the EN-25 rename
+poph_turn_queue	poph_turn_queue	metric	name kept after the EN-25 rename
+port	port	term	name kept after the EN-25 rename
+protocol	protocol	json_field	name kept after the EN-25 rename
+rate_per_org_per_minute	rate_per_org_per_minute	term	name kept after the EN-25 rename
+registration	registration	term	name kept after the EN-25 rename
+release	release	term	name kept after the EN-25 rename
+remote	remote	term	name kept after the EN-25 rename
+removed_action	removed_action	flow_keyword	name kept after the EN-25 rename
+removed_decision	removed_decision	flow_keyword	name kept after the EN-25 rename
+removed_effect	removed_effect	flow_keyword	name kept after the EN-25 rename
+removed_end	removed_end	flow_keyword	name kept after the EN-25 rename
+removed_field	removed_field	flow_keyword	name kept after the EN-25 rename
+removed_stage	removed_stage	flow_keyword	name kept after the EN-25 rename
+required	required	flow_keyword	name kept after the EN-25 rename
+requires	requires	flow_keyword	name kept after the EN-25 rename
+retention.days	retention.days	config_key	name kept after the EN-25 rename
+retries	retries	term	name kept after the EN-25 rename
+revision_cache_mb	revision_cache_mb	term	name kept after the EN-25 rename
+route_changed	route_changed	flow_keyword	name kept after the EN-25 rename
+rule_changed	rule_changed	flow_keyword	name kept after the EN-25 rename
+secrets	secrets	json_field	name kept after the EN-25 rename
+sender	sender	json_field	name kept after the EN-25 rename
+server.address	server.address	config_key	name kept after the EN-25 rename
+server.port	server.port	config_key	name kept after the EN-25 rename
+simultaneous	simultaneous	term	name kept after the EN-25 rename
+simultaneous_turns	simultaneous_turns	term	name kept after the EN-25 rename
+simultaneous_turns_per_org	simultaneous_turns_per_org	term	name kept after the EN-25 rename
+source_org	source_org	json_field	name kept after the EN-25 rename
+stage_actors_changed	stage_actors_changed	flow_keyword	name kept after the EN-25 rename
+start	start	flow_keyword	name kept after the EN-25 rename
+start_changed	start_changed	flow_keyword	name kept after the EN-25 rename
+step	step	flow_keyword	name kept after the EN-25 rename
+sync_calendar	sync_calendar	flow_keyword	name kept after the EN-25 rename
+tables	tables	json_field	name kept after the EN-25 rename
+text_changed	text_changed	flow_keyword	name kept after the EN-25 rename
+then	then	flow_keyword	name kept after the EN-25 rename
+timeout_seconds	timeout_seconds	term	name kept after the EN-25 rename
+to	to	term	name kept after the EN-25 rename
+trigger	trigger	flow_keyword	name kept after the EN-25 rename
+trigger_changed	trigger_changed	flow_keyword	name kept after the EN-25 rename
+turn.dispatch_interval_ms	turn.dispatch_interval_ms	config_key	name kept after the EN-25 rename
+turn.model_failure_attempts	turn.model_failure_attempts	config_key	name kept after the EN-25 rename
+turn.model_failure_delay_ms	turn.model_failure_delay_ms	config_key	name kept after the EN-25 rename
+verify	verify	term	name kept after the EN-25 rename
+waiting	waiting	flow_keyword	name kept after the EN-25 rename
+warning	warning	flow_keyword	name kept after the EN-25 rename
+when	when	flow_keyword	name kept after the EN-25 rename
+with	with	term	name kept after the EN-25 rename
+with_conversations	with_conversations	json_field	name kept after the EN-25 rename
+withdraw	withdraw	term	name kept after the EN-25 rename
+write	write	term	name kept after the EN-25 rename

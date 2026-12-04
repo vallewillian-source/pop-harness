@@ -17,7 +17,7 @@ impl Scenario {
         Self { dir }
     }
 
-    fn dados(&self) -> PathBuf {
+    fn data(&self) -> PathBuf {
         self.dir.join("dados")
     }
 
@@ -26,13 +26,13 @@ impl Scenario {
             .args(args)
             .current_dir(&self.dir)
             .env_clear()
-            .env("POPH_DATA_DIRECTORY", self.dados())
+            .env("POPH_DATA_DIRECTORY", self.data())
             .output()
             .expect("executa o poph")
     }
 
     fn create_org(&self, slug: &str) -> String {
-        let saida = self.poph(&[
+        let output = self.poph(&[
             "--offline",
             "org",
             "create",
@@ -42,15 +42,15 @@ impl Scenario {
             slug,
             "--json",
         ]);
-        assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
-        json(&saida)["org"]["id"]
+        assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
+        json(&output)["org"]["id"]
             .as_str()
             .expect("id da org")
             .to_owned()
     }
 
     fn configure(&self, slug: &str, config: &str) {
-        let saida = self.poph(&[
+        let output = self.poph(&[
             "--offline",
             "org",
             "update",
@@ -60,7 +60,7 @@ impl Scenario {
             "--config-json",
             config,
         ]);
-        assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
+        assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
     }
 }
 
@@ -70,17 +70,17 @@ impl Drop for Scenario {
     }
 }
 
-fn exit_code(saida: &Output) -> i32 {
-    saida.status.code().unwrap_or(-1)
+fn exit_code(output: &Output) -> i32 {
+    output.status.code().unwrap_or(-1)
 }
 
-fn texto(bytes: &[u8]) -> String {
+fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn json(saida: &Output) -> Value {
-    serde_json::from_str(&texto(&saida.stdout))
-        .unwrap_or_else(|error| panic!("output is not JSON ({error}): {}", texto(&saida.stdout)))
+fn json(output: &Output) -> Value {
+    serde_json::from_str(&text(&output.stdout))
+        .unwrap_or_else(|error| panic!("output is not JSON ({error}): {}", text(&output.stdout)))
 }
 
 #[test]
@@ -88,20 +88,20 @@ fn dry_run_json_has_stable_shape_and_deletes_nothing() {
     let scenario = Scenario::new("dry-json");
     scenario.create_org("clinica-norte");
 
-    let saida = scenario.poph(&["retention", "run", "--dry-run", "--json"]);
+    let output = scenario.poph(&["retention", "run", "--dry-run", "--json"]);
 
-    assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
-    let value = json(&saida);
-    assert_eq!(value["versao_relatorio"], 1);
-    assert_eq!(value["simulacao"], true);
+    assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
+    let value = json(&output);
+    assert_eq!(value["report_version"], 1);
+    assert_eq!(value["simulation"], true);
     let orgs = value["orgs"].as_array().expect("lista de orgs");
     assert_eq!(orgs.len(), 1);
     assert_eq!(orgs[0]["slug"], "clinica-norte");
-    assert_eq!(orgs[0]["situacao"], "varrida");
-    assert_eq!(orgs[0]["dias"], 30, "instance default");
-    assert_eq!(orgs[0]["banco"]["mensagens"], 0);
+    assert_eq!(orgs[0]["situation"], "swept");
+    assert_eq!(orgs[0]["days"], 30, "instance default");
+    assert_eq!(orgs[0]["database"]["messages"], 0);
     assert!(
-        orgs[0]["banco"]["ids_conversas"]
+        orgs[0]["database"]["conversation_ids"]
             .as_array()
             .expect("lista")
             .is_empty()
@@ -112,26 +112,26 @@ fn dry_run_json_has_stable_shape_and_deletes_nothing() {
 fn run_without_orgs_exits_zero_and_warns() {
     let scenario = Scenario::new("without-orgs");
 
-    let saida = scenario.poph(&["retention", "run"]);
+    let output = scenario.poph(&["retention", "run"]);
 
-    assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
-    assert!(texto(&saida.stdout).contains("No org to sweep"));
+    assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
+    assert!(text(&output.stdout).contains("No org to sweep"));
 }
 
 #[test]
 fn org_with_invalid_config_exits_one_and_says_nothing_was_deleted() {
     let scenario = Scenario::new("config-invalida");
     scenario.create_org("ruim");
-    scenario.configure("ruim", r#"{"retencao":{"dias":-3}}"#);
+    scenario.configure("ruim", r#"{"retention":{"days":-3}}"#);
 
-    let saida = scenario.poph(&["retention", "run"]);
+    let output = scenario.poph(&["retention", "run"]);
 
     assert_eq!(
-        exit_code(&saida),
+        exit_code(&output),
         1,
         "a configuration error must exit with 1"
     );
-    let output_text = texto(&saida.stdout);
+    let output_text = text(&output.stdout);
     assert!(output_text.contains("Org ruim: erro"), "{output_text}");
     assert!(output_text.contains("Nothing was deleted"), "{output_text}");
 }
@@ -141,13 +141,13 @@ fn missing_org_exits_one_with_clear_message() {
     let scenario = Scenario::new("inexistente");
     scenario.create_org("existe");
 
-    let saida = scenario.poph(&["--org", "nao-existe", "retention", "run"]);
+    let output = scenario.poph(&["--org", "nao-existe", "retention", "run"]);
 
-    assert_eq!(exit_code(&saida), 1);
+    assert_eq!(exit_code(&output), 1);
     assert!(
-        texto(&saida.stderr).contains("no org with slug `nao-existe`"),
+        text(&output.stderr).contains("no org with slug `nao-existe`"),
         "{}",
-        texto(&saida.stderr)
+        text(&output.stderr)
     );
 }
 
@@ -156,12 +156,12 @@ fn show_reports_default_and_org_zero_retention() {
     let scenario = Scenario::new("show");
     scenario.create_org("keep-all");
     scenario.create_org("padrao");
-    scenario.configure("keep-all", r#"{"retencao":{"dias":0}}"#);
+    scenario.configure("keep-all", r#"{"retention":{"days":0}}"#);
 
-    let saida = scenario.poph(&["retention", "show"]);
+    let output = scenario.poph(&["retention", "show"]);
 
-    assert_eq!(exit_code(&saida), 0, "{}", texto(&saida.stderr));
-    let output_text = texto(&saida.stdout);
+    assert_eq!(exit_code(&output), 0, "{}", text(&output.stderr));
+    let output_text = text(&output.stdout);
     assert!(
         output_text.contains("Org keep-all: never delete (set in the org)"),
         "{output_text}"
@@ -176,18 +176,18 @@ fn show_reports_default_and_org_zero_retention() {
 fn show_json_with_invalid_org_exits_one() {
     let scenario = Scenario::new("show-json");
     scenario.create_org("ruim");
-    scenario.configure("ruim", r#"{"retencao":{"dias":"trinta"}}"#);
+    scenario.configure("ruim", r#"{"retention":{"days":"trinta"}}"#);
 
-    let saida = scenario.poph(&["retention", "show", "--json"]);
+    let output = scenario.poph(&["retention", "show", "--json"]);
 
-    assert_eq!(exit_code(&saida), 1);
-    let value = json(&saida);
-    assert_eq!(value["versao_relatorio"], 1);
-    assert_eq!(value["padrao_dias"], 30);
+    assert_eq!(exit_code(&output), 1);
+    let value = json(&output);
+    assert_eq!(value["report_version"], 1);
+    assert_eq!(value["default_days"], 30);
     assert_eq!(value["orgs"][0]["slug"], "ruim");
-    assert!(value["orgs"][0]["dias"].is_null());
+    assert!(value["orgs"][0]["days"].is_null());
     assert!(
-        value["orgs"][0]["erro"]
+        value["orgs"][0]["error"]
             .as_str()
             .expect("mensagem de erro")
             .contains("Nothing was deleted")
@@ -214,9 +214,9 @@ fn now_ms() -> i64 {
     i64::try_from(since.as_millis()).expect("instante em ms")
 }
 
-fn snapshot(connection: &rusqlite::Connection, tabelas: &[&str]) -> Vec<(String, Vec<String>)> {
+fn snapshot(connection: &rusqlite::Connection, tables: &[&str]) -> Vec<(String, Vec<String>)> {
     let mut snapshot_rows = Vec::new();
-    for table in tabelas {
+    for table in tables {
         let mut query = connection
             .prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))
             .expect("consulta da foto");
@@ -238,8 +238,8 @@ fn snapshot(connection: &rusqlite::Connection, tabelas: &[&str]) -> Vec<(String,
     snapshot_rows
 }
 
-fn connection(dados: &std::path::Path) -> rusqlite::Connection {
-    let connection = rusqlite::Connection::open(dados.join("harness.db")).expect("abre o banco");
+fn connection(data: &std::path::Path) -> rusqlite::Connection {
+    let connection = rusqlite::Connection::open(data.join("harness.db")).expect("abre o banco");
     connection
         .execute_batch("PRAGMA foreign_keys = ON;")
         .expect("chaves estrangeiras");
@@ -257,17 +257,17 @@ fn run_keeps_case_execution_step_event_and_effect() {
     let scenario = Scenario::new("cases");
     let slug = "clinica-fichas";
     scenario.create_org(slug);
-    let dados = scenario.dados();
+    let data = scenario.data();
 
     {
-        let store = Store::open_at(&dados.join("harness.db"), &dados.join("rag.db"))
+        let store = Store::open_at(&data.join("harness.db"), &data.join("rag.db"))
             .expect("abre o banco do teste");
         let org = store
             .orgs()
             .by_slug(slug)
             .expect("org created by the CLI")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -278,15 +278,15 @@ fn run_keeps_case_execution_step_event_and_effect() {
                 },
             )
             .expect("agente");
-        let fluxo = store
+        let flow = store
             .flows()
             .create(
                 org,
                 NewFlow {
-                    slug: "agendar_visita".to_owned(),
-                    name: "Agendar visita".to_owned(),
+                    slug: "schedule_visit".to_owned(),
+                    name: "Schedule a visit".to_owned(),
                     description: String::new(),
-                    rascunho_fonte: "flow()".to_owned(),
+                    draft_source: "flow()".to_owned(),
                 },
             )
             .expect("fluxo");
@@ -294,38 +294,38 @@ fn run_keeps_case_execution_step_event_and_effect() {
             .revisions()
             .publish_revision(
                 org,
-                fluxo.id,
+                flow.id,
                 RevisionPublication {
-                    expected: fluxo.version,
-                    fonte: "flow()".to_owned(),
-                    definicao_json: "{}".to_owned(),
-                    schema_versao: Some(1),
-                    resolucoes_json: "{}".to_owned(),
-                    ator_tipo: "cli".to_owned(),
+                    expected: flow.version,
+                    source: "flow()".to_owned(),
+                    definition_json: "{}".to_owned(),
+                    schema_version: Some(1),
+                    resolutions_json: "{}".to_owned(),
+                    actor_kind: "cli".to_owned(),
                     actor_id: None,
                 },
             )
             .expect("revision");
         store
             .flows()
-            .release(org, agente.id, fluxo.id)
+            .release(org, agent.id, flow.id)
             .expect("libera o fluxo");
-        let conversa = store
+        let conversation = store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente.id,
+                    agent_id: agent.id,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: Some("cliente-ficticio".to_owned()),
+                    channel: "cli".to_owned(),
+                    external_peer: Some("cliente-ficticio".to_owned()),
                     target_department: None,
                 },
             )
             .expect("conversation with a Case");
-        let ficha = store
+        let case = store
             .cases()
-            .by_conversation(org, conversa.id)
+            .by_conversation(org, conversation.id)
             .expect("consulta")
             .expect("a conversa tem Ficha");
         store
@@ -333,30 +333,30 @@ fn run_keeps_case_execution_step_event_and_effect() {
             .start_execution(
                 org,
                 ExecutionStart {
-                    case: ficha.id,
-                    flow: fluxo.id,
+                    case: case.id,
+                    flow: flow.id,
                     revision: revision.id,
                     actor: EventActor::Agent,
-                    ator_ref: Some("agente-ficticio"),
+                    actor_ref: Some("agente-ficticio"),
                     jev_decision: None,
                     initial_state: ExecutionState {
                         status: ExecutionStatus::Active,
-                        no_atual: "coleta".to_owned(),
-                        dados_json: "{}".to_owned(),
+                        current_node: "collect".to_owned(),
+                        data_json: "{}".to_owned(),
                         acting_actors: Vec::new(),
                         result: None,
                         reason: None,
                     },
                     inbound_effects: vec![TransitionEffect {
                         key: "entrada/0".to_owned(),
-                        tipo: "mensagem_ao_cliente".to_owned(),
-                        payload_json: "{\"texto\":\"hello\"}".to_owned(),
+                        kind: "message_to_customer".to_owned(),
+                        payload_json: "{\"text\":\"hello\"}".to_owned(),
                     }],
-                    chave_idempotencia: None,
+                    idempotency_key: None,
                 },
             )
             .expect("opens the execution");
-        let connection = connection(&dados);
+        let connection = connection(&data);
         connection
             .execute(
                 "UPDATE conversations SET created_at = ?1, updated_at = ?1",
@@ -366,45 +366,45 @@ fn run_keeps_case_execution_step_event_and_effect() {
     }
 
     let before = {
-        let connection = connection(&dados);
+        let connection = connection(&data);
         snapshot(&connection, MODULE_TABLES)
     };
 
     let simulation = scenario.poph(&["--org", slug, "retention", "run", "--dry-run", "--json"]);
-    assert_eq!(exit_code(&simulation), 0, "{}", texto(&simulation.stderr));
-    assert_eq!(json(&simulation)["orgs"][0]["banco"]["conversas"], 1);
+    assert_eq!(exit_code(&simulation), 0, "{}", text(&simulation.stderr));
+    assert_eq!(json(&simulation)["orgs"][0]["database"]["conversations"], 1);
     {
-        let connection = connection(&dados);
+        let connection = connection(&data);
         assert_eq!(
             snapshot(&connection, MODULE_TABLES),
             before,
             "the simulation cannot touch the Flows and Cases module"
         );
-        let conversas: i64 = connection
+        let conversations: i64 = connection
             .query_row("SELECT COUNT(*) FROM conversations", [], |row| row.get(0))
             .expect("conta conversas");
         assert_eq!(
-            conversas, 1,
+            conversations, 1,
             "the simulation does not delete the conversation"
         );
     }
 
     let real = scenario.poph(&["--org", slug, "retention", "run", "--json"]);
-    assert_eq!(exit_code(&real), 0, "{}", texto(&real.stderr));
-    assert_eq!(json(&real)["orgs"][0]["banco"]["conversas"], 1);
+    assert_eq!(exit_code(&real), 0, "{}", text(&real.stderr));
+    assert_eq!(json(&real)["orgs"][0]["database"]["conversations"], 1);
     {
-        let connection = connection(&dados);
-        let conversas: i64 = connection
+        let connection = connection(&data);
+        let conversations: i64 = connection
             .query_row("SELECT COUNT(*) FROM conversations", [], |row| row.get(0))
             .expect("conta conversas");
-        assert_eq!(conversas, 0, "a conversa vazia e antiga sai");
-        let (situacao, conversa): (String, Option<String>) = connection
+        assert_eq!(conversations, 0, "a conversa vazia e antiga sai");
+        let (situation, conversation): (String, Option<String>) = connection
             .query_row("SELECT status, conversation_id FROM cases", [], |row| {
                 Ok((row.get(0)?, row.get(1)?))
             })
             .expect("Ficha depois da varredura");
-        assert_eq!(situacao, "open");
-        assert_eq!(conversa, None, "the Case survives without the link");
+        assert_eq!(situation, "open");
+        assert_eq!(conversation, None, "the Case survives without the link");
         let without_link: Vec<(String, Vec<String>)> = snapshot(&connection, MODULE_TABLES)
             .into_iter()
             .filter(|(table, _)| table != "cases")

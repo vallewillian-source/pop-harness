@@ -16,7 +16,7 @@ use poph_store::{Direction, NewAgent, NewConversation, NewMessage, NewOrg, Origi
 use poph_types::{AgentId, ConversationId, HarnessConfig, MatrixConfig, OrgId, Registry};
 use serde_json::{Value, json};
 
-const SERVIDOR: &str = "matrix-dev.local";
+const SERVER: &str = "matrix-dev.local";
 
 struct Scenario {
     dir: PathBuf,
@@ -57,7 +57,7 @@ fn config() -> MatrixConfig {
     MatrixConfig {
         enabled: true,
         homeserver_url: "http://127.0.0.1:1".to_owned(),
-        server_name: SERVIDOR.to_owned(),
+        server_name: SERVER.to_owned(),
         prefix: "ph".to_owned(),
         concurrency: 8,
         interval_ms: 500,
@@ -100,8 +100,8 @@ fn create_conversation(store: &Store, org: OrgId, agent: AgentId, peer: &str) ->
             NewConversation {
                 agent_id: agent,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some(peer.to_owned()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(peer.to_owned()),
                 target_department: None,
             },
         )
@@ -118,9 +118,9 @@ fn customer_msg(store: &Store, org: OrgId, conversation: ConversationId, text: &
                 conversation_id: conversation,
                 direction: Direction::Inbound,
                 role: Role::User,
-                origin: Origin::Agente,
+                origin: Origin::Agent,
                 author_name: None,
-                texto: text.to_owned(),
+                text: text.to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
@@ -178,9 +178,9 @@ struct Signal(Arc<Fake>);
 impl MatrixTarget for Signal {
     fn ensure_room(
         &self,
-        dados: &ConversationToRoom,
+        data: &ConversationToRoom,
     ) -> impl std::future::Future<Output = Result<String, RoomError>> + Send {
-        let room = format!("!{}:{SERVIDOR}", dados.conversation);
+        let room = format!("!{}:{SERVER}", data.conversation);
         async move { Ok(room) }
     }
 
@@ -201,14 +201,14 @@ impl MatrixTarget for Signal {
         let fake = &self.0;
         fake.sends.fetch_add(1, Ordering::SeqCst);
         let mode = *fake.mode.lock().unwrap();
-        let resultado = match mode {
+        let result = match mode {
             Mode::Normal => Ok(()),
             Mode::Outside => Err(fake.error(503, "M_UNKNOWN")),
             Mode::Limit => Err(fake.error(429, "M_LIMIT_EXCEEDED")),
             Mode::Venenoso(text) if send.body.contains(text) => Err(fake.error(403, "M_FORBIDDEN")),
             Mode::Venenoso(_) => Ok(()),
         };
-        async move { resultado }
+        async move { result }
     }
 
     async fn send_asset(
@@ -240,9 +240,9 @@ impl Capture {
 }
 
 impl Write for Capture {
-    fn write(&mut self, dados: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(dados);
-        Ok(dados.len())
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -543,14 +543,14 @@ async fn attendant_reply_counters_become_metrics() {
         "media does not become a customer reply"
     );
 
-    let versao = store
+    let version = store
         .conversations()
         .get(org, conversation)
         .expect("reads the conversation")
         .version;
     store
         .conversations()
-        .close_audited(org, conversation, versao, "teste".to_owned())
+        .close_audited(org, conversation, version, "teste".to_owned())
         .expect("ends the conversation");
     delivery
         .deliver("txn-5", vec![text("$c-4:matrix-dev.local", room, human())])
@@ -570,7 +570,7 @@ async fn http_metrics(state: ServerState) -> String {
         .expect("ephemeral port");
     let address = listener.local_addr().expect("address");
     let (disable, signal) = tokio::sync::oneshot::channel::<()>();
-    let servidor = tokio::spawn(async move {
+    let server = tokio::spawn(async move {
         let _ = poph_server::serve_at(listener, state, async {
             let _ = signal.await;
         })
@@ -589,7 +589,7 @@ async fn http_metrics(state: ServerState) -> String {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let _ = disable.send(());
-    let _ = servidor.await;
+    let _ = server.await;
     body.expect("o /metrics respondeu")
 }
 

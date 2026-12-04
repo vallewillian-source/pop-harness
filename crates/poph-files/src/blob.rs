@@ -25,9 +25,9 @@ pub fn write(blob_folder: &Path, org: OrgId, bytes: &[u8]) -> Result<BlobWritten
     let org_folder = blob_folder.join(org.to_string());
     let destination = org_folder.join(&sha256);
 
-    if let Ok(metadados) = fs::metadata(&destination)
-        && metadados.is_file()
-        && metadados.len() == bytes.len() as u64
+    if let Ok(metadata) = fs::metadata(&destination)
+        && metadata.is_file()
+        && metadata.len() == bytes.len() as u64
     {
         return Ok(BlobWritten {
             sha256,
@@ -41,8 +41,8 @@ pub fn write(blob_folder: &Path, org: OrgId, bytes: &[u8]) -> Result<BlobWritten
     })?;
 
     let temporary = org_folder.join(format!(".{sha256}.{}.tmp", Uuid::now_v7().simple()));
-    let resultado = write_and_rename(&temporary, &destination, bytes);
-    if let Err(error) = resultado {
+    let result = write_and_rename(&temporary, &destination, bytes);
+    if let Err(error) = result {
         let _ = fs::remove_file(&temporary);
         return Err(FileError::WriteOutcome(format!("{}", error.kind())));
     }
@@ -70,14 +70,14 @@ pub fn read(
         ));
     }
     let path = blob_folder.join(org.to_string()).join(sha256);
-    let metadados = fs::metadata(&path)
+    let metadata = fs::metadata(&path)
         .map_err(|_| FileError::Reading("the stored file is not on disk".to_owned()))?;
-    if !metadados.is_file() {
+    if !metadata.is_file() {
         return Err(FileError::Reading(
             "the stored file is not on disk".to_owned(),
         ));
     }
-    if metadados.len() > byte_limit {
+    if metadata.len() > byte_limit {
         return Err(FileError::Reading(
             "the stored file exceeds the turn read limit".to_owned(),
         ));

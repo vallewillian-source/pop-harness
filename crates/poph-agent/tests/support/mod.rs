@@ -26,13 +26,13 @@ pub struct Scenario {
     pub folder: PathBuf,
     pub store: Arc<Store>,
     pub org: OrgId,
-    pub conversa: ConversationId,
+    pub conversation: ConversationId,
     pub files: poph_files::FileConfig,
     pub metrics: MetricsTurn,
 }
 
 pub struct Attachment {
-    pub nome: String,
+    pub name: String,
     pub mime: String,
     pub bytes: Vec<u8>,
     pub without_blob: bool,
@@ -41,9 +41,9 @@ pub struct Attachment {
 }
 
 impl Attachment {
-    pub fn image(nome: &str, bytes: &[u8]) -> Self {
+    pub fn image(name: &str, bytes: &[u8]) -> Self {
         Self {
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             mime: "image/png".to_owned(),
             bytes: bytes.to_vec(),
             without_blob: false,
@@ -52,14 +52,14 @@ impl Attachment {
         }
     }
 
-    pub fn document(nome: &str, texto: &str) -> Self {
+    pub fn document(name: &str, text: &str) -> Self {
         Self {
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             mime: "application/pdf".to_owned(),
             bytes: b"%PDF-1.4 de teste".to_vec(),
             without_blob: false,
             size_declared: None,
-            text_extracted: Some(texto.to_owned()),
+            text_extracted: Some(text.to_owned()),
         }
     }
 }
@@ -86,7 +86,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -103,22 +103,22 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente.id,
+                agent.id,
                 0,
                 &structured.to_json(),
                 "# Bia\n\nYou are the store attendant.",
                 true,
             )
             .expect("writes the instructions");
-        let conversa = store
+        let conversation = store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente.id,
+                    agent_id: agent.id,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -129,15 +129,15 @@ impl Scenario {
             folder,
             store,
             org,
-            conversa,
+            conversation,
             files,
             metrics: MetricsTurn::own(),
         }
     }
 
-    pub fn speak_with_files(&self, texto: &str, anexos: Vec<Attachment>) -> MessageId {
-        let mut lines: Vec<NewChannelAttachment> = Vec::with_capacity(anexos.len());
-        for attachment in anexos {
+    pub fn speak_with_files(&self, text: &str, attachments: Vec<Attachment>) -> MessageId {
+        let mut lines: Vec<NewChannelAttachment> = Vec::with_capacity(attachments.len());
+        for attachment in attachments {
             let sha256 = if attachment.without_blob {
                 poph_files::blob::sha256_hex(&attachment.bytes)
             } else {
@@ -151,7 +151,7 @@ impl Scenario {
                 "ok"
             };
             lines.push(NewChannelAttachment {
-                name: attachment.nome,
+                name: attachment.name,
                 mime: attachment.mime,
                 size_bytes: attachment
                     .size_declared
@@ -167,14 +167,14 @@ impl Scenario {
             .write_with_attachments(
                 self.org,
                 NewMessage {
-                    conversation_id: self.conversa,
+                    conversation_id: self.conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
                 &lines,
@@ -212,10 +212,10 @@ impl Scenario {
         (engine, fake)
     }
 
-    pub async fn turno(&self, engine: &TurnEngine, gatilho: MessageId) -> TurnSummary {
+    pub async fn turn(&self, engine: &TurnEngine, trigger: MessageId) -> TurnSummary {
         engine
             .run(
-                TurnInput::new(self.org, self.conversa, gatilho),
+                TurnInput::new(self.org, self.conversation, trigger),
                 &mut NoopObserver,
             )
             .await
@@ -236,13 +236,13 @@ fn fastrand() -> u64 {
         .unwrap_or(0)
 }
 
-fn script_text(texto: &str) -> Script {
+fn script_text(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
+        LlmEvent::Text(text.to_owned()),
         LlmEvent::Usage(Usage {
             input: 100,
-            saida: 10,
+            output: 10,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }

@@ -17,11 +17,11 @@ over stdio:
 | Receives | Does | Replies |
 |---|---|---|
 | `handshake` | checks the protocol version | `handshake_ok` with the manifest (`kind: "eco"`, `text: true`, `file_out: true`, `typing: true`), with the configuration schema (`mode`, `sender` required) and a secret (`token`, required) only so the example shows the generated form (HR-44c) |
-| `comando` / `enviar_texto` | reverses the received text | `result` ok **and** an inbound `event` with the reversed text |
-| `comando` / `enviar_arquivo` | nothing (a real plugin would upload the file) | `result` ok |
-| `comando` / `definir_presenca` | notes it on stderr | `result` ok |
-| `saude` | counts the messages handled | `saude` ok with the detail |
-| `encerrar` | exits with code 0 | — |
+| `comando` / `send_text` | reverses the received text | `result` ok **and** an inbound `event` with the reversed text |
+| `comando` / `send_file` | nothing (a real plugin would upload the file) | `result` ok |
+| `comando` / `set_presence` | notes it on stderr | `result` ok |
+| `health` | counts the messages handled | `health` ok with the detail |
+| `shutdown` | exits with code 0 | — |
 
 Two decisions that apply to any new plugin:
 
@@ -81,9 +81,9 @@ flow.send_pending(org, &transporte).await?;        // pending/sending → sent |
 
 | `outbox` item | Becomes | Payload fields used |
 |---|---|---|
-| `text` | `enviar_texto` | `text` |
-| `file` | `enviar_arquivo` | `blob_ref`, `name`, `mime`, `tamanho_bytes`, `sha256`, `legenda` |
-| `presence` | `definir_presenca` | `state` (`digitando`/`pausado`) |
+| `text` | `send_text` | `text` |
+| `file` | `send_file` | `blob_ref`, `name`, `mime`, `tamanho_bytes`, `sha256`, `legenda` |
+| `presence` | `set_presence` | `state` (`digitando`/`pausado`) |
 
 The destination (`peer`) comes from the conversation's `external_peer` of the item — the channel does not appear in the
 payload. A **transient** channel error (`unavailable`, `timeout`, a refusal marked as transient) puts the item
@@ -143,7 +143,7 @@ plugin running on the machine:
 - **full conversation:** `outbox` item → supervisor → plugin → event → `inbox` → message in the conversation, with the
   reversed text checked;
 - **idempotency:** resending the same command does not create a second message (`duplicated = 1`);
-- **file:** the `file` item from HR-24 becomes `enviar_arquivo` and the item becomes `sent`;
+- **file:** the `file` item from HR-24 becomes `send_file` and the item becomes `sent`;
 - **conversation without a contact:** definitive failure with a readable reason; the channel is not even called;
 - **two contacts:** each `peer` opens its own conversation, without mixing;
 - **invalid payload:** definitive failure, without calling the plugin;

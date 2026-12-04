@@ -1351,7 +1351,7 @@ Three engine rules that apply to the record and to the measurement (they do not 
 
 ```bash
 poph jev eval g1 tests/jev/g1.jsonl          # text
-poph jev eval g1 tests/jev/g1.jsonl --json   # stable report (versao_relatorio 1)
+poph jev eval g1 tests/jev/g1.jsonl --json   # stable report (report_version 1)
 ```
 
 Labelled set in JSON Lines (comments with `#` are ignored):

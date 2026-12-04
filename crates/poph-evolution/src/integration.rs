@@ -207,7 +207,7 @@ impl WhatsAppEvolution {
         receiver: &dyn poph_types::EventSink,
     ) {
         match decision {
-            Decision::State(state) => receiver.receive(poph_types::IntegrationEvent::Estado(state)),
+            Decision::State(state) => receiver.receive(poph_types::IntegrationEvent::State(state)),
             Decision::Inbound(inbound) => {
                 let mut attachments = Vec::new();
                 for attachment in &inbound.attachments {
@@ -334,7 +334,7 @@ impl Integration for WhatsAppEvolution {
             match this.client.connection_state().await {
                 Ok(state) if state == "open" => Ok(Health::ok(format!(
                     "Evolution: {state} (instance {})",
-                    this.client.instancia()
+                    this.client.instance()
                 ))),
                 Ok(state) => Ok(Health {
                     ok: false,

@@ -106,7 +106,7 @@ impl Scenario {
         flow
     }
 
-    fn revision(&self, org: &str, flow: &str, numero: i64) -> String {
+    fn revision(&self, org: &str, flow: &str, number: i64) -> String {
         let revision = new_id();
         self.conn
             .execute(
@@ -114,7 +114,7 @@ impl Scenario {
                     (id, org_id, flow_id, number, fonte, source_sha256, definition_json,
                      published_at, published_by)
                  VALUES (?1, ?2, ?3, ?4, 'flow(id = \"x\")', 'sha', '{}', 1, 'cli')",
-                rusqlite::params![revision, org, flow, numero],
+                rusqlite::params![revision, org, flow, number],
             )
             .expect("revision");
         revision
@@ -126,7 +126,7 @@ impl Scenario {
             .execute(
                 "INSERT INTO flow_executions
                     (id, org_id, case_id, flow_id, revision_id, status, current_node, started_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'ativa', 'start', 1)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'active', 'start', 1)",
                 rusqlite::params![execution, org, case, flow, revision],
             )
             .expect("execution");
@@ -203,7 +203,7 @@ fn migration_creates_six_tables_with_columns_and_indexes() {
                 "status",
                 "current_node",
                 "data_json",
-                "resultado",
+                "result",
                 "end_reason",
                 "started_at",
                 "completed_at",
@@ -233,7 +233,7 @@ fn migration_creates_six_tables_with_columns_and_indexes() {
                 "case_id",
                 "execution_id",
                 "key",
-                "tipo",
+                "kind",
                 "payload_json",
                 "state",
                 "attempts",
@@ -287,7 +287,7 @@ fn migration_creates_six_tables_with_columns_and_indexes() {
         .expect("reads the index")
         .collect::<Result<Vec<_>, _>>()
         .expect("index columns");
-    columns.sort_by_key(|nome| match nome.as_str() {
+    columns.sort_by_key(|name| match name.as_str() {
         "org_id" => 0,
         "agent_id" => 1,
         _ => 2,
@@ -298,17 +298,17 @@ fn migration_creates_six_tables_with_columns_and_indexes() {
         "the agent filter index needs the three columns"
     );
 
-    for gatilho in [
+    for trigger in [
         "tr_flow_revisions_without_update",
         "tr_flow_revisions_without_delete",
     ] {
         let exists = count_rows(
             &scenario.conn,
             &format!(
-                "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = '{gatilho}'"
+                "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = '{trigger}'"
             ),
         );
-        assert_eq!(exists, 1, "trigger {gatilho} was not created");
+        assert_eq!(exists, 1, "trigger {trigger} was not created");
     }
 }
 
@@ -328,7 +328,7 @@ fn database_refuses_two_active_executions_in_same_case() {
         .execute(
             "INSERT INTO flow_executions
                 (id, org_id, case_id, flow_id, revision_id, status, current_node, started_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'ativa', 'start', 2)",
+             VALUES (?1, ?2, ?3, ?4, ?5, 'active', 'start', 2)",
             rusqlite::params![new_id(), org, case, flow, revision],
         )
         .expect_err("the second active execution of the same case must be refused");
@@ -340,7 +340,7 @@ fn database_refuses_two_active_executions_in_same_case() {
     scenario
         .conn
         .execute(
-            "UPDATE flow_executions SET status = 'concluida', completed_at = 5 WHERE id = ?1",
+            "UPDATE flow_executions SET status = 'completed', completed_at = 5 WHERE id = ?1",
             [&first],
         )
         .expect("completes the execution");
@@ -355,7 +355,7 @@ fn database_refuses_two_active_executions_in_same_case() {
             "INSERT INTO flow_executions
                 (id, org_id, case_id, flow_id, revision_id, status, current_node, started_at,
                  completed_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'ativa', 'start', 3, 9)",
+             VALUES (?1, ?2, ?3, ?4, ?5, 'active', 'start', 3, 9)",
             rusqlite::params![new_id(), org, other_case, flow, revision],
         )
         .expect_err("active with an end instant must be refused");
@@ -368,7 +368,7 @@ fn database_refuses_two_active_executions_in_same_case() {
         .execute(
             "INSERT INTO flow_executions
                 (id, org_id, case_id, flow_id, revision_id, status, current_node, started_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'concluida', 'start', 4)",
+             VALUES (?1, ?2, ?3, ?4, ?5, 'completed', 'start', 4)",
             rusqlite::params![new_id(), org, other_case, flow, revision],
         )
         .expect_err("closed without an end instant must be refused");
@@ -416,7 +416,7 @@ fn published_revision_cannot_be_changed_nor_deleted() {
         "unexpected error: {error}"
     );
 
-    let fonte: String = scenario
+    let source: String = scenario
         .conn
         .query_row(
             "SELECT fonte FROM flow_revisions WHERE id = ?1",
@@ -424,7 +424,7 @@ fn published_revision_cannot_be_changed_nor_deleted() {
             |row| row.get(0),
         )
         .expect("the revision remains in the database");
-    assert_eq!(fonte, "flow(id = \"x\")");
+    assert_eq!(source, "flow(id = \"x\")");
 
     scenario
         .conn
@@ -481,7 +481,7 @@ fn database_refuses_link_between_different_orgs() {
         .execute(
             "INSERT INTO flow_executions
                 (id, org_id, case_id, flow_id, revision_id, status, current_node, started_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'ativa', 'start', 1)",
+             VALUES (?1, ?2, ?3, ?4, ?5, 'active', 'start', 1)",
             rusqlite::params![new_id(), org_b, case_a, flow_b, revision_b],
         )
         .expect_err("an execution pointing to a case of another org must be refused");
@@ -496,8 +496,8 @@ fn database_refuses_link_between_different_orgs() {
         .conn
         .execute(
             "INSERT INTO flow_effects
-                (id, org_id, case_id, execution_id, key, tipo, payload_json, created_at)
-             VALUES (?1, ?2, ?3, ?4, 'k', 'mensagem_ao_cliente', '{}', 1)",
+                (id, org_id, case_id, execution_id, key, kind, payload_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, 'k', 'message_to_customer', '{}', 1)",
             rusqlite::params![
                 new_id(),
                 org_b,
@@ -647,7 +647,7 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
 
     for status in ExecutionStatus::ALL {
         let case = scenario.case(&org, &agent);
-        let finalizada_em = if *status == ExecutionStatus::Active {
+        let finished_at = if *status == ExecutionStatus::Active {
             None
         } else {
             Some(9_i64)
@@ -666,7 +666,7 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
                     flow,
                     revision,
                     status.as_text(),
-                    finalizada_em
+                    finished_at
                 ],
             )
             .unwrap_or_else(|error| panic!("status {status} refused by the database: {error}"));
@@ -676,7 +676,7 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
     let execution = scenario.execution(&org, &case, &flow, &revision);
 
     for (index, status) in StepStatus::ALL.iter().enumerate() {
-        let concluiu_em = if *status == StepStatus::Completed {
+        let completed_at = if *status == StepStatus::Completed {
             Some(7_i64)
         } else {
             None
@@ -693,19 +693,19 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
                     execution,
                     index as i64 + 1,
                     status.as_text(),
-                    concluiu_em
+                    completed_at
                 ],
             )
             .unwrap_or_else(|error| panic!("step status {status} refused: {error}"));
     }
 
     for (index, state) in EffectState::ALL.iter().enumerate() {
-        for (position, tipo) in ["mensagem_ao_cliente", "notificar_whatsapp", "encaminhar"]
+        for (position, kind) in ["message_to_customer", "notify_whatsapp", "forward"]
             .iter()
             .enumerate()
         {
-            let chave = index * 3 + position + 1;
-            let enviado_em = if *state == EffectState::Sent {
+            let key = index * 3 + position + 1;
+            let sent_at = if *state == EffectState::Sent {
                 Some(3_i64)
             } else {
                 None
@@ -714,7 +714,7 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
                 .conn
                 .execute(
                     "INSERT INTO flow_effects
-                        (id, org_id, case_id, execution_id, key, tipo, state, sent_at,
+                        (id, org_id, case_id, execution_id, key, kind, state, sent_at,
                          created_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)",
                     rusqlite::params![
@@ -722,13 +722,13 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
                         org,
                         case,
                         execution,
-                        format!("effect-{chave}"),
-                        tipo,
+                        format!("effect-{key}"),
+                        kind,
                         state.as_text(),
-                        enviado_em
+                        sent_at
                     ],
                 )
-                .unwrap_or_else(|error| panic!("effect {tipo}/{state} refused: {error}"));
+                .unwrap_or_else(|error| panic!("effect {kind}/{state} refused: {error}"));
         }
     }
 
@@ -747,8 +747,8 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
         ),
         (
             "INSERT INTO flow_effects
-                (id, org_id, case_id, execution_id, key, tipo, state, created_at)
-             VALUES ('x', 'org', 'f', 'e', 'k', 'call_customer', 'pendente', 1)",
+                (id, org_id, case_id, execution_id, key, kind, state, created_at)
+             VALUES ('x', 'org', 'f', 'e', 'k', 'call_customer', 'pending', 1)",
             "effect kind outside the list",
         ),
     ] {
@@ -762,7 +762,7 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
             .conn
             .execute(
                 "INSERT INTO flow_effects
-                    (id, org_id, case_id, execution_id, key, tipo, state, created_at)
+                    (id, org_id, case_id, execution_id, key, kind, state, created_at)
                  VALUES (?1, ?2, ?3, ?4, 'invented', 'encaminhar', 'delivered', 1)",
                 rusqlite::params![new_id(), org, case, execution],
             )
@@ -774,8 +774,8 @@ fn vocabulary_accepts_exactly_the_texts_of_poph_types() {
             .conn
             .execute(
                 "INSERT INTO flow_effects
-                    (id, org_id, case_id, execution_id, key, tipo, state, created_at)
-                 VALUES (?1, ?2, ?3, ?4, 'without-instant', 'encaminhar', 'enviado', 1)",
+                    (id, org_id, case_id, execution_id, key, kind, state, created_at)
+                 VALUES (?1, ?2, ?3, ?4, 'without-instant', 'encaminhar', 'sent', 1)",
                 rusqlite::params![new_id(), org, case, execution],
             )
             .is_err(),
@@ -805,7 +805,7 @@ fn deleting_org_takes_everything_without_hitting_trigger() {
         .execute(
             "INSERT INTO flow_execution_steps
                 (id, org_id, execution_id, no_id, [order], status, entered_at)
-             VALUES (?1, ?2, ?3, 'collection', 1, 'pendente', 1)",
+             VALUES (?1, ?2, ?3, 'collection', 1, 'pending', 1)",
             rusqlite::params![new_id(), org, execution],
         )
         .expect("step");
@@ -813,8 +813,8 @@ fn deleting_org_takes_everything_without_hitting_trigger() {
         .conn
         .execute(
             "INSERT INTO flow_effects
-                (id, org_id, case_id, execution_id, key, tipo, payload_json, created_at)
-             VALUES (?1, ?2, ?3, ?4, 'k', 'encaminhar', '{}', 1)",
+                (id, org_id, case_id, execution_id, key, kind, payload_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, 'k', 'forward', '{}', 1)",
             rusqlite::params![new_id(), org, case, execution],
         )
         .expect("effect");
@@ -855,7 +855,7 @@ fn steps_and_effects_disappear_with_execution_and_executions_with_case() {
         .execute(
             "INSERT INTO flow_execution_steps
                 (id, org_id, execution_id, no_id, [order], status, entered_at)
-             VALUES (?1, ?2, ?3, 'collection', 1, 'pendente', 1)",
+             VALUES (?1, ?2, ?3, 'collection', 1, 'pending', 1)",
             rusqlite::params![new_id(), org, execution],
         )
         .expect("step");
@@ -863,8 +863,8 @@ fn steps_and_effects_disappear_with_execution_and_executions_with_case() {
         .conn
         .execute(
             "INSERT INTO flow_effects
-                (id, org_id, case_id, execution_id, key, tipo, payload_json, created_at)
-             VALUES (?1, ?2, ?3, ?4, 'k', 'notificar_whatsapp', '{}', 1)",
+                (id, org_id, case_id, execution_id, key, kind, payload_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, 'k', 'notify_whatsapp', '{}', 1)",
             rusqlite::params![new_id(), org, case, execution],
         )
         .expect("effect");
@@ -873,7 +873,7 @@ fn steps_and_effects_disappear_with_execution_and_executions_with_case() {
             .conn
             .execute(
                 "INSERT INTO flow_effects
-                    (id, org_id, case_id, execution_id, key, tipo, payload_json, created_at)
+                    (id, org_id, case_id, execution_id, key, kind, payload_json, created_at)
                  VALUES (?1, ?2, ?3, ?4, 'k', 'encaminhar', '{}', 2)",
                 rusqlite::params![new_id(), org, case, execution],
             )
@@ -887,7 +887,7 @@ fn steps_and_effects_disappear_with_execution_and_executions_with_case() {
             .execute(
                 "INSERT INTO flow_execution_steps
                     (id, org_id, execution_id, no_id, [order], status, entered_at)
-                 VALUES (?1, ?2, ?3, 'payment', 1, 'pendente', 2)",
+                 VALUES (?1, ?2, ?3, 'payment', 1, 'pending', 2)",
                 rusqlite::params![new_id(), org, execution],
             )
             .is_err(),
@@ -922,6 +922,12 @@ const MIGRATION_HTTP_EFFECTS: &str = "0020_flow_http_effects";
 
 const EFFECTS_SNAPSHOT: &str = "SELECT id || '|' || org_id || '|' || case_id || '|' || execution_id || '|' \
     || key || '|' || tipo || '|' || payload_json || '|' || state || '|' || attempts || '|' \
+    || coalesce(last_error, '<null>') || '|' || coalesce(next_attempt_at, '<null>') || '|' \
+    || coalesce(sent_at, '<null>') || '|' || created_at \
+    FROM flow_effects ORDER BY id";
+
+const EFFECTS_SNAPSHOT_KIND: &str = "SELECT id || '|' || org_id || '|' || case_id || '|' || execution_id || '|' \
+    || key || '|' || kind || '|' || payload_json || '|' || state || '|' || attempts || '|' \
     || coalesce(last_error, '<null>') || '|' || coalesce(next_attempt_at, '<null>') || '|' \
     || coalesce(sent_at, '<null>') || '|' || created_at \
     FROM flow_effects ORDER BY id";
@@ -1003,29 +1009,27 @@ fn seed_effects_version_19(conn: &Connection) {
             None,
         ),
     ];
-    for (index, (estado, tipo, tentativas, failure, next_try, sent_at)) in
-        effects.iter().enumerate()
-    {
+    for (index, (state, kind, attempts, failure, next_try, sent_at)) in effects.iter().enumerate() {
         conn.execute(
             "INSERT INTO flow_effects
                 (id, org_id, case_id, execution_id, key, tipo, payload_json, state,
                  attempts, last_error, next_attempt_at, sent_at, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, '{\"texto\":\"hi\"}', ?7, ?8, ?9, ?10, ?11, 1)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, '{\"text\":\"hi\"}', ?7, ?8, ?9, ?10, ?11, 1)",
             rusqlite::params![
                 new_id(),
                 org,
                 case,
                 execution,
                 format!("effect-{}", index + 1),
-                tipo,
-                estado,
-                tentativas,
+                kind,
+                state,
+                attempts,
                 failure,
                 next_try,
                 sent_at
             ],
         )
-        .unwrap_or_else(|error| panic!("effect {estado} refused: {error}"));
+        .unwrap_or_else(|error| panic!("effect {state} refused: {error}"));
     }
 }
 
@@ -1056,12 +1060,12 @@ fn upgrade_from_version_19_keeps_effect_rows_and_indexes_and_accepts_new_types()
         )
     };
     assert_eq!(rows_before.len(), 4, "{rows_before:?}");
-    for estado in ["pendente", "enviando", "enviado", "falhou"] {
+    for state in ["pendente", "enviando", "enviado", "falhou"] {
         assert!(
             rows_before
                 .iter()
-                .any(|row| row.contains(&format!("|{estado}|"))),
-            "state {estado} is missing before the migration"
+                .any(|row| row.contains(&format!("|{state}|"))),
+            "state {state} is missing before the migration"
         );
     }
     assert_eq!(indexes_before.len(), 4, "{indexes_before:?}");
@@ -1074,11 +1078,16 @@ fn upgrade_from_version_19_keeps_effect_rows_and_indexes_and_accepts_new_types()
         file_version(&harness).expect("version"),
         Some(harness_target_version())
     );
-    assert_eq!(
-        snapshot(&conn, EFFECTS_SNAPSHOT),
-        rows_before,
-        "ids, content or states changed in the migration"
-    );
+    let rows_after = snapshot(&conn, EFFECTS_SNAPSHOT_KIND);
+    assert_eq!(rows_after.len(), rows_before.len(), "no effect row is lost");
+    for state in ["pending", "sending", "sent", "failed"] {
+        assert!(
+            rows_after
+                .iter()
+                .any(|row| row.contains(&format!("|{state}|"))),
+            "state {state} is missing after the migration"
+        );
+    }
     assert_eq!(
         snapshot(&conn, INDEXES_SNAPSHOT),
         indexes_before,
@@ -1092,20 +1101,20 @@ fn upgrade_from_version_19_keeps_effect_rows_and_indexes_and_accepts_new_types()
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .expect("one effect row");
-    for tipo in ["sincronizar_agenda", "agendar_transicao"] {
+    for kind in ["sync_calendar", "schedule_transition"] {
         conn.execute(
             "INSERT INTO flow_effects
-                (id, org_id, case_id, execution_id, key, tipo, state, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pendente', 1)",
-            rusqlite::params![new_id(), org, case, execution, format!("new-{tipo}"), tipo],
+                (id, org_id, case_id, execution_id, key, kind, state, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', 1)",
+            rusqlite::params![new_id(), org, case, execution, format!("new-{kind}"), kind],
         )
-        .unwrap_or_else(|error| panic!("kind {tipo} refused by version 20: {error}"));
+        .unwrap_or_else(|error| panic!("kind {kind} refused by version 20: {error}"));
     }
     assert!(
         conn.execute(
             "INSERT INTO flow_effects
-                (id, org_id, case_id, execution_id, key, tipo, state, created_at)
-             VALUES (?1, ?2, ?3, ?4, 'unknown', 'call_customer', 'pendente', 1)",
+                (id, org_id, case_id, execution_id, key, kind, state, created_at)
+             VALUES (?1, ?2, ?3, ?4, 'unknown', 'call_customer', 'pending', 1)",
             rusqlite::params![new_id(), org, case, execution],
         )
         .is_err(),

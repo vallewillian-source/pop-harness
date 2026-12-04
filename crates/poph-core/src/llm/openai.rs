@@ -26,8 +26,8 @@ const MAXIMUM_WAIT: Duration = Duration::from_secs(30);
 #[derive(Clone, Debug)]
 pub struct OpenAiCompatibleConfig {
     pub url_base: String,
-    pub chave: Secret,
-    pub modelo: String,
+    pub key: Secret,
+    pub model: String,
     pub timeout: Duration,
     pub retries: u32,
     pub base_wait: Duration,
@@ -37,28 +37,28 @@ pub struct OpenAiCompatibleConfig {
 }
 
 impl OpenAiCompatibleConfig {
-    pub fn from_config(llm: &LlmConfig, chave: Secret) -> Result<Self, LlmError> {
+    pub fn from_config(llm: &LlmConfig, key: Secret) -> Result<Self, LlmError> {
         if !poph_types::llm_provider_accepted(&llm.provider) {
-            return Err(LlmError::Configuracao(format!(
+            return Err(LlmError::Configuration(format!(
                 "provider {} not supported; use {OPENAI_COMPATIBLE_PROVIDER} or {ANTIGRAVITY_PROVIDER}",
                 llm.provider
             )));
         }
-        if chave.expose().trim().is_empty() {
-            return Err(LlmError::Configuracao(
+        if key.expose().trim().is_empty() {
+            return Err(LlmError::Configuration(
                 "provider API key missing".to_owned(),
             ));
         }
         let url_base = llm.url_base.trim_end_matches('/').to_owned();
         if !(url_base.starts_with("http://") || url_base.starts_with("https://")) {
-            return Err(LlmError::Configuracao(
+            return Err(LlmError::Configuration(
                 "the provider address must start with http:// or https://".to_owned(),
             ));
         }
         Ok(Self {
             url_base,
-            chave,
-            modelo: llm.model.clone(),
+            key,
+            model: llm.model.clone(),
             timeout: Duration::from_secs(u64::from(llm.timeout_seconds)),
             retries: llm.retries,
             base_wait: Duration::from_secs(1),
@@ -73,7 +73,7 @@ struct Inner {
     http: reqwest::Client,
     endpoint: String,
     config: OpenAiCompatibleConfig,
-    limites: LlmLimiter,
+    limits: LlmLimiter,
     metrics: BaseMetrics,
 }
 
@@ -83,7 +83,7 @@ pub struct OpenAiCompatibleClient(Arc<Inner>);
 impl OpenAiCompatibleClient {
     pub fn new(
         config: OpenAiCompatibleConfig,
-        limites: LlmLimiter,
+        limits: LlmLimiter,
         metrics: BaseMetrics,
     ) -> Result<Self, LlmError> {
         let http = build_http(None)?;
@@ -92,7 +92,7 @@ impl OpenAiCompatibleClient {
             http,
             endpoint,
             config,
-            limites,
+            limits,
             metrics,
         })))
     }
@@ -104,7 +104,7 @@ impl OpenAiCompatibleClient {
             http,
             endpoint: self.0.endpoint.clone(),
             config: self.0.config.clone(),
-            limites: self.0.limites.clone(),
+            limits: self.0.limits.clone(),
             metrics: self.0.metrics.clone(),
         })))
     }
@@ -114,13 +114,13 @@ fn build_http(extra_root: Option<&[u8]>) -> Result<reqwest::Client, LlmError> {
     let mut builder = reqwest::Client::builder();
     if let Some(der) = extra_root {
         let certificate = reqwest::Certificate::from_der(der).map_err(|error| {
-            LlmError::Configuracao(format!("invalid trust root: {}", error.without_url()))
+            LlmError::Configuration(format!("invalid trust root: {}", error.without_url()))
         })?;
         builder = builder.add_root_certificate(certificate);
     }
     builder
         .build()
-        .map_err(|error| LlmError::Configuracao(format!("HTTP client: {}", error.without_url())))
+        .map_err(|error| LlmError::Configuration(format!("HTTP client: {}", error.without_url())))
 }
 
 impl LlmProvider for OpenAiCompatibleClient {
@@ -138,16 +138,16 @@ async fn open_stream(inner: Arc<Inner>, request: Request) -> Result<LlmStream, L
     let permit: LlmPermit = tokio::select! {
         biased;
         _ = cancellation.wait() => return Err(LlmError::Cancelled),
-        acquired = inner.limites.acquire(request.org) => {
+        acquired = inner.limits.acquire(request.org) => {
             acquired.map_err(|error| inner.record_failure(error))?
         }
     };
 
     let body = build_body(&request, &inner.config);
     let model = request
-        .modelo
+        .model
         .clone()
-        .unwrap_or_else(|| inner.config.modelo.clone());
+        .unwrap_or_else(|| inner.config.model.clone());
     let started = Instant::now();
     let response = send(&inner, &body, &cancellation)
         .await
@@ -198,7 +198,7 @@ async fn send(
             .timeout(inner.config.timeout)
             .header(
                 AUTHORIZATION,
-                format!("Bearer {}", inner.config.chave.expose()),
+                format!("Bearer {}", inner.config.key.expose()),
             )
             .header(CONTENT_TYPE, "application/json")
             .body(body_text.clone())
@@ -220,7 +220,7 @@ async fn send(
                 } else {
                     return Err(LlmError::Rejected {
                         status,
-                        mensagem: summarize_error(&body, inner.config.chave.expose()),
+                        message: summarize_error(&body, inner.config.key.expose()),
                     });
                 }
             }
@@ -255,7 +255,7 @@ async fn send(
         }
     }
     Err(LlmError::Unavailable {
-        tentativas: total,
+        attempts: total,
         last_error,
     })
 }
@@ -278,7 +278,7 @@ fn summarize_error(body: &str, key: &str) -> String {
 }
 
 pub fn build_body(request: &Request, config: &OpenAiCompatibleConfig) -> Value {
-    let model = request.modelo.as_deref().unwrap_or(&config.modelo);
+    let model = request.model.as_deref().unwrap_or(&config.model);
     let messages: Vec<Value> = request.messages.iter().map(message_json).collect();
     let temperature = request.temperature.unwrap_or(config.temperature);
     let max_tokens = request.max_tokens.unwrap_or(config.max_output_tokens);
@@ -299,18 +299,18 @@ fn message_json(message: &Message) -> Value {
     match message {
         Message::System(text) => json!({"role": "system", "content": text}),
         Message::User(parts) => {
-            if let [Part::Texto(text)] = parts.as_slice() {
+            if let [Part::Text(text)] = parts.as_slice() {
                 return json!({"role": "user", "content": text});
             }
             let content: Vec<Value> = parts.iter().map(part_json).collect();
             json!({"role": "user", "content": content})
         }
-        Message::Assistant { texto, calls } => {
+        Message::Assistant { text, calls } => {
             let mut obj = json!({"role": "assistant"});
-            obj["content"] = if texto.is_empty() && !calls.is_empty() {
+            obj["content"] = if text.is_empty() && !calls.is_empty() {
                 Value::Null
             } else {
-                Value::String(texto.clone())
+                Value::String(text.clone())
             };
             if !calls.is_empty() {
                 obj["tool_calls"] = Value::Array(
@@ -320,7 +320,7 @@ fn message_json(message: &Message) -> Value {
                             json!({
                                 "id": c.id,
                                 "type": "function",
-                                "function": {"name": c.nome, "arguments": c.arguments.to_string()},
+                                "function": {"name": c.name, "arguments": c.arguments.to_string()},
                             })
                         })
                         .collect(),
@@ -328,7 +328,7 @@ fn message_json(message: &Message) -> Value {
             }
             obj
         }
-        Message::Resultado { id, content } => {
+        Message::TransitionOutcome { id, content } => {
             json!({"role": "tool", "tool_call_id": id, "content": content})
         }
     }
@@ -336,7 +336,7 @@ fn message_json(message: &Message) -> Value {
 
 fn part_json(part: &Part) -> Value {
     match part {
-        Part::Texto(text) => json!({"type": "text", "text": text}),
+        Part::Text(text) => json!({"type": "text", "text": text}),
         Part::Image { mime, bytes } => json!({
             "type": "image_url",
             "image_url": {"url": format!("data:{mime};base64,{}", base64::encode(bytes))},
@@ -348,8 +348,8 @@ fn tool_json(tool: &Tool) -> Value {
     json!({
         "type": "function",
         "function": {
-            "name": tool.nome,
-            "description": tool.descricao,
+            "name": tool.name,
+            "description": tool.description,
             "parameters": tool.parameters,
         },
     })
@@ -358,7 +358,7 @@ fn tool_json(tool: &Tool) -> Value {
 #[derive(Default)]
 struct Partial {
     id: Option<String>,
-    nome: Option<String>,
+    name: Option<String>,
     arguments: String,
 }
 
@@ -455,7 +455,7 @@ fn process_payload(e: &mut StreamState, payload: &str) {
     if !value["error"].is_null() {
         let message = value["error"]["message"]
             .as_str()
-            .map(|m| summarize_error(m, e.inner.config.chave.expose()))
+            .map(|m| summarize_error(m, e.inner.config.key.expose()))
             .unwrap_or_else(|| "error without detail".to_owned());
         let error = e.inner.record_failure(LlmError::StreamError(message));
         e.pending.push_back(Err(error));
@@ -466,13 +466,13 @@ fn process_payload(e: &mut StreamState, payload: &str) {
     if let Some(usage) = value.get("usage").filter(|u| !u.is_null()) {
         e.usage = Some(Usage {
             input: usage["prompt_tokens"].as_u64().unwrap_or(0),
-            saida: usage["completion_tokens"].as_u64().unwrap_or(0),
+            output: usage["completion_tokens"].as_u64().unwrap_or(0),
         });
     }
     let choice = &value["choices"][0];
     let delta = &choice["delta"];
     if let Some(text) = delta["content"].as_str().filter(|t| !t.is_empty()) {
-        e.pending.push_back(Ok(LlmEvent::Texto(text.to_owned())));
+        e.pending.push_back(Ok(LlmEvent::Text(text.to_owned())));
     }
     if let Some(calls) = delta["tool_calls"].as_array() {
         for call in calls {
@@ -481,8 +481,8 @@ fn process_payload(e: &mut StreamState, payload: &str) {
             if let Some(id) = call["id"].as_str().filter(|s| !s.is_empty()) {
                 partial.id = Some(id.to_owned());
             }
-            if let Some(nome) = call["function"]["name"].as_str().filter(|s| !s.is_empty()) {
-                partial.nome = Some(nome.to_owned());
+            if let Some(name) = call["function"]["name"].as_str().filter(|s| !s.is_empty()) {
+                partial.name = Some(name.to_owned());
             }
             if let Some(chunk) = call["function"]["arguments"].as_str() {
                 partial.arguments.push_str(chunk);
@@ -509,7 +509,7 @@ fn finish_response(e: &mut StreamState) {
     let partials = std::mem::take(&mut e.partials);
     let mut total_tools = 0usize;
     for (index, partial) in partials {
-        let Some(nome) = partial.nome else {
+        let Some(name) = partial.name else {
             let error = e.inner.record_failure(LlmError::InvalidResponse(
                 "tool call without a name".to_owned(),
             ));
@@ -523,7 +523,7 @@ fn finish_response(e: &mut StreamState) {
                 Ok(value) => value,
                 Err(_) => {
                     let error = e.inner.record_failure(LlmError::InvalidResponse(format!(
-                        "arguments of tool {nome} are not valid JSON"
+                        "arguments of tool {name} are not valid JSON"
                     )));
                     e.pending.push_back(Err(error));
                     return;
@@ -534,7 +534,7 @@ fn finish_response(e: &mut StreamState) {
         total_tools += 1;
         e.pending.push_back(Ok(LlmEvent::Tool(ToolCall {
             id,
-            nome,
+            name,
             arguments,
         })));
     }
@@ -548,7 +548,7 @@ fn finish_response(e: &mut StreamState) {
         None if total_tools > 0 => FinishReason::ToolCalls,
         None => FinishReason::Completed,
     };
-    e.pending.push_back(Ok(LlmEvent::Fim(reason)));
+    e.pending.push_back(Ok(LlmEvent::End(reason)));
 
     tracing::info!(
         org = %e.org,
@@ -587,7 +587,7 @@ mod tests {
         assert_eq!(https.url_base, "https://example.test/v1");
         let missing_scheme = config("example.test/v1", "k").unwrap_err();
         assert!(
-            matches!(missing_scheme, LlmError::Configuracao(m) if m.contains("http:// or https://"))
+            matches!(missing_scheme, LlmError::Configuration(m) if m.contains("http:// or https://"))
         );
         assert!(config("http://127.0.0.1:8045/v1/", "").is_err());
         let llm = LlmConfig {
@@ -613,7 +613,7 @@ mod tests {
             vec![
                 Message::System("instructions".into()),
                 Message::User(vec![
-                    Part::Texto("what is in the photo?".into()),
+                    Part::Text("what is in the photo?".into()),
                     Part::Image {
                         mime: "image/png".into(),
                         bytes: b"foo".to_vec(),
@@ -621,10 +621,10 @@ mod tests {
                 ]),
             ],
         );
-        request.modelo = Some("other-model".into());
+        request.model = Some("other-model".into());
         request.tools = vec![Tool {
-            nome: "search".into(),
-            descricao: "search".into(),
+            name: "search".into(),
+            description: "search".into(),
             parameters: json!({"type": "object"}),
         }];
         let body = build_body(&request, &cfg);

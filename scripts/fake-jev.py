@@ -255,7 +255,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Local fake Jev (systemone contract)")
     parser.add_argument("--porta", type=int, default=18099)
     args = parser.parse_args()
-    server = ThreadingHTTPServer(("127.0.0.1", args.porta), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Fake Jev at http://127.0.0.1:{args.porta} (Ctrl-C to stop)")
     server.serve_forever()
 

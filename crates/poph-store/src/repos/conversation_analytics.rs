@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Store,
-    error::{Resultado, StoreError},
+    error::{StoreError, TransitionOutcome},
 };
 use poph_types::OrgId;
 use rusqlite::params;
@@ -29,7 +29,7 @@ impl ConversationCounts {
 pub struct ConversationSummary {
     pub counts: ConversationCounts,
     pub avg_messages_per_conversation: Option<f64>,
-    pub conversation_to_ficha_rate: Option<f64>,
+    pub conversation_to_case_rate: Option<f64>,
 }
 #[derive(Debug, Clone)]
 pub struct ConversationDay {
@@ -64,7 +64,7 @@ impl ConversationAnalytics<'_> {
         agent: Option<String>,
         channel: Option<String>,
         offset: i64,
-    ) -> Resultado<ConversationReport> {
+    ) -> TransitionOutcome<ConversationReport> {
         let org = org.to_string();
         self.0.read(move |conn| {
             let tx = conn.unchecked_transaction().map_err(StoreError::from)?;
@@ -102,7 +102,7 @@ impl ConversationAnalytics<'_> {
             by_agent.sort_by(|a,b| b.counts.total.cmp(&a.counts.total).then(a.agent_name.cmp(&b.agent_name)).then(a.agent_id.cmp(&b.agent_id)));
             let mut by_channel: Vec<_> = channels.into_iter().map(|(channel,total)| ConversationChannel {channel,total}).collect();
             by_channel.sort_by(|a,b| b.total.cmp(&a.total).then(a.channel.cmp(&b.channel)));
-            Ok(ConversationReport {summary: ConversationSummary {counts:summary,avg_messages_per_conversation:avg,conversation_to_ficha_rate:rate},by_day,by_agent,by_channel})
+            Ok(ConversationReport {summary: ConversationSummary {counts:summary,avg_messages_per_conversation:avg,conversation_to_case_rate:rate},by_day,by_agent,by_channel})
         })
     }
 }

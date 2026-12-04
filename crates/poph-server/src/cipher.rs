@@ -42,7 +42,7 @@ impl KeyType for TrintaEDois {
 
 #[derive(Clone)]
 pub struct CipherKey {
-    chave: LessSafeKey,
+    key: LessSafeKey,
 }
 
 impl std::fmt::Debug for CipherKey {
@@ -67,14 +67,14 @@ impl CipherKey {
         let without_key =
             UnboundKey::new(&AES_256_GCM, &bytes).map_err(|_| CipherFailure::MissingKey)?;
         Ok(Self {
-            chave: LessSafeKey::new(without_key),
+            key: LessSafeKey::new(without_key),
         })
     }
 
     pub fn from_environment() -> Option<Self> {
         let value = std::env::var(KEY_VAR).ok()?;
         match Self::derive(&value) {
-            Ok(chave) => Some(chave),
+            Ok(key) => Some(key),
             Err(failure) => {
                 tracing::warn!("failure" = %failure, "cipher key ignored: integration secrets cannot be written");
                 None
@@ -82,14 +82,14 @@ impl CipherKey {
         }
     }
 
-    pub fn cifrar(&self, segredos: &BTreeMap<String, String>) -> Result<Vec<u8>, CipherFailure> {
-        let claro = serde_json::to_vec(segredos).map_err(|_| CipherFailure::CannotDecipher)?;
+    pub fn cifrar(&self, secrets: &BTreeMap<String, String>) -> Result<Vec<u8>, CipherFailure> {
+        let claro = serde_json::to_vec(secrets).map_err(|_| CipherFailure::CannotDecipher)?;
         let mut nonce_bytes = [0u8; NONCE_LEN];
         SystemRandom::new()
             .fill(&mut nonce_bytes)
             .map_err(|_| CipherFailure::CannotDecipher)?;
         let mut em_buffer = claro;
-        self.chave
+        self.key
             .seal_in_place_append_tag(
                 Nonce::assume_unique_for_key(nonce_bytes),
                 Aad::empty(),
@@ -112,7 +112,7 @@ impl CipherKey {
             .map_err(|_| CipherFailure::InvalidBlob)?;
         let mut em_buffer = cifrado.to_vec();
         let claro = self
-            .chave
+            .key
             .open_in_place(
                 Nonce::assume_unique_for_key(nonce),
                 Aad::empty(),
@@ -130,30 +130,30 @@ mod tests {
     fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs
             .iter()
-            .map(|(nome, value)| ((*nome).to_owned(), (*value).to_owned()))
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
             .collect()
     }
 
     #[test]
     fn cipher_round_trip_keeps_map_without_plaintext() {
-        let chave = CipherKey::derive("test-key-of-hr44c").expect("chave");
+        let key = CipherKey::derive("test-key-of-hr44c").expect("chave");
         let original = map(&[("token", "SECRET-THAT-CANNOT-LEAK")]);
-        let blob = chave.cifrar(&original).expect("cipher");
+        let blob = key.cifrar(&original).expect("cipher");
         assert!(
             !String::from_utf8_lossy(&blob).contains("SECRET-THAT-CANNOT-LEAK"),
             "the blob may not contain the clear text"
         );
-        assert_eq!(chave.decifrar(&blob).expect("decifra"), original);
+        assert_eq!(key.decifrar(&blob).expect("decifra"), original);
     }
 
     #[test]
     fn nonce_differs_per_write() {
-        let chave = CipherKey::derive("test-key-of-hr44c").expect("chave");
-        let segredos = map(&[("token", "same-value")]);
-        let um = chave.cifrar(&segredos).expect("first");
-        let two = chave.cifrar(&segredos).expect("second");
+        let key = CipherKey::derive("test-key-of-hr44c").expect("chave");
+        let secrets = map(&[("token", "same-value")]);
+        let um = key.cifrar(&secrets).expect("first");
+        let two = key.cifrar(&secrets).expect("second");
         assert_ne!(um, two, "two equal blobs would reveal a repeated value");
-        assert_eq!(chave.decifrar(&um).unwrap(), chave.decifrar(&two).unwrap());
+        assert_eq!(key.decifrar(&um).unwrap(), key.decifrar(&two).unwrap());
     }
 
     #[test]
@@ -170,13 +170,13 @@ mod tests {
             CipherKey::derive("   "),
             Err(CipherFailure::MissingKey)
         ));
-        let chave = CipherKey::derive("chave").expect("chave");
-        assert_eq!(chave.decifrar(&[0u8; 3]), Err(CipherFailure::InvalidBlob));
+        let key = CipherKey::derive("chave").expect("chave");
+        assert_eq!(key.decifrar(&[0u8; 3]), Err(CipherFailure::InvalidBlob));
     }
 
     #[test]
     fn debug_of_key_shows_nothing() {
-        let chave = CipherKey::derive("KEY-SENTINEL-123").expect("chave");
-        assert!(!format!("{chave:?}").contains("SENTINELA"));
+        let key = CipherKey::derive("KEY-SENTINEL-123").expect("chave");
+        assert!(!format!("{key:?}").contains("SENTINELA"));
     }
 }

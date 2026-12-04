@@ -8,11 +8,11 @@ use axum::{
 };
 use poph_flows::cache::RevisionKey;
 use poph_flows::engine::{
-    Campos, Context, Estado as EngineState, abandon as abandon_run, entry_effects, execute_action,
+    Context, Fields, State as EngineState, abandon as abandon_run, entry_effects, execute_action,
     start,
 };
 use poph_flows::ir::Destination;
-use poph_flows::{Data, Ir, Limites, RuleEvaluator, RuleLimits};
+use poph_flows::{Data, Ir, Limits, RuleEvaluator, RuleLimits};
 use poph_store::{
     Execution, ExecutionStart, ExecutionStep, FlowRevision, RecordEvent, RecordFilter, StoreError,
     TransitionExtras,
@@ -207,7 +207,7 @@ fn query_filter(q: &CasesQuery) -> Result<RecordFilter, ApiError> {
     Ok(RecordFilter {
         status,
         agent,
-        canal: channel,
+        channel,
         since,
     })
 }
@@ -343,12 +343,13 @@ pub async fn start_flow(
     let ir = revision_ir(&e, &revision)?;
     let evaluator = revision_evaluator(&e, &revision, &ir)?;
     let case_text = case_id.to_string();
-    let peer = case.peer_externo.clone().unwrap_or_default();
+    let peer = case.external_peer.clone().unwrap_or_default();
     let context = Context::new(&evaluator)
         .with_case(&case_text)
         .with_client(&peer);
     let state = start(&ir).map_err(domain)?;
-    let effect = entry_effects(&ir, state.no_atual.id(), &state.data, &context).map_err(domain)?;
+    let effect =
+        entry_effects(&ir, state.current_node.id(), &state.data, &context).map_err(domain)?;
     let token = ident.actor_id();
     let stored = e.store.executions().start_execution(
         org,
@@ -357,11 +358,11 @@ pub async fn start_flow(
             flow,
             revision: revision.id,
             actor: EventActor::Attendant,
-            ator_ref: Some(&token),
+            actor_ref: Some(&token),
             jev_decision: None,
             initial_state: state_for_database(&state),
             inbound_effects: effect.iter().map(effect_of_transition).collect(),
-            chave_idempotencia: Some(&key),
+            idempotency_key: Some(&key),
         },
     )?;
     if !stored.repeated {
@@ -425,7 +426,7 @@ pub async fn apply_action(
     let version = if_match_version(&h, "flow execution")?;
     let Json(data) = body.map_err(|_| {
         ApiError::invalid(
-            "invalid JSON body: use {\"acao\": ..., \"campos\": {...}, \"chave_idempotencia\": ...}",
+            "invalid JSON body: use {\"action\": ..., \"fields\": {...}, \"chave_idempotencia\": ...}",
         )
     })?;
     let key = key_required(&data.idempotency_key)?;
@@ -453,7 +454,7 @@ pub async fn apply_action(
     }
     let (ir, evaluator, state) = action_state(&e, org, &current)?;
     let case_text = case_id.to_string();
-    let peer = case.peer_externo.clone().unwrap_or_default();
+    let peer = case.external_peer.clone().unwrap_or_default();
     let context = Context::new(&evaluator)
         .with_case(&case_text)
         .with_client(&peer);
@@ -475,8 +476,8 @@ pub async fn apply_action(
         &transition_engine(&result),
         &key,
         TransitionExtras {
-            ator_ref: Some(&token),
-            fechada_por: Some(ClosedBy::Attendant),
+            actor_ref: Some(&token),
+            closed_by: Some(ClosedBy::Attendant),
             close_reason: None,
         },
     )?;
@@ -572,8 +573,8 @@ pub async fn abandon(
         &transition_engine(&result),
         &key,
         TransitionExtras {
-            ator_ref: Some(&token),
-            fechada_por: None,
+            actor_ref: Some(&token),
+            closed_by: None,
             close_reason: None,
         },
     )?;
@@ -683,9 +684,9 @@ fn key_required(text: &str) -> Result<String, ApiError> {
     Ok(clean.to_owned())
 }
 
-fn body_fields(fields: Option<Value>) -> Result<Campos, ApiError> {
+fn body_fields(fields: Option<Value>) -> Result<Fields, ApiError> {
     match fields {
-        None | Some(Value::Null) => Ok(Campos::new()),
+        None | Some(Value::Null) => Ok(Fields::new()),
         Some(Value::Object(map)) => Ok(map),
         Some(_) => Err(ApiError::validation(
             "fields",
@@ -701,28 +702,28 @@ fn case_execution(
     run: ExecutionId,
 ) -> Result<Execution, ApiError> {
     let execution = e.store.executions().get(org, run)?;
-    if execution.ficha_id != case {
+    if execution.case_id != case {
         return Err(ApiError::not_found("flow execution", &run.to_string()));
     }
     Ok(execution)
 }
 
 fn revision_ir(e: &ServerState, revision: &FlowRevision) -> Result<Arc<Ir>, ApiError> {
-    let stored = Ir::from_json(&revision.definicao_json).map_err(|error| {
+    let stored = Ir::from_json(&revision.definition_json).map_err(|error| {
         tracing::error!(error = ?error, "stored flow revision IR does not read");
         ApiError::internal()
     })?;
     let key = RevisionKey::with_hash(
-        revision.fluxo_id.to_string(),
-        u32::try_from(revision.numero).unwrap_or(u32::MAX),
-        revision.fonte_sha256.clone(),
+        revision.flow_id.to_string(),
+        u32::try_from(revision.number).unwrap_or(u32::MAX),
+        revision.source_sha256.clone(),
     );
     e.flow_cache
         .load(
             &key,
             &stored,
-            &revision.fonte,
-            &Limites::from_config(&e.config.flows),
+            &revision.source,
+            &Limits::from_config(&e.config.flows),
         )
         .map_err(|error| {
             tracing::error!(error = ?error, "published flow revision does not load");
@@ -739,8 +740,8 @@ fn revision_evaluator(
         return Ok(RuleEvaluator::without_functions());
     }
     RuleEvaluator::new_with(
-        &revision.fonte,
-        &Limites::from_config(&e.config.flows),
+        &revision.source,
+        &Limits::from_config(&e.config.flows),
         RuleLimits::default(),
     )
     .map_err(|error| {
@@ -754,45 +755,45 @@ fn action_state(
     org: OrgId,
     execution: &Execution,
 ) -> Result<(Arc<Ir>, RuleEvaluator, EngineState), ApiError> {
-    let revision = e.store.revisions().get_by_id(org, execution.revisao_id)?;
+    let revision = e.store.revisions().get_by_id(org, execution.revision_id)?;
     let ir = revision_ir(e, &revision)?;
     let evaluator = revision_evaluator(e, &revision, &ir)?;
     let step = e.store.executions().stages(org, execution.id)?;
     let acting_actors = step
         .iter()
         .rev()
-        .find(|etapa| etapa.no_id == execution.no_atual)
-        .map(|etapa| etapa.acting_actors.clone())
+        .find(|step| step.no_id == execution.current_node)
+        .map(|step| step.acting_actors.clone())
         .unwrap_or_default();
-    let data = serde_json::from_str::<Data>(&execution.dados_json).map_err(|error| {
+    let data = serde_json::from_str::<Data>(&execution.data_json).map_err(|error| {
         tracing::error!(error = ?error, "flow execution data does not read");
         ApiError::internal()
     })?;
     let state = EngineState {
         flow_id: ir.flow.id.clone(),
         status: execution.status,
-        no_atual: destination_id(&ir, &execution.no_atual)?,
+        current_node: destination_id(&ir, &execution.current_node)?,
         data,
         actors_who_acted: acting_actors,
         result: execution.result.clone(),
-        motivo: execution.motivo_fim.clone(),
+        reason: execution.end_reason.clone(),
         keys: BTreeMap::new(),
     };
     Ok((ir, evaluator, state))
 }
 
 fn destination_id(ir: &Ir, id: &str) -> Result<Destination, ApiError> {
-    if ir.steps.iter().any(|etapa| etapa.id == id) {
+    if ir.steps.iter().any(|step| step.id == id) {
         return Ok(Destination::Step { id: id.to_owned() });
     }
-    if ir.decisions.iter().any(|decisao| decisao.id == id) {
+    if ir.decisions.iter().any(|decision| decision.id == id) {
         return Ok(Destination::Decision { id: id.to_owned() });
     }
-    if let Some(fim) = ir.ends.iter().find(|fim| fim.id == id) {
+    if let Some(end) = ir.ends.iter().find(|end| end.id == id) {
         return Ok(Destination::End {
-            id: fim.id.clone(),
-            result: fim.result.clone(),
-            ends_service: fim.ends_service,
+            id: end.id.clone(),
+            result: end.result.clone(),
+            ends_service: end.ends_service,
         });
     }
     tracing::error!(no = id, "execution node does not exist in the revision IR");

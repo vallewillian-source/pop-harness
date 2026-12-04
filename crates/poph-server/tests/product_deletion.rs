@@ -47,14 +47,14 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7480;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
         config.validate().expect("valid configuration");
 
         let store = std::sync::Arc::new(Store::open(&config).expect("opens the database"));
-        let estado = ServerState::new(std::sync::Arc::clone(&store), config).expect("server state");
+        let state = ServerState::new(std::sync::Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -62,7 +62,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -116,22 +116,22 @@ impl Scenario {
         }
         let response = request.send().await.expect("HTTP request");
         let status = response.status();
-        let texto = response.text().await.unwrap_or_default();
-        let json = if texto.trim().is_empty() {
+        let text = response.text().await.unwrap_or_default();
+        let json = if text.trim().is_empty() {
             Value::Null
         } else {
-            serde_json::from_str(&texto).unwrap_or(Value::String(texto))
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
         };
         (status, json)
     }
 
-    async fn create_org(&self, nome: &str, slug: &str) -> String {
+    async fn create_org(&self, name: &str, slug: &str) -> String {
         let (status, body) = self
             .send_request(
                 Method::POST,
                 "/admin/v1/orgs",
                 TOKEN_GLOBAL,
-                Some(json!({ "name": nome, "slug": slug })),
+                Some(json!({ "name": name, "slug": slug })),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "create org: {body}");
@@ -151,13 +151,13 @@ impl Scenario {
         body["value"].as_str().expect("token value").to_owned()
     }
 
-    async fn create_product(&self, org_id: &str, nome: &str, cents: i64) -> String {
+    async fn create_product(&self, org_id: &str, name: &str, cents: i64) -> String {
         let (status, category) = self
             .send_request(
                 Method::POST,
                 &format!("/admin/v1/orgs/{org_id}/categories"),
                 TOKEN_GLOBAL,
-                Some(json!({ "name": format!("Cat {nome}") })),
+                Some(json!({ "name": format!("Cat {name}") })),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "criar categoria: {category}");
@@ -167,7 +167,7 @@ impl Scenario {
                 Method::POST,
                 &format!("/admin/v1/orgs/{org_id}/products"),
                 TOKEN_GLOBAL,
-                Some(json!({ "name": nome, "price_cents": cents, "category_id": category_id })),
+                Some(json!({ "name": name, "price_cents": cents, "category_id": category_id })),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "criar produto: {body}");
@@ -189,18 +189,18 @@ impl Scenario {
 
     fn add_to_cart(&self, org_id: &str, agent_id: &str, product_id: &str, quantity: u32) {
         let org: OrgId = org_id.parse().expect("org");
-        let agente: AgentId = agent_id.parse().expect("agente");
+        let agent: AgentId = agent_id.parse().expect("agente");
         let product: ProductId = product_id.parse().expect("product");
-        let conversa = self
+        let conversation = self
             .store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente,
+                    agent_id: agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -208,15 +208,15 @@ impl Scenario {
             .id;
         self.store
             .carts()
-            .add(org, conversa, agente, product, quantity)
+            .add(org, conversation, agent, product, quantity)
             .expect("puts the product in the cart");
     }
 
     fn cart_rows(&self, org_id: &str, agent_id: &str) -> Vec<(Option<String>, String, i64)> {
         let org: OrgId = org_id.parse().expect("org");
-        let agente: AgentId = agent_id.parse().expect("agente");
+        let agent: AgentId = agent_id.parse().expect("agente");
         let mut rows = Vec::new();
-        let conversas = self
+        let conversations = self
             .store
             .conversations()
             .list(
@@ -228,19 +228,19 @@ impl Scenario {
                 },
             )
             .expect("lists conversations");
-        for conversa in conversas {
-            if conversa.agent_id != agente {
+        for conversation in conversations {
+            if conversation.agent_id != agent {
                 continue;
             }
             let summary = self
                 .store
                 .carts()
-                .summary(org, conversa.id)
+                .summary(org, conversation.id)
                 .expect("resumo do carrinho");
             for item in summary.items {
                 rows.push((
                     item.product.map(|p| p.to_string()),
-                    item.nome,
+                    item.name,
                     item.price_unit_cents,
                 ));
             }
@@ -267,9 +267,9 @@ async fn product_in_cart_without_force_answers_409_and_keeps_it() {
     let c = Scenario::new("without-force").await;
     let org = c.create_org("Org Without Force", "org-without-force").await;
     let product = c.create_product(&org, "Pest control", 18000).await;
-    let agente = c.create_agent(&org).await;
-    c.add_to_cart(&org, &agente, &product, 2);
-    c.add_to_cart(&org, &agente, &product, 1);
+    let agent = c.create_agent(&org).await;
+    c.add_to_cart(&org, &agent, &product, 2);
+    c.add_to_cart(&org, &agent, &product, 1);
     let path = format!("/admin/v1/orgs/{org}/products/{product}");
 
     let (status, response) = c
@@ -290,11 +290,11 @@ async fn product_in_cart_without_force_answers_409_and_keeps_it() {
         StatusCode::OK,
         "the product may not disappear without force"
     );
-    let rows = c.cart_rows(&org, &agente);
+    let rows = c.cart_rows(&org, &agent);
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert!(
         rows.iter()
-            .all(|(product_row, nome, _)| product_row.is_some() && nome == "Pest control")
+            .all(|(product_row, name, _)| product_row.is_some() && name == "Pest control")
     );
 }
 
@@ -303,8 +303,8 @@ async fn with_force_deletes_and_item_keeps_stored_price() {
     let c = Scenario::new("with-force").await;
     let org = c.create_org("Org With Force", "org-with-force").await;
     let product = c.create_product(&org, "Technical visit", 18000).await;
-    let agente = c.create_agent(&org).await;
-    c.add_to_cart(&org, &agente, &product, 1);
+    let agent = c.create_agent(&org).await;
+    c.add_to_cart(&org, &agent, &product, 1);
     let path = format!("/admin/v1/orgs/{org}/products/{product}");
 
     let (status, response) = c
@@ -321,11 +321,11 @@ async fn with_force_deletes_and_item_keeps_stored_price() {
     let (status, _) = c.send_request(Method::GET, &path, TOKEN_GLOBAL, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    let rows = c.cart_rows(&org, &agente);
+    let rows = c.cart_rows(&org, &agent);
     assert_eq!(rows.len(), 1, "{rows:?}");
-    let (product_row, nome, price) = &rows[0];
+    let (product_row, name, price) = &rows[0];
     assert!(product_row.is_none(), "{rows:?}");
-    assert_eq!(nome, "product removed from the catalogue");
+    assert_eq!(name, "product removed from the catalogue");
     assert_eq!(*price, 18000);
 }
 

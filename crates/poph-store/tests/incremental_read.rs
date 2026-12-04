@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::migrations::{HARNESS_MIGRATIONS, migrate};
 use poph_store::{
-    Direction, Mensagem, NewAgent, NewConversation, NewMessage, NewOrg, Origin, Role, Store,
+    Direction, Message, NewAgent, NewConversation, NewMessage, NewOrg, Origin, Role, Store,
 };
 use poph_types::{ConversationId, OrgId};
 
@@ -63,8 +63,8 @@ impl Environment {
                 NewConversation {
                     agent_id: self.agent,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some(peer.to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(peer.to_owned()),
                     target_department: None,
                 },
             )
@@ -72,7 +72,7 @@ impl Environment {
             .id
     }
 
-    fn write(&self, conversation: ConversationId, role: Role, texto: &str) -> Mensagem {
+    fn write(&self, conversation: ConversationId, role: Role, text: &str) -> Message {
         let direction = match role {
             Role::User => Direction::Inbound,
             _ => Direction::Outbound,
@@ -85,9 +85,9 @@ impl Environment {
                     conversation_id: conversation,
                     direction,
                     role,
-                    origin: Origin::Agente,
+                    origin: Origin::Agent,
                     author_name: None,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
@@ -122,17 +122,17 @@ fn since_returns_in_ascending_rowid_order() {
     let amb = Environment::new("order");
     let conversation = amb.conversation("5511900000001");
     let texts = ["one", "two", "three", "four", "five"];
-    for (i, texto) in texts.iter().enumerate() {
+    for (i, text) in texts.iter().enumerate() {
         let role = if i % 2 == 0 {
             Role::User
         } else {
             Role::Assistant
         };
-        amb.write(conversation, role, texto);
+        amb.write(conversation, role, text);
     }
 
     let page = amb.store.messages().since(0, 200).expect("since");
-    let read_many: Vec<&str> = page.iter().map(|m| m.texto.as_str()).collect();
+    let read_many: Vec<&str> = page.iter().map(|m| m.text.as_str()).collect();
     assert_eq!(read_many, texts);
     assert!(
         page.windows(2).all(|pair| pair[0].rowid < pair[1].rowid),
@@ -163,11 +163,11 @@ fn paginating_to_the_end_loses_and_repeats_no_row() {
     let read_ids: Vec<_> = read_rows.iter().map(|m| m.id).collect();
     let stored_ids: Vec<_> = stored_many.iter().map(|m| m.id).collect();
     assert_eq!(read_ids, stored_ids, "same sequence, without repetition");
-    let fim = read_rows.last().expect("last").rowid;
+    let end = read_rows.last().expect("last").rowid;
     assert!(
         amb.store
             .messages()
-            .since(fim, 7)
+            .since(end, 7)
             .expect("since")
             .is_empty()
     );
@@ -214,7 +214,7 @@ fn tool_and_system_never_appear_in_read() {
     amb.write(conversation, Role::Tool, "another tool");
 
     let read_rows = amb.read_everything(0, 1);
-    let texts: Vec<&str> = read_rows.iter().map(|m| m.texto.as_str()).collect();
+    let texts: Vec<&str> = read_rows.iter().map(|m| m.text.as_str()).collect();
     assert_eq!(texts, ["hi", "all good"]);
     assert!(
         read_rows
@@ -239,7 +239,7 @@ fn origin_author_and_external_id_arrive_intact() {
                 role: Role::Assistant,
                 origin: Origin::Human,
                 author_name: Some("Ana".to_owned()),
-                texto: "posso ajudar".to_owned(),
+                text: "posso ajudar".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: Some("$event-1".to_owned()),
                 turn_id: None,
@@ -293,8 +293,8 @@ fn read_brings_messages_of_more_than_one_org_with_org_of_each_row() {
             NewConversation {
                 agent_id: agent_other,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some("b".to_owned()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("b".to_owned()),
                 target_department: None,
             },
         )
@@ -309,9 +309,9 @@ fn read_brings_messages_of_more_than_one_org_with_org_of_each_row() {
                 conversation_id: conversation_b,
                 direction: Direction::Inbound,
                 role: Role::User,
-                origin: Origin::Agente,
+                origin: Origin::Agent,
                 author_name: None,
-                texto: "from B".to_owned(),
+                text: "from B".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
@@ -465,7 +465,7 @@ fn migration_0006_over_database_with_data_keeps_rows_and_read_works() {
 
     let store = Store::open_at(&path, &folder.join("rag.db")).expect("abre o store");
     let messages = store.messages().since(0, 10).expect("since");
-    let texts: Vec<&str> = messages.iter().map(|m| m.texto.as_str()).collect();
+    let texts: Vec<&str> = messages.iter().map(|m| m.text.as_str()).collect();
     assert_eq!(texts, ["hi", "all good"]);
     let conversations = store
         .conversations()
@@ -499,8 +499,8 @@ fn conversation_read_plan_uses_index_and_does_not_scan_table() {
             .map(|l| l.expect("row"))
             .collect()
     };
-    let texto = details.join(" | ");
-    assert!(texto.contains("ix_conversations_updated"), "plan: {texto}");
-    assert!(!texto.contains("SCAN conversations"), "plan: {texto}");
-    assert!(!texto.contains("TEMP B-TREE"), "plan: {texto}");
+    let text = details.join(" | ");
+    assert!(text.contains("ix_conversations_updated"), "plan: {text}");
+    assert!(!text.contains("SCAN conversations"), "plan: {text}");
+    assert!(!text.contains("TEMP B-TREE"), "plan: {text}");
 }

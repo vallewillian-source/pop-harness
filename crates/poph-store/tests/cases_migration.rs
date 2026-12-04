@@ -194,7 +194,7 @@ impl DatabaseOld {
         &self
             .conversations
             .iter()
-            .find(|(nome, _, _)| nome == scenario)
+            .find(|(name, _, _)| name == scenario)
             .expect("seeded scenario")
             .1
     }
@@ -209,13 +209,13 @@ impl Drop for DatabaseOld {
 struct CaseStored {
     id: String,
     status: String,
-    aberta_em: i64,
-    fechada_em: Option<i64>,
-    fechada_por: Option<String>,
-    fechada_motivo: Option<String>,
+    opened_at: i64,
+    closed_at: Option<i64>,
+    closed_by: Option<String>,
+    closed_reason: Option<String>,
     agent_id: String,
-    canal: String,
-    peer_externo: Option<String>,
+    channel: String,
+    external_peer: Option<String>,
     version: i64,
 }
 
@@ -229,13 +229,13 @@ fn case_of_conversation(conn: &Connection, conversation: &str) -> CaseStored {
             Ok(CaseStored {
                 id: row.get(0)?,
                 status: row.get(1)?,
-                aberta_em: row.get(2)?,
-                fechada_em: row.get(3)?,
-                fechada_por: row.get(4)?,
-                fechada_motivo: row.get(5)?,
+                opened_at: row.get(2)?,
+                closed_at: row.get(3)?,
+                closed_by: row.get(4)?,
+                closed_reason: row.get(5)?,
                 agent_id: row.get(6)?,
-                canal: row.get(7)?,
-                peer_externo: row.get(8)?,
+                channel: row.get(7)?,
+                external_peer: row.get(8)?,
                 version: row.get(9)?,
             })
         },
@@ -291,7 +291,7 @@ fn migration_creates_two_tables_with_combined_indexes() {
         "case_id",
         "execution_id",
         "seq",
-        "tipo",
+        "kind",
         "actor_kind",
         "actor_ref",
         "payload_json",
@@ -371,12 +371,12 @@ fn backfill_creates_exactly_one_case_per_conversation() {
             "{scenario} should stay open"
         );
         assert_eq!(
-            case.aberta_em, created_at,
+            case.opened_at, created_at,
             "{scenario}: opened_at is the conversation creation"
         );
-        assert_eq!(case.fechada_em, None, "{scenario} cannot have a closing");
-        assert_eq!(case.fechada_por, None);
-        assert_eq!(case.canal, "whatsapp");
+        assert_eq!(case.closed_at, None, "{scenario} cannot have a closing");
+        assert_eq!(case.closed_by, None);
+        assert_eq!(case.channel, "whatsapp");
         assert_eq!(case.version, 1);
         assert!(
             !case.agent_id.is_empty(),
@@ -392,30 +392,30 @@ fn backfill_creates_exactly_one_case_per_conversation() {
             "{scenario} should stay closed"
         );
         assert_eq!(
-            case.fechada_por.as_deref(),
+            case.closed_by.as_deref(),
             Some(ClosedBy::Migration.as_text())
         );
         assert_eq!(
-            case.fechada_em,
+            case.closed_at,
             Some(if scenario == "closed" { 3_900 } else { 4_050 }),
             "closed_at is the last known instant of the conversation"
         );
         assert!(
-            case.fechada_motivo
+            case.closed_reason
                 .as_deref()
-                .is_some_and(|motivo| !motivo.is_empty()),
+                .is_some_and(|reason| !reason.is_empty()),
             "{scenario} closed without a reason"
         );
     }
 
     assert_eq!(
         case_of_conversation(&conn, database.id("open"))
-            .peer_externo
+            .external_peer
             .as_deref(),
         Some("5521900000001")
     );
     assert_eq!(
-        case_of_conversation(&conn, database.id("closed-without-message")).peer_externo,
+        case_of_conversation(&conn, database.id("closed-without-message")).external_peer,
         None
     );
 
@@ -519,7 +519,7 @@ fn database_refuses_case_with_incoherent_status_and_closing() {
         })
         .expect("org of the seeded conversation");
 
-    let inserir = |status: &str, fechada_em: Option<i64>, fechada_por: Option<&str>| {
+    let inserir = |status: &str, closed_at: Option<i64>, closed_by: Option<&str>| {
         conn.execute(
             "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, status, opened_at,
                                  closed_at, closed_by)
@@ -528,14 +528,14 @@ fn database_refuses_case_with_incoherent_status_and_closing() {
                 uuid::Uuid::now_v7().to_string(),
                 org,
                 status,
-                fechada_em,
-                fechada_por
+                closed_at,
+                closed_by
             ],
         )
     };
 
     assert!(
-        inserir("closed", None, Some("agente")).is_err(),
+        inserir("closed", None, Some("agent")).is_err(),
         "closed without a closing instant"
     );
     assert!(
@@ -543,7 +543,7 @@ fn database_refuses_case_with_incoherent_status_and_closing() {
         "closed without a closing author"
     );
     assert!(
-        inserir("open", Some(10), Some("agente")).is_err(),
+        inserir("open", Some(10), Some("agent")).is_err(),
         "open with a closing"
     );
     assert!(
@@ -555,7 +555,7 @@ fn database_refuses_case_with_incoherent_status_and_closing() {
         "author outside the list"
     );
     assert!(
-        inserir("closed", Some(10), Some("migracao")).is_ok(),
+        inserir("closed", Some(10), Some("migration")).is_ok(),
         "the coherent pair is accepted"
     );
 }
@@ -572,19 +572,19 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
         })
         .expect("org of the seeded conversation");
 
-    let evento = |case: &str, seq: i64, tipo: &str, actor: &str, chave: Option<&str>| {
+    let event = |case: &str, seq: i64, kind: &str, actor: &str, key: Option<&str>| {
         conn.execute(
             "INSERT INTO case_events
-                (id, org_id, case_id, seq, tipo, actor_kind, idempotency_key, created_at)
+                (id, org_id, case_id, seq, kind, actor_kind, idempotency_key, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
             rusqlite::params![
                 uuid::Uuid::now_v7().to_string(),
                 org,
                 case,
                 seq,
-                tipo,
+                kind,
                 actor,
-                chave
+                key
             ],
         )
     };
@@ -593,39 +593,39 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
     let case = case_of_conversation(&conn, &case).id;
 
     let mut seq = 1;
-    for tipo in RecordEventKind::ALL {
+    for kind in RecordEventKind::ALL {
         for actor in EventActor::ALL {
-            evento(&case, seq, tipo.as_text(), actor.as_text(), None)
-                .unwrap_or_else(|error| panic!("{tipo}/{actor} refused by the database: {error}"));
+            event(&case, seq, kind.as_text(), actor.as_text(), None)
+                .unwrap_or_else(|error| panic!("{kind}/{actor} refused by the database: {error}"));
             seq += 1;
         }
     }
     assert!(
-        evento(&case, seq, "invented_kind", "sistema", None).is_err(),
+        event(&case, seq, "invented_kind", "system", None).is_err(),
         "kind outside the list must be refused"
     );
     assert!(
-        evento(&case, seq + 1, "ficha_aberta", "operator", None).is_err(),
+        event(&case, seq + 1, "case_opened", "operator", None).is_err(),
         "actor outside the list must be refused"
     );
     assert!(
-        evento(&case, seq + 2, "ficha_aberta", "customer", None).is_err(),
+        event(&case, seq + 2, "case_opened", "customer", None).is_err(),
         "the customer does not sign a case event"
     );
 
     let repeated_value = seq - 1;
     assert!(
-        evento(&case, repeated_value, "ficha_aberta", "sistema", None).is_err(),
+        event(&case, repeated_value, "case_opened", "system", None).is_err(),
         "a repeated seq in the same case must be refused"
     );
 
-    assert!(evento(&case, seq + 10, "ficha_aberta", "sistema", Some("k1")).is_ok());
+    assert!(event(&case, seq + 10, "case_opened", "system", Some("k1")).is_ok());
     assert!(
-        evento(&case, seq + 11, "ficha_aberta", "sistema", Some("k1")).is_err(),
+        event(&case, seq + 11, "case_opened", "system", Some("k1")).is_err(),
         "a repeated idempotency key must be refused"
     );
-    assert!(evento(&case, seq + 12, "ficha_aberta", "sistema", None).is_ok());
-    assert!(evento(&case, seq + 13, "ficha_aberta", "sistema", None).is_ok());
+    assert!(event(&case, seq + 12, "case_opened", "system", None).is_ok());
+    assert!(event(&case, seq + 13, "case_opened", "system", None).is_ok());
 
     let other_org: String = conn
         .query_row(
@@ -636,8 +636,8 @@ fn database_refuses_event_with_text_outside_list_and_across_orgs() {
         .expect("second org");
     let error = conn
         .execute(
-            "INSERT INTO case_events (id, org_id, case_id, seq, tipo, actor_kind, created_at)
-             VALUES (?1, ?2, ?3, 9000, 'ficha_aberta', 'sistema', 1)",
+            "INSERT INTO case_events (id, org_id, case_id, seq, kind, actor_kind, created_at)
+             VALUES (?1, ?2, ?3, 9000, 'case_opened', 'system', 1)",
             rusqlite::params![uuid::Uuid::now_v7().to_string(), other_org, case],
         )
         .expect_err("an event crossing orgs must be refused by the database");
@@ -655,8 +655,8 @@ fn events_survive_case_and_disappear_with_it() {
     let conn = connection(&database.harness());
     let case = case_of_conversation(&conn, database.id("open"));
     conn.execute(
-        "INSERT INTO case_events (id, org_id, case_id, seq, tipo, actor_kind, created_at)
-         SELECT ?1, org_id, id, 1, 'ficha_aberta', 'sistema', 1 FROM cases WHERE id = ?2",
+        "INSERT INTO case_events (id, org_id, case_id, seq, kind, actor_kind, created_at)
+         SELECT ?1, org_id, id, 1, 'case_opened', 'system', 1 FROM cases WHERE id = ?2",
         rusqlite::params![uuid::Uuid::now_v7().to_string(), case.id],
     )
     .expect("event");

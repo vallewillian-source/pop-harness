@@ -118,8 +118,8 @@ async fn kill_9_on_the_plugin_does_not_drop_the_supervisor_and_the_message_comes
         .await;
     let messages = scenario.messages();
     assert_eq!(messages.len(), 2, "{messages:#?}");
-    assert_eq!(messages[0].texto, "erofeb");
-    assert_eq!(messages[1].texto, "hsarc eht retfa");
+    assert_eq!(messages[0].text, "erofeb");
+    assert_eq!(messages[1].text, "hsarc eht retfa");
     assert_eq!(scenario.inbox.counters().duplicated, 0);
 
     let health = scenario.channel.health().await.expect("check the health");

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::str::FromStr;
 
-use poph_store::{Fluxo, Page, Status, Store, StoreError};
+use poph_store::{Flow, Page, Status, Store, StoreError};
 use poph_types::{AgentId, DomainError, FlowId, HarnessConfig, OrgId};
 use serde_json::Value;
 
@@ -26,9 +26,9 @@ pub fn open_store(
 ) -> Result<Store, String> {
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
-    let configuracao = config::load(file.as_deref(), environment)
+    let configuration = config::load(file.as_deref(), environment)
         .map_err(|error| format!("invalid configuration: {error}"))?;
-    Store::open(&configuracao).map_err(|error| format!("could not open the database: {error}"))
+    Store::open(&configuration).map_err(|error| format!("could not open the database: {error}"))
 }
 
 pub fn open_with_configuration(
@@ -37,40 +37,40 @@ pub fn open_with_configuration(
 ) -> Result<(Store, HarnessConfig), String> {
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
-    let configuracao = config::load(file.as_deref(), environment)
+    let configuration = config::load(file.as_deref(), environment)
         .map_err(|error| format!("invalid configuration: {error}"))?;
-    let store = Store::open(&configuracao)
+    let store = Store::open(&configuration)
         .map_err(|error| format!("could not open the database: {error}"))?;
-    Ok((store, configuracao))
+    Ok((store, configuration))
 }
 
-pub fn resolve_agent(store: &Store, org: OrgId, texto: &str) -> Result<poph_store::Agente, String> {
-    let found = if uuid::Uuid::parse_str(texto).is_ok() {
-        let id: AgentId = parse_id(texto)?;
+pub fn resolve_agent(store: &Store, org: OrgId, text: &str) -> Result<poph_store::Agent, String> {
+    let found = if uuid::Uuid::parse_str(text).is_ok() {
+        let id: AgentId = parse_id(text)?;
         store.agents().get(org, id)
     } else {
-        store.agents().by_slug(org, texto)
+        store.agents().by_slug(org, text)
     };
     found.map_err(|error| {
         if error.is_not_found() {
-            format!("no agent `{texto}` in this org")
+            format!("no agent `{text}` in this org")
         } else {
             describe(&error)
         }
     })
 }
 
-pub fn resolve_flow(store: &Store, org: OrgId, texto: &str) -> Result<Fluxo, String> {
-    let found = if uuid::Uuid::parse_str(texto).is_ok() {
-        let id: FlowId = parse_id(texto)?;
+pub fn resolve_flow(store: &Store, org: OrgId, text: &str) -> Result<Flow, String> {
+    let found = if uuid::Uuid::parse_str(text).is_ok() {
+        let id: FlowId = parse_id(text)?;
         store.flows().get(org, id).map(Some)
     } else {
-        store.flows().by_slug(org, texto)
+        store.flows().by_slug(org, text)
     };
     match found {
-        Ok(Some(fluxo)) => Ok(fluxo),
-        Ok(None) => Err(format!("no flow `{texto}` in this org")),
-        Err(error) if error.is_not_found() => Err(format!("no flow `{texto}` in this org")),
+        Ok(Some(flow)) => Ok(flow),
+        Ok(None) => Err(format!("no flow `{text}` in this org")),
+        Err(error) if error.is_not_found() => Err(format!("no flow `{text}` in this org")),
         Err(error) => Err(describe(&error)),
     }
 }
@@ -79,7 +79,7 @@ pub fn parse_page(limit: u32, cursor: Option<&str>) -> Result<Page, String> {
     let mut page = validate_limit(limit)?;
     page.after = match cursor {
         None | Some("") => None,
-        Some(texto) => Some(uuid::Uuid::parse_str(texto).map_err(|_| {
+        Some(text) => Some(uuid::Uuid::parse_str(text).map_err(|_| {
             "invalid cursor: use the `next_cursor` of the previous page".to_owned()
         })?),
     };
@@ -93,33 +93,33 @@ pub fn open_with_org(
     org: Option<&str>,
 ) -> Result<(Store, OrgId), String> {
     require_offline(offline)?;
-    let texto = org.ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())?;
+    let text = org.ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())?;
     let store = open_store(flag, environment)?;
-    let id = resolve_org(&store, texto)?;
+    let id = resolve_org(&store, text)?;
     Ok((store, id))
 }
 
-pub fn resolve_org(store: &Store, texto: &str) -> Result<OrgId, String> {
-    if uuid::Uuid::parse_str(texto).is_ok() {
-        let id: OrgId = parse_id(texto)?;
+pub fn resolve_org(store: &Store, text: &str) -> Result<OrgId, String> {
+    if uuid::Uuid::parse_str(text).is_ok() {
+        let id: OrgId = parse_id(text)?;
         return match store.orgs().get(id) {
             Ok(org) => Ok(org.id),
-            Err(error) if error.is_not_found() => Err(format!("no org with id `{texto}`")),
+            Err(error) if error.is_not_found() => Err(format!("no org with id `{text}`")),
             Err(error) => Err(describe(&error)),
         };
     }
-    match store.orgs().by_slug(texto) {
+    match store.orgs().by_slug(text) {
         Ok(org) => Ok(org.id),
-        Err(error) if error.is_not_found() => Err(format!("no org with slug `{texto}`")),
+        Err(error) if error.is_not_found() => Err(format!("no org with slug `{text}`")),
         Err(error) => Err(describe(&error)),
     }
 }
 
-pub fn parse_id<T>(texto: &str) -> Result<T, String>
+pub fn parse_id<T>(text: &str) -> Result<T, String>
 where
     T: FromStr<Err = DomainError>,
 {
-    texto.parse::<T>().map_err(|error| error.to_string())
+    text.parse::<T>().map_err(|error| error.to_string())
 }
 
 pub fn describe(error: &StoreError) -> String {
@@ -142,8 +142,8 @@ pub fn describe(error: &StoreError) -> String {
     }
 }
 
-pub fn parse_status(texto: &str) -> Result<Status, String> {
-    match texto {
+pub fn parse_status(text: &str) -> Result<Status, String> {
+    match text {
         "active" => Ok(Status::Active),
         "inactive" => Ok(Status::Inactive),
         "archived" => Ok(Status::Archived),
@@ -161,13 +161,13 @@ pub fn status_label(status: Status) -> &'static str {
     }
 }
 
-pub fn validate_text(campo: &str, value: &str, max: usize) -> Result<String, String> {
+pub fn validate_text(field: &str, value: &str, max: usize) -> Result<String, String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err(format!("{campo} cannot be empty"));
+        return Err(format!("{field} cannot be empty"));
     }
     if trimmed.chars().count() > max {
-        return Err(format!("{campo} is longer than {max} characters"));
+        return Err(format!("{field} is longer than {max} characters"));
     }
     Ok(trimmed.to_owned())
 }
@@ -181,13 +181,13 @@ pub fn validate_limit(limit: u32) -> Result<Page, String> {
 }
 
 pub fn count_all<T>(
-    mut listar: impl FnMut(Page) -> Result<Vec<T>, StoreError>,
+    mut list: impl FnMut(Page) -> Result<Vec<T>, StoreError>,
     id_of: impl Fn(&T) -> uuid::Uuid,
 ) -> Result<usize, String> {
     let mut total = 0;
     let mut after = None;
     loop {
-        let batch = listar(Page { after, limit: 200 }).map_err(|error| describe(&error))?;
+        let batch = list(Page { after, limit: 200 }).map_err(|error| describe(&error))?;
         total += batch.len();
         if batch.len() < 200 {
             return Ok(total);
@@ -196,15 +196,15 @@ pub fn count_all<T>(
     }
 }
 
-pub fn validate_config_json(texto: &str) -> Result<String, String> {
-    match serde_json::from_str::<Value>(texto) {
-        Ok(value) if value.is_object() => Ok(texto.to_owned()),
+pub fn validate_config_json(text: &str) -> Result<String, String> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(value) if value.is_object() => Ok(text.to_owned()),
         _ => Err("--config-json must be a JSON object, for example {}".to_owned()),
     }
 }
 
-pub fn json_from_text(texto: &str) -> Value {
-    serde_json::from_str::<Value>(texto).unwrap_or_else(|_| serde_json::json!({}))
+pub fn json_from_text(text: &str) -> Value {
+    serde_json::from_str::<Value>(text).unwrap_or_else(|_| serde_json::json!({}))
 }
 
 pub fn print_json(value: &Value) {
@@ -214,8 +214,8 @@ pub fn print_json(value: &Value) {
     );
 }
 
-pub fn failure(mensagem: impl AsRef<str>) -> ExitCode {
-    eprintln!("{}", mensagem.as_ref());
+pub fn failure(message: impl AsRef<str>) -> ExitCode {
+    eprintln!("{}", message.as_ref());
     ExitCode::from(1)
 }
 
@@ -276,8 +276,8 @@ mod tests {
             expected: 2,
             current: 5,
         });
-        let texto = describe(&error);
-        assert!(texto.contains("sent version 2"), "{texto}");
-        assert!(texto.contains("version 5"), "{texto}");
+        let text = describe(&error);
+        assert!(text.contains("sent version 2"), "{text}");
+        assert!(text.contains("version 5"), "{text}");
     }
 }

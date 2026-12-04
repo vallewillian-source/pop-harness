@@ -11,6 +11,6 @@ Options:
       --department <ID>      Department of the space (org UUID v7 id). Without it, lists the org spaces
       --org <ORG>            Context org (UUID v7 id or slug). Required by the commands that touch org data
       --space <ID_OR_ALIAS>  Space that already exists in Element: id `!…` or alias `#…`. Without it, the module creates the department space under its own alias. Only valid together with `--department`
-      --json                 JSON output (stable format, `versao_relatorio` = 1)
+      --json                 JSON output (stable format, `report_version` = 1)
       --offline              Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
   -h, --help                 Print help

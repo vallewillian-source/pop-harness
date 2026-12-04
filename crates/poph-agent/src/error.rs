@@ -1,7 +1,7 @@
 use poph_types::DomainError;
 use thiserror::Error;
 
-pub type Resultado<T> = Result<T, AgentError>;
+pub type TransitionOutcome<T> = Result<T, AgentError>;
 
 #[derive(Debug, Error)]
 #[non_exhaustive]
@@ -29,8 +29,8 @@ pub enum AgentError {
     #[error("org quota of {limit} messages per minute exhausted: try again in {wait_ms} ms")]
     CotaExhausted { limit: u32, wait_ms: u64 },
 
-    #[error("invalid input event: {motivo}")]
-    EventInvalid { motivo: String },
+    #[error("invalid input event: {reason}")]
+    EventInvalid { reason: String },
 
     #[error("knowledge base search: {0}")]
     Rag(#[from] poph_rag::RagError),

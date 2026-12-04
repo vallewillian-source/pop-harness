@@ -4,7 +4,7 @@ use poph_types::{ConversationId, DepartmentId, DomainError, MessageId, OrgId, Ou
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::ConversationStatus;
 use crate::repos::{LIMIT_NAME_CLIENT, column_id, column_u32, column_u64};
 
@@ -102,7 +102,7 @@ pub struct RoomMatrix {
 pub struct SpaceMatrix {
     pub id: uuid::Uuid,
     pub org_id: OrgId,
-    pub departamento: DepartmentId,
+    pub department: DepartmentId,
     pub room_id: String,
     pub alias: String,
     pub origin: SpaceOrigin,
@@ -143,7 +143,7 @@ pub struct FailureMatrix {
     pub id: uuid::Uuid,
     pub org_id: OrgId,
     pub message_id: MessageId,
-    pub motivo: String,
+    pub reason: String,
     pub attempts: u32,
     pub created_at: i64,
     pub updated_at: i64,
@@ -156,7 +156,7 @@ pub const LIMIT_FAILURES: u32 = 200;
 pub struct Matrix<'a>(pub(crate) &'a Store);
 
 impl Matrix<'_> {
-    pub fn enable(&self, org: OrgId) -> Resultado<StateMatrixOrg> {
+    pub fn enable(&self, org: OrgId) -> TransitionOutcome<StateMatrixOrg> {
         let now = self.0.now();
         let text_org = org.to_string();
         self.0.write(move |conn| {
@@ -176,7 +176,7 @@ impl Matrix<'_> {
         self.state(org)
     }
 
-    pub fn disable(&self, org: OrgId) -> Resultado<StateMatrixOrg> {
+    pub fn disable(&self, org: OrgId) -> TransitionOutcome<StateMatrixOrg> {
         let now = self.0.now();
         let text_org = org.to_string();
         self.0.write(move |conn| {
@@ -195,7 +195,7 @@ impl Matrix<'_> {
         self.state(org)
     }
 
-    pub fn state(&self, org: OrgId) -> Resultado<StateMatrixOrg> {
+    pub fn state(&self, org: OrgId) -> TransitionOutcome<StateMatrixOrg> {
         let text_org = org.to_string();
         let located = self.0.read(move |conn| {
             conn.query_row(
@@ -209,7 +209,7 @@ impl Matrix<'_> {
         Ok(located.unwrap_or_else(|| StateMatrixOrg::switched_off(org)))
     }
 
-    pub fn linked_orgs(&self) -> Resultado<Vec<StateMatrixOrg>> {
+    pub fn linked_orgs(&self) -> TransitionOutcome<Vec<StateMatrixOrg>> {
         self.0.read(|conn| {
             let mut statement = conn.prepare(
                 "SELECT org_id, enabled, enabled_at, updated_at FROM matrix_orgs
@@ -230,7 +230,7 @@ impl Matrix<'_> {
         conversation: ConversationId,
         room_id: &str,
         space: Option<&str>,
-    ) -> Resultado<RoomMatrix> {
+    ) -> TransitionOutcome<RoomMatrix> {
         require_text("room", "room_id", room_id, 255)?;
         if let Some(space) = space {
             require_text("space", "space_room_id", space, 255)?;
@@ -273,7 +273,7 @@ impl Matrix<'_> {
         &self,
         org: OrgId,
         conversation: ConversationId,
-    ) -> Resultado<RoomMatrix> {
+    ) -> TransitionOutcome<RoomMatrix> {
         self.mark_room_ready_with_name(org, conversation, None)
     }
 
@@ -282,24 +282,24 @@ impl Matrix<'_> {
         org: OrgId,
         conversation: ConversationId,
         name_mirrored: Option<&str>,
-    ) -> Resultado<RoomMatrix> {
-        if let Some(nome) = name_mirrored {
+    ) -> TransitionOutcome<RoomMatrix> {
+        if let Some(name) = name_mirrored {
             require_text(
                 "client name",
                 "client_name_mirrored",
-                nome,
+                name,
                 LIMIT_NAME_CLIENT,
             )?;
         }
         let now = self.0.now();
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
-        let nome = name_mirrored.map(str::to_owned);
+        let name = name_mirrored.map(str::to_owned);
         let stored = self.0.write(move |conn| {
             conn.execute(
                 "UPDATE matrix_rooms SET state = 'ready', client_name_mirrored = ?3, updated_at = ?4
                   WHERE org_id = ?1 AND conversation_id = ?2 AND state = 'creating'",
-                params![text_org, text_conversation, nome, now],
+                params![text_org, text_conversation, name, now],
             )
             .map_err(|error| StoreError::from_write("room", error))?;
             room_at(conn, &text_org, &text_conversation)
@@ -311,23 +311,23 @@ impl Matrix<'_> {
         &self,
         org: OrgId,
         conversation: ConversationId,
-        nome: &str,
-    ) -> Resultado<RoomMatrix> {
+        name: &str,
+    ) -> TransitionOutcome<RoomMatrix> {
         require_text(
             "client name",
             "client_name_mirrored",
-            nome,
+            name,
             LIMIT_NAME_CLIENT,
         )?;
         let now = self.0.now();
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
-        let nome = nome.to_owned();
+        let name = name.to_owned();
         let stored = self.0.write(move |conn| {
             conn.execute(
                 "UPDATE matrix_rooms SET client_name_mirrored = ?3, updated_at = ?4
                   WHERE org_id = ?1 AND conversation_id = ?2 AND client_name_mirrored IS NOT ?3",
-                params![text_org, text_conversation, nome, now],
+                params![text_org, text_conversation, name, now],
             )
             .map_err(|error| StoreError::from_write("room name", error))?;
             room_at(conn, &text_org, &text_conversation)
@@ -335,7 +335,11 @@ impl Matrix<'_> {
         stored.ok_or_else(|| room_missing(&conversation.to_string()))
     }
 
-    pub fn room(&self, org: OrgId, conversation: ConversationId) -> Resultado<Option<RoomMatrix>> {
+    pub fn room(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+    ) -> TransitionOutcome<Option<RoomMatrix>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         self.0
@@ -346,7 +350,7 @@ impl Matrix<'_> {
         &self,
         org: OrgId,
         conversations: &[ConversationId],
-    ) -> Resultado<HashMap<ConversationId, String>> {
+    ) -> TransitionOutcome<HashMap<ConversationId, String>> {
         if conversations.is_empty() {
             return Ok(HashMap::new());
         }
@@ -379,7 +383,11 @@ impl Matrix<'_> {
         })
     }
 
-    pub fn room_by_room_id(&self, org: OrgId, room_id: &str) -> Resultado<Option<RoomMatrix>> {
+    pub fn room_by_room_id(
+        &self,
+        org: OrgId,
+        room_id: &str,
+    ) -> TransitionOutcome<Option<RoomMatrix>> {
         let text_org = org.to_string();
         let room = room_id.to_owned();
         self.0.read(move |conn| {
@@ -400,7 +408,7 @@ impl Matrix<'_> {
         org: OrgId,
         conversation: ConversationId,
         status: ConversationStatus,
-    ) -> Resultado<RoomMatrix> {
+    ) -> TransitionOutcome<RoomMatrix> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
@@ -421,7 +429,7 @@ impl Matrix<'_> {
         org: OrgId,
         conversation: ConversationId,
         space: Option<&str>,
-    ) -> Resultado<RoomMatrix> {
+    ) -> TransitionOutcome<RoomMatrix> {
         if let Some(space) = space {
             require_text("space", "space_room_id", space, 255)?;
         }
@@ -444,16 +452,16 @@ impl Matrix<'_> {
     pub fn ensure_space(
         &self,
         org: OrgId,
-        departamento: DepartmentId,
+        department: DepartmentId,
         room_id: &str,
         alias: &str,
         origin: SpaceOrigin,
-    ) -> Resultado<SpaceMatrix> {
+    ) -> TransitionOutcome<SpaceMatrix> {
         require_text("space", "space_room_id", room_id, 255)?;
         require_text("space", "alias", alias, 255)?;
         let now = self.0.now();
         let text_org = org.to_string();
-        let text_department = departamento.to_string();
+        let text_department = department.to_string();
         let room = room_id.to_owned();
         let alias = alias.to_owned();
         let recorded = self.0.write(move |conn| {
@@ -494,19 +502,23 @@ impl Matrix<'_> {
         recorded.ok_or_else(|| {
             StoreError::Domain(DomainError::NotFound {
                 entity: "Matrix space",
-                id: departamento.to_string(),
+                id: department.to_string(),
             })
         })
     }
 
-    pub fn space(&self, org: OrgId, departamento: DepartmentId) -> Resultado<Option<SpaceMatrix>> {
+    pub fn space(
+        &self,
+        org: OrgId,
+        department: DepartmentId,
+    ) -> TransitionOutcome<Option<SpaceMatrix>> {
         let text_org = org.to_string();
-        let text_department = departamento.to_string();
+        let text_department = department.to_string();
         self.0
             .read(move |conn| space_at(conn, &text_org, &text_department))
     }
 
-    pub fn list_spaces(&self, org: OrgId) -> Resultado<Vec<SpaceMatrix>> {
+    pub fn list_spaces(&self, org: OrgId) -> TransitionOutcome<Vec<SpaceMatrix>> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
@@ -524,11 +536,11 @@ impl Matrix<'_> {
     pub fn disable_space(
         &self,
         org: OrgId,
-        departamento: DepartmentId,
-    ) -> Resultado<SpaceDisabled> {
+        department: DepartmentId,
+    ) -> TransitionOutcome<SpaceDisabled> {
         let now = self.0.now();
         let text_org = org.to_string();
-        let text_department = departamento.to_string();
+        let text_department = department.to_string();
         self.0.write(move |conn| {
             let recorded: Option<String> = conn
                 .query_row(
@@ -561,7 +573,7 @@ impl Matrix<'_> {
         })
     }
 
-    pub fn read_cursors(&self, org: OrgId) -> Resultado<CursorsMatrix> {
+    pub fn read_cursors(&self, org: OrgId) -> TransitionOutcome<CursorsMatrix> {
         let text_org = org.to_string();
         let located = self.0.read(move |conn| cursors_at(conn, &text_org))?;
         Ok(located.unwrap_or_else(|| CursorsMatrix {
@@ -574,7 +586,7 @@ impl Matrix<'_> {
         }))
     }
 
-    pub fn delay_of_messages(&self, org: OrgId, cursor: u64) -> Resultado<DelayMatrix> {
+    pub fn delay_of_messages(&self, org: OrgId, cursor: u64) -> TransitionOutcome<DelayMatrix> {
         let text_org = org.to_string();
         let cursor = i64::try_from(cursor).unwrap_or(i64::MAX);
         self.0.read(move |conn| {
@@ -593,7 +605,7 @@ impl Matrix<'_> {
         })
     }
 
-    pub fn advance_messages(&self, org: OrgId, rowid: u64) -> Resultado<CursorsMatrix> {
+    pub fn advance_messages(&self, org: OrgId, rowid: u64) -> TransitionOutcome<CursorsMatrix> {
         if rowid > i64::MAX as u64 {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "messages_cursor",
@@ -624,8 +636,8 @@ impl Matrix<'_> {
         &self,
         org: OrgId,
         rowid: u64,
-        mensagem: &str,
-    ) -> Resultado<CursorsMatrix> {
+        message: &str,
+    ) -> TransitionOutcome<CursorsMatrix> {
         if rowid > i64::MAX as u64 {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "messages_cursor",
@@ -635,7 +647,7 @@ impl Matrix<'_> {
         let now = self.0.now();
         let text_org = org.to_string();
         let cursor = rowid as i64;
-        let id = mensagem.to_owned();
+        let id = message.to_owned();
         self.0.write(move |conn| {
             conn.execute(
                 "INSERT INTO matrix_state (org_id, messages_cursor, messages_cursor_id, updated_at)
@@ -658,8 +670,8 @@ impl Matrix<'_> {
         &self,
         org: OrgId,
         rowid: u64,
-        mensagem: &str,
-    ) -> Resultado<CursorsMatrix> {
+        message: &str,
+    ) -> TransitionOutcome<CursorsMatrix> {
         if rowid > i64::MAX as u64 {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "messages_cursor",
@@ -669,7 +681,7 @@ impl Matrix<'_> {
         let now = self.0.now();
         let text_org = org.to_string();
         let cursor = rowid as i64;
-        let id = mensagem.to_owned();
+        let id = message.to_owned();
         self.0.write(move |conn| {
             conn.execute(
                 "INSERT INTO matrix_state (org_id, messages_cursor, messages_cursor_id, updated_at)
@@ -692,7 +704,7 @@ impl Matrix<'_> {
         org: OrgId,
         updated_at: i64,
         id: &str,
-    ) -> Resultado<CursorsMatrix> {
+    ) -> TransitionOutcome<CursorsMatrix> {
         if updated_at < 0 {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "conversations_cursor_at",
@@ -726,15 +738,15 @@ impl Matrix<'_> {
     pub fn register_failure(
         &self,
         org: OrgId,
-        mensagem: MessageId,
-        motivo: &str,
+        message: MessageId,
+        reason: &str,
         attempts: u32,
-    ) -> Resultado<FailureMatrix> {
-        require_text("reason", "reason", motivo, LIMIT_REASON_FAILURE)?;
+    ) -> TransitionOutcome<FailureMatrix> {
+        require_text("reason", "reason", reason, LIMIT_REASON_FAILURE)?;
         let now = self.0.now();
         let text_org = org.to_string();
-        let text_message = mensagem.to_string();
-        let code = motivo.to_owned();
+        let text_message = message.to_string();
+        let code = reason.to_owned();
         let attempts = i64::from(attempts.max(1));
         let stored = self.0.write(move |conn| {
             conn.execute(
@@ -760,12 +772,12 @@ impl Matrix<'_> {
         stored.ok_or_else(|| {
             StoreError::Domain(DomainError::NotFound {
                 entity: "Matrix failure",
-                id: mensagem.to_string(),
+                id: message.to_string(),
             })
         })
     }
 
-    pub fn count_failures(&self, org: OrgId) -> Resultado<u64> {
+    pub fn count_failures(&self, org: OrgId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
             conn.query_row(
@@ -777,7 +789,7 @@ impl Matrix<'_> {
         })
     }
 
-    pub fn list_failures(&self, org: OrgId, limit: u32) -> Resultado<Vec<FailureMatrix>> {
+    pub fn list_failures(&self, org: OrgId, limit: u32) -> TransitionOutcome<Vec<FailureMatrix>> {
         let text_org = org.to_string();
         let limit = i64::from(limit.clamp(1, LIMIT_FAILURES));
         self.0.read(move |conn| {
@@ -794,9 +806,9 @@ impl Matrix<'_> {
         })
     }
 
-    pub fn remove_failure(&self, org: OrgId, mensagem: MessageId) -> Resultado<bool> {
+    pub fn remove_failure(&self, org: OrgId, message: MessageId) -> TransitionOutcome<bool> {
         let text_org = org.to_string();
-        let text_message = mensagem.to_string();
+        let text_message = message.to_string();
         let deleted = self.0.write(move |conn| {
             conn.execute(
                 "DELETE FROM matrix_failures WHERE org_id = ?1 AND message_id = ?2",
@@ -815,8 +827,8 @@ const COLUMNS_SPACE: &str =
 const COLUMNS_FAILURE: &str = "id, org_id, message_id, reason, attempts, created_at, updated_at";
 
 fn column_uuid(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<uuid::Uuid> {
-    let texto: String = row.get(index)?;
-    texto.parse().map_err(|error: uuid::Error| {
+    let text: String = row.get(index)?;
+    text.parse().map_err(|error: uuid::Error| {
         rusqlite::Error::FromSqlConversionFailure(
             index,
             rusqlite::types::Type::Text,
@@ -837,7 +849,7 @@ fn org_state_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StateMatrixOrg> {
 fn room_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RoomMatrix> {
     let last_status: Option<String> = row.get(4)?;
     let last_status = match last_status {
-        Some(texto) => Some(ConversationStatus::from_text(&texto).map_err(|error| {
+        Some(text) => Some(ConversationStatus::from_text(&text).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(
                 4,
                 rusqlite::types::Type::Text,
@@ -863,7 +875,7 @@ fn space_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SpaceMatrix> {
     Ok(SpaceMatrix {
         id: column_uuid(row, 0)?,
         org_id: column_id(row, 1)?,
-        departamento: column_id(row, 2)?,
+        department: column_id(row, 2)?,
         room_id: row.get(3)?,
         alias: row.get(4)?,
         origin: SpaceOrigin::from_text(&row.get::<_, String>(5)?)?,
@@ -877,7 +889,7 @@ fn failure_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FailureMatrix> {
         id: column_uuid(row, 0)?,
         org_id: column_id(row, 1)?,
         message_id: column_id(row, 2)?,
-        motivo: row.get(3)?,
+        reason: row.get(3)?,
         attempts: column_u32(row, 4)?,
         created_at: row.get(5)?,
         updated_at: row.get(6)?,
@@ -888,7 +900,7 @@ fn room_at(
     conn: &Connection,
     text_org: &str,
     text_conversation: &str,
-) -> Resultado<Option<RoomMatrix>> {
+) -> TransitionOutcome<Option<RoomMatrix>> {
     conn.query_row(
         &format!(
             "SELECT {COLUMNS_ROOM} FROM matrix_rooms
@@ -905,7 +917,7 @@ fn space_at(
     conn: &Connection,
     text_org: &str,
     text_department: &str,
-) -> Resultado<Option<SpaceMatrix>> {
+) -> TransitionOutcome<Option<SpaceMatrix>> {
     conn.query_row(
         &format!(
             "SELECT {COLUMNS_SPACE} FROM matrix_spaces
@@ -922,7 +934,7 @@ fn failure_at(
     conn: &Connection,
     text_org: &str,
     text_message: &str,
-) -> Resultado<Option<FailureMatrix>> {
+) -> TransitionOutcome<Option<FailureMatrix>> {
     conn.query_row(
         &format!(
             "SELECT {COLUMNS_FAILURE} FROM matrix_failures
@@ -935,7 +947,7 @@ fn failure_at(
     .map_err(StoreError::from)
 }
 
-fn cursors_at(conn: &Connection, text_org: &str) -> Resultado<Option<CursorsMatrix>> {
+fn cursors_at(conn: &Connection, text_org: &str) -> TransitionOutcome<Option<CursorsMatrix>> {
     conn.query_row(
         "SELECT org_id, messages_cursor, conversations_cursor_at, conversations_cursor_id,
                 version, updated_at, messages_cursor_id
@@ -968,20 +980,20 @@ fn room_missing(text_conversation: &str) -> StoreError {
 
 fn require_text(
     entity: &'static str,
-    campo: &'static str,
+    field: &'static str,
     value: &str,
     cap: usize,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     let size = value.chars().count();
     if value.trim().is_empty() {
         return Err(StoreError::Domain(DomainError::Validation {
-            field: campo,
+            field,
             reason: format!("{entity} cannot be empty"),
         }));
     }
     if size > cap {
         return Err(StoreError::Domain(DomainError::Validation {
-            field: campo,
+            field,
             reason: format!("{entity} exceeds {cap} characters ({size})"),
         }));
     }
@@ -998,9 +1010,9 @@ pub enum OutcomeNotice {
 impl OutcomeNotice {
     pub fn as_text(self) -> &'static str {
         match self {
-            OutcomeNotice::Notify => "avisado",
-            OutcomeNotice::WithoutRoom => "sem_sala",
-            OutcomeNotice::Refused => "recusado",
+            OutcomeNotice::Notify => "notified",
+            OutcomeNotice::WithoutRoom => "without_room",
+            OutcomeNotice::Refused => "refused",
         }
     }
 }
@@ -1010,7 +1022,7 @@ pub struct HumanResponseFailure {
     pub org_id: OrgId,
     pub outbox_id: OutboxId,
     pub conversation: ConversationId,
-    pub ultimo_erro: Option<String>,
+    pub last_error: Option<String>,
 }
 
 impl Matrix<'_> {
@@ -1018,7 +1030,7 @@ impl Matrix<'_> {
         &self,
         org: OrgId,
         limit: u32,
-    ) -> Resultado<Vec<HumanResponseFailure>> {
+    ) -> TransitionOutcome<Vec<HumanResponseFailure>> {
         let text_org = org.to_string();
         let limit = i64::from(limit.clamp(1, 500));
         self.0.read(move |conn| {
@@ -1037,7 +1049,7 @@ impl Matrix<'_> {
                     org_id: org,
                     outbox_id: column_id(row, 0)?,
                     conversation: column_id(row, 1)?,
-                    ultimo_erro: row.get(2)?,
+                    last_error: row.get(2)?,
                 })
             })?;
             let mut failures = Vec::new();
@@ -1053,21 +1065,21 @@ impl Matrix<'_> {
         org: OrgId,
         failure: OutboxId,
         outcome: OutcomeNotice,
-        motivo: &str,
-    ) -> Resultado<bool> {
-        require_text("notice reason", "reason", motivo, 64)?;
+        reason: &str,
+    ) -> TransitionOutcome<bool> {
+        require_text("notice reason", "reason", reason, 64)?;
         let now = self.0.now();
         let text_org = org.to_string();
         let text_failure = failure.to_string();
         let text_outcome = outcome.as_text();
-        let motivo = motivo.to_owned();
+        let reason = reason.to_owned();
         self.0.write(move |conn| {
             conn.execute(
                 "INSERT INTO matrix_failure_notices
                     (org_id, outbox_id, outcome, reason, registered_at)
                  SELECT ?1, ?2, ?3, ?4, ?5 FROM outbox WHERE id = ?2 AND org_id = ?1
                  ON CONFLICT (org_id, outbox_id) DO NOTHING",
-                params![text_org, text_failure, text_outcome, motivo, now],
+                params![text_org, text_failure, text_outcome, reason, now],
             )
             .map(|rows| rows > 0)
             .map_err(StoreError::from)

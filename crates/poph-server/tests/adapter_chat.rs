@@ -263,8 +263,8 @@ async fn creates_resumes_writes_and_isolates_adapter_conversations() {
         .conversations()
         .get(account.org, conversation.parse().expect("id"))
         .expect("stored conversation");
-    assert_eq!(stored.canal, "email");
-    assert_eq!(stored.peer_externo.as_deref(), Some("thread-1"));
+    assert_eq!(stored.channel, "email");
+    assert_eq!(stored.external_peer.as_deref(), Some("thread-1"));
     assert_eq!(stored.integration_id, None);
 
     let resumed = server

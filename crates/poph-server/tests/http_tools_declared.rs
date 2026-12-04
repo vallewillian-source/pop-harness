@@ -8,7 +8,7 @@ use axum::http::HeaderMap;
 use axum::{Json, Router, routing::post};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::{HttpToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
@@ -115,7 +115,7 @@ async fn lookup_order(
 ) -> Json<Value> {
     calls.send((headers, body)).expect("receber chamada HTTP");
     Json(json!({
-        "pedido": {"estado": "enviado", "token": "valor-ficticio"},
+        "pedido": {"estado": "sent", "token": "valor-ficticio"},
         "interno": "somente na loja"
     }))
 }
@@ -146,7 +146,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     let (org, agent) = add_agent(&store, "loja-principal");
     let (other_org, other_agent) = add_agent(&store, "other-store");
     config.http_tools = configured_tool(org, TOOL, &backend_url).http_tools;
-    config.admin.tokens_globais.push(GlobalTokenConfig {
+    config.admin.global_tokens.push(GlobalTokenConfig {
         label: "teste".to_owned(),
         hash: Argon2::default()
             .hash_password(GLOBAL_TOKEN.as_bytes(), &SaltString::generate(&mut OsRng))
@@ -159,12 +159,12 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     let fake = Arc::new(FakeProvider::with_scripts(vec![
         Script::Events(vec![LlmEvent::Tool(ToolCall {
             id: CALL_ID.to_owned(),
-            nome: TOOL.to_owned(),
+            name: TOOL.to_owned(),
             arguments: arguments.clone(),
         })]),
         Script::Events(vec![
-            LlmEvent::Texto("Your order has been sent.".to_owned()),
-            LlmEvent::Fim(FinishReason::Completed),
+            LlmEvent::Text("Your order has been sent.".to_owned()),
+            LlmEvent::End(FinishReason::Completed),
         ]),
     ]));
     let registry = HttpToolRegistry::from_config(&config.http_tools, |name| {
@@ -185,7 +185,7 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     );
     let processor = Arc::new(TurnProcessor::new(engine.clone()));
     let actors = Actors::new(processor.clone(), ActorOptions::default(), memory);
-    let flow = Fluxo::new(store.clone(), actors, FlowOptions::default());
+    let flow = Flow::new(store.clone(), actors, FlowOptions::default());
     processor.attach_io(flow.clone());
     let directory = config.data.directory.clone();
     let state = ServerState::new(store.clone(), config)
@@ -293,13 +293,13 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     assert_eq!(turns.len(), 1);
     let turn = &turns[0];
     let record: Value = serde_json::from_str(&turn.tools_json).expect("calls JSON");
-    assert_eq!(record["chamadas"].as_array().unwrap().len(), 1);
-    assert_eq!(record["chamadas"][0]["nome"], TOOL);
-    assert_eq!(record["chamadas"][0]["estado"], "executada");
-    assert_eq!(record["chamadas"][0]["argumentos"], "null");
+    assert_eq!(record["calls"].as_array().unwrap().len(), 1);
+    assert_eq!(record["calls"][0]["name"], TOOL);
+    assert_eq!(record["calls"][0]["state"], "executed");
+    assert_eq!(record["calls"][0]["arguments"], "null");
     assert_eq!(
-        record["chamadas"][0]["resultado"],
-        r#"{"estado":"enviado","token":"[redigido]"}"#
+        record["calls"][0]["result"],
+        r#"{"estado":"sent","token":"[redigido]"}"#
     );
 
     let (headers, body) = received.try_recv().expect("tool call");
@@ -321,8 +321,8 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     let requests = fake.received();
     let tools = &requests[0].tools;
     assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0].nome, TOOL);
-    assert_eq!(tools[0].descricao, DESCRIPTION);
+    assert_eq!(tools[0].name, TOOL);
+    assert_eq!(tools[0].description, DESCRIPTION);
     assert_eq!(
         tools[0].parameters,
         json!({
@@ -331,9 +331,9 @@ async fn declared_tool_runs_only_for_its_org_and_outside_site_chat() {
     );
     assert_eq!(
         requests[1].messages.last(),
-        Some(&Message::Resultado {
+        Some(&Message::TransitionOutcome {
             id: CALL_ID.to_owned(),
-            content: r#"{"estado":"enviado","token":"valor-ficticio"}"#.to_owned(),
+            content: r#"{"estado":"sent","token":"valor-ficticio"}"#.to_owned(),
         })
     );
 

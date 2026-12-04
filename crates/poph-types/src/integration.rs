@@ -15,18 +15,18 @@ pub const DEFAULT_ATTACHMENT_LIMIT: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
-    #[serde(rename = "nome")]
+    #[serde(rename = "name")]
     pub name: String,
     pub kind: String,
-    #[serde(rename = "versao")]
+    #[serde(rename = "version")]
     pub version: String,
-    #[serde(rename = "protocolo")]
+    #[serde(rename = "protocol")]
     pub protocol: u32,
     #[serde(default)]
-    #[serde(rename = "capacidades")]
+    #[serde(rename = "capabilities")]
     pub capabilities: Capabilities,
     #[serde(default)]
-    #[serde(rename = "limites")]
+    #[serde(rename = "limits")]
     pub limits: ChannelLimits,
     pub configuration: JsonSchema,
     #[serde(default)]
@@ -77,13 +77,13 @@ pub struct Capabilities {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChannelLimits {
     #[serde(default = "default_attachment_limit")]
-    #[serde(rename = "max_anexo_bytes")]
+    #[serde(rename = "max_attachment_bytes")]
     pub max_attachment_bytes: u64,
     #[serde(default)]
-    #[serde(rename = "max_texto_bytes")]
+    #[serde(rename = "max_text_bytes")]
     pub max_text_bytes: u64,
     #[serde(default)]
-    #[serde(rename = "tipos_aceitos")]
+    #[serde(rename = "accepted_types")]
     pub accepted_types: Vec<String>,
 }
 
@@ -143,7 +143,7 @@ impl Default for JsonSchema {
 #[serde(deny_unknown_fields, default)]
 pub struct PluginsConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[serde(rename = "integracoes")]
+    #[serde(rename = "integrations")]
     pub integrations: Vec<DeclaredPlugin>,
 }
 
@@ -157,39 +157,39 @@ impl PluginsConfig {
 #[serde(deny_unknown_fields)]
 pub struct DeclaredPlugin {
     pub kind: String,
-    #[serde(rename = "programa")]
+    #[serde(rename = "program")]
     pub program: PathBuf,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[serde(rename = "argumentos")]
+    #[serde(rename = "arguments")]
     pub arguments: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InboundEvent {
-    #[serde(rename = "integracao")]
+    #[serde(rename = "integration")]
     pub integration: IntegrationId,
-    pub id_externo: String,
+    pub external_id: String,
     pub peer: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remetente: Option<String>,
+    pub sender: Option<String>,
     #[serde(default)]
-    #[serde(rename = "texto")]
+    #[serde(rename = "text")]
     pub text: String,
     #[serde(default)]
-    #[serde(rename = "anexos")]
+    #[serde(rename = "attachments")]
     pub attachments: Vec<InboundAttachment>,
-    #[serde(rename = "ocorrido_em")]
+    #[serde(rename = "occurred_at")]
     pub occurred_at: i64,
     #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
-    #[serde(rename = "metadados")]
+    #[serde(rename = "metadata")]
     pub metadata: serde_json::Value,
 }
 
 impl InboundEvent {
     pub fn validate(&self) -> Result<(), IntegrationError> {
-        if self.id_externo.trim().is_empty() {
+        if self.external_id.trim().is_empty() {
             return Err(IntegrationError::Protocol {
-                reason: "inbound event without `id_externo`".to_owned(),
+                reason: "inbound event without `external_id`".to_owned(),
             });
         }
         if self.peer.trim().is_empty() {
@@ -199,7 +199,7 @@ impl InboundEvent {
         }
         if self.occurred_at <= 0 {
             return Err(IntegrationError::Protocol {
-                reason: "inbound event without a valid `ocorrido_em`".to_owned(),
+                reason: "inbound event without a valid `occurred_at`".to_owned(),
             });
         }
         for attachment in &self.attachments {
@@ -210,21 +210,21 @@ impl InboundEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "fonte", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum InboundAttachment {
     Blob {
-        #[serde(rename = "nome")]
+        #[serde(rename = "name")]
         name: String,
         mime: String,
         sha256: String,
-        #[serde(rename = "tamanho_bytes")]
+        #[serde(rename = "size_bytes")]
         size_bytes: u64,
     },
     Bytes {
-        #[serde(rename = "nome")]
+        #[serde(rename = "name")]
         name: String,
         mime: String,
-        #[serde(rename = "dados_base64")]
+        #[serde(rename = "data_base64")]
         data_base64: String,
     },
 }
@@ -275,98 +275,98 @@ impl InboundAttachment {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "tipo", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OutboundCommand {
-    #[serde(rename = "enviar_texto")]
+    #[serde(rename = "send_text")]
     Text(SendText),
-    #[serde(rename = "enviar_arquivo")]
+    #[serde(rename = "send_file")]
     File(SendFile),
-    #[serde(rename = "definir_presenca")]
+    #[serde(rename = "set_presence")]
     Presence(SetPresence),
 }
 
 impl OutboundCommand {
     pub fn protocol_name(&self) -> &'static str {
         match self {
-            OutboundCommand::Text(_) => "enviar_texto",
-            OutboundCommand::File(_) => "enviar_arquivo",
-            OutboundCommand::Presence(_) => "definir_presenca",
+            OutboundCommand::Text(_) => "send_text",
+            OutboundCommand::File(_) => "send_file",
+            OutboundCommand::Presence(_) => "set_presence",
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SendText {
-    #[serde(rename = "idempotencia")]
+    #[serde(rename = "idempotency")]
     pub idempotency: String,
     pub peer: String,
-    #[serde(rename = "texto")]
+    #[serde(rename = "text")]
     pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SendFile {
-    #[serde(rename = "idempotencia")]
+    #[serde(rename = "idempotency")]
     pub idempotency: String,
     pub peer: String,
-    #[serde(rename = "nome")]
+    #[serde(rename = "name")]
     pub name: String,
     pub mime: String,
-    #[serde(rename = "tamanho_bytes")]
+    #[serde(rename = "size_bytes")]
     pub size_bytes: u64,
     pub sha256: String,
     pub blob_ref: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "legenda")]
+    #[serde(rename = "caption")]
     pub caption: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Presence {
-    #[serde(rename = "digitando")]
+    #[serde(rename = "typing")]
     Typing,
-    #[serde(rename = "pausado")]
+    #[serde(rename = "paused")]
     Paused,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetPresence {
     pub peer: String,
-    #[serde(rename = "estado")]
+    #[serde(rename = "state")]
     pub state: Presence,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "estado", rename_all = "snake_case")]
+#[serde(tag = "state", rename_all = "snake_case")]
 pub enum StateEvent {
-    #[serde(rename = "conectado")]
+    #[serde(rename = "connected")]
     Connected {
         #[serde(default)]
-        #[serde(rename = "desde")]
+        #[serde(rename = "since")]
         since: i64,
     },
-    #[serde(rename = "desconectado")]
+    #[serde(rename = "disconnected")]
     Disconnected {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[serde(rename = "motivo")]
+        #[serde(rename = "reason")]
         reason: Option<String>,
     },
     Qr {
-        #[serde(rename = "codigo")]
+        #[serde(rename = "code")]
         code: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[serde(rename = "expira_em")]
+        #[serde(rename = "expires_at")]
         expires_at: Option<i64>,
     },
-    #[serde(rename = "erro")]
+    #[serde(rename = "error")]
     Error {
-        #[serde(rename = "codigo")]
+        #[serde(rename = "code")]
         code: String,
-        #[serde(rename = "mensagem")]
+        #[serde(rename = "message")]
         message: String,
         #[serde(default)]
-        #[serde(rename = "transitorio")]
+        #[serde(rename = "transient")]
         transient: bool,
     },
 }
@@ -375,7 +375,7 @@ pub enum StateEvent {
 pub struct Health {
     pub ok: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "detalhe")]
+    #[serde(rename = "detail")]
     pub detail: Option<String>,
 }
 
@@ -390,20 +390,20 @@ impl Health {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandError {
-    #[serde(rename = "codigo")]
+    #[serde(rename = "code")]
     pub code: String,
-    #[serde(rename = "mensagem")]
+    #[serde(rename = "message")]
     pub message: String,
     #[serde(default)]
-    #[serde(rename = "transitorio")]
+    #[serde(rename = "transient")]
     pub transient: bool,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Handshake {
-    #[serde(rename = "protocolo")]
+    #[serde(rename = "protocol")]
     pub protocol: u32,
-    #[serde(rename = "integracao")]
+    #[serde(rename = "integration")]
     pub integration: IntegrationId,
     pub org: OrgId,
     pub kind: String,
@@ -416,8 +416,8 @@ pub struct Handshake {
 impl fmt::Debug for Handshake {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Handshake")
-            .field("protocolo", &self.protocol)
-            .field("integracao", &self.integration)
+            .field("protocol", &self.protocol)
+            .field("integration", &self.integration)
             .field("org", &self.org)
             .field("kind", &self.kind)
             .field("config", &self.config)
@@ -430,60 +430,60 @@ impl fmt::Debug for Handshake {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "tipo", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostMessage {
     Handshake(Handshake),
-    #[serde(rename = "comando")]
+    #[serde(rename = "command")]
     Command {
         id: u64,
-        #[serde(rename = "comando")]
+        #[serde(rename = "command")]
         command: OutboundCommand,
     },
-    #[serde(rename = "saude")]
+    #[serde(rename = "health")]
     Health {
         id: u64,
     },
-    #[serde(rename = "encerrar")]
+    #[serde(rename = "shutdown")]
     Shutdown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "tipo", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum PluginMessage {
     HandshakeOk {
-        protocolo: u32,
-        #[serde(rename = "manifesto")]
+        protocol: u32,
+        #[serde(rename = "manifest")]
         manifest: Manifest,
     },
-    Evento {
-        evento: InboundEvent,
+    Event {
+        event: InboundEvent,
     },
-    #[serde(rename = "estado")]
+    #[serde(rename = "state")]
     State {
-        estado: StateEvent,
+        state: StateEvent,
     },
-    #[serde(rename = "resultado")]
+    #[serde(rename = "result")]
     Result {
         id: u64,
         ok: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[serde(rename = "erro")]
+        #[serde(rename = "error")]
         error: Option<CommandError>,
     },
-    #[serde(rename = "saude")]
+    #[serde(rename = "health")]
     Health {
         id: u64,
-        #[serde(rename = "saude")]
+        #[serde(rename = "health")]
         health: Health,
     },
-    #[serde(rename = "erro")]
+    #[serde(rename = "error")]
     Error {
-        #[serde(rename = "codigo")]
+        #[serde(rename = "code")]
         code: String,
-        #[serde(rename = "mensagem")]
+        #[serde(rename = "message")]
         message: String,
         #[serde(default)]
-        #[serde(rename = "transitorio")]
+        #[serde(rename = "transient")]
         transient: bool,
     },
 }
@@ -523,7 +523,7 @@ pub trait EventSink: Send + Sync + 'static {
 #[derive(Debug, Clone, PartialEq)]
 pub enum IntegrationEvent {
     Inbound(InboundEvent),
-    Estado(StateEvent),
+    State(StateEvent),
 }
 
 pub trait Integration: Send + Sync + 'static {
@@ -662,9 +662,9 @@ mod tests {
     fn valid_event_passes_and_missing_external_id_fails() {
         let event = InboundEvent {
             integration: IntegrationId::generate(),
-            id_externo: "abc-1".to_owned(),
+            external_id: "abc-1".to_owned(),
             peer: "5511999999999".to_owned(),
-            remetente: None,
+            sender: None,
             text: "hi".to_owned(),
             attachments: vec![InboundAttachment::Blob {
                 name: "manual.pdf".to_owned(),
@@ -678,7 +678,7 @@ mod tests {
         assert_eq!(event.validate(), Ok(()));
 
         let mut without_id = event.clone();
-        without_id.id_externo = String::new();
+        without_id.external_id = String::new();
         assert!(matches!(
             without_id.validate(),
             Err(IntegrationError::Protocol { .. })
@@ -705,19 +705,19 @@ mod tests {
             }),
         };
         let json = serde_json::to_value(&command).unwrap();
-        assert_eq!(json["tipo"], "comando");
+        assert_eq!(json["type"], "command");
         assert_eq!(json["id"], 7);
-        assert_eq!(json["comando"]["tipo"], "enviar_texto");
-        assert_eq!(json["comando"]["texto"], "hi");
+        assert_eq!(json["command"]["kind"], "send_text");
+        assert_eq!(json["command"]["text"], "hi");
 
         let response: PluginMessage = serde_json::from_str(
-            r#"{"tipo":"resultado","id":7,"ok":false,"erro":{"codigo":"401","mensagem":"session dropped","transitorio":false}}"#,
+            r#"{"type":"result","id":7,"ok":false,"error":{"code":"401","message":"session dropped","transient":false}}"#,
         )
         .unwrap();
         assert!(matches!(response, PluginMessage::Result { ok: false, .. }));
 
         let future: PluginMessage =
-            serde_json::from_str(r#"{"tipo":"resultado","id":1,"ok":true,"extra":42}"#).unwrap();
+            serde_json::from_str(r#"{"type":"result","id":1,"ok":true,"extra":42}"#).unwrap();
         assert!(matches!(future, PluginMessage::Result { ok: true, .. }));
     }
 
@@ -739,7 +739,7 @@ mod tests {
         );
         assert!(
             IntegrationError::Refused {
-                operation: "enviar_texto".to_owned(),
+                operation: "send_text".to_owned(),
                 code: "429".to_owned(),
                 message: "slow down".to_owned(),
                 transient: true,

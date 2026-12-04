@@ -25,10 +25,10 @@ pub use composer::compose_instructions;
 pub use config_hot::{ConfigHot, HotAgent, HotConfigOptions};
 pub use context::{Window, build as build_window, estimate_tokens};
 pub use entry_output::{
-    Backoff, DispatchReport, FlowOptions, Fluxo, InputEvent, Loop, OutputTransport,
-    ReceivedMessage, ResumeReport, SendFailure, SendFuture, SendReport, Statistics,
+    Backoff, DispatchReport, Flow, FlowOptions, InputEvent, Loop, OutputTransport, ReceivedMessage,
+    ResumeReport, SendFailure, SendFuture, SendReport, Statistics,
 };
-pub use error::{AgentError, Resultado};
+pub use error::{AgentError, TransitionOutcome};
 pub use library::{NAME_TOOL as NAME_SEND_FILE, SendFile, attach_library};
 pub use limits::{LimitOptions, Limiter, ProviderSlot, Slot};
 pub use metrics::MetricsG9;
@@ -40,7 +40,7 @@ pub use products::{
 pub use providers::{Providers, ResolvedProvider};
 pub use queue_integration::{
     ConversationChannel, EntryReport, InboxChannel, ResolverConversation, SendByChannel,
-    chave_idempotencia, command_item,
+    command_item, idempotency_key,
 };
 pub use summary::{Summary, SummaryOptions};
 pub use turn::{

@@ -25,13 +25,13 @@ use serde_json::{Value, json};
 
 const AS_TOKEN: &str = "CANARY-AS-mx20-cannot-leak";
 const HS_TOKEN: &str = "CANARY-HS-mx20-cannot-leak";
-const SERVIDOR: &str = "matrix-dev.local";
+const SERVER: &str = "matrix-dev.local";
 const PREFIX: &str = "ph";
 
 #[derive(Default, Clone)]
 struct FakeRoom {
     name: Option<String>,
-    tipo: Option<String>,
+    kind: Option<String>,
     members: Vec<String>,
     guests: Vec<String>,
     state: BTreeMap<(String, String), Value>,
@@ -60,27 +60,27 @@ fn respond(status: u16, body: Value) -> Response {
 
 fn decode(segment: &str) -> String {
     let bytes = segment.as_bytes();
-    let mut saida = Vec::with_capacity(bytes.len());
+    let mut output = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
             let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
             if let Ok(byte) = u8::from_str_radix(hex, 16) {
-                saida.push(byte);
+                output.push(byte);
                 i += 3;
                 continue;
             }
         }
-        saida.push(bytes[i]);
+        output.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&saida).into_owned()
+    String::from_utf8_lossy(&output).into_owned()
 }
 
 fn query(raw: &str, name: &str) -> Option<String> {
     raw.split('&').find_map(|pair| {
-        let (chave, value) = pair.split_once('=')?;
-        (chave == name).then(|| decode(value))
+        let (key, value) = pair.split_once('=')?;
+        (key == name).then(|| decode(value))
     })
 }
 
@@ -123,7 +123,7 @@ async fn attend(
     match (method.as_str(), parts.as_slice()) {
         ("POST", [registration]) if registration == "register" => {
             let localpart = body["username"].as_str().unwrap_or_default();
-            let id = format!("@{localpart}:{SERVIDOR}");
+            let id = format!("@{localpart}:{SERVER}");
             if guard.users.contains_key(&id) {
                 return respond(
                     400,
@@ -146,7 +146,7 @@ async fn attend(
                 json!({ "errcode": "M_NOT_FOUND", "error": "User does not exist" }),
             ),
         },
-        ("PUT", [profile, id, campo]) if profile == "profile" && campo == "displayname" => {
+        ("PUT", [profile, id, field]) if profile == "profile" && field == "displayname" => {
             guard
                 .users
                 .insert(id.clone(), body["displayname"].as_str().map(str::to_owned));
@@ -155,7 +155,7 @@ async fn attend(
         ("POST", [creation]) if creation == "createRoom" => {
             let alias = body["room_alias_name"]
                 .as_str()
-                .map(|localpart| format!("#{localpart}:{SERVIDOR}"));
+                .map(|localpart| format!("#{localpart}:{SERVER}"));
             if let Some(alias) = &alias
                 && guard.aliases.contains_key(alias)
             {
@@ -165,7 +165,7 @@ async fn attend(
                 );
             }
             guard.next_room += 1;
-            let room = format!("!{}:{SERVIDOR}", guard.next_room);
+            let room = format!("!{}:{SERVER}", guard.next_room);
             let mut members = Vec::new();
             if !who.is_empty() {
                 members.push(who.clone());
@@ -174,7 +174,7 @@ async fn attend(
                 room.clone(),
                 FakeRoom {
                     name: body["name"].as_str().map(str::to_owned),
-                    tipo: body["creation_content"]["type"].as_str().map(str::to_owned),
+                    kind: body["creation_content"]["type"].as_str().map(str::to_owned),
                     members,
                     ..FakeRoom::default()
                 },
@@ -243,14 +243,14 @@ async fn attend(
                 ),
             }
         }
-        ("PUT", [rooms, room, state, tipo, chave @ ..]) if rooms == "rooms" && state == "state" => {
-            let chave = chave.join("/");
-            if tipo == "m.space.child" && !body.as_object().is_none_or(|body| body.is_empty()) {
+        ("PUT", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
+            let key = key.join("/");
+            if kind == "m.space.child" && !body.as_object().is_none_or(|body| body.is_empty()) {
                 guard.children_written += 1;
             }
             match guard.rooms.get_mut(room) {
                 Some(target) => {
-                    target.state.insert((tipo.clone(), chave), body);
+                    target.state.insert((kind.clone(), key), body);
                     respond(200, json!({ "event_id": "$estado" }))
                 }
                 None => respond(
@@ -265,7 +265,7 @@ async fn attend(
                     let events: Vec<Value> = target
                     .state
                     .iter()
-                    .map(|((tipo, chave), body)| json!({ "type": tipo, "state_key": chave, "content": body }))
+                    .map(|((kind, key), body)| json!({ "type": kind, "state_key": key, "content": body }))
                     .collect();
                     respond(200, Value::Array(events))
                 }
@@ -275,10 +275,10 @@ async fn attend(
                 ),
             }
         }
-        ("GET", [rooms, room, state, tipo, chave @ ..]) if rooms == "rooms" && state == "state" => {
-            let chave = chave.join("/");
+        ("GET", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
+            let key = key.join("/");
             match guard.rooms.get(room) {
-                Some(target) => match target.state.get(&(tipo.clone(), chave)) {
+                Some(target) => match target.state.get(&(kind.clone(), key)) {
                     Some(body) => respond(200, body.clone()),
                     None => respond(
                         404,
@@ -291,7 +291,7 @@ async fn attend(
                 ),
             }
         }
-        ("PUT", [rooms, room, send, tipo, txn]) if rooms == "rooms" && send == "send" => {
+        ("PUT", [rooms, room, send, kind, txn]) if rooms == "rooms" && send == "send" => {
             if guard.fail_send {
                 return respond(
                     503,
@@ -301,7 +301,7 @@ async fn attend(
             match guard.rooms.get_mut(room) {
                 Some(target) => {
                     if !target.messages.iter().any(|(already, _, _)| already == txn) {
-                        target.messages.push((txn.clone(), tipo.clone(), body));
+                        target.messages.push((txn.clone(), kind.clone(), body));
                     }
                     respond(200, json!({ "event_id": format!("$msg_{txn}") }))
                 }
@@ -359,17 +359,13 @@ impl Synapse {
             .collect()
     }
 
-    fn room_state(&self, room: &str, tipo: &str, chave: &str) -> Option<Value> {
+    fn room_state(&self, room: &str, kind: &str, key: &str) -> Option<Value> {
         self.state
             .lock()
             .expect("lock")
             .rooms
             .get(room)
-            .and_then(|room| {
-                room.state
-                    .get(&(tipo.to_owned(), chave.to_owned()))
-                    .cloned()
-            })
+            .and_then(|room| room.state.get(&(kind.to_owned(), key.to_owned())).cloned())
     }
 
     fn messages(&self, room: &str) -> Vec<String> {
@@ -453,7 +449,7 @@ impl Scenario {
         config.matrix = Some(MatrixConfig {
             enabled: true,
             homeserver_url,
-            server_name: SERVIDOR.to_owned(),
+            server_name: SERVER.to_owned(),
             prefix: PREFIX.to_owned(),
             concurrency: 4,
             interval_ms: 50,
@@ -555,8 +551,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some(peer.to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(peer.to_owned()),
                     target_department: None,
                 },
             )
@@ -574,9 +570,9 @@ impl Scenario {
                     conversation_id: conversation,
                     direction: Direction::Outbound,
                     role: Role::Assistant,
-                    origin: Origin::Agente,
+                    origin: Origin::Agent,
                     author_name: None,
-                    texto: text.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
@@ -594,7 +590,7 @@ impl Drop for Scenario {
     }
 }
 
-async fn wait_until(descricao: &str, mut condition: impl FnMut() -> bool) {
+async fn wait_until(description: &str, mut condition: impl FnMut() -> bool) {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(20) {
         if condition() {
@@ -602,7 +598,7 @@ async fn wait_until(descricao: &str, mut condition: impl FnMut() -> bool) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("timed out waiting: {descricao}");
+    panic!("timed out waiting: {description}");
 }
 
 async fn serve(state: ServerState) -> (String, tokio::sync::oneshot::Sender<()>) {
@@ -671,7 +667,7 @@ async fn module_off_answers_404_on_application_service() {
     let state = ServerState::new(Arc::clone(&scenario.store), config).expect("estado");
     let (base, disable) = serve(state).await;
 
-    let target = format!("{base}/_matrix/app/v1/users/@ph_wa_5511999999999:{SERVIDOR}");
+    let target = format!("{base}/_matrix/app/v1/users/@ph_wa_5511999999999:{SERVER}");
     let (status, _) = search(&target, Some(HS_TOKEN)).await;
     assert_eq!(
         status,
@@ -704,7 +700,7 @@ async fn synapse_down_at_boot_does_not_block_serve() {
         "the server serves with Synapse down"
     );
 
-    let target = format!("{base}/_matrix/app/v1/users/@ph_wa_5511999999999:{SERVIDOR}");
+    let target = format!("{base}/_matrix/app/v1/users/@ph_wa_5511999999999:{SERVER}");
     let (status, _) = search(&target, Some(HS_TOKEN)).await;
     assert_eq!(status, StatusCode::OK);
 
@@ -800,7 +796,7 @@ async fn room_created_uses_customer_name_and_mirrors_message() {
         "the room is born with the customer name, not with the phone"
     );
     assert_eq!(
-        fake.tipo.as_deref(),
+        fake.kind.as_deref(),
         Some(poph_matrix::rooms::ROOM_KIND),
         "the room is born with the interaction type Element recognizes"
     );
@@ -1233,8 +1229,8 @@ async fn conversation_without_peer_uses_conversation_id_in_metadata() {
             NewConversation {
                 agent_id: agent,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: None,
                 target_department: None,
             },
         )

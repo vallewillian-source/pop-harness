@@ -7,10 +7,10 @@ use poph_types::FieldKind;
 use crate::diagnostics::{Code, Diagnostic};
 use crate::ir::{Destination, Effect, Ir, Rule, Step};
 
-pub const MAX_NOS: usize = crate::compiler::form::MAX_NOS;
+pub const MAX_NODES: usize = crate::compiler::form::MAX_NODES;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Departamento {
+pub struct Department {
     pub id: String,
     pub name: String,
 }
@@ -38,7 +38,7 @@ pub fn validate(ir: &Ir) -> Vec<Diagnostic> {
 
 pub fn resolve_departments(
     ir: &Ir,
-    departments: &[Departamento],
+    departments: &[Department],
 ) -> (Vec<Resolution>, Vec<Diagnostic>) {
     let mut citations: Vec<(String, String)> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -69,7 +69,7 @@ pub fn resolve_departments(
     let mut resolutions = Vec::with_capacity(citations.len());
     let mut diagnostics = Vec::new();
     for (name, path) in citations {
-        let findings: Vec<&Departamento> = departments
+        let findings: Vec<&Department> = departments
             .iter()
             .filter(|department| same_key(&department.name) == same_key(&name))
             .collect();
@@ -688,7 +688,7 @@ impl<'a> Validator<'a> {
             self.error_at(
                 Code::MalformedCombinator,
                 format!(
-                    "{context} compares `{field}`; use `step.field`, for example `coleta.endereco`."
+                    "{context} compares `{field}`; use `step.field`, for example `collect.address`."
                 ),
                 path,
             );
@@ -698,7 +698,7 @@ impl<'a> Validator<'a> {
             self.error_at(
                 Code::MalformedCombinator,
                 format!(
-                    "{context} compares `{field}`; use `step.field`, with lowercase ids (for example `coleta.endereco`)."
+                    "{context} compares `{field}`; use `step.field`, with lowercase ids (for example `collect.address`)."
                 ),
                 path,
             );
@@ -951,11 +951,11 @@ impl<'a> Validator<'a> {
 
     fn check_limit(&mut self) {
         let nodes = self.ir.steps.len() + self.ir.decisions.len() + self.ir.ends.len();
-        if nodes > MAX_NOS {
+        if nodes > MAX_NODES {
             self.error_at(
                 Code::NodeLimit,
                 format!(
-                    "The flow has {nodes} nodes and the limit is {MAX_NOS}. Merge similar steps or split the flow."
+                    "The flow has {nodes} nodes and the limit is {MAX_NODES}. Merge similar steps or split the flow."
                 ),
                 format!("flow (id \"{}\")", self.ir.flow.id),
             );
@@ -1069,14 +1069,14 @@ fn find_cycle(graph: &BTreeMap<&str, Vec<&str>>) -> Option<Vec<String>> {
     fn visit(
         no: &str,
         graph: &BTreeMap<&str, Vec<&str>>,
-        estado: &mut BTreeMap<String, u8>,
+        state: &mut BTreeMap<String, u8>,
         path: &mut Vec<String>,
         found: &mut Option<Vec<String>>,
     ) {
         if found.is_some() || !graph.contains_key(no) {
             return;
         }
-        match estado.get(no).copied().unwrap_or(0) {
+        match state.get(no).copied().unwrap_or(0) {
             1 => {
                 let mut cycle: Vec<String> = path
                     .iter()
@@ -1090,25 +1090,25 @@ fn find_cycle(graph: &BTreeMap<&str, Vec<&str>>) -> Option<Vec<String>> {
             2 => return,
             _ => {}
         }
-        estado.insert(no.to_owned(), 1);
+        state.insert(no.to_owned(), 1);
         path.push(no.to_owned());
         if let Some(destinations) = graph.get(no) {
             for destination in destinations {
-                visit(destination, graph, estado, path, found);
+                visit(destination, graph, state, path, found);
             }
         }
         path.pop();
-        estado.insert(no.to_owned(), 2);
+        state.insert(no.to_owned(), 2);
     }
 
-    let mut estado: BTreeMap<String, u8> = BTreeMap::new();
+    let mut state: BTreeMap<String, u8> = BTreeMap::new();
     let mut path: Vec<String> = Vec::new();
     let mut found: Option<Vec<String>> = None;
     for root in graph.keys() {
         if found.is_some() {
             break;
         }
-        visit(root, graph, &mut estado, &mut path, &mut found);
+        visit(root, graph, &mut state, &mut path, &mut found);
     }
     found
 }

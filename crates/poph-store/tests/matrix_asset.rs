@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::migrations::migrate;
 use poph_store::{
-    CategoryAsset, Conversa, HARNESS_MIGRATIONS, NewAgent, NewAsset, NewConversation, NewOrg, Org,
-    RoomAsset, Store, StoreError, file_version, harness_target_version,
+    CategoryAsset, Conversation, HARNESS_MIGRATIONS, NewAgent, NewAsset, NewConversation, NewOrg,
+    Org, RoomAsset, Store, StoreError, file_version, harness_target_version,
 };
 use poph_types::{AttachmentId, DomainError};
 
@@ -91,7 +91,7 @@ fn create_org(store: &Store, slug: &str) -> Org {
         .expect("creates the org")
 }
 
-fn create_conversation(store: &Store, org: &Org) -> Conversa {
+fn create_conversation(store: &Store, org: &Org) -> Conversation {
     let agent = store
         .agents()
         .create(
@@ -110,23 +110,23 @@ fn create_conversation(store: &Store, org: &Org) -> Conversa {
             NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some("5511999990000".to_owned()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990000".to_owned()),
                 target_department: None,
             },
         )
         .expect("creates the conversation")
 }
 
-fn asset(conversation: &Conversa, evento: &str, sent_at: i64) -> NewAsset {
+fn asset(conversation: &Conversation, event: &str, sent_at: i64) -> NewAsset {
     NewAsset {
         id: AttachmentId::generate(),
         conversation: conversation.id,
         agent: "agt_test".to_owned(),
         room: "!room:matrix-dev.local".to_owned(),
-        evento: evento.to_owned(),
-        mxc: format!("mxc://matrix-dev.local/{evento}"),
-        nome: "laudo.pdf".to_owned(),
+        event: event.to_owned(),
+        mxc: format!("mxc://matrix-dev.local/{event}"),
+        name: "laudo.pdf".to_owned(),
         mime: "application/pdf".to_owned(),
         category: CategoryAsset::Document,
         size_bytes: 2_048,
@@ -209,7 +209,7 @@ fn refuses_asset_without_room_or_without_agent() {
         ),
         (
             "event",
-            Box::new(|m: &mut NewAsset| m.evento = "  ".to_owned()),
+            Box::new(|m: &mut NewAsset| m.event = "  ".to_owned()),
         ),
         ("agent", Box::new(|m: &mut NewAsset| m.agent.clear())),
         ("mxc", Box::new(|m: &mut NewAsset| m.mxc.clear())),
@@ -221,8 +221,8 @@ fn refuses_asset_without_room_or_without_agent() {
             .register(org.id, &defeituosa)
             .expect_err("incomplete media must be refused");
         match error {
-            StoreError::Domain(DomainError::Validation { field: campo, .. }) => {
-                assert_eq!(campo, label)
+            StoreError::Domain(DomainError::Validation { field, .. }) => {
+                assert_eq!(field, label)
             }
             another => panic!("expected validation error in {label}, got {another:?}"),
         }
@@ -355,7 +355,7 @@ fn failed_wait_removes_item_from_queue_until_due_time() {
         .expect("reads the queue");
     assert_eq!(on_time.len(), 1);
     assert_eq!(on_time[0].attempts, 1);
-    assert_eq!(on_time[0].ultimo_erro.as_deref(), Some("M_UNKNOWN"));
+    assert_eq!(on_time[0].last_error.as_deref(), Some("M_UNKNOWN"));
 
     store
         .matrix_asset()
@@ -367,7 +367,7 @@ fn failed_wait_removes_item_from_queue_until_due_time() {
         .expect("reads the queue");
     assert_eq!(later[0].attempts, 0);
     assert_eq!(later[0].next_attempt_at, 0);
-    assert_eq!(later[0].ultimo_erro, None);
+    assert_eq!(later[0].last_error, None);
     assert!(later[0].still_to_delete());
 }
 
@@ -394,7 +394,7 @@ fn error_code_fits_in_column() {
         .expect("reads the queue")
         .remove(0);
     assert_eq!(
-        row.ultimo_erro.as_deref().map(str::len),
+        row.last_error.as_deref().map(str::len),
         Some(poph_store::LIMIT_ERROR_ASSET),
         "the code is trimmed at the column limit"
     );

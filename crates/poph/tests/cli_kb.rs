@@ -73,17 +73,17 @@ impl Scenario {
     }
 
     fn ok(&self, args: &[&str]) -> Value {
-        let saida = self.poph(args);
+        let output = self.poph(args);
         assert!(
-            saida.status.success(),
+            output.status.success(),
             "`poph {}` falhou: {}",
             args.join(" "),
-            String::from_utf8_lossy(&saida.stderr)
+            String::from_utf8_lossy(&output.stderr)
         );
-        let texto = String::from_utf8_lossy(&saida.stdout);
-        assert!(!texto.contains(CIPHER_SENTINEL) && !texto.contains(LLM_SENTINEL));
-        serde_json::from_str(&texto).unwrap_or_else(|error| {
-            panic!("output is not JSON ({error}): {texto}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(!text.contains(CIPHER_SENTINEL) && !text.contains(LLM_SENTINEL));
+        serde_json::from_str(&text).unwrap_or_else(|error| {
+            panic!("output is not JSON ({error}): {text}");
         })
     }
 }
@@ -174,7 +174,7 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
     assert_eq!(found["chunks"][0]["titulo"], "Prazo de agendamento");
     assert_eq!(found["chunks"][0]["grupo"], "Policies");
 
-    let versao = item["item"]["version"].as_u64().expect("version");
+    let version = item["item"]["version"].as_u64().expect("version");
     let edited = scenario.ok(&[
         "--offline",
         "--org",
@@ -184,7 +184,7 @@ fn cli_kb_creates_indexes_searches_edits_and_deletes() {
         "update",
         &item_id,
         "--if-match",
-        &versao.to_string(),
+        &version.to_string(),
         "--content",
         "Scheduling is now immediate through the app.",
         "--json",
@@ -246,7 +246,7 @@ fn cli_kb_refuses_item_above_one_thousand_characters() {
     ]);
     let group_id = group["group"]["id"].as_str().expect("id").to_owned();
     let large = "a".repeat(1001);
-    let saida = scenario.poph(&[
+    let output = scenario.poph(&[
         "--offline",
         "--org",
         &org,
@@ -260,8 +260,8 @@ fn cli_kb_refuses_item_above_one_thousand_characters() {
         "--content",
         &large,
     ]);
-    assert!(!saida.status.success(), "1001 caracteres precisam falhar");
-    let error = String::from_utf8_lossy(&saida.stderr);
+    assert!(!output.status.success(), "1001 caracteres precisam falhar");
+    let error = String::from_utf8_lossy(&output.stderr);
     assert!(
         error.contains("1000") && error.contains("1001"),
         "o erro precisa dizer o limite: {error}"

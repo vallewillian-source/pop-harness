@@ -106,7 +106,7 @@ impl Scenario {
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
@@ -544,7 +544,7 @@ async fn retransmission_of_same_transaction_processes_once() {
 
 #[tokio::test]
 async fn delivery_failure_gives_5xx_and_resend_processes() {
-    let c = Scenario::enabled("falha").await;
+    let c = Scenario::enabled("failure").await;
 
     c.delivery.fail.store(true, Ordering::SeqCst);
     let (status, body) = c

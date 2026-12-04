@@ -7,13 +7,13 @@ use poph_rag::{ModelConfig, OrtEmbedder, RagError};
 struct TempFolder(PathBuf);
 
 impl TempFolder {
-    fn new(nome: &str) -> Self {
+    fn new(name: &str) -> Self {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path =
-            std::env::temp_dir().join(format!("poph-rag-test-{nome}-{}-{now}", std::process::id()));
+            std::env::temp_dir().join(format!("poph-rag-test-{name}-{}-{now}", std::process::id()));
         fs::create_dir_all(&path).expect("create the temporary folder");
         Self(path)
     }
@@ -60,13 +60,13 @@ fn wrong_checksum_blocks_model_startup_with_clear_error() {
         }
         other => panic!("unexpected error: {other:?}"),
     }
-    let texto = error.to_string();
+    let text = error.to_string();
     assert!(
-        texto.contains("poph model install"),
-        "the message must say what to do: {texto}"
+        text.contains("poph model install"),
+        "the message must say what to do: {text}"
     );
     assert!(
-        !texto.contains(&folder.path().display().to_string()),
+        !text.contains(&folder.path().display().to_string()),
         "the message cannot carry the model path"
     );
 }

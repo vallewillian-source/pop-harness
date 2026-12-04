@@ -141,8 +141,8 @@ fn create_conversation(store: &Store, org: OrgId, agent: AgentId, peer: &str) ->
             NewConversation {
                 agent_id: agent,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some(peer.to_owned()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(peer.to_owned()),
                 target_department: None,
             },
         )
@@ -234,7 +234,7 @@ enum Mode {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Espaco {
+enum Space {
     AlreadyInPlace,
     Moveu,
 }
@@ -246,7 +246,7 @@ struct Fake {
     ghosts: Mutex<Vec<RenamedGhost>>,
     positions: Mutex<Vec<RoomForSpace>>,
     mode: Mutex<Mode>,
-    space: Mutex<Espaco>,
+    space: Mutex<Space>,
     writes: AtomicUsize,
 }
 
@@ -259,7 +259,7 @@ impl Fake {
             ghosts: Mutex::new(Vec::new()),
             positions: Mutex::new(Vec::new()),
             mode: Mutex::new(Mode::Normal),
-            space: Mutex::new(Espaco::AlreadyInPlace),
+            space: Mutex::new(Space::AlreadyInPlace),
             writes: AtomicUsize::new(0),
         })
     }
@@ -268,7 +268,7 @@ impl Fake {
         *self.mode.lock().unwrap() = mode;
     }
 
-    fn set_space(&self, space: Espaco) {
+    fn set_space(&self, space: Space) {
         *self.space.lock().unwrap() = space;
     }
 
@@ -384,13 +384,13 @@ impl StateTarget for Signal {
         Ok(())
     }
 
-    async fn place(&self, dados: RoomForSpace) -> Result<Position, SpaceError> {
-        self.0.positions.lock().unwrap().push(dados.clone());
+    async fn place(&self, data: RoomForSpace) -> Result<Position, SpaceError> {
+        self.0.positions.lock().unwrap().push(data.clone());
         match *self.0.space.lock().unwrap() {
-            Espaco::AlreadyInPlace => Ok(Position::AlreadyPositioned {
+            Space::AlreadyInPlace => Ok(Position::AlreadyPositioned {
                 space: "!espaco:matrix-dev.local".to_owned(),
             }),
-            Espaco::Moveu => Ok(Position::Positioned {
+            Space::Moveu => Ok(Position::Positioned {
                 space: "!espaco:matrix-dev.local".to_owned(),
                 moved: true,
                 guests: 0,
@@ -764,12 +764,12 @@ async fn pages_cover_all_changed_conversations() {
     let org = create_org(&store, "a");
     store.matrix().enable(org).expect("liga");
     let agent = create_agent(&store, org, "bia", None);
-    let mut conversas = Vec::new();
+    let mut conversations = Vec::new();
     for n in 0..5 {
         let conversation = create_conversation(&store, org, agent, &format!("55119999900{n:02}"));
         room_ready(&store, org, conversation);
         set_status(&store, org, conversation, ConversationStatus::Transferred);
-        conversas.push(conversation);
+        conversations.push(conversation);
     }
     let destination = Fake::new();
     let state = ConversationStates::new(
@@ -804,7 +804,7 @@ async fn department_change_moves_room_without_duplicate_notice() {
         .expect("writes the space");
 
     let destination = Fake::new();
-    destination.set_space(Espaco::Moveu);
+    destination.set_space(Space::Moveu);
     let state = state_loop(Arc::clone(&store), Arc::clone(&destination));
 
     store

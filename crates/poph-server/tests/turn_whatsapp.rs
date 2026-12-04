@@ -11,7 +11,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
@@ -36,7 +36,7 @@ const PHONE: &str = "5511999990001";
 const JID: &str = "5511999990001@s.whatsapp.net";
 const QUESTION: &str = "what is the delivery deadline of order four four seven one";
 const REPLY: &str = "the deadline is five business days after the confirmation";
-const INSTANCIA: &str = "loja";
+const INSTANCE: &str = "loja";
 
 #[derive(Clone)]
 struct Capture(Arc<Mutex<Vec<u8>>>);
@@ -153,8 +153,8 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
-    integracao: IntegrationId,
+    agent: AgentId,
+    integration: IntegrationId,
     evo: FakeEvolution,
     url_evo: String,
 }
@@ -185,14 +185,14 @@ impl Scenario {
             })
             .expect("creates the org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
                 NewAgent {
                     name: "Atendente Loja".to_owned(),
                     slug: "atendente-loja".to_owned(),
-                    modelo: "gemini-3.8-flash-tiered".to_owned(),
+                    model: "gemini-3.8-flash-tiered".to_owned(),
                     grouping_window_ms: 0,
                     ..Default::default()
                 },
@@ -203,15 +203,15 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 "{}",
                 "# Attendant\n\nYou serve the store.",
                 true,
             )
             .expect("writes the instructions");
-        let integracao: IntegrationId = store
-            .create_integration(org, agente, "whatsapp".to_owned(), "active".to_owned())
+        let integration: IntegrationId = store
+            .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
             .expect("creates the integration")
             .id
             .parse()
@@ -223,18 +223,18 @@ impl Scenario {
             folder,
             store,
             org,
-            agente,
-            integracao,
+            agent,
+            integration,
             evo,
             url_evo,
         }
     }
 
-    fn canal(&self) -> EvolutionChannel {
+    fn channel(&self) -> EvolutionChannel {
         let client = EvolutionClient::new(
             ConfigEvolution::new(
                 self.url_evo.clone(),
-                INSTANCIA,
+                INSTANCE,
                 Secret::new(EVO_KEY.to_owned()),
             )
             .expect("fake Evolution configuration"),
@@ -242,20 +242,20 @@ impl Scenario {
         .expect("fake Evolution client");
         EvolutionChannel {
             org: self.org,
-            instance: INSTANCIA.to_owned(),
-            integration: self.integracao,
+            instance: INSTANCE.to_owned(),
+            integration: self.integration,
             secret: Some(Secret::new(SECRET.to_owned())),
             client: Some(client),
             attachment_limit: ATTACHMENT_CAP,
         }
     }
 
-    fn fluxo(
+    fn flow(
         &self,
         registration: &Registry,
         scripts: Vec<Script>,
         options: FlowOptions,
-    ) -> (Fluxo, Arc<FakeProvider>) {
+    ) -> (Flow, Arc<FakeProvider>) {
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
         let provider: Arc<dyn LlmProvider> = fake.clone();
         let config = ConfigHot::new(
@@ -278,17 +278,17 @@ impl Scenario {
             ActorOptions::default(),
             MetricsMemory::own(),
         );
-        let fluxo = Fluxo::with_metrics(
+        let flow = Flow::with_metrics(
             Arc::clone(&self.store),
             actors,
             options,
             MetricsFlow::register(registration).expect("queue metrics"),
         );
-        processor.attach_io(fluxo.clone());
-        (fluxo, fake)
+        processor.attach_io(flow.clone());
+        (flow, fake)
     }
 
-    async fn start(&self, scripts: Vec<Script>, enable_turn: bool) -> Servidor {
+    async fn start(&self, scripts: Vec<Script>, enable_turn: bool) -> Server {
         self.start_with(scripts, enable_turn, FlowOptions::default())
             .await
     }
@@ -298,18 +298,15 @@ impl Scenario {
         scripts: Vec<Script>,
         enable_turn: bool,
         options: FlowOptions,
-    ) -> Servidor {
-        let estado = ServerState::new(Arc::clone(&self.store), HarnessConfig::default())
+    ) -> Server {
+        let state = ServerState::new(Arc::clone(&self.store), HarnessConfig::default())
             .expect("server state")
-            .with_evolution_channels(vec![self.canal()]);
-        let (estado, llm) = if enable_turn {
-            let (fluxo, llm) = self.fluxo(&estado.registry, scripts, options);
-            (
-                estado.with_turn(fluxo, Duration::from_millis(20)),
-                Some(llm),
-            )
+            .with_evolution_channels(vec![self.channel()]);
+        let (state, llm) = if enable_turn {
+            let (flow, llm) = self.flow(&state.registry, scripts, options);
+            (state.with_turn(flow, Duration::from_millis(20)), Some(llm))
         } else {
-            (estado, None)
+            (state, None)
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -317,12 +314,12 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel::<()>();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
         });
-        Servidor {
+        Server {
             base: format!("http://{address}"),
             client: Client::new(),
             org: self.org,
@@ -331,13 +328,13 @@ impl Scenario {
         }
     }
 
-    fn conversa(&self) -> Option<ConversationId> {
+    fn conversation(&self) -> Option<ConversationId> {
         self.store
             .conversations()
             .list(self.org, None, Page::with_limit(10))
             .ok()?
             .first()
-            .map(|conversa| conversa.id)
+            .map(|conversation| conversation.id)
     }
 
     fn pending_inputs(&self) -> u64 {
@@ -347,35 +344,35 @@ impl Scenario {
             .expect("conta a fila de entrada")
     }
 
-    fn outputs(&self, estado: OutboxState) -> u64 {
+    fn outputs(&self, state: OutboxState) -> u64 {
         self.store
             .outbox()
-            .count_by_state(self.org, estado)
+            .count_by_state(self.org, state)
             .expect("counts the outbox")
     }
 
-    fn turns(&self) -> Vec<poph_store::Turno> {
-        match self.conversa() {
-            Some(conversa) => self
+    fn turns(&self) -> Vec<poph_store::Turn> {
+        match self.conversation() {
+            Some(conversation) => self
                 .store
                 .turns()
-                .list(self.org, conversa, Page::with_limit(50))
+                .list(self.org, conversation, Page::with_limit(50))
                 .expect("lista os turnos"),
             None => Vec::new(),
         }
     }
 
     fn stored_replies(&self) -> Vec<String> {
-        let Some(conversa) = self.conversa() else {
+        let Some(conversation) = self.conversation() else {
             return Vec::new();
         };
         self.store
             .messages()
-            .list(self.org, conversa, Page::with_limit(100))
+            .list(self.org, conversation, Page::with_limit(100))
             .expect("lists the messages")
             .into_iter()
-            .filter(|mensagem| mensagem.direction == Direction::Outbound)
-            .map(|mensagem| mensagem.texto)
+            .filter(|message| message.direction == Direction::Outbound)
+            .map(|message| message.text)
             .collect()
     }
 }
@@ -386,7 +383,7 @@ impl Drop for Scenario {
     }
 }
 
-struct Servidor {
+struct Server {
     base: String,
     client: Client,
     org: OrgId,
@@ -394,9 +391,9 @@ struct Servidor {
     disable: Option<oneshot::Sender<()>>,
 }
 
-impl Servidor {
+impl Server {
     async fn webhook(&self, body: Value) -> (StatusCode, Value) {
-        let url = format!("{}/webhook/evolution/{}/{INSTANCIA}", self.base, self.org);
+        let url = format!("{}/webhook/evolution/{}/{INSTANCE}", self.base, self.org);
         let response = self
             .client
             .post(url)
@@ -433,18 +430,18 @@ impl Servidor {
     }
 }
 
-fn info_line(logs: &str, texto: &str) -> bool {
+fn info_line(logs: &str, text: &str) -> bool {
     logs.lines()
-        .any(|line| line.contains(" INFO ") && line.contains(texto))
+        .any(|line| line.contains(" INFO ") && line.contains(text))
 }
 
-fn metric_value(texto: &str, nome: &str) -> f64 {
-    for line in texto.lines() {
+fn metric_value(text: &str, name: &str) -> f64 {
+    for line in text.lines() {
         if line.starts_with('#') {
             continue;
         }
         let mut parts = line.split_whitespace();
-        if parts.next() == Some(nome)
+        if parts.next() == Some(name)
             && let Some(value) = parts
                 .next()
                 .and_then(|raw_bytes| raw_bytes.parse::<f64>().ok())
@@ -474,45 +471,45 @@ async fn wait(label: &str, mut condition: impl FnMut() -> bool) {
     panic!("did not happen in time: {label}\n--- log tail ---\n{cauda}");
 }
 
-fn text_event(id: &str, texto: &str) -> Value {
+fn text_event(id: &str, text: &str) -> Value {
     json!({
         "event": "messages.upsert",
-        "instance": INSTANCIA,
+        "instance": INSTANCE,
         "apikey": EVO_KEY,
         "destination": "http://harness.test/webhook/evolution/x/store",
         "data": {
             "key": {"id": id, "remoteJid": JID, "fromMe": false},
             "pushName": "Test Customer",
             "messageType": "conversation",
-            "message": {"conversation": texto},
+            "message": {"conversation": text},
             "messageTimestamp": 1795177000
         }
     })
 }
 
-fn device_event(id: &str, texto: &str) -> Value {
-    let mut body = text_event(id, texto);
+fn device_event(id: &str, text: &str) -> Value {
+    let mut body = text_event(id, text);
     body["data"]["key"]["fromMe"] = json!(true);
     body
 }
 
-fn response(texto: &str) -> Script {
+fn response(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
+        LlmEvent::Text(text.to_owned()),
         LlmEvent::Usage(Usage {
             input: 120,
-            saida: 30,
+            output: 30,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
 #[tokio::test]
 async fn client_message_becomes_reply_via_evolution_once() {
     let scenario = Scenario::new("feliz").await;
-    let servidor = scenario.start(vec![response(REPLY)], true).await;
+    let server = scenario.start(vec![response(REPLY)], true).await;
 
-    let (status, _) = servidor.webhook(text_event("MSG-FELIZ-1", QUESTION)).await;
+    let (status, _) = server.webhook(text_event("MSG-FELIZ-1", QUESTION)).await;
     assert_eq!(status, StatusCode::OK);
 
     wait("the reply goes out through Evolution", || {
@@ -520,11 +517,7 @@ async fn client_message_becomes_reply_via_evolution_once() {
     })
     .await;
 
-    assert_eq!(
-        servidor.llm_received(),
-        1,
-        "one turn, one call to the model"
-    );
+    assert_eq!(server.llm_received(), 1, "one turn, one call to the model");
     let sends = scenario.evo.sends();
     assert_eq!(sends.len(), 1, "the answer goes out once");
     assert_eq!(sends[0].apikey.as_deref(), Some(EVO_KEY));
@@ -555,28 +548,28 @@ async fn client_message_becomes_reply_via_evolution_once() {
         );
     }
 
-    servidor.disable().await;
+    server.disable().await;
 }
 
 #[tokio::test]
 async fn redelivery_of_same_event_does_not_open_second_turn() {
     let scenario = Scenario::new("reentrega").await;
-    let servidor = scenario.start(vec![response(REPLY)], true).await;
+    let server = scenario.start(vec![response(REPLY)], true).await;
 
-    let (_, first_one) = servidor.webhook(text_event("MSG-REENT-1", QUESTION)).await;
+    let (_, first_one) = server.webhook(text_event("MSG-REENT-1", QUESTION)).await;
     assert_eq!(first_one["situation"], "new");
     wait("the first reply goes out", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
     .await;
 
-    let (status, second_one) = servidor.webhook(text_event("MSG-REENT-1", QUESTION)).await;
+    let (status, second_one) = server.webhook(text_event("MSG-REENT-1", QUESTION)).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(second_one["situation"], "duplicate");
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     assert_eq!(
-        servidor.llm_received(),
+        server.llm_received(),
         1,
         "the redelivery does not open a turn"
     );
@@ -587,44 +580,44 @@ async fn redelivery_of_same_event_does_not_open_second_turn() {
     );
     assert_eq!(scenario.stored_replies().len(), 1);
 
-    servidor.disable().await;
+    server.disable().await;
 }
 
 #[tokio::test]
 async fn transferred_conversation_does_not_reply_and_closes_with_reason() {
     let scenario = Scenario::new("transferida").await;
-    let servidor = scenario
+    let server = scenario
         .start(
             vec![response(REPLY), response("this must not go out")],
             true,
         )
         .await;
 
-    servidor.webhook(text_event("MSG-TRANS-1", QUESTION)).await;
+    server.webhook(text_event("MSG-TRANS-1", QUESTION)).await;
     wait("the first reply goes out", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
     .await;
 
-    let conversa = scenario.conversa().expect("a conversa existe");
+    let conversation = scenario.conversation().expect("a conversa existe");
     let current = scenario
         .store
         .conversations()
-        .get(scenario.org, conversa)
+        .get(scenario.org, conversation)
         .expect("reads the conversation");
     scenario
         .store
         .conversations()
         .change_status(
             scenario.org,
-            conversa,
+            conversation,
             current.version,
             ConversationStatus::Transferred,
             None,
         )
         .expect("transfere a conversa");
 
-    servidor
+    server
         .webhook(text_event("MSG-TRANS-2", "I am waiting for someone"))
         .await;
     wait("the entry to be completed", || {
@@ -634,7 +627,7 @@ async fn transferred_conversation_does_not_reply_and_closes_with_reason() {
     tokio::time::sleep(Duration::from_millis(200)).await;
 
     assert_eq!(
-        servidor.llm_received(),
+        server.llm_received(),
         1,
         "a transferred one does not call the model again"
     );
@@ -656,7 +649,7 @@ async fn transferred_conversation_does_not_reply_and_closes_with_reason() {
     );
     assert_eq!(scenario.stored_replies().len(), 1);
 
-    servidor.disable().await;
+    server.disable().await;
 }
 
 #[tokio::test]
@@ -667,20 +660,20 @@ async fn device_message_is_not_answered_by_agent() {
         .matrix()
         .enable(scenario.org)
         .expect("enables the Matrix module of the org");
-    let servidor = scenario
+    let server = scenario
         .start(
             vec![response(REPLY), response("this must not go out")],
             true,
         )
         .await;
 
-    let (status, body) = servidor.webhook(device_event("MSG-AP-1", QUESTION)).await;
+    let (status, body) = server.webhook(device_event("MSG-AP-1", QUESTION)).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["effect"], "device");
     assert_eq!(body["situation"], "new");
 
     tokio::time::sleep(Duration::from_millis(250)).await;
-    assert_eq!(servidor.llm_received(), 0, "the model is not called");
+    assert_eq!(server.llm_received(), 0, "the model is not called");
     assert!(
         scenario.evo.sends().is_empty(),
         "nothing goes out to the customer"
@@ -693,25 +686,25 @@ async fn device_message_is_not_answered_by_agent() {
     assert_eq!(scenario.outputs(OutboxState::Pending), 0, "empty outbox");
     assert!(scenario.turns().is_empty(), "nenhum turno aberto");
 
-    let conversa = scenario.conversa().expect("a conversa existe no banco");
+    let conversation = scenario.conversation().expect("a conversa existe no banco");
     let stored = scenario
         .store
         .messages()
-        .list(scenario.org, conversa, Page::with_limit(20))
+        .list(scenario.org, conversation, Page::with_limit(20))
         .expect("lists the messages");
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].direction, Direction::Outbound);
     assert_eq!(stored[0].origin, Origin::Device);
     assert!(stored[0].turn_id.is_none());
 
-    servidor.webhook(text_event("MSG-AP-2", QUESTION)).await;
+    server.webhook(text_event("MSG-AP-2", QUESTION)).await;
     wait("the entry to be completed", || {
         scenario.pending_inputs() == 0
     })
     .await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(
-        servidor.llm_received(),
+        server.llm_received(),
         0,
         "a conversation transferred by the device does not call the model"
     );
@@ -720,24 +713,24 @@ async fn device_message_is_not_answered_by_agent() {
     let last = turns.last().expect("there is a turn");
     assert_eq!(last.state, TurnState::Skipped);
 
-    servidor.disable().await;
+    server.disable().await;
 }
 
 #[tokio::test]
 async fn inactive_integration_does_not_reply_and_closes_with_reason() {
     let scenario = Scenario::new("inativa").await;
-    let servidor = scenario.start(vec![response(REPLY)], true).await;
+    let server = scenario.start(vec![response(REPLY)], true).await;
 
     let current = scenario
         .store
-        .get_integration(scenario.org, scenario.agente, scenario.integracao)
+        .get_integration(scenario.org, scenario.agent, scenario.integration)
         .expect("reads the integration");
     scenario
         .store
         .update_integration(
             scenario.org,
-            scenario.agente,
-            scenario.integracao,
+            scenario.agent,
+            scenario.integration,
             poph_store::IntegrationChange {
                 version: current.version,
                 status: Some("inactive"),
@@ -746,7 +739,7 @@ async fn inactive_integration_does_not_reply_and_closes_with_reason() {
         )
         .expect("disables the integration");
 
-    let (status, _) = servidor.webhook(text_event("MSG-INAT-1", QUESTION)).await;
+    let (status, _) = server.webhook(text_event("MSG-INAT-1", QUESTION)).await;
     assert_eq!(status, StatusCode::OK, "the delivery is accepted");
     wait("the entry to be completed", || {
         scenario.pending_inputs() == 0
@@ -755,7 +748,7 @@ async fn inactive_integration_does_not_reply_and_closes_with_reason() {
     tokio::time::sleep(Duration::from_millis(200)).await;
 
     assert_eq!(
-        servidor.llm_received(),
+        server.llm_received(),
         0,
         "an inactive integration does not call the model"
     );
@@ -790,7 +783,7 @@ async fn inactive_integration_does_not_reply_and_closes_with_reason() {
         "the customer text does not go to the log"
     );
 
-    servidor.disable().await;
+    server.disable().await;
 }
 
 #[tokio::test]
@@ -813,41 +806,41 @@ async fn without_turn_message_stays_queued_and_is_answered_on_start() {
     assert!(scenario.evo.sends().is_empty());
     stopped.disable().await;
 
-    let servidor = scenario.start(vec![response(REPLY)], true).await;
+    let server = scenario.start(vec![response(REPLY)], true).await;
     wait("a resposta da fila sair", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
     .await;
-    assert_eq!(servidor.llm_received(), 1);
+    assert_eq!(server.llm_received(), 1);
     assert_eq!(scenario.evo.sends().len(), 1);
     assert_eq!(scenario.pending_inputs(), 0);
 
-    servidor.disable().await;
+    server.disable().await;
 }
 
 #[tokio::test]
 async fn reply_stuck_in_sending_after_crash_goes_out_on_start() {
     let scenario = Scenario::new("queda").await;
 
-    let conversa = scenario
+    let conversation = scenario
         .store
         .conversations()
         .create(
             scenario.org,
             NewConversation {
-                agent_id: scenario.agente,
-                integration_id: Some(scenario.integracao),
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some(PHONE.to_owned()),
+                agent_id: scenario.agent,
+                integration_id: Some(scenario.integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(PHONE.to_owned()),
                 target_department: None,
             },
         )
         .expect("opens the conversation")
         .id;
-    let turno = scenario
+    let turn = scenario
         .store
         .turns()
-        .start(scenario.org, conversa, Some(scenario.agente))
+        .start(scenario.org, conversation, Some(scenario.agent))
         .expect("opens the turn");
     let (_, item) = scenario
         .store
@@ -855,11 +848,11 @@ async fn reply_stuck_in_sending_after_crash_goes_out_on_start() {
         .enqueue(
             scenario.org,
             NewOutboxItem {
-                conversation_id: conversa,
-                turn_id: turno.id,
+                conversation_id: conversation,
+                turn_id: turn.id,
                 seq: 1,
-                tipo: "text".to_owned(),
-                content_json: json!({"texto": REPLY}).to_string(),
+                kind: "text".to_owned(),
+                content_json: json!({"text": REPLY}).to_string(),
             },
         )
         .expect("queues the reply");
@@ -870,7 +863,7 @@ async fn reply_stuck_in_sending_after_crash_goes_out_on_start() {
         .expect("marks as sending");
     assert_eq!(scenario.outputs(OutboxState::Sending), 1);
 
-    let servidor = scenario.start(Vec::new(), false).await;
+    let server = scenario.start(Vec::new(), false).await;
     wait("the resumed reply goes out", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
@@ -879,7 +872,7 @@ async fn reply_stuck_in_sending_after_crash_goes_out_on_start() {
     assert_eq!(sends.len(), 1, "goes out once, on the resume");
     assert!(sends[0].body.to_string().contains(REPLY));
 
-    servidor.disable().await;
+    server.disable().await;
 }
 
 #[tokio::test]
@@ -892,26 +885,26 @@ async fn interrupted_turn_after_crash_resumes_once_on_start() {
         .receive_from_channel(
             scenario.org,
             poph_store::NewChannelInboxItem {
-                integration_id: scenario.integracao,
-                agent_id: scenario.agente,
-                canal: "whatsapp".to_owned(),
+                integration_id: scenario.integration,
+                agent_id: scenario.agent,
+                channel: "whatsapp".to_owned(),
                 external_id: "MSG-QUEDA-TURNO".to_owned(),
                 peer: PHONE.to_owned(),
-                event_json: json!({"texto": QUESTION}).to_string(),
-                texto: QUESTION.to_owned(),
+                event_json: json!({"text": QUESTION}).to_string(),
+                text: QUESTION.to_owned(),
                 attachments: Vec::new(),
                 customer_name: None,
             },
         )
         .expect("entrega do processo anterior");
-    let conversa = delivery.mensagem.conversation_id;
+    let conversation = delivery.message.conversation_id;
     let interrupted_turn = scenario
         .store
         .turns()
-        .start(scenario.org, conversa, Some(scenario.agente))
+        .start(scenario.org, conversation, Some(scenario.agent))
         .expect("turn of the previous process");
 
-    let servidor = scenario
+    let server = scenario
         .start(vec![response(REPLY), response(REPLY)], true)
         .await;
     wait("the resumed reply goes out", || {
@@ -930,7 +923,7 @@ async fn interrupted_turn_after_crash_resumes_once_on_start() {
         Some(poph_server::turn_input::INTERRUPTED_REASON)
     );
 
-    assert_eq!(servidor.llm_received(), 1);
+    assert_eq!(server.llm_received(), 1);
     assert_eq!(scenario.stored_replies(), vec![REPLY.to_owned()]);
     assert_eq!(
         scenario.evo.sends().len(),
@@ -944,7 +937,7 @@ async fn interrupted_turn_after_crash_resumes_once_on_start() {
         "nothing stuck in sending"
     );
 
-    let (status, _) = servidor.webhook(text_event("MSG-QUEDA-2", QUESTION)).await;
+    let (status, _) = server.webhook(text_event("MSG-QUEDA-2", QUESTION)).await;
     assert_eq!(status, StatusCode::OK);
     wait("a segunda resposta sair", || {
         scenario.outputs(OutboxState::Sent) == 2
@@ -952,31 +945,31 @@ async fn interrupted_turn_after_crash_resumes_once_on_start() {
     .await;
     assert_eq!(scenario.stored_replies().len(), 2);
 
-    servidor.disable().await;
+    server.disable().await;
 }
 
 #[tokio::test]
 async fn turn_metrics_appear_in_metrics() {
     let scenario = Scenario::new("metricas").await;
-    let servidor = scenario.start(vec![response(REPLY)], true).await;
+    let server = scenario.start(vec![response(REPLY)], true).await;
 
-    servidor.webhook(text_event("MSG-MET-1", QUESTION)).await;
+    server.webhook(text_event("MSG-MET-1", QUESTION)).await;
     wait("a resposta sair", || {
         scenario.outputs(OutboxState::Sent) == 1
     })
     .await;
 
-    let texto = servidor.metrics().await;
-    assert_eq!(metric_value(&texto, "poph_turns_started_total"), 1.0);
-    assert_eq!(metric_value(&texto, "poph_turns_finished_total"), 1.0);
-    assert_eq!(metric_value(&texto, "poph_turns_faulty_total"), 0.0);
+    let text = server.metrics().await;
+    assert_eq!(metric_value(&text, "poph_turns_started_total"), 1.0);
+    assert_eq!(metric_value(&text, "poph_turns_finished_total"), 1.0);
+    assert_eq!(metric_value(&text, "poph_turns_faulty_total"), 0.0);
 
-    servidor.disable().await;
+    server.disable().await;
 }
 
 fn provider_failure() -> Script {
     Script::Failure(poph_core::llm::LlmError::Unavailable {
-        tentativas: 3,
+        attempts: 3,
         last_error: "503 unavailable".to_owned(),
     })
 }
@@ -985,7 +978,7 @@ fn provider_failure() -> Script {
 async fn model_failure_retries_and_reply_goes_out_once_via_evolution() {
     let scenario = Scenario::new("falha-repete").await;
     let options = FlowOptions::default().with_failure_model(3, Duration::from_millis(50));
-    let servidor = scenario
+    let server = scenario
         .start_with(
             vec![provider_failure(), provider_failure(), response(REPLY)],
             true,
@@ -993,7 +986,7 @@ async fn model_failure_retries_and_reply_goes_out_once_via_evolution() {
         )
         .await;
 
-    let (status, _) = servidor.webhook(text_event("MSG-FALHA-1", QUESTION)).await;
+    let (status, _) = server.webhook(text_event("MSG-FALHA-1", QUESTION)).await;
     assert_eq!(status, StatusCode::OK);
 
     wait("the reply goes out after the retries", || {
@@ -1001,7 +994,7 @@ async fn model_failure_retries_and_reply_goes_out_once_via_evolution() {
     })
     .await;
 
-    assert_eq!(servidor.llm_received(), 3, "one call per attempt");
+    assert_eq!(server.llm_received(), 3, "one call per attempt");
     let sends = scenario.evo.sends();
     assert_eq!(sends.len(), 1, "the answer goes out once");
     assert!(sends[0].body.to_string().contains(REPLY));
@@ -1016,7 +1009,7 @@ async fn model_failure_retries_and_reply_goes_out_once_via_evolution() {
     );
     assert_eq!(scenario.stored_replies(), vec![REPLY.to_owned()]);
 
-    let metrics = servidor.metrics().await;
+    let metrics = server.metrics().await;
     assert_eq!(
         metric_value(&metrics, "poph_turns_model_failure_deferred_total"),
         2.0
@@ -1037,14 +1030,14 @@ async fn model_failure_retries_and_reply_goes_out_once_via_evolution() {
         );
     }
 
-    servidor.disable().await;
+    server.disable().await;
 }
 
 #[tokio::test]
 async fn model_failure_exhausted_sends_nothing_and_logs_reason() {
     let scenario = Scenario::new("falha-esgota").await;
     let options = FlowOptions::default().with_failure_model(3, Duration::from_millis(50));
-    let servidor = scenario
+    let server = scenario
         .start_with(
             vec![provider_failure(), provider_failure(), provider_failure()],
             true,
@@ -1052,19 +1045,19 @@ async fn model_failure_exhausted_sends_nothing_and_logs_reason() {
         )
         .await;
 
-    servidor.webhook(text_event("MSG-ESGOTA-1", QUESTION)).await;
+    server.webhook(text_event("MSG-ESGOTA-1", QUESTION)).await;
 
     wait("the entry leaves the queue after the last attempt", || {
         scenario.pending_inputs() == 0
     })
     .await;
 
-    assert_eq!(servidor.llm_received(), 3);
+    assert_eq!(server.llm_received(), 3);
     assert!(scenario.evo.sends().is_empty(), "nothing was sent");
     assert!(scenario.stored_replies().is_empty());
     assert_eq!(scenario.outputs(OutboxState::Sent), 0);
 
-    let metrics = servidor.metrics().await;
+    let metrics = server.metrics().await;
     assert_eq!(
         metric_value(&metrics, "poph_turns_model_failure_definitive_total"),
         1.0
@@ -1081,35 +1074,35 @@ async fn model_failure_exhausted_sends_nothing_and_logs_reason() {
         );
     }
 
-    servidor.disable().await;
+    server.disable().await;
 }
 
 #[tokio::test]
 async fn provider_refusal_401_does_not_retry_warns_operation_and_sends_nothing() {
     let scenario = Scenario::new("recusa-401").await;
     let options = FlowOptions::default().with_failure_model(3, Duration::from_millis(50));
-    let servidor = scenario
+    let server = scenario
         .start_with(
             vec![Script::Failure(poph_core::llm::LlmError::Rejected {
                 status: 401,
-                mensagem: "chave recusada".to_owned(),
+                message: "chave recusada".to_owned(),
             })],
             true,
             options,
         )
         .await;
 
-    servidor.webhook(text_event("MSG-401-1", QUESTION)).await;
+    server.webhook(text_event("MSG-401-1", QUESTION)).await;
     wait("a entrada sair da fila na primeira tentativa", || {
         scenario.pending_inputs() == 0
     })
     .await;
 
-    assert_eq!(servidor.llm_received(), 1, "the refusal is not retried");
+    assert_eq!(server.llm_received(), 1, "the refusal is not retried");
     assert!(scenario.evo.sends().is_empty(), "nothing was sent");
     assert!(scenario.stored_replies().is_empty());
 
-    let metrics = servidor.metrics().await;
+    let metrics = server.metrics().await;
     assert_eq!(
         metric_value(&metrics, "poph_turns_model_failure_refused_total"),
         1.0
@@ -1130,5 +1123,5 @@ async fn provider_refusal_401_does_not_retry_warns_operation_and_sends_nothing()
         );
     }
 
-    servidor.disable().await;
+    server.disable().await;
 }

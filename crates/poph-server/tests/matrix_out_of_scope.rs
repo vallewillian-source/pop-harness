@@ -97,8 +97,8 @@ fn create_conversation(store: &Store, org: OrgId, agent: AgentId, peer: &str) ->
             NewConversation {
                 agent_id: agent,
                 integration_id: None,
-                canal: "whatsapp".to_owned(),
-                peer_externo: Some(peer.to_owned()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(peer.to_owned()),
                 target_department: None,
             },
         )
@@ -115,9 +115,9 @@ fn client_message(store: &Store, org: OrgId, conversation: ConversationId, text:
                 conversation_id: conversation,
                 direction: Direction::Inbound,
                 role: Role::User,
-                origin: Origin::Agente,
+                origin: Origin::Agent,
                 author_name: None,
-                texto: text.to_owned(),
+                text: text.to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
@@ -136,9 +136,9 @@ fn agent_message(store: &Store, org: OrgId, conversation: ConversationId, text: 
                 conversation_id: conversation,
                 direction: Direction::Outbound,
                 role: Role::Assistant,
-                origin: Origin::Agente,
+                origin: Origin::Agent,
                 author_name: None,
-                texto: text.to_owned(),
+                text: text.to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
@@ -173,7 +173,7 @@ struct DeliveredText {
 #[derive(Default)]
 struct Fake {
     texts: Mutex<Vec<DeliveredText>>,
-    tentativas: Mutex<Vec<String>>,
+    attempts: Mutex<Vec<String>>,
     transient_failures: Mutex<usize>,
 }
 
@@ -187,7 +187,7 @@ impl Fake {
     }
 
     fn attempts_for(&self, txn: &str) -> usize {
-        self.tentativas
+        self.attempts
             .lock()
             .unwrap()
             .iter()
@@ -211,9 +211,9 @@ struct Signal(Arc<Fake>);
 impl MatrixTarget for Signal {
     fn ensure_room(
         &self,
-        dados: &ConversationToRoom,
+        data: &ConversationToRoom,
     ) -> impl std::future::Future<Output = Result<String, RoomError>> + Send {
-        let room = format!("!{}:matrix-dev.local", dados.conversation);
+        let room = format!("!{}:matrix-dev.local", data.conversation);
         async move { Ok(room) }
     }
 
@@ -233,8 +233,8 @@ impl MatrixTarget for Signal {
     ) -> impl std::future::Future<Output = Result<(), CallError>> + Send {
         let fake = &self.0;
         let txn = send.txn_id.clone();
-        fake.tentativas.lock().unwrap().push(txn.clone());
-        let resultado = {
+        fake.attempts.lock().unwrap().push(txn.clone());
+        let result = {
             let mut failures = fake.transient_failures.lock().unwrap();
             if *failures > 0 {
                 *failures -= 1;
@@ -243,7 +243,7 @@ impl MatrixTarget for Signal {
                 Ok(())
             }
         };
-        if resultado.is_ok() {
+        if result.is_ok() {
             let mut texts = fake.texts.lock().unwrap();
             if !texts.iter().any(|t| t.txn == txn) {
                 texts.push(DeliveredText {
@@ -254,7 +254,7 @@ impl MatrixTarget for Signal {
                 });
             }
         }
-        async move { resultado }
+        async move { result }
     }
 
     async fn send_asset(
@@ -285,8 +285,8 @@ async fn six_types_become_notice_in_room_and_next_caption_passes() {
     let conversation = create_conversation(&store, org, agent, "5511977770001");
     store.matrix().enable(org).expect("enables the module");
 
-    for tipo in UnsupportedContent::ALL_VALUES {
-        client_message(&store, org, conversation, tipo.history_text());
+    for kind in UnsupportedContent::ALL_VALUES {
+        client_message(&store, org, conversation, kind.history_text());
     }
     client_message(
         &store,
@@ -307,9 +307,9 @@ async fn six_types_become_notice_in_room_and_next_caption_passes() {
         7,
         "six notices and the text caption: {texts:?}"
     );
-    for (delivered, tipo) in texts.iter().zip(UnsupportedContent::ALL_VALUES) {
-        assert_eq!(delivered.msgtype, "m.notice", "{tipo:?}");
-        assert_eq!(delivered.body, tipo.room_notice(), "{tipo:?}");
+    for (delivered, kind) in texts.iter().zip(UnsupportedContent::ALL_VALUES) {
+        assert_eq!(delivered.msgtype, "m.notice", "{kind:?}");
+        assert_eq!(delivered.body, kind.room_notice(), "{kind:?}");
         assert_eq!(
             delivered.sender,
             format!("@ph_ag_{agent}:matrix-dev.local"),

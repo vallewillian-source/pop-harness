@@ -202,9 +202,9 @@ fn optional_name(raw: Option<String>, field: &str, max: usize) -> Result<Option<
 
 fn origin(raw: &str) -> Result<(Origin, Direction, Role), ApiError> {
     match raw.trim() {
-        "customer" => Ok((Origin::Agente, Direction::Inbound, Role::User)),
+        "customer" => Ok((Origin::Agent, Direction::Inbound, Role::User)),
         "human" => Ok((Origin::Human, Direction::Outbound, Role::Assistant)),
-        "agent" => Ok((Origin::Agente, Direction::Outbound, Role::Assistant)),
+        "agent" => Ok((Origin::Agent, Direction::Outbound, Role::Assistant)),
         _ => Err(validation("origin", "use customer, human or agent")),
     }
 }

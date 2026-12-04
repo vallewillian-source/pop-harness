@@ -12,5 +12,5 @@ Options:
       --since <SINCE>      Only cases opened from this instant on, in milliseconds since 1970
       --limit <LIMIT>      How many cases to fetch (1 to 200) [default: 50]
       --cursor <CURSOR>    `next_cursor` of the previous page
-      --json               JSON output (stable format, with `versao_relatorio`)
+      --json               JSON output (stable format, with `report_version`)
   -h, --help               Print help

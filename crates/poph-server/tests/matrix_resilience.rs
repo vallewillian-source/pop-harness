@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
@@ -43,11 +43,11 @@ use tokio::sync::oneshot;
 
 const AS_TOKEN: &str = "CANARY-AS-mx29-cannot-leak";
 const HS_TOKEN: &str = "CANARY-HS-mx29-cannot-leak";
-const SERVIDOR: &str = "matrix-dev.local";
+const SERVER: &str = "matrix-dev.local";
 const PREFIX: &str = "ph";
 const WEBHOOK_SECRET: &str = "segredo-webhook-mx29";
 const EVO_KEY: &str = "chave-evo-mx29";
-const INSTANCIA: &str = "loja-mx29";
+const INSTANCE: &str = "loja-mx29";
 const PHONE: &str = "5511999990029";
 const JID: &str = "5511999990029@s.whatsapp.net";
 
@@ -259,7 +259,7 @@ fn respond(status: u16, body: Value) -> Response {
 
 fn decode(segment: &str) -> String {
     let bytes = segment.as_bytes();
-    let mut saida = Vec::with_capacity(bytes.len());
+    let mut output = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%'
@@ -267,20 +267,20 @@ fn decode(segment: &str) -> String {
             && let Ok(byte) =
                 u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16)
         {
-            saida.push(byte);
+            output.push(byte);
             i += 3;
             continue;
         }
-        saida.push(bytes[i]);
+        output.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&saida).into_owned()
+    String::from_utf8_lossy(&output).into_owned()
 }
 
 fn query(raw: &str, name: &str) -> Option<String> {
     raw.split('&').find_map(|pair| {
-        let (chave, value) = pair.split_once('=')?;
-        (chave == name).then(|| decode(value))
+        let (key, value) = pair.split_once('=')?;
+        (key == name).then(|| decode(value))
     })
 }
 
@@ -327,7 +327,7 @@ fn execute(
     let reply = match (method.as_str(), parts.as_slice()) {
         ("POST", [registration]) if registration == "register" => {
             let localpart = body["username"].as_str().unwrap_or_default();
-            let id = format!("@{localpart}:{SERVIDOR}");
+            let id = format!("@{localpart}:{SERVER}");
             if g.users.contains_key(&id) {
                 respond(
                     400,
@@ -353,7 +353,7 @@ fn execute(
                 None => missing(),
             }
         }
-        ("PUT", [profile, id, campo]) if profile == "profile" && campo == "displayname" => {
+        ("PUT", [profile, id, field]) if profile == "profile" && field == "displayname" => {
             g.users
                 .insert(id.clone(), body["displayname"].as_str().map(str::to_owned));
             respond(200, json!({}))
@@ -361,7 +361,7 @@ fn execute(
         ("POST", [creation]) if creation == "createRoom" => {
             let alias = body["room_alias_name"]
                 .as_str()
-                .map(|localpart| format!("#{localpart}:{SERVIDOR}"));
+                .map(|localpart| format!("#{localpart}:{SERVER}"));
             if let Some(alias) = &alias
                 && g.aliases.contains_key(alias)
             {
@@ -371,7 +371,7 @@ fn execute(
                 ));
             }
             g.next_room += 1;
-            let room = format!("!{}:{SERVIDOR}", g.next_room);
+            let room = format!("!{}:{SERVER}", g.next_room);
             let members = if who.is_empty() {
                 Vec::new()
             } else {
@@ -450,11 +450,11 @@ fn execute(
                 None => missing(),
             }
         }
-        ("PUT", [rooms, room, state, tipo, chave @ ..]) if rooms == "rooms" && state == "state" => {
-            let chave = chave.join("/");
+        ("PUT", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
+            let key = key.join("/");
             match g.rooms.get_mut(room) {
                 Some(target) => {
-                    target.state.insert((tipo.clone(), chave), body.clone());
+                    target.state.insert((kind.clone(), key), body.clone());
                     respond(200, json!({ "event_id": "$estado" }))
                 }
                 None => missing(),
@@ -466,25 +466,25 @@ fn execute(
                     let events: Vec<Value> = target
                     .state
                     .iter()
-                    .map(|((tipo, chave), body)| json!({ "type": tipo, "state_key": chave, "content": body }))
+                    .map(|((kind, key), body)| json!({ "type": kind, "state_key": key, "content": body }))
                     .collect();
                     respond(200, Value::Array(events))
                 }
                 None => missing(),
             }
         }
-        ("GET", [rooms, room, state, tipo, chave @ ..]) if rooms == "rooms" && state == "state" => {
-            let chave = chave.join("/");
+        ("GET", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
+            let key = key.join("/");
             match g
                 .rooms
                 .get(room)
-                .and_then(|target| target.state.get(&(tipo.clone(), chave)))
+                .and_then(|target| target.state.get(&(kind.clone(), key)))
             {
                 Some(body) => respond(200, body.clone()),
                 None => missing(),
             }
         }
-        ("PUT", [rooms, room, send, tipo, txn]) if rooms == "rooms" && send == "send" => {
+        ("PUT", [rooms, room, send, kind, txn]) if rooms == "rooms" && send == "send" => {
             let text = body["body"]
                 .as_str()
                 .map_or_else(|| body.to_string(), str::to_owned);
@@ -503,7 +503,7 @@ fn execute(
                     if !target.messages.iter().any(|(already, _, _)| already == txn) {
                         target
                             .messages
-                            .push((txn.clone(), tipo.clone(), body.clone()));
+                            .push((txn.clone(), kind.clone(), body.clone()));
                     }
                     if g.hold_if(Target::Send, &text) {
                         return Decision::Holds;
@@ -540,11 +540,11 @@ async fn attend(
     if !delay.is_zero() && !probe {
         tokio::time::sleep(delay).await;
     }
-    let decisao = {
+    let decision = {
         let mut g = lock(&state);
         execute(&mut g, &method, &uri, &headers, &body)
     };
-    match decisao {
+    match decision {
         Decision::Holds => {
             std::future::pending::<()>().await;
             unreachable!("a chamada segurada nunca tem resposta")
@@ -626,9 +626,8 @@ impl Synapse {
                 members: members.iter().map(|m| (*m).to_owned()).collect(),
                 ..FakeRoom::default()
             };
-            for ((tipo, chave), value) in state {
-                room.state
-                    .insert((tipo.to_owned(), chave.to_owned()), value);
+            for ((kind, key), value) in state {
+                room.state.insert((kind.to_owned(), key.to_owned()), value);
             }
             g.rooms.insert(id.to_owned(), room);
         });
@@ -715,8 +714,8 @@ impl Base {
                 NewConversation {
                     agent_id: agent,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some(PHONE.to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(PHONE.to_owned()),
                     target_department: None,
                 },
             )
@@ -755,9 +754,9 @@ impl Base {
                     conversation_id: self.conversation,
                     direction,
                     role,
-                    origin: Origin::Agente,
+                    origin: Origin::Agent,
                     author_name: None,
-                    texto: text.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
@@ -787,7 +786,7 @@ fn config_matrix(url: &str, interval_ms: u64) -> MatrixConfig {
     MatrixConfig {
         enabled: true,
         homeserver_url: url.to_owned(),
-        server_name: SERVIDOR.to_owned(),
+        server_name: SERVER.to_owned(),
         prefix: PREFIX.to_owned(),
         concurrency: 4,
         interval_ms,
@@ -815,7 +814,7 @@ fn test_settings() -> StartupSettings {
 
 fn matrix_customer(url: &str) -> MatrixClient {
     MatrixClient::new(
-        ClientConfig::new(url, SERVIDOR, Secret::new(AS_TOKEN.to_owned()))
+        ClientConfig::new(url, SERVER, Secret::new(AS_TOKEN.to_owned()))
             .expect("client configuration"),
     )
     .expect("cliente Matrix")
@@ -893,16 +892,16 @@ async fn boot_evolution(evo: FakeEvolution) -> String {
 
 fn agent_reply(i: usize) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(format!("resposta do agente {}", marker(i))),
+        LlmEvent::Text(format!("resposta do agente {}", marker(i))),
         LlmEvent::Usage(Usage {
             input: 120,
-            saida: 30,
+            output: 30,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
-struct Servidor {
+struct Server {
     llm: Arc<FakeProvider>,
     base_url: String,
     http: reqwest::Client,
@@ -913,11 +912,11 @@ struct Servidor {
     module: Option<RunningMatrix>,
 }
 
-impl Servidor {
+impl Server {
     async fn webhook(&self, id: &str, text: &str) -> StatusCode {
         let body = json!({
             "event": "messages.upsert",
-            "instance": INSTANCIA,
+            "instance": INSTANCE,
             "apikey": EVO_KEY,
             "destination": "http://harness.test/webhook/evolution/x/store",
             "data": {
@@ -929,7 +928,7 @@ impl Servidor {
             }
         });
         let url = format!(
-            "{}/webhook/evolution/{}/{INSTANCIA}",
+            "{}/webhook/evolution/{}/{INSTANCE}",
             self.base_url, self.org
         );
         self.http
@@ -968,11 +967,11 @@ async fn boot_server(
     config: Option<MatrixConfig>,
     settings: StartupSettings,
     replies: usize,
-) -> Servidor {
+) -> Server {
     let store = Arc::new(Store::open_at(&base.db(), &base.rag()).expect("banco do servidor"));
     let evo = FakeEvolution::default();
     let url_evo = boot_evolution(evo.clone()).await;
-    let integracao: IntegrationId = store
+    let integration: IntegrationId = store
         .create_integration(
             base.org,
             base.agent,
@@ -984,14 +983,14 @@ async fn boot_server(
         .parse()
         .expect("integration id");
     let evo_customer = EvolutionClient::new(
-        ConfigEvolution::new(url_evo, INSTANCIA, Secret::new(EVO_KEY.to_owned()))
+        ConfigEvolution::new(url_evo, INSTANCE, Secret::new(EVO_KEY.to_owned()))
             .expect("fake Evolution configuration"),
     )
     .expect("fake Evolution client");
     let channel = EvolutionChannel {
         org: base.org,
-        instance: INSTANCIA.to_owned(),
-        integration: integracao,
+        instance: INSTANCE.to_owned(),
+        integration,
         secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
         client: Some(evo_customer),
         attachment_limit: ATTACHMENT_CAP,
@@ -1043,14 +1042,14 @@ async fn boot_server(
         ActorOptions::default(),
         MetricsMemory::own(),
     );
-    let fluxo = Fluxo::with_metrics(
+    let flow = Flow::with_metrics(
         Arc::clone(&store),
         actors,
         FlowOptions::default(),
         MetricsFlow::register(registration).expect("queue metrics"),
     );
-    processor.attach_io(fluxo.clone());
-    let mut state = state.with_turn(fluxo, Duration::from_millis(20));
+    processor.attach_io(flow.clone());
+    let mut state = state.with_turn(flow, Duration::from_millis(20));
 
     let module = match config {
         Some(config) => {
@@ -1059,11 +1058,11 @@ async fn boot_server(
         None => None,
     };
     let mut tasks = Vec::new();
-    if let Some(saida) = whatsapp_output::start(&state) {
-        tasks.push(saida);
+    if let Some(output) = whatsapp_output::start(&state) {
+        tasks.push(output);
     }
-    if let Some(turno) = turn_input::start(&state) {
-        tasks.push(turno);
+    if let Some(turn) = turn_input::start(&state) {
+        tasks.push(turn);
     }
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -1080,7 +1079,7 @@ async fn boot_server(
             .await;
     }));
 
-    Servidor {
+    Server {
         llm: fake,
         base_url: format!("http://{address}"),
         http: reqwest::Client::builder()
@@ -1095,10 +1094,10 @@ async fn boot_server(
     }
 }
 
-async fn wait_send(servidor: &Servidor, i: usize) -> Instant {
+async fn wait_send(server: &Server, i: usize) -> Instant {
     let start = Instant::now();
     loop {
-        if let Some(arrival) = servidor.arrivals().get(i) {
+        if let Some(arrival) = server.arrivals().get(i) {
             return *arrival;
         }
         if start.elapsed() > Duration::from_secs(30) {
@@ -1114,21 +1113,21 @@ async fn customer_gets_reply_with_synapse_down_and_module_on() {
     base.enable();
     let closed_url = format!("http://{}", free_port());
     let config = config_matrix(&closed_url, 50);
-    let servidor = boot_server(&base, Some(config), test_settings(), 8).await;
+    let server = boot_server(&base, Some(config), test_settings(), 8).await;
 
     for i in 0..8 {
-        let status = servidor
+        let status = server
             .webhook(&format!("MSG-FORA-{i}"), &format!("pergunta {}", marker(i)))
             .await;
         assert_eq!(status, StatusCode::OK);
-        let _ = wait_send(&servidor, i).await;
+        let _ = wait_send(&server, i).await;
     }
     assert_eq!(
-        servidor.arrivals().len(),
+        server.arrivals().len(),
         8,
         "with Synapse down, the 8 replies go out to the customer"
     );
-    servidor.shutdown().await;
+    server.shutdown().await;
 }
 
 #[tokio::test]
@@ -1138,29 +1137,26 @@ async fn reply_leaves_before_slow_synapse_answers() {
     let base = Base::new("lento");
     base.enable();
     let config = config_matrix(&synapse.address, 50);
-    let servidor = boot_server(&base, Some(config), test_settings(), 2).await;
+    let server = boot_server(&base, Some(config), test_settings(), 2).await;
 
-    assert_eq!(
-        servidor.webhook("MSG-LENTO-1", "first").await,
-        StatusCode::OK
-    );
-    let _ = wait_send(&servidor, 0).await;
+    assert_eq!(server.webhook("MSG-LENTO-1", "first").await, StatusCode::OK);
+    let _ = wait_send(&server, 0).await;
     wait_until("the module calls the slow Synapse", || {
         synapse.look(|g| g.requests >= 1)
     })
     .await;
 
     assert_eq!(
-        servidor.webhook("MSG-LENTO-2", "second").await,
+        server.webhook("MSG-LENTO-2", "second").await,
         StatusCode::OK
     );
-    let _ = wait_send(&servidor, 1).await;
+    let _ = wait_send(&server, 1).await;
     let respondidos = synapse.look(|g| g.respondidos);
     assert_eq!(
         respondidos, 0,
         "the second reply went out before any slow Synapse call finished"
     );
-    servidor.shutdown().await;
+    server.shutdown().await;
 }
 
 #[tokio::test]
@@ -1252,7 +1248,7 @@ async fn poison_message_is_isolated_and_queue_continues() {
         .list_failures(base.org, 10)
         .expect("falhas");
     assert_eq!(failures.len(), 1, "one isolated message");
-    let reason = failures[0].motivo.clone();
+    let reason = failures[0].reason.clone();
     assert!(
         !reason.contains("VENENO") && !reason.contains("depois"),
         "the isolated reason is a short code, without customer text"
@@ -1361,15 +1357,15 @@ async fn crash_during_mirror_send_does_not_duplicate() {
     .await;
     third.crash();
 
-    let tentativas = synapse.look(|g| {
+    let attempts = synapse.look(|g| {
         g.raw_sends
             .iter()
             .filter(|(_, text)| text.contains("[m02]"))
             .count()
     });
     assert!(
-        tentativas >= 2,
-        "the message was resent after the crash ({tentativas} attempts)"
+        attempts >= 2,
+        "the message was resent after the crash ({attempts} attempts)"
     );
     let room = single_room(&synapse).expect("sala");
     let texts = room_texts(&synapse, &room);
@@ -1383,10 +1379,10 @@ async fn crash_mid_invite_batch_finishes_without_loss() {
     let config = config_matrix(&synapse.address, 50);
     let base = Base::new("c2");
     base.enable();
-    let dados = build_space(&base, &synapse, &config);
+    let data = build_space(&base, &synapse, &config);
 
     synapse.configure(|g| g.hold = Some(Hold::new(Target::Invite, 3, None)));
-    let of_process = dados.clone();
+    let of_process = data.clone();
     let db = base.db();
     let rag = base.rag();
     let first = Hospedeiro::boot("posicionar", move |recebe| async move {
@@ -1403,15 +1399,15 @@ async fn crash_mid_invite_batch_finishes_without_loss() {
     first.crash();
 
     synapse.configure(|g| g.hold = None);
-    let resultado = position_with(&dados, Arc::clone(&base.store), batch_limits())
+    let result = position_with(&data, Arc::clone(&base.store), batch_limits())
         .await
         .expect("next pass");
     assert!(
-        matches!(resultado, Position::Positioned { .. }),
-        "the next pass puts the room in the space: {resultado:?}"
+        matches!(result, Position::Positioned { .. }),
+        "the next pass puts the room in the space: {result:?}"
     );
-    let guests = room_invitees(&synapse, &dados.room);
-    for human in &dados.humans {
+    let guests = room_invitees(&synapse, &data.room);
+    for human in &data.humans {
         assert!(
             guests.contains(human),
             "{human} was left without an invitation after the crash"
@@ -1419,7 +1415,7 @@ async fn crash_mid_invite_batch_finishes_without_loss() {
     }
     assert_eq!(
         guests.len(),
-        dados.humans.len(),
+        data.humans.len(),
         "no invitation outside the space"
     );
     drop(synapse);
@@ -1502,10 +1498,10 @@ async fn failed_invite_in_batch_is_redone_next_pass() {
     let config = config_matrix(&synapse.address, 50);
     let base = Base::new("convite-falho");
     base.enable();
-    let dados = build_space(&base, &synapse, &config);
+    let data = build_space(&base, &synapse, &config);
     synapse.configure(|g| g.fail_invite = Some(2));
 
-    let first = position_with(&dados, Arc::clone(&base.store), batch_limits())
+    let first = position_with(&data, Arc::clone(&base.store), batch_limits())
         .await
         .expect("first pass");
     assert!(
@@ -1518,12 +1514,12 @@ async fn failed_invite_in_batch_is_redone_next_pass() {
         ),
         "the first pass records a failed invitation"
     );
-    let _ = position_with(&dados, Arc::clone(&base.store), batch_limits())
+    let _ = position_with(&data, Arc::clone(&base.store), batch_limits())
         .await
         .expect("second pass");
 
-    let guests = room_invitees(&synapse, &dados.room);
-    for human in &dados.humans {
+    let guests = room_invitees(&synapse, &data.room);
+    for human in &data.humans {
         assert!(
             guests.contains(human),
             "{human} was not invited: the next pass did not redo the failed invitation"
@@ -1559,10 +1555,10 @@ impl Mode {
 }
 
 fn recorded_replies(store: &Store, org: OrgId) -> usize {
-    let Ok(conversas) = store.conversations().list(org, None, Page::with_limit(50)) else {
+    let Ok(conversations) = store.conversations().list(org, None, Page::with_limit(50)) else {
         return 0;
     };
-    conversas
+    conversations
         .iter()
         .map(|conversation| {
             store
@@ -1605,11 +1601,11 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
             Some(config)
         }
     };
-    let servidor = boot_server(&base, config, StartupSettings::defaults(), samples * 4).await;
-    let mut resultado = Vec::with_capacity(samples);
+    let server = boot_server(&base, config, StartupSettings::defaults(), samples * 4).await;
+    let mut result = Vec::with_capacity(samples);
     for i in 0..samples {
         let before = Instant::now();
-        let status = servidor
+        let status = server
             .webhook(&format!("MSG-MED-{round}-{i}"), &format!("pergunta {i}"))
             .await;
         assert_eq!(status, StatusCode::OK, "webhook aceito");
@@ -1623,20 +1619,20 @@ async fn measure_round(mode: Mode, round: usize, samples: usize) -> Vec<Amostra>
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
         let recorded = Instant::now();
-        let arrival = wait_send(&servidor, i).await;
-        resultado.push(Amostra {
+        let arrival = wait_send(&server, i).await;
+        result.push(Amostra {
             recorded_ms: recorded.duration_since(before).as_secs_f64() * 1000.0,
             send_ms: arrival.duration_since(before).as_secs_f64() * 1000.0,
         });
     }
-    let calls = servidor.llm_calls();
+    let calls = server.llm_calls();
     println!(
         "{} round {round}: {calls} calls to the fake model for {samples} messages",
         mode.label()
     );
-    servidor.shutdown().await;
+    server.shutdown().await;
     drop(synapse);
-    resultado
+    result
 }
 
 #[tokio::test]
@@ -1650,7 +1646,7 @@ async fn measure_customer_first() {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(20);
-    let saida = std::env::var("MX29_CSV")
+    let output = std::env::var("MX29_CSV")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir().join("mx29-medicao.csv"));
 
@@ -1688,12 +1684,12 @@ async fn measure_customer_first() {
             recorded.len()
         ));
     }
-    fs::write(&saida, csv).expect("writes the measurement CSV");
+    fs::write(&output, csv).expect("writes the measurement CSV");
     println!("--- resumo ---");
     for line in &summary {
         println!("{line}");
     }
-    println!("CSV: {}", saida.display());
+    println!("CSV: {}", output.display());
 }
 
 #[derive(Clone)]
@@ -1729,9 +1725,9 @@ fn build_space(base: &Base, synapse: &Synapse, config: &MatrixConfig) -> SpaceDa
         )
         .expect("creates the department")
         .id;
-    let humans: Vec<String> = (0..5).map(|i| format!("@humano{i}:{SERVIDOR}")).collect();
-    let space = format!("!espaco-mx29:{SERVIDOR}");
-    let room = format!("!sala-mx29:{SERVIDOR}");
+    let humans: Vec<String> = (0..5).map(|i| format!("@humano{i}:{SERVER}")).collect();
+    let space = format!("!espaco-mx29:{SERVER}");
+    let room = format!("!sala-mx29:{SERVER}");
     let mut in_space: Vec<&str> = vec![bot.as_str()];
     in_space.extend(humans.iter().map(String::as_str));
     synapse.seed_room(
@@ -1766,24 +1762,24 @@ fn build_space(base: &Base, synapse: &Synapse, config: &MatrixConfig) -> SpaceDa
 }
 
 async fn position_with(
-    dados: &SpaceData,
+    data: &SpaceData,
     store: Arc<Store>,
-    limites: InviteLimits,
+    limits: InviteLimits,
 ) -> Result<Position, poph_matrix::spaces::SpaceError> {
-    let ids = GhostIds::of_config(&dados.config).expect("ids");
-    let agent: Ghost = ids.agent(&dados.agent.to_string()).expect("agent ghost");
+    let ids = GhostIds::of_config(&data.config).expect("ids");
+    let agent: Ghost = ids.agent(&data.agent.to_string()).expect("agent ghost");
     let spaces =
-        Spaces::with(matrix_customer(&dados.url), ids, SpaceStorePort(store)).with_limits(limites);
+        Spaces::with(matrix_customer(&data.url), ids, SpaceStorePort(store)).with_limits(limits);
     let room = RoomForSpace {
-        org: dados.org,
-        conversation: dados.conversation,
-        room: dados.room.clone(),
+        org: data.org,
+        conversation: data.conversation,
+        room: data.room.clone(),
         agent,
         department: Some(DepartmentSpace {
-            id: dados.department,
-            name: dados.department_name.clone(),
+            id: data.department,
+            name: data.department_name.clone(),
         }),
-        existing: Some(dados.space.clone()),
+        existing: Some(data.space.clone()),
     };
     spaces.place(&room).await
 }
@@ -1798,7 +1794,7 @@ fn room_invitees(synapse: &Synapse, room: &str) -> Vec<String> {
 }
 
 fn room_ready_for_reply(base: &Base) -> (ConversationId, String) {
-    let room = format!("!resposta-mx29:{SERVIDOR}");
+    let room = format!("!resposta-mx29:{SERVER}");
     base.store
         .matrix()
         .ensure_room(base.org, base.conversation, &room, None)
@@ -1816,7 +1812,7 @@ fn reply_transaction(room: &str, event: &str, text: &str) -> Value {
             "type": "m.room.message",
             "room_id": room,
             "event_id": event,
-            "sender": format!("@ana:{SERVIDOR}"),
+            "sender": format!("@ana:{SERVER}"),
             "content": { "msgtype": "m.text", "body": text }
         }]
     })

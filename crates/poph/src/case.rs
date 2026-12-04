@@ -50,7 +50,7 @@ pub struct ListArgs {
     #[arg(long, help = "`next_cursor` of the previous page")]
     pub cursor: Option<String>,
 
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -59,7 +59,7 @@ pub struct ShowArgs {
     #[arg(help = "Case id (UUID v7)")]
     pub case: String,
 
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -67,21 +67,20 @@ pub fn run(
     flag: Option<PathBuf>,
     environment: &config::Environment,
     org: Option<&str>,
-    acao: CaseAction,
+    action: CaseAction,
 ) -> ExitCode {
-    let resultado =
-        open_with_configuration(flag, environment).and_then(|(store, _configuration)| {
-            let org = org
-                .ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())
-                .and_then(|texto| resolve_org(&store, texto))?;
-            match acao {
-                CaseAction::List(args) => list(&store, org, args),
-                CaseAction::Show(args) => show(&store, org, args),
-            }
-        });
-    match resultado {
+    let result = open_with_configuration(flag, environment).and_then(|(store, _configuration)| {
+        let org = org
+            .ok_or_else(|| "pass --org with the org id (UUID v7) or slug".to_owned())
+            .and_then(|text| resolve_org(&store, text))?;
+        match action {
+            CaseAction::List(args) => list(&store, org, args),
+            CaseAction::Show(args) => show(&store, org, args),
+        }
+    });
+    match result {
         Ok(code) => code,
-        Err(mensagem) => failure(mensagem),
+        Err(message) => failure(message),
     }
 }
 
@@ -95,14 +94,14 @@ fn list(store: &Store, org: OrgId, args: ListArgs) -> Result<ExitCode, String> {
             .transpose()
             .map_err(|error| error.to_string())?,
         agent: match args.agent.as_deref() {
-            Some(texto) => Some(resolve_agent(store, org, texto)?.id),
+            Some(text) => Some(resolve_agent(store, org, text)?.id),
             None => None,
         },
-        canal: match args.channel.as_deref() {
-            Some(texto) if texto.trim().is_empty() => {
+        channel: match args.channel.as_deref() {
+            Some(text) if text.trim().is_empty() => {
                 return Err("pass the channel, for example whatsapp".to_owned());
             }
-            Some(texto) => Some(texto.trim().to_owned()),
+            Some(text) => Some(text.trim().to_owned()),
             None => None,
         },
         since: args.since,
@@ -119,7 +118,7 @@ fn list(store: &Store, org: OrgId, args: ListArgs) -> Result<ExitCode, String> {
     let items: Vec<Value> = cases.iter().map(case_json).collect();
     if args.json {
         print_json(&json!({
-            "versao_relatorio": REPORT_VERSION,
+            "report_version": REPORT_VERSION,
             "org_id": org.to_string(),
             "items": items,
             "next_cursor": next_cursor,
@@ -155,7 +154,7 @@ fn show(store: &Store, org: OrgId, args: ShowArgs) -> Result<ExitCode, String> {
     })?;
     if args.json {
         let mut output = body;
-        output["versao_relatorio"] = json!(REPORT_VERSION);
+        output["report_version"] = json!(REPORT_VERSION);
         print_json(&output);
         return Ok(ExitCode::SUCCESS);
     }
@@ -183,7 +182,7 @@ fn show(store: &Store, org: OrgId, args: ShowArgs) -> Result<ExitCode, String> {
                 .as_object()
                 .map(|map| {
                     map.iter()
-                        .map(|(nome, value)| format!("{nome}={}", text_of(value)))
+                        .map(|(name, value)| format!("{name}={}", text_of(value)))
                         .collect::<Vec<_>>()
                         .join(", ")
                 })
@@ -200,7 +199,7 @@ fn show(store: &Store, org: OrgId, args: ShowArgs) -> Result<ExitCode, String> {
 
 fn text_of(value: &Value) -> String {
     match value {
-        Value::String(texto) => texto.clone(),
+        Value::String(text) => text.clone(),
         Value::Null => "-".to_owned(),
         other => other.to_string(),
     }

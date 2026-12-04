@@ -176,8 +176,8 @@ pub fn assemble_with_rule(
 ) -> Assembly {
     let config = OpenAiCompatibleConfig {
         url_base: url_base.to_owned(),
-        chave: Secret::new(TEST_KEY.to_owned()),
-        modelo: "gemini-3.8-flash-tiered".to_owned(),
+        key: Secret::new(TEST_KEY.to_owned()),
+        model: "gemini-3.8-flash-tiered".to_owned(),
         timeout,
         retries,
         base_wait: Duration::from_millis(10),
@@ -203,7 +203,7 @@ pub fn request_with(messages: Vec<Message>) -> Request {
 pub fn question(text: &str) -> Request {
     request_with(vec![
         Message::System("You are a customer service assistant.".to_owned()),
-        Message::User(vec![Part::Texto(text.to_owned())]),
+        Message::User(vec![Part::Text(text.to_owned())]),
     ])
 }
 

@@ -195,14 +195,14 @@ async fn handshake_manifest_health_text_file_and_presence() {
         .map(|line| serde_json::from_str(line).expect("command line in JSON"))
         .collect();
     assert_eq!(commands.len(), 3, "three commands: {commands:?}");
-    assert_eq!(commands[0]["comando"]["tipo"], "enviar_texto");
-    assert_eq!(commands[0]["comando"]["idempotencia"], "turn-1:0");
-    assert_eq!(commands[0]["comando"]["texto"], "hello");
-    assert_eq!(commands[1]["comando"]["tipo"], "enviar_arquivo");
-    assert_eq!(commands[1]["comando"]["mime"], "application/pdf");
-    assert_eq!(commands[1]["comando"]["legenda"], "here is the manual");
-    assert_eq!(commands[2]["comando"]["tipo"], "definir_presenca");
-    assert_eq!(commands[2]["comando"]["estado"], "digitando");
+    assert_eq!(commands[0]["command"]["kind"], "send_text");
+    assert_eq!(commands[0]["command"]["idempotency"], "turn-1:0");
+    assert_eq!(commands[0]["command"]["text"], "hello");
+    assert_eq!(commands[1]["command"]["kind"], "send_file");
+    assert_eq!(commands[1]["command"]["mime"], "application/pdf");
+    assert_eq!(commands[1]["command"]["caption"], "here is the manual");
+    assert_eq!(commands[2]["command"]["kind"], "set_presence");
+    assert_eq!(commands[2]["command"]["state"], "typing");
 
     let counters = supervisor.counters();
     assert_eq!(counters.handshakes, 1);
@@ -224,10 +224,10 @@ async fn inbound_event_and_state_arrive_normalized() {
         "mode": "normal",
         "dump_dir": scenario.dump().display().to_string(),
         "emit_event": true,
-        "emit_state": "conectado",
-        "id_externo": "msg-fixture-7",
+        "emit_state": "connected",
+        "external_id": "msg-fixture-7",
         "peer": "5511988887777",
-        "texto": "I want a quote",
+        "text": "I want a quote",
     }));
     let supervisor = Supervisor::start(options, receiver.clone())
         .await
@@ -241,11 +241,11 @@ async fn inbound_event_and_state_arrive_normalized() {
         .iter()
         .find_map(|event| match event {
             IntegrationEvent::Inbound(inbound) => Some(inbound.clone()),
-            IntegrationEvent::Estado(_) => None,
+            IntegrationEvent::State(_) => None,
         })
         .expect("inbound event");
     assert_eq!(inbound.integration, integration);
-    assert_eq!(inbound.id_externo, "msg-fixture-7");
+    assert_eq!(inbound.external_id, "msg-fixture-7");
     assert_eq!(inbound.peer, "5511988887777");
     assert_eq!(inbound.text, "I want a quote");
     assert_eq!(inbound.occurred_at, 1_795_140_000_000);
@@ -449,7 +449,7 @@ async fn the_secret_goes_only_in_the_handshake_and_does_not_leak() {
     for event in &events {
         let json = match event {
             IntegrationEvent::Inbound(inbound) => serde_json::to_string(inbound),
-            IntegrationEvent::Estado(state) => serde_json::to_string(state),
+            IntegrationEvent::State(state) => serde_json::to_string(state),
         }
         .expect("serializable event");
         assert!(!json.contains(SECRET), "event leaked: {json}");
@@ -462,7 +462,7 @@ async fn the_secret_goes_only_in_the_handshake_and_does_not_leak() {
         .expect_err("message above the cap");
     assert!(!error.to_string().contains(SECRET));
     let protocol_error = IntegrationError::Refused {
-        operation: "enviar_texto".to_owned(),
+        operation: "send_text".to_owned(),
         code: "401".to_owned(),
         message: "session dropped".to_owned(),
         transient: false,

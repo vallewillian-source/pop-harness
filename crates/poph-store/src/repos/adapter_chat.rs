@@ -3,7 +3,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{Direction, Origin, Role};
 use crate::repos::{belongs, column_id, column_u64, id_optional, require};
 
@@ -170,7 +170,7 @@ impl AdapterChat<'_> {
         channel: String,
         reference: String,
         create_case: bool,
-    ) -> Resultado<(ConversationId, bool)> {
+    ) -> TransitionOutcome<(ConversationId, bool)> {
         let id = ConversationId::generate();
         let now = self.0.now();
         self.0.write(move |conn| {
@@ -227,7 +227,7 @@ impl AdapterChat<'_> {
         })
     }
 
-    pub fn get(&self, org: OrgId, id: ConversationId) -> Resultado<AdapterConversation> {
+    pub fn get(&self, org: OrgId, id: ConversationId) -> TransitionOutcome<AdapterConversation> {
         self.0.read(|conn| load(conn, org, id))
     }
 
@@ -236,7 +236,7 @@ impl AdapterChat<'_> {
         org: OrgId,
         conversation: ConversationId,
         fresh: NewAdapterMessage,
-    ) -> Resultado<AdapterSubmission> {
+    ) -> TransitionOutcome<AdapterSubmission> {
         let now = self.0.now();
         let message = MessageId::generate();
         let text_org = org.to_string();
@@ -347,7 +347,7 @@ impl AdapterChat<'_> {
         conversation: ConversationId,
         before: Option<MessageId>,
         limit: u32,
-    ) -> Resultado<Vec<AdapterMessage>> {
+    ) -> TransitionOutcome<Vec<AdapterMessage>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let before = before.map(|id| id.to_string());
@@ -371,7 +371,11 @@ impl AdapterChat<'_> {
     }
 }
 
-fn load(conn: &Connection, org: OrgId, id: ConversationId) -> Resultado<AdapterConversation> {
+fn load(
+    conn: &Connection,
+    org: OrgId,
+    id: ConversationId,
+) -> TransitionOutcome<AdapterConversation> {
     let found = conn
         .query_row(
             "SELECT c.id, c.org_id, c.agent_id, a.channel, a.external_ref, a.create_case,
@@ -407,7 +411,7 @@ fn load_message(
     org: &str,
     conversation: &str,
     id: MessageId,
-) -> Resultado<AdapterMessage> {
+) -> TransitionOutcome<AdapterMessage> {
     let found = conn
         .query_row(
             &format!(
@@ -440,7 +444,7 @@ fn message_fingerprint(
     origin: &str,
     author_name: Option<&str>,
     external_message_id: Option<&str>,
-) -> Resultado<String> {
+) -> TransitionOutcome<String> {
     serde_json::to_string(&Fingerprint {
         text,
         origin,
@@ -459,7 +463,7 @@ impl AdapterChat<'_> {
         org: OrgId,
         conversation: ConversationId,
         fresh: NewAdapterTurn,
-    ) -> Resultado<AdapterTurnSubmission> {
+    ) -> TransitionOutcome<AdapterTurnSubmission> {
         let turn = TurnId::generate();
         let message = MessageId::generate();
         let now = self.0.now();
@@ -486,7 +490,7 @@ impl AdapterChat<'_> {
             }
             let fingerprint = message_fingerprint(
                 &fresh.text,
-                Origin::Agente.as_text(),
+                Origin::Agent.as_text(),
                 fresh.author_name.as_deref(),
                 fresh.external_message_id.as_deref(),
             )?;
@@ -552,7 +556,7 @@ impl AdapterChat<'_> {
                     text_conversation,
                     fresh.text,
                     now,
-                    Origin::Agente.as_text(),
+                    Origin::Agent.as_text(),
                     fresh.author_name.as_deref()
                 ],
             )
@@ -599,7 +603,7 @@ impl AdapterChat<'_> {
         })
     }
 
-    pub fn claim_turn(&self, key: AdapterTurnKey) -> Resultado<Option<AdapterTurnClaim>> {
+    pub fn claim_turn(&self, key: AdapterTurnKey) -> TransitionOutcome<Option<AdapterTurnClaim>> {
         let now = self.0.now();
         self.0.write(move |conn| {
             let ids = (
@@ -634,7 +638,7 @@ impl AdapterChat<'_> {
         &self,
         key: AdapterTurnKey,
         progress: AdapterTurnProgress,
-    ) -> Resultado<()> {
+    ) -> TransitionOutcome<()> {
         self.0.write(move |conn| {
             let running = conn.query_row(
                 "SELECT EXISTS (
@@ -661,7 +665,7 @@ impl AdapterChat<'_> {
         conversation: ConversationId,
         after: i64,
         limit: u32,
-    ) -> Resultado<Vec<AdapterEvent>> {
+    ) -> TransitionOutcome<Vec<AdapterEvent>> {
         self.0.read(|conn| {
             let mut statement = conn.prepare(
                 "SELECT seq, kind, turn_id, text, tool_name, result, error_code FROM adapter_events
@@ -689,13 +693,13 @@ impl AdapterChat<'_> {
         &self,
         key: AdapterTurnKey,
         outcome: AdapterTurnOutcome,
-    ) -> Resultado<AdapterTurn> {
+    ) -> TransitionOutcome<AdapterTurn> {
         let now = self.0.now();
         self.0
             .write(move |conn| finish_turn(conn, key, outcome, now))
     }
 
-    pub fn record_engine_turn(&self, key: AdapterTurnKey, engine: TurnId) -> Resultado<()> {
+    pub fn record_engine_turn(&self, key: AdapterTurnKey, engine: TurnId) -> TransitionOutcome<()> {
         self.0.write(move |conn| {
             conn.execute(
                 "UPDATE adapter_turns SET engine_turn_id = ?4
@@ -711,7 +715,7 @@ impl AdapterChat<'_> {
         })
     }
 
-    pub fn recover_turns(&self) -> Resultado<Vec<AdapterTurnKey>> {
+    pub fn recover_turns(&self) -> TransitionOutcome<Vec<AdapterTurnKey>> {
         let now = self.0.now();
         self.0.write(move |conn| {
             let interrupted = scan_turns(conn, "running")?;
@@ -722,11 +726,11 @@ impl AdapterChat<'_> {
         })
     }
 
-    pub fn turn(&self, key: AdapterTurnKey) -> Resultado<AdapterTurn> {
+    pub fn turn(&self, key: AdapterTurnKey) -> TransitionOutcome<AdapterTurn> {
         self.0.read(|conn| load_turn(conn, key))
     }
 
-    pub fn is_adapter(&self, org: OrgId, conversation: ConversationId) -> Resultado<bool> {
+    pub fn is_adapter(&self, org: OrgId, conversation: ConversationId) -> TransitionOutcome<bool> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         self.0.read(move |conn| {
@@ -742,7 +746,7 @@ impl AdapterChat<'_> {
     }
 }
 
-fn recover_turn(conn: &Connection, key: AdapterTurnKey, now: i64) -> Resultado<()> {
+fn recover_turn(conn: &Connection, key: AdapterTurnKey, now: i64) -> TransitionOutcome<()> {
     let ids = (
         key.org.to_string(),
         key.conversation.to_string(),
@@ -791,7 +795,7 @@ fn recover_turn(conn: &Connection, key: AdapterTurnKey, now: i64) -> Resultado<(
     Ok(())
 }
 
-fn scan_turns(conn: &Connection, status: &str) -> Resultado<Vec<AdapterTurnKey>> {
+fn scan_turns(conn: &Connection, status: &str) -> TransitionOutcome<Vec<AdapterTurnKey>> {
     let mut statement = conn.prepare(
         "SELECT org_id, conversation_id, id FROM adapter_turns WHERE status = ?1
           ORDER BY created_at, id",
@@ -806,7 +810,7 @@ fn scan_turns(conn: &Connection, status: &str) -> Resultado<Vec<AdapterTurnKey>>
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn load_turn(conn: &Connection, key: AdapterTurnKey) -> Resultado<AdapterTurn> {
+fn load_turn(conn: &Connection, key: AdapterTurnKey) -> TransitionOutcome<AdapterTurn> {
     let found = conn
         .query_row(
             &format!(
@@ -843,7 +847,7 @@ fn finish_turn(
     key: AdapterTurnKey,
     outcome: AdapterTurnOutcome,
     now: i64,
-) -> Resultado<AdapterTurn> {
+) -> TransitionOutcome<AdapterTurn> {
     let current = load_turn(conn, key)?;
     if !matches!(current.status.as_str(), "queued" | "running") {
         return Ok(current);
@@ -853,7 +857,7 @@ fn finish_turn(
         key.conversation.to_string(),
         key.turn.to_string(),
     );
-    let stored_reply = |engine_turn: TurnId| -> Resultado<Option<String>> {
+    let stored_reply = |engine_turn: TurnId| -> TransitionOutcome<Option<String>> {
         Ok(conn
             .query_row(
                 "SELECT id FROM messages
@@ -925,7 +929,7 @@ fn finish_turn(
     load_turn(conn, key)
 }
 
-fn append_event(conn: &Connection, key: AdapterTurnKey, event: Event<'_>) -> Resultado<()> {
+fn append_event(conn: &Connection, key: AdapterTurnKey, event: Event<'_>) -> TransitionOutcome<()> {
     let org = key.org.to_string();
     let conversation = key.conversation.to_string();
     let seq: i64 = conn.query_row(

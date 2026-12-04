@@ -11,15 +11,15 @@ fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let response = match run(&arguments) {
         Ok(value) => value,
-        Err(motivo) => json!({ "ok": false, "erro": motivo }),
+        Err(reason) => json!({ "ok": false, "erro": reason }),
     };
-    let mut saida = std::io::stdout().lock();
-    let _ = writeln!(saida, "{response}");
-    let _ = saida.flush();
+    let mut output = std::io::stdout().lock();
+    let _ = writeln!(output, "{response}");
+    let _ = output.flush();
 }
 
 fn run(arguments: &[String]) -> Result<serde_json::Value, String> {
-    let [formato, character_limit, memory_cap] = arguments else {
+    let [format, character_limit, memory_cap] = arguments else {
         return Err("usage: poph-extrator <format> <character_limit> <memory_cap>".to_owned());
     };
     let character_limit: usize = character_limit
@@ -41,15 +41,15 @@ fn run(arguments: &[String]) -> Result<serde_json::Value, String> {
     }
 
     let start = Instant::now();
-    let loaded = read(formato, &bytes, character_limit)?;
+    let loaded = read(format, &bytes, character_limit)?;
     let duration_ms = start.elapsed().as_millis() as u64;
 
     Ok(json!({
         "ok": true,
-        "texto": loaded.texto,
+        "text": loaded.text,
         "caracteres": loaded.characters,
         "pico_memoria_kb": peak_memory_kb(),
-        "duracao_ms": duration_ms,
+        "duration_ms": duration_ms,
     }))
 }
 
@@ -59,5 +59,5 @@ fn peak_memory_kb() -> Option<u64> {
         .lines()
         .find_map(|line| line.strip_prefix("VmHWM:"))
         .and_then(|value| value.split_whitespace().next())
-        .and_then(|numero| numero.parse().ok())
+        .and_then(|number| number.parse().ok())
 }

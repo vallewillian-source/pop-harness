@@ -35,7 +35,7 @@ impl Scenario {
         config.validate().expect("valid configuration");
 
         let store = std::sync::Arc::new(Store::open(&config).expect("opens the database"));
-        let estado = ServerState::new(store, config).expect("server state");
+        let state = ServerState::new(store, config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -43,7 +43,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -102,7 +102,7 @@ impl Drop for Scenario {
     }
 }
 
-fn tipo(response: &reqwest::Response) -> String {
+fn kind(response: &reqwest::Response) -> String {
     response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -117,9 +117,9 @@ async fn root_serves_console_or_notice_page() {
     let response = scenario.get("/").await;
     assert_eq!(response.status(), StatusCode::OK);
     assert!(
-        tipo(&response).starts_with("text/html"),
+        kind(&response).starts_with("text/html"),
         "a raiz tem de ser HTML, veio `{}`",
-        tipo(&response)
+        kind(&response)
     );
     let body = response.text().await.expect("corpo");
     if poph_server::console::has_bundle() {
@@ -147,7 +147,7 @@ async fn client_route_falls_back_to_index() {
     ] {
         let response = scenario.get(route).await;
         assert_eq!(response.status(), StatusCode::OK, "route {route}");
-        assert!(tipo(&response).starts_with("text/html"), "route {route}");
+        assert!(kind(&response).starts_with("text/html"), "route {route}");
         let body = response.text().await.expect("corpo");
         assert_eq!(body, root, "a rota {route} tem de servir o index.html");
     }
@@ -159,9 +159,9 @@ async fn missing_asset_is_not_page() {
     let response = scenario.get("/assets/nao-existe.js").await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert!(
-        tipo(&response).starts_with("application/json"),
+        kind(&response).starts_with("application/json"),
         "veio `{}`",
-        tipo(&response)
+        kind(&response)
     );
     let body: serde_json::Value = response.json().await.expect("error JSON");
     assert_eq!(body["code"], "not_found");
@@ -173,34 +173,34 @@ async fn server_routes_are_not_shadowed() {
 
     let api = scenario.get("/admin/v1/orgs").await;
     assert_eq!(api.status(), StatusCode::UNAUTHORIZED);
-    assert!(tipo(&api).starts_with("application/json"));
+    assert!(kind(&api).starts_with("application/json"));
 
     let missing = scenario.get("/admin/v1/nao-existe").await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
-    assert!(tipo(&missing).starts_with("application/json"));
+    assert!(kind(&missing).starts_with("application/json"));
     let body: serde_json::Value = missing.json().await.expect("error JSON");
     assert_eq!(body["code"], "not_found");
     assert_eq!(body["details"]["path"], "/admin/v1/nao-existe");
 
     let health = scenario.get("/healthz").await;
     assert_eq!(health.status(), StatusCode::OK);
-    assert!(tipo(&health).starts_with("application/json"));
+    assert!(kind(&health).starts_with("application/json"));
 
     let metrics = scenario.get("/metrics").await;
     assert_eq!(metrics.status(), StatusCode::OK);
     assert!(
-        tipo(&metrics).starts_with("text/plain"),
+        kind(&metrics).starts_with("text/plain"),
         "veio `{}`",
-        tipo(&metrics)
+        kind(&metrics)
     );
 
     let webhook = scenario.get("/webhook/evolution/org/instancia").await;
     assert_ne!(webhook.status(), StatusCode::OK);
-    assert!(tipo(&webhook).starts_with("application/json"));
+    assert!(kind(&webhook).starts_with("application/json"));
 
     let openapi = scenario.get("/admin/v1/openapi.json").await;
     assert_eq!(openapi.status(), StatusCode::OK);
-    assert!(tipo(&openapi).starts_with("application/json"));
+    assert!(kind(&openapi).starts_with("application/json"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -215,7 +215,7 @@ async fn non_get_method_does_not_get_console() {
         .await
         .expect("POST /orgs");
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    assert!(tipo(&response).starts_with("application/json"));
+    assert!(kind(&response).starts_with("application/json"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -226,13 +226,13 @@ async fn sofa_ui_fonts_come_from_binary() {
         .await;
     if poph_server::console::has_bundle() {
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(tipo(&response), "font/woff2");
+        assert_eq!(kind(&response), "font/woff2");
         let body = response.bytes().await.expect("corpo da fonte");
         assert!(body.len() > 1_000, "fonte vazia ou truncada");
         assert_eq!(&body[..4], b"wOF2");
     } else {
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        assert!(tipo(&response).starts_with("application/json"));
+        assert!(kind(&response).starts_with("application/json"));
     }
 }
 
@@ -280,7 +280,7 @@ async fn head_returns_same_headers_without_body() {
         .await
         .expect("HEAD /");
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(tipo(&response).starts_with("text/html"));
+    assert!(kind(&response).starts_with("text/html"));
     let body = response.bytes().await.expect("corpo do HEAD");
     assert!(body.is_empty(), "HEAD does not return a body");
 }

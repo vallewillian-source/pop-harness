@@ -49,8 +49,8 @@ pub(crate) fn tool_parts(raw: &str) -> (serde_json::Value, serde_json::Value) {
     match serde_json::from_str::<serde_json::Value>(raw) {
         Ok(serde_json::Value::Array(names)) => (serde_json::Value::Array(names), empty()),
         Ok(serde_json::Value::Object(map)) => (
-            map.get("nomes").cloned().unwrap_or_else(empty),
-            map.get("chamadas").cloned().unwrap_or_else(empty),
+            map.get("names").cloned().unwrap_or_else(empty),
+            map.get("calls").cloned().unwrap_or_else(empty),
         ),
         _ => (empty(), empty()),
     }
@@ -618,8 +618,8 @@ mod tool_tests {
     #[test]
     fn current_format_separates_names_and_calls() {
         let raw = json!({
-            "nomes": ["consultar_base"],
-            "chamadas": [{"nome": "consultar_base", "estado": "executada"}]
+            "names": ["consultar_base"],
+            "calls": [{"name": "consultar_base", "state": "executed"}]
         })
         .to_string();
         let (names, call) = tool_parts(&raw);

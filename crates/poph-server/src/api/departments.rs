@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use poph_store::{Departamento, DepartmentChange, NewDepartment};
+use poph_store::{Department, DepartmentChange, NewDepartment};
 use poph_types::{DepartmentId, OrgId};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -36,7 +36,7 @@ pub struct DepartmentJson {
 }
 
 impl DepartmentJson {
-    fn from_department(department: &Departamento) -> Self {
+    fn from_department(department: &Department) -> Self {
         Self {
             id: department.id.to_string(),
             org_id: department.org_id.to_string(),

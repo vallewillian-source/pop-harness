@@ -8,15 +8,15 @@ use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::context::{build, estimate_tokens};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::MetricsMemory;
-use poph_store::{Direction, Mensagem, NewAgent, NewConversation, NewMessage, NewOrg, Role, Store};
+use poph_store::{Direction, Message, NewAgent, NewConversation, NewMessage, NewOrg, Role, Store};
 use poph_types::{AgentId, ConversationId, MessageId, OrgId};
 
 struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
-    conversa: ConversationId,
+    agent: AgentId,
+    conversation: ConversationId,
 }
 
 impl Scenario {
@@ -41,13 +41,13 @@ impl Scenario {
             folder,
             store,
             org,
-            agente: AgentId::generate(),
-            conversa: ConversationId::generate(),
+            agent: AgentId::generate(),
+            conversation: ConversationId::generate(),
         }
     }
 
     fn create_agent(&mut self, slug: &str) -> AgentId {
-        let agente = self
+        let agent = self
             .store
             .agents()
             .create(
@@ -59,36 +59,40 @@ impl Scenario {
                 },
             )
             .expect("cria o agente");
-        self.agente = agente.id;
+        self.agent = agent.id;
         self.open_conversation();
-        agente.id
+        agent.id
     }
 
     fn open_conversation(&mut self) {
-        let conversa = self
+        let conversation = self
             .store
             .conversations()
             .create(
                 self.org,
                 NewConversation {
-                    agent_id: self.agente,
+                    agent_id: self.agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
             .expect("abre a conversa");
-        self.conversa = conversa.id;
+        self.conversation = conversation.id;
     }
 
     fn texts(&self) -> Vec<String> {
         self.store
             .messages()
-            .list(self.org, self.conversa, poph_store::Page::with_limit(200))
+            .list(
+                self.org,
+                self.conversation,
+                poph_store::Page::with_limit(200),
+            )
             .expect("lista as mensagens")
             .into_iter()
-            .map(|mensagem| mensagem.texto)
+            .map(|message| message.text)
             .collect()
     }
 }
@@ -103,27 +107,26 @@ impl Drop for Scenario {
 struct DataSerialization {
     executing: AtomicUsize,
     maximum: AtomicUsize,
-    ordem: Mutex<Vec<MessageId>>,
+    order: Mutex<Vec<MessageId>>,
     delay: Duration,
 }
 
 struct Serializador {
-    dados: Arc<DataSerialization>,
+    data: Arc<DataSerialization>,
 }
 
 impl Processor for Serializador {
     fn process(&self, task: Task) -> BoxFuture {
-        let dados = Arc::clone(&self.dados);
+        let data = Arc::clone(&self.data);
         Box::pin(async move {
-            let current = dados.executing.fetch_add(1, Ordering::SeqCst) + 1;
-            dados.maximum.fetch_max(current, Ordering::SeqCst);
-            dados
-                .ordem
+            let current = data.executing.fetch_add(1, Ordering::SeqCst) + 1;
+            data.maximum.fetch_max(current, Ordering::SeqCst);
+            data.order
                 .lock()
                 .expect("without poison")
-                .push(task.mensagem);
-            tokio::time::sleep(dados.delay).await;
-            dados.executing.fetch_sub(1, Ordering::SeqCst);
+                .push(task.message);
+            tokio::time::sleep(data.delay).await;
+            data.executing.fetch_sub(1, Ordering::SeqCst);
             Ok(())
         })
     }
@@ -132,13 +135,13 @@ impl Processor for Serializador {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_events_same_conversation_never_run_parallel() {
     let scenario = Scenario::new("serializacao");
-    let dados = Arc::new(DataSerialization {
+    let data = Arc::new(DataSerialization {
         delay: Duration::from_millis(15),
         ..DataSerialization::default()
     });
     let actors = Actors::new(
         Arc::new(Serializador {
-            dados: Arc::clone(&dados),
+            data: Arc::clone(&data),
         }),
         ActorOptions {
             ociosidade: Duration::from_secs(30),
@@ -148,12 +151,12 @@ async fn two_events_same_conversation_never_run_parallel() {
         MetricsMemory::own(),
     );
     let sent: Vec<MessageId> = (0..8).map(|_| MessageId::generate()).collect();
-    for mensagem in &sent {
+    for message in &sent {
         actors
             .send(Task {
                 org: scenario.org,
-                conversa: scenario.conversa,
-                mensagem: *mensagem,
+                conversation: scenario.conversation,
+                message: *message,
                 entry: None,
             })
             .expect("enfileira");
@@ -163,18 +166,18 @@ async fn two_events_same_conversation_never_run_parallel() {
         "as filas deviam esvaziar"
     );
     assert_eq!(
-        dados.maximum.load(Ordering::SeqCst),
+        data.maximum.load(Ordering::SeqCst),
         1,
         "there can never be two turns in the same conversation"
     );
-    assert_eq!(*dados.ordem.lock().expect("without poison"), sent);
+    assert_eq!(*data.order.lock().expect("without poison"), sent);
     assert_eq!(actors.actors_live(), 1);
 }
 
 struct EcoCounter {
     store: Arc<Store>,
     org: OrgId,
-    conversa: ConversationId,
+    conversation: ConversationId,
     acordadas: Arc<AtomicUsize>,
     arrived: Arc<AtomicUsize>,
 }
@@ -183,23 +186,23 @@ impl Processor for EcoCounter {
     fn process(&self, _task: Task) -> BoxFuture {
         let store = Arc::clone(&self.store);
         let org = self.org;
-        let conversa = self.conversa;
+        let conversation = self.conversation;
         let arrived = Arc::clone(&self.arrived);
         Box::pin(async move {
-            let numero = arrived.fetch_add(1, Ordering::SeqCst) + 1;
+            let number = arrived.fetch_add(1, Ordering::SeqCst) + 1;
             store
                 .messages()
                 .write(
                     org,
                     NewMessage {
-                        conversation_id: conversa,
+                        conversation_id: conversation,
                         direction: Direction::Outbound,
                         role: Role::Assistant,
-                        texto: format!("eco {numero}"),
+                        text: format!("eco {number}"),
                         attachments_json: String::new(),
                         external_id: None,
                         turn_id: None,
-                        origin: poph_store::Origin::Agente,
+                        origin: poph_store::Origin::Agent,
                         author_name: None,
                     },
                 )
@@ -212,11 +215,11 @@ impl Processor for EcoCounter {
         let acordadas = Arc::clone(&self.acordadas);
         let store = Arc::clone(&self.store);
         let org = self.org;
-        let conversa = self.conversa;
+        let conversation = self.conversation;
         Box::pin(async move {
             store
                 .messages()
-                .last_set(org, conversa, 10)
+                .last_set(org, conversation, 10)
                 .expect("reads the history on waking");
             acordadas.fetch_add(1, Ordering::SeqCst);
             Ok(())
@@ -234,7 +237,7 @@ async fn conversation_idle_evicted_reloaded_without_lose_message() {
         Arc::new(EcoCounter {
             store: Arc::clone(&scenario.store),
             org: scenario.org,
-            conversa: scenario.conversa,
+            conversation: scenario.conversation,
             acordadas: Arc::clone(&acordadas),
             arrived: Arc::clone(&arrived),
         }),
@@ -250,8 +253,8 @@ async fn conversation_idle_evicted_reloaded_without_lose_message() {
         actors
             .send(Task {
                 org: scenario.org,
-                conversa: scenario.conversa,
-                mensagem: MessageId::generate(),
+                conversation: scenario.conversation,
+                message: MessageId::generate(),
                 entry: None,
             })
             .expect("enfileira");
@@ -269,8 +272,8 @@ async fn conversation_idle_evicted_reloaded_without_lose_message() {
         actors
             .send(Task {
                 org: scenario.org,
-                conversa: scenario.conversa,
-                mensagem: MessageId::generate(),
+                conversation: scenario.conversation,
+                message: MessageId::generate(),
                 entry: None,
             })
             .expect("enfileira depois do despejo");
@@ -279,20 +282,20 @@ async fn conversation_idle_evicted_reloaded_without_lose_message() {
     assert_eq!(acordadas.load(Ordering::SeqCst), 2, "recarregou do banco");
 
     let texts = scenario.texts();
-    let expected: Vec<String> = (1..=8).map(|numero| format!("eco {numero}")).collect();
+    let expected: Vec<String> = (1..=8).map(|number| format!("eco {number}")).collect();
     assert_eq!(texts, expected, "no message may be missing or change order");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn change_version_invalid_cache() {
     let mut scenario = Scenario::new("cache");
-    let agente = scenario.create_agent("cache");
+    let agent = scenario.create_agent("cache");
     scenario
         .store
         .instructions()
         .save(
             scenario.org,
-            agente,
+            agent,
             0,
             r#"{"identity":{"name":"Bia"}}"#,
             "v1 do prompt",
@@ -307,13 +310,13 @@ async fn change_version_invalid_cache() {
         metrics.clone(),
     );
 
-    let first = cache.load_verify(scenario.org, agente).expect("carrega");
+    let first = cache.load_verify(scenario.org, agent).expect("carrega");
     assert_eq!(first.markdown, "v1 do prompt");
-    assert_eq!(first.versao(), 1);
+    assert_eq!(first.version(), 1);
     assert_eq!(metrics.config_errors.value(), 1);
 
     let second_one = cache
-        .load_verify(scenario.org, agente)
+        .load_verify(scenario.org, agent)
         .expect("carrega do cache");
     assert_eq!(second_one.markdown, "v1 do prompt");
     assert_eq!(metrics.config_hits.value(), 1);
@@ -321,14 +324,14 @@ async fn change_version_invalid_cache() {
     let instructions = scenario
         .store
         .instructions()
-        .get(scenario.org, agente)
+        .get(scenario.org, agent)
         .expect("reads the instructions");
     scenario
         .store
         .instructions()
         .save(
             scenario.org,
-            agente,
+            agent,
             instructions.version,
             r#"{"identity":{"name":"Bia v2"}}"#,
             "v2 do prompt",
@@ -336,21 +339,21 @@ async fn change_version_invalid_cache() {
         )
         .expect("rewrites the instructions");
 
-    let third = cache.load_verify(scenario.org, agente).expect("recarrega");
+    let third = cache.load_verify(scenario.org, agent).expect("recarrega");
     assert_eq!(third.markdown, "v2 do prompt");
     assert_eq!(metrics.config_invalidadas.value(), 1);
 
     let current = scenario
         .store
         .agents()
-        .get(scenario.org, agente)
+        .get(scenario.org, agent)
         .expect("reads the agent");
     scenario
         .store
         .agents()
         .update(
             scenario.org,
-            agente,
+            agent,
             current.version,
             poph_store::AgentChange {
                 name: Some("Bia Editada".to_owned()),
@@ -359,9 +362,9 @@ async fn change_version_invalid_cache() {
         )
         .expect("edita o agente");
     let quarta = cache
-        .load_verify(scenario.org, agente)
+        .load_verify(scenario.org, agent)
         .expect("recarrega de novo");
-    assert_eq!(quarta.agente.name, "Bia Editada");
+    assert_eq!(quarta.agent.name, "Bia Editada");
     assert_eq!(quarta.markdown, "v2 do prompt");
 
     let other_org = scenario
@@ -375,7 +378,7 @@ async fn change_version_invalid_cache() {
         .expect("creates the other org")
         .id;
     assert!(
-        cache.load_verify(other_org, agente).is_err(),
+        cache.load_verify(other_org, agent).is_err(),
         "the agent does not exist in the other org"
     );
 }
@@ -395,10 +398,10 @@ async fn org_saturated_not_delays_other_org() {
     );
     let org_a = OrgId::generate();
     let org_b = OrgId::generate();
-    let agente = AgentId::generate();
+    let agent = AgentId::generate();
 
     let slot = limiter
-        .acquire_turn(org_a, agente, Duration::from_millis(200))
+        .acquire_turn(org_a, agent, Duration::from_millis(200))
         .await
         .expect("org A pega a vaga");
     let safe = tokio::spawn(async move {
@@ -409,7 +412,7 @@ async fn org_saturated_not_delays_other_org() {
     tokio::time::sleep(Duration::from_millis(30)).await;
     let beginning = Instant::now();
     let slot_b = limiter
-        .acquire_turn(org_b, agente, Duration::from_secs(2))
+        .acquire_turn(org_b, agent, Duration::from_secs(2))
         .await
         .expect("org B pega a vaga");
     let waited = beginning.elapsed();
@@ -421,11 +424,11 @@ async fn org_saturated_not_delays_other_org() {
     );
 
     let first = limiter
-        .acquire_turn(org_a, agente, Duration::from_millis(50))
+        .acquire_turn(org_a, agent, Duration::from_millis(50))
         .await
         .expect("org A pega a primeira vaga");
     let second_one = limiter
-        .acquire_turn(org_a, agente, Duration::from_millis(50))
+        .acquire_turn(org_a, agent, Duration::from_millis(50))
         .await;
     assert!(
         second_one.is_err(),
@@ -468,7 +471,7 @@ async fn cache_respects_cap_memory_with_ten_thousand_agents() {
     let mut created = 0u64;
     let mut last = AgentId::generate();
     for index in 0..10_000u32 {
-        let agente = scenario
+        let agent = scenario
             .store
             .agents()
             .create(
@@ -481,8 +484,8 @@ async fn cache_respects_cap_memory_with_ten_thousand_agents() {
                 },
             )
             .expect("cria o agente da carga");
-        cache.load(scenario.org, agente.id).expect("carrega");
-        last = agente.id;
+        cache.load(scenario.org, agent.id).expect("carrega");
+        last = agent.id;
         created += 1;
     }
     cache.synchronise();
@@ -500,16 +503,16 @@ async fn cache_respects_cap_memory_with_ten_thousand_agents() {
     assert!(cache.load(scenario.org, last).is_ok());
 }
 
-fn message(texto: &str) -> Mensagem {
-    Mensagem {
+fn message(text: &str) -> Message {
+    Message {
         id: MessageId::generate(),
         org_id: OrgId::generate(),
         conversation_id: ConversationId::generate(),
         direction: Direction::Inbound,
         role: Role::User,
-        origin: poph_store::Origin::Agente,
+        origin: poph_store::Origin::Agent,
         author_name: None,
-        texto: texto.to_owned(),
+        text: text.to_owned(),
         attachments_json: String::new(),
         external_id: None,
         turn_id: None,
@@ -519,22 +522,22 @@ fn message(texto: &str) -> Mensagem {
 
 #[test]
 fn window_respects_budget_keeps_recent() {
-    let messages: Vec<Mensagem> = (1..=10)
+    let messages: Vec<Message> = (1..=10)
         .map(|index| message(&format!("{index:02}-{}", "x".repeat(397))))
         .collect();
-    let last_text = messages.last().expect("tem mensagens").texto.clone();
+    let last_text = messages.last().expect("tem mensagens").text.clone();
 
     let window = build(messages, 300, 0);
     assert_eq!(window.messages.len(), 2);
     assert_eq!(window.discarded, 8);
-    assert_eq!(window.messages.last().expect("last").texto, last_text);
+    assert_eq!(window.messages.last().expect("last").text, last_text);
     assert!(window.tokens_estimate <= 300, "blew the budget");
     assert!(!window.last_truncate);
 }
 
 #[test]
 fn window_respects_cap_quantity_messages() {
-    let messages: Vec<Mensagem> = (0..5).map(|_| message("curta")).collect();
+    let messages: Vec<Message> = (0..5).map(|_| message("curta")).collect();
     let window = build(messages, 10_000, 2);
     assert_eq!(window.messages.len(), 2);
     assert_eq!(window.discarded, 3);
@@ -547,8 +550,8 @@ fn message_single_bigger_budget_cut() {
     assert_eq!(window.messages.len(), 1);
     assert!(window.last_truncate);
     assert!(window.tokens_estimate <= 50);
-    assert!(window.messages[0].texto.ends_with('…'));
-    assert!(estimate_tokens(&window.messages[0].texto) <= 50);
+    assert!(window.messages[0].text.ends_with('…'));
+    assert!(estimate_tokens(&window.messages[0].text) <= 50);
 }
 
 #[test]
@@ -586,8 +589,8 @@ async fn cost_by_event_by_read_cache() {
         actors
             .send(Task {
                 org: scenario.org,
-                conversa: scenario.conversa,
-                mensagem: MessageId::generate(),
+                conversation: scenario.conversation,
+                message: MessageId::generate(),
                 entry: None,
             })
             .expect("enfileira");
@@ -602,18 +605,18 @@ async fn cost_by_event_by_read_cache() {
     );
 
     let mut scenario_cache = Scenario::new("custo-cache");
-    let agente = scenario_cache.create_agent("cache");
+    let agent = scenario_cache.create_agent("cache");
     let cache = ConfigHot::new(
         Arc::clone(&scenario_cache.store),
         HotConfigOptions::default(),
         MetricsMemory::own(),
     );
-    cache.load(scenario_cache.org, agente).expect("aquecer");
+    cache.load(scenario_cache.org, agent).expect("aquecer");
     let reads = 50_000;
     let beginning = Instant::now();
     for _ in 0..reads {
         cache
-            .load(scenario_cache.org, agente)
+            .load(scenario_cache.org, agent)
             .expect("leitura quente");
     }
     let by_read = beginning.elapsed().as_secs_f64() * 1e6 / reads as f64;

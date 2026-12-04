@@ -22,7 +22,7 @@ pub struct LlmPermit {
 impl LlmLimiter {
     pub fn new(global_concurrency: usize, org_concurrency: usize) -> Result<Self, LlmError> {
         if global_concurrency == 0 || org_concurrency == 0 {
-            return Err(LlmError::Configuracao(
+            return Err(LlmError::Configuration(
                 "the concurrency limits must be greater than zero".to_owned(),
             ));
         }
@@ -38,11 +38,11 @@ impl LlmLimiter {
         let org = org_semaphore
             .acquire_owned()
             .await
-            .map_err(|_| LlmError::Configuracao("limitador fechado".to_owned()))?;
+            .map_err(|_| LlmError::Configuration("limitador fechado".to_owned()))?;
         let global = Arc::clone(&self.global)
             .acquire_owned()
             .await
-            .map_err(|_| LlmError::Configuracao("limitador fechado".to_owned()))?;
+            .map_err(|_| LlmError::Configuration("limitador fechado".to_owned()))?;
         Ok(LlmPermit {
             _org: org,
             _global: global,

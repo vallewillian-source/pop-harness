@@ -293,7 +293,7 @@ fn list(store: &Arc<Store>, org: OrgId, args: ListProducts) -> ExitCode {
             if args.json {
                 let items: Vec<Value> = products.iter().map(product_json).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "total": items.len(),
                     "products": items,
@@ -406,7 +406,7 @@ fn delete(
             print_index_notice(reindex_org(configuration, store, org));
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "deleted": product.id.to_string(),
                     "name": product.name,
@@ -476,7 +476,7 @@ fn reindex(
                     })
                     .collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org_id": org.to_string(),
                     "agents": items,
                 }));
@@ -599,7 +599,7 @@ fn resolve_agent(store: &Store, org: OrgId, text: &str) -> Result<AgentId, Strin
 fn output(product: &Product, json_output: bool, notice: &str) -> ExitCode {
     if json_output {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "product": product_json(product),
         }));
     } else {

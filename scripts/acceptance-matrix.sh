@@ -253,9 +253,9 @@ ROOM_SALES="$(python3 -c "import json;print(json.load(open('$DIR/espacos.json'))
 ROOM_SUPPORT="$(python3 -c "import json;print(json.load(open('$DIR/espacos.json'))['suporte']['sala'])")"
 
 echo "== 7. módulo ligado e espaços vinculados =="
-"$POPH" --offline --org "acceptance-matrix" matrix ligar --json > "$DIR/ligado.json"
-"$POPH" --offline --org "acceptance-matrix" matrix espaco --departamento "$SALES_DEPT" --espaco "$SPACE_SALES" --json > "$DIR/espaco-comercial.json"
-"$POPH" --offline --org "acceptance-matrix" matrix espaco --departamento "$SUPPORT_DEPT" --espaco "$SPACE_SUPPORT" --json > "$DIR/espaco-suporte.json"
+"$POPH" --offline --org "acceptance-matrix" matrix enable --json > "$DIR/ligado.json"
+"$POPH" --offline --org "acceptance-matrix" matrix space --department "$SALES_DEPT" --space "$SPACE_SALES" --json > "$DIR/espaco-comercial.json"
+"$POPH" --offline --org "acceptance-matrix" matrix space --department "$SUPPORT_DEPT" --space "$SPACE_SUPPORT" --json > "$DIR/espaco-suporte.json"
 
 echo "== 8. subida do servidor (2/2: módulo no ar) =="
 "$POPH" serve > "$DIR/serve.log" 2>&1 &
@@ -284,7 +284,7 @@ start_element() {
     if [ ! -f "$DIR/element/index.html" ]; then
         echo "  baixando o Element v1.12.35..."
         if ! curl -fsSL -o "$DIR/element.tar.gz" \
-            https://github.com/element-hq/element-web/releases/download/v1.12.35/element-v1.12.35.tar.gz; then
+            "https://github.com/element-hq/element-web/releases/download/v1.12.35/element-v1.12.35.tar.gz"; then
             note A12 "NÃO CONFERIDO: sem internet para baixar o Element"
             return 1
         fi

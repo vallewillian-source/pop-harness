@@ -80,14 +80,14 @@ fn org_ready(store: &Store, slug: &str) -> OrgReady {
     }
 }
 
-fn fresh(ready: &OrgReady, external_id: &str, texto: &str) -> NewDeviceMessage {
+fn fresh(ready: &OrgReady, external_id: &str, text: &str) -> NewDeviceMessage {
     NewDeviceMessage {
         integration_id: ready.integration,
         agent_id: ready.agent,
-        canal: "whatsapp".to_owned(),
+        channel: "whatsapp".to_owned(),
         peer: "5511999990000".to_owned(),
         external_id: external_id.to_owned(),
-        texto: texto.to_owned(),
+        text: text.to_owned(),
     }
 }
 
@@ -143,10 +143,10 @@ fn writes_device_message_and_pauses_agent() {
         received.just_transferred,
         "the conversation was born here and paused"
     );
-    assert_eq!(received.mensagem.direction.as_text(), "out");
-    assert_eq!(received.mensagem.origin, Origin::Device);
-    assert!(received.mensagem.turn_id.is_none(), "without a turn");
-    assert_eq!(received.mensagem.texto, "I already sent it, thanks");
+    assert_eq!(received.message.direction.as_text(), "out");
+    assert_eq!(received.message.origin, Origin::Device);
+    assert!(received.message.turn_id.is_none(), "without a turn");
+    assert_eq!(received.message.text, "I already sent it, thanks");
 
     let row = single_line(
         store,
@@ -156,11 +156,11 @@ fn writes_device_message_and_pauses_agent() {
     assert_eq!(row[0].as_deref(), Some("transferred"));
     assert_eq!(row[1].as_deref(), Some("2"));
 
-    let mensagem = single_line(store, SQL_MESSAGE, "MSG-AP-1");
-    assert_eq!(mensagem[0].as_deref(), Some("out"));
-    assert_eq!(mensagem[1].as_deref(), Some("assistant"));
-    assert_eq!(mensagem[2].as_deref(), Some("device"));
-    assert_eq!(mensagem[3], None, "without a turn");
+    let message = single_line(store, SQL_MESSAGE, "MSG-AP-1");
+    assert_eq!(message[0].as_deref(), Some("out"));
+    assert_eq!(message[1].as_deref(), Some("assistant"));
+    assert_eq!(message[2].as_deref(), Some("device"));
+    assert_eq!(message[3], None, "without a turn");
 
     assert_eq!(count_rows(store, "SELECT COUNT(*) FROM inbox"), 0, "inbox");
     assert_eq!(
@@ -201,7 +201,7 @@ fn redelivery_of_same_external_id_does_not_duplicate() {
         .expect("reentrega");
 
     assert_eq!(second.situation, Received::Duplicate);
-    assert_eq!(second.mensagem.id, first.mensagem.id);
+    assert_eq!(second.message.id, first.message.id);
     assert_eq!(second.conversation, first.conversation);
     assert!(
         !second.just_transferred,
@@ -356,8 +356,8 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
         )
         .expect("device message");
 
-    let turno = TurnId::generate();
-    let saida = store
+    let turn = TurnId::generate();
+    let output = store
         .messages()
         .write_with_output(
             ready.org,
@@ -365,19 +365,19 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
                 conversation_id: received.conversation,
                 direction: poph_store::Direction::Outbound,
                 role: poph_store::Role::Assistant,
-                origin: Origin::Agente,
+                origin: Origin::Agent,
                 author_name: None,
-                texto: "agent reply".to_owned(),
+                text: "agent reply".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
-                turn_id: Some(turno),
+                turn_id: Some(turn),
             },
             poph_store::NewOutboxItem {
                 conversation_id: received.conversation,
-                turn_id: turno,
+                turn_id: turn,
                 seq: 0,
-                tipo: "text".to_owned(),
-                content_json: "{\"texto\":\"hi\"}".to_owned(),
+                kind: "text".to_owned(),
+                content_json: "{\"text\":\"hi\"}".to_owned(),
             },
         )
         .expect("records the outbox")
@@ -393,7 +393,7 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
 
     store
         .outbox()
-        .confirm_send_with_id(ready.org, saida.id, Some("EVO-XYZ"))
+        .confirm_send_with_id(ready.org, output.id, Some("EVO-XYZ"))
         .expect("confirms the sending with id");
 
     assert!(

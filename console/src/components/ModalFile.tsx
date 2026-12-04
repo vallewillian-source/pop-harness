@@ -20,7 +20,7 @@ import {
 } from "../api/files";
 import { translate, useI18n } from "../i18n";
 
-const TIPOS_ACEITOS =
+const ACCEPTED_KINDS =
     ".pdf,.docx,.xlsx,.xls,.pptx,image/jpeg,image/png,image/webp,image/gif";
 
 export type ModalFileProps = {
@@ -186,7 +186,7 @@ export function ModalFile({ org, agent, opened: isOpen, onClose, onSend }: Modal
                         <SofaInput
                             {...withoutDescribedBy(control)}
                             type="file"
-                            accept={TIPOS_ACEITOS}
+                            accept={ACCEPTED_KINDS}
                             invalid={Boolean(errors.file)}
                             onChange={(event) =>
                                 onChoose(event.target.files?.[0] ?? null)

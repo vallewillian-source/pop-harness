@@ -2,7 +2,7 @@ use poph_types::{AgentId, OrgId, ProductCategoryId, ProductId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{NewProduct, Page, Product, ProductChange, ProductForIndex, Status, slugificar};
 use crate::repos::{belongs, column_id, column_status, column_u64, conflict_or_missing};
 
@@ -28,9 +28,9 @@ pub struct ProductReferences {
 }
 
 impl Products<'_> {
-    pub fn create(&self, org: OrgId, new: NewProduct) -> Resultado<Product> {
-        let nome = validate_name(&new.name)?;
-        let slug = validate_slug(new.slug.as_deref().unwrap_or(""), &nome)?;
+    pub fn create(&self, org: OrgId, new: NewProduct) -> TransitionOutcome<Product> {
+        let name = validate_name(&new.name)?;
+        let slug = validate_slug(new.slug.as_deref().unwrap_or(""), &name)?;
         validate_price(new.price_cents)?;
         let Some(category_id) = new.category_id else {
             return Err(StoreError::Domain(poph_types::DomainError::Validation {
@@ -64,7 +64,7 @@ impl Products<'_> {
                     text_id,
                     text_org,
                     category,
-                    nome,
+                    name,
                     slug,
                     aliases,
                     new.description.trim(),
@@ -84,7 +84,7 @@ impl Products<'_> {
         self.get(org, id)
     }
 
-    pub fn get(&self, org: OrgId, id: ProductId) -> Resultado<Product> {
+    pub fn get(&self, org: OrgId, id: ProductId) -> TransitionOutcome<Product> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -99,7 +99,7 @@ impl Products<'_> {
         super::require(located, "product", &id.to_string())
     }
 
-    pub fn by_slug(&self, org: OrgId, slug: &str) -> Resultado<Product> {
+    pub fn by_slug(&self, org: OrgId, slug: &str) -> TransitionOutcome<Product> {
         let text_org = org.to_string();
         let slug = slug.trim().to_lowercase();
         let slug_error = slug.clone();
@@ -115,15 +115,20 @@ impl Products<'_> {
         super::require(located, "product", &slug_error)
     }
 
-    pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<Product>> {
+    pub fn list(&self, org: OrgId, page: Page) -> TransitionOutcome<Vec<Product>> {
         self.list_with(org, page, false)
     }
 
-    pub fn list_active(&self, org: OrgId, page: Page) -> Resultado<Vec<Product>> {
+    pub fn list_active(&self, org: OrgId, page: Page) -> TransitionOutcome<Vec<Product>> {
         self.list_with(org, page, true)
     }
 
-    fn list_with(&self, org: OrgId, page: Page, only_active: bool) -> Resultado<Vec<Product>> {
+    fn list_with(
+        &self,
+        org: OrgId,
+        page: Page,
+        only_active: bool,
+    ) -> TransitionOutcome<Vec<Product>> {
         let text_org = org.to_string();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
@@ -153,13 +158,13 @@ impl Products<'_> {
         id: ProductId,
         expected: u64,
         change: ProductChange,
-    ) -> Resultado<Product> {
-        let nome = match &change.name {
-            Some(nome) => Some(validate_name(nome)?),
+    ) -> TransitionOutcome<Product> {
+        let name = match &change.name {
+            Some(name) => Some(validate_name(name)?),
             None => None,
         };
         let slug = match &change.slug {
-            Some(slug) => Some(validate_slug(slug, nome.as_deref().unwrap_or("product"))?),
+            Some(slug) => Some(validate_slug(slug, name.as_deref().unwrap_or("product"))?),
             None => None,
         };
         if let Some(cents) = change.price_cents {
@@ -205,11 +210,11 @@ impl Products<'_> {
                     text_org,
                     text_id,
                     category,
-                    nome,
+                    name,
                     slug,
                     aliases,
-                    change.description.map(|texto| texto.trim().to_owned()),
-                    change.price_text.map(|texto| texto.trim().to_owned()),
+                    change.description.map(|text| text.trim().to_owned()),
+                    change.price_text.map(|text| text.trim().to_owned()),
                     change.price_cents,
                     change.unit.as_deref().map(text_or_null),
                     change.includes.as_deref().map(text_or_null),
@@ -229,7 +234,7 @@ impl Products<'_> {
         self.get(org, id)
     }
 
-    pub fn delete(&self, org: OrgId, id: ProductId) -> Resultado<()> {
+    pub fn delete(&self, org: OrgId, id: ProductId) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let deleted = self.0.write(move |conn| {
@@ -245,7 +250,7 @@ impl Products<'_> {
         Ok(())
     }
 
-    pub fn references(&self, org: OrgId, id: ProductId) -> Resultado<ProductReferences> {
+    pub fn references(&self, org: OrgId, id: ProductId) -> TransitionOutcome<ProductReferences> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         self.0.read(move |conn| {
@@ -266,7 +271,7 @@ impl Products<'_> {
         &self,
         org: OrgId,
         agent: AgentId,
-    ) -> Resultado<Option<Vec<ProductCategoryId>>> {
+    ) -> TransitionOutcome<Option<Vec<ProductCategoryId>>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
@@ -289,7 +294,7 @@ impl Products<'_> {
         })
     }
 
-    pub fn agent_visible(&self, org: OrgId, agent: AgentId) -> Resultado<Vec<Product>> {
+    pub fn agent_visible(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<Vec<Product>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
@@ -311,7 +316,7 @@ impl Products<'_> {
         })
     }
 
-    pub fn for_index(&self, org: OrgId, agent: AgentId) -> Resultado<Vec<ProductForIndex>> {
+    pub fn for_index(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<Vec<ProductForIndex>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
@@ -328,17 +333,17 @@ impl Products<'_> {
             )?;
             let rows = statement.query_map(params![text_org, text_agent], |row| {
                 let aliases: String = row.get(3)?;
-                let descricao: String = row.get::<_, Option<String>>(4)?.unwrap_or_default();
+                let description: String = row.get::<_, Option<String>>(4)?.unwrap_or_default();
                 let tags: String = row.get(5)?;
-                let nome: String = row.get(1)?;
+                let name: String = row.get(1)?;
                 Ok(ProductForIndex {
                     id: column_id(row, 0)?,
-                    name: nome.clone(),
+                    name: name.clone(),
                     category: row.get(2)?,
-                    texto: index_text(
-                        &nome,
+                    text: index_text(
+                        &name,
                         &serde_json::from_str::<Vec<String>>(&aliases).unwrap_or_default(),
-                        &descricao,
+                        &description,
                         &serde_json::from_str::<Vec<String>>(&tags).unwrap_or_default(),
                     ),
                     version: column_u64(row, 6)?,
@@ -352,8 +357,8 @@ impl Products<'_> {
         })
     }
 
-    pub fn active_by_ids(&self, org: OrgId, ids: &[ProductId]) -> Resultado<Vec<Product>> {
-        let mut saida = Vec::with_capacity(ids.len());
+    pub fn active_by_ids(&self, org: OrgId, ids: &[ProductId]) -> TransitionOutcome<Vec<Product>> {
+        let mut output = Vec::with_capacity(ids.len());
         for id in ids {
             let text_org = org.to_string();
             let text_id = id.to_string();
@@ -370,17 +375,17 @@ impl Products<'_> {
                 .map_err(StoreError::from)
             })?;
             if let Some(product) = finding {
-                saida.push(product);
+                output.push(product);
             }
         }
-        Ok(saida)
+        Ok(output)
     }
 
     pub fn active_of_category(
         &self,
         org: OrgId,
         category: ProductCategoryId,
-    ) -> Resultado<Vec<ProductId>> {
+    ) -> TransitionOutcome<Vec<ProductId>> {
         let text_org = org.to_string();
         let text_category = category.to_string();
         self.0.read(move |conn| {
@@ -400,10 +405,10 @@ impl Products<'_> {
         })
     }
 
-    pub fn category_name(&self, org: OrgId, id: ProductCategoryId) -> Resultado<String> {
+    pub fn category_name(&self, org: OrgId, id: ProductCategoryId) -> TransitionOutcome<String> {
         let text_org = org.to_string();
         let text_id = id.to_string();
-        let nome = self.0.read(move |conn| {
+        let name = self.0.read(move |conn| {
             conn.query_row(
                 "SELECT name FROM product_categories WHERE org_id = ?1 AND id = ?2",
                 params![text_org, text_id],
@@ -412,7 +417,7 @@ impl Products<'_> {
             .optional()
             .map_err(StoreError::from)
         })?;
-        Ok(nome.unwrap_or_else(|| "no category".to_owned()))
+        Ok(name.unwrap_or_else(|| "no category".to_owned()))
     }
 
     fn conflict(&self, org: OrgId, id: ProductId, expected: u64) -> StoreError {
@@ -431,22 +436,22 @@ impl Products<'_> {
     }
 }
 
-pub fn index_text(nome: &str, aliases: &[String], descricao: &str, tags: &[String]) -> String {
-    let mut texto = nome.to_owned();
+pub fn index_text(name: &str, aliases: &[String], description: &str, tags: &[String]) -> String {
+    let mut text = name.to_owned();
     if !aliases.is_empty() {
-        texto.push_str(&format!("\nAlso known as: {}", aliases.join(", ")));
+        text.push_str(&format!("\nAlso known as: {}", aliases.join(", ")));
     }
-    if !descricao.trim().is_empty() {
-        texto.push_str(&format!("\nDescription: {}", descricao.trim()));
+    if !description.trim().is_empty() {
+        text.push_str(&format!("\nDescription: {}", description.trim()));
     }
     if !tags.is_empty() {
-        texto.push_str(&format!("\nTags: {}", tags.join(", ")));
+        text.push_str(&format!("\nTags: {}", tags.join(", ")));
     }
-    texto
+    text
 }
 
-fn validate_name(nome: &str) -> Resultado<String> {
-    let clean_value = nome.trim();
+fn validate_name(name: &str) -> TransitionOutcome<String> {
+    let clean_value = name.trim();
     if clean_value.is_empty() {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
             field: "product name",
@@ -465,9 +470,9 @@ fn validate_name(nome: &str) -> Resultado<String> {
     Ok(clean_value.to_owned())
 }
 
-fn validate_slug(slug: &str, nome: &str) -> Resultado<String> {
+fn validate_slug(slug: &str, name: &str) -> TransitionOutcome<String> {
     let derived = if slug.trim().is_empty() {
-        slugificar(nome)
+        slugificar(name)
     } else {
         slugificar(slug)
     };
@@ -484,7 +489,7 @@ fn validate_slug(slug: &str, nome: &str) -> Resultado<String> {
     Ok(derived)
 }
 
-fn validate_price(cents: i64) -> Resultado<()> {
+fn validate_price(cents: i64) -> TransitionOutcome<()> {
     if cents < 0 {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
             field: "product price",
@@ -503,8 +508,8 @@ fn list_json(items: &[String]) -> String {
     serde_json::to_string(&clean_rows).unwrap_or_else(|_| "[]".to_owned())
 }
 
-fn text_or_null(texto: &str) -> Option<String> {
-    let clean_value = texto.trim();
+fn text_or_null(text: &str) -> Option<String> {
+    let clean_value = text.trim();
     (!clean_value.is_empty()).then(|| clean_value.to_owned())
 }
 

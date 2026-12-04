@@ -133,7 +133,7 @@ def test_refusals(tool, root):
     published = tool.published_names()
     dictionary = tool.portuguese_terms()
     cases = [
-        ("nome publicado (tabela)", {"old": "fichas", "new": "cases", "line": 1}),
+        ("nome publicado (tabela)", {"old": "cases", "new": "case_records", "line": 1}),
         ("palavra da linguagem de fluxos", {"old": "message_to_customer", "new": "message_to_client", "line": 2}),
         ("identificador inválido", {"old": "VarreduraBanco", "new": "2Bad", "line": 3}),
         ("termo português no destino", {"old": "VarreduraBanco", "new": "banco", "line": 4}),
@@ -437,7 +437,7 @@ def test_cli(tool, root):
     empty = write(root, "empty.txt", "# só comentário\n")
     result = run(["--map", str(empty)], root)
     check("mapa vazio sai 2", result.returncode == 2, result.stderr.strip())
-    published = write(root, "published.txt", "fichas -> cases\n")
+    published = write(root, "published.txt", "cases -> case_records\n")
     result = run(["--map", str(published)], root)
     check("nome publicado sai 3 antes de tocar em qualquer coisa", result.returncode == 3, result.stderr.strip())
     check("mensagem explica o motivo", "published name" in result.stderr, result.stderr.strip())
@@ -461,7 +461,7 @@ def test_allow_published(tool, root):
     print("published names with --allow-published:")
     published = tool.published_names()
     dictionary = tool.portuguese_terms()
-    pair = {"kind": "identifier", "old": "fichas", "new": "cases", "line": 1}
+    pair = {"kind": "identifier", "old": "cases", "new": "case_records", "line": 1}
     try:
         tool.check_identifier_pair(pair, published, dictionary)
         check("refuses the published pair without the flag", False, "accepted")
@@ -472,7 +472,7 @@ def test_allow_published(tool, root):
     check("the record names the class", record.get("class") == "table", str(record))
     check(
         "the record names the reason",
-        "published" in record.get("reason", "") and "fichas" in record.get("reason", ""),
+        "published" in record.get("reason", "") and "cases" in record.get("reason", ""),
         str(record),
     )
     for new_name, label in (("banco", "a Portuguese target"), ("2Bad", "an invalid identifier")):
@@ -483,8 +483,8 @@ def test_allow_published(tool, root):
             check(f"still refuses {label}", bool(str(error)), str(error))
 
     work = root / "published-break"
-    write(work, "notes.star", "fichas = 1\n")
-    map_path = write(work, "map.tsv", "fichas -> cases\n")
+    write(work, "notes.star", "cases = 1\n")
+    map_path = write(work, "map.tsv", "cases -> case_records\n")
     code, out, err = command(tool, ["--map", str(map_path), "--root", str(work), "--allow-published"], StubTools(None))
     check("the command line accepts the flag", code == 3, f"{code} {err.strip()}")
     check("the refusal is no longer the published one", "published name" not in err, err.strip())
@@ -494,7 +494,7 @@ def test_allow_published(tool, root):
         "--allow-published accepted the deliberate break" in out,
         out.strip(),
     )
-    portuguese = write(work, "map-pt.tsv", "fichas -> banco\n")
+    portuguese = write(work, "map-pt.tsv", "cases -> banco\n")
     code, out, err = command(tool, ["--map", str(portuguese), "--root", str(work), "--allow-published"], StubTools(None))
     check("the flag still refuses a Portuguese target", code == 3 and "Portuguese term" in err, f"{code} {err.strip()}")
     check("the break is not printed when the pair is refused", "(table:" not in out, out.strip())

@@ -9,7 +9,7 @@ async fn vectors_match_spike_reference() {
     let Some(folder) = available_model("vectors_match_the_spike_reference") else {
         return;
     };
-    let modelo = OrtEmbedder::open_model(
+    let model = OrtEmbedder::open_model(
         &ModelConfig {
             directory: folder,
             threads: 4,
@@ -19,7 +19,7 @@ async fn vectors_match_spike_reference() {
     .expect("open the installed model");
     let (texts, reference_vectors) = reference_vectors();
 
-    let actual_vectors = modelo
+    let actual_vectors = model
         .embed_batch(&texts)
         .await
         .expect("generate the vectors");
@@ -42,7 +42,7 @@ async fn batch_and_single_text_return_same_vector() {
     let Some(folder) = available_model("batch_and_single_text_give_the_same_vector") else {
         return;
     };
-    let modelo = OrtEmbedder::open_model(
+    let model = OrtEmbedder::open_model(
         &ModelConfig {
             directory: folder,
             threads: 4,
@@ -52,11 +52,11 @@ async fn batch_and_single_text_return_same_vector() {
     .expect("open the model");
     let (texts, _) = reference_vectors();
 
-    let batched = modelo.embed_batch(&texts).await.expect("batch");
+    let batched = model.embed_batch(&texts).await.expect("batch");
     let mut worst = 1.0f32;
-    for (index, texto) in texts.iter().enumerate() {
-        let single = modelo
-            .embed_batch(std::slice::from_ref(texto))
+    for (index, text) in texts.iter().enumerate() {
+        let single = model
+            .embed_batch(std::slice::from_ref(text))
             .await
             .expect("single text");
         worst = worst.min(cosine(&batched[index], &single[0]));
@@ -73,7 +73,7 @@ async fn repeated_text_returns_same_vector() {
     let Some(folder) = available_model("same_text_same_vector_twice") else {
         return;
     };
-    let modelo = OrtEmbedder::open_model(
+    let model = OrtEmbedder::open_model(
         &ModelConfig {
             directory: folder,
             threads: 4,
@@ -83,8 +83,8 @@ async fn repeated_text_returns_same_vector() {
     .expect("open the model");
     let (texts, _) = reference_vectors();
 
-    let first = modelo.embed_batch(&texts).await.expect("first");
-    let second = modelo.embed_batch(&texts).await.expect("second");
+    let first = model.embed_batch(&texts).await.expect("first");
+    let second = model.embed_batch(&texts).await.expect("second");
     assert_eq!(
         first, second,
         "the same input must give the same vector, bit by bit"

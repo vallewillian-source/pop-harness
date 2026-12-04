@@ -51,7 +51,7 @@ impl Scenario {
                 Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/modelos"));
         }
         config.server.port = 7480;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
@@ -323,9 +323,9 @@ async fn library_lookup_is_scoped_to_org_and_agent() {
         .unwrap();
     let audit = records
         .iter()
-        .find(|r| r.entity_id.as_deref() == Some(&file.id.to_string()) && r.acao == "delete")
+        .find(|r| r.entity_id.as_deref() == Some(&file.id.to_string()) && r.action == "delete")
         .expect("deletion audited");
-    assert_eq!(audit.ator_tipo, "admin_token");
+    assert_eq!(audit.actor_kind, "admin_token");
     assert_eq!(
         audit.actor_id.as_deref(),
         token_b
@@ -980,7 +980,7 @@ async fn healthz_and_metrics_are_public() {
     assert_eq!(response.status(), StatusCode::OK);
     let body: Value = response.json().await.expect("JSON do healthz");
     assert_eq!(body["status"], json!("ok"));
-    assert_eq!(body["version"], json!(poph_server::VERSAO));
+    assert_eq!(body["version"], json!(poph_server::VERSION));
     assert!(body["uptime_seconds"].is_u64(), "uptime: {body}");
     assert_eq!(
         body["databases"]["harness"],
@@ -1246,8 +1246,8 @@ async fn conversations_messages_and_turns_expose_org_scoped_data() {
             poph_store::NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                canal: "cli".into(),
-                peer_externo: None,
+                channel: "cli".into(),
+                external_peer: None,
                 target_department: None,
             },
         )
@@ -1260,11 +1260,11 @@ async fn conversations_messages_and_turns_expose_org_scoped_data() {
                 conversation_id: conversation.id,
                 direction: poph_store::Direction::Inbound,
                 role: poph_store::Role::User,
-                texto: "hello".into(),
+                text: "hello".into(),
                 attachments_json: "[]".into(),
                 external_id: None,
                 turn_id: None,
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
         )
@@ -1363,7 +1363,7 @@ async fn conversations_messages_and_turns_expose_org_scoped_data() {
     let record = records
         .iter()
         .find(|r| {
-            r.acao == "reopen" && r.entity_id.as_deref() == Some(&conversation.id.to_string())
+            r.action == "reopen" && r.entity_id.as_deref() == Some(&conversation.id.to_string())
         })
         .expect("reabertura auditada");
     assert_eq!(
@@ -1509,10 +1509,10 @@ async fn write_audit_identifies_actor_and_redacts_secrets() {
             let line = records
                 .iter()
                 .find(|r| {
-                    r.entity == entity && r.acao == action && r.entity_id.as_deref() == Some(id)
+                    r.entity == entity && r.action == action && r.entity_id.as_deref() == Some(id)
                 })
                 .expect("audit record");
-            assert_eq!(line.ator_tipo, "admin_token");
+            assert_eq!(line.actor_kind, "admin_token");
             assert_eq!(line.actor_id.as_deref(), Some(token_id));
             assert!(!format!("{line:?}").contains(&token));
         }
@@ -1523,13 +1523,13 @@ async fn write_audit_identifies_actor_and_redacts_secrets() {
         .list(org_id.parse().unwrap(), poph_store::Page::default())
         .unwrap();
     assert!(records.iter().any(|r| r.entity == "org"
-        && r.acao == "create"
+        && r.action == "create"
         && r.actor_id.as_deref() == Some("global:teste")));
     assert!(records.iter().any(|r| r.entity == "org"
-        && r.acao == "update"
+        && r.action == "update"
         && r.actor_id.as_deref() == Some(token_id)));
     assert!(records.iter().any(|r| r.entity == "token"
-        && r.acao == "create"
+        && r.action == "create"
         && r.entity_id.as_deref() == Some(token_id)
         && r.actor_id.as_deref() == Some("global:teste")));
     let route_token = format!("{route_org}/tokens/{token_id}");
@@ -1545,7 +1545,7 @@ async fn write_audit_identifies_actor_and_redacts_secrets() {
         .list(org_id.parse().unwrap(), poph_store::Page::default())
         .unwrap();
     assert!(records.iter().any(|r| r.entity == "token"
-        && r.acao == "revoke"
+        && r.action == "revoke"
         && r.entity_id.as_deref() == Some(token_id)
         && r.actor_id.as_deref() == Some("global:teste")));
 }
@@ -1773,9 +1773,9 @@ async fn org_deletions_are_audited_globally_with_or_without_force() {
         let action = if force { "delete_force" } else { "delete" };
         let record = records
             .iter()
-            .find(|r| r.entity == "org" && r.acao == action && r.entity_id.as_deref() == Some(id))
+            .find(|r| r.entity == "org" && r.action == action && r.entity_id.as_deref() == Some(id))
             .expect("deletion audit");
-        assert_eq!(record.ator_tipo, "admin_token");
+        assert_eq!(record.actor_kind, "admin_token");
         assert_eq!(record.actor_id.as_deref(), Some("global:teste"));
         assert!(!format!("{record:?}").contains(TOKEN_GLOBAL));
     }
@@ -1886,9 +1886,11 @@ async fn agent_crud_enforces_scope_version_and_audit() {
     for action in ["create", "update", "delete"] {
         let record = records
             .iter()
-            .find(|r| r.entity == "agent" && r.acao == action && r.entity_id.as_deref() == Some(id))
+            .find(|r| {
+                r.entity == "agent" && r.action == action && r.entity_id.as_deref() == Some(id)
+            })
             .unwrap();
-        assert_eq!(record.ator_tipo, "admin_token");
+        assert_eq!(record.actor_kind, "admin_token");
         assert_eq!(record.actor_id.as_deref(), Some(token_id));
         assert!(!format!("{record:?}").contains(&tb));
     }
@@ -2191,11 +2193,11 @@ async fn instructions_api_parity_isolation_and_audit() {
             .iter()
             .find(|r| {
                 r.entity == "agent_instructions"
-                    && r.acao == action
+                    && r.action == action
                     && r.entity_id.as_deref() == Some(&api_id.to_string())
             })
             .unwrap();
-        assert_eq!(r.ator_tipo, "admin_token");
+        assert_eq!(r.actor_kind, "admin_token");
         assert_eq!(r.actor_id.as_deref(), Some(token_id));
         assert!(!format!("{r:?}").contains(&tb));
     }
@@ -2327,10 +2329,10 @@ async fn knowledge_crud_handles_conflict_and_isolation() {
             let line = records
                 .iter()
                 .find(|r| {
-                    r.entity == entity && r.acao == action && r.entity_id.as_deref() == Some(id)
+                    r.entity == entity && r.action == action && r.entity_id.as_deref() == Some(id)
                 })
                 .unwrap();
-            assert_eq!(line.ator_tipo, "admin_token");
+            assert_eq!(line.actor_kind, "admin_token");
             assert_eq!(line.actor_id.as_deref(), Some(token_id));
             assert!(!format!("{line:?}").contains(&token));
         }
@@ -2430,11 +2432,11 @@ async fn knowledge_link_authorization_and_missing_model() {
             .iter()
             .find(|r| {
                 r.entity == "knowledge_group"
-                    && r.acao == action
+                    && r.action == action
                     && r.entity_id.as_deref() == Some(group_id.as_str())
             })
             .unwrap();
-        assert_eq!(line.ator_tipo, "admin_token");
+        assert_eq!(line.actor_kind, "admin_token");
         assert_eq!(line.actor_id.as_deref(), Some(token_id));
         assert!(!format!("{line:?}").contains(&token));
     }
@@ -2529,7 +2531,7 @@ async fn reindex_with_real_model_makes_item_searchable_and_preserves_unchanged_i
         .split_once('_')
         .unwrap()
         .0;
-    let line = records.iter().find(|r| r.acao == "reindex").unwrap();
+    let line = records.iter().find(|r| r.action == "reindex").unwrap();
     assert_eq!(line.actor_id.as_deref(), Some(token_id));
     assert!(!format!("{line:?}").contains(&token));
     let link = format!(
@@ -2898,11 +2900,11 @@ async fn product_writes_enforce_version_and_isolation() {
             .iter()
             .find(|r| {
                 r.entity == "product"
-                    && r.acao == action
+                    && r.action == action
                     && r.entity_id.as_deref() == p["id"].as_str()
             })
             .unwrap();
-        assert_eq!(line.ator_tipo, "admin_token");
+        assert_eq!(line.actor_kind, "admin_token");
         assert_eq!(line.actor_id.as_deref(), Some("global:teste"));
         assert!(!format!("{line:?}").contains(TOKEN_GLOBAL));
     }
@@ -2927,7 +2929,7 @@ async fn product_writes_enforce_version_and_isolation() {
         .iter()
         .find(|r| {
             r.entity == "product"
-                && r.acao == "delete"
+                && r.action == "delete"
                 && r.entity_id.as_deref() == p["id"].as_str()
         })
         .unwrap();
@@ -3126,10 +3128,12 @@ async fn integration_lifecycle_isolation_and_secrets() {
         let line = records
             .iter()
             .find(|r| {
-                r.entity == "integration" && r.acao == action && r.entity_id.as_deref() == Some(id)
+                r.entity == "integration"
+                    && r.action == action
+                    && r.entity_id.as_deref() == Some(id)
             })
             .unwrap();
-        assert_eq!(line.ator_tipo, "admin_token");
+        assert_eq!(line.actor_kind, "admin_token");
         assert_eq!(line.actor_id.as_deref(), Some(token_id));
         assert!(!format!("{line:?}").contains(&token_b));
         assert!(!format!("{line:?}").contains("sensitive-test-value"));
@@ -3696,8 +3700,8 @@ async fn all_updates_reject_stale_version() {
             poph_store::NewConversation {
                 agent_id: agent_id.parse().unwrap(),
                 integration_id: None,
-                canal: "cli".into(),
-                peer_externo: None,
+                channel: "cli".into(),
+                external_peer: None,
                 target_department: None,
             },
         )
@@ -4072,13 +4076,13 @@ async fn library_cli_api_lookup_and_delete_parity() {
         .await;
     assert_eq!(status, StatusCode::OK);
     for (cli_field, api_field) in [
-        ("nome", "name"),
-        ("descricao", "description"),
+        ("name", "name"),
+        ("description", "description"),
         ("mime", "mime"),
-        ("tamanho_bytes", "size_bytes"),
+        ("size_bytes", "size_bytes"),
         ("sha256", "sha256"),
     ] {
-        assert_eq!(shown_cli["arquivo"][cli_field], shown_api[api_field]);
+        assert_eq!(shown_cli["file"][cli_field], shown_api[api_field]);
     }
     cli(&["delete", &aid, "--agent", &agent_id, "--json"]);
     let (status, resp) = c
@@ -4179,14 +4183,14 @@ async fn library_cli_api_upload_parity() {
     assert_eq!(status, StatusCode::CREATED, "{via_api}");
 
     for (cli_field, api_field) in [
-        ("nome", "name"),
-        ("descricao", "description"),
+        ("name", "name"),
+        ("description", "description"),
         ("mime", "mime"),
-        ("tamanho_bytes", "size_bytes"),
+        ("size_bytes", "size_bytes"),
         ("sha256", "sha256"),
     ] {
         assert_eq!(
-            via_cli["arquivo"][cli_field], via_api[api_field],
+            via_cli["file"][cli_field], via_api[api_field],
             "field `{cli_field}` differs between CLI and API"
         );
     }
@@ -4221,7 +4225,7 @@ async fn library_cli_api_upload_parity() {
     assert!(
         audit
             .iter()
-            .any(|line| line.acao == "create" && line.entity == "file_library"),
+            .any(|line| line.action == "create" && line.entity == "file_library"),
         "creation through the API without an audit row: {audit:?}"
     );
 
@@ -4392,7 +4396,7 @@ async fn agent_knowledge_group_link_cli_api_parity() {
         .expect("audit");
     for action in ["link", "unlink"] {
         assert!(
-            audit.iter().any(|line| line.acao == action),
+            audit.iter().any(|line| line.action == action),
             "without audit of `{action}`: {audit:?}"
         );
     }
@@ -4698,8 +4702,8 @@ async fn close_conversation_returns_expected_statuses_and_audits_once() {
             poph_store::NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                canal: "cli".into(),
-                peer_externo: None,
+                channel: "cli".into(),
+                external_peer: None,
                 target_department: None,
             },
         )
@@ -4712,7 +4716,7 @@ async fn close_conversation_returns_expected_statuses_and_audits_once() {
             .unwrap()
             .iter()
             .filter(|r| {
-                r.acao == "close" && r.entity_id.as_deref() == Some(&conversation.id.to_string())
+                r.action == "close" && r.entity_id.as_deref() == Some(&conversation.id.to_string())
             })
             .count()
     };
@@ -4781,7 +4785,7 @@ async fn close_conversation_returns_expected_statuses_and_audits_once() {
         .list(org, poph_store::Page::default())
         .unwrap()
         .into_iter()
-        .find(|r| r.acao == "close")
+        .find(|r| r.action == "close")
         .expect("audited closing");
     assert_eq!(
         record.actor_id.as_deref(),
@@ -4821,11 +4825,11 @@ async fn message_after_closure_opens_new_conversation() {
     let entry = |external_id: &str| poph_store::NewChannelInboxItem {
         integration_id: integration,
         agent_id: agent.id,
-        canal: "whatsapp".to_owned(),
+        channel: "whatsapp".to_owned(),
         external_id: external_id.to_owned(),
         peer: "5521999990000".to_owned(),
         event_json: "{}".to_owned(),
-        texto: "oi".to_owned(),
+        text: "oi".to_owned(),
         attachments: Vec::new(),
         customer_name: None,
     };
@@ -4834,7 +4838,7 @@ async fn message_after_closure_opens_new_conversation() {
         .inbox()
         .receive_from_channel(org, entry("MSG-1"))
         .unwrap();
-    let conversation_1 = first.mensagem.conversation_id;
+    let conversation_1 = first.message.conversation_id;
     let version = c
         .store()
         .conversations()
@@ -4857,7 +4861,7 @@ async fn message_after_closure_opens_new_conversation() {
         .inbox()
         .receive_from_channel(org, entry("MSG-2"))
         .unwrap();
-    let conversation_2 = second.mensagem.conversation_id;
+    let conversation_2 = second.message.conversation_id;
     assert_ne!(
         conversation_2, conversation_1,
         "a mensagem seguinte abre conversa nova"
@@ -4907,8 +4911,8 @@ async fn reopen_closed_conversation_returns_conflict() {
             poph_store::NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                canal: "console".to_owned(),
-                peer_externo: Some("cliente-1".to_owned()),
+                channel: "console".to_owned(),
+                external_peer: Some("cliente-1".to_owned()),
                 target_department: None,
             },
         )
@@ -4954,5 +4958,5 @@ async fn reopen_closed_conversation_returns_conflict() {
         .unwrap()
         .expect("the conversation closed by the administrator has a closed Case");
     assert_eq!(service_case.status, poph_types::RecordStatus::Closed);
-    assert_eq!(service_case.fechada_por, Some(poph_types::ClosedBy::Admin));
+    assert_eq!(service_case.closed_by, Some(poph_types::ClosedBy::Admin));
 }

@@ -3,7 +3,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::repos::{belongs, column_id, id_optional, require};
 
 pub struct SiteChat<'a>(pub(crate) &'a Store);
@@ -72,7 +72,7 @@ impl SiteChat<'_> {
         org: OrgId,
         agent: AgentId,
         reference: String,
-    ) -> Resultado<(ConversationId, bool)> {
+    ) -> TransitionOutcome<(ConversationId, bool)> {
         let id = ConversationId::generate();
         let now = self.0.now();
         self.0.write(move |conn| {
@@ -110,7 +110,7 @@ impl SiteChat<'_> {
         conversation: ConversationId,
         key: String,
         text: String,
-    ) -> Resultado<SiteSubmission> {
+    ) -> TransitionOutcome<SiteSubmission> {
         let turn = TurnId::generate();
         let message = MessageId::generate();
         let now = self.0.now();
@@ -165,7 +165,7 @@ impl SiteChat<'_> {
         })
     }
 
-    pub fn claim(&self, key: SiteTurnKey) -> Resultado<Option<(AgentId, MessageId)>> {
+    pub fn claim(&self, key: SiteTurnKey) -> TransitionOutcome<Option<(AgentId, MessageId)>> {
         let now = self.0.now();
         self.0.write(move |conn| {
             let ids = (key.org.to_string(), key.conversation.to_string(), key.turn.to_string());
@@ -191,7 +191,7 @@ impl SiteChat<'_> {
         })
     }
 
-    pub fn delta(&self, key: SiteTurnKey, text: String) -> Resultado<()> {
+    pub fn delta(&self, key: SiteTurnKey, text: String) -> TransitionOutcome<()> {
         self.0.write(move |conn| {
             if load_turn(conn, key)?.status == "running" {
                 event(conn, key, "text_delta", None, Some(&text), None)?;
@@ -200,12 +200,12 @@ impl SiteChat<'_> {
         })
     }
 
-    pub fn finish(&self, key: SiteTurnKey, outcome: SiteOutcome) -> Resultado<SiteTurn> {
+    pub fn finish(&self, key: SiteTurnKey, outcome: SiteOutcome) -> TransitionOutcome<SiteTurn> {
         let now = self.0.now();
         self.0.write(move |conn| finish(conn, key, outcome, now))
     }
 
-    pub fn recover(&self) -> Resultado<Vec<SiteTurnKey>> {
+    pub fn recover(&self) -> TransitionOutcome<Vec<SiteTurnKey>> {
         let now = self.0.now();
         self.0.write(move |conn| {
             let running = scan_turns(conn, "running")?;
@@ -216,7 +216,7 @@ impl SiteChat<'_> {
         })
     }
 
-    pub fn turn(&self, key: SiteTurnKey) -> Resultado<SiteTurn> {
+    pub fn turn(&self, key: SiteTurnKey) -> TransitionOutcome<SiteTurn> {
         self.0.read(|conn| load_turn(conn, key))
     }
 
@@ -226,7 +226,7 @@ impl SiteChat<'_> {
         conversation: ConversationId,
         after: i64,
         limit: u32,
-    ) -> Resultado<Vec<SiteEvent>> {
+    ) -> TransitionOutcome<Vec<SiteEvent>> {
         self.0.read(|conn| {
             let mut statement = conn.prepare(
                 "SELECT seq, kind, turn_id, message_id, role, text, error_code FROM site_events
@@ -256,7 +256,7 @@ impl SiteChat<'_> {
         conversation: ConversationId,
         before: Option<MessageId>,
         limit: u32,
-    ) -> Resultado<Vec<SiteMessage>> {
+    ) -> TransitionOutcome<Vec<SiteMessage>> {
         self.0.read(|conn| {
             let mut statement = conn.prepare(
                 "SELECT id, role, text, created_at FROM messages
@@ -272,7 +272,7 @@ impl SiteChat<'_> {
     }
 }
 
-fn scan_turns(conn: &Connection, status: &str) -> Resultado<Vec<SiteTurnKey>> {
+fn scan_turns(conn: &Connection, status: &str) -> TransitionOutcome<Vec<SiteTurnKey>> {
     let mut statement =
         conn.prepare("SELECT org_id, conversation_id, id FROM site_turns WHERE status = ?1")?;
     let rows = statement.query_map([status], |row: &Row<'_>| {
@@ -285,7 +285,7 @@ fn scan_turns(conn: &Connection, status: &str) -> Resultado<Vec<SiteTurnKey>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn load_turn(conn: &Connection, key: SiteTurnKey) -> Resultado<SiteTurn> {
+fn load_turn(conn: &Connection, key: SiteTurnKey) -> TransitionOutcome<SiteTurn> {
     let turn = conn
         .query_row(
             "SELECT status, error_code, started_at, finished_at FROM site_turns
@@ -308,7 +308,7 @@ fn load_turn(conn: &Connection, key: SiteTurnKey) -> Resultado<SiteTurn> {
     require(turn, "turn", &key.turn.to_string())
 }
 
-fn touch(conn: &Connection, key: SiteTurnKey, now: i64) -> Resultado<()> {
+fn touch(conn: &Connection, key: SiteTurnKey, now: i64) -> TransitionOutcome<()> {
     conn.execute(
         "UPDATE conversations SET last_message_at = ?3, updated_at = ?3 WHERE org_id = ?1 AND id = ?2",
         params![key.org.to_string(), key.conversation.to_string(), now],
@@ -321,7 +321,7 @@ fn finish(
     key: SiteTurnKey,
     outcome: SiteOutcome,
     now: i64,
-) -> Resultado<SiteTurn> {
+) -> TransitionOutcome<SiteTurn> {
     let mut turn = load_turn(conn, key)?;
     if !matches!(turn.status.as_str(), "queued" | "running") {
         return Ok(turn);
@@ -387,7 +387,7 @@ fn event(
     message: Option<(MessageId, &str)>,
     text: Option<&str>,
     error: Option<&str>,
-) -> Resultado<()> {
+) -> TransitionOutcome<()> {
     let org = key.org.to_string();
     let conversation = key.conversation.to_string();
     let seq: i64 = conn.query_row(

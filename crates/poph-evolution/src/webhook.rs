@@ -130,7 +130,7 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
     if peer.is_empty() {
         return Decision::Ignored(IgnoreReason::MissingSender);
     }
-    let remetente = if group {
+    let sender = if group {
         text_in(&key, "participant")
     } else {
         None
@@ -196,9 +196,9 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
 
     let event = InboundEvent {
         integration,
-        id_externo: id,
+        external_id: id,
         peer: peer.clone(),
-        remetente,
+        sender,
         text: text.unwrap_or_default(),
         attachments: Vec::new(),
         occurred_at: ocorrido_em,
@@ -236,11 +236,11 @@ fn channel_state(body: &Value, event: &str) -> StateEvent {
             expires_at: None,
         };
     }
-    let situacao = text_in(&data, "state")
+    let situation = text_in(&data, "state")
         .or_else(|| text_in(&data, "status"))
         .unwrap_or_default()
         .to_ascii_lowercase();
-    match situacao.as_str() {
+    match situation.as_str() {
         "open" | "connected" | "conectado" => StateEvent::Connected { since: now_ms() },
         "close" | "closed" | "disconnected" | "desconectado" => StateEvent::Disconnected {
             reason: Some("Evolution reported the instance disconnected".to_owned()),
@@ -355,8 +355,8 @@ fn attachment_name(content: &Value, id: &str, mime: &str, prefix: &str) -> Strin
 
 fn declared_size(content: &Value) -> Option<u64> {
     let value = content.get("fileLength")?;
-    if let Some(numero) = value.as_u64() {
-        return Some(numero);
+    if let Some(number) = value.as_u64() {
+        return Some(number);
     }
     if let Some(text) = value.as_str() {
         return text.trim().parse::<u64>().ok();
@@ -368,8 +368,8 @@ fn declared_size(content: &Value) -> Option<u64> {
 
 fn timestamp_ms(data: &Value) -> Option<i64> {
     let value = data.get("messageTimestamp")?;
-    let seconds = if let Some(numero) = value.as_i64() {
-        numero
+    let seconds = if let Some(number) = value.as_i64() {
+        number
     } else {
         let text = value.as_str()?;
         text.trim().parse::<i64>().ok()?
@@ -393,9 +393,9 @@ fn jid_number(jid: &str) -> String {
         .collect()
 }
 
-fn text_in(value: &Value, campo: &str) -> Option<String> {
+fn text_in(value: &Value, field: &str) -> Option<String> {
     value
-        .get(campo)
+        .get(field)
         .and_then(Value::as_str)
         .map(str::to_owned)
         .filter(|text| !text.trim().is_empty())

@@ -482,7 +482,7 @@ impl Scenario {
 
         let mut config = HarnessConfig::default();
         config.data.directory = directory.join("dados");
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
@@ -567,8 +567,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent,
                     integration_id: Some(integration),
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some(PHONE.to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(PHONE.to_owned()),
                     target_department: None,
                 },
             )
@@ -667,7 +667,7 @@ impl Scenario {
         }
     }
 
-    fn messages(&self, org: OrgId) -> Vec<poph_store::Mensagem> {
+    fn messages(&self, org: OrgId) -> Vec<poph_store::Message> {
         self.store
             .messages()
             .list(org, self.conversation(org), Page::with_limit(50))
@@ -890,7 +890,7 @@ async fn room_event_with_foreign_ids_leaves_other_org_conversation_untouched() {
     let messages_a = scenario.messages(scenario.org_a);
     assert_eq!(messages_a.len(), 1, "a sala de A grava a resposta em A");
     assert_eq!(messages_a[0].origin, Origin::Human);
-    assert_eq!(messages_a[0].texto, ATTENDANT_TEXT);
+    assert_eq!(messages_a[0].text, ATTENDANT_TEXT);
     assert_eq!(
         messages_a[0].external_id.as_deref(),
         Some("$evento-cruzado:matrix-dev.local")
@@ -1517,9 +1517,9 @@ async fn canary_tokens_are_absent_from_responses_logs_files_and_queue() {
         {
             let text = format!(
                 "{} {} {}",
-                item.tipo,
+                item.kind,
                 item.content_json,
-                item.ultimo_erro.as_deref().unwrap_or("")
+                item.last_error.as_deref().unwrap_or("")
             );
             for (label, value) in forbidden_values {
                 assert!(

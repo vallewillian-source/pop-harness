@@ -7,12 +7,12 @@ use poph_jev::{
 };
 use poph_types::JevGates;
 
-fn estado(messages: Vec<JevMessage>) -> JevState {
+fn state(messages: Vec<JevMessage>) -> JevState {
     JevState::new("whatsapp").with_messages(messages)
 }
 
 fn with_agent() -> JevState {
-    estado(vec![
+    state(vec![
         JevMessage::from_agent("Anything else?"),
         JevMessage::from_customer("that was all, thanks"),
     ])
@@ -44,11 +44,11 @@ fn question_has_two_options_and_applies_only_with_agent_speech() {
         "there is agent speech before the customer"
     );
     assert!(
-        !gate.applies(&estado(vec![JevMessage::from_customer("thanks")])),
+        !gate.applies(&state(vec![JevMessage::from_customer("thanks")])),
         "the first message of the conversation does not close: there is nothing to end"
     );
     assert!(
-        !gate.applies(&estado(vec![JevMessage::from_agent("Hello!")])),
+        !gate.applies(&state(vec![JevMessage::from_agent("Hello!")])),
         "with no customer message to judge, it does not apply"
     );
 }
@@ -83,7 +83,7 @@ fn only_ended_with_confidence_at_threshold_is_decision() {
     );
     assert!(
         below
-            .motivo
+            .reason
             .unwrap_or_default()
             .contains("below the threshold")
     );
@@ -91,13 +91,13 @@ fn only_ended_with_confidence_at_threshold_is_decision() {
 
 #[test]
 fn continues_confident_decision_has_no_ending_effect() {
-    let decisao = G8.interpret(
+    let decision = G8.interpret(
         &with_agent(),
         Some(&response(G8_CONTINUES, 0.95)),
         G8.thresholds(),
     );
-    assert_eq!(decisao.origin, DecisionOrigin::Jev);
-    assert_eq!(decisao.choice.as_deref(), Some(G8_CONTINUES));
+    assert_eq!(decision.origin, DecisionOrigin::Jev);
+    assert_eq!(decision.choice.as_deref(), Some(G8_CONTINUES));
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn outside_contract_and_missing_become_continues() {
     let missing = G8.interpret(&with_agent(), None, thresholds);
     assert_eq!(missing.origin, DecisionOrigin::Fallback);
     assert_eq!(missing.choice.as_deref(), Some(G8_CONTINUES));
-    assert_eq!(missing.motivo.as_deref(), Some("no response from the Jev"));
+    assert_eq!(missing.reason.as_deref(), Some("no response from the Jev"));
 }
 
 #[test]
@@ -132,11 +132,11 @@ fn engine_asks_g8_only_with_flag_on() {
         },
         "jev-latest",
     );
-    let resultado = futures_block(enabled.evaluate(with_agent(), None));
+    let result = futures_block(enabled.evaluate(with_agent(), None));
     assert_eq!(jev.calls(), 1);
     let request = jev.requests().pop().expect("one request");
     assert!(request.questions.contains_key("g8_encerrada"));
-    assert_eq!(resultado.choice(IdGate::G8), Some(G8_ENDED));
+    assert_eq!(result.choice(IdGate::G8), Some(G8_ENDED));
 }
 
 #[test]

@@ -9,7 +9,7 @@ use poph_agent::turn::{
     FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, ToolCall, Usage};
-use poph_flows::{Limites, compile};
+use poph_flows::{Limits, compile};
 use poph_jev::{FakeJev, JevEngine};
 use poph_store::{
     ConversationStatus, Direction, NewAgent, NewConversation, NewFlow, NewMessage, NewOrg,
@@ -36,7 +36,7 @@ struct Scenario {
     dir: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
 }
 
 impl Scenario {
@@ -60,7 +60,7 @@ impl Scenario {
             })
             .expect("creates the org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -77,7 +77,7 @@ impl Scenario {
             dir,
             store,
             org,
-            agente,
+            agent,
         };
         scenario.habilitar(&ALL);
         scenario
@@ -87,20 +87,20 @@ impl Scenario {
         let structured = json!({
             "tools": tools
                 .iter()
-                .map(|nome| json!({ "name": nome, "enabled": true }))
+                .map(|name| json!({ "name": name, "enabled": true }))
                 .collect::<Vec<_>>()
         })
         .to_string();
-        let current = self.store.instructions().version(self.org, self.agente);
+        let current = self.store.instructions().version(self.org, self.agent);
         let expected_value = match current {
-            Ok(Some(versao)) => versao,
+            Ok(Some(version)) => version,
             _ => 0,
         };
         self.store
             .instructions()
             .save(
                 self.org,
-                self.agente,
+                self.agent,
                 expected_value,
                 &structured,
                 "# Bia\n\nYou are the attendant at FixProLar.",
@@ -112,37 +112,37 @@ impl Scenario {
     fn create_flow(
         &self,
         slug: &str,
-        nome: &str,
+        name: &str,
         script: &str,
         release: bool,
     ) -> poph_types::FlowId {
-        let fluxo = self
+        let flow = self
             .store
             .flows()
             .create(
                 self.org,
                 NewFlow {
                     slug: slug.to_owned(),
-                    name: nome.to_owned(),
+                    name: name.to_owned(),
                     description: String::new(),
-                    rascunho_fonte: script.to_owned(),
+                    draft_source: script.to_owned(),
                 },
             )
             .expect("creates the flow");
-        let compiled = compile(script, &Limites::default());
+        let compiled = compile(script, &Limits::default());
         let ir = compiled.ir().expect("o script do teste compila");
         self.store
             .revisions()
             .publish_revision(
                 self.org,
-                fluxo.id,
+                flow.id,
                 RevisionPublication {
-                    expected: fluxo.version,
-                    fonte: script.to_owned(),
-                    definicao_json: serde_json::to_string(ir).expect("IR em JSON"),
-                    schema_versao: Some(ir.schema_version),
-                    resolucoes_json: "{}".to_owned(),
-                    ator_tipo: "system".to_owned(),
+                    expected: flow.version,
+                    source: script.to_owned(),
+                    definition_json: serde_json::to_string(ir).expect("IR em JSON"),
+                    schema_version: Some(ir.schema_version),
+                    resolutions_json: "{}".to_owned(),
+                    actor_kind: "system".to_owned(),
                     actor_id: None,
                 },
             )
@@ -150,22 +150,22 @@ impl Scenario {
         if release {
             self.store
                 .flows()
-                .release(self.org, self.agente, fluxo.id)
+                .release(self.org, self.agent, flow.id)
                 .expect("grants the flow");
         }
-        fluxo.id
+        flow.id
     }
 
-    fn conversa(&self) -> ConversationId {
+    fn conversation(&self) -> ConversationId {
         self.store
             .conversations()
             .create(
                 self.org,
                 NewConversation {
-                    agent_id: self.agente,
+                    agent_id: self.agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: Some("cliente-ficticio".to_owned()),
+                    channel: "cli".to_owned(),
+                    external_peer: Some("cliente-ficticio".to_owned()),
                     target_department: None,
                 },
             )
@@ -173,20 +173,20 @@ impl Scenario {
             .id
     }
 
-    fn speak(&self, conversa: ConversationId, texto: &str) -> MessageId {
+    fn speak(&self, conversation: ConversationId, text: &str) -> MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: conversa,
+                    conversation_id: conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -198,7 +198,7 @@ impl Scenario {
         &self,
         scripts: Vec<Script>,
         jev: Option<Arc<JevEngine>>,
-        fluxos: Option<FlowsConfig>,
+        flows: Option<FlowsConfig>,
     ) -> (TurnEngine, Arc<FakeProvider>) {
         let config = ConfigHot::new(
             Arc::clone(&self.store),
@@ -224,12 +224,12 @@ impl Scenario {
         let registration = poph_agent::turn::register_flow_tools(
             poph_agent::turn::DefaultRegistry::new(),
             Arc::clone(&self.store),
-            &fluxos.clone().unwrap_or_default(),
+            &flows.clone().unwrap_or_default(),
         );
         let registration =
             poph_agent::turn::register_closing_tool(registration, Arc::clone(&self.store));
         engine = engine.with_tools(Arc::new(registration));
-        if let Some(adjustments) = fluxos {
+        if let Some(adjustments) = flows {
             engine = engine.with_flows(&adjustments);
         }
         if let Some(jev) = jev {
@@ -238,33 +238,33 @@ impl Scenario {
         (engine, provider)
     }
 
-    async fn turno(
+    async fn turn(
         &self,
         engine: &TurnEngine,
-        conversa: ConversationId,
-        gatilho: MessageId,
+        conversation: ConversationId,
+        trigger: MessageId,
     ) -> TurnSummary {
         engine
             .run(
-                TurnInput::new(self.org, conversa, gatilho),
+                TurnInput::new(self.org, conversation, trigger),
                 &mut NoopObserver,
             )
             .await
             .expect("o turno roda")
     }
 
-    fn ficha(&self, conversa: ConversationId) -> poph_store::Ficha {
+    fn case(&self, conversation: ConversationId) -> poph_store::Case {
         self.store
             .cases()
-            .by_conversation(self.org, conversa)
+            .by_conversation(self.org, conversation)
             .expect("reads the Case")
             .expect("the conversation has a Case")
     }
 
-    fn execution(&self, conversa: ConversationId) -> poph_store::Execution {
+    fn execution(&self, conversation: ConversationId) -> poph_store::Execution {
         self.store
             .executions()
-            .from_case(self.org, self.ficha(conversa).id, 20)
+            .from_case(self.org, self.case(conversation).id, 20)
             .expect("reads the executions")
             .into_iter()
             .next()
@@ -278,25 +278,25 @@ impl Drop for Scenario {
     }
 }
 
-fn texto(content: &str) -> Script {
+fn text(content: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(content.to_owned()),
+        LlmEvent::Text(content.to_owned()),
         LlmEvent::Usage(Usage {
             input: 10,
-            saida: 5,
+            output: 5,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
-fn call(nome: &str, arguments: Value) -> Script {
+fn call(name: &str, arguments: Value) -> Script {
     Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "chamada-1".to_owned(),
-            nome: nome.to_owned(),
+            name: name.to_owned(),
             arguments,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -331,15 +331,15 @@ async fn api(c: &Scenario) -> String {
         .unwrap()
         .to_string();
     let mut config = poph_types::HarnessConfig::default();
-    config.admin.tokens_globais = vec![poph_types::config::GlobalTokenConfig {
+    config.admin.global_tokens = vec![poph_types::config::GlobalTokenConfig {
         label: "teste".into(),
         hash,
     }];
-    let estado = poph_server::ServerState::new(Arc::clone(&c.store), config).unwrap();
+    let state = poph_server::ServerState::new(Arc::clone(&c.store), config).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
-        let _ = poph_server::serve_at(listener, estado, std::future::pending::<()>()).await;
+        let _ = poph_server::serve_at(listener, state, std::future::pending::<()>()).await;
     });
     format!("http://{address}")
 }
@@ -358,7 +358,7 @@ async fn get_api(base: &str, c: &Scenario, path: &str) -> Value {
 
 async fn run(
     c: &Scenario,
-    conversa: ConversationId,
+    conversation: ConversationId,
     slug: &str,
     scripts: Vec<Script>,
 ) -> Arc<FakeProvider> {
@@ -367,9 +367,9 @@ async fn run(
         slug,
     )])));
     let (engine, provider) = c.engine(scripts, Some(jev_engine(jev)), Some(FlowsConfig::default()));
-    let mensagem = c.speak(conversa, "Fictional order for the test");
+    let message = c.speak(conversation, "Fictional order for the test");
     assert_eq!(
-        c.turno(&engine, conversa, mensagem).await.estado,
+        c.turn(&engine, conversation, message).await.state,
         TurnState::Completed
     );
     provider
@@ -378,68 +378,68 @@ async fn run(
 #[tokio::test]
 async fn example_visit_with_jev_fields_and_http_history() {
     let c = Scenario::fresh("fx35-visita");
-    c.create_flow("agendar_visita", "Schedule visit", VISIT, true);
-    let conversa = c.conversa();
+    c.create_flow("schedule_visit", "Schedule visit", VISIT, true);
+    let conversation = c.conversation();
     let provider = run(
         &c,
-        conversa,
-        "agendar_visita",
+        conversation,
+        "schedule_visit",
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirmar","campos":{"endereco":"Rua Exemplo 1","periodo":"tarde"}}),
+                json!({"action":"confirm","fields":{"address":"Example Street 1","period":"afternoon"}}),
             ),
-            call("fluxo_executar_acao", json!({"acao":"ok","campos":{}})),
-            texto("Visita combinada."),
+            call("fluxo_executar_acao", json!({"action":"ok","fields":{}})),
+            text("Visit agreed."),
         ],
     )
     .await;
     let requests = provider.received();
-    assert!(format!("{:?}", requests[0].messages).contains("Coletar dados"));
+    assert!(format!("{:?}", requests[0].messages).contains("Collect the details"));
     let base = api(&c).await;
-    let ficha = c.ficha(conversa);
-    let body = get_api(&base, &c, &ficha.id.to_string()).await;
+    let case = c.case(conversation);
+    let body = get_api(&base, &c, &case.id.to_string()).await;
     assert_eq!(body["status"], "open");
     let run = &body["executions"][0];
-    assert_eq!(run["status"], "concluida", "{body}");
-    assert_eq!(run["result"], "Visita agendada");
-    assert_eq!(run["steps"][0]["no_id"], "coleta");
-    assert_eq!(run["steps"][0]["data"]["endereco"], "Rua Exemplo 1");
-    assert_eq!(run["steps"][0]["data"]["periodo"], "tarde");
-    assert_eq!(run["steps"][0]["actors_that_acted"], json!(["agente"]));
-    assert_eq!(run["steps"][1]["no_id"], "confirmacao");
-    let events = get_api(&base, &c, &format!("{}/events", ficha.id)).await;
+    assert_eq!(run["status"], "completed", "{body}");
+    assert_eq!(run["result"], "Visit scheduled");
+    assert_eq!(run["steps"][0]["no_id"], "collect");
+    assert_eq!(run["steps"][0]["data"]["address"], "Example Street 1");
+    assert_eq!(run["steps"][0]["data"]["period"], "afternoon");
+    assert_eq!(run["steps"][0]["actors_that_acted"], json!(["agent"]));
+    assert_eq!(run["steps"][1]["no_id"], "confirmation");
+    let events = get_api(&base, &c, &format!("{}/events", case.id)).await;
     assert!(events["items"].as_array().unwrap().len() >= 3, "{events}");
 }
 
 #[tokio::test]
 async fn example_triage_exercises_both_branches() {
     for (label, summary, afeta, expected) in [
-        ("grave", "sistema nao abre", "sim", "urgente"),
-        ("leve", "duvida simples", "sim", "normal"),
-        ("without-impact", "sistema nao abre", "nao", "normal"),
+        ("grave", "the system does not open", "yes", "urgent"),
+        ("leve", "a simple question", "yes", "normal"),
+        ("without-impact", "the system does not open", "no", "normal"),
     ] {
         let c = Scenario::fresh(label);
         c.create_flow("triagem_suporte", "Triagem de suporte", TRIAGEM, true);
-        let conversa = c.conversa();
+        let conversation = c.conversation();
         run(
             &c,
-            conversa,
+            conversation,
             "triagem_suporte",
             vec![
                 call(
                     "fluxo_executar_acao",
-                    json!({"acao":"registrado","campos":{"resumo":summary,"afeta_agora":afeta}}),
+                    json!({"action":"recorded","fields":{"summary":summary,"affects_now":afeta}}),
                 ),
-                texto("Entendido."),
+                text("Entendido."),
             ],
         )
         .await;
-        assert_eq!(c.execution(conversa).no_atual, expected);
+        assert_eq!(c.execution(conversation).current_node, expected);
         let base = api(&c).await;
-        let ficha = c.ficha(conversa);
-        let events = get_api(&base, &c, &format!("{}/events", ficha.id)).await;
-        assert!(events.to_string().contains("decisao_resolvida"), "{events}");
+        let case = c.case(conversation);
+        let events = get_api(&base, &c, &format!("{}/events", case.id)).await;
+        assert!(events.to_string().contains("decision_resolved"), "{events}");
     }
 }
 
@@ -480,23 +480,23 @@ async fn example_single_notification_and_transfer_with_open_case() {
         .create(
             c.org,
             poph_store::NewDepartment {
-                name: "Logística".into(),
+                name: "Logistics".into(),
                 description: String::new(),
             },
         )
         .unwrap();
-    let integracao: IntegrationId = c
+    let integration: IntegrationId = c
         .store
-        .create_integration(c.org, c.agente, "whatsapp".into(), "active".into())
+        .create_integration(c.org, c.agent, "whatsapp".into(), "active".into())
         .unwrap()
         .id
         .parse()
         .unwrap();
     let (url, sends) = fake_evolution().await;
-    let canal = EvolutionChannel {
+    let channel = EvolutionChannel {
         org: c.org,
         instance: "teste".into(),
-        integration: integracao,
+        integration,
         secret: None,
         client: Some(
             EvolutionClient::new(
@@ -506,7 +506,7 @@ async fn example_single_notification_and_transfer_with_open_case() {
         ),
         attachment_limit: ATTACHMENT_CAP,
     };
-    let channels = vec![canal];
+    let channels = vec![channel];
     let effects = FlowEffects::new(
         Arc::clone(&c.store),
         &channels,
@@ -514,29 +514,29 @@ async fn example_single_notification_and_transfer_with_open_case() {
         None,
         FlowEffectOptions::default(),
     );
-    let saida = WhatsAppOutput::new(
+    let output = WhatsAppOutput::new(
         Arc::clone(&c.store),
         &channels,
         c.dir.join("blobs"),
         WhatsAppOutputOptions::default(),
     );
-    let conversa = |peer: &str| {
+    let conversation = |peer: &str| {
         c.store
             .conversations()
             .create(
                 c.org,
                 NewConversation {
-                    agent_id: c.agente,
-                    integration_id: Some(integracao),
-                    canal: "whatsapp".into(),
-                    peer_externo: Some(peer.into()),
+                    agent_id: c.agent,
+                    integration_id: Some(integration),
+                    channel: "whatsapp".into(),
+                    external_peer: Some(peer.into()),
                     target_department: None,
                 },
             )
             .unwrap()
             .id
     };
-    let first = conversa("5511999990001");
+    let first = conversation("5511999990001");
     run(
         &c,
         first,
@@ -544,14 +544,14 @@ async fn example_single_notification_and_transfer_with_open_case() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"localizado","campos":{"pedido":"1234"}}),
+                json!({"action":"located","fields":{"order":"1234"}}),
             ),
-            texto("Vou verificar."),
+            text("Vou verificar."),
         ],
     )
     .await;
     effects.cycle_for_org(c.org).await.unwrap();
-    saida.cycle().await.unwrap();
+    output.cycle().await.unwrap();
     run(
         &c,
         first,
@@ -559,16 +559,16 @@ async fn example_single_notification_and_transfer_with_open_case() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirmada","campos":{"recebido":"sim"}}),
+                json!({"action":"confirmed","fields":{"received":"yes"}}),
             ),
-            texto("Completed."),
+            text("Completed."),
         ],
     )
     .await;
     effects.cycle_for_org(c.org).await.unwrap();
-    saida.cycle().await.unwrap();
+    output.cycle().await.unwrap();
     effects.cycle_for_org(c.org).await.unwrap();
-    saida.cycle().await.unwrap();
+    output.cycle().await.unwrap();
     let sent_items = sends.lock().unwrap().clone();
     assert_eq!(
         sent_items
@@ -581,10 +581,10 @@ async fn example_single_notification_and_transfer_with_open_case() {
     assert!(
         sent_items
             .iter()
-            .any(|v| v["text"].as_str().unwrap_or("").contains("pedido 1234")),
+            .any(|v| v["text"].as_str().unwrap_or("").contains("order 1234")),
         "{sent_items:?}"
     );
-    let second = conversa("5511999990002");
+    let second = conversation("5511999990002");
     run(
         &c,
         second,
@@ -592,17 +592,17 @@ async fn example_single_notification_and_transfer_with_open_case() {
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"localizado","campos":{"pedido":"5678"}}),
+                json!({"action":"located","fields":{"order":"5678"}}),
             ),
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"nao_recebida","campos":{"recebido":"nao"}}),
+                json!({"action":"not_received","fields":{"received":"no"}}),
             ),
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"registrado","campos":{}}),
+                json!({"action":"recorded","fields":{}}),
             ),
-            texto("Encaminhado."),
+            text("Encaminhado."),
         ],
     )
     .await;
@@ -611,11 +611,11 @@ async fn example_single_notification_and_transfer_with_open_case() {
         c.store.conversations().get(c.org, second).unwrap().status,
         ConversationStatus::Transferred
     );
-    assert_eq!(c.ficha(second).status, RecordStatus::Open);
+    assert_eq!(c.case(second).status, RecordStatus::Open);
     let base = api(&c).await;
-    let events = get_api(&base, &c, &format!("{}/events", c.ficha(second).id)).await;
+    let events = get_api(&base, &c, &format!("{}/events", c.case(second).id)).await;
     assert!(
-        events.to_string().contains("atendimento_transferido"),
+        events.to_string().contains("service_transferred"),
         "{events}"
     );
 }
@@ -624,183 +624,183 @@ async fn example_single_notification_and_transfer_with_open_case() {
 async fn old_revision_human_action_and_two_flows_in_same_case() {
     let c = Scenario::fresh("fx35-sequencia");
     let human_visit = VISIT.replace(
-        "name = \"Confirmar visita\",",
-        "name = \"Confirmar visita\",\n    actors = [\"agente\", \"atendente\"],",
+        "name = \"Confirm the visit\",",
+        "name = \"Confirm the visit\",\n    actors = [\"agent\", \"attendant\"],",
     );
-    let fluxo = c.create_flow("agendar_visita", "Schedule visit", &human_visit, true);
+    let flow = c.create_flow("schedule_visit", "Schedule visit", &human_visit, true);
     c.create_flow("triagem_suporte", "Triagem de suporte", TRIAGEM, true);
-    let conversa = c.conversa();
+    let conversation = c.conversation();
     run(
         &c,
-        conversa,
-        "agendar_visita",
+        conversation,
+        "schedule_visit",
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirmar","campos":{"endereco":"Rua Teste","periodo":"tarde"}}),
+                json!({"action":"confirm","fields":{"address":"Test Street","period":"afternoon"}}),
             ),
-            texto("Confirme."),
+            text("Confirme."),
         ],
     )
     .await;
-    let previous = c.execution(conversa);
-    let fresh_source = human_visit.replace("Visita agendada", "Result of the new version");
-    let compiled = compile(&fresh_source, &Limites::default());
+    let previous = c.execution(conversation);
+    let fresh_source = human_visit.replace("Visit scheduled", "Result of the new version");
+    let compiled = compile(&fresh_source, &Limits::default());
     let ir = compiled.ir().unwrap();
-    let versao = c.store.flows().get(c.org, fluxo).unwrap().version;
+    let version = c.store.flows().get(c.org, flow).unwrap().version;
     let new_item = c
         .store
         .revisions()
         .publish_revision(
             c.org,
-            fluxo,
+            flow,
             RevisionPublication {
-                expected: versao,
-                fonte: fresh_source,
-                definicao_json: ir.to_json(),
-                schema_versao: Some(ir.schema_version),
-                resolucoes_json: "{}".into(),
-                ator_tipo: "system".into(),
+                expected: version,
+                source: fresh_source,
+                definition_json: ir.to_json(),
+                schema_version: Some(ir.schema_version),
+                resolutions_json: "{}".into(),
+                actor_kind: "system".into(),
                 actor_id: None,
             },
         )
         .unwrap();
-    assert_ne!(new_item.id, previous.revisao_id);
+    assert_ne!(new_item.id, previous.revision_id);
     let base = api(&c).await;
-    let ficha = c.ficha(conversa);
+    let case = c.case(conversation);
     let url = format!(
         "{base}/admin/v1/orgs/{}/cases/{}/flow-runs/{}/actions",
-        c.org, ficha.id, previous.id
+        c.org, case.id, previous.id
     );
     let reply = reqwest::Client::new()
         .post(url)
         .bearer_auth(TOKEN)
         .header("If-Match", previous.version.to_string())
-        .json(&json!({"action":"ok", "campos":{}, "idempotency_key":"humano-fx35"}))
+        .json(&json!({"action":"ok", "fields":{}, "idempotency_key":"humano-fx35"}))
         .send()
         .await
         .unwrap();
     let status = reply.status();
     let body: Value = reply.json().await.unwrap();
     assert_eq!(status, reqwest::StatusCode::OK, "{body}");
-    assert_eq!(body["result"], "Visita agendada");
+    assert_eq!(body["result"], "Visit scheduled");
     run(
         &c,
-        conversa,
+        conversation,
         "triagem_suporte",
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"registrado","campos":{"resumo":"erro simples","afeta_agora":"nao"}}),
+                json!({"action":"recorded","fields":{"summary":"erro simples","affects_now":"no"}}),
             ),
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"encaminhado","campos":{}}),
+                json!({"action":"forwarded","fields":{}}),
             ),
-            texto("Done."),
+            text("Done."),
         ],
     )
     .await;
-    let history = get_api(&base, &c, &ficha.id.to_string()).await;
+    let history = get_api(&base, &c, &case.id.to_string()).await;
     let runs = history["executions"].as_array().unwrap();
     assert_eq!(runs.len(), 2, "{history}");
     let visit = runs
         .iter()
         .find(|r| r["id"] == previous.id.to_string())
         .unwrap();
-    assert_eq!(visit["revision_id"], previous.revisao_id.to_string());
-    assert_eq!(visit["result"], "Visita agendada");
-    assert_eq!(visit["steps"][1]["actors_that_acted"], json!(["atendente"]));
+    assert_eq!(visit["revision_id"], previous.revision_id.to_string());
+    assert_eq!(visit["result"], "Visit scheduled");
+    assert_eq!(visit["steps"][1]["actors_that_acted"], json!(["attendant"]));
     assert!(runs.iter().any(|r| r["result"] == "Normal"));
-    let events = get_api(&base, &c, &format!("{}/events", ficha.id)).await;
-    assert!(events.to_string().contains("atendente"), "{events}");
+    let events = get_api(&base, &c, &format!("{}/events", case.id)).await;
+    assert!(events.to_string().contains("attendant"), "{events}");
 }
 
 #[tokio::test]
 async fn jev_failure_reserve_starts_allowed_and_refuses_not_released() {
     let c = Scenario::fresh("fx35-reserva");
-    let allowed = c.create_flow("agendar_visita", "Schedule visit", VISIT, true);
+    let allowed = c.create_flow("schedule_visit", "Schedule visit", VISIT, true);
     c.create_flow("triagem_suporte", "Triagem de suporte", TRIAGEM, false);
-    let conversa = c.conversa();
+    let conversation = c.conversation();
     let jev = Arc::new(FakeJev::failing(poph_jev::JevError::Network(
         "unavailable in the test".into(),
     )));
     let (engine, provider) = c.engine(
         vec![
             call("fluxo_iniciar", json!({"fluxo_id":"triagem_suporte"})),
-            call("fluxo_iniciar", json!({"fluxo_id":"agendar_visita"})),
-            texto("Certo."),
+            call("fluxo_iniciar", json!({"fluxo_id":"schedule_visit"})),
+            text("Certo."),
         ],
         Some(jev_engine(jev)),
         Some(FlowsConfig::default()),
     );
-    let mensagem = c.speak(conversa, "Quero agendar");
-    c.turno(&engine, conversa, mensagem).await;
+    let message = c.speak(conversation, "Quero agendar");
+    c.turn(&engine, conversation, message).await;
     let requests = provider.received();
-    assert!(requests[0].tools.iter().any(|f| f.nome == "fluxo_iniciar"));
+    assert!(requests[0].tools.iter().any(|f| f.name == "fluxo_iniciar"));
     assert!(!format!("{:?}", requests[0].messages).contains("triagem_suporte"));
     assert!(format!("{:?}", requests[1].messages).contains("is not among the ones released"));
-    assert_eq!(c.execution(conversa).no_atual, "coleta");
+    assert_eq!(c.execution(conversation).current_node, "collect");
     let runs = c
         .store
         .executions()
-        .from_case(c.org, c.ficha(conversa).id, 20)
+        .from_case(c.org, c.case(conversation).id, 20)
         .unwrap();
     assert_eq!(runs.len(), 1);
-    assert_eq!(runs[0].fluxo_id, allowed);
+    assert_eq!(runs[0].flow_id, allowed);
 }
 
 #[tokio::test]
 async fn agent_closing_and_next_message_open_new_case() {
     let c = Scenario::fresh("fx35-encerrar");
     c.habilitar(&["atendimento_encerrar"]);
-    let integracao = c
+    let integration = c
         .store
-        .create_integration(c.org, c.agente, "whatsapp".into(), "active".into())
+        .create_integration(c.org, c.agent, "whatsapp".into(), "active".into())
         .unwrap()
         .id
         .parse()
         .unwrap();
     let input = |id: &str| poph_store::NewChannelInboxItem {
-        integration_id: integracao,
-        agent_id: c.agente,
-        canal: "whatsapp".into(),
+        integration_id: integration,
+        agent_id: c.agent,
+        channel: "whatsapp".into(),
         external_id: id.into(),
         peer: "5511999990001".into(),
         event_json: "{}".into(),
-        texto: "Hello".into(),
+        text: "Hello".into(),
         attachments: vec![],
         customer_name: None,
     };
-    let mensagem = c
+    let message = c
         .store
         .inbox()
         .receive_from_channel(c.org, input("fx35-1"))
         .unwrap()
-        .mensagem;
-    let conversa = mensagem.conversation_id;
-    let ficha = c.ficha(conversa);
+        .message;
+    let conversation = message.conversation_id;
+    let case = c.case(conversation);
     let (engine, _) = c.engine(
         vec![
-            call("atendimento_encerrar", json!({"motivo":"resolvido"})),
-            texto("See you soon."),
+            call("atendimento_encerrar", json!({"reason":"resolvido"})),
+            text("See you soon."),
         ],
         None,
         Some(FlowsConfig::default()),
     );
-    c.turno(&engine, conversa, mensagem.id).await;
-    assert_eq!(c.ficha(conversa).status, RecordStatus::Closed);
+    c.turn(&engine, conversation, message.id).await;
+    assert_eq!(c.case(conversation).status, RecordStatus::Closed);
     let next = c
         .store
         .inbox()
         .receive_from_channel(c.org, input("fx35-2"))
         .unwrap()
-        .mensagem;
-    assert_ne!(next.conversation_id, conversa);
-    assert_ne!(c.ficha(next.conversation_id).id, ficha.id);
+        .message;
+    assert_ne!(next.conversation_id, conversation);
+    assert_ne!(c.case(next.conversation_id).id, case.id);
     let base = api(&c).await;
     assert_eq!(
-        get_api(&base, &c, &ficha.id.to_string()).await["status"],
+        get_api(&base, &c, &case.id.to_string()).await["status"],
         "closed"
     );
 }
@@ -814,19 +814,19 @@ async fn turn_counters_count_one_open_and_one_completion() {
     c.store
         .publish_execution_metrics(metrics.execution_metrics());
 
-    c.create_flow("agendar_visita", "Schedule visit", VISIT, true);
-    let conversa = c.conversa();
+    c.create_flow("schedule_visit", "Schedule visit", VISIT, true);
+    let conversation = c.conversation();
     run(
         &c,
-        conversa,
-        "agendar_visita",
+        conversation,
+        "schedule_visit",
         vec![
             call(
                 "fluxo_executar_acao",
-                json!({"acao":"confirmar","campos":{"endereco":"Rua Exemplo 1","periodo":"tarde"}}),
+                json!({"action":"confirm","fields":{"address":"Example Street 1","period":"afternoon"}}),
             ),
-            call("fluxo_executar_acao", json!({"acao":"ok","campos":{}})),
-            texto("Visita combinada."),
+            call("fluxo_executar_acao", json!({"action":"ok","fields":{}})),
+            text("Visit agreed."),
         ],
     )
     .await;

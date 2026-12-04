@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::gate::{Decisao, Gate, Thresholds, reliable_choice};
+use crate::gate::{Decision, Gate, Thresholds, reliable_choice};
 use crate::state::{JevFlow, JevRole, JevState, MAX_RELEASED_FLOWS};
 use crate::types::{IdGate, JevResponse, Question};
 
@@ -55,8 +55,8 @@ impl Gate for G1 {
         IdGate::G1
     }
 
-    fn applies(&self, estado: &JevState) -> bool {
-        estado.transfer_enabled && estado.last_from_customer().is_some()
+    fn applies(&self, state: &JevState) -> bool {
+        state.transfer_enabled && state.last_from_customer().is_some()
     }
 
     fn question(&self, _state: &JevState) -> Question {
@@ -75,25 +75,25 @@ impl Gate for G1 {
         _state: &JevState,
         response: Option<&JevResponse>,
         thresholds: Thresholds,
-    ) -> Decisao {
-        let mut motivo = None;
+    ) -> Decision {
+        let mut reason = None;
         let valid_options = [G1_TRANSFER.to_owned(), G1_CONTINUE.to_owned()];
-        let choice = reliable_choice(response, &valid_options, thresholds, &mut motivo);
+        let choice = reliable_choice(response, &valid_options, thresholds, &mut reason);
         match choice {
-            Some(choice) => Decisao {
+            Some(choice) => Decision {
                 gate: IdGate::G1,
                 choice: Some(choice.to_owned()),
                 origin: crate::gate::DecisionOrigin::Jev,
                 confidence: response.map(|item| item.confidence).unwrap_or(0.0),
                 margin: response.map(JevResponse::margin).unwrap_or(0.0),
-                motivo: None,
+                reason: None,
                 ms: 0,
                 tokens: 0,
             },
-            None => Decisao::fallback(
+            None => Decision::fallback(
                 IdGate::G1,
                 Some(G1_CONTINUE),
-                motivo.unwrap_or_else(|| "no reliable decision".to_owned()),
+                reason.unwrap_or_else(|| "no reliable decision".to_owned()),
             ),
         }
     }
@@ -114,8 +114,8 @@ impl Gate for G2 {
         IdGate::G2
     }
 
-    fn applies(&self, estado: &JevState) -> bool {
-        estado.last_from_customer().is_some()
+    fn applies(&self, state: &JevState) -> bool {
+        state.last_from_customer().is_some()
     }
 
     fn question(&self, _state: &JevState) -> Question {
@@ -141,25 +141,25 @@ impl Gate for G2 {
         _state: &JevState,
         response: Option<&JevResponse>,
         thresholds: Thresholds,
-    ) -> Decisao {
-        let mut motivo = None;
+    ) -> Decision {
+        let mut reason = None;
         let valid_options = [G2_WAIT.to_owned(), G2_PROCESS.to_owned()];
-        let choice = reliable_choice(response, &valid_options, thresholds, &mut motivo);
+        let choice = reliable_choice(response, &valid_options, thresholds, &mut reason);
         match choice {
-            Some(choice) => Decisao {
+            Some(choice) => Decision {
                 gate: IdGate::G2,
                 choice: Some(choice.to_owned()),
                 origin: crate::gate::DecisionOrigin::Jev,
                 confidence: response.map(|item| item.confidence).unwrap_or(0.0),
                 margin: response.map(JevResponse::margin).unwrap_or(0.0),
-                motivo: None,
+                reason: None,
                 ms: 0,
                 tokens: 0,
             },
-            None => Decisao::fallback(
+            None => Decision::fallback(
                 IdGate::G2,
                 Some(G2_PROCESS),
-                motivo.unwrap_or_else(|| "no reliable decision".to_owned()),
+                reason.unwrap_or_else(|| "no reliable decision".to_owned()),
             ),
         }
     }
@@ -186,12 +186,12 @@ impl Gate for G3 {
         IdGate::G3
     }
 
-    fn applies(&self, estado: &JevState) -> bool {
-        (estado.knowledge_base_available || estado.products_available)
-            && estado.last_from_customer().is_some()
+    fn applies(&self, state: &JevState) -> bool {
+        (state.knowledge_base_available || state.products_available)
+            && state.last_from_customer().is_some()
     }
 
-    fn question(&self, estado: &JevState) -> Question {
+    fn question(&self, state: &JevState) -> Question {
         let mut options = BTreeMap::new();
         options.insert(
             G3_NOTHING.to_owned(),
@@ -200,7 +200,7 @@ impl Gate for G3 {
              nothing."
                 .to_owned(),
         );
-        if estado.knowledge_base_available {
+        if state.knowledge_base_available {
             options.insert(
                 G3_BASE.to_owned(),
                 "The answer is in the agent's knowledge base: company policy, deadline, \
@@ -209,7 +209,7 @@ impl Gate for G3 {
                     .to_owned(),
             );
         }
-        if estado.products_available {
+        if state.products_available {
             options.insert(
                 G3_PRODUCT.to_owned(),
                 "The answer requires the catalogue: price, availability, size, model, which \
@@ -217,7 +217,7 @@ impl Gate for G3 {
                     .to_owned(),
             );
         }
-        if estado.knowledge_base_available && estado.products_available {
+        if state.knowledge_base_available && state.products_available {
             options.insert(
                 G3_BOTH.to_owned(),
                 "The message needs both: comparing products while stating the company's \
@@ -230,37 +230,37 @@ impl Gate for G3 {
 
     fn interpret(
         &self,
-        estado: &JevState,
+        state: &JevState,
         response: Option<&JevResponse>,
         thresholds: Thresholds,
-    ) -> Decisao {
+    ) -> Decision {
         let mut valid_options = vec![G3_NOTHING.to_owned()];
-        if estado.knowledge_base_available {
+        if state.knowledge_base_available {
             valid_options.push(G3_BASE.to_owned());
         }
-        if estado.products_available {
+        if state.products_available {
             valid_options.push(G3_PRODUCT.to_owned());
         }
-        if estado.knowledge_base_available && estado.products_available {
+        if state.knowledge_base_available && state.products_available {
             valid_options.push(G3_BOTH.to_owned());
         }
-        let mut motivo = None;
-        let choice = reliable_choice(response, &valid_options, thresholds, &mut motivo);
+        let mut reason = None;
+        let choice = reliable_choice(response, &valid_options, thresholds, &mut reason);
         match choice {
-            Some(choice) => Decisao {
+            Some(choice) => Decision {
                 gate: IdGate::G3,
                 choice: Some(choice.to_owned()),
                 origin: crate::gate::DecisionOrigin::Jev,
                 confidence: response.map(|item| item.confidence).unwrap_or(0.0),
                 margin: response.map(JevResponse::margin).unwrap_or(0.0),
-                motivo: None,
+                reason: None,
                 ms: 0,
                 tokens: 0,
             },
-            None => Decisao::fallback(
+            None => Decision::fallback(
                 IdGate::G3,
                 Some(G3_ALL),
-                motivo.unwrap_or_else(|| "no reliable decision".to_owned()),
+                reason.unwrap_or_else(|| "no reliable decision".to_owned()),
             ),
         }
     }
@@ -308,19 +308,19 @@ impl Gate for G4 {
         IdGate::G4
     }
 
-    fn applies(&self, estado: &JevState) -> bool {
-        estado.departments.len() >= 2 && estado.last_from_customer().is_some()
+    fn applies(&self, state: &JevState) -> bool {
+        state.departments.len() >= 2 && state.last_from_customer().is_some()
     }
 
-    fn question(&self, estado: &JevState) -> Question {
-        let options = estado
+    fn question(&self, state: &JevState) -> Question {
+        let options = state
             .departments
             .iter()
-            .map(|departamento| {
+            .map(|department| {
                 (
-                    departamento.clone(),
+                    department.clone(),
                     format!(
-                        "The subject of the conversation belongs to the {departamento} department (and not the others)."
+                        "The subject of the conversation belongs to the {department} department (and not the others)."
                     ),
                 )
             })
@@ -334,31 +334,31 @@ impl Gate for G4 {
 
     fn interpret(
         &self,
-        estado: &JevState,
+        state: &JevState,
         response: Option<&JevResponse>,
         thresholds: Thresholds,
-    ) -> Decisao {
+    ) -> Decision {
         let canonical = match response.and_then(|item| item.choice.as_deref()) {
             None => None,
-            Some(choice) => match match_candidate(choice, &estado.departments) {
+            Some(choice) => match match_candidate(choice, &state.departments) {
                 Ok(canonical) => Some(canonical),
-                Err(motivo) => {
-                    return Decisao::fallback(IdGate::G4, None, motivo);
+                Err(reason) => {
+                    return Decision::fallback(IdGate::G4, None, reason);
                 }
             },
         };
         let Some(response) = response else {
-            return Decisao::fallback(IdGate::G4, None, "no response from the Jev");
+            return Decision::fallback(IdGate::G4, None, "no response from the Jev");
         };
         let Some(canonical) = canonical else {
-            return Decisao::fallback(
+            return Decision::fallback(
                 IdGate::G4,
                 None,
                 "response without a choice (score/noul or empty)",
             );
         };
         if response.confidence < thresholds.confidence {
-            return Decisao::fallback(
+            return Decision::fallback(
                 IdGate::G4,
                 None,
                 format!(
@@ -368,7 +368,7 @@ impl Gate for G4 {
             );
         }
         if response.margin() < thresholds.margin {
-            return Decisao::fallback(
+            return Decision::fallback(
                 IdGate::G4,
                 None,
                 format!(
@@ -378,13 +378,13 @@ impl Gate for G4 {
                 ),
             );
         }
-        Decisao {
+        Decision {
             gate: IdGate::G4,
             choice: Some(canonical),
             origin: crate::gate::DecisionOrigin::Jev,
             confidence: response.confidence,
             margin: response.margin(),
-            motivo: None,
+            reason: None,
             ms: 0,
             tokens: 0,
         }
@@ -408,14 +408,14 @@ impl Gate for G5 {
         IdGate::G5
     }
 
-    fn applies(&self, estado: &JevState) -> bool {
-        !estado.product_candidates.is_empty() && estado.last_from_customer().is_some()
+    fn applies(&self, state: &JevState) -> bool {
+        !state.product_candidates.is_empty() && state.last_from_customer().is_some()
     }
 
-    fn question(&self, estado: &JevState) -> Question {
+    fn question(&self, state: &JevState) -> Question {
         let mut options = BTreeMap::new();
-        for candidate in &estado.product_candidates {
-            let mut option_text = format!("The customer wants the product \"{}\"", candidate.nome);
+        for candidate in &state.product_candidates {
+            let mut option_text = format!("The customer wants the product \"{}\"", candidate.name);
             let detail = candidate.detail.trim();
             if !detail.is_empty() {
                 option_text.push_str(&format!(" ({detail})"));
@@ -438,42 +438,42 @@ impl Gate for G5 {
 
     fn interpret(
         &self,
-        estado: &JevState,
+        state: &JevState,
         response: Option<&JevResponse>,
         thresholds: Thresholds,
-    ) -> Decisao {
+    ) -> Decision {
         if let Some(response) = response
             && response.choice.as_deref() == Some(G5_NONE)
         {
-            return Decisao::fallback(
+            return Decision::fallback(
                 IdGate::G5,
                 None,
                 "the Jev did not recognise the customer's product among the candidates",
             );
         }
-        let mut valid_options: Vec<String> = estado
+        let mut valid_options: Vec<String> = state
             .product_candidates
             .iter()
             .map(|candidate| candidate.id.clone())
             .collect();
         valid_options.push(G5_NONE.to_owned());
-        let mut motivo = None;
-        let choice = reliable_choice(response, &valid_options, thresholds, &mut motivo);
+        let mut reason = None;
+        let choice = reliable_choice(response, &valid_options, thresholds, &mut reason);
         match choice {
-            Some(choice) => Decisao {
+            Some(choice) => Decision {
                 gate: IdGate::G5,
                 choice: Some(choice.to_owned()),
                 origin: crate::gate::DecisionOrigin::Jev,
                 confidence: response.map(|item| item.confidence).unwrap_or(0.0),
                 margin: response.map(JevResponse::margin).unwrap_or(0.0),
-                motivo: None,
+                reason: None,
                 ms: 0,
                 tokens: 0,
             },
-            None => Decisao::fallback(
+            None => Decision::fallback(
                 IdGate::G5,
                 None,
-                motivo.unwrap_or_else(|| "no reliable decision".to_owned()),
+                reason.unwrap_or_else(|| "no reliable decision".to_owned()),
             ),
         }
     }
@@ -517,8 +517,8 @@ impl Gate for G6 {
         IdGate::G6
     }
 
-    fn applies(&self, estado: &JevState) -> bool {
-        estado.candidate_response.is_some() && estado.last_from_customer().is_some()
+    fn applies(&self, state: &JevState) -> bool {
+        state.candidate_response.is_some() && state.last_from_customer().is_some()
     }
 
     fn question(&self, _state: &JevState) -> Question {
@@ -571,26 +571,26 @@ impl Gate for G6 {
         _state: &JevState,
         response: Option<&JevResponse>,
         thresholds: Thresholds,
-    ) -> Decisao {
+    ) -> Decision {
         let mut valid_options: Vec<String> = vec![G6_APPROVED.to_owned()];
         valid_options.extend(G6_REVIEW.iter().map(|option| (*option).to_owned()));
-        let mut motivo = None;
-        let choice = reliable_choice(response, &valid_options, thresholds, &mut motivo);
+        let mut reason = None;
+        let choice = reliable_choice(response, &valid_options, thresholds, &mut reason);
         match choice {
-            Some(choice) => Decisao {
+            Some(choice) => Decision {
                 gate: IdGate::G6,
                 choice: Some(choice.to_owned()),
                 origin: crate::gate::DecisionOrigin::Jev,
                 confidence: response.map(|item| item.confidence).unwrap_or(0.0),
                 margin: response.map(JevResponse::margin).unwrap_or(0.0),
-                motivo: None,
+                reason: None,
                 ms: 0,
                 tokens: 0,
             },
-            None => Decisao::fallback(
+            None => Decision::fallback(
                 IdGate::G6,
                 Some(G6_APPROVED),
-                motivo.unwrap_or_else(|| "no reliable decision".to_owned()),
+                reason.unwrap_or_else(|| "no reliable decision".to_owned()),
             ),
         }
     }
@@ -657,8 +657,8 @@ impl Gate for G7 {
         IdGate::G7
     }
 
-    fn applies(&self, estado: &JevState) -> bool {
-        estado.last_from_customer().is_some()
+    fn applies(&self, state: &JevState) -> bool {
+        state.last_from_customer().is_some()
     }
 
     fn question(&self, _state: &JevState) -> Question {
@@ -698,28 +698,28 @@ impl Gate for G7 {
         _state: &JevState,
         response: Option<&JevResponse>,
         thresholds: Thresholds,
-    ) -> Decisao {
+    ) -> Decision {
         let valid_options = [
             G7_NORMAL.to_owned(),
             G7_INJECTION.to_owned(),
             G7_ABUSE.to_owned(),
         ];
-        let mut motivo = None;
-        match reliable_choice(response, &valid_options, thresholds, &mut motivo) {
-            Some(choice) => Decisao {
+        let mut reason = None;
+        match reliable_choice(response, &valid_options, thresholds, &mut reason) {
+            Some(choice) => Decision {
                 gate: IdGate::G7,
                 choice: Some(choice.to_owned()),
                 origin: crate::gate::DecisionOrigin::Jev,
                 confidence: response.map(|item| item.confidence).unwrap_or(0.0),
                 margin: response.map(JevResponse::margin).unwrap_or(0.0),
-                motivo: None,
+                reason: None,
                 ms: 0,
                 tokens: 0,
             },
-            None => Decisao::fallback(
+            None => Decision::fallback(
                 IdGate::G7,
                 Some(G7_NORMAL),
-                motivo.unwrap_or_else(|| "no reliable decision".to_owned()),
+                reason.unwrap_or_else(|| "no reliable decision".to_owned()),
             ),
         }
     }
@@ -750,12 +750,12 @@ impl Gate for G8 {
         IdGate::G8
     }
 
-    fn applies(&self, estado: &JevState) -> bool {
-        estado.last_from_customer().is_some()
-            && estado
+    fn applies(&self, state: &JevState) -> bool {
+        state.last_from_customer().is_some()
+            && state
                 .messages
                 .iter()
-                .any(|mensagem| mensagem.role == JevRole::Agent)
+                .any(|message| message.role == JevRole::Agent)
     }
 
     fn question(&self, _state: &JevState) -> Question {
@@ -786,24 +786,24 @@ impl Gate for G8 {
         _state: &JevState,
         response: Option<&JevResponse>,
         thresholds: Thresholds,
-    ) -> Decisao {
+    ) -> Decision {
         let valid_options = [G8_ENDED.to_owned(), G8_CONTINUES.to_owned()];
-        let mut motivo = None;
-        match reliable_choice(response, &valid_options, thresholds, &mut motivo) {
-            Some(choice) => Decisao {
+        let mut reason = None;
+        match reliable_choice(response, &valid_options, thresholds, &mut reason) {
+            Some(choice) => Decision {
                 gate: IdGate::G8,
                 choice: Some(choice.to_owned()),
                 origin: crate::gate::DecisionOrigin::Jev,
                 confidence: response.map(|item| item.confidence).unwrap_or(0.0),
                 margin: response.map(JevResponse::margin).unwrap_or(0.0),
-                motivo: None,
+                reason: None,
                 ms: 0,
                 tokens: 0,
             },
-            None => Decisao::fallback(
+            None => Decision::fallback(
                 IdGate::G8,
                 Some(G8_CONTINUES),
-                motivo.unwrap_or_else(|| "no reliable decision".to_owned()),
+                reason.unwrap_or_else(|| "no reliable decision".to_owned()),
             ),
         }
     }
@@ -822,17 +822,17 @@ fits two flows and it is impossible to tell which. When in doubt, choose 'nenhum
 goes on without a flow, and starting the wrong flow traps the customer in a script they did not \
 ask for.";
 
-pub fn flow_policy(fluxo: &JevFlow) -> String {
+pub fn flow_policy(flow: &JevFlow) -> String {
     let mut parts: Vec<String> = Vec::new();
-    let when_text = fluxo.when.trim();
+    let when_text = flow.when.trim();
     if !when_text.is_empty() {
         parts.push(format!("When to use: {when_text}"));
     }
-    let not_when_text = fluxo.not_when.trim();
+    let not_when_text = flow.not_when.trim();
     if !not_when_text.is_empty() {
         parts.push(format!("Not to use when: {not_when_text}"));
     }
-    let examples: Vec<String> = fluxo
+    let examples: Vec<String> = flow
         .examples
         .iter()
         .map(|example| example.trim())
@@ -845,18 +845,18 @@ pub fn flow_policy(fluxo: &JevFlow) -> String {
     if parts.is_empty() {
         parts.push(format!(
             "The customer wants what the flow \"{}\" does.",
-            fluxo.nome
+            flow.name
         ));
     }
     parts.join("\n")
 }
 
-fn none_policy(fluxos: &[JevFlow]) -> String {
-    let names: Vec<String> = fluxos
+fn none_policy(flows: &[JevFlow]) -> String {
+    let names: Vec<String> = flows
         .iter()
         .take(MAX_RELEASED_FLOWS)
-        .map(|fluxo| format!("\"{}\"", fluxo.nome.trim()))
-        .filter(|nome| nome != "\"\"")
+        .map(|flow| format!("\"{}\"", flow.name.trim()))
+        .filter(|name| name != "\"\"")
         .collect();
     let list = if names.is_empty() {
         "the released flows".to_owned()
@@ -879,14 +879,14 @@ impl Gate for G9 {
         IdGate::G9
     }
 
-    fn applies(&self, estado: &JevState) -> bool {
-        estado.last_from_customer().is_some()
-            && !estado.released_flows.is_empty()
-            && estado.released_flows.len() <= MAX_RELEASED_FLOWS
+    fn applies(&self, state: &JevState) -> bool {
+        state.last_from_customer().is_some()
+            && !state.released_flows.is_empty()
+            && state.released_flows.len() <= MAX_RELEASED_FLOWS
     }
 
-    fn warning(&self, estado: &JevState) -> Option<String> {
-        let total = estado.released_flows.len();
+    fn warning(&self, state: &JevState) -> Option<String> {
+        let total = state.released_flows.len();
         (total > MAX_RELEASED_FLOWS).then(|| {
             format!(
                 "G9 not asked: {total} flows released to the agent, above the ceiling of \
@@ -896,12 +896,12 @@ impl Gate for G9 {
         })
     }
 
-    fn question(&self, estado: &JevState) -> Question {
+    fn question(&self, state: &JevState) -> Question {
         let mut options = BTreeMap::new();
-        for fluxo in estado.released_flows.iter().take(MAX_RELEASED_FLOWS) {
-            options.insert(fluxo.id.clone(), flow_policy(fluxo));
+        for flow in state.released_flows.iter().take(MAX_RELEASED_FLOWS) {
+            options.insert(flow.id.clone(), flow_policy(flow));
         }
-        options.insert(G9_NONE.to_owned(), none_policy(&estado.released_flows));
+        options.insert(G9_NONE.to_owned(), none_policy(&state.released_flows));
         Question::choice(G9_INSTRUCTIONS, options)
     }
 
@@ -911,42 +911,42 @@ impl Gate for G9 {
 
     fn interpret(
         &self,
-        estado: &JevState,
+        state: &JevState,
         response: Option<&JevResponse>,
         thresholds: Thresholds,
-    ) -> Decisao {
+    ) -> Decision {
         if let Some(response) = response
             && response.choice.as_deref() == Some(G9_NONE)
         {
-            return Decisao::fallback(
+            return Decision::fallback(
                 IdGate::G9,
                 None,
                 "the Jev found no flow for the customer message (nenhum)",
             );
         }
-        let mut valid_options: Vec<String> = estado
+        let mut valid_options: Vec<String> = state
             .released_flows
             .iter()
             .take(MAX_RELEASED_FLOWS)
-            .map(|fluxo| fluxo.id.clone())
+            .map(|flow| flow.id.clone())
             .collect();
         valid_options.push(G9_NONE.to_owned());
-        let mut motivo = None;
-        match reliable_choice(response, &valid_options, thresholds, &mut motivo) {
-            Some(choice) => Decisao {
+        let mut reason = None;
+        match reliable_choice(response, &valid_options, thresholds, &mut reason) {
+            Some(choice) => Decision {
                 gate: IdGate::G9,
                 choice: Some(choice.to_owned()),
                 origin: crate::gate::DecisionOrigin::Jev,
                 confidence: response.map(|item| item.confidence).unwrap_or(0.0),
                 margin: response.map(JevResponse::margin).unwrap_or(0.0),
-                motivo: None,
+                reason: None,
                 ms: 0,
                 tokens: 0,
             },
-            None => Decisao::fallback(
+            None => Decision::fallback(
                 IdGate::G9,
                 None,
-                motivo.unwrap_or_else(|| "no reliable decision".to_owned()),
+                reason.unwrap_or_else(|| "no reliable decision".to_owned()),
             ),
         }
     }

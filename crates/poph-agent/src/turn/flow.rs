@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
-use poph_flows::Limites;
+use poph_flows::Limits;
 use poph_flows::cache::{RevisionCache, RevisionKey};
-use poph_flows::engine::{self, Context as ContextEngine, Estado as StateEngine};
+use poph_flows::engine::{self, Context as ContextEngine, State as StateEngine};
 use poph_flows::ir::Ir;
 use poph_flows::prompt::render_block;
 use poph_flows::rules::{Data, RuleEvaluator, RuleLimits};
 use poph_jev::{G9_NONE, IdGate, JevFlow, JevResult};
 use poph_store::{
-    Execution, ExecutionStart, Ficha, FlowRevision, Fluxo, JevDecision, Status, Store, StoreError,
+    Case, Execution, ExecutionStart, Flow, FlowRevision, JevDecision, Status, Store, StoreError,
     TransitionEffect,
 };
 use poph_types::{
@@ -26,17 +26,17 @@ pub const CLOSES_FLOWS: &str = "</fluxos_de_atendimento>";
 pub(crate) const NOTE_OF_EFFECT: &str =
     "The flow scheduled a message of its own, which goes out after your reply: do not repeat it.";
 
-pub(crate) fn apply_note_of_effect(texto: String, effects: usize) -> String {
+pub(crate) fn apply_note_of_effect(text: String, effects: usize) -> String {
     if effects == 0 {
-        return texto;
+        return text;
     }
-    format!("{texto}\n{NOTE_OF_EFFECT}")
+    format!("{text}\n{NOTE_OF_EFFECT}")
 }
 
 #[derive(Clone)]
 pub struct AdjustmentsFlow {
     active: bool,
-    limites: Limites,
+    limits: Limits,
     jumps: usize,
     cache: Arc<RevisionCache>,
 }
@@ -45,7 +45,7 @@ impl AdjustmentsFlow {
     pub fn of_config(config: &FlowsConfig) -> Self {
         Self {
             active: config.enabled,
-            limites: Limites::from_config(config),
+            limits: Limits::from_config(config),
             jumps: usize::try_from(config.max_decision_hops)
                 .unwrap_or(1)
                 .max(1),
@@ -70,14 +70,14 @@ impl AdjustmentsFlow {
 }
 
 pub(crate) struct Preparation {
-    pub ficha: Ficha,
+    pub case: Case,
     pub active: Option<Execution>,
     pub released: Vec<JevFlow>,
 }
 
 #[derive(Default)]
 pub(crate) struct FlowOutcome {
-    pub texto: Option<String>,
+    pub text: Option<String>,
     pub outcome_record: Option<Value>,
     pub in_progress: bool,
     pub reservation: bool,
@@ -103,17 +103,17 @@ pub(crate) fn prepare(
     adjustments: &AdjustmentsFlow,
     store: &Store,
     org: OrgId,
-    conversa: ConversationId,
-    agente: AgentId,
+    conversation: ConversationId,
+    agent: AgentId,
 ) -> Option<Preparation> {
     if !adjustments.active {
         return None;
     }
-    let ficha = match store.cases().by_conversation(org, conversa) {
-        Ok(Some(ficha)) => ficha,
+    let case = match store.cases().by_conversation(org, conversation) {
+        Ok(Some(case)) => case,
         Ok(None) => {
             tracing::debug!(
-                conversation = %conversa,
+                conversation = %conversation,
                 "the conversation has no Case: the turn continues without a flow in this turn"
             );
             return None;
@@ -123,48 +123,48 @@ pub(crate) fn prepare(
             return None;
         }
     };
-    let active = match store.executions().active_of_case(org, ficha.id) {
+    let active = match store.executions().active_of_case(org, case.id) {
         Ok(active) => active,
         Err(error) => {
-            tracing::warn!(error = %error, case = %ficha.id, "could not read the active execution");
+            tracing::warn!(error = %error, case = %case.id, "could not read the active execution");
             return None;
         }
     };
     if active.is_some() {
         return Some(Preparation {
-            ficha,
+            case,
             active,
             released: Vec::new(),
         });
     }
-    let fluxos = match store.flows().list_from_agent(org, agente) {
-        Ok(fluxos) => fluxos,
+    let flows = match store.flows().list_from_agent(org, agent) {
+        Ok(flows) => flows,
         Err(error) => {
-            tracing::warn!(error = %error, agent = %agente, "could not list the agent flows");
+            tracing::warn!(error = %error, agent = %agent, "could not list the agent flows");
             return None;
         }
     };
     let mut released = Vec::new();
-    for fluxo in fluxos {
-        if fluxo.status != Status::Active || fluxo.revisao_atual.is_none() {
+    for flow in flows {
+        if flow.status != Status::Active || flow.current_revision.is_none() {
             continue;
         }
-        let Some(ir) = ir_vigente(adjustments, store, org, &fluxo) else {
+        let Some(ir) = ir_vigente(adjustments, store, org, &flow) else {
             continue;
         };
-        released.push(flow_jev(&fluxo, &ir));
+        released.push(flow_jev(&flow, &ir));
     }
     Some(Preparation {
-        ficha,
+        case,
         active: None,
         released,
     })
 }
 
-fn flow_jev(fluxo: &Fluxo, ir: &Ir) -> JevFlow {
+fn flow_jev(flow: &Flow, ir: &Ir) -> JevFlow {
     JevFlow {
-        id: fluxo.slug.clone(),
-        nome: fluxo.name.clone(),
+        id: flow.slug.clone(),
+        name: flow.name.clone(),
         when: ir.trigger.when.clone(),
         not_when: ir.trigger.not_when.clone().unwrap_or_default(),
         examples: ir.trigger.examples.clone(),
@@ -175,25 +175,21 @@ fn ir_vigente(
     adjustments: &AdjustmentsFlow,
     store: &Store,
     org: OrgId,
-    fluxo: &Fluxo,
+    flow: &Flow,
 ) -> Option<Arc<Ir>> {
-    let revision = match store.revisions().current(org, fluxo.id) {
+    let revision = match store.revisions().current(org, flow.id) {
         Ok(Some(revision)) => revision,
         Ok(None) => return None,
         Err(error) => {
-            tracing::warn!(error = %error, flow = %fluxo.id, "could not read the current revision");
+            tracing::warn!(error = %error, flow = %flow.id, "could not read the current revision");
             return None;
         }
     };
-    load_ir(adjustments, fluxo, &revision)
+    load_ir(adjustments, flow, &revision)
 }
 
-fn load_ir(
-    adjustments: &AdjustmentsFlow,
-    fluxo: &Fluxo,
-    revision: &FlowRevision,
-) -> Option<Arc<Ir>> {
-    let stored = match Ir::from_json(&revision.definicao_json) {
+fn load_ir(adjustments: &AdjustmentsFlow, flow: &Flow, revision: &FlowRevision) -> Option<Arc<Ir>> {
+    let stored = match Ir::from_json(&revision.definition_json) {
         Ok(ir) => ir,
         Err(error) => {
             tracing::error!(
@@ -204,14 +200,14 @@ fn load_ir(
             return None;
         }
     };
-    let chave = RevisionKey::with_hash(
-        fluxo.slug.clone(),
-        u32::try_from(revision.numero).unwrap_or(u32::MAX),
-        revision.fonte_sha256.clone(),
+    let key = RevisionKey::with_hash(
+        flow.slug.clone(),
+        u32::try_from(revision.number).unwrap_or(u32::MAX),
+        revision.source_sha256.clone(),
     );
     match adjustments
         .cache
-        .load(&chave, &stored, &revision.fonte, &adjustments.limites)
+        .load(&key, &stored, &revision.source, &adjustments.limits)
     {
         Ok(ir) => Some(ir),
         Err(failure) => {
@@ -230,34 +226,38 @@ fn state_of_execution(
     execution: &Execution,
     actors_that_acted: Vec<ActionActor>,
 ) -> Option<StateEngine> {
-    let dados: Data = match serde_json::from_str(&execution.dados_json) {
-        Ok(dados) => dados,
+    let data: Data = match serde_json::from_str(&execution.data_json) {
+        Ok(data) => data,
         Err(error) => {
             tracing::warn!(error = %error, execution = %execution.id, "the execution data cannot be read");
             return None;
         }
     };
-    let no_atual = if ir.steps.iter().any(|etapa| etapa.id == execution.no_atual) {
+    let current_node = if ir
+        .steps
+        .iter()
+        .any(|step| step.id == execution.current_node)
+    {
         poph_flows::ir::Destination::Step {
-            id: execution.no_atual.clone(),
+            id: execution.current_node.clone(),
         }
     } else if ir
         .decisions
         .iter()
-        .any(|decisao| decisao.id == execution.no_atual)
+        .any(|decision| decision.id == execution.current_node)
     {
         poph_flows::ir::Destination::Decision {
-            id: execution.no_atual.clone(),
+            id: execution.current_node.clone(),
         }
-    } else if let Some(fim) = ir.ends.iter().find(|fim| fim.id == execution.no_atual) {
+    } else if let Some(end) = ir.ends.iter().find(|end| end.id == execution.current_node) {
         poph_flows::ir::Destination::End {
-            id: fim.id.clone(),
-            result: fim.result.clone(),
-            ends_service: fim.ends_service,
+            id: end.id.clone(),
+            result: end.result.clone(),
+            ends_service: end.ends_service,
         }
     } else {
         tracing::warn!(
-            no = %execution.no_atual,
+            no = %execution.current_node,
             execution = %execution.id,
             "the execution node does not exist in the revision IR"
         );
@@ -266,11 +266,11 @@ fn state_of_execution(
     Some(StateEngine {
         flow_id: ir.flow.id.clone(),
         status: execution.status,
-        no_atual,
-        data: dados,
+        current_node,
+        data,
         actors_who_acted: actors_that_acted,
         result: execution.result.clone(),
-        motivo: execution.motivo_fim.clone(),
+        reason: execution.end_reason.clone(),
         keys: Default::default(),
     })
 }
@@ -281,29 +281,29 @@ pub(crate) fn block_of_execution(
     org: OrgId,
     execution: &Execution,
 ) -> Option<(String, Arc<Ir>)> {
-    let revision = match store.revisions().get_by_id(org, execution.revisao_id) {
+    let revision = match store.revisions().get_by_id(org, execution.revision_id) {
         Ok(revision) => revision,
         Err(error) => {
-            tracing::warn!(error = %error, revision = %execution.revisao_id, "the execution revision cannot be read");
+            tracing::warn!(error = %error, revision = %execution.revision_id, "the execution revision cannot be read");
             return None;
         }
     };
-    let fluxo = match store.flows().get(org, execution.fluxo_id) {
-        Ok(fluxo) => fluxo,
+    let flow = match store.flows().get(org, execution.flow_id) {
+        Ok(flow) => flow,
         Err(error) => {
-            tracing::warn!(error = %error, flow = %execution.fluxo_id, "the execution flow cannot be read");
+            tracing::warn!(error = %error, flow = %execution.flow_id, "the execution flow cannot be read");
             return None;
         }
     };
-    let ir = load_ir(adjustments, &fluxo, &revision)?;
-    let estado = state_of_execution(&ir, execution, Vec::new())?;
-    Some((render_block(&ir, &estado), ir))
+    let ir = load_ir(adjustments, &flow, &revision)?;
+    let state = state_of_execution(&ir, execution, Vec::new())?;
+    Some((render_block(&ir, &state), ir))
 }
 
 pub(crate) struct LoadOfAction {
     pub ir: Arc<Ir>,
     pub evaluator: RuleEvaluator,
-    pub estado: StateEngine,
+    pub state: StateEngine,
 }
 
 pub(crate) fn load_for_act(
@@ -312,51 +312,51 @@ pub(crate) fn load_for_act(
     org: OrgId,
     execution: &Execution,
 ) -> Option<LoadOfAction> {
-    let revision = match store.revisions().get_by_id(org, execution.revisao_id) {
+    let revision = match store.revisions().get_by_id(org, execution.revision_id) {
         Ok(revision) => revision,
         Err(error) => {
-            tracing::warn!(error = %error, revision = %execution.revisao_id, "the execution revision cannot be read");
+            tracing::warn!(error = %error, revision = %execution.revision_id, "the execution revision cannot be read");
             return None;
         }
     };
-    let fluxo = match store.flows().get(org, execution.fluxo_id) {
-        Ok(fluxo) => fluxo,
+    let flow = match store.flows().get(org, execution.flow_id) {
+        Ok(flow) => flow,
         Err(error) => {
-            tracing::warn!(error = %error, flow = %execution.fluxo_id, "the execution flow cannot be read");
+            tracing::warn!(error = %error, flow = %execution.flow_id, "the execution flow cannot be read");
             return None;
         }
     };
-    let ir = load_ir(adjustments, &fluxo, &revision)?;
-    let evaluator = evaluator_of_revision(&revision, &ir, &adjustments.limites)?;
+    let ir = load_ir(adjustments, &flow, &revision)?;
+    let evaluator = evaluator_of_revision(&revision, &ir, &adjustments.limits)?;
     let actors = match store.executions().stages(org, execution.id) {
         Ok(steps) => steps
             .iter()
             .rev()
-            .find(|etapa| etapa.no_id == execution.no_atual)
-            .map(|etapa| etapa.acting_actors.clone())
+            .find(|step| step.no_id == execution.current_node)
+            .map(|step| step.acting_actors.clone())
             .unwrap_or_default(),
         Err(error) => {
             tracing::warn!(error = %error, execution = %execution.id, "the execution stages cannot be read");
             return None;
         }
     };
-    let estado = state_of_execution(&ir, execution, actors)?;
+    let state = state_of_execution(&ir, execution, actors)?;
     Some(LoadOfAction {
         ir,
         evaluator,
-        estado,
+        state,
     })
 }
 
 fn evaluator_of_revision(
     revision: &FlowRevision,
     ir: &Ir,
-    limites: &Limites,
+    limits: &Limits,
 ) -> Option<RuleEvaluator> {
     if ir.defs.is_empty() {
         return Some(RuleEvaluator::without_functions());
     }
-    match RuleEvaluator::new_with(&revision.fonte, limites, RuleLimits::default()) {
+    match RuleEvaluator::new_with(&revision.source, limits, RuleLimits::default()) {
         Ok(evaluator) => Some(evaluator),
         Err(error) => {
             tracing::error!(
@@ -380,21 +380,21 @@ pub(crate) enum Beginning {
 
 pub(crate) enum Initiator<'a> {
     Jev(JevDecision<'a>),
-    Agente,
+    Agent,
 }
 
 impl Initiator<'_> {
     fn actor(&self) -> (EventActor, Option<&'static str>) {
         match self {
             Self::Jev(_) => (EventActor::Jev, Some("g9")),
-            Self::Agente => (EventActor::Agent, None),
+            Self::Agent => (EventActor::Agent, None),
         }
     }
 
-    fn decisao(&self) -> Option<JevDecision<'_>> {
+    fn decision(&self) -> Option<JevDecision<'_>> {
         match self {
-            Self::Jev(decisao) => Some(decisao.clone()),
-            Self::Agente => None,
+            Self::Jev(decision) => Some(decision.clone()),
+            Self::Agent => None,
         }
     }
 }
@@ -403,13 +403,13 @@ pub(crate) fn start(
     adjustments: &AdjustmentsFlow,
     store: &Store,
     org: OrgId,
-    ficha: &Ficha,
+    case: &Case,
     slug: &str,
     who: Initiator<'_>,
-    chave_idempotencia: Option<&str>,
+    idempotency_key: Option<&str>,
 ) -> Result<Beginning, StoreError> {
-    let fluxo = match store.flows().by_slug(org, slug) {
-        Ok(Some(fluxo)) => fluxo,
+    let flow = match store.flows().by_slug(org, slug) {
+        Ok(Some(flow)) => flow,
         Ok(None) => {
             return Ok(Beginning::Rejected(format!(
                 "the flow `{slug}` does not exist in the organization"
@@ -417,18 +417,18 @@ pub(crate) fn start(
         }
         Err(error) => return Err(error),
     };
-    if fluxo.status != Status::Active {
+    if flow.status != Status::Active {
         return Ok(Beginning::Rejected(format!(
             "the flow `{slug}` is inactive and does not start a new execution"
         )));
     }
-    let released = store.flows().list_from_agent(org, ficha.agent_id)?;
-    if !released.iter().any(|released| released.id == fluxo.id) {
+    let released = store.flows().list_from_agent(org, case.agent_id)?;
+    if !released.iter().any(|released| released.id == flow.id) {
         return Ok(Beginning::Rejected(format!(
             "the flow `{slug}` is not released to the agent of this service"
         )));
     }
-    let revision = match store.revisions().current(org, fluxo.id)? {
+    let revision = match store.revisions().current(org, flow.id)? {
         Some(revision) => revision,
         None => {
             return Ok(Beginning::Rejected(format!(
@@ -436,13 +436,13 @@ pub(crate) fn start(
             )));
         }
     };
-    let Some(ir) = load_ir(adjustments, &fluxo, &revision) else {
+    let Some(ir) = load_ir(adjustments, &flow, &revision) else {
         return Ok(Beginning::Rejected(format!(
             "the published revision of the flow `{slug}` does not load"
         )));
     };
-    let estado = match engine::start(&ir) {
-        Ok(estado) => estado,
+    let state = match engine::start(&ir) {
+        Ok(state) => state,
         Err(error) => {
             return Ok(Beginning::Rejected(format!(
                 "the flow `{slug}` has no valid starting step: {error}"
@@ -450,15 +450,15 @@ pub(crate) fn start(
         }
     };
     let evaluator = RuleEvaluator::without_functions();
-    let text_of_case = ficha.id.to_string();
+    let text_of_case = case.id.to_string();
     let mut context = ContextEngine::new(&evaluator)
         .with_case(&text_of_case)
         .with_jump_limit(adjustments.jumps);
-    if let Some(peer) = ficha.peer_externo.as_deref() {
+    if let Some(peer) = case.external_peer.as_deref() {
         context = context.with_client(peer);
     }
     let effects: Vec<TransitionEffect> =
-        match engine::entry_effects(&ir, estado.no_atual.id(), &estado.data, &context) {
+        match engine::entry_effects(&ir, state.current_node.id(), &state.data, &context) {
             Ok(effects) => effects.iter().map(effect_of_transition).collect(),
             Err(error) => {
                 return Ok(Beginning::Rejected(format!(
@@ -466,18 +466,18 @@ pub(crate) fn start(
                 )));
             }
         };
-    let (actor, ator_ref) = who.actor();
+    let (actor, actor_ref) = who.actor();
     let beginning_effects = effects.len();
     let beginning = ExecutionStart {
-        case: ficha.id,
-        flow: fluxo.id,
+        case: case.id,
+        flow: flow.id,
         revision: revision.id,
         actor,
-        ator_ref,
-        jev_decision: who.decisao(),
-        initial_state: state_for_database(&estado),
+        actor_ref,
+        jev_decision: who.decision(),
+        initial_state: state_for_database(&state),
         inbound_effects: effects,
-        chave_idempotencia,
+        idempotency_key,
     };
     let effects_towards_entry = beginning_effects;
     match store.executions().start_execution(org, beginning) {
@@ -493,11 +493,11 @@ pub(crate) fn start(
     }
 }
 
-pub(crate) fn block_catalog(fluxos: &[JevFlow], tool: bool) -> Option<String> {
-    if fluxos.is_empty() {
+pub(crate) fn block_catalog(flows: &[JevFlow], tool: bool) -> Option<String> {
+    if flows.is_empty() {
         return None;
     }
-    let mut block = String::with_capacity(120 + fluxos.len() * 200);
+    let mut block = String::with_capacity(120 + flows.len() * 200);
     block.push_str(ABRE_FLOWS);
     block.push('\n');
     if tool {
@@ -511,15 +511,15 @@ pub(crate) fn block_catalog(fluxos: &[JevFlow], tool: bool) -> Option<String> {
              starts a flow):\n",
         );
     }
-    for fluxo in fluxos {
-        let when = fluxo.when.trim();
+    for flow in flows {
+        let when = flow.when.trim();
         if when.is_empty() {
-            block.push_str(&format!("- {}: {}\n", fluxo.id, fluxo.nome));
+            block.push_str(&format!("- {}: {}\n", flow.id, flow.name));
         } else {
             block.push_str(&format!(
                 "- {}: {} — when: {}\n",
-                fluxo.id,
-                fluxo.nome,
+                flow.id,
+                flow.name,
                 a_line(when)
             ));
         }
@@ -528,8 +528,8 @@ pub(crate) fn block_catalog(fluxos: &[JevFlow], tool: bool) -> Option<String> {
     Some(block)
 }
 
-fn a_line(texto: &str) -> String {
-    texto.split_whitespace().collect::<Vec<_>>().join(" ")
+fn a_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub(crate) enum NoStartReason {
@@ -551,16 +551,16 @@ pub(crate) fn reason_without_beginning(jev: Option<&JevResult>, g9_linked: bool)
     }
 }
 
-fn outcome_record(resultado: &str) -> Value {
-    json!({ "result": resultado })
+fn outcome_record(result: &str) -> Value {
+    json!({ "result": result })
 }
 
 fn record_started(execution: &Execution, ir: &Ir) -> Value {
     json!({
-        "result": "iniciou",
+        "result": "started",
         "flow": ir.flow.id,
-        "execucao": execution.id.to_string(),
-        "etapa": execution.no_atual,
+        "execution": execution.id.to_string(),
+        "step": execution.current_node,
     })
 }
 
@@ -579,12 +579,12 @@ pub(crate) fn decide(
     if let Some(active) = preparation.active.as_ref() {
         return match block_of_execution(adjustments, store, org, active) {
             Some((block, ir)) => FlowOutcome {
-                texto: Some(block),
+                text: Some(block),
                 outcome_record: Some(json!({
                     "result": "execution_active",
                     "flow": ir.flow.id,
-                    "execucao": active.id.to_string(),
-                    "etapa": active.no_atual,
+                    "execution": active.id.to_string(),
+                    "step": active.current_node,
                 })),
                 ..FlowOutcome::default()
             }
@@ -592,7 +592,7 @@ pub(crate) fn decide(
             None => FlowOutcome {
                 outcome_record: Some(json!({
                     "result": "execution_active_without_block",
-                    "execucao": active.id.to_string(),
+                    "execution": active.id.to_string(),
                 })),
                 ..FlowOutcome::default()
             }
@@ -603,11 +603,11 @@ pub(crate) fn decide(
         return FlowOutcome::without_flow();
     }
 
-    if let Some(slug) = jev.and_then(|resultado| resultado.reliable_choice(IdGate::G9)) {
+    if let Some(slug) = jev.and_then(|result| result.reliable_choice(IdGate::G9)) {
         let confidence = jev
-            .and_then(|resultado| resultado.decision(IdGate::G9))
-            .map(|decisao| decisao.confidence);
-        let decisao = JevDecision {
+            .and_then(|result| result.decision(IdGate::G9))
+            .map(|decision| decision.confidence);
+        let decision = JevDecision {
             choice: slug,
             confidence,
         };
@@ -615,25 +615,25 @@ pub(crate) fn decide(
             adjustments,
             store,
             org,
-            &preparation.ficha,
+            &preparation.case,
             slug,
-            Initiator::Jev(decisao),
+            Initiator::Jev(decision),
             None,
         ) {
             Ok(Beginning::Open { execution, effects }) => {
                 let block = block_of_execution(adjustments, store, org, &execution);
                 match block {
-                    Some((texto, ir)) => FlowOutcome {
-                        texto: Some(apply_note_of_effect(texto, effects)),
+                    Some((text, ir)) => FlowOutcome {
+                        text: Some(apply_note_of_effect(text, effects)),
                         outcome_record: Some(record_started(&execution, &ir)),
                         ..FlowOutcome::default()
                     }
                     .in_progress(),
                     None => FlowOutcome {
                         outcome_record: Some(json!({
-                            "result": "iniciou_sem_bloco",
+                            "result": "started_without_block",
                             "flow": slug,
-                            "execucao": execution.id.to_string(),
+                            "execution": execution.id.to_string(),
                         })),
                         ..FlowOutcome::default()
                     }
@@ -642,20 +642,20 @@ pub(crate) fn decide(
             }
             Ok(Beginning::AlreadyActive) => {
                 tracing::info!(
-                    case = %preparation.ficha.id,
+                    case = %preparation.case.id,
                     flow = slug,
                     "G9 chose a flow, but the Case already had an active execution"
                 );
-                match store.executions().active_of_case(org, preparation.ficha.id) {
+                match store.executions().active_of_case(org, preparation.case.id) {
                     Ok(Some(active)) => {
                         let block = block_of_execution(adjustments, store, org, &active);
                         FlowOutcome {
-                            texto: block.map(|(texto, _)| texto),
+                            text: block.map(|(text, _)| text),
                             outcome_record: Some(json!({
                                 "result": "execution_active",
                                 "flow": slug,
-                                "execucao": active.id.to_string(),
-                                "motivo": "the Case already had an active execution when the Jev chose",
+                                "execution": active.id.to_string(),
+                                "reason": "the Case already had an active execution when the Jev chose",
                             })),
                             ..FlowOutcome::default()
                         }
@@ -663,28 +663,28 @@ pub(crate) fn decide(
                     }
                     _ => FlowOutcome {
                         outcome_record: Some(json!({
-                            "result": "nao_iniciou",
+                            "result": "not_started",
                             "flow": slug,
-                            "motivo": "the Case already had an active execution when the Jev chose",
+                            "reason": "the Case already had an active execution when the Jev chose",
                         })),
                         ..FlowOutcome::default()
                     }
                     .in_progress(),
                 }
             }
-            Ok(Beginning::Rejected(motivo)) => {
+            Ok(Beginning::Rejected(reason)) => {
                 tracing::warn!(
-                    case = %preparation.ficha.id,
+                    case = %preparation.case.id,
                     flow = slug,
-                    reason = %motivo,
+                    reason = %reason,
                     "G9 chose a flow that the validation refused; the catalog goes to the prompt"
                 );
                 FlowOutcome {
-                    texto: block_catalog(&preparation.released, tool_of_beginning),
+                    text: block_catalog(&preparation.released, tool_of_beginning),
                     outcome_record: Some(json!({
-                        "result": "nao_iniciou",
+                        "result": "not_started",
                         "flow": slug,
-                        "motivo": motivo,
+                        "reason": reason,
                     })),
                     ..FlowOutcome::default()
                 }
@@ -693,11 +693,11 @@ pub(crate) fn decide(
             Err(error) => {
                 tracing::warn!(error = %error, flow = slug, "error starting the flow chosen by G9");
                 FlowOutcome {
-                    texto: block_catalog(&preparation.released, tool_of_beginning),
+                    text: block_catalog(&preparation.released, tool_of_beginning),
                     outcome_record: Some(json!({
-                        "result": "falhou",
+                        "result": "failed",
                         "flow": slug,
-                        "motivo": "storage error while starting the execution",
+                        "reason": "storage error while starting the execution",
                     })),
                     ..FlowOutcome::default()
                 }
@@ -708,7 +708,7 @@ pub(crate) fn decide(
 
     match reason_without_beginning(jev, g9_linked) {
         NoStartReason::None => FlowOutcome {
-            outcome_record: Some(outcome_record("nenhum")),
+            outcome_record: Some(outcome_record("none")),
             ..FlowOutcome::default()
         },
         NoStartReason::BelowThreshold => FlowOutcome {
@@ -716,14 +716,14 @@ pub(crate) fn decide(
             ..FlowOutcome::default()
         },
         NoStartReason::Failed => FlowOutcome {
-            texto: block_catalog(&preparation.released, tool_of_beginning),
+            text: block_catalog(&preparation.released, tool_of_beginning),
             outcome_record: Some(outcome_record("fallback")),
             ..FlowOutcome::default()
         }
         .reservation(),
         NoStartReason::NotAsked => FlowOutcome {
-            texto: block_catalog(&preparation.released, tool_of_beginning),
-            outcome_record: Some(outcome_record("reserva")),
+            text: block_catalog(&preparation.released, tool_of_beginning),
+            outcome_record: Some(outcome_record("reservation")),
             ..FlowOutcome::default()
         }
         .reservation(),
@@ -734,21 +734,21 @@ pub(crate) fn decide(
 mod tests {
     use std::sync::Arc;
 
-    use poph_flows::{Limites, compile};
+    use poph_flows::{Limits, compile};
     use poph_store::{NewAgent, NewConversation, NewFlow, NewOrg, RevisionPublication, Store};
     use poph_types::{AgentId, EventActor, FlowsConfig, OrgId};
 
     use super::{AdjustmentsFlow, Beginning, Initiator, start};
 
     const SCRIPT: &str = r#"flow(
-    id = "agendar_visita",
+    id = "schedule_visit",
     name = "Schedule visit",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(when = "O cliente quer marcar visita."),
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collection",
     actions = [action("seguir", "Follow", goes_to = end("pronto"))],
 )
@@ -758,9 +758,9 @@ step(
         folder: std::path::PathBuf,
         store: Arc<Store>,
         org: OrgId,
-        agente: AgentId,
-        ficha: poph_store::Ficha,
-        fluxo: poph_types::FlowId,
+        agent: AgentId,
+        case: poph_store::Case,
+        flow: poph_types::FlowId,
     }
 
     impl Scenario {
@@ -785,7 +785,7 @@ step(
                 })
                 .expect("creates the org")
                 .id;
-            let agente = store
+            let agent = store
                 .agents()
                 .create(
                     org,
@@ -799,53 +799,53 @@ step(
                 .id;
             store
                 .instructions()
-                .save(org, agente, 0, "{}", "# Bia", true)
+                .save(org, agent, 0, "{}", "# Bia", true)
                 .expect("stores the instructions");
-            let conversa = store
+            let conversation = store
                 .conversations()
                 .create(
                     org,
                     NewConversation {
-                        agent_id: agente,
+                        agent_id: agent,
                         integration_id: None,
-                        canal: "cli".to_owned(),
-                        peer_externo: Some("cliente-ficticio".to_owned()),
+                        channel: "cli".to_owned(),
+                        external_peer: Some("cliente-ficticio".to_owned()),
                         target_department: None,
                     },
                 )
                 .expect("opens the conversation")
                 .id;
-            let ficha = store
+            let case = store
                 .cases()
-                .by_conversation(org, conversa)
+                .by_conversation(org, conversation)
                 .expect("reads the Case")
                 .expect("the conversation is born with a Case");
-            let fluxo = store
+            let flow = store
                 .flows()
                 .create(
                     org,
                     NewFlow {
-                        slug: "agendar_visita".to_owned(),
-                        name: "Agendar visita".to_owned(),
+                        slug: "schedule_visit".to_owned(),
+                        name: "Schedule a visit".to_owned(),
                         description: String::new(),
-                        rascunho_fonte: SCRIPT.to_owned(),
+                        draft_source: SCRIPT.to_owned(),
                     },
                 )
                 .expect("creates the flow");
-            let compiled = compile(SCRIPT, &Limites::default());
+            let compiled = compile(SCRIPT, &Limits::default());
             let ir = compiled.ir().expect("the test script compiles");
             store
                 .revisions()
                 .publish_revision(
                     org,
-                    fluxo.id,
+                    flow.id,
                     RevisionPublication {
-                        expected: fluxo.version,
-                        fonte: SCRIPT.to_owned(),
-                        definicao_json: serde_json::to_string(ir).expect("IR as JSON"),
-                        schema_versao: Some(ir.schema_version),
-                        resolucoes_json: "{}".to_owned(),
-                        ator_tipo: "system".to_owned(),
+                        expected: flow.version,
+                        source: SCRIPT.to_owned(),
+                        definition_json: serde_json::to_string(ir).expect("IR as JSON"),
+                        schema_version: Some(ir.schema_version),
+                        resolutions_json: "{}".to_owned(),
+                        actor_kind: "system".to_owned(),
                         actor_id: None,
                     },
                 )
@@ -854,16 +854,16 @@ step(
                 folder,
                 store,
                 org,
-                agente,
-                ficha,
-                fluxo: fluxo.id,
+                agent,
+                case,
+                flow: flow.id,
             }
         }
 
         fn release(&self) {
             self.store
                 .flows()
-                .release(self.org, self.agente, self.fluxo)
+                .release(self.org, self.agent, self.flow)
                 .expect("releases the flow");
         }
 
@@ -878,7 +878,7 @@ step(
         }
     }
 
-    fn decisao<'a>(choice: &'a str) -> poph_store::JevDecision<'a> {
+    fn decision<'a>(choice: &'a str) -> poph_store::JevDecision<'a> {
         poph_store::JevDecision {
             choice,
             confidence: Some(0.95),
@@ -894,30 +894,30 @@ step(
             &adjustments,
             &scenario.store,
             scenario.org,
-            &scenario.ficha,
-            "agendar_visita",
-            Initiator::Jev(decisao("agendar_visita")),
+            &scenario.case,
+            "schedule_visit",
+            Initiator::Jev(decision("schedule_visit")),
             None,
         )
         .expect("without storage error");
         let Beginning::Open { execution, .. } = beginning else {
             panic!("the execution had to open");
         };
-        assert_eq!(execution.no_atual, "coleta");
+        assert_eq!(execution.current_node, "collect");
         let events = scenario
             .store
             .cases()
-            .events(scenario.org, scenario.ficha.id, None, 20)
+            .events(scenario.org, scenario.case.id, None, 20)
             .expect("reads the events");
         let started = events
             .iter()
-            .find(|evento| evento.tipo == poph_types::RecordEventKind::FlowStarted)
+            .find(|event| event.kind == poph_types::RecordEventKind::FlowStarted)
             .expect("flow started event");
-        assert_eq!(started.ator_tipo, EventActor::Jev);
+        assert_eq!(started.actor_kind, EventActor::Jev);
         assert!(
             started
                 .payload_json
-                .contains("\"escolha\":\"agendar_visita\"")
+                .contains("\"choice\":\"schedule_visit\"")
         );
     }
 
@@ -928,14 +928,14 @@ step(
         let current = scenario
             .store
             .flows()
-            .get(scenario.org, scenario.fluxo)
+            .get(scenario.org, scenario.flow)
             .expect("reads the flow");
         scenario
             .store
             .flows()
             .update(
                 scenario.org,
-                scenario.fluxo,
+                scenario.flow,
                 current.version,
                 poph_store::FlowChange {
                     status: Some(poph_store::Status::Inactive),
@@ -948,24 +948,24 @@ step(
             &adjustments,
             &scenario.store,
             scenario.org,
-            &scenario.ficha,
-            "agendar_visita",
-            Initiator::Jev(decisao("agendar_visita")),
+            &scenario.case,
+            "schedule_visit",
+            Initiator::Jev(decision("schedule_visit")),
             None,
         )
         .expect("without storage error");
-        let Beginning::Rejected(motivo) = beginning else {
+        let Beginning::Rejected(reason) = beginning else {
             panic!("an inactive flow had to be refused");
         };
         assert!(
-            motivo.contains("does not start a new execution"),
-            "{motivo}"
+            reason.contains("does not start a new execution"),
+            "{reason}"
         );
         assert!(
             scenario
                 .store
                 .executions()
-                .from_case(scenario.org, scenario.ficha.id, 10)
+                .from_case(scenario.org, scenario.case.id, 10)
                 .expect("reads the executions")
                 .is_empty()
         );
@@ -979,18 +979,18 @@ step(
             &adjustments,
             &scenario.store,
             scenario.org,
-            &scenario.ficha,
-            "agendar_visita",
-            Initiator::Jev(decisao("agendar_visita")),
+            &scenario.case,
+            "schedule_visit",
+            Initiator::Jev(decision("schedule_visit")),
             None,
         )
         .expect("without storage error");
-        let Beginning::Rejected(motivo) = beginning else {
+        let Beginning::Rejected(reason) = beginning else {
             panic!("a flow not released had to be refused");
         };
         assert!(
-            motivo.contains("not released to the agent of this service"),
-            "{motivo}"
+            reason.contains("not released to the agent of this service"),
+            "{reason}"
         );
     }
 
@@ -1003,18 +1003,18 @@ step(
             &adjustments,
             &scenario.store,
             scenario.org,
-            &scenario.ficha,
+            &scenario.case,
             "cancel_all",
-            Initiator::Jev(decisao("cancel_all")),
+            Initiator::Jev(decision("cancel_all")),
             None,
         )
         .expect("without storage error");
-        let Beginning::Rejected(motivo) = beginning else {
+        let Beginning::Rejected(reason) = beginning else {
             panic!("a missing slug had to be refused");
         };
         assert!(
-            motivo.contains("does not exist in the organization"),
-            "{motivo}"
+            reason.contains("does not exist in the organization"),
+            "{reason}"
         );
     }
 
@@ -1030,32 +1030,32 @@ step(
                     slug: "without_revision".to_owned(),
                     name: "Without revision".to_owned(),
                     description: String::new(),
-                    rascunho_fonte: String::new(),
+                    draft_source: String::new(),
                 },
             )
             .expect("creates the flow");
         scenario
             .store
             .flows()
-            .release(scenario.org, scenario.agente, without_revision.id)
+            .release(scenario.org, scenario.agent, without_revision.id)
             .expect("libera");
         let adjustments = scenario.adjustments();
         let beginning = start(
             &adjustments,
             &scenario.store,
             scenario.org,
-            &scenario.ficha,
+            &scenario.case,
             "without_revision",
-            Initiator::Jev(decisao("without_revision")),
+            Initiator::Jev(decision("without_revision")),
             None,
         )
         .expect("without storage error");
-        let Beginning::Rejected(motivo) = beginning else {
+        let Beginning::Rejected(reason) = beginning else {
             panic!("a flow without a revision had to be refused");
         };
         assert!(
-            motivo.contains("does not have a published revision"),
-            "{motivo}"
+            reason.contains("does not have a published revision"),
+            "{reason}"
         );
     }
 
@@ -1068,9 +1068,9 @@ step(
             &adjustments,
             &scenario.store,
             scenario.org,
-            &scenario.ficha,
-            "agendar_visita",
-            Initiator::Jev(decisao("agendar_visita")),
+            &scenario.case,
+            "schedule_visit",
+            Initiator::Jev(decision("schedule_visit")),
             None,
         )
         .expect("without storage error");
@@ -1079,9 +1079,9 @@ step(
             &adjustments,
             &scenario.store,
             scenario.org,
-            &scenario.ficha,
-            "agendar_visita",
-            Initiator::Jev(decisao("agendar_visita")),
+            &scenario.case,
+            "schedule_visit",
+            Initiator::Jev(decision("schedule_visit")),
             None,
         )
         .expect("without storage error");
@@ -1090,7 +1090,7 @@ step(
             scenario
                 .store
                 .executions()
-                .from_case(scenario.org, scenario.ficha.id, 10)
+                .from_case(scenario.org, scenario.case.id, 10)
                 .expect("reads the executions")
                 .len(),
             1,

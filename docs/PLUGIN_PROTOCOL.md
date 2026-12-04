@@ -91,20 +91,20 @@ One JSON message per line, in both directions. `\n` ends a line; `\r\n` is also 
 |-------------|---------------------------------|------------------------------------------|
 | `handshake` | `protocol`, `integration`, `org`, `kind`, `config`, `secrets` | `handshake_ok` |
 | `comando`   | `id`, `comando`                 | `result` with the same `id`           |
-| `saude`     | `id`                            | `saude` with the same `id`               |
-| `encerrar`  | —                               | none: the process must exit              |
+| `health`     | `id`                            | `health` with the same `id`               |
+| `shutdown`  | —                               | none: the process must exit              |
 
 `comando` is one of three (`kind` inside `comando`):
 
 ```json
-{"kind":"comando","id":7,"comando":{"kind":"enviar_texto","idempotencia":"turn:0",
+{"kind":"comando","id":7,"comando":{"kind":"send_text","idempotencia":"turn:0",
    "peer":"5511999999999","text":"hello"}}
 
-{"kind":"comando","id":8,"comando":{"kind":"enviar_arquivo","idempotencia":"turn:1",
+{"kind":"comando","id":8,"comando":{"kind":"send_file","idempotencia":"turn:1",
    "peer":"5511999999999","name":"manual.pdf","mime":"application/pdf",
-   "tamanho_bytes":1234,"sha256":"…","blob_ref":"<org>/<sha256>","legenda":"segue o manual"}}
+   "size_bytes":1234,"sha256":"…","blob_ref":"<org>/<sha256>","caption":"segue o manual"}}
 
-{"kind":"comando","id":9,"comando":{"kind":"definir_presenca","peer":"5511999999999",
+{"kind":"comando","id":9,"comando":{"kind":"set_presence","peer":"5511999999999",
    "state":"digitando"}}      // digitando | pausado  (typing | paused)
 ```
 
@@ -119,7 +119,7 @@ side, use this key. The same file may be resent after a crash — delivery is "a
 | `event`       | `event` (`InboundEvent`)               | a customer message arrived |
 | `state`       | `state` (`conectado`/`desconectado`/`qr`/`error`) (connected/disconnected/qr/error) | the channel state changed |
 | `result`    | `id`, `ok`, `error` (when `ok=false`)    | reply to a `comando` |
-| `saude`        | `id`, `saude` (`ok`, `detail`)         | reply to `saude` |
+| `health`        | `id`, `health` (`ok`, `detail`)         | reply to `health` |
 | `error`         | `code`, `message`, `transitorio`     | unsolicited problem (becomes an `error` state event) |
 
 Normalized incoming event:
@@ -138,7 +138,7 @@ Attachment, in the two forms from the PRD:
 
 ```json
 {"source":"blob","name":"manual.pdf","mime":"application/pdf",
- "sha256":"<64 hex>","tamanho_bytes":1234}
+ "sha256":"<64 hex>","size_bytes":1234}
 {"source":"bytes","name":"foto.jpg","mime":"image/jpeg","dados_base64":"…"}
 ```
 
@@ -222,7 +222,7 @@ It exists only for the tests: the distribution package (`scripts/build-dist.sh`)
 
 The fixture also honours `config.dump_dir`: it writes there `args.txt`, `env.txt`, `secrets.txt` (secret
 names and lengths only — the value is never written to disk) and `commands.jsonl`, plus the marker files
-`stuck-once` and `crashed-once` for the "first command only" modes, and `exit.txt` on `encerrar`.
+`stuck-once` and `crashed-once` for the "first command only" modes, and `exit.txt` on `shutdown`.
 That dump is how the tests prove what actually **arrived** in the plugin: that the secret travels only in
 the handshake and never through argv or the inherited environment. The `junk` mode prints one non-JSON
 line and one 2 MiB line (above the 1 MiB cap); both must be discarded and counted as junk. With the cap of

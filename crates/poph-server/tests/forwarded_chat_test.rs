@@ -9,7 +9,7 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
@@ -52,14 +52,14 @@ fn folder(label: &str) -> PathBuf {
     folder
 }
 
-struct Instancia {
+struct Instance {
     base: String,
     #[allow(dead_code)]
     store: Arc<Store>,
     disable: Option<oneshot::Sender<()>>,
 }
 
-impl Drop for Instancia {
+impl Drop for Instance {
     fn drop(&mut self) {
         if let Some(disable) = self.disable.take() {
             let _ = disable.send(());
@@ -67,10 +67,10 @@ impl Drop for Instancia {
     }
 }
 
-fn configuracao(folder: &std::path::Path) -> HarnessConfig {
+fn configuration(folder: &std::path::Path) -> HarnessConfig {
     let mut config = HarnessConfig::default();
     config.data.directory = folder.join("dados");
-    config.admin.tokens_globais = vec![GlobalTokenConfig {
+    config.admin.global_tokens = vec![GlobalTokenConfig {
         label: "teste".to_owned(),
         hash: hash_argon2(TOKEN_GLOBAL),
     }];
@@ -86,8 +86,8 @@ async fn start_instance(
     with_turn: bool,
     listener: tokio::net::TcpListener,
     folder: PathBuf,
-) -> (Instancia, Arc<Store>) {
-    let config = configuracao(&folder);
+) -> (Instance, Arc<Store>) {
+    let config = configuration(&folder);
     let store = Arc::new(Store::open(&config).expect("opens the database"));
     let map = ClusterConfig {
         instance_id: instance_id.to_owned(),
@@ -104,7 +104,7 @@ async fn start_instance(
         ],
         orgs: BTreeMap::from([(org.to_owned(), "b".to_owned())]),
     };
-    let mut estado = ServerState::new(Arc::clone(&store), config)
+    let mut state = ServerState::new(Arc::clone(&store), config)
         .expect("server state")
         .with_cluster(LiveCluster {
             path: folder.join("cluster.toml"),
@@ -114,7 +114,7 @@ async fn start_instance(
 
     if with_turn {
         let fake = Arc::new(FakeProvider::with_scripts(vec![Script::Pending {
-            events: vec![LlmEvent::Texto("started ".into())],
+            events: vec![LlmEvent::Text("started ".into())],
             after: Duration::from_secs(30),
             error: LlmError::TimedOut { seconds: 30 },
         }]));
@@ -137,22 +137,22 @@ async fn start_instance(
             ActorOptions::default(),
             MetricsMemory::own(),
         );
-        let fluxo = Fluxo::new(Arc::clone(&store), actors, FlowOptions::default());
-        processor.attach_io(fluxo.clone());
-        estado = estado
+        let flow = Flow::new(Arc::clone(&store), actors, FlowOptions::default());
+        processor.attach_io(flow.clone());
+        state = state
             .with_engine(engine)
-            .with_turn(fluxo, Duration::from_millis(20));
+            .with_turn(flow, Duration::from_millis(20));
     }
 
     let address = listener.local_addr().expect("local address");
     let (disable, signal) = oneshot::channel();
     tokio::spawn(async move {
-        let _ = poph_server::serve_at(listener, estado, async {
+        let _ = poph_server::serve_at(listener, state, async {
             let _ = signal.await;
         })
         .await;
     });
-    let instancia = Instancia {
+    let instance = Instance {
         base: format!("http://{address}"),
         store: Arc::clone(&store),
         disable: Some(disable),
@@ -163,23 +163,23 @@ async fn start_instance(
         .expect("HTTP client");
     for _ in 0..500 {
         if let Ok(response) = client
-            .get(format!("{}/healthz", instancia.base))
+            .get(format!("{}/healthz", instance.base))
             .send()
             .await
             && response.status().is_success()
         {
-            return (instancia, store);
+            return (instance, store);
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("instance {instance_id} did not start");
 }
 
-fn multipart(texto: &str) -> (String, Vec<u8>) {
+fn multipart(text: &str) -> (String, Vec<u8>) {
     let limit = "hr50b2-boundary";
     let mut body = Vec::new();
     body.extend_from_slice(
-        format!("--{limit}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{texto}\r\n")
+        format!("--{limit}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{text}\r\n")
             .as_bytes(),
     );
     body.extend_from_slice(format!("--{limit}--\r\n").as_bytes());
@@ -198,7 +198,7 @@ async fn sse_from_remote_org_flows_through_forwarding_and_disconnect_cancels_on_
     let url_b = format!("http://{}", listener_b.local_addr().expect("address of b"));
 
     let folder_b = folder("preparo-b");
-    let config_b = configuracao(&folder_b);
+    let config_b = configuration(&folder_b);
     let store_b = Arc::new(Store::open(&config_b).expect("banco de b"));
     let org: OrgId = store_b
         .orgs()
@@ -209,7 +209,7 @@ async fn sse_from_remote_org_flows_through_forwarding_and_disconnect_cancels_on_
         })
         .expect("org")
         .id;
-    let agente: AgentId = store_b
+    let agent: AgentId = store_b
         .agents()
         .create(
             org,
@@ -235,7 +235,7 @@ async fn sse_from_remote_org_flows_through_forwarding_and_disconnect_cancels_on_
         .timeout(Duration::from_secs(30))
         .build()
         .expect("HTTP client");
-    let root = format!("/admin/v1/orgs/{org}/agents/{agente}/test-chat");
+    let root = format!("/admin/v1/orgs/{org}/agents/{agent}/test-chat");
 
     let created = client
         .post(format!("{}{root}", a.base))
@@ -245,18 +245,18 @@ async fn sse_from_remote_org_flows_through_forwarding_and_disconnect_cancels_on_
         .expect("cria conversa");
     assert_eq!(created.status(), StatusCode::CREATED);
     let body: Value = created.json().await.expect("conversation json");
-    let conversa = body["id"].as_str().expect("conversation id").to_owned();
+    let conversation = body["id"].as_str().expect("conversation id").to_owned();
     assert!(
         store_a.orgs().get(org).is_err(),
         "the org must not exist in the database of `a`"
     );
 
-    let (tipo, bytes) = multipart("me responde");
+    let (kind, bytes) = multipart("me responde");
     let started = Instant::now();
     let response = client
-        .post(format!("{}{root}/{conversa}/messages", a.base))
+        .post(format!("{}{root}/{conversation}/messages", a.base))
         .bearer_auth(TOKEN_GLOBAL)
-        .header("content-type", tipo)
+        .header("content-type", kind)
         .body(bytes)
         .send()
         .await
@@ -273,12 +273,12 @@ async fn sse_from_remote_org_flows_through_forwarding_and_disconnect_cancels_on_
     );
 
     use futures::StreamExt;
-    let mut fluxo = response.bytes_stream();
+    let mut flow = response.bytes_stream();
     let mut received = String::new();
     let mut first_event = None;
     let mut first_text = None;
     while first_text.is_none() {
-        let piece = tokio::time::timeout(Duration::from_secs(10), fluxo.next())
+        let piece = tokio::time::timeout(Duration::from_secs(10), flow.next())
             .await
             .expect("the stream must open (without buffer)")
             .expect("the SSE must emit")
@@ -315,18 +315,18 @@ async fn sse_from_remote_org_flows_through_forwarding_and_disconnect_cancels_on_
         "the turn is hanging; the end may not have arrived: {received}"
     );
 
-    drop(fluxo);
-    let id: ConversationId = conversa.parse().expect("conversation id");
+    drop(flow);
+    let id: ConversationId = conversation.parse().expect("conversation id");
     let wait_started = Instant::now();
-    let estado = loop {
+    let state = loop {
         let turns = store_b
             .turns()
             .list(org, id, Page::with_limit(50))
             .expect("turnos de b");
-        if let Some(turno) = turns.last()
-            && turno.state != TurnState::Running
+        if let Some(turn) = turns.last()
+            && turn.state != TurnState::Running
         {
-            break (turno.state.as_text().to_owned(), turno.error.clone());
+            break (turn.state.as_text().to_owned(), turn.error.clone());
         }
         assert!(
             wait_started.elapsed() < Duration::from_secs(15),
@@ -334,22 +334,22 @@ async fn sse_from_remote_org_flows_through_forwarding_and_disconnect_cancels_on_
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    assert_eq!(estado.0, "failed", "the turn must finish as a failure");
+    assert_eq!(state.0, "failed", "the turn must finish as a failure");
     assert!(
-        estado
+        state
             .1
             .as_deref()
             .unwrap_or_default()
             .to_lowercase()
             .contains("cancel"),
-        "the turn must record the cancellation: {estado:?}"
+        "the turn must record the cancellation: {state:?}"
     );
     let outputs = store_b
         .messages()
         .list(org, id, Page::with_limit(200))
         .expect("mensagens de b")
         .iter()
-        .filter(|mensagem| mensagem.direction == Direction::Outbound)
+        .filter(|message| message.direction == Direction::Outbound)
         .count();
     assert_eq!(outputs, 0, "nada de resposta parcial na conversa");
     assert_eq!(

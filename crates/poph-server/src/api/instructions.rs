@@ -108,7 +108,7 @@ async fn write(
     c: PathParams,
     d: Data,
     version: u64,
-    acao: &str,
+    action: &str,
 ) -> Result<Json<Value>, ApiError> {
     let (org, id) = ids(c, &ident)?;
     e.store.agents().get(org, id)?;
@@ -121,7 +121,7 @@ async fn write(
         &e,
         &ident,
         Some(org),
-        acao,
+        action,
         "agent_instructions",
         id.to_string(),
     )?;

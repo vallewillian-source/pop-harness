@@ -86,8 +86,8 @@ pub(super) struct HttpTool {
 impl HttpTool {
     pub(super) fn definition(&self, name: &str) -> Tool {
         Tool {
-            nome: name.to_owned(),
-            descricao: self.definition.description.clone(),
+            name: name.to_owned(),
+            description: self.definition.description.clone(),
             parameters: self.definition.parameters.clone(),
         }
     }
@@ -217,7 +217,7 @@ impl HttpToolCalls {
             return Err("http_tool_invalid_arguments: invalid id or arguments".to_owned());
         }
         if let Some(previous) = self.calls.get(&call.id) {
-            if previous.name == call.nome && previous.arguments == call.arguments {
+            if previous.name == call.name && previous.arguments == call.arguments {
                 return previous.result.clone();
             }
             return Err(
@@ -229,7 +229,7 @@ impl HttpToolCalls {
         self.calls.insert(
             call.id.clone(),
             RecordedHttpCall {
-                name: call.nome.clone(),
+                name: call.name.clone(),
                 arguments: call.arguments.clone(),
                 result: result.clone(),
             },

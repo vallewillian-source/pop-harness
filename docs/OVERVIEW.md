@@ -83,7 +83,7 @@ Details in [`TURN.md`](TURN.md) and [`INPUT_AND_OUTPUT.md`](INPUT_AND_OUTPUT.md)
 4. **In parallel:** one call to Jev with the questions of all enabled gates, and the search in the knowledge base and
    in the products. If G1 says transfer, the turn ends without calling the LLM.
 5. **Agent loop.** Prompt with a stable prefix (for the provider's cache) and a volatile block after it; LLM with
-   streaming; tools enabled for the agent (`consultar_base`, `buscar_produto`, `enviar_arquivo`, cart). File text and
+   streaming; tools enabled for the agent (`consultar_base`, `buscar_produto`, `send_file`, cart). File text and
    retrieved chunks come in marked as data, never as instructions.
 6. **Output.** The reply goes to the `outbox` (idempotent per turn and sequence); the channel sends it through the same
    integration it came from. States: `pending`, `sending`, `sent`, `failed`.

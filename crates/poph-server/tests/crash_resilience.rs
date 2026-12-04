@@ -7,7 +7,7 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
-use poph_agent::entry_output::{FlowOptions, Fluxo};
+use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
@@ -36,10 +36,10 @@ fn hash_argon2(value: &str) -> String {
         .to_string()
 }
 
-fn multipart(texto: &str) -> (String, Vec<u8>) {
+fn multipart(text: &str) -> (String, Vec<u8>) {
     let limit = "hr57-boundary";
     let body = format!(
-        "--{limit}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{texto}\r\n--{limit}--\r\n"
+        "--{limit}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{text}\r\n--{limit}--\r\n"
     )
     .into_bytes();
     (format!("multipart/form-data; boundary={limit}"), body)
@@ -59,11 +59,11 @@ fn test_folder(label: &str) -> PathBuf {
     folder
 }
 
-fn configuracao(folder: &Path) -> HarnessConfig {
+fn configuration(folder: &Path) -> HarnessConfig {
     let mut config = HarnessConfig::default();
     config.data.directory = folder.join("dados");
     config.server.port = 7484;
-    config.admin.tokens_globais = vec![GlobalTokenConfig {
+    config.admin.global_tokens = vec![GlobalTokenConfig {
         label: "teste".to_owned(),
         hash: hash_argon2(TOKEN_GLOBAL),
     }];
@@ -72,7 +72,7 @@ fn configuracao(folder: &Path) -> HarnessConfig {
 }
 
 fn open_store(folder: &Path) -> (Arc<Store>, HarnessConfig) {
-    let config = configuracao(folder);
+    let config = configuration(folder);
     let store = Arc::new(Store::open(&config).expect("opens the database"));
     (store, config)
 }
@@ -87,7 +87,7 @@ fn seed_org_and_agent(store: &Store) -> (OrgId, poph_types::AgentId) {
         })
         .expect("org")
         .id;
-    let agente = store
+    let agent = store
         .agents()
         .create(
             org,
@@ -100,24 +100,24 @@ fn seed_org_and_agent(store: &Store) -> (OrgId, poph_types::AgentId) {
         )
         .expect("agente")
         .id;
-    (org, agente)
+    (org, agent)
 }
 
 fn open_conversation(
     store: &Store,
     org: OrgId,
-    agente: poph_types::AgentId,
-    canal: &str,
+    agent: poph_types::AgentId,
+    channel: &str,
 ) -> ConversationId {
     store
         .conversations()
         .create(
             org,
             NewConversation {
-                agent_id: agente,
+                agent_id: agent,
                 integration_id: None,
-                canal: canal.to_owned(),
-                peer_externo: None,
+                channel: channel.to_owned(),
+                external_peer: None,
                 target_department: None,
             },
         )
@@ -128,22 +128,22 @@ fn open_conversation(
 fn record_question(
     store: &Store,
     org: OrgId,
-    conversa: ConversationId,
-    texto: &str,
+    conversation: ConversationId,
+    text: &str,
 ) -> poph_types::MessageId {
     store
         .messages()
         .write(
             org,
             NewMessage {
-                conversation_id: conversa,
+                conversation_id: conversation,
                 direction: Direction::Inbound,
                 role: Role::User,
-                texto: texto.to_owned(),
+                text: text.to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
-                origin: poph_store::Origin::Agente,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
         )
@@ -151,17 +151,17 @@ fn record_question(
         .id
 }
 
-struct Servidor {
+struct Server {
     base: String,
     client: Client,
     store: Arc<Store>,
     org: OrgId,
-    agente: poph_types::AgentId,
+    agent: poph_types::AgentId,
     disable: Option<oneshot::Sender<()>>,
     folder: PathBuf,
 }
 
-impl Drop for Servidor {
+impl Drop for Server {
     fn drop(&mut self) {
         if let Some(disable) = self.disable.take() {
             let _ = disable.send(());
@@ -170,7 +170,7 @@ impl Drop for Servidor {
     }
 }
 
-impl Servidor {
+impl Server {
     async fn boot(
         label: &str,
         prepare: impl FnOnce(&Store) -> (OrgId, poph_types::AgentId),
@@ -179,7 +179,7 @@ impl Servidor {
     ) -> Self {
         let folder = test_folder(label);
         let (store, config) = open_store(&folder);
-        let (org, agente) = prepare(&store);
+        let (org, agent) = prepare(&store);
 
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
         let provider: Arc<dyn LlmProvider> = fake.clone();
@@ -202,15 +202,15 @@ impl Servidor {
             ActorOptions::default(),
             MetricsMemory::own(),
         );
-        let fluxo = Fluxo::new(Arc::clone(&store), actors, FlowOptions::default());
-        processor.attach_io(fluxo.clone());
+        let flow = Flow::new(Arc::clone(&store), actors, FlowOptions::default());
+        processor.attach_io(flow.clone());
 
-        let mut estado = ServerState::new(Arc::clone(&store), config)
+        let mut state = ServerState::new(Arc::clone(&store), config)
             .expect("server state")
             .with_engine(engine)
-            .with_turn(fluxo, Duration::from_millis(20));
+            .with_turn(flow, Duration::from_millis(20));
         if let Some(expiry) = reservation_expiry {
-            estado = estado.with_reservation_ttl(expiry);
+            state = state.with_reservation_ttl(expiry);
         }
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -219,12 +219,12 @@ impl Servidor {
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel::<()>();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
         });
-        let servidor = Self {
+        let server = Self {
             base: format!("http://{address}"),
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
@@ -232,12 +232,12 @@ impl Servidor {
                 .expect("HTTP client"),
             store,
             org,
-            agente,
+            agent,
             disable: Some(disable),
             folder,
         };
-        servidor.wait_boot().await;
-        servidor
+        server.wait_boot().await;
+        server
     }
 
     async fn wait_boot(&self) {
@@ -261,7 +261,7 @@ impl Servidor {
     fn root(&self) -> String {
         format!(
             "/admin/v1/orgs/{}/agents/{}/test-chat",
-            self.org, self.agente
+            self.org, self.agent
         )
     }
 
@@ -278,30 +278,34 @@ impl Servidor {
         body["id"].as_str().expect("conversation id").to_owned()
     }
 
-    async fn send(&self, conversa: &str, texto: &str) -> reqwest::Response {
-        let (tipo, body) = multipart(texto);
+    async fn send(&self, conversation: &str, text: &str) -> reqwest::Response {
+        let (kind, body) = multipart(text);
         self.client
-            .post(format!("{}{}/{conversa}/messages", self.base, self.root()))
+            .post(format!(
+                "{}{}/{conversation}/messages",
+                self.base,
+                self.root()
+            ))
             .bearer_auth(TOKEN_GLOBAL)
-            .header("content-type", tipo)
+            .header("content-type", kind)
             .body(body)
             .send()
             .await
             .expect("sends the message")
     }
 
-    async fn wait_turn_finish(&self, conversa: ConversationId) -> (String, Option<String>) {
+    async fn wait_turn_finish(&self, conversation: ConversationId) -> (String, Option<String>) {
         let start = Instant::now();
         loop {
             let turns = self
                 .store
                 .turns()
-                .list(self.org, conversa, Page::with_limit(50))
+                .list(self.org, conversation, Page::with_limit(50))
                 .expect("turnos");
-            if let Some(turno) = turns.last()
-                && turno.state != TurnState::Running
+            if let Some(turn) = turns.last()
+                && turn.state != TurnState::Running
             {
-                return (turno.state.as_text().to_owned(), turno.error.clone());
+                return (turn.state.as_text().to_owned(), turn.error.clone());
             }
             assert!(
                 start.elapsed() < Duration::from_secs(15),
@@ -311,31 +315,31 @@ impl Servidor {
         }
     }
 
-    fn outbound_messages(&self, conversa: ConversationId) -> usize {
+    fn outbound_messages(&self, conversation: ConversationId) -> usize {
         self.store
             .messages()
-            .list(self.org, conversa, Page::with_limit(200))
+            .list(self.org, conversation, Page::with_limit(200))
             .expect("mensagens")
             .iter()
-            .filter(|mensagem| mensagem.direction == Direction::Outbound)
+            .filter(|message| message.direction == Direction::Outbound)
             .count()
     }
 
-    fn inbound_messages(&self, conversa: ConversationId) -> usize {
+    fn inbound_messages(&self, conversation: ConversationId) -> usize {
         self.store
             .messages()
-            .list(self.org, conversa, Page::with_limit(200))
+            .list(self.org, conversation, Page::with_limit(200))
             .expect("mensagens")
             .iter()
-            .filter(|mensagem| mensagem.direction == Direction::Inbound)
+            .filter(|message| message.direction == Direction::Inbound)
             .count()
     }
 }
 
 fn scripted_ok() -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(RESPONSE.into()),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::Text(RESPONSE.into()),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -343,32 +347,32 @@ fn scripted_ok() -> Script {
 async fn turn_interrupted_becomes_failed_on_boot_and_the_conversation_accepts_the_next_message() {
     let (previous_conversation, previous_turn) =
         (std::cell::Cell::new(None), std::cell::Cell::new(None));
-    let servidor = Servidor::boot(
+    let server = Server::boot(
         "orfao",
         |store| {
-            let (org, agente) = seed_org_and_agent(store);
-            let conversa = open_conversation(store, org, agente, "test");
-            record_question(store, org, conversa, QUESTION);
-            let turno = store
+            let (org, agent) = seed_org_and_agent(store);
+            let conversation = open_conversation(store, org, agent, "test");
+            record_question(store, org, conversation, QUESTION);
+            let turn = store
                 .turns()
-                .start(org, conversa, Some(agente))
+                .start(org, conversation, Some(agent))
                 .expect("turn of the previous process");
-            previous_conversation.set(Some(conversa));
-            previous_turn.set(Some(turno.id));
-            (org, agente)
+            previous_conversation.set(Some(conversation));
+            previous_turn.set(Some(turn.id));
+            (org, agent)
         },
         vec![scripted_ok(), scripted_ok()],
         None,
     )
     .await;
 
-    let conversa = previous_conversation.get().expect("conversa semeada");
-    let turno = previous_turn.get().expect("turno semeado");
+    let conversation = previous_conversation.get().expect("conversa semeada");
+    let turn = previous_turn.get().expect("turno semeado");
 
-    let recorded = servidor
+    let recorded = server
         .store
         .turns()
-        .get(servidor.org, turno)
+        .get(server.org, turn)
         .expect("turn recorded");
     assert_eq!(recorded.state, TurnState::Failed);
     assert_eq!(recorded.error.as_deref(), Some(INTERRUPTED_REASON));
@@ -377,10 +381,10 @@ async fn turn_interrupted_becomes_failed_on_boot_and_the_conversation_accepts_th
         "the orphan turn gets an end time"
     );
 
-    assert_eq!(servidor.inbound_messages(conversa), 1);
-    assert_eq!(servidor.outbound_messages(conversa), 0);
+    assert_eq!(server.inbound_messages(conversation), 1);
+    assert_eq!(server.outbound_messages(conversation), 0);
 
-    let response = servidor.send(&conversa.to_string(), "e o frete?").await;
+    let response = server.send(&conversation.to_string(), "e o frete?").await;
     assert_eq!(
         response.status(),
         StatusCode::OK,
@@ -393,10 +397,10 @@ async fn turn_interrupted_becomes_failed_on_boot_and_the_conversation_accepts_th
         "the new turn finishes: {body}"
     );
 
-    let (estado, error) = servidor.wait_turn_finish(conversa).await;
-    assert_eq!(estado, "done", "the last turn finished: {error:?}");
+    let (state, error) = server.wait_turn_finish(conversation).await;
+    assert_eq!(state, "done", "the last turn finished: {error:?}");
     assert_eq!(
-        servidor.outbound_messages(conversa),
+        server.outbound_messages(conversation),
         1,
         "a single agent reply in the conversation"
     );
@@ -404,12 +408,12 @@ async fn turn_interrupted_becomes_failed_on_boot_and_the_conversation_accepts_th
 
 #[tokio::test]
 async fn model_unavailable_leaves_turn_failed_without_losing_the_message() {
-    let servidor = Servidor::boot(
+    let server = Server::boot(
         "indisponivel",
         seed_org_and_agent,
         vec![
             Script::Failure(LlmError::Unavailable {
-                tentativas: 2,
+                attempts: 2,
                 last_error: "HTTP 503".to_owned(),
             }),
             scripted_ok(),
@@ -417,9 +421,9 @@ async fn model_unavailable_leaves_turn_failed_without_losing_the_message() {
         None,
     )
     .await;
-    let conversa = servidor.create_conversation().await;
+    let conversation = server.create_conversation().await;
 
-    let response = servidor.send(&conversa, QUESTION).await;
+    let response = server.send(&conversation, QUESTION).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.text().await.expect("SSE body");
     assert!(
@@ -431,21 +435,21 @@ async fn model_unavailable_leaves_turn_failed_without_losing_the_message() {
         "it never finishes without an answer: {body}"
     );
 
-    let id: ConversationId = conversa.parse().expect("conversa");
-    let (estado, error) = servidor.wait_turn_finish(id).await;
-    assert_eq!(estado, "failed");
+    let id: ConversationId = conversation.parse().expect("conversa");
+    let (state, error) = server.wait_turn_finish(id).await;
+    assert_eq!(state, "failed");
     assert!(
         error.as_deref().is_some_and(|error| !error.is_empty()),
         "the failure reason is recorded: {error:?}"
     );
-    assert_eq!(servidor.inbound_messages(id), 1, "the message is not lost");
+    assert_eq!(server.inbound_messages(id), 1, "the message is not lost");
     assert_eq!(
-        servidor.outbound_messages(id),
+        server.outbound_messages(id),
         0,
         "it does not invent an answer"
     );
 
-    let response = servidor.send(&conversa, "can it try again?").await;
+    let response = server.send(&conversation, "can it try again?").await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.text().await.expect("SSE body");
     assert!(
@@ -453,7 +457,7 @@ async fn model_unavailable_leaves_turn_failed_without_losing_the_message() {
         "the second turn finishes: {body}"
     );
     assert_eq!(
-        servidor.outbound_messages(id),
+        server.outbound_messages(id),
         1,
         "one answer, without duplicating"
     );
@@ -461,12 +465,12 @@ async fn model_unavailable_leaves_turn_failed_without_losing_the_message() {
 
 #[tokio::test]
 async fn cut_stream_leaves_turn_failed_without_partial_reply() {
-    let servidor = Servidor::boot(
+    let server = Server::boot(
         "stream-cortado",
         seed_org_and_agent,
         vec![
             Script::Pending {
-                events: vec![LlmEvent::Texto("the deadline is ".into())],
+                events: vec![LlmEvent::Text("the deadline is ".into())],
                 after: Duration::from_millis(50),
                 error: LlmError::ConnectionInterrupted("connection dropped".to_owned()),
             },
@@ -475,9 +479,9 @@ async fn cut_stream_leaves_turn_failed_without_partial_reply() {
         None,
     )
     .await;
-    let conversa = servidor.create_conversation().await;
+    let conversation = server.create_conversation().await;
 
-    let response = servidor.send(&conversa, QUESTION).await;
+    let response = server.send(&conversation, QUESTION).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.text().await.expect("SSE body");
     assert!(
@@ -485,9 +489,9 @@ async fn cut_stream_leaves_turn_failed_without_partial_reply() {
         "the turn fails: {body}"
     );
 
-    let id: ConversationId = conversa.parse().expect("conversa");
-    let (estado, error) = servidor.wait_turn_finish(id).await;
-    assert_eq!(estado, "failed");
+    let id: ConversationId = conversation.parse().expect("conversa");
+    let (state, error) = server.wait_turn_finish(id).await;
+    assert_eq!(state, "failed");
     assert!(
         error
             .as_deref()
@@ -495,12 +499,12 @@ async fn cut_stream_leaves_turn_failed_without_partial_reply() {
         "the cutoff reason is recorded: {error:?}"
     );
     assert_eq!(
-        servidor.outbound_messages(id),
+        server.outbound_messages(id),
         0,
         "partial text does not become a reply in the conversation"
     );
 
-    let response = servidor.send(&conversa, "what's up?").await;
+    let response = server.send(&conversation, "what's up?").await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.text().await.expect("SSE body");
     assert!(body.contains("\"state\":\"done\""));
@@ -508,25 +512,25 @@ async fn cut_stream_leaves_turn_failed_without_partial_reply() {
 
 #[tokio::test]
 async fn console_outbox_stuck_in_sending_is_confirmed_on_boot() {
-    let servidor = Servidor::boot(
+    let server = Server::boot(
         "console-preso",
         |store| {
-            let (org, agente) = seed_org_and_agent(store);
-            let conversa = open_conversation(store, org, agente, "test");
-            let turno = store
+            let (org, agent) = seed_org_and_agent(store);
+            let conversation = open_conversation(store, org, agent, "test");
+            let turn = store
                 .turns()
-                .start(org, conversa, Some(agente))
+                .start(org, conversation, Some(agent))
                 .expect("turn of the previous process");
             let (_, item) = store
                 .outbox()
                 .enqueue(
                     org,
                     poph_store::NewOutboxItem {
-                        conversation_id: conversa,
-                        turn_id: turno.id,
+                        conversation_id: conversation,
+                        turn_id: turn.id,
                         seq: 0,
-                        tipo: "text".to_owned(),
-                        content_json: "{\"texto\":\"answer already shown\"}".to_owned(),
+                        kind: "text".to_owned(),
+                        content_json: "{\"text\":\"answer already shown\"}".to_owned(),
                     },
                 )
                 .expect("queues the reply");
@@ -534,7 +538,7 @@ async fn console_outbox_stuck_in_sending_is_confirmed_on_boot() {
                 .outbox()
                 .start_send(org, item.id)
                 .expect("marks as sending");
-            (org, agente)
+            (org, agent)
         },
         Vec::new(),
         None,
@@ -543,10 +547,10 @@ async fn console_outbox_stuck_in_sending_is_confirmed_on_boot() {
 
     let start = Instant::now();
     loop {
-        let sent = servidor
+        let sent = server
             .store
             .outbox()
-            .count_by_state(servidor.org, poph_store::OutboxState::Sent)
+            .count_by_state(server.org, poph_store::OutboxState::Sent)
             .expect("conta a fila");
         if sent == 1 {
             break;
@@ -558,10 +562,10 @@ async fn console_outbox_stuck_in_sending_is_confirmed_on_boot() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(
-        servidor
+        server
             .store
             .outbox()
-            .count_by_state(servidor.org, poph_store::OutboxState::Sending)
+            .count_by_state(server.org, poph_store::OutboxState::Sending)
             .expect("conta a fila"),
         0,
         "nothing stays in sending"
@@ -572,23 +576,23 @@ async fn console_outbox_stuck_in_sending_is_confirmed_on_boot() {
 async fn test_turn_reservation_expires() {
     let folder = test_folder("reserva");
     let (store, config) = open_store(&folder);
-    let (org, agente) = seed_org_and_agent(&store);
-    let conversa = open_conversation(&store, org, agente, "test");
-    let estado = ServerState::new(store, config)
+    let (org, agent) = seed_org_and_agent(&store);
+    let conversation = open_conversation(&store, org, agent, "test");
+    let state = ServerState::new(store, config)
         .expect("estado")
         .with_reservation_ttl(Duration::from_millis(60));
 
-    assert!(estado.reserve_test_turn(conversa));
+    assert!(state.reserve_test_turn(conversation));
     assert!(
-        !estado.reserve_test_turn(conversa),
+        !state.reserve_test_turn(conversation),
         "while it is valid, the second tab receives 409"
     );
     tokio::time::sleep(Duration::from_millis(90)).await;
     assert!(
-        estado.reserve_test_turn(conversa),
+        state.reserve_test_turn(conversation),
         "once the reservation expires, the conversation accepts a message again"
     );
-    estado.release_test_turn(conversa);
-    assert!(estado.reserve_test_turn(conversa));
+    state.release_test_turn(conversation);
+    assert!(state.reserve_test_turn(conversation));
     let _ = fs::remove_dir_all(&folder);
 }

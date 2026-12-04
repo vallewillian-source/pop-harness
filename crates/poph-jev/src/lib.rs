@@ -25,7 +25,7 @@ pub use flags::{
     from_agent as agent_overrides, g7_action_from_agent, g7_response_from_agent,
     handoff_situations_from_agent, safe_response_from_agent,
 };
-pub use gate::{DEFAULT_CONFIDENCE, DEFAULT_MARGIN, Decisao, DecisionOrigin, Gate, Thresholds};
+pub use gate::{DEFAULT_CONFIDENCE, DEFAULT_MARGIN, Decision, DecisionOrigin, Gate, Thresholds};
 pub use gates::{
     G1, G1_CONTINUE, G1_TRANSFER, G2, G2_PROCESS, G2_WAIT, G3, G3_ALL, G3_BASE, G3_BOTH,
     G3_NOTHING, G3_PRODUCT, G4, G5, G5_NONE, G6, G6_APPROVED, G6_REVIEW, G6_REVIEW_LONG,

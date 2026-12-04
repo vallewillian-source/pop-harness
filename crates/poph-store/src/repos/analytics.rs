@@ -2,7 +2,7 @@ use poph_types::OrgId;
 use rusqlite::params;
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeCount {
@@ -12,8 +12,8 @@ pub struct NodeCount {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OperationalSummary {
-    pub open_fichas: u64,
-    pub closed_fichas: u64,
+    pub open_cases: u64,
+    pub closed_cases: u64,
     pub open_conversations: u64,
     pub avg_resolution_ms: Option<f64>,
     pub active_flow_nodes: Vec<NodeCount>,
@@ -27,7 +27,7 @@ impl Analytics<'_> {
         org: OrgId,
         from: i64,
         to: i64,
-    ) -> Resultado<OperationalSummary> {
+    ) -> TransitionOutcome<OperationalSummary> {
         let org_text = org.to_string();
         self.0.read(move |conn| {
             let (open, closed, average, open_conversations) = conn
@@ -61,7 +61,7 @@ impl Analytics<'_> {
                        FROM flow_executions e
                        JOIN cases f ON f.org_id = e.org_id AND f.id = e.case_id
                       WHERE e.org_id = ?1
-                        AND e.status = 'ativa'
+                        AND e.status = 'active'
                         AND f.status = 'open'
                         AND f.opened_at < ?2
                       GROUP BY e.current_node
@@ -82,8 +82,8 @@ impl Analytics<'_> {
             }
 
             Ok(OperationalSummary {
-                open_fichas: open,
-                closed_fichas: closed,
+                open_cases: open,
+                closed_cases: closed,
                 open_conversations,
                 avg_resolution_ms: average,
                 active_flow_nodes,

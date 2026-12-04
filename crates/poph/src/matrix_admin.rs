@@ -19,7 +19,7 @@ pub const CONFLICT_EXIT: u8 = 3;
 
 #[derive(Debug, Args)]
 pub struct OutputArgs {
-    #[arg(long, help = "JSON output (stable format, `versao_relatorio` = 1)")]
+    #[arg(long, help = "JSON output (stable format, `report_version` = 1)")]
     pub json: bool,
 }
 
@@ -39,7 +39,7 @@ pub struct SpaceArgs {
     )]
     pub space: Option<String>,
 
-    #[arg(long, help = "JSON output (stable format, `versao_relatorio` = 1)")]
+    #[arg(long, help = "JSON output (stable format, `report_version` = 1)")]
     pub json: bool,
 
     #[command(subcommand)]
@@ -63,7 +63,7 @@ pub struct DisableSpaceArgs {
     )]
     pub department: String,
 
-    #[arg(long, help = "JSON output (stable format, `versao_relatorio` = 1)")]
+    #[arg(long, help = "JSON output (stable format, `report_version` = 1)")]
     pub json: bool,
 }
 
@@ -183,12 +183,12 @@ fn show_state(ctx: &Context, json: bool) -> CommandResult {
     let failures = read(ctx.store.matrix().count_failures(ctx.org))?;
     let last_failure = read(ctx.store.matrix().list_failures(ctx.org, 1))?
         .first()
-        .map(|failure| failure.motivo.clone());
+        .map(|failure| failure.reason.clone());
     let slug = read(ctx.store.orgs().get(ctx.org))?.slug;
 
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org": slug,
             "ligado": row.linked,
             "corte_do_backfill_ms": row.linked_at,
@@ -240,7 +240,7 @@ fn change_link(ctx: &Context, enable: bool, json: bool) -> CommandResult {
             let slug = read(ctx.store.orgs().get(ctx.org))?.slug;
             if json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "org": slug,
                     "ligado": after.linked,
                     "corte_do_backfill_ms": after.linked_at,
@@ -299,7 +299,7 @@ fn list_spaces(ctx: &Context, json: bool) -> CommandResult {
         let name = ctx
             .store
             .departments()
-            .get(ctx.org, space.departamento)
+            .get(ctx.org, space.department)
             .ok()
             .map(|department| department.name);
         items.push((space, name));
@@ -309,7 +309,7 @@ fn list_spaces(ctx: &Context, json: bool) -> CommandResult {
             .iter()
             .map(|(space, name)| {
                 json!({
-                    "departamento": space.departamento.to_string(),
+                    "departamento": space.department.to_string(),
                     "departamento_nome": name,
                     "espaco": space.room_id,
                     "alias": space.alias,
@@ -317,7 +317,7 @@ fn list_spaces(ctx: &Context, json: bool) -> CommandResult {
                 })
             })
             .collect();
-        print_json(&json!({ "versao_relatorio": 1, "org": slug, "espacos": listed }));
+        print_json(&json!({ "report_version": 1, "org": slug, "espacos": listed }));
     } else if items.is_empty() {
         println!("no department space in org `{slug}`.");
     } else {
@@ -379,7 +379,7 @@ fn ensure_space(
     };
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "departamento": department.id.to_string(),
             "departamento_nome": department.name,
             "espaco": stored.room_id,
@@ -405,7 +405,7 @@ fn disable_space(ctx: &Context, department_text: &str, json: bool) -> CommandRes
     record_audit(ctx, "delete", "matrix_space", department.id.to_string())?;
     if json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "departamento": department.id.to_string(),
             "removido": disabled.removed,
             "salas_esquecidas": disabled.rooms_forgotten,
@@ -469,13 +469,13 @@ fn read<T>(result: Result<T, poph_store::StoreError>) -> Result<T, String> {
     result.map_err(|error| describe(&error))
 }
 
-fn record_audit(ctx: &Context, acao: &str, entity: &str, id: String) -> Result<(), String> {
+fn record_audit(ctx: &Context, action: &str, entity: &str, id: String) -> Result<(), String> {
     read(ctx.store.audit().register(
         Some(ctx.org),
         NewAuditEntry {
-            ator_tipo: "cli".into(),
+            actor_kind: "cli".into(),
             actor_id: None,
-            acao: acao.into(),
+            action: action.into(),
             entity: entity.into(),
             entity_id: Some(id),
             detail_json: "{}".into(),

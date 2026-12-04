@@ -530,7 +530,7 @@ the why panel (HR-47).
 ### Files the agent sent (`files_out`, HR-46d)
 
 Each turn of the history brings `files_out[]` with the files the **agent** enqueued to send in that turn
-(`enviar_arquivo`, HR-24). It is what lets the Console download or preview the file through the library content
+(`send_file`, HR-24). It is what lets the Console download or preview the file through the library content
 route — before, the history only brought the customer's attachments.
 
 | Field | Content |
@@ -1294,7 +1294,7 @@ execution, event or new effect, and returns what the first call did (with `repea
 | `POST …/cases/{case_id}/flow-runs` | `{"flow_id", "idempotency_key"}` | the Case | opens a flow released to the agent, without the Jev | `201` (opened) or `200` (repeated key) |
 | `POST …/flow-runs/{run_id}/actions` | `{"action", "fields", "idempotency_key"}` | the execution | the attendant executes an action of the current step; the action stays with actor `atendente` and the token id in `actor_ref` | `200` with the execution |
 | `POST …/flow-runs/{run_id}/abandon` | `{"reason", "idempotency_key"}` | the execution | stops the execution where it is; it generates no effect | `200` with the execution |
-| `POST …/cases/{case_id}/close` | without a body | the Case | closes the conversation (when there is one) and the Case; the active execution goes to `abandonada` with reason `atendimento_encerrado` | `200` with the Case |
+| `POST …/cases/{case_id}/close` | without a body | the Case | closes the conversation (when there is one) and the Case; the active execution goes to `abandoned` with reason `atendimento_encerrado` | `200` with the Case |
 
 | Situation | Response |
 | --- | --- |
@@ -1337,7 +1337,7 @@ counters the Console home reads, in one round trip and without walking Cases one
 | `closed_cases` | Cases with `status = 'closed'` and `closed_at` inside `[from, to)`. |
 | `open_conversations` | Conversations with `status` `open` or `transferred`. A transferred conversation is still being handled. |
 | `avg_resolution_ms` | Mean of `closed_at - opened_at` over the Cases counted by `closed_cases`, as a float in milliseconds. `null` when the window has no closed Case. |
-| `active_flow_nodes` | Flow runs with `status = 'ativa'` on Cases that are `open` and were created before `to`, grouped by `current_node`. Always a list, empty when nothing is running, ordered by `count` descending and then by node id. |
+| `active_flow_nodes` | Flow runs with `status = 'active'` on Cases that are `open` and were created before `to`, grouped by `current_node`. Always a list, empty when nothing is running, ordered by `count` descending and then by node id. |
 
 An empty org answers zeros, `avg_resolution_ms` `null` and an empty list — never an error and never a
 partial number. A Harness failure answers an upstream error, not zeros.

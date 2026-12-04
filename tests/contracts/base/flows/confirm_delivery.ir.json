@@ -1,32 +1,32 @@
 {
   "schema_version": 1,
   "flow": {
-    "id": "confirmar_entrega",
-    "name": "Confirmar entrega",
-    "description": "Confirma a entrega de um pedido e encerra o atendimento."
+    "id": "confirm_delivery",
+    "name": "Confirm the delivery",
+    "description": "Confirms the delivery of an order and closes the service."
   },
   "trigger": {
-    "when": "O cliente pergunta onde está o pedido ou quer confirmar a entrega.",
-    "not_when": "O cliente quer trocar, devolver ou comprar outro produto.",
+    "when": "The customer asks where the order is or wants to confirm the delivery.",
+    "not_when": "The customer wants to exchange, return or buy another product.",
     "examples": [
-      "meu pedido chegou?",
-      "quando chega a entrega do pedido 1234?"
+      "did my order arrive?",
+      "when does the delivery of order 1234 arrive?"
     ]
   },
-  "start": "identificacao",
+  "start": "identification",
   "steps": [
     {
-      "id": "identificacao",
-      "name": "Identificar o pedido",
-      "instruction": "Peça o número do pedido e confirme que é esse o atendimento.",
+      "id": "identification",
+      "name": "Identify the order",
+      "instruction": "Ask for the order number and confirm that this is the service.",
       "action_actors": [
-        "agente"
+        "agent"
       ],
       "fields": [
         {
-          "id": "pedido",
-          "label": "Número do pedido",
-          "kind": "texto",
+          "id": "order",
+          "label": "Order number",
+          "kind": "text",
           "required": true,
           "options": [],
           "help": null
@@ -34,15 +34,15 @@
       ],
       "actions": [
         {
-          "id": "localizado",
-          "label": "Pedido localizado",
+          "id": "located",
+          "label": "Order located",
           "requires": [
-            "pedido"
+            "order"
           ],
           "actor": null,
           "goes_to": {
             "kind": "step",
-            "id": "confirmacao"
+            "id": "confirmation"
           },
           "effects": []
         }
@@ -50,57 +50,57 @@
       "on_enter": []
     },
     {
-      "id": "confirmacao",
-      "name": "Confirmar a entrega",
-      "instruction": "Pergunte se a entrega foi recebida. Não prometa prazo novo.",
+      "id": "confirmation",
+      "name": "Confirm the delivery",
+      "instruction": "Ask whether the delivery was received. Do not promise a new deadline.",
       "action_actors": [
-        "agente"
+        "agent"
       ],
       "fields": [
         {
-          "id": "recebido",
-          "label": "Entrega recebida",
-          "kind": "opcao",
+          "id": "received",
+          "label": "Delivery received",
+          "kind": "option",
           "required": true,
           "options": [
-            "sim",
-            "nao"
+            "yes",
+            "no"
           ],
           "help": null
         }
       ],
       "actions": [
         {
-          "id": "confirmada",
-          "label": "Entrega confirmada",
+          "id": "confirmed",
+          "label": "Delivery confirmed",
           "requires": [
-            "recebido"
+            "received"
           ],
           "actor": null,
           "goes_to": {
             "kind": "end",
-            "id": "concluido",
-            "result": "Entrega confirmada",
+            "id": "finished",
+            "result": "Delivery confirmed",
             "ends_service": true
           },
           "effects": [
             {
               "kind": "notify_whatsapp",
               "to": "5521999990000",
-              "message": "Pedido {identificacao.pedido} entregue (ficha {case.id})."
+              "message": "Order {identification.order} delivered (case {case.id})."
             }
           ]
         },
         {
-          "id": "nao_recebida",
-          "label": "Cliente não recebeu",
+          "id": "not_received",
+          "label": "Customer did not receive it",
           "requires": [
-            "recebido"
+            "received"
           ],
           "actor": null,
           "goes_to": {
             "kind": "step",
-            "id": "extravio"
+            "id": "loss"
           },
           "effects": []
         }
@@ -108,34 +108,34 @@
       "on_enter": [
         {
           "kind": "message_to_customer",
-          "text": "Vou confirmar a entrega do pedido {identificacao.pedido} com você."
+          "text": "I will confirm the delivery of order {identification.order} with you."
         }
       ]
     },
     {
-      "id": "extravio",
-      "name": "Registrar extravio",
-      "instruction": "Anote o que o cliente disse e avise que a logística vai investigar.",
+      "id": "loss",
+      "name": "Record the loss",
+      "instruction": "Write down what the customer said and say that logistics will investigate.",
       "action_actors": [
-        "agente"
+        "agent"
       ],
       "fields": [],
       "actions": [
         {
-          "id": "registrado",
-          "label": "Extravio registrado",
+          "id": "recorded",
+          "label": "Loss recorded",
           "requires": [],
           "actor": null,
           "goes_to": {
             "kind": "end",
-            "id": "extravio_registrado",
-            "result": "Extravio registrado",
+            "id": "loss_recorded",
+            "result": "Loss recorded",
             "ends_service": false
           },
           "effects": [
             {
               "kind": "forward",
-              "department": "Logística"
+              "department": "Logistics"
             }
           ]
         }
@@ -146,13 +146,13 @@
   "decisions": [],
   "ends": [
     {
-      "id": "concluido",
-      "result": "Entrega confirmada",
+      "id": "finished",
+      "result": "Delivery confirmed",
       "ends_service": true
     },
     {
-      "id": "extravio_registrado",
-      "result": "Extravio registrado",
+      "id": "loss_recorded",
+      "result": "Loss recorded",
       "ends_service": false
     }
   ],

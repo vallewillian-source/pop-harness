@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use poph_types::{AgentId, LimitsConfig, LlmConfig, OrgId};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use crate::error::{AgentError, Resultado};
+use crate::error::{AgentError, TransitionOutcome};
 use crate::metrics::MetricsMemory;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,27 +20,27 @@ pub struct LimitOptions {
 
 impl Default for LimitOptions {
     fn default() -> Self {
-        let limites = LimitsConfig::default();
-        Self::of_limits(&limites)
+        let limits = LimitsConfig::default();
+        Self::of_limits(&limits)
     }
 }
 
 impl LimitOptions {
-    pub fn of_limits(limites: &LimitsConfig) -> Self {
+    pub fn of_limits(limits: &LimitsConfig) -> Self {
         Self {
-            turns_global: limites.concurrent_turns.max(1),
-            turns_by_org: limites
+            turns_global: limits.concurrent_turns.max(1),
+            turns_by_org: limits
                 .concurrent_turns_per_org
-                .clamp(1, limites.concurrent_turns.max(1)),
+                .clamp(1, limits.concurrent_turns.max(1)),
             turns_by_agent: 0,
             calls_by_provider: 32,
             cap_by_provider: BTreeMap::new(),
-            rate_per_org_per_minute: limites.rate_per_org_per_minute,
+            rate_per_org_per_minute: limits.rate_per_org_per_minute,
         }
     }
 
-    pub fn of_config(limites: &LimitsConfig, llm: &LlmConfig) -> Self {
-        Self::of_limits(limites).with_provider(llm.concurrent_calls)
+    pub fn of_config(limits: &LimitsConfig, llm: &LlmConfig) -> Self {
+        Self::of_limits(limits).with_provider(llm.concurrent_calls)
     }
 
     pub fn with_provider(mut self, simultaneous: u32) -> Self {
@@ -107,9 +107,9 @@ impl Limiter {
     pub async fn acquire_turn(
         &self,
         org: OrgId,
-        agente: AgentId,
+        agent: AgentId,
         wait: Duration,
-    ) -> Resultado<Slot> {
+    ) -> TransitionOutcome<Slot> {
         let beginning = Instant::now();
         let global = self.acquire(&self.global, "instance", wait).await?;
         let org_semaphore = self.semaphore_of_org(org);
@@ -117,7 +117,7 @@ impl Limiter {
         let by_agent = if self.options.turns_by_agent == 0 {
             None
         } else {
-            let semaphore = self.semaphore_agent(org, agente);
+            let semaphore = self.semaphore_agent(org, agent);
             Some(self.acquire(&semaphore, "agent", wait).await?)
         };
         self.metrics
@@ -134,7 +134,7 @@ impl Limiter {
         &self,
         provider: &str,
         wait: Duration,
-    ) -> Resultado<ProviderSlot> {
+    ) -> TransitionOutcome<ProviderSlot> {
         let semaphore = self.semaphore_provider(provider);
         let permit = match tokio::time::timeout(wait, semaphore.acquire_owned()).await {
             Ok(Ok(permit)) => permit,
@@ -153,7 +153,7 @@ impl Limiter {
         Ok(ProviderSlot { _permit: permit })
     }
 
-    pub fn consumir_cota(&self, org: OrgId) -> Resultado<()> {
+    pub fn consumir_cota(&self, org: OrgId) -> TransitionOutcome<()> {
         let limit = self.options.rate_per_org_per_minute;
         if limit == 0 {
             return Ok(());
@@ -184,7 +184,7 @@ impl Limiter {
         semaphore: &Arc<Semaphore>,
         scope: &str,
         wait: Duration,
-    ) -> Resultado<OwnedSemaphorePermit> {
+    ) -> TransitionOutcome<OwnedSemaphorePermit> {
         match tokio::time::timeout(wait, Arc::clone(semaphore).acquire_owned()).await {
             Ok(Ok(permit)) => Ok(permit),
             Ok(Err(_)) => Err(AgentError::Internal(format!(
@@ -208,14 +208,14 @@ impl Limiter {
         )
     }
 
-    fn semaphore_agent(&self, org: OrgId, agente: AgentId) -> Arc<Semaphore> {
+    fn semaphore_agent(&self, org: OrgId, agent: AgentId) -> Arc<Semaphore> {
         let maximum = self.options.turns_by_agent as usize;
         let mut map = self
             .by_agent
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         Arc::clone(
-            map.entry((org, agente))
+            map.entry((org, agent))
                 .or_insert_with(|| Arc::new(Semaphore::new(maximum))),
         )
     }

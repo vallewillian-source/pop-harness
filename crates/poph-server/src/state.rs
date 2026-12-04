@@ -4,11 +4,11 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use argon2::password_hash::PasswordHash;
-use poph_agent::entry_output::Fluxo;
+use poph_agent::entry_output::Flow;
 use poph_agent::turn::TurnEngine;
 use poph_evolution::EvolutionClient;
 use poph_files::FileConfig;
-use poph_flows::{Compiled, Ir, Limites, LoadFailure, RevisionCache, RevisionKey, compile};
+use poph_flows::{Compiled, Ir, Limits, LoadFailure, RevisionCache, RevisionKey, compile};
 use poph_store::Store;
 use poph_types::{BaseMetrics, ConversationId, HarnessConfig, OrgId, Registry};
 
@@ -36,7 +36,7 @@ pub struct ServerState {
     pub evolution_channels: Arc<Vec<EvolutionChannel>>,
     evolution_runtime: Option<Arc<EvolutionRuntime>>,
     evolution_clients: Arc<Mutex<HashMap<String, EvolutionClient>>>,
-    pub turn: Option<Fluxo>,
+    pub turn: Option<Flow>,
     pub turn_interval: Duration,
     pub manifests: Arc<ManifestCatalog>,
     pub encryption_key: Option<Arc<CipherKey>>,
@@ -61,8 +61,8 @@ pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
 
 impl ServerState {
     pub fn new(store: Arc<Store>, config: HarnessConfig) -> Result<Self, String> {
-        let mut global_tokens = Vec::with_capacity(config.admin.tokens_globais.len());
-        for token in &config.admin.tokens_globais {
+        let mut global_tokens = Vec::with_capacity(config.admin.global_tokens.len());
+        for token in &config.admin.global_tokens {
             PasswordHash::new(&token.hash).map_err(|error| {
                 format!(
                     "global token `{}`: invalid argon2 hash ({}); generate another with `poph token global`",
@@ -135,7 +135,7 @@ impl ServerState {
     }
 
     pub fn compile_flow(&self, source: &str) -> Compiled {
-        compile(source, &Limites::from_config(&self.config.flows))
+        compile(source, &Limits::from_config(&self.config.flows))
     }
 
     pub fn load_flow_revision(
@@ -148,7 +148,7 @@ impl ServerState {
             key,
             stored_ir,
             source,
-            &Limites::from_config(&self.config.flows),
+            &Limits::from_config(&self.config.flows),
         )
     }
 
@@ -335,7 +335,7 @@ impl ServerState {
         self
     }
 
-    pub fn with_turn(mut self, flow: Fluxo, interval: Duration) -> Self {
+    pub fn with_turn(mut self, flow: Flow, interval: Duration) -> Self {
         self.turn = Some(flow);
         self.turn_interval = interval;
         self

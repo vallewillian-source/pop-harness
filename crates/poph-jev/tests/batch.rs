@@ -8,7 +8,7 @@ use poph_jev::{
 };
 use poph_types::JevGates;
 
-fn estado() -> JevState {
+fn state() -> JevState {
     JevState::new("cli")
         .with_messages([
             JevMessage::from_customer("hi, good afternoon"),
@@ -50,7 +50,7 @@ async fn three_gates_on_make_one_request_and_distribute_answers() {
     ])));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, true, true, false));
 
-    let resultado = evaluator.evaluate(estado(), None).await;
+    let result = evaluator.evaluate(state(), None).await;
 
     assert_eq!(jev.calls(), 1, "the batch is a single request");
     let request = &jev.requests()[0];
@@ -59,23 +59,23 @@ async fn three_gates_on_make_one_request_and_distribute_answers() {
         3,
         "three questions in the same request"
     );
-    assert_eq!(request.modelo, "jev-latest");
-    assert_eq!(resultado.call.questions, 3);
-    assert_eq!(resultado.call.tokens, 12);
-    assert!(!resultado.failed());
+    assert_eq!(request.model, "jev-latest");
+    assert_eq!(result.call.questions, 3);
+    assert_eq!(result.call.tokens, 12);
+    assert!(!result.failed());
 
-    assert_eq!(resultado.choice(IdGate::G1), Some(G1_CONTINUE));
-    assert_eq!(resultado.choice(IdGate::G2), Some(G2_PROCESS));
-    assert_eq!(resultado.choice(IdGate::G3), Some(G3_BASE));
+    assert_eq!(result.choice(IdGate::G1), Some(G1_CONTINUE));
+    assert_eq!(result.choice(IdGate::G2), Some(G2_PROCESS));
+    assert_eq!(result.choice(IdGate::G3), Some(G3_BASE));
     assert!(
-        resultado.decision(IdGate::G4).is_none(),
+        result.decision(IdGate::G4).is_none(),
         "G4 disabled does not ask"
     );
     assert!(
-        resultado
+        result
             .decisions
             .iter()
-            .all(|decisao| decisao.origin == DecisionOrigin::Jev)
+            .all(|decision| decision.origin == DecisionOrigin::Jev)
     );
 }
 
@@ -86,9 +86,9 @@ async fn request_carries_conversation_state() {
         G1_CONTINUE,
     )])));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, false, false));
-    evaluator.evaluate(estado(), None).await;
+    evaluator.evaluate(state(), None).await;
 
-    let sent = &jev.requests()[0].estado;
+    let sent = &jev.requests()[0].state;
     assert_eq!(sent["canal"], "cli");
     assert_eq!(
         sent["conversa"]["mensagens"][2]["texto"],
@@ -103,11 +103,11 @@ async fn no_gate_on_sends_no_question() {
     let jev = Arc::new(FakeJev::with_choices(BTreeMap::new()));
     let evaluator = build_engine(Arc::clone(&jev), JevGates::default());
 
-    let resultado = evaluator.evaluate(estado(), None).await;
+    let result = evaluator.evaluate(state(), None).await;
 
     assert_eq!(jev.calls(), 0);
-    assert!(resultado.decisions.is_empty());
-    assert!(!resultado.failed());
+    assert!(result.decisions.is_empty());
+    assert!(!result.failed());
 }
 
 #[tokio::test]
@@ -118,8 +118,8 @@ async fn cache_avoids_repeated_question_in_same_state() {
     )])));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, false, false));
 
-    let first = evaluator.evaluate(estado(), None).await;
-    let second = evaluator.evaluate(estado(), None).await;
+    let first = evaluator.evaluate(state(), None).await;
+    let second = evaluator.evaluate(state(), None).await;
 
     assert_eq!(jev.calls(), 1, "the second time came from the cache");
     assert_eq!(first.choice(IdGate::G1), Some(G1_TRANSFER));
@@ -139,8 +139,8 @@ async fn different_state_does_not_reuse_decision() {
     )])));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, false, false));
 
-    evaluator.evaluate(estado(), None).await;
-    let other = estado().with_messages([JevMessage::from_customer("I want to talk to an agent")]);
+    evaluator.evaluate(state(), None).await;
+    let other = state().with_messages([JevMessage::from_customer("I want to talk to an agent")]);
     evaluator.evaluate(other, None).await;
 
     assert_eq!(jev.calls(), 2);
@@ -150,26 +150,26 @@ async fn different_state_does_not_reuse_decision() {
 async fn jev_failure_sends_all_gates_to_fallback() {
     let jev = Arc::new(FakeJev::failing(JevError::Status {
         code: 503,
-        motivo: "Service Unavailable".to_owned(),
+        reason: "Service Unavailable".to_owned(),
     }));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, true, false, false));
 
-    let resultado = evaluator.evaluate(estado(), None).await;
+    let result = evaluator.evaluate(state(), None).await;
 
-    assert!(resultado.failed());
+    assert!(result.failed());
     assert_eq!(
-        resultado.call.failure.as_deref(),
+        result.call.failure.as_deref(),
         Some("the Jev answered 503 (Service Unavailable)")
     );
-    assert_eq!(resultado.decisions.len(), 2);
+    assert_eq!(result.decisions.len(), 2);
     assert!(
-        resultado
+        result
             .decisions
             .iter()
-            .all(|decisao| decisao.origin == DecisionOrigin::Fallback)
+            .all(|decision| decision.origin == DecisionOrigin::Fallback)
     );
-    assert_eq!(resultado.choice(IdGate::G1), Some(G1_CONTINUE));
-    assert!(resultado.reliable_choice(IdGate::G1).is_none());
+    assert_eq!(result.choice(IdGate::G1), Some(G1_CONTINUE));
+    assert!(result.reliable_choice(IdGate::G1).is_none());
 }
 
 #[tokio::test]
@@ -190,11 +190,11 @@ async fn expired_batch_deadline_falls_back() {
         }),
     );
 
-    let resultado = evaluator.evaluate(estado(), None).await;
+    let result = evaluator.evaluate(state(), None).await;
 
-    assert!(resultado.failed());
+    assert!(result.failed());
     assert!(
-        resultado
+        result
             .call
             .failure
             .as_deref()
@@ -202,7 +202,7 @@ async fn expired_batch_deadline_falls_back() {
             .contains("did not answer")
     );
     assert_eq!(
-        resultado.decision(IdGate::G1).unwrap().origin,
+        result.decision(IdGate::G1).unwrap().origin,
         DecisionOrigin::Fallback
     );
 }
@@ -229,21 +229,21 @@ async fn ambiguous_answer_falls_back_with_reason() {
     }));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, false, false));
 
-    let resultado = evaluator.evaluate(estado(), None).await;
-    let decisao = resultado.decision(IdGate::G1).expect("G1 decision");
+    let result = evaluator.evaluate(state(), None).await;
+    let decision = result.decision(IdGate::G1).expect("G1 decision");
 
-    assert_eq!(decisao.origin, DecisionOrigin::Fallback);
+    assert_eq!(decision.origin, DecisionOrigin::Fallback);
     assert!(
-        decisao
-            .motivo
+        decision
+            .reason
             .as_deref()
             .unwrap_or_default()
             .contains("outside the options"),
         "reason: {:?}",
-        decisao.motivo
+        decision.reason
     );
     assert_eq!(
-        decisao.confidence, 0.9,
+        decision.confidence, 0.9,
         "the Jev confidence is recorded even in the fallback"
     );
 }
@@ -270,18 +270,18 @@ async fn confidence_below_threshold_is_abstention() {
     }));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, false, false));
 
-    let resultado = evaluator.evaluate(estado(), None).await;
-    let decisao = resultado.decision(IdGate::G1).unwrap();
+    let result = evaluator.evaluate(state(), None).await;
+    let decision = result.decision(IdGate::G1).unwrap();
 
-    assert_eq!(decisao.origin, DecisionOrigin::Fallback);
+    assert_eq!(decision.origin, DecisionOrigin::Fallback);
     assert!(
-        decisao
-            .motivo
+        decision
+            .reason
             .as_deref()
             .unwrap_or_default()
             .contains("confidence 0.55")
     );
-    assert_eq!(resultado.choice(IdGate::G1), Some(G1_CONTINUE));
+    assert_eq!(result.choice(IdGate::G1), Some(G1_CONTINUE));
 }
 
 #[tokio::test]
@@ -291,12 +291,12 @@ async fn gate_that_does_not_apply_is_not_asked() {
         G1_TRANSFER,
     )])));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, false, false));
-    let without_handoff = estado().with_handoff(Vec::new(), false);
+    let without_handoff = state().with_handoff(Vec::new(), false);
 
-    let resultado = evaluator.evaluate(without_handoff, None).await;
+    let result = evaluator.evaluate(without_handoff, None).await;
 
     assert_eq!(jev.calls(), 0);
-    assert!(resultado.decisions.is_empty());
+    assert!(result.decisions.is_empty());
 }
 
 #[tokio::test]
@@ -327,9 +327,9 @@ async fn two_gates_in_same_request_is_one_call() {
     ])));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, false, true, false));
 
-    let resultado = evaluator.evaluate(estado(), None).await;
+    let result = evaluator.evaluate(state(), None).await;
 
     assert_eq!(jev.calls(), 1);
     assert_eq!(jev.requests()[0].questions.len(), 2);
-    assert_eq!(resultado.choice(IdGate::G3), Some(G3_NOTHING));
+    assert_eq!(result.choice(IdGate::G3), Some(G3_NOTHING));
 }

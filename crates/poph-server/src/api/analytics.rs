@@ -72,8 +72,8 @@ pub async fn operational_summary(
     state.store.orgs().get(org)?;
     let summary = state.store.analytics().operational_summary(org, from, to)?;
     Ok(Json(OperationalSummaryJson {
-        open_cases: summary.open_fichas,
-        closed_cases: summary.closed_fichas,
+        open_cases: summary.open_cases,
+        closed_cases: summary.closed_cases,
         open_conversations: summary.open_conversations,
         avg_resolution_ms: summary.avg_resolution_ms,
         active_flow_nodes: summary

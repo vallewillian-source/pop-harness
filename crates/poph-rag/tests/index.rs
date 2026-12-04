@@ -50,13 +50,13 @@ impl Embedder for CountingEmbedder {
 struct TempFolder(PathBuf);
 
 impl TempFolder {
-    fn new(nome: &str) -> Self {
+    fn new(name: &str) -> Self {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path = std::env::temp_dir().join(format!(
-            "poph-rag-index-{nome}-{}-{now}",
+            "poph-rag-index-{name}-{}-{now}",
             std::process::id()
         ));
         fs::create_dir_all(&path).expect("create the temporary folder");
@@ -93,12 +93,12 @@ fn open_index(path: &Path, embedder: Arc<dyn Embedder>, budget: usize) -> Index 
     index
 }
 
-fn item(title: &str, texto: &str) -> ItemRag {
+fn item(title: &str, text: &str) -> ItemRag {
     ItemRag {
         id: KnowledgeItemId::generate(),
         title: title.to_owned(),
-        texto: texto.to_owned(),
-        versao: 1,
+        text: text.to_owned(),
+        version: 1,
     }
 }
 
@@ -114,23 +114,23 @@ async fn editing_one_item_reindexes_only_that_item() {
     let folder = TempFolder::new("edit");
     let counted = CountingEmbedder::new();
     let index = open_index(&folder.rag_db(), counted.clone(), 64 * 1024 * 1024);
-    let (org, agente) = (OrgId::generate(), AgentId::generate());
+    let (org, agent) = (OrgId::generate(), AgentId::generate());
 
     let mut items = vec![
         item("Delivery", "We deliver within three business days."),
         item("Warranty", "The warranty is twelve months."),
         item("Payment", "We accept pix and card."),
     ];
-    let first = index.index_agent(org, agente, &items).await.expect("index");
+    let first = index.index_agent(org, agent, &items).await.expect("index");
     assert_eq!(first.new_items, 3);
     assert_eq!(first.generated_embeddings, 3);
     assert_eq!(counted.texts(), 3);
 
-    items[1].texto = "The warranty is now twenty-four months.".to_owned();
-    items[1].versao = 2;
+    items[1].text = "The warranty is now twenty-four months.".to_owned();
+    items[1].version = 2;
     let before = counted.texts();
     let edited = index
-        .index_agent(org, agente, &items)
+        .index_agent(org, agent, &items)
         .await
         .expect("reindex");
     assert_eq!(edited.changed_items, 1);
@@ -144,7 +144,7 @@ async fn editing_one_item_reindexes_only_that_item() {
 
     let before = counted.texts();
     let unchanged = index
-        .index_agent(org, agente, &items)
+        .index_agent(org, agent, &items)
         .await
         .expect("reindex");
     assert_eq!(unchanged.unchanged_items, 3);
@@ -153,7 +153,7 @@ async fn editing_one_item_reindexes_only_that_item() {
     assert_eq!(counted.texts(), before);
 
     let hits = index
-        .search_words(org, agente, "twenty four", 3)
+        .search_words(org, agent, "twenty four", 3)
         .expect("search");
     assert_eq!(hits.first().map(|a| a.chunk.item), Some(items[1].id));
 }
@@ -162,25 +162,25 @@ async fn editing_one_item_reindexes_only_that_item() {
 async fn item_removed_from_list_disappears_from_index() {
     let folder = TempFolder::new("removed");
     let index = open_index(&folder.rag_db(), CountingEmbedder::new(), 64 * 1024 * 1024);
-    let (org, agente) = (OrgId::generate(), AgentId::generate());
+    let (org, agent) = (OrgId::generate(), AgentId::generate());
 
     let mut items = vec![
         item("Hours", "We serve Monday to Friday."),
         item("Shipping", "Free shipping above one hundred reais."),
     ];
-    index.index_agent(org, agente, &items).await.expect("index");
+    index.index_agent(org, agent, &items).await.expect("index");
     let removed = items.remove(1);
 
     let report = index
-        .index_agent(org, agente, &items)
+        .index_agent(org, agent, &items)
         .await
         .expect("reindex");
     assert_eq!(report.removed_items, 1);
-    let chunks = index.list_chunks(org, agente).expect("list");
+    let chunks = index.list_chunks(org, agent).expect("list");
     assert!(chunks.iter().all(|t| t.item != removed.id));
     assert!(
         index
-            .search_words(org, agente, "shipping", 3)
+            .search_words(org, agent, "shipping", 3)
             .expect("search")
             .is_empty(),
         "a removed item cannot appear in the text"
@@ -190,7 +190,7 @@ async fn item_removed_from_list_disappears_from_index() {
 #[tokio::test]
 async fn rebuilding_rag_db_reproduces_chunks_and_search_results() {
     let folder = TempFolder::new("rebuild");
-    let (org, agente) = (OrgId::generate(), AgentId::generate());
+    let (org, agent) = (OrgId::generate(), AgentId::generate());
     let items = vec![
         item("Catalog", &long_text("wooden chairs")),
         item(
@@ -201,14 +201,14 @@ async fn rebuilding_rag_db_reproduces_chunks_and_search_results() {
     ];
 
     let index = open_index(&folder.rag_db(), CountingEmbedder::new(), 64 * 1024 * 1024);
-    index.index_agent(org, agente, &items).await.expect("index");
-    let chunks_before = index.list_chunks(org, agente).expect("list");
+    index.index_agent(org, agent, &items).await.expect("index");
+    let chunks_before = index.list_chunks(org, agent).expect("list");
     let vector_before = index
-        .search_vector(org, agente, "product return", 3)
+        .search_vector(org, agent, "product return", 3)
         .await
         .expect("vector search");
     let words_before = index
-        .search_words(org, agente, "delivery deadline", 5)
+        .search_words(org, agent, "delivery deadline", 5)
         .expect("word search");
     assert!(chunks_before.len() > 3, "long items have several chunks");
     drop(index);
@@ -216,25 +216,25 @@ async fn rebuilding_rag_db_reproduces_chunks_and_search_results() {
     delete_rag_db(&folder.rag_db());
     let rebuilt = open_index(&folder.rag_db(), CountingEmbedder::new(), 64 * 1024 * 1024);
     let report = rebuilt
-        .index_agent(org, agente, &items)
+        .index_agent(org, agent, &items)
         .await
         .expect("reindex");
     assert_eq!(report.new_items, 3);
 
     assert_eq!(
-        rebuilt.list_chunks(org, agente).expect("list"),
+        rebuilt.list_chunks(org, agent).expect("list"),
         chunks_before
     );
     assert_eq!(
         rebuilt
-            .search_vector(org, agente, "product return", 3)
+            .search_vector(org, agent, "product return", 3)
             .await
             .expect("vector search"),
         vector_before
     );
     assert_eq!(
         rebuilt
-            .search_words(org, agente, "delivery deadline", 5)
+            .search_words(org, agent, "delivery deadline", 5)
             .expect("word search"),
         words_before
     );
@@ -251,22 +251,19 @@ async fn idle_agent_is_evicted_at_budget_and_returns_correct_results() {
         AgentId::generate(),
         AgentId::generate(),
     ];
-    for (n, agente) in agents.iter().enumerate() {
+    for (n, agent) in agents.iter().enumerate() {
         let items = vec![
             item("A", &format!("Subject {n} first item.")),
             item("B", &format!("Subject {n} second item.")),
         ];
-        index
-            .index_agent(org, *agente, &items)
-            .await
-            .expect("index");
+        index.index_agent(org, *agent, &items).await.expect("index");
     }
 
     let mut first_hits = Vec::new();
-    for agente in &agents {
+    for agent in &agents {
         first_hits.push(
             index
-                .search_vector(org, *agente, "first item", 2)
+                .search_vector(org, *agent, "first item", 2)
                 .await
                 .expect("search"),
         );
@@ -320,7 +317,7 @@ async fn org_a_cannot_reach_org_b_chunks_even_with_forged_id() {
         .await
         .expect("search");
     assert_eq!(hits.len(), 1);
-    assert!(hits[0].chunk.texto.contains("org A"));
+    assert!(hits[0].chunk.text.contains("org A"));
 }
 
 #[tokio::test]
@@ -331,11 +328,11 @@ async fn same_item_id_in_distinct_orgs_stays_isolated() {
     let agent_a = AgentId::generate();
     let agent_b = AgentId::generate();
     let shared = KnowledgeItemId::generate();
-    let of = |texto: &str| ItemRag {
+    let of = |text: &str| ItemRag {
         id: shared,
         title: "Same".to_owned(),
-        texto: texto.to_owned(),
-        versao: 1,
+        text: text.to_owned(),
+        version: 1,
     };
 
     index
@@ -357,17 +354,17 @@ async fn same_item_id_in_distinct_orgs_stays_isolated() {
         .expect("A revised");
     let from_b = index.list_chunks(org_b, agent_b).expect("list B");
     assert_eq!(from_b.len(), 1);
-    assert_eq!(from_b[0].texto, "text of org B");
+    assert_eq!(from_b[0].text, "text of org B");
 }
 
 #[tokio::test]
 async fn changing_model_clears_rag_db_only_once() {
     let folder = TempFolder::new("model");
-    let (org, agente) = (OrgId::generate(), AgentId::generate());
+    let (org, agent) = (OrgId::generate(), AgentId::generate());
     {
         let index = open_index(&folder.rag_db(), CountingEmbedder::new(), 64 * 1024 * 1024);
         index
-            .index_agent(org, agente, &[item("X", "Some text.")])
+            .index_agent(org, agent, &[item("X", "Some text.")])
             .await
             .expect("index");
     }
@@ -379,7 +376,7 @@ async fn changing_model_clears_rag_db_only_once() {
     )
     .expect("open with another model");
     assert!(report.cleaned_by_divergence);
-    assert!(switched.list_chunks(org, agente).expect("list").is_empty());
+    assert!(switched.list_chunks(org, agent).expect("list").is_empty());
 
     let (_, again) = Index::open(
         &folder.rag_db(),
@@ -397,11 +394,11 @@ async fn changing_model_clears_rag_db_only_once() {
 async fn word_search_ignores_accents_and_case() {
     let folder = TempFolder::new("words");
     let index = open_index(&folder.rag_db(), CountingEmbedder::new(), 64 * 1024 * 1024);
-    let (org, agente) = (OrgId::generate(), AgentId::generate());
+    let (org, agent) = (OrgId::generate(), AgentId::generate());
     index
         .index_agent(
             org,
-            agente,
+            agent,
             &[
                 item("Price", "The CAF\u{E9} price is fixed."),
                 item("Other", "No relation at all."),
@@ -410,19 +407,19 @@ async fn word_search_ignores_accents_and_case() {
         .await
         .expect("index");
 
-    let hits = index.search_words(org, agente, "cafe", 3).expect("search");
+    let hits = index.search_words(org, agent, "cafe", 3).expect("search");
     assert_eq!(hits.len(), 1);
     assert!(hits[0].score > 0.0, "positive relevance for a hit");
     assert!(
         index
-            .search_words(org, agente, "\"price\" OR (\"", 3)
+            .search_words(org, agent, "\"price\" OR (\"", 3)
             .expect("search with symbols")
             .len()
             == 1
     );
     assert!(
         index
-            .search_words(org, agente, "   !!!  ", 3)
+            .search_words(org, agent, "   !!!  ", 3)
             .expect("only symbols")
             .is_empty()
     );
@@ -432,39 +429,39 @@ async fn word_search_ignores_accents_and_case() {
 async fn invalid_inputs_return_clear_errors() {
     let folder = TempFolder::new("invalid");
     let index = open_index(&folder.rag_db(), CountingEmbedder::new(), 64 * 1024 * 1024);
-    let (org, agente) = (OrgId::generate(), AgentId::generate());
+    let (org, agent) = (OrgId::generate(), AgentId::generate());
 
     let duplicate = KnowledgeItemId::generate();
     let two = vec![
         ItemRag {
             id: duplicate,
             title: "a".to_owned(),
-            texto: "x".to_owned(),
-            versao: 1,
+            text: "x".to_owned(),
+            version: 1,
         },
         ItemRag {
             id: duplicate,
             title: "b".to_owned(),
-            texto: "y".to_owned(),
-            versao: 1,
+            text: "y".to_owned(),
+            version: 1,
         },
     ];
-    match index.index_agent(org, agente, &two).await {
-        Err(RagError::Item(mensagem)) => assert!(mensagem.contains("repeated")),
+    match index.index_agent(org, agent, &two).await {
+        Err(RagError::Item(message)) => assert!(message.contains("repeated")),
         other => panic!("expected a repeated item error, got {other:?}"),
     }
 
     assert!(matches!(
-        index.search_vector(org, agente, "something", 0).await,
+        index.search_vector(org, agent, "something", 0).await,
         Err(RagError::Configuration(_))
     ));
     assert!(matches!(
-        index.search_words(org, agente, "something", 0),
+        index.search_words(org, agent, "something", 0),
         Err(RagError::Configuration(_))
     ));
     assert!(
         index
-            .search_vector(org, agente, "   ", 3)
+            .search_vector(org, agent, "   ", 3)
             .await
             .expect("empty query")
             .is_empty()

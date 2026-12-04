@@ -20,8 +20,8 @@ async fn real_call_with_stream_and_tool() {
 
     let config = OpenAiCompatibleConfig {
         url_base,
-        chave: Secret::new(key),
-        modelo: model.clone(),
+        key: Secret::new(key),
+        model: model.clone(),
         timeout: Duration::from_secs(120),
         retries: 0,
         base_wait: Duration::from_secs(1),
@@ -41,14 +41,14 @@ async fn real_call_with_stream_and_tool() {
         OrgId::generate(),
         vec![
             Message::System("You are a direct assistant. Answer in Brazilian Portuguese.".to_owned()),
-            Message::User(vec![Part::Texto(
+            Message::User(vec![Part::Text(
                 "Use the buscar_produto tool with the term 'cockroach pest control' before answering.".to_owned(),
             )]),
         ],
     );
     request.tools = vec![Tool {
-        nome: "buscar_produto".to_owned(),
-        descricao: "Searches a product in the catalogue and returns price and terms".to_owned(),
+        name: "buscar_produto".to_owned(),
+        description: "Searches a product in the catalogue and returns price and terms".to_owned(),
         parameters: json!({
             "type": "object",
             "properties": {"termo": {"type": "string", "description": "product name"}},
@@ -76,10 +76,10 @@ async fn real_call_with_stream_and_tool() {
     let mut finish = None;
     for item in events {
         match item.expect("event without error") {
-            LlmEvent::Texto(_) => text_chunks += 1,
+            LlmEvent::Text(_) => text_chunks += 1,
             LlmEvent::Tool(call) => tool_calls.push(call),
             LlmEvent::Usage(u) => usage = Some(u),
-            LlmEvent::Fim(motivo) => finish = Some(motivo),
+            LlmEvent::End(reason) => finish = Some(reason),
         }
     }
 
@@ -91,11 +91,11 @@ async fn real_call_with_stream_and_tool() {
         tool_calls.len(),
         tool_calls
             .iter()
-            .map(|c| c.nome.as_str())
+            .map(|c| c.name.as_str())
             .collect::<Vec<_>>()
     );
     for call in &tool_calls {
-        println!("tool arguments {}: {}", call.nome, call.arguments);
+        println!("tool arguments {}: {}", call.name, call.arguments);
     }
     println!("usage: {usage:?}");
     println!("finish reason: {finish:?}");

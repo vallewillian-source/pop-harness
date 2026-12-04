@@ -783,7 +783,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                     origin: message_origin(message.origin),
                     meaning: message_direction(message.direction),
                     role: message_role(message.role),
-                    text: &message.texto,
+                    text: &message.text,
                     client_identifier: &data.identifier,
                     id_agent: &data.agent,
                     id_integration: data.integration.as_deref(),
@@ -1170,7 +1170,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
         &self,
         message: &MessageSince,
     ) -> Result<Vec<AttachmentRecord>, StoreError> {
-        if message.origin != Origin::Agente
+        if message.origin != Origin::Agent
             || message.role != Role::User
             || message.direction != Direction::Inbound
         {
@@ -1253,9 +1253,9 @@ impl<D: MatrixTarget> MatrixMirror<D> {
             conversation: send.conversation,
             agent: agent.to_owned(),
             room: room.to_owned(),
-            evento: published.event.clone(),
+            event: published.event.clone(),
             mxc: published.mxc.clone(),
-            nome: asset.name.clone(),
+            name: asset.name.clone(),
             mime: asset.mime.clone(),
             category: if asset.msgtype == asset::MSGTYPE_IMAGE {
                 CategoryAsset::Image
@@ -1332,7 +1332,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
             client_name: loaded_conversation.customer_name.clone(),
             agent,
             agent_name,
-            channel: loaded_conversation.canal.clone(),
+            channel: loaded_conversation.channel.clone(),
             department: loaded_conversation.target_department,
             closed: loaded_conversation.status == ConversationStatus::Closed,
             backfill_cutoff: Some(cutoff),
@@ -1348,7 +1348,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
 
 fn message_origin(origin: Origin) -> MessageOrigin {
     match origin {
-        Origin::Agente => MessageOrigin::Agent,
+        Origin::Agent => MessageOrigin::Agent,
         Origin::Human => MessageOrigin::Human,
         Origin::Device => MessageOrigin::Device,
     }

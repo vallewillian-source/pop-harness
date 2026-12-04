@@ -55,7 +55,7 @@ impl SearchCounted {
                 item: poph_types::KnowledgeItemId::generate(),
                 title: "Prazo de entrega".to_owned(),
                 group: "Store policies".to_owned(),
-                texto: TEXT_CHUNK.to_owned(),
+                text: TEXT_CHUNK.to_owned(),
                 similarity: 0.82,
                 relevance: 0.5,
             }],
@@ -98,8 +98,8 @@ impl ProductSearcher for CatalogEmpty {
         _category: Option<String>,
         _parameters: ProductParameters,
     ) -> FutureProducts<'_> {
-        let vazio: Vec<FoundProduct> = Vec::new();
-        Box::pin(async move { Ok(vazio) })
+        let empty: Vec<FoundProduct> = Vec::new();
+        Box::pin(async move { Ok(empty) })
     }
 }
 
@@ -107,8 +107,8 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
-    conversa: ConversationId,
+    agent: AgentId,
+    conversation: ConversationId,
     lookup: Arc<dyn KnowledgeSearcher>,
     searches: Arc<AtomicU64>,
     metrics: MetricsTurn,
@@ -147,7 +147,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -179,22 +179,22 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 &structured.to_json(),
                 "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
             .expect("writes the instructions");
-        let conversa = store
+        let conversation = store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente,
+                    agent_id: agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -204,8 +204,8 @@ impl Scenario {
             folder,
             store,
             org,
-            agente,
-            conversa,
+            agent,
+            conversation,
             lookup,
             searches,
             metrics: MetricsTurn::own(),
@@ -222,10 +222,10 @@ impl Scenario {
             .create(
                 self.org,
                 NewConversation {
-                    agent_id: self.agente,
+                    agent_id: self.agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -233,24 +233,24 @@ impl Scenario {
             .id
     }
 
-    fn say(&self, texto: &str) -> MessageId {
-        self.say_in(self.conversa, texto)
+    fn say(&self, text: &str) -> MessageId {
+        self.say_in(self.conversation, text)
     }
 
-    fn say_in(&self, conversa: ConversationId, texto: &str) -> MessageId {
+    fn say_in(&self, conversation: ConversationId, text: &str) -> MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: conversa,
+                    conversation_id: conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -291,19 +291,19 @@ impl Scenario {
         (engine, fake)
     }
 
-    async fn turno(&self, engine: &TurnEngine, gatilho: MessageId) -> TurnSummary {
-        self.turn(engine, self.conversa, gatilho).await
+    async fn turn_here(&self, engine: &TurnEngine, trigger: MessageId) -> TurnSummary {
+        self.turn(engine, self.conversation, trigger).await
     }
 
     async fn turn(
         &self,
         engine: &TurnEngine,
-        conversa: ConversationId,
-        gatilho: MessageId,
+        conversation: ConversationId,
+        trigger: MessageId,
     ) -> TurnSummary {
         engine
             .run(
-                TurnInput::new(self.org, conversa, gatilho),
+                TurnInput::new(self.org, conversation, trigger),
                 &mut NoopObserver,
             )
             .await
@@ -317,14 +317,14 @@ impl Drop for Scenario {
     }
 }
 
-fn script_text(texto: &str) -> Script {
+fn script_text(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
+        LlmEvent::Text(text.to_owned()),
         LlmEvent::Usage(Usage {
             input: 100,
-            saida: 10,
+            output: 10,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -347,25 +347,25 @@ fn choices(items: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 fn names_tools(request: &poph_core::llm::Request) -> Vec<String> {
-    request.tools.iter().map(|tool| tool.nome.clone()).collect()
+    request.tools.iter().map(|tool| tool.name.clone()).collect()
 }
 
 fn text_prompt(request: &poph_core::llm::Request) -> String {
     request
         .messages
         .iter()
-        .map(|mensagem| match mensagem {
-            poph_core::llm::Message::System(texto) => texto.clone(),
+        .map(|message| match message {
+            poph_core::llm::Message::System(text) => text.clone(),
             poph_core::llm::Message::User(parts) => parts
                 .iter()
                 .map(|part| match part {
-                    poph_core::llm::Part::Texto(texto) => texto.clone(),
+                    poph_core::llm::Part::Text(text) => text.clone(),
                     _ => String::new(),
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
-            poph_core::llm::Message::Assistant { texto, .. } => texto.clone(),
-            poph_core::llm::Message::Resultado { content, .. } => content.clone(),
+            poph_core::llm::Message::Assistant { text, .. } => text.clone(),
+            poph_core::llm::Message::TransitionOutcome { content, .. } => content.clone(),
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -383,11 +383,11 @@ async fn g3_nothing_discards_search_not_offers_base_nor_catalog() {
         Some(engine_judge(Arc::clone(&jev))),
     );
 
-    let gatilho = scenario.say("oi, bom dia");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("oi, bom dia");
+    let summary = scenario.turn_here(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
-    assert_eq!(summary.texto, "Hi! How are you? How can I help?");
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
+    assert_eq!(summary.text, "Hi! How are you? How can I help?");
     assert_eq!(
         summary.jev.as_ref().and_then(|jev| jev.choice(IdGate::G3)),
         Some(G3_NOTHING)
@@ -414,7 +414,7 @@ async fn g3_nothing_discards_search_not_offers_base_nor_catalog() {
         .turns()
         .list(
             scenario.org,
-            scenario.conversa,
+            scenario.conversation,
             poph_store::Page::with_limit(5),
         )
         .expect("lista os turnos");
@@ -441,20 +441,20 @@ async fn g3_nothing_not_executes_tool_invented_model() {
             Script::Events(vec![
                 LlmEvent::Tool(ToolCall {
                     id: "c1".to_owned(),
-                    nome: "consultar_base".to_owned(),
+                    name: "consultar_base".to_owned(),
                     arguments: serde_json::json!({"consulta": "prazo"}),
                 }),
-                LlmEvent::Fim(FinishReason::ToolCalls),
+                LlmEvent::End(FinishReason::ToolCalls),
             ]),
             script_text("All good here!"),
         ],
         Some(engine_judge(Arc::clone(&jev))),
     );
 
-    let gatilho = scenario.say("ok, obrigado");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("ok, obrigado");
+    let summary = scenario.turn_here(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert_eq!(
         scenario.searches(),
         1,
@@ -471,10 +471,10 @@ async fn g3_base_keeps_search_tools() {
         Some(engine_judge(Arc::clone(&jev))),
     );
 
-    let gatilho = scenario.say("what is the delivery deadline for the countryside?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("what is the delivery deadline for the countryside?");
+    let summary = scenario.turn_here(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     let requests = provider.received();
     assert_eq!(requests.len(), 1);
     assert!(
@@ -491,10 +491,10 @@ async fn g3_disabled_not_changes_behaviour() {
     let scenario = Scenario::new("desligado");
     let (engine, provider) = scenario.engine(vec![script_text("Hello! How can I help?")], None);
 
-    let gatilho = scenario.say("oi");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("oi");
+    let summary = scenario.turn_here(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert!(
         summary.jev.is_none(),
         "with no gate enabled the turn does not consult the Jev"
@@ -515,10 +515,10 @@ async fn g3_without_reply_falls_behaviour_today() {
         Some(engine_judge(Arc::clone(&jev))),
     );
 
-    let gatilho = scenario.say("oi");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("oi");
+    let summary = scenario.turn_here(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     let requests = provider.received();
     assert!(text_prompt(&requests[0]).contains(TEXT_CHUNK));
     let tools = names_tools(&requests[0]);
@@ -551,10 +551,10 @@ async fn g3_confidence_low_falls_behaviour_today() {
         Some(engine_judge(Arc::clone(&jev))),
     );
 
-    let gatilho = scenario.say("oi");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("oi");
+    let summary = scenario.turn_here(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     let requests = provider.received();
     assert!(
         text_prompt(&requests[0]).contains(TEXT_CHUNK),
@@ -567,17 +567,17 @@ async fn g3_judge_out_ar_falls_behaviour_today() {
     let scenario = Scenario::new("fora");
     let jev = Arc::new(FakeJev::failing(JevError::Status {
         code: 503,
-        motivo: "Service Unavailable".to_owned(),
+        reason: "Service Unavailable".to_owned(),
     }));
     let (engine, provider) = scenario.engine(
         vec![script_text("Hello! How can I help?")],
         Some(engine_judge(Arc::clone(&jev))),
     );
 
-    let gatilho = scenario.say("oi");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("oi");
+    let summary = scenario.turn_here(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     let requests = provider.received();
     assert!(text_prompt(&requests[0]).contains(TEXT_CHUNK));
     let tools = names_tools(&requests[0]);
@@ -600,11 +600,11 @@ async fn g3_nothing_abandons_search_progress() {
         vec![script_text("Hi! How can I help?")],
         Some(engine_judge(Arc::clone(&judge_nothing))),
     );
-    let gatilho = scenario.say("oi, bom dia");
+    let trigger = scenario.say("oi, bom dia");
     let beginning = Instant::now();
-    let summary = scenario.turno(&engine, gatilho).await;
+    let summary = scenario.turn_here(&engine, trigger).await;
     let with_nothing = beginning.elapsed();
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert!(
         with_nothing < Duration::from_millis(250),
         "with the G3 on nothing the turn cannot wait for the search: it took {with_nothing:?}"
@@ -620,11 +620,11 @@ async fn g3_nothing_abandons_search_progress() {
         vec![script_text("The deadline is up to 8 business days.")],
         Some(engine_judge(Arc::clone(&jev_base))),
     );
-    let gatilho = scenario_base.say("what is the delivery deadline?");
+    let trigger = scenario_base.say("what is the delivery deadline?");
     let beginning = Instant::now();
-    let summary = scenario_base.turno(&engine, gatilho).await;
+    let summary = scenario_base.turn_here(&engine, trigger).await;
     let with_base = beginning.elapsed();
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert!(
         with_base >= Duration::from_millis(300),
         "with the G3 on base the search is awaited: it took {with_base:?}"
@@ -641,14 +641,14 @@ async fn g3_nothing_with_transfer_not_breaks_turn() {
     let current = scenario
         .store
         .agents()
-        .get(scenario.org, scenario.agente)
+        .get(scenario.org, scenario.agent)
         .expect("reads the agent");
     scenario
         .store
         .agents()
         .update(
             scenario.org,
-            scenario.agente,
+            scenario.agent,
             current.version,
             poph_store::AgentChange {
                 handoff_active: Some(true),
@@ -672,9 +672,9 @@ async fn g3_nothing_with_transfer_not_breaks_turn() {
         Some(engine_judge),
     );
 
-    let gatilho = scenario.say("I want to speak to a real person");
+    let trigger = scenario.say("I want to speak to a real person");
     let beginning = Instant::now();
-    let summary = scenario.turno(&engine, gatilho).await;
+    let summary = scenario.turn_here(&engine, trigger).await;
     let elapsed = beginning.elapsed();
 
     assert!(
@@ -710,7 +710,7 @@ impl KnowledgeSearcher for SearchRealistic {
 }
 
 fn chunks_realistic() -> Vec<RecoveredPassage> {
-    let texto =
+    let text =
         "Store policy: the delivery deadline for the countryside is up to 8 business days after \
 payment confirmation, and shipping is free above R$ 199.00. "
             .repeat(11);
@@ -719,7 +719,7 @@ payment confirmation, and shipping is free above R$ 199.00. "
             item: poph_types::KnowledgeItemId::generate(),
             title: format!("Policy item {}", index + 1),
             group: "Store policies".to_owned(),
-            texto: texto.clone(),
+            text: text.clone(),
             similarity: 0.8 - (index as f32) * 0.05,
             relevance: 0.5,
         })
@@ -730,9 +730,9 @@ payment confirmation, and shipping is free above R$ 199.00. "
 #[ignore = "HR-31 measurement: run with --ignored --nocapture"]
 async fn measurement_tokens_latency_g3() {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/jev/g3.jsonl");
-    let texto = std::fs::read_to_string(&file).expect("reads the g3.jsonl set");
+    let text = std::fs::read_to_string(&file).expect("reads the g3.jsonl set");
     let mut messages: Vec<String> = Vec::new();
-    for line in texto.lines() {
+    for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -752,7 +752,7 @@ async fn measurement_tokens_latency_g3() {
     let passages = chunks_realistic();
     let size_base: usize = passages
         .iter()
-        .map(|passage| passage.texto.chars().count())
+        .map(|passage| passage.text.chars().count())
         .sum();
 
     let mut total_without = 0usize;
@@ -762,7 +762,7 @@ async fn measurement_tokens_latency_g3() {
     let mut tools_without = 0usize;
     let mut tools_with = 0usize;
 
-    for mensagem in &messages {
+    for message in &messages {
         let scenario = Scenario::with_search(
             "measurement-without",
             Arc::new(SearchRealistic {
@@ -771,12 +771,12 @@ async fn measurement_tokens_latency_g3() {
             Arc::new(AtomicU64::new(0)),
         );
         let (engine, provider) = scenario.engine(vec![script_text("Hi! How can I help?")], None);
-        let conversa = scenario.new_conversation();
-        let gatilho = scenario.say_in(conversa, mensagem);
+        let conversation = scenario.new_conversation();
+        let trigger = scenario.say_in(conversation, message);
         let beginning = Instant::now();
-        let summary = scenario.turn(&engine, conversa, gatilho).await;
+        let summary = scenario.turn(&engine, conversation, trigger).await;
         duration_without += beginning.elapsed().as_micros();
-        assert_eq!(summary.estado, poph_store::TurnState::Completed);
+        assert_eq!(summary.state, poph_store::TurnState::Completed);
         let request = provider.received().remove(0);
         total_without += text_prompt(&request).chars().count();
         tools_without += request.tools.len();
@@ -796,12 +796,12 @@ async fn measurement_tokens_latency_g3() {
             vec![script_text("Hi! How can I help?")],
             Some(engine_judge(Arc::clone(&jev))),
         );
-        let conversa = scenario.new_conversation();
-        let gatilho = scenario.say_in(conversa, mensagem);
+        let conversation = scenario.new_conversation();
+        let trigger = scenario.say_in(conversation, message);
         let beginning = Instant::now();
-        let summary = scenario.turn(&engine, conversa, gatilho).await;
+        let summary = scenario.turn(&engine, conversation, trigger).await;
         duration_with += beginning.elapsed().as_micros();
-        assert_eq!(summary.estado, poph_store::TurnState::Completed);
+        assert_eq!(summary.state, poph_store::TurnState::Completed);
         let request = provider.received().remove(0);
         total_with += text_prompt(&request).chars().count();
         tools_with += request.tools.len();
@@ -852,10 +852,10 @@ async fn default_installation_enables_g3_without_configure_agent() {
     let (engine, provider) =
         scenario.engine(vec![script_text("Hi! How can I help?")], Some(evaluator));
 
-    let gatilho = scenario.say("oi, bom dia");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("oi, bom dia");
+    let summary = scenario.turn_here(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert_eq!(
         summary.jev.as_ref().and_then(|jev| jev.choice(IdGate::G3)),
         Some(G3_NOTHING),
@@ -878,14 +878,14 @@ async fn agent_disables_g3_return_behaviour_today() {
     let current = scenario
         .store
         .agents()
-        .get(scenario.org, scenario.agente)
+        .get(scenario.org, scenario.agent)
         .expect("reads the agent");
     scenario
         .store
         .agents()
         .update(
             scenario.org,
-            scenario.agente,
+            scenario.agent,
             current.version,
             poph_store::AgentChange {
                 jev_json: Some(r#"{"g3": false}"#.to_owned()),
@@ -903,10 +903,10 @@ async fn agent_disables_g3_return_behaviour_today() {
     let (engine, provider) =
         scenario.engine(vec![script_text("Hello! How can I help?")], Some(evaluator));
 
-    let gatilho = scenario.say("oi");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("oi");
+    let summary = scenario.turn_here(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert!(
         summary
             .jev
@@ -926,14 +926,14 @@ async fn agent_with_active_false_not_query_judge_nor_g3() {
     let current = scenario
         .store
         .agents()
-        .get(scenario.org, scenario.agente)
+        .get(scenario.org, scenario.agent)
         .expect("reads the agent");
     scenario
         .store
         .agents()
         .update(
             scenario.org,
-            scenario.agente,
+            scenario.agent,
             current.version,
             poph_store::AgentChange {
                 jev_json: Some(r#"{"ativo": false}"#.to_owned()),
@@ -951,8 +951,8 @@ async fn agent_with_active_false_not_query_judge_nor_g3() {
     let (engine, provider) =
         scenario.engine(vec![script_text("Hello! How can I help?")], Some(evaluator));
 
-    let gatilho = scenario.say("oi");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("oi");
+    let summary = scenario.turn_here(&engine, trigger).await;
 
     assert!(
         summary

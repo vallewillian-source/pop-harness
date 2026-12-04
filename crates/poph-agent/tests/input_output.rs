@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use poph_agent::actors::{ActorOptions, Actors, BoxFuture, Processor, Task};
 use poph_agent::entry_output::{
-    Backoff, FlowOptions, Fluxo, InputEvent, OutputTransport, ReceivedMessage, SendFailure,
+    Backoff, Flow, FlowOptions, InputEvent, OutputTransport, ReceivedMessage, SendFailure,
     SendFuture,
 };
 use poph_agent::metrics::MetricsMemory;
@@ -20,8 +20,8 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    integracao: IntegrationId,
-    conversa: ConversationId,
+    integration: IntegrationId,
+    conversation: ConversationId,
 }
 
 impl Scenario {
@@ -42,7 +42,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -53,15 +53,15 @@ impl Scenario {
                 },
             )
             .expect("cria o agente");
-        let conversa = store
+        let conversation = store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente.id,
+                    agent_id: agent.id,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -70,8 +70,8 @@ impl Scenario {
             folder,
             store,
             org,
-            integracao: IntegrationId::generate(),
-            conversa: conversa.id,
+            integration: IntegrationId::generate(),
+            conversation: conversation.id,
         }
     }
 
@@ -82,10 +82,10 @@ impl Scenario {
         );
     }
 
-    fn evento(&self, mensagem: MessageId) -> String {
+    fn event(&self, message: MessageId) -> String {
         InputEvent {
-            conversa: self.conversa,
-            mensagem,
+            conversation: self.conversation,
+            message,
         }
         .for_json()
         .expect("serializa o evento")
@@ -99,17 +99,17 @@ impl Drop for Scenario {
 }
 
 struct ProcessorTest {
-    registration: Arc<Registro>,
-    fluxo: Arc<OnceLock<Fluxo>>,
+    registration: Arc<Record>,
+    flow: Arc<OnceLock<Flow>>,
 }
 
 #[derive(Default)]
-struct Registro {
+struct Record {
     arrived: Mutex<Vec<Task>>,
     wait: Duration,
 }
 
-impl Registro {
+impl Record {
     fn quantity(&self) -> usize {
         self.arrived.lock().expect("without poison").len()
     }
@@ -118,7 +118,7 @@ impl Registro {
 impl Processor for ProcessorTest {
     fn process(&self, task: Task) -> BoxFuture {
         let registration = Arc::clone(&self.registration);
-        let fluxo = Arc::clone(&self.fluxo);
+        let flow = Arc::clone(&self.flow);
         Box::pin(async move {
             if !registration.wait.is_zero() {
                 tokio::time::sleep(registration.wait).await;
@@ -128,8 +128,8 @@ impl Processor for ProcessorTest {
                 .lock()
                 .expect("without poison")
                 .push(task);
-            if let (Some(entry), Some(fluxo)) = (task.entry, fluxo.get()) {
-                fluxo.concluir_entry(task.org, entry, None)?;
+            if let (Some(entry), Some(flow)) = (task.entry, flow.get()) {
+                flow.concluir_entry(task.org, entry, None)?;
             }
             Ok(())
         })
@@ -149,23 +149,23 @@ fn build_flow(
     options: FlowOptions,
     options_actors: ActorOptions,
     wait: Duration,
-) -> (Fluxo, Actors, Arc<Registro>) {
-    let registration = Arc::new(Registro {
+) -> (Flow, Actors, Arc<Record>) {
+    let registration = Arc::new(Record {
         arrived: Mutex::new(Vec::new()),
         wait,
     });
-    let flow_stored: Arc<OnceLock<Fluxo>> = Arc::new(OnceLock::new());
+    let flow_stored: Arc<OnceLock<Flow>> = Arc::new(OnceLock::new());
     let actors = Actors::new(
         Arc::new(ProcessorTest {
             registration: Arc::clone(&registration),
-            fluxo: Arc::clone(&flow_stored),
+            flow: Arc::clone(&flow_stored),
         }),
         options_actors,
         MetricsMemory::own(),
     );
-    let fluxo = Fluxo::new(Arc::clone(&scenario.store), actors.clone(), options);
-    let _ = flow_stored.set(fluxo.clone());
-    (fluxo, actors, registration)
+    let flow = Flow::new(Arc::clone(&scenario.store), actors.clone(), options);
+    let _ = flow_stored.set(flow.clone());
+    (flow, actors, registration)
 }
 
 fn options_fast() -> FlowOptions {
@@ -239,37 +239,37 @@ impl OutputTransport for TransportTest {
     }
 }
 
-fn enqueue_text(fluxo: &Fluxo, scenario: &Scenario, turno: TurnId, seq: u32) -> OutboxItem {
-    let (_new, item) = fluxo
+fn enqueue_text(flow: &Flow, scenario: &Scenario, turn: TurnId, seq: u32) -> OutboxItem {
+    let (_new, item) = flow
         .enqueue_output(
             scenario.org,
             NewOutboxItem {
-                conversation_id: scenario.conversa,
-                turn_id: turno,
+                conversation_id: scenario.conversation,
+                turn_id: turn,
                 seq,
-                tipo: "text".to_owned(),
-                content_json: format!("{{\"texto\":\"resposta {seq}\"}}"),
+                kind: "text".to_owned(),
+                content_json: format!("{{\"text\":\"resposta {seq}\"}}"),
             },
         )
         .expect("enqueues the output");
     item
 }
 
-fn write_message(scenario: &Scenario, turno: Option<TurnId>) -> MessageId {
+fn write_message(scenario: &Scenario, turn: Option<TurnId>) -> MessageId {
     scenario
         .store
         .messages()
         .write(
             scenario.org,
             NewMessage {
-                conversation_id: scenario.conversa,
+                conversation_id: scenario.conversation,
                 direction: Direction::Inbound,
                 role: Role::User,
-                texto: "oi".to_owned(),
+                text: "oi".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
-                turn_id: turno,
-                origin: poph_store::Origin::Agente,
+                turn_id: turn,
+                origin: poph_store::Origin::Agent,
                 author_name: None,
             },
         )
@@ -280,18 +280,18 @@ fn write_message(scenario: &Scenario, turno: Option<TurnId>) -> MessageId {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn same_message_delivered_two_times_processed_once() {
     let scenario = Scenario::new("duplicada");
-    let (fluxo, actors, registration) =
+    let (flow, actors, registration) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
-    let mensagem = write_message(&scenario, None);
+    let message = write_message(&scenario, None);
 
-    let first = fluxo
+    let first = flow
         .receive_message(
             scenario.org,
             ReceivedMessage {
-                integration_id: scenario.integracao,
-                id_externo: "wamid-1".to_owned(),
-                conversa: scenario.conversa,
-                texto: "oi".to_owned(),
+                integration_id: scenario.integration,
+                external_id: "wamid-1".to_owned(),
+                conversation: scenario.conversation,
+                text: "oi".to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
@@ -302,14 +302,14 @@ async fn same_message_delivered_two_times_processed_once() {
         "the first delivery is new"
     );
 
-    let second_one = fluxo
+    let second_one = flow
         .receive_message(
             scenario.org,
             ReceivedMessage {
-                integration_id: scenario.integracao,
-                id_externo: "wamid-1".to_owned(),
-                conversa: scenario.conversa,
-                texto: "oi".to_owned(),
+                integration_id: scenario.integration,
+                external_id: "wamid-1".to_owned(),
+                conversation: scenario.conversation,
+                text: "oi".to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
@@ -324,39 +324,38 @@ async fn same_message_delivered_two_times_processed_once() {
         "both deliveries point to the same inbox item"
     );
     assert_eq!(
-        second_one.mensagem.id, first.mensagem.id,
+        second_one.message.id, first.message.id,
         "and to the same message"
     );
 
-    let raw = fluxo
+    let raw = flow
         .receive(
             scenario.org,
             NewInboxItem {
-                integration_id: scenario.integracao,
+                integration_id: scenario.integration,
                 external_id: "wamid-1".to_owned(),
-                event_json: scenario.evento(mensagem),
+                event_json: scenario.event(message),
             },
         )
         .expect("entrega crua");
     assert_eq!(raw, poph_store::Received::Duplicate);
 
     for _ in 0..3 {
-        fluxo.dispatch(scenario.org).expect("despacha");
+        flow.dispatch(scenario.org).expect("despacha");
         assert!(actors.wait_queues_empty(Duration::from_secs(5)).await);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
     assert_eq!(registration.quantity(), 1, "a single processing");
     assert_eq!(
-        fluxo
-            .statistics(scenario.org)
+        flow.statistics(scenario.org)
             .expect("statistics")
             .entry_pending,
         0,
         "the item left the queue after being finished"
     );
     assert_eq!(
-        fluxo.metrics().entries_duplicated.value(),
+        flow.metrics().entries_duplicated.value(),
         2,
         "both redeliveries count as duplicated"
     );
@@ -376,11 +375,11 @@ fn child_records_entry_locks() {
         .expect("org")
         .parse()
         .expect("valid org");
-    let conversa: ConversationId = std::env::var("POPH_HR12_CONVERSATION")
+    let conversation: ConversationId = std::env::var("POPH_HR12_CONVERSATION")
         .expect("conversa")
         .parse()
         .expect("valid conversation");
-    let integracao: IntegrationId = std::env::var("POPH_HR12_INTEGRATION")
+    let integration: IntegrationId = std::env::var("POPH_HR12_INTEGRATION")
         .expect("integration")
         .parse()
         .expect("valid integration");
@@ -389,15 +388,15 @@ fn child_records_entry_locks() {
         Store::open_at(&folder.join("harness.db"), &folder.join("rag.db")).expect("abre o banco"),
     );
     let actors = Actors::new(Arc::new(NoProcess), options_actors(8), MetricsMemory::own());
-    let fluxo = Fluxo::new(store, actors, options_fast());
-    let stored = fluxo
+    let flow = Flow::new(store, actors, options_fast());
+    let stored = flow
         .receive_message(
             org,
             ReceivedMessage {
-                integration_id: integracao,
-                id_externo: "wamid-sigkill".to_owned(),
-                conversa,
-                texto: "message that cannot be lost".to_owned(),
+                integration_id: integration,
+                external_id: "wamid-sigkill".to_owned(),
+                conversation,
+                text: "message that cannot be lost".to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
@@ -413,8 +412,8 @@ fn child_records_entry_locks() {
 fn sigkill_between_write_process_not_loses_message() {
     let mut scenario = Scenario::new("sigkill-entrada");
     let org = scenario.org;
-    let conversa = scenario.conversa;
-    let integracao = scenario.integracao;
+    let conversation = scenario.conversation;
+    let integration = scenario.integration;
     let folder = scenario.folder.clone();
     let marker = folder.join("marcador-entrada");
     scenario.store = Arc::new(
@@ -432,8 +431,8 @@ fn sigkill_between_write_process_not_loses_message() {
         .env("POPH_HR12_FOLDER", &folder)
         .env("POPH_HR12_MARKER", &marker)
         .env("POPH_HR12_ORG", org.to_string())
-        .env("POPH_HR12_CONVERSATION", conversa.to_string())
-        .env("POPH_HR12_INTEGRATION", integracao.to_string())
+        .env("POPH_HR12_CONVERSATION", conversation.to_string())
+        .env("POPH_HR12_INTEGRATION", integration.to_string())
         .spawn()
         .expect("inicia o filho");
 
@@ -453,12 +452,12 @@ fn sigkill_between_write_process_not_loses_message() {
         .enable_all()
         .build()
         .expect("runtime");
-    let (fluxo, actors, registration) =
+    let (flow, actors, registration) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
     let transport = TransportTest::new();
     let resumed = runtime
         .block_on(async {
-            let resumed = fluxo.retomar(transport.as_ref()).await?;
+            let resumed = flow.retomar(transport.as_ref()).await?;
             assert!(actors.wait_queues_empty(Duration::from_secs(10)).await);
             Ok::<_, poph_agent::AgentError>(resumed)
         })
@@ -481,12 +480,12 @@ fn sigkill_between_write_process_not_loses_message() {
     let messages = scenario
         .store
         .messages()
-        .list(org, conversa, poph_store::Page::with_limit(10))
+        .list(org, conversation, poph_store::Page::with_limit(10))
         .expect("lista mensagens");
     assert!(
         messages
             .iter()
-            .any(|mensagem| mensagem.texto == "message that cannot be lost"),
+            .any(|message| message.text == "message that cannot be lost"),
         "the message written in the same transaction is still there"
     );
 }
@@ -505,11 +504,11 @@ fn child_stays_sending_locks() {
         .expect("org")
         .parse()
         .expect("org");
-    let conversa: ConversationId = std::env::var("POPH_HR12_CONVERSATION")
+    let conversation: ConversationId = std::env::var("POPH_HR12_CONVERSATION")
         .expect("conversa")
         .parse()
         .expect("conversa");
-    let turno: TurnId = std::env::var("POPH_HR12_TURN")
+    let turn: TurnId = std::env::var("POPH_HR12_TURN")
         .expect("turno")
         .parse()
         .expect("turno");
@@ -521,11 +520,11 @@ fn child_stays_sending_locks() {
         .enqueue(
             org,
             NewOutboxItem {
-                conversation_id: conversa,
-                turn_id: turno,
+                conversation_id: conversation,
+                turn_id: turn,
                 seq: 0,
-                tipo: "text".to_owned(),
-                content_json: "{\"texto\":\"resposta\"}".to_owned(),
+                kind: "text".to_owned(),
+                content_json: "{\"text\":\"resposta\"}".to_owned(),
             },
         )
         .expect("enfileira");
@@ -542,8 +541,8 @@ fn child_stays_sending_locks() {
 fn sigkill_between_sending_sent_resends_once() {
     let mut scenario = Scenario::new("sigkill-saida");
     let org = scenario.org;
-    let conversa = scenario.conversa;
-    let turno = TurnId::generate();
+    let conversation = scenario.conversation;
+    let turn = TurnId::generate();
     let folder = scenario.folder.clone();
     let marker = folder.join("marcador-saida");
     scenario.store = Arc::new(
@@ -561,8 +560,8 @@ fn sigkill_between_sending_sent_resends_once() {
         .env("POPH_HR12_FOLDER", &folder)
         .env("POPH_HR12_MARKER", &marker)
         .env("POPH_HR12_ORG", org.to_string())
-        .env("POPH_HR12_CONVERSATION", conversa.to_string())
-        .env("POPH_HR12_TURN", turno.to_string())
+        .env("POPH_HR12_CONVERSATION", conversation.to_string())
+        .env("POPH_HR12_TURN", turn.to_string())
         .spawn()
         .expect("inicia o filho");
 
@@ -584,17 +583,17 @@ fn sigkill_between_sending_sent_resends_once() {
         .enable_all()
         .build()
         .expect("runtime");
-    let (fluxo, actors, _record) =
+    let (flow, actors, _record) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
     let transport = TransportTest::new();
     let resumed = runtime
-        .block_on(fluxo.retomar(transport.as_ref()))
+        .block_on(flow.retomar(transport.as_ref()))
         .expect("retomada");
 
     assert_eq!(resumed.resends, 1, "um item estava em sending");
     assert_eq!(transport.sends(), 1, "resent exactly once");
     assert_eq!(
-        fluxo.metrics().resends_resumption.value(),
+        flow.metrics().resends_resumption.value(),
         1,
         "the resend metric counts the resumption"
     );
@@ -612,7 +611,7 @@ fn sigkill_between_sending_sent_resends_once() {
     assert_eq!(items, 1, "and the item ended as sent");
 
     let second_one = runtime
-        .block_on(fluxo.retomar(transport.as_ref()))
+        .block_on(flow.retomar(transport.as_ref()))
         .expect("segunda retomada");
     assert_eq!(second_one.resends, 0);
     assert_eq!(transport.sends(), 1, "nada duplicado na segunda subida");
@@ -622,7 +621,7 @@ fn sigkill_between_sending_sent_resends_once() {
 #[tokio::test]
 async fn failure_repeated_goes_for_failed_with_reason_counter() {
     let scenario = Scenario::new("falha-repetida");
-    let (fluxo, _actors, _record) = build_flow(
+    let (flow, _actors, _record) = build_flow(
         &scenario,
         FlowOptions {
             max_attempts: 3,
@@ -632,11 +631,10 @@ async fn failure_repeated_goes_for_failed_with_reason_counter() {
         Duration::ZERO,
     );
     let transport = TransportTest::with_failure(SendFailure::transient("net::ERR_CONNECTION"));
-    let item = enqueue_text(&fluxo, &scenario, TurnId::generate(), 0);
+    let item = enqueue_text(&flow, &scenario, TurnId::generate(), 0);
 
     for _ in 0..4 {
-        fluxo
-            .send_pending(scenario.org, transport.as_ref())
+        flow.send_pending(scenario.org, transport.as_ref())
             .await
             .expect("envia");
     }
@@ -649,29 +647,27 @@ async fn failure_repeated_goes_for_failed_with_reason_counter() {
     assert_eq!(stored.state, OutboxState::Failed);
     assert_eq!(stored.attempts, 3, "three real attempts before giving up");
     assert_eq!(
-        stored.ultimo_erro.as_deref(),
+        stored.last_error.as_deref(),
         Some("send attempts exhausted"),
         "the reason is readable in the database"
     );
     assert_eq!(transport.sends(), 3, "did not try after exhausting");
-    assert_eq!(fluxo.metrics().outputs_transient.value(), 3);
-    assert_eq!(fluxo.metrics().outputs_exhausted.value(), 1);
+    assert_eq!(flow.metrics().outputs_transient.value(), 3);
+    assert_eq!(flow.metrics().outputs_exhausted.value(), 1);
 }
 
 #[tokio::test]
 async fn failure_definitive_not_retries() {
     let scenario = Scenario::new("falha-definitiva");
-    let (fluxo, _actors, _record) =
+    let (flow, _actors, _record) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
     let transport = TransportTest::with_failure(SendFailure::definitive("invalid recipient"));
-    let item = enqueue_text(&fluxo, &scenario, TurnId::generate(), 0);
+    let item = enqueue_text(&flow, &scenario, TurnId::generate(), 0);
 
-    fluxo
-        .send_pending(scenario.org, transport.as_ref())
+    flow.send_pending(scenario.org, transport.as_ref())
         .await
         .expect("envia");
-    fluxo
-        .send_pending(scenario.org, transport.as_ref())
+    flow.send_pending(scenario.org, transport.as_ref())
         .await
         .expect("envia de novo");
 
@@ -681,28 +677,28 @@ async fn failure_definitive_not_retries() {
         .get(scenario.org, item.id)
         .expect("busca");
     assert_eq!(stored.state, OutboxState::Failed);
-    assert_eq!(stored.ultimo_erro.as_deref(), Some("invalid recipient"));
+    assert_eq!(stored.last_error.as_deref(), Some("invalid recipient"));
     assert_eq!(stored.attempts, 1, "a definitive error does not repeat");
     assert_eq!(transport.sends(), 1);
-    assert_eq!(fluxo.metrics().outputs_definitive.value(), 1);
+    assert_eq!(flow.metrics().outputs_definitive.value(), 1);
 }
 
 #[tokio::test]
 async fn output_idempotent_by_turn_sequence() {
     let scenario = Scenario::new("saida-idempotente");
-    let (fluxo, _actors, _record) =
+    let (flow, _actors, _record) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
-    let turno = TurnId::generate();
-    let first = enqueue_text(&fluxo, &scenario, turno, 0);
-    let (_new, second_one) = fluxo
+    let turn = TurnId::generate();
+    let first = enqueue_text(&flow, &scenario, turn, 0);
+    let (_new, second_one) = flow
         .enqueue_output(
             scenario.org,
             NewOutboxItem {
-                conversation_id: scenario.conversa,
-                turn_id: turno,
+                conversation_id: scenario.conversation,
+                turn_id: turn,
                 seq: 0,
-                tipo: "text".to_owned(),
-                content_json: "{\"texto\":\"other\"}".to_owned(),
+                kind: "text".to_owned(),
+                content_json: "{\"text\":\"other\"}".to_owned(),
             },
         )
         .expect("enfileira de novo");
@@ -711,7 +707,7 @@ async fn output_idempotent_by_turn_sequence() {
         "the same key does not duplicate the row"
     );
     assert_eq!(
-        second_one.content_json, "{\"texto\":\"resposta 0\"}",
+        second_one.content_json, "{\"text\":\"resposta 0\"}",
         "the original content is preserved"
     );
 }
@@ -743,7 +739,7 @@ async fn item_backoff_not_resent_before_hour() {
     let scenario = Scenario::new("backoff-virtual");
     let clock = Arc::new(Mutex::new(Instant::now()));
     let clock_for_flow = Arc::clone(&clock);
-    let (fluxo, _actors, _record) = build_flow(
+    let (flow, _actors, _record) = build_flow(
         &scenario,
         FlowOptions {
             backoff: Backoff {
@@ -756,21 +752,21 @@ async fn item_backoff_not_resent_before_hour() {
         options_actors(8),
         Duration::ZERO,
     );
-    fluxo.with_clock(Arc::new(move || {
+    flow.with_clock(Arc::new(move || {
         *clock_for_flow.lock().expect("without poison")
     }));
 
     let transport = TransportTest::with_failure(SendFailure::transient("429"));
-    enqueue_text(&fluxo, &scenario, TurnId::generate(), 0);
+    enqueue_text(&flow, &scenario, TurnId::generate(), 0);
 
-    let first = fluxo
+    let first = flow
         .send_pending(scenario.org, transport.as_ref())
         .await
         .expect("envia");
     assert_eq!(first.failed, 1);
     assert_eq!(transport.sends(), 1);
 
-    let deferred = fluxo
+    let deferred = flow
         .send_pending(scenario.org, transport.as_ref())
         .await
         .expect("envia");
@@ -778,7 +774,7 @@ async fn item_backoff_not_resent_before_hour() {
     assert_eq!(transport.sends(), 1, "did not call the channel again");
 
     *clock.lock().expect("without poison") += Duration::from_secs(2);
-    let second = fluxo
+    let second = flow
         .send_pending(scenario.org, transport.as_ref())
         .await
         .expect("envia");
@@ -786,7 +782,7 @@ async fn item_backoff_not_resent_before_hour() {
     assert_eq!(transport.sends(), 2, "repetiu depois da espera");
 
     *clock.lock().expect("without poison") += Duration::from_secs(3);
-    let ainda = fluxo
+    let ainda = flow
         .send_pending(scenario.org, transport.as_ref())
         .await
         .expect("envia");
@@ -807,22 +803,22 @@ async fn boxes_not_cross_org() {
         })
         .expect("creates the other org")
         .id;
-    let (fluxo, _actors, _record) =
+    let (flow, _actors, _record) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
 
-    let incoming = fluxo
+    let incoming = flow
         .receive_message(
             scenario.org,
             ReceivedMessage {
-                integration_id: scenario.integracao,
-                id_externo: "wamid-org-a".to_owned(),
-                conversa: scenario.conversa,
-                texto: "da org A".to_owned(),
+                integration_id: scenario.integration,
+                external_id: "wamid-org-a".to_owned(),
+                conversation: scenario.conversation,
+                text: "da org A".to_owned(),
                 attachments_json: "[]".to_owned(),
             },
         )
         .expect("grava na org A");
-    let saida = enqueue_text(&fluxo, &scenario, TurnId::generate(), 0);
+    let output = enqueue_text(&flow, &scenario, TurnId::generate(), 0);
 
     assert_eq!(
         scenario.store.inbox().count_pending(other).expect("conta"),
@@ -850,7 +846,7 @@ async fn boxes_not_cross_org() {
             .is_empty()
     );
     assert!(
-        scenario.store.outbox().get(other, saida.id).is_err(),
+        scenario.store.outbox().get(other, output.id).is_err(),
         "getting the output of org A with org B fails"
     );
     assert!(
@@ -862,14 +858,18 @@ async fn boxes_not_cross_org() {
             == 0
     );
     assert!(
-        scenario.store.outbox().start_send(other, saida.id).is_err(),
+        scenario
+            .store
+            .outbox()
+            .start_send(other, output.id)
+            .is_err(),
         "the output state of another org cannot be touched"
     );
     assert_eq!(
         scenario
             .store
             .outbox()
-            .get(scenario.org, saida.id)
+            .get(scenario.org, output.id)
             .expect("na org certa, existe")
             .state,
         OutboxState::Pending,
@@ -880,7 +880,7 @@ async fn boxes_not_cross_org() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn queue_full_postpones_not_loses_event() {
     let scenario = Scenario::new("fila-cheia");
-    let (fluxo, actors, registration) = build_flow(
+    let (flow, actors, registration) = build_flow(
         &scenario,
         options_fast(),
         options_actors(1),
@@ -889,14 +889,14 @@ async fn queue_full_postpones_not_loses_event() {
 
     let mut items = HashMap::new();
     for index in 0..3 {
-        let incoming = fluxo
+        let incoming = flow
             .receive_message(
                 scenario.org,
                 ReceivedMessage {
-                    integration_id: scenario.integracao,
-                    id_externo: format!("wamid-fila-{index}"),
-                    conversa: scenario.conversa,
-                    texto: format!("mensagem {index}"),
+                    integration_id: scenario.integration,
+                    external_id: format!("wamid-fila-{index}"),
+                    conversation: scenario.conversation,
+                    text: format!("mensagem {index}"),
                     attachments_json: "[]".to_owned(),
                 },
             )
@@ -904,7 +904,7 @@ async fn queue_full_postpones_not_loses_event() {
         items.insert(index, incoming.item.id);
     }
 
-    let first = fluxo.dispatch(scenario.org).expect("despacha");
+    let first = flow.dispatch(scenario.org).expect("despacha");
     assert_eq!(
         first.dispatch + first.deferred,
         3,
@@ -923,7 +923,7 @@ async fn queue_full_postpones_not_loses_event() {
 
     for _ in 0..60 {
         tokio::time::sleep(Duration::from_millis(60)).await;
-        fluxo.dispatch(scenario.org).expect("despacha");
+        flow.dispatch(scenario.org).expect("despacha");
         if registration.quantity() == 3 {
             break;
         }
@@ -946,7 +946,7 @@ async fn queue_full_postpones_not_loses_event() {
     );
     if first.deferred > 0 {
         assert!(
-            fluxo.metrics().entries_deferred.value() >= 1,
+            flow.metrics().entries_deferred.value() >= 1,
             "a deferred event counts in the metric"
         );
     }
@@ -956,20 +956,19 @@ async fn queue_full_postpones_not_loses_event() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn list_read_before_completion_not_repeats_item_processed() {
     let scenario = Scenario::new("lista-antiga");
-    let (fluxo, actors, registration) =
+    let (flow, actors, registration) =
         build_flow(&scenario, options_fast(), options_actors(4), Duration::ZERO);
-    fluxo
-        .receive_message(
-            scenario.org,
-            ReceivedMessage {
-                integration_id: scenario.integracao,
-                id_externo: "wamid-lista-antiga".to_owned(),
-                conversa: scenario.conversa,
-                texto: "single message".to_owned(),
-                attachments_json: "[]".to_owned(),
-            },
-        )
-        .expect("grava");
+    flow.receive_message(
+        scenario.org,
+        ReceivedMessage {
+            integration_id: scenario.integration,
+            external_id: "wamid-lista-antiga".to_owned(),
+            conversation: scenario.conversation,
+            text: "single message".to_owned(),
+            attachments_json: "[]".to_owned(),
+        },
+    )
+    .expect("grava");
 
     let previous = scenario
         .store
@@ -978,7 +977,7 @@ async fn list_read_before_completion_not_repeats_item_processed() {
         .expect("lista");
     assert_eq!(previous.len(), 1, "a lista antiga traz o item");
 
-    let first = fluxo.dispatch(scenario.org).expect("despacha");
+    let first = flow.dispatch(scenario.org).expect("despacha");
     assert_eq!(first.dispatch, 1);
     assert!(actors.wait_queues_empty(Duration::from_secs(10)).await);
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -993,7 +992,7 @@ async fn list_read_before_completion_not_repeats_item_processed() {
         "the item is already processed in the database"
     );
 
-    let report = fluxo
+    let report = flow
         .dispatch_items(scenario.org, previous)
         .expect("despacha a lista antiga");
     assert_eq!(
@@ -1012,37 +1011,36 @@ async fn list_read_before_completion_not_repeats_item_processed() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_dispatches_concurrent_not_duplicate_event() {
     let scenario = Scenario::new("concorrencia-entrada");
-    let (fluxo, actors, registration) = build_flow(
+    let (flow, actors, registration) = build_flow(
         &scenario,
         options_fast(),
         options_actors(64),
         Duration::ZERO,
     );
     for index in 0..6 {
-        fluxo
-            .receive_message(
-                scenario.org,
-                ReceivedMessage {
-                    integration_id: scenario.integracao,
-                    id_externo: format!("wamid-concorrente-{index}"),
-                    conversa: scenario.conversa,
-                    texto: format!("concorrente {index}"),
-                    attachments_json: "[]".to_owned(),
-                },
-            )
-            .expect("grava");
+        flow.receive_message(
+            scenario.org,
+            ReceivedMessage {
+                integration_id: scenario.integration,
+                external_id: format!("wamid-concorrente-{index}"),
+                conversation: scenario.conversation,
+                text: format!("concorrente {index}"),
+                attachments_json: "[]".to_owned(),
+            },
+        )
+        .expect("grava");
     }
 
     let handle = tokio::runtime::Handle::current();
     let results: Vec<poph_agent::entry_output::DispatchReport> = std::thread::scope(|scope| {
         let mut handles = Vec::new();
         for _ in 0..2 {
-            let fluxo = fluxo.clone();
+            let flow = flow.clone();
             let org = scenario.org;
             let handle = handle.clone();
             handles.push(scope.spawn(move || {
                 let _context = handle.enter();
-                fluxo.dispatch(org).expect("despacha")
+                flow.dispatch(org).expect("despacha")
             }));
         }
         handles
@@ -1061,16 +1059,16 @@ async fn two_dispatches_concurrent_not_duplicate_event() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_sends_concurrent_not_duplicate_output() {
     let scenario = Scenario::new("concorrencia-saida");
-    let (fluxo, _actors, _record) =
+    let (flow, _actors, _record) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
     for _ in 0..4 {
-        enqueue_text(&fluxo, &scenario, TurnId::generate(), 0);
+        enqueue_text(&flow, &scenario, TurnId::generate(), 0);
     }
     let transport = TransportTest::with_wait(Duration::from_millis(40));
 
     let (first, second) = tokio::join!(
-        fluxo.send_pending(scenario.org, transport.as_ref()),
-        fluxo.send_pending(scenario.org, transport.as_ref()),
+        flow.send_pending(scenario.org, transport.as_ref()),
+        flow.send_pending(scenario.org, transport.as_ref()),
     );
     let first = first.expect("envia");
     let second = second.expect("envia");
@@ -1086,8 +1084,7 @@ async fn two_sends_concurrent_not_duplicate_output() {
         "as duas passagens somam os quatro envios"
     );
     assert_eq!(
-        fluxo
-            .statistics(scenario.org)
+        flow.statistics(scenario.org)
             .expect("statistics")
             .output_pending,
         0
@@ -1107,9 +1104,9 @@ fn wait_marker(marker: &Path) {
 
 fn kill_child(mut child: std::process::Child) {
     child.kill().expect("SIGKILL no filho");
-    let saida = child.wait().expect("espera o filho");
+    let output = child.wait().expect("espera o filho");
     assert!(
-        !saida.success(),
+        !output.success(),
         "the child should have died by signal, not exited successfully"
     );
 }
@@ -1121,34 +1118,33 @@ async fn measure_ingestion() {
     const BY_THREAD: usize = 1500;
 
     let scenario = Scenario::new("medir-ingestao");
-    let (fluxo, _actors, _record) =
+    let (flow, _actors, _record) =
         build_flow(&scenario, options_fast(), options_actors(8), Duration::ZERO);
 
     let beginning = Instant::now();
     let mut latencies: Vec<u64> = std::thread::scope(|scope| {
         let mut handles = Vec::new();
         for thread in 0..THREADS {
-            let fluxo = fluxo.clone();
+            let flow = flow.clone();
             let org = scenario.org;
-            let integracao = scenario.integracao;
-            let conversa = scenario.conversa;
+            let integration = scenario.integration;
+            let conversation = scenario.conversation;
             handles.push(scope.spawn(move || {
                 let mut micros = Vec::with_capacity(BY_THREAD);
                 for index in 0..BY_THREAD {
                     let id = format!("wamid-medir-{thread}-{index}");
                     let comeco = Instant::now();
-                    fluxo
-                        .receive_message(
-                            org,
-                            ReceivedMessage {
-                                integration_id: integracao,
-                                id_externo: id,
-                                conversa,
-                                texto: "measurement message".to_owned(),
-                                attachments_json: "[]".to_owned(),
-                            },
-                        )
-                        .expect("ingere");
+                    flow.receive_message(
+                        org,
+                        ReceivedMessage {
+                            integration_id: integration,
+                            external_id: id,
+                            conversation,
+                            text: "measurement message".to_owned(),
+                            attachments_json: "[]".to_owned(),
+                        },
+                    )
+                    .expect("ingere");
                     micros.push(u64::try_from(comeco.elapsed().as_micros()).unwrap_or(u64::MAX));
                 }
                 micros

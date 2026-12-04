@@ -18,8 +18,8 @@ const QUERY_CONVERSATIONS: &str = "SELECT id, org_id, agent_id, integration_id, 
 const INDEX_CONVERSATIONS: &str =
     "CREATE INDEX ix_conversations_updated ON conversations (updated_at, id)";
 
-fn env_usize(nome: &str, default: usize) -> usize {
-    std::env::var(nome)
+fn env_usize(name: &str, default: usize) -> usize {
+    std::env::var(name)
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
@@ -219,9 +219,9 @@ fn incremental_read_measurement_and_index_cost() {
                         conversation_id: conversation,
                         direction: Direction::Inbound,
                         role: Role::User,
-                        origin: Origin::Agente,
+                        origin: Origin::Agent,
                         author_name: None,
-                        texto: "measurement turn".to_owned(),
+                        text: "measurement turn".to_owned(),
                         attachments_json: "[]".to_owned(),
                         external_id: None,
                         turn_id: None,

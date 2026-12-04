@@ -55,7 +55,7 @@ impl FromRequestParts<ServerState> for Identity {
 
     async fn from_request_parts(
         parts: &mut Parts,
-        estado: &ServerState,
+        state: &ServerState,
     ) -> Result<Self, Self::Rejection> {
         let header = parts
             .headers
@@ -70,20 +70,20 @@ impl FromRequestParts<ServerState> for Identity {
         if value.is_empty() {
             return Err(ApiError::unauthorized());
         }
-        autenticar(value, estado).await
+        autenticar(value, state).await
     }
 }
 
-pub async fn autenticar(value: &str, estado: &ServerState) -> Result<Identity, ApiError> {
+pub async fn autenticar(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
     if value.starts_with(GLOBAL_PREFIX) {
-        return autenticar_global(value, estado).await;
+        return autenticar_global(value, state).await;
     }
     let rest = value
         .strip_prefix(ORG_PREFIX)
         .ok_or_else(ApiError::unauthorized)?;
     let (text_id, secret) = rest.split_once('_').ok_or_else(ApiError::unauthorized)?;
     let id: AdminTokenId = text_id.parse().map_err(|_| ApiError::unauthorized())?;
-    let registration = estado
+    let registration = state
         .store
         .tokens()
         .by_id(id)
@@ -104,11 +104,11 @@ pub async fn autenticar(value: &str, estado: &ServerState) -> Result<Identity, A
     })
 }
 
-async fn autenticar_global(value: &str, estado: &ServerState) -> Result<Identity, ApiError> {
-    if estado.global_tokens.is_empty() {
+async fn autenticar_global(value: &str, state: &ServerState) -> Result<Identity, ApiError> {
+    if state.global_tokens.is_empty() {
         return Err(ApiError::unauthorized());
     }
-    let hashes: Vec<String> = estado
+    let hashes: Vec<String> = state
         .global_tokens
         .iter()
         .map(|token| token.hash.clone())
@@ -130,7 +130,7 @@ async fn autenticar_global(value: &str, estado: &ServerState) -> Result<Identity
     let Some(position) = checked else {
         return Err(ApiError::unauthorized());
     };
-    let token = &estado.global_tokens[position];
+    let token = &state.global_tokens[position];
     Ok(Identity {
         token_id: None,
         label: token.label.clone(),

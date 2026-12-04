@@ -157,7 +157,7 @@ fn upload(
         Ok(received) => received,
         Err(error) => return failure(error.to_string()),
     };
-    let metadata = received.metadados;
+    let metadata = received.metadata;
     let name = if args.name.trim().is_empty() {
         metadata.original_name.clone()
     } else {
@@ -206,7 +206,7 @@ fn list(store: &Store, org: OrgId, args: ListFiles) -> ExitCode {
     };
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "total": total,
             "arquivos": files.iter().map(file_json).collect::<Vec<_>>(),
         }));
@@ -271,7 +271,7 @@ fn delete(store: &Store, org: OrgId, args: DeleteFile) -> ExitCode {
     }
     if args.json {
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "excluido": file_json(&file),
         }));
     } else {
@@ -287,8 +287,8 @@ fn delete(store: &Store, org: OrgId, args: DeleteFile) -> ExitCode {
 fn print_file(file: &LibraryFile, json_output: bool, notice: &str) -> ExitCode {
     if json_output {
         print_json(&json!({
-            "versao_relatorio": 1,
-            "arquivo": file_json(file),
+            "report_version": 1,
+            "file": file_json(file),
         }));
         return ExitCode::SUCCESS;
     }
@@ -316,13 +316,13 @@ fn file_json(file: &LibraryFile) -> Value {
     json!({
         "id": file.id.to_string(),
         "agent_id": file.agent_id.to_string(),
-        "nome": file.name,
-        "descricao": file.description,
+        "name": file.name,
+        "description": file.description,
         "mime": file.mime,
-        "tamanho_bytes": file.size_bytes,
+        "size_bytes": file.size_bytes,
         "sha256": file.sha256,
         "blob_path": file.blob_path,
-        "criado_em": file.created_at,
+        "created_at": file.created_at,
     })
 }
 

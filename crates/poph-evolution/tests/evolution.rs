@@ -14,7 +14,7 @@ use poph_types::{
 };
 use serde_json::{Value, json};
 
-const CHAVE: &str = "evolution-key-that-cannot-leak";
+const KEY: &str = "evolution-key-that-cannot-leak";
 
 struct Script {
     code: u16,
@@ -28,10 +28,10 @@ fn ok(body: Value) -> Script {
     }
 }
 
-fn error(code: u16, mensagem: &str) -> Script {
+fn error(code: u16, message: &str) -> Script {
     Script {
         code,
-        body: json!({"message": mensagem}).to_string(),
+        body: json!({"message": message}).to_string(),
     }
 }
 
@@ -69,21 +69,21 @@ fn server(steps: Vec<Script>) -> (String, Arc<Mutex<Vec<ReceivedRequest>>>) {
     let registration = Arc::clone(&received);
     std::thread::spawn(move || {
         for step in steps {
-            let Ok((fluxo, _)) = listener.accept() else {
+            let Ok((flow, _)) = listener.accept() else {
                 return;
             };
-            let captured = read_request(&fluxo);
+            let captured = read_request(&flow);
             if let Ok(mut guard) = registration.lock() {
                 guard.push(captured);
             }
-            let _ = write_response(&fluxo, step.code, &step.body);
+            let _ = write_response(&flow, step.code, &step.body);
         }
     });
     (format!("http://127.0.0.1:{port}"), received)
 }
 
-fn read_request(fluxo: &TcpStream) -> ReceivedRequest {
-    let mut reader = BufReader::new(fluxo);
+fn read_request(flow: &TcpStream) -> ReceivedRequest {
+    let mut reader = BufReader::new(flow);
     let mut request_line = String::new();
     let _ = reader.read_line(&mut request_line);
     let mut headers = BTreeMap::new();
@@ -95,8 +95,8 @@ fn read_request(fluxo: &TcpStream) -> ReceivedRequest {
         if header == "\r\n" || header == "\n" {
             break;
         }
-        if let Some((nome, value)) = header.split_once(':') {
-            headers.insert(nome.trim().to_ascii_lowercase(), value.trim().to_owned());
+        if let Some((name, value)) = header.split_once(':') {
+            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_owned());
         }
     }
     let length: usize = headers
@@ -114,19 +114,19 @@ fn read_request(fluxo: &TcpStream) -> ReceivedRequest {
     }
 }
 
-fn write_response(fluxo: &TcpStream, code: u16, body: &str) -> std::io::Result<()> {
+fn write_response(flow: &TcpStream, code: u16, body: &str) -> std::io::Result<()> {
     let response = format!(
         "HTTP/1.1 {code} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    let mut fluxo = fluxo;
-    fluxo.write_all(response.as_bytes())?;
-    fluxo.flush()
+    let mut flow = flow;
+    flow.write_all(response.as_bytes())?;
+    flow.flush()
 }
 
 fn client(url: &str) -> EvolutionClient {
     EvolutionClient::new(
-        ConfigEvolution::new(url, "pop-atende", Secret::new(CHAVE.to_owned()))
+        ConfigEvolution::new(url, "pop-atende", Secret::new(KEY.to_owned()))
             .expect("valid configuration")
             .with_timeout(Duration::from_secs(5)),
     )
@@ -158,10 +158,7 @@ async fn text_goes_out_in_the_whatsapp_format_with_the_key_in_the_header() {
     let request = &requests[0];
     assert_eq!(request.method(), "POST");
     assert_eq!(request.path(), "/message/sendText/pop-atende");
-    assert_eq!(
-        request.headers.get("apikey").map(String::as_str),
-        Some(CHAVE)
-    );
+    assert_eq!(request.headers.get("apikey").map(String::as_str), Some(KEY));
     let body = request.body_json();
     assert_eq!(body["number"], "5511999999999");
     assert_eq!(body["text"], "*bold* and _italic_");
@@ -176,12 +173,12 @@ async fn long_text_goes_out_cut_at_the_channel_limit() {
         .await
         .expect("send");
     let requests = received.lock().unwrap();
-    let texto = requests[0].body_json()["text"]
+    let text = requests[0].body_json()["text"]
         .as_str()
         .expect("text")
         .to_owned();
-    assert_eq!(texto.chars().count(), poph_evolution::TEXT_LIMIT);
-    assert!(texto.ends_with('…'));
+    assert_eq!(text.chars().count(), poph_evolution::TEXT_LIMIT);
+    assert!(text.ends_with('…'));
 }
 
 #[tokio::test]
@@ -230,9 +227,9 @@ async fn presence_and_attachment_download_are_not_retried() {
         error(500, "instability"),
         ok(json!({"base64": "aGk="})),
     ]);
-    let dados = json!({"key": {"id": "MSG-9"}, "message": {}});
+    let data = json!({"key": {"id": "MSG-9"}, "message": {}});
     client(&url)
-        .download_attachment("MSG-9", &dados, ATTACHMENT_CAP)
+        .download_attachment("MSG-9", &data, ATTACHMENT_CAP)
         .await
         .expect_err("the download is not repeated");
     assert_eq!(received.lock().unwrap().len(), 1);
@@ -244,11 +241,11 @@ async fn read_is_retried_once_on_500() {
         error(500, "instability"),
         ok(json!({"instance": {"state": "open"}})),
     ]);
-    let estado = client(&url)
+    let state = client(&url)
         .connection_state()
         .await
         .expect("read repeated successfully");
-    assert_eq!(estado, "open");
+    assert_eq!(state, "open");
     assert_eq!(received.lock().unwrap().len(), 2);
 }
 
@@ -261,7 +258,7 @@ async fn counters_count_calls_and_failures() {
         error(400, "invalid number"),
     ]);
     let client = EvolutionClient::new(
-        ConfigEvolution::new(&url, "pop-atende", Secret::new(CHAVE.to_owned()))
+        ConfigEvolution::new(&url, "pop-atende", Secret::new(KEY.to_owned()))
             .expect("configuration")
             .with_metrics(metrics.clone()),
     )
@@ -285,17 +282,17 @@ async fn counters_count_calls_and_failures() {
 async fn provider_error_carries_no_number_jid_or_key() {
     let (url, _) = server(vec![error(
         400,
-        &format!("Number 5511999998888@s.whatsapp.net is not registered for {CHAVE}"),
+        &format!("Number 5511999998888@s.whatsapp.net is not registered for {KEY}"),
     )]);
     let error = client(&url)
         .send_text("5511999998888", "oi")
         .await
         .expect_err("400");
-    let texto = format!("{error} {error:?}");
-    assert!(!texto.contains("5511999998888"), "number leaked: {texto}");
-    assert!(!texto.contains("whatsapp.net"), "JID leaked: {texto}");
-    assert!(!texto.contains(CHAVE), "the key leaked: {texto}");
-    assert!(texto.contains("[identifier hidden]"));
+    let text = format!("{error} {error:?}");
+    assert!(!text.contains("5511999998888"), "number leaked: {text}");
+    assert!(!text.contains("whatsapp.net"), "JID leaked: {text}");
+    assert!(!text.contains(KEY), "the key leaked: {text}");
+    assert!(text.contains("[identifier hidden]"));
 }
 
 #[tokio::test]
@@ -326,21 +323,18 @@ async fn network_error_does_not_show_the_address() {
         ConfigEvolution::new(
             format!("http://127.0.0.1:{port}"),
             "pop-atende",
-            Secret::new(CHAVE.to_owned()),
+            Secret::new(KEY.to_owned()),
         )
         .expect("configuration")
         .with_timeout(Duration::from_millis(300)),
     )
     .expect("client");
     let error = client.connection_state().await.expect_err("no server");
-    let texto = format!("{error} {error:?}");
+    let text = format!("{error} {error:?}");
+    assert!(!text.contains("127.0.0.1"), "the address appeared: {text}");
     assert!(
-        !texto.contains("127.0.0.1"),
-        "the address appeared: {texto}"
-    );
-    assert!(
-        !texto.contains("pop-atende"),
-        "the instance appeared: {texto}"
+        !text.contains("pop-atende"),
+        "the instance appeared: {text}"
     );
 }
 
@@ -351,20 +345,20 @@ async fn success_response_above_the_cap_stops_reading() {
     let escritos = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let written = Arc::clone(&escritos);
     std::thread::spawn(move || {
-        let Ok((fluxo, _)) = listener.accept() else {
+        let Ok((flow, _)) = listener.accept() else {
             return;
         };
-        let _ = read_request(&fluxo);
-        let mut fluxo = &fluxo;
-        let _ = fluxo.write_all(
+        let _ = read_request(&flow);
+        let mut flow = &flow;
+        let _ = flow.write_all(
             b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
         );
         let frame = vec![b'a'; 65_536];
         for _ in 0..512 {
             let chunk_header = format!("{:x}\r\n", frame.len());
-            if fluxo.write_all(chunk_header.as_bytes()).is_err()
-                || fluxo.write_all(&frame).is_err()
-                || fluxo.write_all(b"\r\n").is_err()
+            if flow.write_all(chunk_header.as_bytes()).is_err()
+                || flow.write_all(&frame).is_err()
+                || flow.write_all(b"\r\n").is_err()
             {
                 break;
             }
@@ -375,7 +369,7 @@ async fn success_response_above_the_cap_stops_reading() {
         ConfigEvolution::new(
             format!("http://127.0.0.1:{port}"),
             "pop-atende",
-            Secret::new(CHAVE.to_owned()),
+            Secret::new(KEY.to_owned()),
         )
         .expect("configuration")
         .with_timeout(Duration::from_secs(10)),
@@ -434,10 +428,10 @@ async fn connect_carries_the_number_and_returns_qr_and_code() {
 
 #[tokio::test]
 async fn expiration_only_with_the_evolution_text() {
-    let dados = json!({"key": {"id": "MSG-7"}, "message": {}});
+    let data = json!({"key": {"id": "MSG-7"}, "message": {}});
     let (url, _) = server(vec![error(400, "Invalid media type for this message")]);
     let error = client(&url)
-        .download_attachment("MSG-7", &dados, ATTACHMENT_CAP)
+        .download_attachment("MSG-7", &data, ATTACHMENT_CAP)
         .await
         .expect_err("400 without an expiration sign");
     assert!(
@@ -458,11 +452,8 @@ async fn error_400_is_not_retried_and_does_not_leak_the_key() {
         error,
         EvolutionError::Response { status: 400, .. }
     ));
-    let texto = format!("{error} {error:?}");
-    assert!(
-        !texto.contains(CHAVE),
-        "the key appeared in the error: {texto}"
-    );
+    let text = format!("{error} {error:?}");
+    assert!(!text.contains(KEY), "the key appeared in the error: {text}");
     assert!(!error.is_transient());
     assert!(matches!(
         error.to_integration("enviar_texto"),
@@ -483,7 +474,7 @@ async fn network_drop_does_not_hang_and_is_transient() {
         ConfigEvolution::new(
             format!("http://127.0.0.1:{port}"),
             "pop-atende",
-            Secret::new(CHAVE.to_owned()),
+            Secret::new(KEY.to_owned()),
         )
         .expect("configuration")
         .with_retries(0)
@@ -558,7 +549,7 @@ async fn attachment_is_downloaded_and_the_cap_is_checked_before_decoding() {
         use base64::Engine as _;
         base64::engine::general_purpose::STANDARD.encode(content)
     };
-    let dados = json!({
+    let data = json!({
         "key": {"id": "MSG-1"},
         "message": {"documentMessage": {"mimetype": "application/pdf"}},
     });
@@ -569,7 +560,7 @@ async fn attachment_is_downloaded_and_the_cap_is_checked_before_decoding() {
         "fileName": "nota.pdf",
     }))]);
     let downloaded = client(&url)
-        .download_attachment("MSG-1", &dados, ATTACHMENT_CAP)
+        .download_attachment("MSG-1", &data, ATTACHMENT_CAP)
         .await
         .expect("download");
     assert_eq!(downloaded.bytes, content);
@@ -586,7 +577,7 @@ async fn attachment_is_downloaded_and_the_cap_is_checked_before_decoding() {
 
     let (url, _) = server(vec![ok(json!({"base64": encoded}))]);
     let error = client(&url)
-        .download_attachment("MSG-1", &dados, 4)
+        .download_attachment("MSG-1", &data, 4)
         .await
         .expect_err("exceeds the cap");
     assert!(matches!(error, EvolutionError::AttachmentTooLarge { .. }));
@@ -594,10 +585,10 @@ async fn attachment_is_downloaded_and_the_cap_is_checked_before_decoding() {
 
 #[tokio::test]
 async fn expired_attachment_in_evolution_becomes_a_final_error() {
-    let dados = json!({"key": {"id": "MSG-2"}, "message": {}});
+    let data = json!({"key": {"id": "MSG-2"}, "message": {}});
     let (url, _) = server(vec![error(404, "Message not found")]);
     let error = client(&url)
-        .download_attachment("MSG-2", &dados, ATTACHMENT_CAP)
+        .download_attachment("MSG-2", &data, ATTACHMENT_CAP)
         .await
         .expect_err("expired");
     assert!(matches!(error, EvolutionError::AttachmentExpired(_)));
@@ -717,7 +708,7 @@ async fn receipt_returns_the_id_of_text_and_attachment_and_presence_without_id()
     ]);
     let channel = channel(&url);
 
-    let texto = channel
+    let text = channel
         .send_with_receipt(OutboundCommand::Text(SendText {
             idempotency: "turn-3:1".to_owned(),
             peer: "5511999999999".to_owned(),
@@ -725,7 +716,7 @@ async fn receipt_returns_the_id_of_text_and_attachment_and_presence_without_id()
         }))
         .await
         .expect("text send");
-    assert_eq!(texto.as_deref(), Some("MSG-TEXT-1"));
+    assert_eq!(text.as_deref(), Some("MSG-TEXT-1"));
 
     let root = std::env::temp_dir().join(format!("poph-evolution-recibo-{}", std::process::id()));
     let org = root.join("org_receipt");
@@ -784,8 +775,8 @@ async fn start_marks_ready_and_points_the_webhook() {
         Arc::new(DiskBlobs::new("/tmp/poph-evolution-without-blobs")),
     );
     assert_eq!(channel.state(), IntegrationState::Starting);
-    let estado = channel.start().await.expect("start");
-    assert_eq!(estado, "open");
+    let state = channel.start().await.expect("start");
+    assert_eq!(state, "open");
     assert_eq!(channel.state(), IntegrationState::Ready);
 
     let requests = received.lock().unwrap();
@@ -872,8 +863,8 @@ struct Collector {
 }
 
 impl EventSink for Collector {
-    fn receive(&self, evento: IntegrationEvent) {
-        self.events.lock().unwrap().push(evento);
+    fn receive(&self, event: IntegrationEvent) {
+        self.events.lock().unwrap().push(event);
     }
 }
 
@@ -898,20 +889,20 @@ async fn message_with_image_is_delivered_with_the_downloaded_attachment() {
             "messageTimestamp": 1_795_000_000u64,
         }
     });
-    let decisao = channel
+    let decision = channel
         .receive_webhook(Some("webhook-secret"), &body)
         .expect("webhook");
     let collector = Collector::default();
-    channel.receive_and_deliver(decisao, &collector).await;
+    channel.receive_and_deliver(decision, &collector).await;
 
     let events = collector.events.lock().unwrap();
     assert_eq!(events.len(), 1);
-    let IntegrationEvent::Inbound(evento) = &events[0] else {
+    let IntegrationEvent::Inbound(event) = &events[0] else {
         panic!("expected an inbound");
     };
-    assert_eq!(evento.text, "look at the product");
-    assert_eq!(evento.attachments.len(), 1);
-    assert_eq!(evento.validate(), Ok(()));
+    assert_eq!(event.text, "look at the product");
+    assert_eq!(event.attachments.len(), 1);
+    assert_eq!(event.validate(), Ok(()));
 }
 
 #[tokio::test]
@@ -927,18 +918,18 @@ async fn failing_attachment_does_not_prevent_the_message_from_arriving() {
             "messageTimestamp": 1_795_000_000u64,
         }
     });
-    let decisao = channel
+    let decision = channel
         .receive_webhook(Some("webhook-secret"), &body)
         .expect("webhook");
     let collector = Collector::default();
-    channel.receive_and_deliver(decisao, &collector).await;
+    channel.receive_and_deliver(decision, &collector).await;
     let events = collector.events.lock().unwrap();
-    let IntegrationEvent::Inbound(evento) = &events[0] else {
+    let IntegrationEvent::Inbound(event) = &events[0] else {
         panic!("expected an inbound");
     };
-    assert_eq!(evento.text, "the note I received");
+    assert_eq!(event.text, "the note I received");
     assert!(
-        evento.attachments.is_empty(),
+        event.attachments.is_empty(),
         "without attachment, but with the text"
     );
 }
@@ -947,13 +938,13 @@ async fn failing_attachment_does_not_prevent_the_message_from_arriving() {
 async fn state_event_from_the_webhook_is_forwarded_to_the_sink() {
     let channel = channel("http://127.0.0.1:1");
     let body = json!({"event": "connection.update", "data": {"state": "open"}});
-    let decisao = channel
+    let decision = channel
         .receive_webhook(Some("webhook-secret"), &body)
         .expect("webhook");
     let collector = Collector::default();
-    channel.receive_and_deliver(decisao, &collector).await;
+    channel.receive_and_deliver(decision, &collector).await;
     let events = collector.events.lock().unwrap();
-    assert!(matches!(events[0], IntegrationEvent::Estado(_)));
+    assert!(matches!(events[0], IntegrationEvent::State(_)));
 }
 
 #[test]
@@ -972,9 +963,9 @@ fn body_without_a_customer_message_does_not_become_an_event() {
 
 #[test]
 fn attachment_source_accepts_only_a_relative_path() {
-    let fonte = DiskBlobs::new("/tmp");
+    let source = DiskBlobs::new("/tmp");
     assert!(matches!(
-        AttachmentSource::read(&fonte, "../../etc/passwd"),
+        AttachmentSource::read(&source, "../../etc/passwd"),
         Err(EvolutionError::BlobUnreadable { .. })
     ));
 }

@@ -29,7 +29,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    conversa: ConversationId,
+    conversation: ConversationId,
     metrics: MetricsTurn,
 }
 
@@ -62,7 +62,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -79,7 +79,7 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente.id,
+                agent.id,
                 0,
                 &structured.to_json(),
                 "# Bia\n\nYou are the store attendant.",
@@ -91,8 +91,8 @@ impl Scenario {
                 .agents()
                 .update(
                     org,
-                    agente.id,
-                    agente.version,
+                    agent.id,
+                    agent.version,
                     AgentChange {
                         jev_json: Some(jev_json.to_owned()),
                         ..AgentChange::default()
@@ -100,15 +100,15 @@ impl Scenario {
                 )
                 .expect("grava o jev_json do agente");
         }
-        let conversa = store
+        let conversation = store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente.id,
+                    agent_id: agent.id,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -118,25 +118,25 @@ impl Scenario {
             folder,
             store,
             org,
-            conversa,
+            conversation,
             metrics: MetricsTurn::own(),
         }
     }
 
-    fn say(&self, texto: &str) -> MessageId {
+    fn say(&self, text: &str) -> MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: self.conversa,
+                    conversation_id: self.conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -175,10 +175,10 @@ impl Scenario {
         (engine, fake)
     }
 
-    async fn turno(&self, engine: &TurnEngine, gatilho: MessageId) -> TurnSummary {
+    async fn turn(&self, engine: &TurnEngine, trigger: MessageId) -> TurnSummary {
         engine
             .run(
-                TurnInput::new(self.org, self.conversa, gatilho),
+                TurnInput::new(self.org, self.conversation, trigger),
                 &mut NoopObserver,
             )
             .await
@@ -188,11 +188,11 @@ impl Scenario {
     fn outputs(&self) -> Vec<String> {
         self.store
             .messages()
-            .list(self.org, self.conversa, Page::with_limit(200))
+            .list(self.org, self.conversation, Page::with_limit(200))
             .expect("lista as mensagens")
             .into_iter()
-            .filter(|mensagem| mensagem.direction == Direction::Outbound)
-            .map(|mensagem| mensagem.texto)
+            .filter(|message| message.direction == Direction::Outbound)
+            .map(|message| message.text)
             .collect()
     }
 
@@ -206,10 +206,10 @@ impl Scenario {
             .collect()
     }
 
-    fn turn_stored(&self, turno: &TurnSummary) -> String {
+    fn turn_stored(&self, turn: &TurnSummary) -> String {
         self.store
             .turns()
-            .get(self.org, turno.turno)
+            .get(self.org, turn.turn)
             .expect("reads the turn")
             .jev_json
     }
@@ -228,14 +228,14 @@ fn fastrand() -> u64 {
         .unwrap_or(0)
 }
 
-fn script_text(texto: &str) -> Script {
+fn script_text(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
+        LlmEvent::Text(text.to_owned()),
         LlmEvent::Usage(Usage {
             input: 100,
-            saida: 10,
+            output: 10,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -251,18 +251,15 @@ type ReplyScripted = (&'static str, f64);
 fn judge_by_text(table: &[(&str, ReplyScripted)]) -> Arc<FakeJev> {
     let table: Vec<(String, String, f64)> = table
         .iter()
-        .map(|(texto, (choice, confidence))| {
-            ((*texto).to_owned(), (*choice).to_owned(), *confidence)
-        })
+        .map(|(text, (choice, confidence))| ((*text).to_owned(), (*choice).to_owned(), *confidence))
         .collect();
     Arc::new(FakeJev::new(move |request| {
-        let candidate = request.estado["resposta_candidata"]
+        let candidate = request.state["resposta_candidata"]
             .as_str()
             .unwrap_or_default()
             .to_owned();
         let mut replies = BTreeMap::new();
-        if let Some((_, choice, confidence)) =
-            table.iter().find(|(texto, _, _)| *texto == candidate)
+        if let Some((_, choice, confidence)) = table.iter().find(|(text, _, _)| *text == candidate)
         {
             replies.insert(
                 "g6_revisao".to_owned(),
@@ -285,7 +282,7 @@ fn judge_out() -> Arc<FakeJev> {
     Arc::new(FakeJev::new(|_request: &poph_jev::JevRequest| {
         Err(JevError::Status {
             code: 503,
-            motivo: "Service Unavailable".to_owned(),
+            reason: "Service Unavailable".to_owned(),
         })
     }))
 }
@@ -297,7 +294,7 @@ fn judge_failure_second(first: ReplyScripted) -> Arc<FakeJev> {
         if call > 0 {
             return Err(JevError::Status {
                 code: 503,
-                motivo: "Service Unavailable".to_owned(),
+                reason: "Service Unavailable".to_owned(),
             });
         }
         let mut replies = BTreeMap::new();
@@ -333,11 +330,11 @@ async fn g6_approved_keeps_reply_does_call_model() {
     let (engine, provider) =
         scenario.engine(vec![script_text(DRAFT)], Some(engine_judge(jev, so_g6())));
 
-    let gatilho = scenario.say(QUESTION);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(QUESTION);
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, DRAFT);
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, DRAFT);
     assert_eq!(provider.received().len(), 1, "one call to the model");
     assert_eq!(scenario.outputs(), vec![DRAFT]);
     assert_eq!(scenario.queue().len(), 1, "one item in the output queue");
@@ -345,8 +342,8 @@ async fn g6_approved_keeps_reply_does_call_model() {
     assert_eq!(scenario.metrics.reprovadas_g6.value(), 0);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 0);
     let registration = scenario.turn_stored(&summary);
-    assert!(registration.contains("\"revisao\""), "{registration}");
-    assert!(registration.contains("\"aprovada\""), "{registration}");
+    assert!(registration.contains("\"review\""), "{registration}");
+    assert!(registration.contains("aprovada"), "{registration}");
 }
 
 #[tokio::test]
@@ -361,11 +358,11 @@ async fn g6_rejected_regenerates_once_sends_text_new() {
         Some(engine_judge(jev, so_g6())),
     );
 
-    let gatilho = scenario.say(QUESTION);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(QUESTION);
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, REESCRITA, "sai o texto regenerado");
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, REESCRITA, "sai o texto regenerado");
     let requests = provider.received();
     assert_eq!(requests.len(), 2, "exactly one regeneration");
     let last = requests.last().expect("the regeneration request");
@@ -407,14 +404,11 @@ async fn g6_two_rejections_use_reply_safe() {
         Some(engine_judge(jev, so_g6())),
     );
 
-    let gatilho = scenario.say(QUESTION);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(QUESTION);
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(
-        summary.texto, SAFE,
-        "the safe answer is the one that leaves"
-    );
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, SAFE, "the safe answer is the one that leaves");
     assert_eq!(provider.received().len(), 2, "no third attempt");
     assert_eq!(scenario.outputs(), vec![SAFE]);
     assert_eq!(scenario.queue().len(), 1);
@@ -438,11 +432,11 @@ async fn g6_without_reply_safe_second_rejection_sends_text_regenerated() {
         Some(engine_judge(jev, so_g6())),
     );
 
-    let gatilho = scenario.say(QUESTION);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(QUESTION);
+    let summary = scenario.turn(&engine, trigger).await;
 
     assert_eq!(
-        summary.texto, REESCRITA,
+        summary.text, REESCRITA,
         "with no safe answer, the regenerated one leaves"
     );
     assert_eq!(scenario.outputs(), vec![REESCRITA]);
@@ -461,10 +455,10 @@ async fn g6_second_revision_without_reply_uses_safe() {
         Some(engine_judge(jev, so_g6())),
     );
 
-    let gatilho = scenario.say(QUESTION);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(QUESTION);
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.texto, SAFE);
+    assert_eq!(summary.text, SAFE);
     assert_eq!(provider.received().len(), 2);
     assert_eq!(scenario.metrics.responses_safe_g6.value(), 1);
 }
@@ -477,11 +471,11 @@ async fn g6_judge_out_not_reviews_keeps_reply() {
         Some(engine_judge(judge_out(), so_g6())),
     );
 
-    let gatilho = scenario.say(QUESTION);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(QUESTION);
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
-    assert_eq!(summary.texto, DRAFT, "Jev fora = comportamento de hoje");
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.text, DRAFT, "Jev fora = comportamento de hoje");
     assert_eq!(provider.received().len(), 1, "no regeneration");
     assert_eq!(scenario.metrics.reprovadas_g6.value(), 0);
 }
@@ -497,9 +491,9 @@ async fn g6_abstention_confidence_low_keeps_reply() {
         let jev = judge_by_text(&table);
         let (engine, provider) =
             scenario.engine(vec![script_text(DRAFT)], Some(engine_judge(jev, so_g6())));
-        let gatilho = scenario.say(QUESTION);
-        let summary = scenario.turno(&engine, gatilho).await;
-        assert_eq!(summary.texto, DRAFT, "{label}");
+        let trigger = scenario.say(QUESTION);
+        let summary = scenario.turn(&engine, trigger).await;
+        assert_eq!(summary.text, DRAFT, "{label}");
         assert_eq!(provider.received().len(), 1, "{label}: no regeneration");
         assert_eq!(scenario.metrics.reprovadas_g6.value(), 0, "{label}");
     }
@@ -514,10 +508,10 @@ async fn g6_disabled_not_question_keeps_reply() {
         Some(engine_judge(Arc::clone(&jev), JevGates::default_value())),
     );
 
-    let gatilho = scenario.say(QUESTION);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(QUESTION);
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.texto, DRAFT);
+    assert_eq!(summary.text, DRAFT);
     assert_eq!(provider.received().len(), 1);
     assert!(jev.requests().is_empty(), "a disabled G6 asks nothing");
     assert_eq!(scenario.metrics.revisions_g6.value(), 0);
@@ -541,12 +535,12 @@ async fn g6_failure_model_regeneration_keeps_reply_original() {
         Some(engine_judge(jev, so_g6())),
     );
 
-    let gatilho = scenario.say(QUESTION);
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say(QUESTION);
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert_eq!(
-        summary.texto, DRAFT,
+        summary.text, DRAFT,
         "a rewrite failure does not drop the turn"
     );
     assert_eq!(provider.received().len(), 2);
@@ -598,13 +592,13 @@ async fn measurement_g6() {
         };
         let table_json: Vec<(String, String, f64)> = table.clone();
         let jev = Arc::new(FakeJev::new(move |request| {
-            let candidate = request.estado["resposta_candidata"]
+            let candidate = request.state["resposta_candidata"]
                 .as_str()
                 .unwrap_or_default()
                 .to_owned();
             let mut replies = BTreeMap::new();
             if let Some((_, choice, confidence)) =
-                table_json.iter().find(|(texto, _, _)| *texto == candidate)
+                table_json.iter().find(|(text, _, _)| *text == candidate)
             {
                 replies.insert(
                     "g6_revisao".to_owned(),
@@ -628,10 +622,10 @@ async fn measurement_g6() {
             "jev-latest",
         ));
         let (engine, provider) = scenario.engine(scripts.clone(), Some(engine_judge));
-        for mensagem in &messages {
-            let gatilho = scenario.say(mensagem);
-            let summary = scenario.turno(&engine, gatilho).await;
-            assert_eq!(summary.estado, TurnState::Completed);
+        for message in &messages {
+            let trigger = scenario.say(message);
+            let summary = scenario.turn(&engine, trigger).await;
+            assert_eq!(summary.state, TurnState::Completed);
         }
         results.push((
             label,
@@ -646,8 +640,8 @@ async fn measurement_g6() {
     println!(
         "condition | calls to the model | calls to the revision (Jev) | regenerations | safe answers"
     );
-    for (label, modelo, revision, regeneracoes, safe_ones) in &results {
-        println!("{label} | {modelo} | {revision} | {regeneracoes} | {safe_ones}");
+    for (label, model, revision, regeneracoes, safe_ones) in &results {
+        println!("{label} | {model} | {revision} | {regeneracoes} | {safe_ones}");
     }
     let without = &results[0];
     let with = &results[1];

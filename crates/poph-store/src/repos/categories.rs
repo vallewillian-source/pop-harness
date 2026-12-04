@@ -2,7 +2,7 @@ use poph_types::{OrgId, ProductCategoryId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{CategoryChange, NewCategory, Page, ProductCategory, Status};
 use crate::repos::{column_id, column_status, column_u64, conflict_or_missing};
 
@@ -11,7 +11,7 @@ const COLUMNS: &str = "id, org_id, name, description, status, version, created_a
 pub struct Categories<'a>(pub(crate) &'a Store);
 
 impl Categories<'_> {
-    pub fn create(&self, org: OrgId, fresh: NewCategory) -> Resultado<ProductCategory> {
+    pub fn create(&self, org: OrgId, fresh: NewCategory) -> TransitionOutcome<ProductCategory> {
         let id = ProductCategoryId::generate();
         let now = self.0.now();
         let text_id = id.to_string();
@@ -29,7 +29,7 @@ impl Categories<'_> {
         self.get(org, id)
     }
 
-    pub fn get(&self, org: OrgId, id: ProductCategoryId) -> Resultado<ProductCategory> {
+    pub fn get(&self, org: OrgId, id: ProductCategoryId) -> TransitionOutcome<ProductCategory> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let found = self.0.read(move |conn| {
@@ -44,7 +44,7 @@ impl Categories<'_> {
         super::require(found, "product category", &id.to_string())
     }
 
-    pub fn list(&self, org: OrgId, page: Page) -> Resultado<Vec<ProductCategory>> {
+    pub fn list(&self, org: OrgId, page: Page) -> TransitionOutcome<Vec<ProductCategory>> {
         let text_org = org.to_string();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
@@ -69,7 +69,7 @@ impl Categories<'_> {
         id: ProductCategoryId,
         expected: u64,
         change: CategoryChange,
-    ) -> Resultado<ProductCategory> {
+    ) -> TransitionOutcome<ProductCategory> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -102,7 +102,7 @@ impl Categories<'_> {
         self.get(org, id)
     }
 
-    pub fn delete(&self, org: OrgId, id: ProductCategoryId) -> Resultado<()> {
+    pub fn delete(&self, org: OrgId, id: ProductCategoryId) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let deleted = self.0.write(move |conn| {

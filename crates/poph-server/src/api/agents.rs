@@ -10,7 +10,7 @@ use axum::{
     extract::{Path, Query, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
 };
-use poph_store::{AgentChange, Agente, NewAgent};
+use poph_store::{Agent, AgentChange, NewAgent};
 use poph_types::{AgentId, DepartmentId, OrgId, ProductCategoryId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -50,12 +50,12 @@ pub struct AgentData {
     product_category_ids: Option<Vec<String>>,
 }
 
-fn agent_json(a: &Agente) -> Value {
+fn agent_json(a: &Agent) -> Value {
     json!({"id":a.id.to_string(),"org_id":a.org_id.to_string(),"name":a.name,"slug":a.slug,
         "description":a.description,"status":a.status.as_text(),"opens_turn":a.can_open_turn(),
         "agent_type":a.agent_type,"category":a.category,"default_department_id":a.default_department.map(|v|v.to_string()),
         "human_handoff_enabled":a.handoff_active,"human_handoff_department_id":a.handoff_department.map(|v|v.to_string()),
-        "provider":a.provider,"model":a.modelo,"temperature":a.temperature,"max_output_tokens":a.max_output_tokens,
+        "provider":a.provider,"model":a.model,"temperature":a.temperature,"max_output_tokens":a.max_output_tokens,
         "max_context_messages":a.max_context_messages,"max_context_tokens":a.max_context_tokens,
         "grouping_window_ms":a.grouping_window_ms,"max_tool_rounds":a.max_tool_rounds,
         "max_tool_calls_per_message":a.max_tools_per_message,"rag_top_k":a.rag_top_k,
@@ -211,7 +211,7 @@ pub async fn create(
         n.provider = x;
     }
     if let Some(x) = d.model {
-        n.modelo = x;
+        n.model = x;
     }
     n.temperature = d.temperature;
     n.max_output_tokens = d.max_output_tokens;
@@ -292,7 +292,7 @@ pub async fn update(
         handoff_active: d.handoff,
         handoff_department: dep(d.handoff_department)?,
         provider: d.provider,
-        modelo: d.model,
+        model: d.model,
         temperature: d.temperature,
         max_output_tokens: d.max_output_tokens,
         max_context_tokens: d.max_context_tokens,
@@ -310,7 +310,7 @@ pub async fn update(
         || m.handoff_active.is_some()
         || m.handoff_department.is_some()
         || m.provider.is_some()
-        || m.modelo.is_some()
+        || m.model.is_some()
         || m.temperature.is_some()
         || m.max_output_tokens.is_some()
         || m.max_context_tokens.is_some()

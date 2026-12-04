@@ -6,7 +6,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use poph_retention::config::DAY_MS;
 use poph_retention::{
-    DatabaseSweep, Options, OrgRetention, RetentionError, Situacao, Warehouse, run_all, run_org,
+    DatabaseSweep, Options, OrgRetention, RetentionError, Situation, Warehouse, run_all, run_org,
 };
 use poph_types::OrgId;
 
@@ -71,7 +71,7 @@ impl Warehouse for Fake {
     fn record_audit(
         &self,
         org: OrgId,
-        ator_tipo: &str,
+        actor_kind: &str,
         detail_json: &str,
     ) -> Result<(), RetentionError> {
         if self.audit_fails {
@@ -79,7 +79,7 @@ impl Warehouse for Fake {
         }
         self.audits
             .borrow_mut()
-            .push((org, ator_tipo.to_owned(), detail_json.to_owned()));
+            .push((org, actor_kind.to_owned(), detail_json.to_owned()));
         Ok(())
     }
 }
@@ -120,7 +120,7 @@ fn dry_run_lists_the_orphan_and_deletes_nothing() {
         a.id,
         Ok(DatabaseSweep {
             messages: 12,
-            anexos: 2,
+            attachments: 2,
             conversation_ids: vec!["c1".into()],
             ..Default::default()
         }),
@@ -128,7 +128,7 @@ fn dry_run_lists_the_orphan_and_deletes_nothing() {
 
     let report = run_org(&fake, a.id, &options_for(true)).unwrap();
 
-    assert_eq!(report.situacao, Situacao::Swept);
+    assert_eq!(report.situation, Situation::Swept);
     assert_eq!(report.orphan_files, vec![SHA_ORPHAN.to_owned()]);
     assert_eq!(report.deleted_files, 0);
     assert!(
@@ -155,11 +155,11 @@ fn execution_deletes_only_the_orphan_and_audits_counts() {
         a.id,
         Ok(DatabaseSweep {
             messages: 5,
-            anexos: 1,
+            attachments: 1,
             turns: 3,
             inbox: 4,
             outbox: 6,
-            conversas: 1,
+            conversations: 1,
             referenced_hashes: vec![SHA_LIVE.to_owned()],
             ..Default::default()
         }),
@@ -167,7 +167,7 @@ fn execution_deletes_only_the_orphan_and_audits_counts() {
 
     let report = run_org(&fake, a.id, &options_for(false)).unwrap();
 
-    assert_eq!(report.situacao, Situacao::Swept);
+    assert_eq!(report.situation, Situation::Swept);
     assert_eq!(report.deleted_files, 1);
     assert!(!folder.join(SHA_ORPHAN).exists());
     assert!(folder.join(SHA_LIVE).exists(), "a file with an owner stays");
@@ -189,12 +189,12 @@ fn zero_retention_skips_the_org_without_calling_the_database() {
     let base = tempfile::tempdir().unwrap();
     let folder = base.path().join("org-a");
     write_file(&folder, SHA_ORPHAN, 900 * DAY_MS);
-    let a = org("alfa", r#"{"retencao":{"dias":0}}"#);
+    let a = org("alfa", r#"{"retention":{"days":0}}"#);
     let fake = Fake::with_orgs(vec![(a.clone(), folder.clone())]);
 
     let report = run_org(&fake, a.id, &options_for(false)).unwrap();
 
-    assert_eq!(report.situacao, Situacao::Skipped);
+    assert_eq!(report.situation, Situation::Skipped);
     assert!(
         fake.calls.borrow().is_empty(),
         "an org with 0 does not go to the database"
@@ -213,7 +213,7 @@ fn invalid_config_skips_only_that_org() {
     let good_folder = base.path().join("good");
     write_file(&bad_folder, SHA_ORPHAN, 90 * DAY_MS);
     write_file(&good_folder, SHA_ORPHAN, 90 * DAY_MS);
-    let bad = org("bad", r#"{"retencao":{"dias":-5}}"#);
+    let bad = org("bad", r#"{"retention":{"days":-5}}"#);
     let good = org("good", "{}");
     let fake = Fake::with_orgs(vec![
         (bad.clone(), bad_folder.clone()),
@@ -224,10 +224,10 @@ fn invalid_config_skips_only_that_org() {
 
     let bad_report = report.orgs.iter().find(|o| o.slug == "bad").unwrap();
     let good_report = report.orgs.iter().find(|o| o.slug == "good").unwrap();
-    assert_eq!(bad_report.situacao, Situacao::Failed);
+    assert_eq!(bad_report.situation, Situation::Failed);
     assert!(
         bad_report
-            .motivo
+            .reason
             .as_deref()
             .unwrap()
             .contains("cannot be negative")
@@ -236,7 +236,7 @@ fn invalid_config_skips_only_that_org() {
         bad_folder.join(SHA_ORPHAN).exists(),
         "a bad org loses nothing"
     );
-    assert_eq!(good_report.situacao, Situacao::Swept);
+    assert_eq!(good_report.situation, Situation::Swept);
     assert!(!good_folder.join(SHA_ORPHAN).exists());
     assert!(fake.calls.borrow().iter().all(|c| c.0 != bad.id));
 }
@@ -255,7 +255,7 @@ fn database_failure_deletes_no_file() {
 
     let report = run_org(&fake, a.id, &options_for(false)).unwrap();
 
-    assert_eq!(report.situacao, Situacao::Failed);
+    assert_eq!(report.situation, Situation::Failed);
     assert!(
         folder.join(SHA_ORPHAN).exists(),
         "the database failed: the file stays"
@@ -274,10 +274,10 @@ fn audit_failure_shows_in_the_report() {
 
     let report = run_org(&fake, a.id, &options_for(false)).unwrap();
 
-    assert_eq!(report.situacao, Situacao::Failed);
+    assert_eq!(report.situation, Situation::Failed);
     assert!(
         report
-            .motivo
+            .reason
             .as_deref()
             .unwrap()
             .contains("audit not recorded")
@@ -324,7 +324,7 @@ fn recent_file_stays_even_without_owner() {
 
 #[test]
 fn future_clock_moves_the_cutoff_back_by_the_org_days() {
-    let a = org("alfa", r#"{"retencao":{"dias":7}}"#);
+    let a = org("alfa", r#"{"retention":{"days":7}}"#);
     let base = tempfile::tempdir().unwrap();
     let fake = Fake::with_orgs(vec![(a.clone(), base.path().to_path_buf())]);
     let two_years_ahead = NOW_MS + 730 * DAY_MS;
@@ -333,5 +333,5 @@ fn future_clock_moves_the_cutoff_back_by_the_org_days() {
     let report = run_org(&fake, a.id, &options).unwrap();
 
     assert_eq!(report.cutoff_ms, Some(two_years_ahead - 7 * DAY_MS));
-    assert_eq!(report.dias, Some(7));
+    assert_eq!(report.days, Some(7));
 }

@@ -41,7 +41,7 @@ fn serve() -> i32 {
             HostMessage::Handshake(handshake) => {
                 if handshake.protocol != PROTOCOL_VERSION {
                     respond(&PluginMessage::Error {
-                        code: "protocolo_incompativel".to_owned(),
+                        code: "incompatible_protocol".to_owned(),
                         message: format!(
                             "the echo speaks version {PROTOCOL_VERSION} and the host spoke {}",
                             handshake.protocol
@@ -53,7 +53,7 @@ fn serve() -> i32 {
                 echo.integration = Some(handshake.integration);
                 let _ = &handshake.secrets;
                 respond(&PluginMessage::HandshakeOk {
-                    protocolo: PROTOCOL_VERSION,
+                    protocol: PROTOCOL_VERSION,
                     manifest: manifest(),
                 });
             }
@@ -94,7 +94,7 @@ fn serve() -> i32 {
                     error: None,
                 });
                 if let Some(event) = event {
-                    respond(&PluginMessage::Evento { evento: event });
+                    respond(&PluginMessage::Event { event });
                 }
             }
             HostMessage::Health { id } => {
@@ -123,9 +123,9 @@ impl Echo {
         let reversed: String = text.text.chars().rev().collect();
         InboundEvent {
             integration,
-            id_externo: format!("eco-{}", text.idempotency),
+            external_id: format!("eco-{}", text.idempotency),
             peer: text.peer.clone(),
-            remetente: None,
+            sender: None,
             text: reversed,
             attachments: Vec::new(),
             occurred_at: now_ms(),

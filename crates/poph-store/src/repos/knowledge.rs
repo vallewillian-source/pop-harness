@@ -2,7 +2,7 @@ use poph_types::{AgentId, KnowledgeGroupId, KnowledgeItemId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
-use crate::error::{Resultado, StoreError};
+use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
     IndexItem, KnowledgeGroup, KnowledgeGroupChange, KnowledgeItem, KnowledgeItemChange,
     MAX_ITEM_CONTENT, NewKnowledgeGroup, NewKnowledgeItem, Page, Status,
@@ -23,8 +23,12 @@ const COLUMNS_ITEM: &str = "id, org_id, group_id, title, content, tags_json, pos
 pub struct Knowledge<'a>(pub(crate) &'a Store);
 
 impl Knowledge<'_> {
-    pub fn create_group(&self, org: OrgId, new: NewKnowledgeGroup) -> Resultado<KnowledgeGroup> {
-        let nome = validate_name("group name", &new.name, 120)?;
+    pub fn create_group(
+        &self,
+        org: OrgId,
+        new: NewKnowledgeGroup,
+    ) -> TransitionOutcome<KnowledgeGroup> {
+        let name = validate_name("group name", &new.name, 120)?;
         let id = KnowledgeGroupId::generate();
         let now = self.0.now();
         let text_id = id.to_string();
@@ -34,7 +38,7 @@ impl Knowledge<'_> {
                 "INSERT INTO knowledge_groups
                     (id, org_id, name, description, status, version, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, 'active', 1, ?5, ?5)",
-                params![text_id, text_org, nome, new.description.trim(), now],
+                params![text_id, text_org, name, new.description.trim(), now],
             )
             .map_err(|error| StoreError::from_write("group name", error))?;
             Ok(())
@@ -42,7 +46,7 @@ impl Knowledge<'_> {
         self.get_group(org, id)
     }
 
-    pub fn get_group(&self, org: OrgId, id: KnowledgeGroupId) -> Resultado<KnowledgeGroup> {
+    pub fn get_group(&self, org: OrgId, id: KnowledgeGroupId) -> TransitionOutcome<KnowledgeGroup> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -59,7 +63,7 @@ impl Knowledge<'_> {
         super::require(located, "knowledge group", &id.to_string())
     }
 
-    pub fn list_groups(&self, org: OrgId, page: Page) -> Resultado<Vec<KnowledgeGroup>> {
+    pub fn list_groups(&self, org: OrgId, page: Page) -> TransitionOutcome<Vec<KnowledgeGroup>> {
         let text_org = org.to_string();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
@@ -84,9 +88,9 @@ impl Knowledge<'_> {
         id: KnowledgeGroupId,
         expected: u64,
         change: KnowledgeGroupChange,
-    ) -> Resultado<KnowledgeGroup> {
-        let nome = match &change.name {
-            Some(nome) => Some(validate_name("group name", nome, 120)?),
+    ) -> TransitionOutcome<KnowledgeGroup> {
+        let name = match &change.name {
+            Some(name) => Some(validate_name("group name", name, 120)?),
             None => None,
         };
         let now = self.0.now();
@@ -106,8 +110,8 @@ impl Knowledge<'_> {
                 params![
                     text_org,
                     text_id,
-                    nome,
-                    change.description.map(|texto| texto.trim().to_owned()),
+                    name,
+                    change.description.map(|text| text.trim().to_owned()),
                     status,
                     now,
                     expected_i64
@@ -121,7 +125,7 @@ impl Knowledge<'_> {
         self.get_group(org, id)
     }
 
-    pub fn delete_group(&self, org: OrgId, id: KnowledgeGroupId) -> Resultado<()> {
+    pub fn delete_group(&self, org: OrgId, id: KnowledgeGroupId) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let deleted = self.0.write(move |conn| {
@@ -142,7 +146,7 @@ impl Knowledge<'_> {
         org: OrgId,
         group: KnowledgeGroupId,
         page: Page,
-    ) -> Resultado<Vec<KnowledgeItem>> {
+    ) -> TransitionOutcome<Vec<KnowledgeItem>> {
         let text_org = org.to_string();
         let text_group = group.to_string();
         let after = page.after.map(|id| id.to_string());
@@ -163,7 +167,11 @@ impl Knowledge<'_> {
         })
     }
 
-    pub fn create_item(&self, org: OrgId, new: NewKnowledgeItem) -> Resultado<KnowledgeItem> {
+    pub fn create_item(
+        &self,
+        org: OrgId,
+        new: NewKnowledgeItem,
+    ) -> TransitionOutcome<KnowledgeItem> {
         let title = validate_name("item title", &new.title, 200)?;
         let content = validate_content(&new.content)?;
         let tags = serde_json::to_string(&new.tags).unwrap_or_else(|_| "[]".to_owned());
@@ -202,7 +210,7 @@ impl Knowledge<'_> {
         self.get_item(org, id)
     }
 
-    pub fn get_item(&self, org: OrgId, id: KnowledgeItemId) -> Resultado<KnowledgeItem> {
+    pub fn get_item(&self, org: OrgId, id: KnowledgeItemId) -> TransitionOutcome<KnowledgeItem> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let located = self.0.read(move |conn| {
@@ -224,7 +232,7 @@ impl Knowledge<'_> {
         org: OrgId,
         group: KnowledgeGroupId,
         page: Page,
-    ) -> Resultado<Vec<KnowledgeItem>> {
+    ) -> TransitionOutcome<Vec<KnowledgeItem>> {
         let text_org = org.to_string();
         let text_group = group.to_string();
         let after = page.after.map(|id| id.to_string());
@@ -251,7 +259,7 @@ impl Knowledge<'_> {
         id: KnowledgeItemId,
         expected: u64,
         change: KnowledgeItemChange,
-    ) -> Resultado<KnowledgeItem> {
+    ) -> TransitionOutcome<KnowledgeItem> {
         let title = match &change.title {
             Some(title) => Some(validate_name("item title", title, 200)?),
             None => None,
@@ -312,7 +320,7 @@ impl Knowledge<'_> {
         self.get_item(org, id)
     }
 
-    pub fn delete_item(&self, org: OrgId, id: KnowledgeItemId) -> Resultado<()> {
+    pub fn delete_item(&self, org: OrgId, id: KnowledgeItemId) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let deleted = self.0.write(move |conn| {
@@ -328,7 +336,12 @@ impl Knowledge<'_> {
         Ok(())
     }
 
-    pub fn link_agent(&self, org: OrgId, agent: AgentId, group: KnowledgeGroupId) -> Resultado<()> {
+    pub fn link_agent(
+        &self,
+        org: OrgId,
+        agent: AgentId,
+        group: KnowledgeGroupId,
+    ) -> TransitionOutcome<()> {
         let now = self.0.now();
         let text_org = org.to_string();
         let text_agent = agent.to_string();
@@ -359,7 +372,7 @@ impl Knowledge<'_> {
         org: OrgId,
         agent: AgentId,
         group: KnowledgeGroupId,
-    ) -> Resultado<bool> {
+    ) -> TransitionOutcome<bool> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         let text_group = group.to_string();
@@ -374,7 +387,11 @@ impl Knowledge<'_> {
         Ok(deleted > 0)
     }
 
-    pub fn agent_groups(&self, org: OrgId, agent: AgentId) -> Resultado<Vec<KnowledgeGroup>> {
+    pub fn agent_groups(
+        &self,
+        org: OrgId,
+        agent: AgentId,
+    ) -> TransitionOutcome<Vec<KnowledgeGroup>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
@@ -399,7 +416,7 @@ impl Knowledge<'_> {
         &self,
         org: OrgId,
         group: KnowledgeGroupId,
-    ) -> Resultado<Vec<AgentId>> {
+    ) -> TransitionOutcome<Vec<AgentId>> {
         let text_org = org.to_string();
         let text_group = group.to_string();
         self.0.read(move |conn| {
@@ -418,7 +435,7 @@ impl Knowledge<'_> {
         })
     }
 
-    pub fn agent_items(&self, org: OrgId, agent: AgentId) -> Resultado<Vec<IndexItem>> {
+    pub fn agent_items(&self, org: OrgId, agent: AgentId) -> TransitionOutcome<Vec<IndexItem>> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();
         self.0.read(move |conn| {
@@ -455,7 +472,7 @@ impl Knowledge<'_> {
         &self,
         org: OrgId,
         item: KnowledgeItemId,
-    ) -> Resultado<Option<String>> {
+    ) -> TransitionOutcome<Option<String>> {
         let text_org = org.to_string();
         let text_item = item.to_string();
         self.0.read(move |conn| {
@@ -510,17 +527,17 @@ fn prefixar(apelido: &str, columns: &str) -> String {
         .join(", ")
 }
 
-fn validate_name(campo: &'static str, texto: &str, limit: usize) -> Resultado<String> {
-    let clean_value = texto.trim();
+fn validate_name(field: &'static str, text: &str, limit: usize) -> TransitionOutcome<String> {
+    let clean_value = text.trim();
     if clean_value.is_empty() {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: campo,
+            field,
             reason: "cannot be blank".to_owned(),
         }));
     }
     if clean_value.chars().count() > limit {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {
-            field: campo,
+            field,
             reason: format!(
                 "up to {limit} characters; got {}",
                 clean_value.chars().count()
@@ -530,8 +547,8 @@ fn validate_name(campo: &'static str, texto: &str, limit: usize) -> Resultado<St
     Ok(clean_value.to_owned())
 }
 
-fn validate_content(texto: &str) -> Resultado<String> {
-    let clean_value = texto.trim();
+fn validate_content(text: &str) -> TransitionOutcome<String> {
+    let clean_value = text.trim();
     let characters = clean_value.chars().count();
     if characters == 0 {
         return Err(StoreError::Domain(poph_types::DomainError::Validation {

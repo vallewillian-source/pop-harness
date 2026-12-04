@@ -22,37 +22,37 @@ use poph_types::{AgentId, ConversationId, JevGates, MessageId, OrgId};
 #[derive(Debug, Clone)]
 struct Continuation {
     instant_ms: u64,
-    texto: String,
+    text: String,
 }
 
 struct PauseVirtual {
     store: Arc<Store>,
     org: OrgId,
-    conversa: ConversationId,
+    conversation: ConversationId,
     now_ms: Mutex<u64>,
     waits: Mutex<Vec<Duration>>,
     continuations: Mutex<Vec<Continuation>>,
 }
 
 impl PauseVirtual {
-    fn new(store: Arc<Store>, org: OrgId, conversa: ConversationId) -> Self {
+    fn new(store: Arc<Store>, org: OrgId, conversation: ConversationId) -> Self {
         Self {
             store,
             org,
-            conversa,
+            conversation,
             now_ms: Mutex::new(0),
             waits: Mutex::new(Vec::new()),
             continuations: Mutex::new(Vec::new()),
         }
     }
 
-    fn schedule(&self, delay_ms: u64, texto: &str) {
+    fn schedule(&self, delay_ms: u64, text: &str) {
         self.continuations
             .lock()
             .expect("agenda")
             .push(Continuation {
                 instant_ms: delay_ms,
-                texto: texto.to_owned(),
+                text: text.to_owned(),
             });
     }
 
@@ -77,14 +77,14 @@ impl PauseVirtual {
                     .write(
                         self.org,
                         NewMessage {
-                            conversation_id: self.conversa,
+                            conversation_id: self.conversation,
                             direction: Direction::Inbound,
                             role: Role::User,
-                            texto: continuation.texto,
+                            text: continuation.text,
                             attachments_json: "[]".to_owned(),
                             external_id: None,
                             turn_id: None,
-                            origin: poph_store::Origin::Agente,
+                            origin: poph_store::Origin::Agent,
                             author_name: None,
                         },
                     )
@@ -109,7 +109,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    agente: AgentId,
+    agent: AgentId,
 }
 
 impl Scenario {
@@ -134,7 +134,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -150,7 +150,7 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 "{}",
                 "# Bia\n\nYou are the FixProLar attendant.",
@@ -161,7 +161,7 @@ impl Scenario {
             .agents()
             .update(
                 org,
-                agente,
+                agent,
                 1,
                 AgentChange {
                     handoff_active: Some(true),
@@ -173,20 +173,20 @@ impl Scenario {
             folder,
             store,
             org,
-            agente,
+            agent,
         }
     }
 
-    fn conversa(&self) -> ConversationId {
+    fn conversation(&self) -> ConversationId {
         self.store
             .conversations()
             .create(
                 self.org,
                 NewConversation {
-                    agent_id: self.agente,
+                    agent_id: self.agent,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: None,
+                    channel: "whatsapp".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -194,20 +194,20 @@ impl Scenario {
             .id
     }
 
-    fn say(&self, conversa: ConversationId, texto: &str) -> MessageId {
+    fn say(&self, conversation: ConversationId, text: &str) -> MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: conversa,
+                    conversation_id: conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -242,15 +242,15 @@ impl Scenario {
         engine
     }
 
-    async fn turno(
+    async fn turn(
         &self,
         engine: &TurnEngine,
-        conversa: ConversationId,
-        gatilho: MessageId,
+        conversation: ConversationId,
+        trigger: MessageId,
     ) -> TurnSummary {
         engine
             .run(
-                TurnInput::new(self.org, conversa, gatilho),
+                TurnInput::new(self.org, conversation, trigger),
                 &mut NoopObserver,
             )
             .await
@@ -266,12 +266,12 @@ impl Drop for Scenario {
 
 fn provider() -> Arc<FakeProvider> {
     Arc::new(FakeProvider::with_scripts(vec![Script::Events(vec![
-        LlmEvent::Texto("Sure, how can I help?".to_owned()),
+        LlmEvent::Text("Sure, how can I help?".to_owned()),
         LlmEvent::Usage(Usage {
             input: 10,
-            saida: 5,
+            output: 5,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])]))
 }
 
@@ -304,11 +304,11 @@ fn close_to(measured: Duration, expected: Duration) -> bool {
 #[tokio::test]
 async fn wait_more_stretches_window_groups_message_next() {
     let scenario = Scenario::new("esperar");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
         scenario.org,
-        conversa,
+        conversation,
     ));
     pause.schedule(3000, "120 Flower Street — apt 3");
 
@@ -320,10 +320,10 @@ async fn wait_more_stretches_window_groups_message_next() {
         Arc::clone(&provider),
     );
 
-    let gatilho = scenario.say(conversa, "I will give you my address");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "I will give you my address");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert!(
         close_to(pause.wait_total(), Duration::from_secs(4)),
         "the wait should have been a stretched window (4 s), it was {:?}",
@@ -339,7 +339,7 @@ async fn wait_more_stretches_window_groups_message_next() {
     let client = request
         .messages
         .iter()
-        .filter(|mensagem| matches!(mensagem, Message::User(_)))
+        .filter(|message| matches!(message, Message::User(_)))
         .count();
     assert_eq!(
         client, 2,
@@ -354,11 +354,11 @@ async fn wait_more_stretches_window_groups_message_next() {
 #[tokio::test]
 async fn message_new_during_wait_redoes_batch() {
     let scenario = Scenario::new("refaz");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
         scenario.org,
-        conversa,
+        conversation,
     ));
     pause.schedule(3000, "the product I want is the blue one");
 
@@ -369,10 +369,10 @@ async fn message_new_during_wait_redoes_batch() {
         provider(),
     );
 
-    let gatilho = scenario.say(conversa, "queria saber do");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "queria saber do");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert_eq!(summary.messages.len(), 2);
     assert_eq!(
         jev.calls(),
@@ -381,7 +381,7 @@ async fn message_new_during_wait_redoes_batch() {
     );
     let last = jev.requests().pop().expect("there is a request");
     assert_eq!(
-        last.estado["conversa"]["mensagens"][1]["texto"],
+        last.state["conversa"]["mensagens"][1]["texto"],
         "the product I want is the blue one"
     );
 }
@@ -389,11 +389,11 @@ async fn message_new_during_wait_redoes_batch() {
 #[tokio::test]
 async fn process_now_shortens_wait() {
     let scenario = Scenario::new("processar");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
         scenario.org,
-        conversa,
+        conversation,
     ));
     let jev = Arc::new(FakeJev::with_choices(choice("g2_esperar", G2_PROCESS)));
     let engine = scenario.engine(
@@ -402,10 +402,10 @@ async fn process_now_shortens_wait() {
         provider(),
     );
 
-    let gatilho = scenario.say(conversa, "do you serve on Sunday?");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "do you serve on Sunday?");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert!(
         pause.wait_total() < WINDOW,
         "processing now must wait less than the fixed window, it waited {:?}",
@@ -424,11 +424,11 @@ async fn process_now_shortens_wait() {
 #[tokio::test]
 async fn gate_disabled_keeps_window_fixed() {
     let scenario = Scenario::new("desligado");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
         scenario.org,
-        conversa,
+        conversation,
     ));
     let gates = JevGates {
         g1: true,
@@ -441,10 +441,10 @@ async fn gate_disabled_keeps_window_fixed() {
         provider(),
     );
 
-    let gatilho = scenario.say(conversa, "bom dia");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "bom dia");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert_eq!(pause.waits().len(), 1);
     assert!(
         close_to(pause.wait_total(), WINDOW),
@@ -458,18 +458,18 @@ async fn gate_disabled_keeps_window_fixed() {
 #[tokio::test]
 async fn without_judge_window_today() {
     let scenario = Scenario::new("without-jev");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
         scenario.org,
-        conversa,
+        conversation,
     ));
     let engine = scenario.engine(None, Arc::clone(&pause), provider());
 
-    let gatilho = scenario.say(conversa, "bom dia");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "bom dia");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert!(
         close_to(pause.wait_total(), WINDOW),
         "{:?}",
@@ -480,16 +480,16 @@ async fn without_judge_window_today() {
 
 #[tokio::test]
 async fn failure_judge_keeps_window_fixed() {
-    let scenario = Scenario::new("falha");
-    let conversa = scenario.conversa();
+    let scenario = Scenario::new("failure");
+    let conversation = scenario.conversation();
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
         scenario.org,
-        conversa,
+        conversation,
     ));
     let jev = Arc::new(FakeJev::failing(poph_jev::JevError::Status {
         code: 503,
-        motivo: "Service Unavailable".to_owned(),
+        reason: "Service Unavailable".to_owned(),
     }));
     let engine = scenario.engine(
         Some(engine_judge(Arc::clone(&jev), so_g2())),
@@ -497,10 +497,10 @@ async fn failure_judge_keeps_window_fixed() {
         provider(),
     );
 
-    let gatilho = scenario.say(conversa, "me deixa ver aqui");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "me deixa ver aqui");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert!(
         close_to(pause.wait_total(), WINDOW),
         "{:?}",
@@ -518,11 +518,11 @@ async fn failure_judge_keeps_window_fixed() {
 #[tokio::test]
 async fn choice_out_options_keeps_window_fixed() {
     let scenario = Scenario::new("ambigua");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
         scenario.org,
-        conversa,
+        conversation,
     ));
     let jev = Arc::new(FakeJev::with_choices(choice("g2_esperar", "talvez")));
     let engine = scenario.engine(
@@ -531,10 +531,10 @@ async fn choice_out_options_keeps_window_fixed() {
         provider(),
     );
 
-    let gatilho = scenario.say(conversa, "oi");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "oi");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert!(
         close_to(pause.wait_total(), WINDOW),
         "{:?}",
@@ -545,11 +545,11 @@ async fn choice_out_options_keeps_window_fixed() {
 #[tokio::test]
 async fn confidence_low_keeps_window_fixed() {
     let scenario = Scenario::new("confianca");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
         scenario.org,
-        conversa,
+        conversation,
     ));
     let jev = Arc::new(FakeJev::new(|request: &poph_jev::JevRequest| {
         let mut replies = BTreeMap::new();
@@ -573,10 +573,10 @@ async fn confidence_low_keeps_window_fixed() {
         provider(),
     );
 
-    let gatilho = scenario.say(conversa, "me deixa ver");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "me deixa ver");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert!(
         close_to(pause.wait_total(), WINDOW),
         "confidence 0.4 is fallback: fixed window, it was {:?}",
@@ -587,11 +587,11 @@ async fn confidence_low_keeps_window_fixed() {
 #[tokio::test]
 async fn deadline_judge_keeps_window_fixed() {
     let scenario = Scenario::new("prazo");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
         scenario.org,
-        conversa,
+        conversation,
     ));
     let jev = Arc::new(
         FakeJev::with_choices(choice("g2_esperar", G2_WAIT)).with_delay(Duration::from_millis(250)),
@@ -606,10 +606,10 @@ async fn deadline_judge_keeps_window_fixed() {
         provider(),
     );
 
-    let gatilho = scenario.say(conversa, "hold on");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "hold on");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Completed);
+    assert_eq!(summary.state, TurnState::Completed);
     assert!(
         close_to(pause.wait_total(), WINDOW),
         "{:?}",
@@ -622,13 +622,13 @@ async fn deadline_judge_keeps_window_fixed() {
 #[tokio::test]
 async fn conversation_transferred_not_answers_nor_query_judge() {
     let scenario = Scenario::new("transferida");
-    let conversa = scenario.conversa();
+    let conversation = scenario.conversation();
     scenario
         .store
         .conversations()
         .transfer(
             scenario.org,
-            conversa,
+            conversation,
             None,
             Some("teste".to_owned()),
             "{}".to_owned(),
@@ -638,7 +638,7 @@ async fn conversation_transferred_not_answers_nor_query_judge() {
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
         scenario.org,
-        conversa,
+        conversation,
     ));
     let jev = Arc::new(FakeJev::with_choices(choice("g2_esperar", G2_WAIT)));
     let provider = provider();
@@ -648,11 +648,11 @@ async fn conversation_transferred_not_answers_nor_query_judge() {
         Arc::clone(&provider),
     );
 
-    let gatilho = scenario.say(conversa, "hi, I am still here");
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, "hi, I am still here");
+    let summary = scenario.turn(&engine, conversation, trigger).await;
 
-    assert_eq!(summary.estado, TurnState::Skipped);
-    assert!(summary.texto.is_empty());
+    assert_eq!(summary.state, TurnState::Skipped);
+    assert!(summary.text.is_empty());
     assert_eq!(jev.calls(), 0, "does not even consult the Jev");
     assert!(
         provider.received().is_empty(),
@@ -665,9 +665,9 @@ async fn conversation_transferred_not_answers_nor_query_judge() {
     let messages = scenario
         .store
         .messages()
-        .last_set(scenario.org, conversa, 10)
+        .last_set(scenario.org, conversation, 10)
         .expect("reads the messages");
-    assert!(messages.iter().any(|mensagem| mensagem.id == gatilho));
+    assert!(messages.iter().any(|message| message.id == trigger));
 }
 
 #[test]
@@ -698,7 +698,8 @@ fn window_with_g2_respects_cap_fallback() {
 
 #[derive(Debug, serde::Deserialize)]
 struct CaseSet {
-    estado: JevState,
+    #[serde(rename = "estado")]
+    state: JevState,
     #[serde(rename = "esperado")]
     expected: String,
     #[serde(default)]
@@ -708,16 +709,16 @@ struct CaseSet {
 
 #[derive(Debug, serde::Deserialize)]
 struct ContinuationSet {
-    texto: String,
+    #[serde(rename = "texto")]
+    text: String,
     #[serde(rename = "atraso_ms")]
     delay_ms: u64,
 }
 
 fn read_set() -> Vec<CaseSet> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/jev/g2.jsonl");
-    let texto = std::fs::read_to_string(&path).expect("reads tests/jev/g2.jsonl");
-    texto
-        .lines()
+    let text = std::fs::read_to_string(&path).expect("reads tests/jev/g2.jsonl");
+    text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| serde_json::from_str(line).expect("caso do conjunto em JSON"))
@@ -725,30 +726,30 @@ fn read_set() -> Vec<CaseSet> {
 }
 
 fn text_case(case: &CaseSet) -> String {
-    case.estado
+    case.state
         .messages
         .iter()
         .rev()
-        .find(|mensagem| mensagem.role == poph_jev::JevRole::Customer)
-        .map(|mensagem| mensagem.texto.clone())
+        .find(|message| message.role == poph_jev::JevRole::Customer)
+        .map(|message| message.text.clone())
         .unwrap_or_default()
 }
 
 async fn run_case(
     scenario: &Scenario,
-    conversa: ConversationId,
+    conversation: ConversationId,
     case: &CaseSet,
-    decisao: Option<&str>,
+    decision: Option<&str>,
 ) -> (Arc<PauseVirtual>, TurnSummary) {
     let pause = Arc::new(PauseVirtual::new(
         Arc::clone(&scenario.store),
         scenario.org,
-        conversa,
+        conversation,
     ));
     if let Some(continuation) = &case.continuation {
-        pause.schedule(continuation.delay_ms, &continuation.texto);
+        pause.schedule(continuation.delay_ms, &continuation.text);
     }
-    let choices = match decisao {
+    let choices = match decision {
         Some(decided) => choice("g2_esperar", decided),
         None => BTreeMap::new(),
     };
@@ -758,8 +759,8 @@ async fn run_case(
         Arc::clone(&pause),
         provider(),
     );
-    let gatilho = scenario.say(conversa, &text_case(case));
-    let summary = scenario.turno(&engine, conversa, gatilho).await;
+    let trigger = scenario.say(conversation, &text_case(case));
+    let summary = scenario.turn(&engine, conversation, trigger).await;
     (pause, summary)
 }
 
@@ -785,14 +786,14 @@ async fn latency_smaller_complete_without_split_more_sentences() {
     let mut sum_with = Duration::ZERO;
     let mut sum_without = Duration::ZERO;
     for case in &completas {
-        let conversa = scenario.conversa();
-        let (pause, summary) = run_case(&scenario, conversa, case, Some(G2_PROCESS)).await;
-        assert_eq!(summary.estado, TurnState::Completed);
+        let conversation = scenario.conversation();
+        let (pause, summary) = run_case(&scenario, conversation, case, Some(G2_PROCESS)).await;
+        assert_eq!(summary.state, TurnState::Completed);
         sum_with += pause.wait_total();
 
-        let conversa = scenario.conversa();
-        let (pause, summary) = run_case(&scenario, conversa, case, None).await;
-        assert_eq!(summary.estado, TurnState::Completed);
+        let conversation = scenario.conversation();
+        let (pause, summary) = run_case(&scenario, conversation, case, None).await;
+        assert_eq!(summary.state, TurnState::Completed);
         sum_without += pause.wait_total();
     }
     let average_with = sum_with / u32::try_from(completas.len()).expect("casos");
@@ -823,14 +824,14 @@ async fn latency_smaller_complete_without_split_more_sentences() {
     let mut starts_with = 0;
     let mut starts_without = 0;
     for case in &with_continuation {
-        let conversa = scenario.conversa();
-        let (_, summary) = run_case(&scenario, conversa, case, Some(&case.expected)).await;
+        let conversation = scenario.conversation();
+        let (_, summary) = run_case(&scenario, conversation, case, Some(&case.expected)).await;
         if summary.messages.len() < 2 {
             starts_with += 1;
         }
 
-        let conversa = scenario.conversa();
-        let (_, summary) = run_case(&scenario, conversa, case, None).await;
+        let conversation = scenario.conversation();
+        let (_, summary) = run_case(&scenario, conversation, case, None).await;
         if summary.messages.len() < 2 {
             starts_without += 1;
         }

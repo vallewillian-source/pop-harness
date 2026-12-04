@@ -160,7 +160,7 @@ fn list(store: &Store, args: ListOrgs) -> ExitCode {
             if args.json {
                 let items: Vec<Value> = orgs.iter().map(json_org).collect();
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "total": items.len(),
                     "orgs": items,
                 }));
@@ -278,7 +278,7 @@ fn delete(store: &Store, args: DeleteOrg) -> ExitCode {
         Ok(agents_removed) => {
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": 1,
+                    "report_version": 1,
                     "removida": true,
                     "org_id": id.to_string(),
                     "agentes_removidos": agents_removed,
@@ -358,7 +358,7 @@ fn print_org(org: &Org, json: bool, message: &str, agents: Option<usize>) -> Exi
             map.insert("agents_count".to_owned(), json!(total));
         }
         print_json(&json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "org": value,
         }));
     } else {

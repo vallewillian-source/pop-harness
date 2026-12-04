@@ -11,13 +11,13 @@ use sha2::{Digest, Sha256};
 struct TempFolder(PathBuf);
 
 impl TempFolder {
-    fn new(nome: &str) -> Self {
+    fn new(name: &str) -> Self {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path = std::env::temp_dir().join(format!(
-            "poph-installation-{nome}-{}-{now}",
+            "poph-installation-{name}-{}-{now}",
             std::process::id()
         ));
         Self(path)
@@ -62,10 +62,10 @@ fn serve(responses: Vec<(u16, Vec<u8>)>) -> String {
     origin
 }
 
-fn file(nome: &str, origin: &str, sha: &str) -> ModelFile {
+fn file(name: &str, origin: &str, sha: &str) -> ModelFile {
     ModelFile {
-        name: nome.to_owned(),
-        url: format!("{origin}/{nome}"),
+        name: name.to_owned(),
+        url: format!("{origin}/{name}"),
         sha256: sha.to_owned(),
     }
 }
@@ -154,12 +154,9 @@ fn server_error_response_reports_clear_message() {
     let error = install_files(folder.path(), &items).expect_err("404 is an error");
 
     match &error {
-        RagError::Download {
-            file,
-            reason: motivo,
-        } => {
+        RagError::Download { file, reason } => {
             assert_eq!(file, "model.bin");
-            assert!(motivo.contains("404"), "{motivo}");
+            assert!(reason.contains("404"), "{reason}");
         }
         other => panic!("unexpected error: {other:?}"),
     }

@@ -115,7 +115,7 @@ fn run_eval(
 
     if args.json {
         let value = serde_json::json!({
-            "versao_relatorio": 1,
+            "report_version": 1,
             "arquivo": args.dataset.display().to_string(),
             "relatorio": report,
         });
@@ -124,7 +124,7 @@ fn run_eval(
             serde_json::to_string_pretty(&value).unwrap_or_default()
         );
     } else {
-        print!("{}", report.texto(&args.dataset.display().to_string()));
+        print!("{}", report.text(&args.dataset.display().to_string()));
     }
     Ok(())
 }

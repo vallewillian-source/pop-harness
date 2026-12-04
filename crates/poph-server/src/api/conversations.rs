@@ -31,7 +31,7 @@ struct Complements {
 fn complements_of(
     e: &ServerState,
     org: OrgId,
-    conversations: &[poph_store::Conversa],
+    conversations: &[poph_store::Conversation],
 ) -> Result<Complements, ApiError> {
     let mut agent_ids: Vec<AgentId> = conversations.iter().map(|c| c.agent_id).collect();
     agent_ids.sort();
@@ -46,9 +46,9 @@ fn complements_of(
     Ok(Complements { agents, room })
 }
 
-fn conversation_json(c: &poph_store::Conversa, complements: &Complements) -> Value {
+fn conversation_json(c: &poph_store::Conversation, complements: &Complements) -> Value {
     json!({"id":c.id.to_string(), "org_id":c.org_id.to_string(), "agent_id":c.agent_id.to_string(),
-      "integration_id":c.integration_id.map(|x| x.to_string()), "channel":c.canal, "external_peer":c.peer_externo,
+      "integration_id":c.integration_id.map(|x| x.to_string()), "channel":c.channel, "external_peer":c.external_peer,
       "status":c.status.as_text(), "target_department_id":c.target_department.map(|x| x.to_string()),
       "summary":c.summary, "version":c.version, "created_at":c.created_at, "updated_at":c.updated_at,
       "last_message_at":c.last_message_at,
@@ -189,7 +189,7 @@ pub async fn messages(
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
     e.store.conversations().get(org, id)?;
     let p = q.page()?;
-    let items:Vec<_>=e.store.messages().list(org,id,p)?.iter().map(|m|json!({"id":m.id.to_string(),"org_id":m.org_id.to_string(),"conversation_id":m.conversation_id.to_string(),"direction":m.direction.as_text(),"role":m.role.as_text(),"text":m.texto,"attachments":serde_json::from_str::<Value>(&m.attachments_json).unwrap_or(Value::Null),"turn_id":m.turn_id.map(|v|v.to_string()),"created_at":m.created_at})).collect();
+    let items:Vec<_>=e.store.messages().list(org,id,p)?.iter().map(|m|json!({"id":m.id.to_string(),"org_id":m.org_id.to_string(),"conversation_id":m.conversation_id.to_string(),"direction":m.direction.as_text(),"role":m.role.as_text(),"text":m.text,"attachments":serde_json::from_str::<Value>(&m.attachments_json).unwrap_or(Value::Null),"turn_id":m.turn_id.map(|v|v.to_string()),"created_at":m.created_at})).collect();
     let next_cursor = next_cursor(&items, p.limit, |v| {
         v["id"].as_str().unwrap_or_default().to_owned()
     });

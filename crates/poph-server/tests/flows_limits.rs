@@ -2,20 +2,20 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use poph_flows::{Code, Limites, LoadFailure, RevisionKey, Severity, compile};
+use poph_flows::{Code, Limits, LoadFailure, RevisionKey, Severity, compile};
 use poph_server::ServerState;
 use poph_store::Store;
 use poph_types::HarnessConfig;
 
-const FLUXO: &str = include_str!("../../../tests/flows/examples/schedule_visit.star");
+const FLOW: &str = include_str!("../../../tests/flows/examples/schedule_visit.star");
 
 fn script_of_40_kib() -> String {
-    let base = format!("{FLUXO}\n# ");
+    let base = format!("{FLOW}\n# ");
     let missing = 40 * 1024 - base.len() - 1;
     format!("{base}{}\n", "x".repeat(missing))
 }
 
-fn estado(label: &str, cfg: impl FnOnce(&mut HarnessConfig)) -> (ServerState, PathBuf) {
+fn state(label: &str, cfg: impl FnOnce(&mut HarnessConfig)) -> (ServerState, PathBuf) {
     let dir = std::env::temp_dir().join(format!(
         "poph-fluxos-limites-{label}-{}",
         std::process::id()
@@ -26,8 +26,8 @@ fn estado(label: &str, cfg: impl FnOnce(&mut HarnessConfig)) -> (ServerState, Pa
     config.data.directory = dir.join("dados");
     cfg(&mut config);
     let store = Arc::new(Store::open(&config).expect("opens the database"));
-    let estado = ServerState::new(store, config).expect("server state");
-    (estado, dir)
+    let state = ServerState::new(store, config).expect("server state");
+    (state, dir)
 }
 
 fn with_source_cap(bytes: u64) -> impl FnOnce(&mut HarnessConfig) {
@@ -36,8 +36,8 @@ fn with_source_cap(bytes: u64) -> impl FnOnce(&mut HarnessConfig) {
 
 #[test]
 fn server_accepts_40_kib_when_config_raises_cap_to_64_kib() {
-    let (estado, dir) = estado("teto64", with_source_cap(65_536));
-    let compiled = estado.compile_flow(&script_of_40_kib());
+    let (state, dir) = state("teto64", with_source_cap(65_536));
+    let compiled = state.compile_flow(&script_of_40_kib());
     let _ = fs::remove_dir_all(&dir);
     assert!(
         compiled.ir.is_some(),
@@ -48,8 +48,8 @@ fn server_accepts_40_kib_when_config_raises_cap_to_64_kib() {
 
 #[test]
 fn server_refuses_40_kib_with_default_32_kib() {
-    let (estado, dir) = estado("padrao", |_| {});
-    let compiled = estado.compile_flow(&script_of_40_kib());
+    let (state, dir) = state("padrao", |_| {});
+    let compiled = state.compile_flow(&script_of_40_kib());
     let _ = fs::remove_dir_all(&dir);
     assert!(compiled.ir.is_none());
     assert!(
@@ -63,8 +63,8 @@ fn server_refuses_40_kib_with_default_32_kib() {
 
 #[test]
 fn server_refuses_40_kib_when_config_says_32_kib() {
-    let (estado, dir) = estado("teto32", with_source_cap(32_768));
-    let compiled = estado.compile_flow(&script_of_40_kib());
+    let (state, dir) = state("teto32", with_source_cap(32_768));
+    let compiled = state.compile_flow(&script_of_40_kib());
     let _ = fs::remove_dir_all(&dir);
     assert!(compiled.ir.is_none(), "script above the cap has no IR");
     assert!(
@@ -79,31 +79,31 @@ fn server_refuses_40_kib_when_config_says_32_kib() {
 
 #[test]
 fn server_compiles_normal_example_with_32_kib_cap() {
-    let (estado, dir) = estado("exemplo32", with_source_cap(32_768));
-    let compiled = estado.compile_flow(FLUXO);
+    let (state, dir) = state("exemplo32", with_source_cap(32_768));
+    let compiled = state.compile_flow(FLOW);
     let _ = fs::remove_dir_all(&dir);
     assert!(compiled.ir.is_some(), "{:?}", compiled.diagnostics);
 }
 
 #[test]
 fn cache_loads_40_kib_with_default_cap_and_refuses_32_kib() {
-    let fonte = script_of_40_kib();
-    let publication = Limites {
+    let source = script_of_40_kib();
+    let publication = Limits {
         max_source_bytes: 65_536,
-        ..Limites::default()
+        ..Limits::default()
     };
-    let ir = compile(&fonte, &publication)
+    let ir = compile(&source, &publication)
         .ir
         .expect("published with 64 KiB the script compiles");
-    let chave = RevisionKey::new("agendar_visita", 1, &fonte);
+    let key = RevisionKey::new("schedule_visit", 1, &source);
 
-    let (cap64, dir_64) = estado("cache-64", with_source_cap(65_536));
-    let loaded = cap64.load_flow_revision(&chave, &ir, &fonte);
+    let (cap64, dir_64) = state("cache-64", with_source_cap(65_536));
+    let loaded = cap64.load_flow_revision(&key, &ir, &source);
     let _ = fs::remove_dir_all(&dir_64);
     assert!(loaded.is_ok(), "load with 64 KiB: {loaded:?}");
 
-    let (tight, dir_tight) = estado("cache-32", with_source_cap(32_768));
-    let refused = tight.load_flow_revision(&chave, &ir, &fonte);
+    let (tight, dir_tight) = state("cache-32", with_source_cap(32_768));
+    let refused = tight.load_flow_revision(&key, &ir, &source);
     let _ = fs::remove_dir_all(&dir_tight);
     match refused {
         Err(LoadFailure::Form(diagnostics)) => assert!(
@@ -122,13 +122,13 @@ fn cache_loads_40_kib_with_default_cap_and_refuses_32_kib() {
 #[test]
 fn config_node_cap_applies_on_server() {
     let nodes = {
-        let ir = compile(FLUXO, &Limites::default()).ir.expect("compila");
+        let ir = compile(FLOW, &Limits::default()).ir.expect("compila");
         ir.steps.len() + ir.decisions.len() + ir.ends.len()
     };
-    let (tight, dir) = estado("nos", |config| {
+    let (tight, dir) = state("nos", |config| {
         config.flows.max_nodes = u32::try_from(nodes - 1).unwrap();
     });
-    let compiled = tight.compile_flow(FLUXO);
+    let compiled = tight.compile_flow(FLOW);
     let _ = fs::remove_dir_all(&dir);
     assert!(
         compiled

@@ -29,14 +29,14 @@ use tokio::sync::oneshot;
 
 const AS_TOKEN: &str = "CANARY-AS-mx22-cannot-leak";
 const HS_TOKEN: &str = "CANARY-HS-mx22-cannot-leak";
-const SERVIDOR: &str = "matrix-dev.local";
+const SERVER: &str = "matrix-dev.local";
 const PREFIX: &str = "ph";
 const TOKEN_GLOBAL: &str = "pophg_teste-global-mx22";
 
 #[derive(Default, Clone)]
 struct FakeRoom {
     name: Option<String>,
-    tipo: Option<String>,
+    kind: Option<String>,
     members: Vec<String>,
     guests: Vec<String>,
     state: BTreeMap<(String, String), Value>,
@@ -63,21 +63,21 @@ fn respond(status: u16, body: Value) -> Response {
 
 fn decode(segment: &str) -> String {
     let bytes = segment.as_bytes();
-    let mut saida = Vec::with_capacity(bytes.len());
+    let mut output = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
             let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
             if let Ok(byte) = u8::from_str_radix(hex, 16) {
-                saida.push(byte);
+                output.push(byte);
                 i += 3;
                 continue;
             }
         }
-        saida.push(bytes[i]);
+        output.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8_lossy(&saida).into_owned()
+    String::from_utf8_lossy(&output).into_owned()
 }
 
 fn urlencoding(value: &str) -> String {
@@ -93,8 +93,8 @@ fn urlencoding(value: &str) -> String {
 
 fn query(raw: &str, name: &str) -> Option<String> {
     raw.split('&').find_map(|pair| {
-        let (chave, value) = pair.split_once('=')?;
-        (chave == name).then(|| decode(value))
+        let (key, value) = pair.split_once('=')?;
+        (key == name).then(|| decode(value))
     })
 }
 
@@ -136,7 +136,7 @@ async fn handle(
     match (method.as_str(), parts.as_slice()) {
         ("POST", [registration]) if registration == "register" => {
             let localpart = body["username"].as_str().unwrap_or_default();
-            let id = format!("@{localpart}:{SERVIDOR}");
+            let id = format!("@{localpart}:{SERVER}");
             if guard.users.contains_key(&id) {
                 return respond(
                     400,
@@ -159,7 +159,7 @@ async fn handle(
                 json!({ "errcode": "M_NOT_FOUND", "error": "User does not exist" }),
             ),
         },
-        ("PUT", [profile, id, campo]) if profile == "profile" && campo == "displayname" => {
+        ("PUT", [profile, id, field]) if profile == "profile" && field == "displayname" => {
             guard
                 .users
                 .insert(id.clone(), body["displayname"].as_str().map(str::to_owned));
@@ -168,7 +168,7 @@ async fn handle(
         ("POST", [creation]) if creation == "createRoom" => {
             let alias = body["room_alias_name"]
                 .as_str()
-                .map(|localpart| format!("#{localpart}:{SERVIDOR}"));
+                .map(|localpart| format!("#{localpart}:{SERVER}"));
             if let Some(alias) = &alias
                 && guard.aliases.contains_key(alias)
             {
@@ -178,7 +178,7 @@ async fn handle(
                 );
             }
             guard.next_room += 1;
-            let room = format!("!{}:{SERVIDOR}", guard.next_room);
+            let room = format!("!{}:{SERVER}", guard.next_room);
             let mut members = Vec::new();
             if !who.is_empty() {
                 members.push(who.clone());
@@ -187,7 +187,7 @@ async fn handle(
                 room.clone(),
                 FakeRoom {
                     name: body["name"].as_str().map(str::to_owned),
-                    tipo: body["creation_content"]["type"].as_str().map(str::to_owned),
+                    kind: body["creation_content"]["type"].as_str().map(str::to_owned),
                     members,
                     ..FakeRoom::default()
                 },
@@ -256,11 +256,11 @@ async fn handle(
                 ),
             }
         }
-        ("PUT", [rooms, room, state, tipo, chave @ ..]) if rooms == "rooms" && state == "state" => {
-            let chave = chave.join("/");
+        ("PUT", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
+            let key = key.join("/");
             match guard.rooms.get_mut(room) {
                 Some(target) => {
-                    target.state.insert((tipo.clone(), chave), body);
+                    target.state.insert((kind.clone(), key), body);
                     respond(200, json!({ "event_id": "$estado" }))
                 }
                 None => respond(
@@ -269,10 +269,10 @@ async fn handle(
                 ),
             }
         }
-        ("GET", [rooms, room, state, tipo, chave @ ..]) if rooms == "rooms" && state == "state" => {
-            let chave = chave.join("/");
+        ("GET", [rooms, room, state, kind, key @ ..]) if rooms == "rooms" && state == "state" => {
+            let key = key.join("/");
             match guard.rooms.get(room) {
-                Some(target) => match target.state.get(&(tipo.clone(), chave)) {
+                Some(target) => match target.state.get(&(kind.clone(), key)) {
                     Some(body) => respond(200, body.clone()),
                     None => respond(
                         404,
@@ -285,11 +285,11 @@ async fn handle(
                 ),
             }
         }
-        ("PUT", [rooms, room, send, tipo, txn]) if rooms == "rooms" && send == "send" => {
+        ("PUT", [rooms, room, send, kind, txn]) if rooms == "rooms" && send == "send" => {
             match guard.rooms.get_mut(room) {
                 Some(target) => {
                     if !target.messages.iter().any(|(already, _, _)| already == txn) {
-                        target.messages.push((txn.clone(), tipo.clone(), body));
+                        target.messages.push((txn.clone(), kind.clone(), body));
                     }
                     respond(200, json!({ "event_id": format!("$msg_{txn}") }))
                 }
@@ -367,7 +367,7 @@ impl Synapse {
     fn space_count(&self) -> usize {
         self.rooms()
             .iter()
-            .filter(|(_, room)| room.tipo.as_deref() == Some("m.space"))
+            .filter(|(_, room)| room.kind.as_deref() == Some("m.space"))
             .count()
     }
 }
@@ -410,14 +410,14 @@ impl Scenario {
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
         config.matrix = Some(MatrixConfig {
             enabled: true,
             homeserver_url,
-            server_name: SERVIDOR.to_owned(),
+            server_name: SERVER.to_owned(),
             prefix: PREFIX.to_owned(),
             concurrency: 4,
             interval_ms: 50,
@@ -499,8 +499,8 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent,
                     integration_id: None,
-                    canal: "whatsapp".to_owned(),
-                    peer_externo: Some("5511999999999".to_owned()),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some("5511999999999".to_owned()),
                     target_department: None,
                 },
             )
@@ -518,9 +518,9 @@ impl Scenario {
                     conversation_id: conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    origin: Origin::Agente,
+                    origin: Origin::Agent,
                     author_name: None,
-                    texto: text.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
@@ -631,7 +631,7 @@ async fn request(
     }
 }
 
-async fn wait_until(descricao: &str, mut condition: impl FnMut() -> bool) {
+async fn wait_until(description: &str, mut condition: impl FnMut() -> bool) {
     let started_at = Instant::now();
     while started_at.elapsed() < Duration::from_secs(20) {
         if condition() {
@@ -639,7 +639,7 @@ async fn wait_until(descricao: &str, mut condition: impl FnMut() -> bool) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("timed out waiting: {descricao}");
+    panic!("timed out waiting: {description}");
 }
 
 #[tokio::test]
@@ -995,7 +995,7 @@ async fn department_space_is_created_once_enabled_and_disabled() {
         Some("Comercial"),
         "the created space carries the department name"
     );
-    assert_eq!(no_synapse.tipo.as_deref(), Some("m.space"));
+    assert_eq!(no_synapse.kind.as_deref(), Some("m.space"));
 
     let again = request(
         &base,

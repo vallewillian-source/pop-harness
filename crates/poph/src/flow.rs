@@ -54,7 +54,7 @@ pub struct FileArgs {
     #[arg(id = "arquivo", value_name = "FILE", help = "Flow script file")]
     pub file: PathBuf,
 
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -69,7 +69,7 @@ pub struct PublishArgs {
     )]
     pub if_match: Option<u64>,
 
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -91,7 +91,7 @@ pub struct ListArgs {
     #[arg(long, help = "`next_cursor` of the previous page")]
     pub cursor: Option<String>,
 
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -100,7 +100,7 @@ pub struct ReferenceArgs {
     #[arg(id = "fluxo", value_name = "FLOW", help = "Flow id (UUID v7) or slug")]
     pub flow: String,
 
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -125,7 +125,7 @@ pub struct DiffArgs {
     )]
     pub to: Option<u64>,
 
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -141,7 +141,7 @@ pub struct FormatArgs {
     )]
     pub write: bool,
 
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -162,7 +162,7 @@ pub struct PermissionArgs {
     )]
     pub flow: String,
 
-    #[arg(long, help = "JSON output (stable format, with `versao_relatorio`)")]
+    #[arg(long, help = "JSON output (stable format, with `report_version`)")]
     pub json: bool,
 }
 
@@ -282,7 +282,7 @@ fn format(session: &Session, args: FormatArgs) -> Result<ExitCode, String> {
     }
     if args.json {
         print_json(&json!({
-            "versao_relatorio": REPORT_VERSION,
+            "report_version": REPORT_VERSION,
             "source": text,
             "written": args.write,
         }));
@@ -328,7 +328,7 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
             })?;
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": REPORT_VERSION,
+                    "report_version": REPORT_VERSION,
                     "created": true,
                     "flow": flow_with_draft_json(&creation.flow),
                     "revision": revision_summary_json(&publication.revision),
@@ -337,7 +337,7 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
             } else {
                 println!(
                     "flow `{}` created and published as revision {}.",
-                    creation.flow.slug, publication.revision.numero
+                    creation.flow.slug, publication.revision.number
                 );
                 print_diagnostics(&publication.warnings);
             }
@@ -355,7 +355,7 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
                 .map_err(|error| error.to_string())?;
             if args.json {
                 print_json(&json!({
-                    "versao_relatorio": REPORT_VERSION,
+                    "report_version": REPORT_VERSION,
                     "created": false,
                     "flow_id": flow.id.to_string(),
                     "revision": revision_summary_json(&publication.revision),
@@ -365,7 +365,7 @@ fn publish(session: &Session, org: Option<&str>, args: PublishArgs) -> Result<Ex
             } else {
                 println!(
                     "flow `{}` published as revision {}.",
-                    flow.slug, publication.revision.numero
+                    flow.slug, publication.revision.number
                 );
                 print_diagnostics(&publication.warnings);
             }
@@ -393,7 +393,7 @@ fn list(session: &Session, org: Option<&str>, args: ListArgs) -> Result<ExitCode
     let items: Vec<Value> = flows.iter().map(flow_json).collect();
     if args.json {
         print_json(&json!({
-            "versao_relatorio": REPORT_VERSION,
+            "report_version": REPORT_VERSION,
             "org_id": org.to_string(),
             "items": items,
             "next_cursor": next_cursor,
@@ -440,11 +440,11 @@ fn show(session: &Session, org: Option<&str>, args: ReferenceArgs) -> Result<Exi
     match &revision {
         Some(r) => println!(
             "  revision in force today: {} (published by {})",
-            r.numero, r.publicada_por
+            r.number, r.published_by
         ),
         None => println!("  revision in force today: none (draft only)"),
     }
-    println!("\nDraft:\n{}", flow.rascunho_fonte);
+    println!("\nDraft:\n{}", flow.draft_source);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -461,13 +461,13 @@ fn diff(session: &Session, org: Option<&str>, args: DiffArgs) -> Result<ExitCode
     }
     println!(
         "revision {} → revision {}: {} change(s).",
-        comparison.from.numero,
-        comparison.to.numero,
+        comparison.from.number,
+        comparison.to.number,
         comparison.changes.len()
     );
     println!(
         "  active conversations: {} in revision {}, {} in revision {}.",
-        comparison.active_from, comparison.from.numero, comparison.active_to, comparison.to.numero
+        comparison.active_from, comparison.from.number, comparison.active_to, comparison.to.number
     );
     for change in &comparison.changes {
         println!("  - {}", change.text);
@@ -502,7 +502,7 @@ fn permission(
     let action = if release { "released" } else { "withdrawn" };
     if args.json {
         print_json(&json!({
-            "versao_relatorio": REPORT_VERSION,
+            "report_version": REPORT_VERSION,
             "org_id": org.to_string(),
             "agent_id": agent.id.to_string(),
             "flow_id": flow.id.to_string(),
@@ -533,7 +533,7 @@ fn exit_code(without_error: bool) -> ExitCode {
 }
 
 fn with_version(mut value: Value) -> Value {
-    value["versao_relatorio"] = json!(REPORT_VERSION);
+    value["report_version"] = json!(REPORT_VERSION);
     value
 }
 
@@ -580,7 +580,7 @@ mod tests {
     #[test]
     fn with_version_adds_report_version() {
         let value = with_version(json!({ "valid": true }));
-        assert_eq!(value["versao_relatorio"], 1);
+        assert_eq!(value["report_version"], 1);
         assert_eq!(value["valid"], true);
     }
 }

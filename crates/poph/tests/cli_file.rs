@@ -151,10 +151,10 @@ fn uploads_lists_shows_and_deletes_file() {
             "logo for the client",
         ],
     );
-    let file = &created["arquivo"];
+    let file = &created["file"];
     let id = file["id"].as_str().expect("id no JSON").to_owned();
-    assert_eq!(file["nome"], "Logo da empresa");
-    assert_eq!(file["descricao"], "logo for the client");
+    assert_eq!(file["name"], "Logo da empresa");
+    assert_eq!(file["description"], "logo for the client");
     assert_eq!(file["mime"], "image/png");
     assert!(
         file["agent_id"].as_str().is_some(),
@@ -167,7 +167,7 @@ fn uploads_lists_shows_and_deletes_file() {
     assert_eq!(list["arquivos"][0]["id"], id.as_str());
 
     let shown = scenario.ok_json(&["file", "show", &id, "--agent", &scenario.agent, "--json"]);
-    assert_eq!(shown["arquivo"]["id"], id.as_str());
+    assert_eq!(shown["file"]["id"], id.as_str());
 
     let deleted = scenario.ok_json(&["file", "delete", &id, "--agent", &scenario.agent, "--json"]);
     assert_eq!(deleted["excluido"]["id"], id.as_str());
@@ -184,10 +184,10 @@ fn same_content_twice_yields_a_single_blob() {
     let first = upload_json(&scenario, &path, &[]);
     let second = upload_json(&scenario, &path, &[]);
     assert_eq!(
-        first["arquivo"]["sha256"], second["arquivo"]["sha256"],
+        first["file"]["sha256"], second["file"]["sha256"],
         "same content, same hash"
     );
-    assert_ne!(first["arquivo"]["id"], second["arquivo"]["id"]);
+    assert_ne!(first["file"]["id"], second["file"]["id"]);
     assert_eq!(scenario.blobs().len(), 1, "one blob per hash");
 }
 
@@ -300,7 +300,7 @@ fn library_is_per_agent() {
     }
     let path = scenario.write("logo.png", PNG);
     let created = upload_json(&scenario, &path, &[]);
-    let id = created["arquivo"]["id"].as_str().expect("id").to_owned();
+    let id = created["file"]["id"].as_str().expect("id").to_owned();
 
     let list = scenario.ok_json(&["file", "list", "--agent", "caio", "--json"]);
     assert_eq!(list["total"], 0);

@@ -19,10 +19,10 @@ use tokio::sync::oneshot;
 const TOKEN_GLOBAL: &str = "pophg_teste-global-fx27";
 
 const SCRIPT_V1: &str = r#"flow(
-    id = "agendar_visita",
+    id = "schedule_visit",
     name = "Schedule visit",
     description = "Schedules a technical visit at the client address.",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client wants to schedule, reschedule or cancel a technical visit.",
         not_when = "They only want to know the price or deadline, without asking for a visit.",
@@ -31,34 +31,34 @@ const SCRIPT_V1: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collect data",
     instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Full address", kind = "texto", required = True),
-        field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True),
+        field("address", "Full address", kind = "text", required = True),
+        field("period", "Period", kind = "option", options = ["morning", "afternoon"], required = True),
     ],
     actions = [
-        action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
-        action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up")),
+        action("confirm", "Complete data", requires = ["address", "period"], goes_to = "confirmation"),
+        action("withdraw", "Client gave up", goes_to = end("withdrawal", result = "Client gave up")),
     ],
 )
 
 step(
-    id = "confirmacao",
+    id = "confirmation",
     name = "Confirm visit",
     instruction = "Repeat the agreed address and period and ask the client to confirm.",
     actions = [
-        action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled")),
+        action("ok", "Visit arranged", goes_to = end("completed", result = "Visit scheduled")),
     ],
 )
 "#;
 
 const SCRIPT_V2: &str = r#"flow(
-    id = "agendar_visita",
+    id = "schedule_visit",
     name = "Schedule visit",
     description = "Schedules a technical visit at the client address.",
-    start = "coleta",
+    start = "collect",
     trigger = trigger(
         when = "The client wants to schedule, reschedule or cancel a technical visit.",
         not_when = "They only want to know the price or deadline, without asking for a visit.",
@@ -67,34 +67,34 @@ const SCRIPT_V2: &str = r#"flow(
 )
 
 step(
-    id = "coleta",
+    id = "collect",
     name = "Collect data",
     instruction = "Ask for the address and the preferred period. One question at a time.",
     fields = [
-        field("endereco", "Full address", kind = "texto", required = True),
-        field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True),
+        field("address", "Full address", kind = "text", required = True),
+        field("period", "Period", kind = "option", options = ["morning", "afternoon"], required = True),
     ],
     actions = [
-        action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"),
-        action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up")),
+        action("confirm", "Complete data", requires = ["address", "period"], goes_to = "confirmation"),
+        action("withdraw", "Client gave up", goes_to = end("withdrawal", result = "Client gave up")),
     ],
 )
 
 step(
-    id = "confirmacao",
+    id = "confirmation",
     name = "Confirm visit",
     instruction = "Confirm the address and the period and ask whether the client is on site.",
     actions = [
-        action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled")),
+        action("ok", "Visit arranged", goes_to = end("completed", result = "Visit scheduled")),
     ],
 )
 "#;
 
-const SCRIPT_TORTO: &str = r#"flow(id = "agendar_visita", name = "Schedule visit", description = "Schedules a technical visit at the client address.", start = "coleta", trigger = trigger(when = "The client wants to schedule, reschedule or cancel a technical visit.", not_when = "They only want to know the price or deadline, without asking for a visit.", examples = ["I wanted to schedule a visit", "can you come here tomorrow?"]))
+const SCRIPT_TORTO: &str = r#"flow(id = "schedule_visit", name = "Schedule visit", description = "Schedules a technical visit at the client address.", start = "collect", trigger = trigger(when = "The client wants to schedule, reschedule or cancel a technical visit.", not_when = "They only want to know the price or deadline, without asking for a visit.", examples = ["I wanted to schedule a visit", "can you come here tomorrow?"]))
 
-step(id = "coleta", name = "Collect data", instruction = "Ask for the address and the preferred period. One question at a time.", fields = [field("endereco", "Full address", kind = "texto", required = True), field("periodo", "Period", kind = "opcao", options = ["morning", "afternoon"], required = True)], actions = [action("confirmar", "Complete data", requires = ["endereco", "periodo"], goes_to = "confirmacao"), action("desistir", "Client gave up", goes_to = end("desistencia", result = "Client gave up"))])
+step(id = "collect", name = "Collect data", instruction = "Ask for the address and the preferred period. One question at a time.", fields = [field("address", "Full address", kind = "text", required = True), field("period", "Period", kind = "option", options = ["morning", "afternoon"], required = True)], actions = [action("confirm", "Complete data", requires = ["address", "period"], goes_to = "confirmation"), action("withdraw", "Client gave up", goes_to = end("withdrawal", result = "Client gave up"))])
 
-step(id = "confirmacao", name = "Confirm visit", instruction = "Repeat the agreed address and period and ask the client to confirm.", actions = [action("ok", "Visit arranged", goes_to = end("concluida", result = "Visit scheduled"))])
+step(id = "confirmation", name = "Confirm visit", instruction = "Repeat the agreed address and period and ask the client to confirm.", actions = [action("ok", "Visit arranged", goes_to = end("completed", result = "Visit scheduled"))])
 "#;
 
 const DELIVERY_SCRIPT: &str = r#"flow(
@@ -157,7 +157,7 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
         config.server.port = 7481;
-        config.admin.tokens_globais = vec![GlobalTokenConfig {
+        config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
@@ -165,7 +165,7 @@ impl Scenario {
         config.validate().expect("valid configuration");
 
         let store = Arc::new(Store::open(&config).expect("opens the database"));
-        let estado = ServerState::new(Arc::clone(&store), config).expect("server state");
+        let state = ServerState::new(Arc::clone(&store), config).expect("server state");
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -173,7 +173,7 @@ impl Scenario {
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, estado, async {
+            let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
             .await;
@@ -227,30 +227,30 @@ impl Scenario {
             .customer
             .request(method, format!("{}{path}", self.base))
             .bearer_auth(token);
-        if let Some(versao) = if_match {
-            request = request.header("If-Match", versao.to_string());
+        if let Some(version) = if_match {
+            request = request.header("If-Match", version.to_string());
         }
         if let Some(value) = body {
             request = request.json(&value);
         }
         let reply = request.send().await.expect("HTTP request");
         let status = reply.status();
-        let texto = reply.text().await.unwrap_or_default();
-        let json = if texto.trim().is_empty() {
+        let text = reply.text().await.unwrap_or_default();
+        let json = if text.trim().is_empty() {
             Value::Null
         } else {
-            serde_json::from_str(&texto).unwrap_or(Value::String(texto))
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
         };
         (status, json)
     }
 
-    async fn create_org(&self, nome: &str, slug: &str) -> String {
+    async fn create_org(&self, name: &str, slug: &str) -> String {
         let (status, body) = self
             .ask(
                 Method::POST,
                 "/admin/v1/orgs",
                 TOKEN_GLOBAL,
-                Some(json!({ "name": nome, "slug": slug })),
+                Some(json!({ "name": name, "slug": slug })),
                 None,
             )
             .await;
@@ -288,16 +288,16 @@ impl Scenario {
 
     fn create_case(&self, org_id: &str, agent_id: &str) -> RecordId {
         let org: OrgId = org_id.parse().expect("valid org");
-        let agente: AgentId = agent_id.parse().expect("valid agent");
+        let agent: AgentId = agent_id.parse().expect("valid agent");
         self.store()
             .cases()
             .create(
                 org,
                 poph_store::NewRecord {
                     conversation_id: None,
-                    agent_id: agente,
-                    canal: "console".to_owned(),
-                    peer_externo: Some(format!("cliente-ficticio-{}", uuid::Uuid::now_v7())),
+                    agent_id: agent,
+                    channel: "console".to_owned(),
+                    external_peer: Some(format!("cliente-ficticio-{}", uuid::Uuid::now_v7())),
                 },
             )
             .expect("creates the Case")
@@ -308,34 +308,34 @@ impl Scenario {
         &self,
         org_id: &str,
         agent_id: &str,
-        ficha: RecordId,
-        fluxo_id: &str,
-        revisao_id: &str,
+        case: RecordId,
+        flow_id: &str,
+        revision_id: &str,
     ) {
         let org: OrgId = org_id.parse().expect("valid org");
-        let agente: AgentId = agent_id.parse().expect("valid agent");
-        let fluxo: FlowId = fluxo_id.parse().expect("valid flow");
-        let revision: RevisionId = revisao_id.parse().expect("valid revision");
+        let agent: AgentId = agent_id.parse().expect("valid agent");
+        let flow: FlowId = flow_id.parse().expect("valid flow");
+        let revision: RevisionId = revision_id.parse().expect("valid revision");
         self.store()
             .flows()
-            .release(org, agente, fluxo)
+            .release(org, agent, flow)
             .expect("grants the flow to the agent");
         self.store()
             .executions()
             .start_execution(
                 org,
                 poph_store::ExecutionStart {
-                    chave_idempotencia: None,
-                    case: ficha,
-                    flow: fluxo,
+                    idempotency_key: None,
+                    case,
+                    flow,
                     revision,
                     actor: EventActor::Agent,
-                    ator_ref: Some("test-attendant"),
+                    actor_ref: Some("test-attendant"),
                     jev_decision: None,
                     initial_state: poph_store::ExecutionState {
                         status: ExecutionStatus::Active,
-                        no_atual: "coleta".to_owned(),
-                        dados_json: "{}".to_owned(),
+                        current_node: "collect".to_owned(),
+                        data_json: "{}".to_owned(),
                         acting_actors: Vec::new(),
                         result: None,
                         reason: None,
@@ -356,7 +356,7 @@ impl Scenario {
                     slug: slug.to_owned(),
                     name: format!("Fluxo {slug}"),
                     description: String::new(),
-                    rascunho_fonte: String::new(),
+                    draft_source: String::new(),
                 },
             )
             .expect("creates the flow")
@@ -432,8 +432,8 @@ async fn validate_format_create_and_isolate() {
     assert_eq!(body["valid"], json!(true), "{body}");
     assert_eq!(body["diagnostics"], json!([]), "{body}");
     assert_eq!(body["ir"]["schema_version"], json!(1));
-    assert_eq!(body["ir"]["flow"]["id"], json!("agendar_visita"));
-    assert_eq!(body["ir"]["start"], json!("coleta"));
+    assert_eq!(body["ir"]["flow"]["id"], json!("schedule_visit"));
+    assert_eq!(body["ir"]["start"], json!("collect"));
 
     let (s, body) = c
         .ask(
@@ -545,8 +545,8 @@ async fn validate_format_create_and_isolate() {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{body}");
-    let fluxo = body["id"].as_str().expect("flow id").to_owned();
-    assert_eq!(body["slug"], json!("agendar_visita"));
+    let flow = body["id"].as_str().expect("flow id").to_owned();
+    assert_eq!(body["slug"], json!("schedule_visit"));
     assert_eq!(body["name"], json!("Schedule visit"));
     assert_eq!(body["current_revision"], Value::Null);
     assert_eq!(body["version"], json!(1));
@@ -563,11 +563,11 @@ async fn validate_format_create_and_isolate() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(body["items"].as_array().expect("items").len(), 1);
-    assert_eq!(body["items"][0]["id"], json!(fluxo));
+    assert_eq!(body["items"][0]["id"], json!(flow));
     let (s, body) = c
         .ask(
             Method::GET,
-            &format!("/admin/v1/orgs/{oa}/flows/{fluxo}"),
+            &format!("/admin/v1/orgs/{oa}/flows/{flow}"),
             &ta,
             None,
             None,
@@ -576,7 +576,7 @@ async fn validate_format_create_and_isolate() {
     assert_eq!(s, StatusCode::OK, "{body}");
     assert_eq!(body["revision"], Value::Null);
 
-    let route = format!("/admin/v1/orgs/{oa}/flows/{fluxo}");
+    let route = format!("/admin/v1/orgs/{oa}/flows/{flow}");
     let (s, body) = c
         .ask(
             Method::PATCH,
@@ -615,7 +615,7 @@ async fn validate_format_create_and_isolate() {
     let (s, _) = c
         .ask(
             Method::GET,
-            &format!("/admin/v1/orgs/{oa}/flows/{fluxo}"),
+            &format!("/admin/v1/orgs/{oa}/flows/{flow}"),
             &tb,
             None,
             None,
@@ -625,7 +625,7 @@ async fn validate_format_create_and_isolate() {
     let (s, body) = c
         .ask(
             Method::GET,
-            &format!("/admin/v1/orgs/{ob}/flows/{fluxo}"),
+            &format!("/admin/v1/orgs/{ob}/flows/{flow}"),
             &tb,
             None,
             None,
@@ -641,7 +641,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     let ob = c.create_org("Org B", "fx27-pub-b").await;
     let ta = c.create_token(&oa, "a").await;
     let tb = c.create_token(&ob, "b").await;
-    let agente = c.create_agent(&oa, &ta, "atendente").await;
+    let agent = c.create_agent(&oa, &ta, "atendente").await;
 
     let (s, body) = c
         .ask(
@@ -653,8 +653,8 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{body}");
-    let fluxo = body["id"].as_str().expect("flow id").to_owned();
-    let route = format!("/admin/v1/orgs/{oa}/flows/{fluxo}");
+    let flow = body["id"].as_str().expect("flow id").to_owned();
+    let route = format!("/admin/v1/orgs/{oa}/flows/{flow}");
     let revisions = format!("{route}/revisions");
 
     let (s, body) = c
@@ -728,7 +728,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     assert_eq!(one_before["source"], json!(SCRIPT_V1));
     assert_eq!(
         one_before["definition"]["flow"]["id"],
-        json!("agendar_visita")
+        json!("schedule_visit")
     );
     assert!(one_before["source_sha256"].as_str().unwrap_or("").len() == 64);
 
@@ -783,26 +783,26 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         .iter()
         .find(|m| m["kind"] == json!("instruction_changed"))
         .unwrap_or_else(|| panic!("no `instruction_changed` in the diff: {body}"));
-    assert_eq!(instruction["target"], json!("step:confirmacao"));
+    assert_eq!(instruction["target"], json!("step:confirmation"));
     assert!(
         instruction["text"]
             .as_str()
             .unwrap_or("")
-            .contains("instruction of step `confirmacao` changed"),
+            .contains("instruction of step `confirmation` changed"),
         "diff sentence: {instruction}"
     );
 
     let (s, body) = c
         .ask(
             Method::GET,
-            &format!("{route}/preview?step=coleta"),
+            &format!("{route}/preview?step=collect"),
             &ta,
             None,
             None,
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
-    assert_eq!(body["stage"], json!("coleta"));
+    assert_eq!(body["stage"], json!("collect"));
     assert_eq!(body["revision"], json!(2));
     let prompt = body["prompt"].as_str().expect("bloco do prompt");
     assert!(prompt.contains("Ask for the address"), "{prompt}");
@@ -811,7 +811,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         .ask(Method::GET, &format!("{route}/preview"), &ta, None, None)
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
-    assert_eq!(body["stage"], json!("coleta"));
+    assert_eq!(body["stage"], json!("collect"));
     let (s, body) = c
         .ask(
             Method::GET,
@@ -823,11 +823,11 @@ async fn publish_refusals_immutable_revisions_and_diff() {
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND, "{body}");
 
-    let ficha = c.create_case(&oa, &agente);
+    let case = c.create_case(&oa, &agent);
     let (s, detail) = c.ask(Method::GET, &route, &ta, None, None).await;
     assert_eq!(s, StatusCode::OK, "{detail}");
     assert_eq!(detail["revision"]["number"], json!(2));
-    c.open_execution(&oa, &agente, ficha, &fluxo, &revision_one_id);
+    c.open_execution(&oa, &agent, case, &flow, &revision_one_id);
     let (s, body) = c
         .ask(
             Method::GET,
@@ -844,7 +844,7 @@ async fn publish_refusals_immutable_revisions_and_diff() {
     let (s, body) = c
         .ask(
             Method::GET,
-            &format!("/admin/v1/orgs/{ob}/flows/{fluxo}/revisions"),
+            &format!("/admin/v1/orgs/{ob}/flows/{flow}/revisions"),
             &tb,
             None,
             None,
@@ -858,7 +858,7 @@ async fn delete_with_active_execution_requires_force_and_audits() {
     let c = Scenario::fresh("fluxos-fx27-excluir").await;
     let oa = c.create_org("Org A", "fx27-del-a").await;
     let ta = c.create_token(&oa, "a").await;
-    let agente = c.create_agent(&oa, &ta, "atendente").await;
+    let agent = c.create_agent(&oa, &ta, "atendente").await;
 
     let (s, body) = c
         .ask(
@@ -870,8 +870,8 @@ async fn delete_with_active_execution_requires_force_and_audits() {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{body}");
-    let fluxo = body["id"].as_str().expect("flow id").to_owned();
-    let route = format!("/admin/v1/orgs/{oa}/flows/{fluxo}");
+    let flow = body["id"].as_str().expect("flow id").to_owned();
+    let route = format!("/admin/v1/orgs/{oa}/flows/{flow}");
 
     let (s, body) = c
         .ask(
@@ -888,8 +888,8 @@ async fn delete_with_active_execution_requires_force_and_audits() {
         .expect("revision id")
         .to_owned();
 
-    let ficha = c.create_case(&oa, &agente);
-    c.open_execution(&oa, &agente, ficha, &fluxo, &revision);
+    let case = c.create_case(&oa, &agent);
+    c.open_execution(&oa, &agent, case, &flow, &revision);
 
     let (s, body) = c.ask(Method::DELETE, &route, &ta, None, None).await;
     assert_eq!(s, StatusCode::CONFLICT, "{body}");
@@ -925,16 +925,16 @@ async fn delete_with_active_execution_requires_force_and_audits() {
     let deletions: Vec<_> = c
         .audit(&oa)
         .into_iter()
-        .filter(|registration| registration.acao == "flow_delete")
+        .filter(|registration| registration.action == "flow_delete")
         .collect();
     assert_eq!(deletions.len(), 1, "the deletion must be audited");
     assert_eq!(deletions[0].entity, "flow");
-    assert_eq!(deletions[0].entity_id.as_deref(), Some(fluxo.as_str()));
+    assert_eq!(deletions[0].entity_id.as_deref(), Some(flow.as_str()));
 
     let publications: Vec<_> = c
         .audit(&oa)
         .into_iter()
-        .filter(|registration| registration.acao == "flow_publish")
+        .filter(|registration| registration.action == "flow_publish")
         .collect();
     assert_eq!(publications.len(), 1);
 }
@@ -996,7 +996,7 @@ async fn create_with_first_publication() {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{body}");
-    let fluxo = body["id"].as_str().expect("flow id").to_owned();
+    let flow = body["id"].as_str().expect("flow id").to_owned();
     assert_eq!(body["slug"], json!("confirmar_entrega"));
     assert_eq!(body["current_revision"], json!(1));
     assert_eq!(body["version"], json!(2));
@@ -1005,7 +1005,7 @@ async fn create_with_first_publication() {
     let (s, revision) = c
         .ask(
             Method::GET,
-            &format!("/admin/v1/orgs/{oa}/flows/{fluxo}/revisions/1"),
+            &format!("/admin/v1/orgs/{oa}/flows/{flow}/revisions/1"),
             &ta,
             None,
             None,

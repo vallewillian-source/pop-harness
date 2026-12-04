@@ -82,100 +82,97 @@ macro_rules! define_text_enum {
 }
 
 define_text_enum!(
-    RecordStatus, field: "status_ficha",
+    RecordStatus, field: "case_status",
     Open => "open",
     Closed => "closed",
 );
 
 define_text_enum!(
-    ClosedBy, field: "fechada_por",
-    Customer => "cliente",
-    Agent => "agente",
-    Attendant => "atendente",
+    ClosedBy, field: "closed_by",
+    Customer => "customer",
+    Agent => "agent",
+    Attendant => "attendant",
     Admin => "admin",
-    Flow => "fluxo",
-    System => "sistema",
-    Migration => "migracao",
+    Flow => "flow",
+    System => "system",
+    Migration => "migration",
 );
 
 define_text_enum!(
-    ExecutionStatus, field: "status_execucao",
-    Active => "ativa",
-    Completed => "concluida",
-    Abandoned => "abandonada",
-    Failed => "falha",
+    ExecutionStatus, field: "execution_status",
+    Active => "active",
+    Completed => "completed",
+    Abandoned => "abandoned",
+    Failed => "failed",
 );
 
 define_text_enum!(
-    StepStatus, field: "status_etapa",
-    Pending => "pendente",
-    Partial => "parcial",
-    Completed => "concluida",
+    StepStatus, field: "step_status",
+    Pending => "pending",
+    Partial => "partial",
+    Completed => "completed",
 );
 
 define_text_enum!(
-    ActionActor, field: "ator_acao",
-    Agent => "agente",
-    Attendant => "atendente",
+    ActionActor, field: "action_actor",
+    Agent => "agent",
+    Attendant => "attendant",
 );
 
 define_text_enum!(
-    EventActor, field: "ator_evento",
-    Agent => "agente",
-    Attendant => "atendente",
-    System => "sistema",
+    EventActor, field: "event_actor",
+    Agent => "agent",
+    Attendant => "attendant",
+    System => "system",
     Jev => "jev",
     Admin => "admin",
 );
 
 define_text_enum!(
-    RecordEventKind, field: "tipo_evento_ficha",
-    RecordOpened => "ficha_aberta",
-    FlowStarted => "fluxo_iniciado",
-    StepEntered => "etapa_entrou",
-    FieldsFilled => "campos_preenchidos",
-    ActionExecuted => "acao_executada",
-    DecisionResolved => "decisao_resolvida",
-    StepCompleted => "etapa_concluida",
-    EffectCreated => "efeito_criado",
-    EffectSent => "efeito_enviado",
-    EffectFailed => "efeito_falhou",
-    ExecutionCompleted => "execucao_concluida",
-    ExecutionAbandoned => "execucao_abandonada",
-    ExecutionFailed => "execucao_falhou",
-    ServiceTransferred => "atendimento_transferido",
-    RecordClosed => "ficha_fechada",
+    RecordEventKind, field: "case_event_kind",
+    RecordOpened => "case_opened",
+    FlowStarted => "flow_started",
+    StepEntered => "step_entered",
+    FieldsFilled => "fields_filled",
+    ActionExecuted => "action_executed",
+    DecisionResolved => "decision_resolved",
+    StepCompleted => "step_completed",
+    EffectCreated => "effect_created",
+    EffectSent => "effect_sent",
+    EffectFailed => "effect_failed",
+    ExecutionCompleted => "execution_completed",
+    ExecutionAbandoned => "execution_abandoned",
+    ExecutionFailed => "execution_failed",
+    ServiceTransferred => "service_transferred",
+    RecordClosed => "case_closed",
 );
 
 define_text_enum!(
-    EffectState, field: "estado_efeito",
-    Pending => "pendente",
-    Sending => "enviando",
-    Sent => "enviado",
-    Failed => "falhou",
+    EffectState, field: "effect_state",
+    Pending => "pending",
+    Sending => "sending",
+    Sent => "sent",
+    Failed => "failed",
 );
 
 define_text_enum!(
-    FieldKind, field: "tipo_campo",
-    Text => "texto",
-    Number => "numero",
+    FieldKind, field: "field_kind",
+    Text => "text",
+    Number => "number",
     Data => "data",
-    Boolean => "booleano",
-    Option => "opcao",
-    Attachment => "anexo",
+    Boolean => "boolean",
+    Option => "option",
+    Attachment => "attachment",
 );
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlowTrigger {
     pub id: FlowId,
     pub slug: String,
-    #[serde(rename = "quando")]
     pub when: String,
     #[serde(default)]
-    #[serde(rename = "nao_quando")]
     pub not_when: Option<String>,
     #[serde(default)]
-    #[serde(rename = "exemplos")]
     pub examples: Vec<String>,
 }
 
@@ -207,13 +204,13 @@ impl FlowTrigger {
     pub fn validate(&self) -> DomainResult<()> {
         if self.slug.trim().is_empty() {
             return Err(DomainError::Validation {
-                field: "gatilho.slug",
+                field: "trigger.slug",
                 reason: "the flow needs a slug for Jev to choose it".to_owned(),
             });
         }
         if self.when.trim().is_empty() {
             return Err(DomainError::Validation {
-                field: "gatilho.quando",
+                field: "trigger.when",
                 reason: "without the positive criterion Jev cannot choose this flow".to_owned(),
             });
         }
@@ -223,7 +220,7 @@ impl FlowTrigger {
             .any(|example| example.trim().is_empty())
         {
             return Err(DomainError::Validation {
-                field: "gatilho.exemplos",
+                field: "trigger.examples",
                 reason: "a blank example does not help Jev: remove it or write the line".to_owned(),
             });
         }
@@ -313,15 +310,15 @@ mod tests {
 
     #[test]
     fn each_enum_rejects_unknown_with_accepted_list() {
-        checks_rejection!(RecordStatus, "status_ficha");
-        checks_rejection!(ClosedBy, "fechada_por");
-        checks_rejection!(ExecutionStatus, "status_execucao");
-        checks_rejection!(StepStatus, "status_etapa");
-        checks_rejection!(ActionActor, "ator_acao");
-        checks_rejection!(EventActor, "ator_evento");
-        checks_rejection!(RecordEventKind, "tipo_evento_ficha");
-        checks_rejection!(EffectState, "estado_efeito");
-        checks_rejection!(FieldKind, "tipo_campo");
+        checks_rejection!(RecordStatus, "case_status");
+        checks_rejection!(ClosedBy, "closed_by");
+        checks_rejection!(ExecutionStatus, "execution_status");
+        checks_rejection!(StepStatus, "step_status");
+        checks_rejection!(ActionActor, "action_actor");
+        checks_rejection!(EventActor, "event_actor");
+        checks_rejection!(RecordEventKind, "case_event_kind");
+        checks_rejection!(EffectState, "effect_state");
+        checks_rejection!(FieldKind, "field_kind");
     }
 
     macro_rules! checks_json {
@@ -344,14 +341,14 @@ mod tests {
     fn json_uses_the_same_column_text() {
         checks_json!(RecordStatus, "open", Open);
         checks_json!(RecordStatus, "closed", Closed);
-        checks_json!(ExecutionStatus, "ativa", Active);
-        checks_json!(StepStatus, "concluida", Completed);
-        checks_json!(ClosedBy, "migracao", Migration);
-        checks_json!(ActionActor, "atendente", Attendant);
+        checks_json!(ExecutionStatus, "active", Active);
+        checks_json!(StepStatus, "completed", Completed);
+        checks_json!(ClosedBy, "migration", Migration);
+        checks_json!(ActionActor, "attendant", Attendant);
         checks_json!(EventActor, "jev", Jev);
-        checks_json!(RecordEventKind, "decisao_resolvida", DecisionResolved);
-        checks_json!(EffectState, "enviando", Sending);
-        checks_json!(FieldKind, "booleano", Boolean);
+        checks_json!(RecordEventKind, "decision_resolved", DecisionResolved);
+        checks_json!(EffectState, "sending", Sending);
+        checks_json!(FieldKind, "boolean", Boolean);
     }
 
     #[test]
@@ -366,7 +363,7 @@ mod tests {
 
     #[test]
     fn actors_do_not_accept_customer() {
-        for text in ["cliente", "client", "provider", "operator", "system"] {
+        for text in ["cliente", "client", "provider", "operator", "customer"] {
             assert!(
                 ActionActor::from_text(text).is_err(),
                 "ActionActor accepted `{text}`"
@@ -418,7 +415,7 @@ mod tests {
     fn trigger_round_trips_json() {
         let trigger = FlowTrigger::new(
             FlowId::generate(),
-            "agendar_visita",
+            "schedule_visit",
             "customer wants to book a visit",
         )
         .with_not_when("customer already has a visit booked")
@@ -426,9 +423,9 @@ mod tests {
         trigger.validate().expect("well-formed trigger");
 
         let json = serde_json::to_value(&trigger).expect("serializes");
-        assert_eq!(json["slug"], serde_json::json!("agendar_visita"));
+        assert_eq!(json["slug"], serde_json::json!("schedule_visit"));
         assert_eq!(
-            json["nao_quando"],
+            json["not_when"],
             serde_json::json!("customer already has a visit booked")
         );
         let read_back: FlowTrigger = serde_json::from_value(json).expect("deserializes");
@@ -436,8 +433,8 @@ mod tests {
 
         let min = serde_json::json!({
             "id": trigger.id,
-            "slug": "agendar_visita",
-            "quando": "customer wants to book a visit"
+            "slug": "schedule_visit",
+            "when": "customer wants to book a visit"
         });
         let read_back: FlowTrigger = serde_json::from_value(min).expect("deserializes the minimum");
         assert_eq!(read_back.not_when, None);
@@ -452,27 +449,27 @@ mod tests {
         assert!(matches!(
             without_slug.validate(),
             Err(DomainError::Validation {
-                field: "gatilho.slug",
+                field: "trigger.slug",
                 ..
             })
         ));
 
-        let without_criterion = FlowTrigger::new(id, "agendar_visita", "\t");
+        let without_criterion = FlowTrigger::new(id, "schedule_visit", "\t");
         assert!(matches!(
             without_criterion.validate(),
             Err(DomainError::Validation {
-                field: "gatilho.quando",
+                field: "trigger.when",
                 ..
             })
         ));
 
         let with_empty_example =
-            FlowTrigger::new(id, "agendar_visita", "customer wants to book a visit")
+            FlowTrigger::new(id, "schedule_visit", "customer wants to book a visit")
                 .with_examples(["I wanted to book a visit", " "]);
         assert!(matches!(
             with_empty_example.validate(),
             Err(DomainError::Validation {
-                field: "gatilho.exemplos",
+                field: "trigger.examples",
                 ..
             })
         ));

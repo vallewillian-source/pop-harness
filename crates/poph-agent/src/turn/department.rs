@@ -1,18 +1,18 @@
 use poph_jev::match_candidate;
-use poph_store::Departamento;
+use poph_store::Department;
 use poph_types::DepartmentId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
     pub id: DepartmentId,
-    pub nome: String,
+    pub name: String,
 }
 
 impl Candidate {
-    pub fn of(departamento: &Departamento) -> Self {
+    pub fn of(department: &Department) -> Self {
         Self {
-            id: departamento.id,
-            nome: departamento.name.clone(),
+            id: department.id,
+            name: department.name.clone(),
         }
     }
 }
@@ -34,22 +34,22 @@ impl Origin {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
-    pub departamento: Option<DepartmentId>,
+    pub department: Option<DepartmentId>,
     pub origin: Origin,
-    pub motivo: Option<String>,
+    pub reason: Option<String>,
 }
 
 impl Choice {
-    fn default(default: Option<DepartmentId>, motivo: Option<String>) -> Self {
-        let motivo = match (default, motivo) {
-            (_, Some(motivo)) => Some(motivo),
+    fn default(default: Option<DepartmentId>, reason: Option<String>) -> Self {
+        let reason = match (default, reason) {
+            (_, Some(reason)) => Some(reason),
             (None, None) => Some("agent without a configured transfer department".to_owned()),
             (Some(_), None) => None,
         };
         Self {
-            departamento: default,
+            department: default,
             origin: Origin::Default,
-            motivo,
+            reason,
         }
     }
 }
@@ -65,21 +65,21 @@ pub fn resolver(
     };
     let names: Vec<String> = candidates
         .iter()
-        .map(|candidate| candidate.nome.clone())
+        .map(|candidate| candidate.name.clone())
         .collect();
     let canonical = match match_candidate(choice, &names) {
         Ok(canonical) => canonical,
-        Err(motivo) => return Choice::default(default, Some(motivo)),
+        Err(reason) => return Choice::default(default, Some(reason)),
     };
     let found: Vec<&Candidate> = candidates
         .iter()
-        .filter(|candidate| candidate.nome.trim() == canonical)
+        .filter(|candidate| candidate.name.trim() == canonical)
         .collect();
     match found.as_slice() {
         [single] => Choice {
-            departamento: Some(single.id),
+            department: Some(single.id),
             origin: Origin::G4,
-            motivo: None,
+            reason: None,
         },
         [] => Choice::default(
             default,
@@ -101,10 +101,10 @@ pub fn resolver(
 mod tests {
     use super::*;
 
-    fn candidate(nome: &str) -> Candidate {
+    fn candidate(name: &str) -> Candidate {
         Candidate {
             id: DepartmentId::generate(),
-            nome: nome.to_owned(),
+            name: name.to_owned(),
         }
     }
 
@@ -117,16 +117,16 @@ mod tests {
         let candidates = vec![candidate("Sales"), candidate("Finance")];
         let default = DepartmentId::generate();
         let choice = resolver(Some("Finance"), &candidates, Some(default), None);
-        assert_eq!(choice.departamento, Some(candidates[1].id));
+        assert_eq!(choice.department, Some(candidates[1].id));
         assert_eq!(choice.origin, Origin::G4);
-        assert_eq!(choice.motivo, None);
+        assert_eq!(choice.reason, None);
     }
 
     #[test]
     fn name_with_box_different_case_with_o_canonical() {
         let candidates = vec![candidate("Sales"), candidate("Finance")];
         let choice = resolver(Some(" finance "), &candidates, None, None);
-        assert_eq!(choice.departamento, Some(candidates[1].id));
+        assert_eq!(choice.department, Some(candidates[1].id));
         assert_eq!(choice.origin, Origin::G4);
     }
 
@@ -135,15 +135,15 @@ mod tests {
         let candidates = vec![candidate("Sales"), candidate("Support")];
         let default = DepartmentId::generate();
         for choice in ["Legal", "Sales from another org", ""] {
-            let resultado = resolver(Some(choice), &candidates, Some(default), None);
+            let result = resolver(Some(choice), &candidates, Some(default), None);
             assert_eq!(
-                resultado.departamento,
+                result.department,
                 Some(default),
                 "choice {choice:?} should fall back to the default"
             );
-            assert_eq!(resultado.origin, Origin::Default);
+            assert_eq!(result.origin, Origin::Default);
             assert!(
-                resultado.motivo.is_some(),
+                result.reason.is_some(),
                 "a refused choice needs a recorded reason"
             );
         }
@@ -159,19 +159,19 @@ mod tests {
             Some(default),
             Some("confidence 0.40 below"),
         );
-        assert_eq!(choice.departamento, Some(default));
+        assert_eq!(choice.department, Some(default));
         assert_eq!(choice.origin, Origin::Default);
-        assert_eq!(choice.motivo.as_deref(), Some("confidence 0.40 below"));
+        assert_eq!(choice.reason.as_deref(), Some("confidence 0.40 below"));
     }
 
     #[test]
     fn without_default_transfere_without_department() {
         let candidates = vec![candidate("Sales"), candidate("Support")];
         for choice in [None, Some("Legal")] {
-            let resultado = resolver(choice, &candidates, None, None);
-            assert_eq!(resultado.departamento, None);
-            assert_eq!(resultado.origin, Origin::Default);
-            assert!(resultado.motivo.is_some());
+            let result = resolver(choice, &candidates, None, None);
+            assert_eq!(result.department, None);
+            assert_eq!(result.origin, Origin::Default);
+            assert!(result.reason.is_some());
         }
     }
 
@@ -180,10 +180,10 @@ mod tests {
         let candidates = vec![candidate("Finance"), candidate("Finance")];
         let default = DepartmentId::generate();
         let choice = resolver(Some("Finance"), &candidates, Some(default), None);
-        assert_eq!(choice.departamento, Some(default));
+        assert_eq!(choice.department, Some(default));
         assert!(
             choice
-                .motivo
+                .reason
                 .as_deref()
                 .unwrap_or_default()
                 .contains("ambiguous")
@@ -195,6 +195,6 @@ mod tests {
         let candidates = vec![candidate("Sales"), candidate("Support")];
         let choice = resolver(Some("Support"), &candidates, None, None);
         let valid = ids(&candidates);
-        assert!(valid.contains(&choice.departamento.expect("chose")));
+        assert!(valid.contains(&choice.department.expect("chose")));
     }
 }

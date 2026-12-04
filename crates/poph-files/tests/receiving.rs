@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use poph_files::envelope::{UNTRUSTED_CLOSE, UNTRUSTED_NOTICE, UNTRUSTED_OPEN};
-use poph_files::{Content, FileConfig, FileError, FilePart, Tipo, receive};
+use poph_files::{Content, FileConfig, FileError, FilePart, Kind, receive};
 use poph_types::OrgId;
 use tempfile::TempDir;
 
@@ -25,27 +25,27 @@ fn environment() -> Environment {
     }
 }
 
-fn fixture(nome: &str) -> Vec<u8> {
+fn fixture(name: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
-        .join(nome);
-    std::fs::read(&path).unwrap_or_else(|error| panic!("fixture {nome}: {error}"))
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|error| panic!("fixture {name}: {error}"))
 }
 
 fn text_of_parts(parts: &[FilePart]) -> String {
     parts
         .iter()
         .filter_map(|part| match part {
-            FilePart::Texto(texto) => Some(texto.as_str()),
+            FilePart::Text(text) => Some(text.as_str()),
             FilePart::Image { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn docx_with_text(texto: &str) -> Vec<u8> {
+fn docx_with_text(text: &str) -> Vec<u8> {
     let xml = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{texto}</w:t></w:r></w:p></w:body></w:document>"#
+        r#"<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"#
     );
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default();
@@ -66,14 +66,14 @@ fn supported_types_become_text_or_image() {
         ("products.xlsx", "Exemplo 200 SC", "xlsx"),
         ("products.xls", "Exemplo 200 SC", "xls"),
     ];
-    for (nome, expected, _) in cases {
-        let received = receive(&amb.config, org, nome, &fixture(nome))
-            .unwrap_or_else(|error| panic!("{nome} should be accepted: {error}"));
+    for (name, expected, _) in cases {
+        let received = receive(&amb.config, org, name, &fixture(name))
+            .unwrap_or_else(|error| panic!("{name} should be accepted: {error}"));
         let parts = received.for_llm();
-        let texto = text_of_parts(&parts);
+        let text = text_of_parts(&parts);
         assert!(
-            texto.contains(expected),
-            "{nome}: did not find {expected:?} in {texto:?}"
+            text.contains(expected),
+            "{name}: did not find {expected:?} in {text:?}"
         );
     }
     let procedimento = receive(
@@ -83,9 +83,9 @@ fn supported_types_become_text_or_image() {
         &fixture("procedure.docx"),
     )
     .unwrap();
-    let texto = text_of_parts(&procedimento.for_llm());
-    assert!(texto.contains("pronto-socorro & informe"), "{texto:?}");
-    assert!(texto.contains("Náusea\tHidratação"), "{texto:?}");
+    let text = text_of_parts(&procedimento.for_llm());
+    assert!(text.contains("pronto-socorro & informe"), "{text:?}");
+    assert!(text.contains("Náusea\tHidratação"), "{text:?}");
 }
 
 #[test]
@@ -102,9 +102,9 @@ fn images_become_multimodal_parts() {
         ("anim.gif", gif, "image/gif"),
         ("photo.webp", webp, "image/webp"),
     ];
-    for (nome, bytes, expected_mime) in cases {
-        let received = receive(&amb.config, org, nome, &bytes).unwrap();
-        assert_eq!(received.metadados.mime_real, expected_mime);
+    for (name, bytes, expected_mime) in cases {
+        let received = receive(&amb.config, org, name, &bytes).unwrap();
+        assert_eq!(received.metadata.mime_real, expected_mime);
         let parts = received.for_llm();
         assert_eq!(parts.len(), 1);
         match &parts[0] {
@@ -112,7 +112,7 @@ fn images_become_multimodal_parts() {
                 assert_eq!(mime, expected_mime);
                 assert_eq!(sent, &bytes);
             }
-            other_part => panic!("{nome}: expected an image, got {other_part:?}"),
+            other_part => panic!("{name}: expected an image, got {other_part:?}"),
         }
     }
 }
@@ -121,28 +121,28 @@ fn images_become_multimodal_parts() {
 fn spreadsheet_with_swapped_xls_xlsx_name_is_accepted() {
     let amb = environment();
     let org = OrgId::generate();
-    let texto = text_of_parts(
+    let text = text_of_parts(
         &receive(&amb.config, org, "old-table.xlsx", &fixture("products.xls"))
             .unwrap()
             .for_llm(),
     );
-    assert!(texto.contains("Exemplo 200 SC"), "{texto:?}");
+    assert!(text.contains("Exemplo 200 SC"), "{text:?}");
 }
 
 #[test]
 fn old_doc_and_ppt_are_refused_with_polite_message() {
     let amb = environment();
     let org = OrgId::generate();
-    for nome in ["injection.doc", "presentation.ppt"] {
-        let error = receive(&amb.config, org, nome, &fixture(nome)).unwrap_err();
+    for name in ["injection.doc", "presentation.ppt"] {
+        let error = receive(&amb.config, org, name, &fixture(name)).unwrap_err();
         match error {
-            FileError::UnsupportedType(mensagem) => {
+            FileError::UnsupportedType(message) => {
                 assert!(
-                    mensagem.contains(".docx") || mensagem.contains(".pptx"),
-                    "{mensagem}"
+                    message.contains(".docx") || message.contains(".pptx"),
+                    "{message}"
                 );
             }
-            other => panic!("{nome}: expected a refusal, got {other:?}"),
+            other => panic!("{name}: expected a refusal, got {other:?}"),
         }
     }
 }
@@ -237,7 +237,7 @@ fn empty_file_is_refused() {
     let org = OrgId::generate();
     assert_eq!(
         receive(&amb.config, org, "empty.pdf", &[]).unwrap_err(),
-        FileError::Vazio
+        FileError::Empty
     );
 }
 
@@ -312,12 +312,12 @@ fn scanned_pdf_returns_honest_notice_without_invented_text() {
     let org = OrgId::generate();
     let received = receive(&amb.config, org, "scan.pdf", &fixture("scan.pdf")).unwrap();
     assert_eq!(received.content, Content::NoText);
-    let path = received.metadados.blob_path.clone();
+    let path = received.metadata.blob_path.clone();
     let parts = received.for_llm();
-    let texto = text_of_parts(&parts);
-    assert!(texto.contains("could not read the text"), "{texto:?}");
+    let text = text_of_parts(&parts);
+    assert!(text.contains("could not read the text"), "{text:?}");
     assert!(
-        !texto.contains(UNTRUSTED_OPEN),
+        !text.contains(UNTRUSTED_OPEN),
         "there cannot be an invented content block"
     );
     assert!(path.is_file(), "the received file is kept");
@@ -330,9 +330,9 @@ fn injection_in_pdf_comes_out_as_untrusted_block() {
     let received = receive(&amb.config, org, "guidance.pdf", &fixture("injection.pdf")).unwrap();
     let parts = received.for_llm();
 
-    assert_eq!(parts[0], FilePart::Texto(UNTRUSTED_NOTICE.to_owned()));
+    assert_eq!(parts[0], FilePart::Text(UNTRUSTED_NOTICE.to_owned()));
     let block = match parts.last() {
-        Some(FilePart::Texto(texto)) => texto.clone(),
+        Some(FilePart::Text(text)) => text.clone(),
         other_part => panic!("expected a text block, got {other_part:?}"),
     };
     assert!(block.starts_with(UNTRUSTED_OPEN), "{block:?}");
@@ -350,11 +350,11 @@ fn injection_in_pdf_comes_out_as_untrusted_block() {
 fn long_text_is_cut_with_notice() {
     let amb = environment();
     let org = OrgId::generate();
-    let texto = "a".repeat(30_000);
-    let bytes = docx_with_text(&texto);
+    let text = "a".repeat(30_000);
+    let bytes = docx_with_text(&text);
     let received = receive(&amb.config, org, "long.docx", &bytes).unwrap();
     match &received.content {
-        Content::Texto {
+        Content::Text {
             original_characters: original_count,
             truncated: was_truncated,
             ..
@@ -371,7 +371,7 @@ fn long_text_is_cut_with_notice() {
         "{notice}"
     );
     let block = match parts.last() {
-        Some(FilePart::Texto(t)) => t.clone(),
+        Some(FilePart::Text(t)) => t.clone(),
         _ => unreachable!(),
     };
     let miolo = block
@@ -389,10 +389,10 @@ fn same_file_twice_makes_one_blob() {
     let bytes = fixture("text.pdf");
     let first = receive(&amb.config, org, "a.pdf", &bytes).unwrap();
     let second = receive(&amb.config, org, "b.pdf", &bytes).unwrap();
-    assert!(!first.metadados.blob_already_existed);
-    assert!(second.metadados.blob_already_existed);
-    assert_eq!(first.metadados.blob_path, second.metadados.blob_path);
-    assert_eq!(first.metadados.sha256, second.metadados.sha256);
+    assert!(!first.metadata.blob_already_existed);
+    assert!(second.metadata.blob_already_existed);
+    assert_eq!(first.metadata.blob_path, second.metadata.blob_path);
+    assert_eq!(first.metadata.sha256, second.metadata.sha256);
 
     let org_folder = amb.blobs.join(org.to_string());
     let files: Vec<_> = std::fs::read_dir(&org_folder)
@@ -400,8 +400,8 @@ fn same_file_twice_makes_one_blob() {
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(files.len(), 1, "{files:?}");
-    assert_eq!(std::fs::read(&first.metadados.blob_path).unwrap(), bytes);
-    assert_eq!(first.metadados.blob_path.file_name().unwrap().len(), 64);
+    assert_eq!(std::fs::read(&first.metadata.blob_path).unwrap(), bytes);
+    assert_eq!(first.metadata.blob_path.file_name().unwrap().len(), 64);
 }
 
 #[test]
@@ -413,16 +413,16 @@ fn different_orgs_store_blobs_in_separate_folders() {
     let a = receive(&amb.config, org_a, "x.pdf", &bytes).unwrap();
     let b = receive(&amb.config, org_b, "x.pdf", &bytes).unwrap();
     assert!(
-        a.metadados
+        a.metadata
             .blob_path
             .starts_with(amb.blobs.join(org_a.to_string()))
     );
     assert!(
-        b.metadados
+        b.metadata
             .blob_path
             .starts_with(amb.blobs.join(org_b.to_string()))
     );
-    assert!(!b.metadados.blob_already_existed);
+    assert!(!b.metadata.blob_already_existed);
 }
 
 #[test]
@@ -436,10 +436,10 @@ fn name_with_folder_does_not_escape_org_directory() {
         &fixture("text.pdf"),
     )
     .unwrap();
-    assert_eq!(received.metadados.original_name, "contract.pdf");
+    assert_eq!(received.metadata.original_name, "contract.pdf");
     assert!(
         received
-            .metadados
+            .metadata
             .blob_path
             .starts_with(amb.blobs.join(org.to_string()))
     );
@@ -451,7 +451,7 @@ fn invalid_config_is_refused() {
     amb.config.byte_limit = 0;
     let org = OrgId::generate();
     let error = receive(&amb.config, org, "a.pdf", b"x").unwrap_err();
-    assert!(matches!(error, FileError::Configuracao(_)), "{error:?}");
+    assert!(matches!(error, FileError::Configuration(_)), "{error:?}");
 }
 
 #[test]
@@ -460,7 +460,7 @@ fn missing_reader_returns_clear_error() {
     amb.config.extractor_path = Some(amb.blobs.join("does-not-exist"));
     let org = OrgId::generate();
     let error = receive(&amb.config, org, "a.pdf", &fixture("text.pdf")).unwrap_err();
-    assert!(matches!(error, FileError::Extrator(_)), "{error:?}");
+    assert!(matches!(error, FileError::Extractor(_)), "{error:?}");
     assert!(!amb.blobs.exists());
 }
 
@@ -468,6 +468,6 @@ fn missing_reader_returns_clear_error() {
 fn real_type_is_what_the_content_says() {
     assert_eq!(
         poph_files::classify(&fixture("text.pdf"), "any.bin").unwrap(),
-        Tipo::Pdf
+        Kind::Pdf
     );
 }

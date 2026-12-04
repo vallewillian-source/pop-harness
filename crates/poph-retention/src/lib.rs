@@ -8,6 +8,6 @@ pub mod warehouse;
 pub use database::HarnessDatabase;
 pub use error::RetentionError;
 pub use execution::{
-    BLOB_GRACE_MS, ExecutionReport, Options, OrgReport, Situacao, run_all, run_org,
+    BLOB_GRACE_MS, ExecutionReport, Options, OrgReport, Situation, run_all, run_org,
 };
 pub use warehouse::{DatabaseSweep, OrgRetention, Warehouse};

@@ -1,4 +1,4 @@
-use poph_flows::engine::{Campos, Context, abandon, entry_effects, execute_action, start};
+use poph_flows::engine::{Context, Fields, abandon, entry_effects, execute_action, start};
 use poph_flows::ir::{
     Action, Decision, Destination, Effect, End, Field, Flow, Ir, Rule, Step, Trigger,
 };
@@ -58,7 +58,7 @@ fn decision_always(id: &str, then: Destination, r#else: Destination) -> Decision
     decision(
         id,
         Rule::Empty {
-            field: "coleta.nada".to_owned(),
+            field: "collect.nada".to_owned(),
         },
         then,
         r#else,
@@ -110,22 +110,22 @@ fn flow(steps: Vec<Step>, decisions: Vec<Decision>) -> Ir {
     }
 }
 
-fn fields(value: Json) -> Campos {
+fn fields(value: Json) -> Fields {
     value
         .as_object()
         .expect("o teste informa um objeto de fields")
         .clone()
 }
 
-fn without_fields() -> Campos {
-    Campos::new()
+fn without_fields() -> Fields {
+    Fields::new()
 }
 
-fn kinds(result: &poph_flows::engine::Resultado) -> Vec<RecordEventKind> {
-    result.events.iter().map(|evento| evento.kind).collect()
+fn kinds(result: &poph_flows::engine::TransitionOutcome) -> Vec<RecordEventKind> {
+    result.events.iter().map(|event| event.kind).collect()
 }
 
-fn motivo(error: &DomainError) -> String {
+fn reason(error: &DomainError) -> String {
     error.to_string()
 }
 
@@ -133,7 +133,7 @@ fn flow_with_decision(then: Destination, r#else: Destination) -> Ir {
     flow(
         vec![
             step(
-                "coleta",
+                "collect",
                 vec![field("marca", FieldKind::Text, false)],
                 vec![action_for(
                     "ir",
@@ -149,7 +149,7 @@ fn flow_with_decision(then: Destination, r#else: Destination) -> Ir {
         vec![decision(
             "escolher",
             Rule::Equal {
-                field: "coleta.marca".to_owned(),
+                field: "collect.marca".to_owned(),
                 value: "urgente".to_owned(),
             },
             then,
@@ -161,12 +161,12 @@ fn flow_with_decision(then: Destination, r#else: Destination) -> Ir {
 #[test]
 fn decision_goes_to_true_branch() {
     let ir = flow_with_decision(goes_for("urgente"), goes_for("normal"));
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let result = execute_action(
         &ir,
-        &estado,
+        &state,
         "ir",
         &fields(json!({ "marca": "urgente" })),
         ActionActor::Agent,
@@ -175,7 +175,7 @@ fn decision_goes_to_true_branch() {
     )
     .expect("a ação é válida");
 
-    assert_eq!(result.new_state.no_atual, goes_for("urgente"));
+    assert_eq!(result.new_state.current_node, goes_for("urgente"));
     assert_eq!(
         kinds(&result),
         vec![
@@ -190,9 +190,9 @@ fn decision_goes_to_true_branch() {
     assert_eq!(
         result.events[3].payload,
         json!({
-            "decisao": "escolher",
-            "resultado": true,
-            "destino": goes_for("urgente"),
+            "decision": "escolher",
+            "result": true,
+            "destination": goes_for("urgente"),
         }),
         "o evento diz a decisão, o result e o ramo"
     );
@@ -201,12 +201,12 @@ fn decision_goes_to_true_branch() {
 #[test]
 fn decision_goes_to_false_branch() {
     let ir = flow_with_decision(goes_for("urgente"), goes_for("normal"));
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let result = execute_action(
         &ir,
-        &estado,
+        &state,
         "ir",
         &fields(json!({ "marca": "calmo" })),
         ActionActor::Agent,
@@ -215,10 +215,10 @@ fn decision_goes_to_false_branch() {
     )
     .expect("a ação é válida");
 
-    assert_eq!(result.new_state.no_atual, goes_for("normal"));
+    assert_eq!(result.new_state.current_node, goes_for("normal"));
     assert_eq!(
         result.events[3].payload,
-        json!({ "decisao": "escolher", "resultado": false, "destino": goes_for("normal") })
+        json!({ "decision": "escolher", "result": false, "destination": goes_for("normal") })
     );
 }
 
@@ -227,7 +227,7 @@ fn two_chained_decisions_arrive_at_step_in_one_pass() {
     let ir = flow(
         vec![
             step(
-                "coleta",
+                "collect",
                 Vec::new(),
                 vec![action_for(
                     "ir",
@@ -248,12 +248,12 @@ fn two_chained_decisions_arrive_at_step_in_one_pass() {
             decision_always("segunda", goes_for("chegada"), goes_for("chegada")),
         ],
     );
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let result = execute_action(
         &ir,
-        &estado,
+        &state,
         "ir",
         &without_fields(),
         ActionActor::Agent,
@@ -262,27 +262,27 @@ fn two_chained_decisions_arrive_at_step_in_one_pass() {
     )
     .expect("a ação é válida");
 
-    assert_eq!(result.new_state.no_atual, goes_for("chegada"));
+    assert_eq!(result.new_state.current_node, goes_for("chegada"));
     let resolvidas: Vec<&Json> = result
         .events
         .iter()
-        .filter(|evento| evento.kind == RecordEventKind::DecisionResolved)
-        .map(|evento| &evento.payload)
+        .filter(|event| event.kind == RecordEventKind::DecisionResolved)
+        .map(|event| &event.payload)
         .collect();
     assert_eq!(
         resolvidas.len(),
         2,
         "as duas decisões viram evento, na ordem: {resolvidas:?}"
     );
-    assert_eq!(resolvidas[0]["decisao"], json!("primeira"));
-    assert_eq!(resolvidas[1]["decisao"], json!("segunda"));
+    assert_eq!(resolvidas[0]["decision"], json!("primeira"));
+    assert_eq!(resolvidas[1]["decision"], json!("segunda"));
 }
 
 #[test]
 fn decision_cycle_puts_execution_in_failure() {
     let ir = flow(
         vec![step(
-            "coleta",
+            "collect",
             Vec::new(),
             vec![action_for("ir", None, goes_for_decision("a"), Vec::new())],
             Vec::new(),
@@ -292,12 +292,12 @@ fn decision_cycle_puts_execution_in_failure() {
             decision_always("b", goes_for_decision("a"), goes_for_decision("a")),
         ],
     );
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let result = execute_action(
         &ir,
-        &estado,
+        &state,
         "ir",
         &without_fields(),
         ActionActor::Agent,
@@ -313,7 +313,7 @@ fn decision_cycle_puts_execution_in_failure() {
     );
     let stored = result
         .new_state
-        .motivo
+        .reason
         .clone()
         .expect("o motivo fica no estado");
     assert!(stored.contains("decision cycle"), "{stored}");
@@ -327,7 +327,7 @@ fn decision_cycle_puts_execution_in_failure() {
         "o último evento é a falha"
     );
     assert_eq!(
-        result.events.last().expect("evento").payload["motivo"],
+        result.events.last().expect("evento").payload["reason"],
         json!(stored),
         "o evento carrega o mesmo motivo"
     );
@@ -353,7 +353,7 @@ fn ten_jumps_pass_and_eleven_crash_execution() {
         flow(
             vec![
                 step(
-                    "coleta",
+                    "collect",
                     Vec::new(),
                     vec![action_for("ir", None, goes_for_decision("d0"), Vec::new())],
                     Vec::new(),
@@ -367,10 +367,10 @@ fn ten_jumps_pass_and_eleven_crash_execution() {
     let evaluator = RuleEvaluator::without_functions();
 
     let ir = cadeia(10);
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let dez = execute_action(
         &ir,
-        &estado,
+        &state,
         "ir",
         &without_fields(),
         ActionActor::Agent,
@@ -379,20 +379,20 @@ fn ten_jumps_pass_and_eleven_crash_execution() {
     )
     .expect("dez saltos cabem no teto");
     assert_eq!(dez.new_state.status, ExecutionStatus::Active);
-    assert_eq!(dez.new_state.no_atual, goes_for("chegada"));
+    assert_eq!(dez.new_state.current_node, goes_for("chegada"));
     assert_eq!(
         dez.events
             .iter()
-            .filter(|evento| evento.kind == RecordEventKind::DecisionResolved)
+            .filter(|event| event.kind == RecordEventKind::DecisionResolved)
             .count(),
         10
     );
 
     let ir = cadeia(11);
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let onze = execute_action(
         &ir,
-        &estado,
+        &state,
         "ir",
         &without_fields(),
         ActionActor::Agent,
@@ -401,7 +401,7 @@ fn ten_jumps_pass_and_eleven_crash_execution() {
     )
     .expect("a passagem volta com o desfecho");
     assert_eq!(onze.new_state.status, ExecutionStatus::Failed);
-    let stored = onze.new_state.motivo.clone().expect("motivo");
+    let stored = onze.new_state.reason.clone().expect("reason");
     assert!(stored.contains("10 chained decisions"), "{stored}");
     assert!(
         onze.effects.is_empty(),
@@ -414,7 +414,7 @@ fn jump_cap_comes_from_context() {
     let ir = flow(
         vec![
             step(
-                "coleta",
+                "collect",
                 Vec::new(),
                 vec![action_for("ir", None, goes_for_decision("d0"), Vec::new())],
                 Vec::new(),
@@ -428,12 +428,12 @@ fn jump_cap_comes_from_context() {
             decision_always("d3", goes_for("chegada"), goes_for("chegada")),
         ],
     );
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let with_cap_three = execute_action(
         &ir,
-        &estado,
+        &state,
         "ir",
         &without_fields(),
         ActionActor::Agent,
@@ -445,7 +445,7 @@ fn jump_cap_comes_from_context() {
 
     let with_cap_four = execute_action(
         &ir,
-        &estado,
+        &state,
         "ir",
         &without_fields(),
         ActionActor::Agent,
@@ -454,18 +454,18 @@ fn jump_cap_comes_from_context() {
     )
     .expect("a passagem volta com o desfecho");
     assert_eq!(with_cap_four.new_state.status, ExecutionStatus::Active);
-    assert_eq!(with_cap_four.new_state.no_atual, goes_for("chegada"));
+    assert_eq!(with_cap_four.new_state.current_node, goes_for("chegada"));
 }
 
 #[test]
 fn decision_that_points_for_step_missing_and_ir_divergent() {
     let ir = flow_with_decision(goes_for("fantasma"), goes_for("normal"));
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let error = execute_action(
         &ir,
-        &estado,
+        &state,
         "ir",
         &fields(json!({ "marca": "urgente" })),
         ActionActor::Agent,
@@ -477,7 +477,7 @@ fn decision_that_points_for_step_missing_and_ir_divergent() {
         matches!(error, DomainError::IrDivergent { .. }),
         "{error:?}"
     );
-    assert!(motivo(&error).contains("fantasma"), "{}", motivo(&error));
+    assert!(reason(&error).contains("fantasma"), "{}", reason(&error));
 }
 
 #[test]
@@ -485,7 +485,7 @@ fn rule_that_does_not_evaluate_puts_execution_in_failure() {
     let ir = flow(
         vec![
             step(
-                "coleta",
+                "collect",
                 Vec::new(),
                 vec![action_for(
                     "ir",
@@ -506,12 +506,12 @@ fn rule_that_does_not_evaluate_puts_execution_in_failure() {
             goes_for("normal"),
         )],
     );
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let result = execute_action(
         &ir,
-        &estado,
+        &state,
         "ir",
         &without_fields(),
         ActionActor::Agent,
@@ -521,10 +521,10 @@ fn rule_that_does_not_evaluate_puts_execution_in_failure() {
     .expect("a passagem volta com o desfecho");
 
     assert_eq!(result.new_state.status, ExecutionStatus::Failed);
-    let stored = result.new_state.motivo.clone().expect("motivo");
+    let stored = result.new_state.reason.clone().expect("reason");
     assert!(stored.contains("invalid rule"), "{stored}");
     assert_eq!(
-        result.new_state.no_atual,
+        result.new_state.current_node,
         goes_for_decision("escolher"),
         "a execução to na decisão que não pôde avaliar"
     );
@@ -538,7 +538,7 @@ fn rule_that_does_not_evaluate_puts_execution_in_failure() {
 fn end_without_closing_service_concludes_execution() {
     let ir = flow(
         vec![step(
-            "coleta",
+            "collect",
             Vec::new(),
             vec![action_for(
                 "concluir",
@@ -550,12 +550,12 @@ fn end_without_closing_service_concludes_execution() {
         )],
         Vec::new(),
     );
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let result = execute_action(
         &ir,
-        &estado,
+        &state,
         "concluir",
         &without_fields(),
         ActionActor::Agent,
@@ -584,9 +584,9 @@ fn end_without_closing_service_concludes_execution() {
     assert_eq!(
         result.events[2].payload,
         json!({
-            "fim": "concluido",
-            "resultado": "Resultado de concluido",
-            "encerra_atendimento": false,
+            "end": "concluido",
+            "result": "Resultado de concluido",
+            "closes_service": false,
         })
     );
 }
@@ -595,7 +595,7 @@ fn end_without_closing_service_concludes_execution() {
 fn end_with_ends_service_asks_for_closure() {
     let ir = flow(
         vec![step(
-            "coleta",
+            "collect",
             Vec::new(),
             vec![action_for(
                 "concluir",
@@ -607,12 +607,12 @@ fn end_with_ends_service_asks_for_closure() {
         )],
         Vec::new(),
     );
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let result = execute_action(
         &ir,
-        &estado,
+        &state,
         "concluir",
         &without_fields(),
         ActionActor::Agent,
@@ -627,7 +627,7 @@ fn end_with_ends_service_asks_for_closure() {
         "o end pede o encerramento; quem fecha é o chamador"
     );
     assert_eq!(
-        result.events.last().expect("evento").payload["encerra_atendimento"],
+        result.events.last().expect("evento").payload["closes_service"],
         json!(true)
     );
 }
@@ -635,12 +635,12 @@ fn end_with_ends_service_asks_for_closure() {
 #[test]
 fn decision_leading_to_end_also_concludes() {
     let ir = flow_with_decision(end("concluido", true), goes_for("normal"));
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let result = execute_action(
         &ir,
-        &estado,
+        &state,
         "ir",
         &fields(json!({ "marca": "urgente" })),
         ActionActor::Agent,
@@ -667,34 +667,34 @@ fn flow_with_effects() -> Ir {
     flow(
         vec![
             step(
-                "coleta",
-                vec![field("endereco", FieldKind::Text, true)],
+                "collect",
+                vec![field("address", FieldKind::Text, true)],
                 vec![action_for(
-                    "confirmar",
+                    "confirm",
                     None,
-                    goes_for("confirmacao"),
+                    goes_for("confirmation"),
                     vec![
                         Effect::MessageToCustomer {
-                            text: "Pedido to {coleta.endereco}, do contato {client.peer}"
+                            text: "Order for {collect.address}, from contact {client.peer}"
                                 .to_owned(),
                         },
                         Effect::NotifyWhatsApp {
                             to: "5521999990000".to_owned(),
-                            message: "Ficha {case.id}: {coleta.endereco}".to_owned(),
+                            message: "Case {case.id}: {collect.address}".to_owned(),
                         },
                         Effect::Forward {
-                            department: "Logística".to_owned(),
+                            department: "Logistics".to_owned(),
                         },
                     ],
                 )],
                 Vec::new(),
             ),
             step(
-                "confirmacao",
+                "confirmation",
                 Vec::new(),
                 Vec::new(),
                 vec![Effect::MessageToCustomer {
-                    text: "Confirmando o pedido.".to_owned(),
+                    text: "Confirming the order.".to_owned(),
                 }],
             ),
         ],
@@ -705,7 +705,7 @@ fn flow_with_effects() -> Ir {
 #[test]
 fn effects_come_in_ir_order_with_resolved_text() {
     let ir = flow_with_effects();
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
     let context = Context::new(&evaluator)
         .with_case("case-1")
@@ -713,9 +713,9 @@ fn effects_come_in_ir_order_with_resolved_text() {
 
     let result = execute_action(
         &ir,
-        &estado,
-        "confirmar",
-        &fields(json!({ "endereco": "Rua das Flores, 10" })),
+        &state,
+        "confirm",
+        &fields(json!({ "address": "10 Flowers Street" })),
         ActionActor::Agent,
         None,
         &context,
@@ -730,30 +730,30 @@ fn effects_come_in_ir_order_with_resolved_text() {
             .map(|effect| effect.key.as_str())
             .collect::<Vec<_>>(),
         vec![
-            "acao:coleta.confirmar/0",
-            "acao:coleta.confirmar/1",
-            "acao:coleta.confirmar/2",
-            "step:confirmacao/0",
+            "action:collect.confirm/0",
+            "action:collect.confirm/1",
+            "action:collect.confirm/2",
+            "step:confirmation/0",
         ],
         "a ordem é a declarada, e a chave diz o nó e a posição"
     );
     assert_eq!(
         result.effects[0].effect,
         Effect::MessageToCustomer {
-            text: "Pedido to Rua das Flores, 10, do contato 5521900000000".to_owned()
+            text: "Order for 10 Flowers Street, from contact 5521900000000".to_owned()
         }
     );
     assert_eq!(
         result.effects[1].effect,
         Effect::NotifyWhatsApp {
             to: "5521999990000".to_owned(),
-            message: "Ficha case-1: Rua das Flores, 10".to_owned()
+            message: "Case case-1: 10 Flowers Street".to_owned()
         }
     );
     assert_eq!(
         result.effects[2].effect,
         Effect::Forward {
-            department: "Logística".to_owned()
+            department: "Logistics".to_owned()
         }
     );
     assert_eq!(result.effects[3].kind(), "message_to_customer");
@@ -761,7 +761,7 @@ fn effects_come_in_ir_order_with_resolved_text() {
         result
             .events
             .iter()
-            .filter(|evento| evento.kind == RecordEventKind::EffectCreated)
+            .filter(|event| event.kind == RecordEventKind::EffectCreated)
             .count(),
         4,
         "cada efeito entra na fila com o seu evento"
@@ -771,15 +771,15 @@ fn effects_come_in_ir_order_with_resolved_text() {
 #[test]
 fn effect_key_stable_for_same_input() {
     let ir = flow_with_effects();
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
     let context = Context::new(&evaluator).with_case("case-1");
-    let entry = fields(json!({ "endereco": "Rua A" }));
+    let entry = fields(json!({ "address": "A Street" }));
 
     let first_result = execute_action(
         &ir,
-        &estado,
-        "confirmar",
+        &state,
+        "confirm",
         &entry,
         ActionActor::Agent,
         None,
@@ -788,8 +788,8 @@ fn effect_key_stable_for_same_input() {
     .expect("primeira");
     let second_result = execute_action(
         &ir,
-        &estado,
-        "confirmar",
+        &state,
+        "confirm",
         &entry,
         ActionActor::Agent,
         None,
@@ -807,27 +807,27 @@ fn effect_key_stable_for_same_input() {
 fn effect_variable_that_does_not_exist_becomes_empty_text() {
     let ir = flow(
         vec![step(
-            "coleta",
+            "collect",
             Vec::new(),
             vec![action_for(
-                "confirmar",
+                "confirm",
                 None,
                 end("concluido", false),
                 vec![Effect::MessageToCustomer {
-                    text: "Pedido to {coleta.endereco}.".to_owned(),
+                    text: "Order for {collect.address}.".to_owned(),
                 }],
             )],
             Vec::new(),
         )],
         Vec::new(),
     );
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let result = execute_action(
         &ir,
-        &estado,
-        "confirmar",
+        &state,
+        "confirm",
         &without_fields(),
         ActionActor::Agent,
         None,
@@ -838,7 +838,7 @@ fn effect_variable_that_does_not_exist_becomes_empty_text() {
     assert_eq!(
         result.effects[0].effect,
         Effect::MessageToCustomer {
-            text: "Pedido to .".to_owned()
+            text: "Order for .".to_owned()
         },
         "variável inexistente sai vazia (FLX59 avisa na publicação)"
     );
@@ -848,28 +848,28 @@ fn effect_variable_that_does_not_exist_becomes_empty_text() {
 fn customer_data_enters_as_value_in_effect_text() {
     let ir = flow(
         vec![step(
-            "coleta",
-            vec![field("endereco", FieldKind::Text, true)],
+            "collect",
+            vec![field("address", FieldKind::Text, true)],
             vec![action_for(
-                "confirmar",
+                "confirm",
                 None,
                 end("concluido", false),
                 vec![Effect::MessageToCustomer {
-                    text: "Pedido: {coleta.endereco}".to_owned(),
+                    text: "Order: {collect.address}".to_owned(),
                 }],
             )],
             Vec::new(),
         )],
         Vec::new(),
     );
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let result = execute_action(
         &ir,
-        &estado,
-        "confirmar",
-        &fields(json!({ "endereco": "  Rua A  " })),
+        &state,
+        "confirm",
+        &fields(json!({ "address": "  A Street  " })),
         ActionActor::Agent,
         None,
         &Context::new(&evaluator),
@@ -879,7 +879,7 @@ fn customer_data_enters_as_value_in_effect_text() {
     assert_eq!(
         result.effects[0].effect,
         Effect::MessageToCustomer {
-            text: "Pedido: Rua A".to_owned()
+            text: "Order: A Street".to_owned()
         },
         "o text canônico do field entra como value"
     );
@@ -899,10 +899,10 @@ fn entry_effects_of_first_step_come_from_public_function() {
         )],
         Vec::new(),
     );
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
     let context = Context::new(&evaluator).with_case("case-9");
-    let data: Data = estado.data.clone();
+    let data: Data = state.data.clone();
 
     let effects = entry_effects(&ir, "abertura", &data, &context).expect("step existe");
     assert_eq!(effects.len(), 1);
@@ -925,24 +925,24 @@ fn entry_effects_of_first_step_come_from_public_function() {
 #[test]
 fn step_with_entry_effect_becomes_effect_on_advance() {
     let ir = flow_with_effects();
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
 
     let result = execute_action(
         &ir,
-        &estado,
-        "confirmar",
-        &fields(json!({ "endereco": "Rua B" })),
+        &state,
+        "confirm",
+        &fields(json!({ "address": "B Street" })),
         ActionActor::Agent,
         None,
         &Context::new(&evaluator),
     )
     .expect("a ação é válida");
 
-    assert_eq!(result.new_state.no_atual, goes_for("confirmacao"));
+    assert_eq!(result.new_state.current_node, goes_for("confirmation"));
     assert_eq!(
         result.effects.last().expect("efeito").key,
-        "step:confirmacao/0"
+        "step:confirmation/0"
     );
     assert_eq!(
         result.events.last().expect("evento").kind,
@@ -954,10 +954,10 @@ fn step_with_entry_effect_becomes_effect_on_advance() {
 #[test]
 fn abandonment_marks_execution_and_produces_no_effect() {
     let ir = flow_with_effects();
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
 
     let result = abandon(
-        &estado,
+        &state,
         "  o client pediu to parar  ",
         ActionActor::Agent,
         None,
@@ -966,7 +966,7 @@ fn abandonment_marks_execution_and_produces_no_effect() {
 
     assert_eq!(result.new_state.status, ExecutionStatus::Abandoned);
     assert_eq!(
-        result.new_state.motivo,
+        result.new_state.reason,
         Some("o client pediu to parar".to_owned()),
         "o motivo é gravado sem os espaços das pontas"
     );
@@ -976,19 +976,19 @@ fn abandonment_marks_execution_and_produces_no_effect() {
     assert_eq!(kinds(&result), vec![RecordEventKind::ExecutionAbandoned]);
     assert_eq!(
         result.events[0].payload,
-        json!({ "motivo": "o client pediu to parar", "no": "coleta" })
+        json!({ "reason": "o client pediu to parar", "no": "collect" })
     );
 }
 
 #[test]
 fn abandonment_without_reason_refused_and_closed_execution_is_not_abandoned_again() {
     let ir = flow_with_effects();
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
 
-    let error = abandon(&estado, "   ", ActionActor::Agent, None).expect_err("motivo empty");
+    let error = abandon(&state, "   ", ActionActor::Agent, None).expect_err("motivo empty");
     assert!(matches!(error, DomainError::Validation { .. }), "{error:?}");
 
-    let abandoned = abandon(&estado, "desistiu", ActionActor::Attendant, None)
+    let abandoned = abandon(&state, "desistiu", ActionActor::Attendant, None)
         .expect("abandona")
         .new_state;
     let error =
@@ -999,15 +999,15 @@ fn abandonment_without_reason_refused_and_closed_execution_is_not_abandoned_agai
 #[test]
 fn repeating_key_duplicates_neither_event_nor_effect() {
     let ir = flow_with_effects();
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
     let context = Context::new(&evaluator).with_case("case-1");
-    let entry = fields(json!({ "endereco": "Rua C" }));
+    let entry = fields(json!({ "address": "C Street" }));
 
     let first_result = execute_action(
         &ir,
-        &estado,
-        "confirmar",
+        &state,
+        "confirm",
         &entry,
         ActionActor::Agent,
         Some("chave-1"),
@@ -1018,7 +1018,7 @@ fn repeating_key_duplicates_neither_event_nor_effect() {
     let second_result = execute_action(
         &ir,
         &first_result.new_state,
-        "confirmar",
+        "confirm",
         &entry,
         ActionActor::Agent,
         Some("chave-1"),
@@ -1043,17 +1043,17 @@ fn repeating_key_duplicates_neither_event_nor_effect() {
 #[test]
 fn same_input_with_decision_and_effect_gives_same_result() {
     let ir = flow_with_effects();
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
     let context = Context::new(&evaluator)
         .with_case("case-1")
         .with_client("5521900000000");
-    let entry = fields(json!({ "endereco": "Rua D" }));
+    let entry = fields(json!({ "address": "D Street" }));
 
     let first_result = execute_action(
         &ir,
-        &estado,
-        "confirmar",
+        &state,
+        "confirm",
         &entry,
         ActionActor::Agent,
         Some("chave"),
@@ -1062,8 +1062,8 @@ fn same_input_with_decision_and_effect_gives_same_result() {
     .expect("primeira");
     let second_result = execute_action(
         &ir,
-        &estado,
-        "confirmar",
+        &state,
+        "confirm",
         &entry,
         ActionActor::Agent,
         Some("chave"),
@@ -1079,24 +1079,24 @@ fn flow_with_calendar_effects() -> Ir {
     flow(
         vec![
             step(
-                "coleta",
+                "collect",
                 vec![
                     field("data", FieldKind::Text, true),
                     field("end", FieldKind::Text, false),
-                    field("endereco", FieldKind::Text, false),
+                    field("address", FieldKind::Text, false),
                     field("executor", FieldKind::Text, false),
                 ],
                 vec![action_for(
-                    "confirmar",
+                    "confirm",
                     None,
                     goes_for("end_visita"),
                     vec![Effect::SyncCalendar {
                         operation: "create".to_owned(),
-                        start: Some("{coleta.data}".to_owned()),
-                        end: Some("{coleta.end}".to_owned()),
+                        start: Some("{collect.data}".to_owned()),
+                        end: Some("{collect.end}".to_owned()),
                         title: Some("Visita {case.id}".to_owned()),
-                        location: Some("{coleta.endereco}".to_owned()),
-                        executor: Some("{coleta.executor}".to_owned()),
+                        location: Some("{collect.address}".to_owned()),
+                        executor: Some("{collect.executor}".to_owned()),
                     }],
                 )],
                 Vec::new(),
@@ -1107,7 +1107,7 @@ fn flow_with_calendar_effects() -> Ir {
                 Vec::new(),
                 vec![Effect::SyncCalendar {
                     operation: "update".to_owned(),
-                    start: Some("{coleta.data}".to_owned()),
+                    start: Some("{collect.data}".to_owned()),
                     end: None,
                     title: None,
                     location: None,
@@ -1122,7 +1122,7 @@ fn flow_with_calendar_effects() -> Ir {
 #[test]
 fn calendar_effect_is_interpolated_and_keyed_on_action_and_entry() {
     let ir = flow_with_calendar_effects();
-    let estado = start(&ir).expect("início");
+    let state = start(&ir).expect("início");
     let evaluator = RuleEvaluator::without_functions();
     let context = Context::new(&evaluator)
         .with_case("case-42")
@@ -1130,12 +1130,12 @@ fn calendar_effect_is_interpolated_and_keyed_on_action_and_entry() {
 
     let result = execute_action(
         &ir,
-        &estado,
-        "confirmar",
+        &state,
+        "confirm",
         &fields(json!({
             "data": "2027-01-10T18:00:00-03:00",
             "end": "2027-01-10T19:00:00-03:00",
-            "endereco": "Rua das Flores, 10",
+            "address": "10 Flowers Street",
             "executor": "0199a11d-2000-7000-8000-000000000001",
         })),
         ActionActor::Agent,
@@ -1151,7 +1151,7 @@ fn calendar_effect_is_interpolated_and_keyed_on_action_and_entry() {
             .map(|effect| (effect.key.as_str(), effect.kind()))
             .collect::<Vec<_>>(),
         vec![
-            ("acao:coleta.confirmar/0", "sync_calendar"),
+            ("action:collect.confirm/0", "sync_calendar"),
             ("step:end_visita/0", "sync_calendar"),
         ]
     );
@@ -1162,7 +1162,7 @@ fn calendar_effect_is_interpolated_and_keyed_on_action_and_entry() {
             start: Some("2027-01-10T18:00:00-03:00".to_owned()),
             end: Some("2027-01-10T19:00:00-03:00".to_owned()),
             title: Some("Visita case-42".to_owned()),
-            location: Some("Rua das Flores, 10".to_owned()),
+            location: Some("10 Flowers Street".to_owned()),
             executor: Some("0199a11d-2000-7000-8000-000000000001".to_owned()),
         }
     );
@@ -1184,7 +1184,7 @@ fn calendar_effect_is_interpolated_and_keyed_on_action_and_entry() {
         result
             .events
             .iter()
-            .filter(|evento| evento.kind == RecordEventKind::EffectCreated)
+            .filter(|event| event.kind == RecordEventKind::EffectCreated)
             .count(),
         2,
         "cada efeito entra na fila com o seu evento"

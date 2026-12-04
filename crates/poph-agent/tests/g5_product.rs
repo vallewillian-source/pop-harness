@@ -18,7 +18,7 @@ use poph_agent::turn::{
 };
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, ToolCall, Usage};
 use poph_jev::{
-    BatchResponse, Decisao, DecisionOrigin, FakeJev, G3_NOTHING, G5_NONE, GateEvaluator,
+    BatchResponse, Decision, DecisionOrigin, FakeJev, G3_NOTHING, G5_NONE, GateEvaluator,
     GateOverrides, IdGate, JevEngine, JevError, JevOptions, JevResponse as ReplyJudge, JevResult,
     JevState,
 };
@@ -74,7 +74,7 @@ impl CatalogCounted {
         })
     }
 
-    fn vazio(searches: Arc<AtomicU64>) -> Arc<Self> {
+    fn empty(searches: Arc<AtomicU64>) -> Arc<Self> {
         Arc::new(Self {
             searches,
             products: Vec::new(),
@@ -82,10 +82,10 @@ impl CatalogCounted {
     }
 }
 
-fn product(id: ProductId, nome: &str, price: &str, cents: i64) -> FoundProduct {
+fn product(id: ProductId, name: &str, price: &str, cents: i64) -> FoundProduct {
     FoundProduct {
         product: id,
-        nome: nome.to_owned(),
+        name: name.to_owned(),
         category: "Pragas".to_owned(),
         price_text: price.to_owned(),
         price_cents: cents,
@@ -117,7 +117,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
-    conversa: ConversationId,
+    conversation: ConversationId,
     lookup: Arc<dyn KnowledgeSearcher>,
     catalog: Arc<dyn ProductSearcher>,
     searches_product: Arc<AtomicU64>,
@@ -147,7 +147,7 @@ impl Scenario {
             })
             .expect("cria a org")
             .id;
-        let agente = store
+        let agent = store
             .agents()
             .create(
                 org,
@@ -179,22 +179,22 @@ impl Scenario {
             .instructions()
             .save(
                 org,
-                agente,
+                agent,
                 0,
                 &structured.to_json(),
                 "# Bia\n\nYou are the FixProLar attendant.",
                 true,
             )
             .expect("writes the instructions");
-        let conversa = store
+        let conversation = store
             .conversations()
             .create(
                 org,
                 NewConversation {
-                    agent_id: agente,
+                    agent_id: agent,
                     integration_id: None,
-                    canal: "cli".to_owned(),
-                    peer_externo: None,
+                    channel: "cli".to_owned(),
+                    external_peer: None,
                     target_department: None,
                 },
             )
@@ -204,7 +204,7 @@ impl Scenario {
         let cupins = ProductId::generate();
         let searches_product = Arc::new(AtomicU64::new(0));
         let catalog: Arc<dyn ProductSearcher> = if catalog_empty {
-            CatalogCounted::vazio(Arc::clone(&searches_product))
+            CatalogCounted::empty(Arc::clone(&searches_product))
         } else {
             CatalogCounted::new(cheap, cupins, Arc::clone(&searches_product))
         };
@@ -213,7 +213,7 @@ impl Scenario {
                 item: poph_types::KnowledgeItemId::generate(),
                 title: "Prazo de entrega".to_owned(),
                 group: "Store policies".to_owned(),
-                texto: "Delivery deadline: up to 8 business days.".to_owned(),
+                text: "Delivery deadline: up to 8 business days.".to_owned(),
                 similarity: 0.8,
                 relevance: 0.5,
             }],
@@ -222,7 +222,7 @@ impl Scenario {
             folder,
             store,
             org,
-            conversa,
+            conversation,
             lookup,
             catalog,
             searches_product,
@@ -235,20 +235,20 @@ impl Scenario {
         self.searches_product.load(Ordering::SeqCst)
     }
 
-    fn say(&self, texto: &str) -> MessageId {
+    fn say(&self, text: &str) -> MessageId {
         self.store
             .messages()
             .write(
                 self.org,
                 NewMessage {
-                    conversation_id: self.conversa,
+                    conversation_id: self.conversation,
                     direction: Direction::Inbound,
                     role: Role::User,
-                    texto: texto.to_owned(),
+                    text: text.to_owned(),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
-                    origin: poph_store::Origin::Agente,
+                    origin: poph_store::Origin::Agent,
                     author_name: None,
                 },
             )
@@ -292,10 +292,10 @@ impl Scenario {
         (engine, fake)
     }
 
-    async fn turno(&self, engine: &TurnEngine, gatilho: MessageId) -> TurnSummary {
+    async fn turn(&self, engine: &TurnEngine, trigger: MessageId) -> TurnSummary {
         engine
             .run(
-                TurnInput::new(self.org, self.conversa, gatilho),
+                TurnInput::new(self.org, self.conversation, trigger),
                 &mut NoopObserver,
             )
             .await
@@ -309,14 +309,14 @@ impl Drop for Scenario {
     }
 }
 
-fn script_text(texto: &str) -> Script {
+fn script_text(text: &str) -> Script {
     Script::Events(vec![
-        LlmEvent::Texto(texto.to_owned()),
+        LlmEvent::Text(text.to_owned()),
         LlmEvent::Usage(Usage {
             input: 100,
-            saida: 10,
+            output: 10,
         }),
-        LlmEvent::Fim(FinishReason::Completed),
+        LlmEvent::End(FinishReason::Completed),
     ])
 }
 
@@ -339,25 +339,25 @@ fn choices(items: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 fn names_tools(request: &poph_core::llm::Request) -> Vec<String> {
-    request.tools.iter().map(|tool| tool.nome.clone()).collect()
+    request.tools.iter().map(|tool| tool.name.clone()).collect()
 }
 
 fn text_prompt(request: &poph_core::llm::Request) -> String {
     request
         .messages
         .iter()
-        .map(|mensagem| match mensagem {
-            poph_core::llm::Message::System(texto) => texto.clone(),
+        .map(|message| match message {
+            poph_core::llm::Message::System(text) => text.clone(),
             poph_core::llm::Message::User(parts) => parts
                 .iter()
                 .map(|part| match part {
-                    poph_core::llm::Part::Texto(texto) => texto.clone(),
+                    poph_core::llm::Part::Text(text) => text.clone(),
                     _ => String::new(),
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
-            poph_core::llm::Message::Assistant { texto, .. } => texto.clone(),
-            poph_core::llm::Message::Resultado { content, .. } => content.clone(),
+            poph_core::llm::Message::Assistant { text, .. } => text.clone(),
+            poph_core::llm::Message::TransitionOutcome { content, .. } => content.clone(),
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -369,7 +369,7 @@ fn turns_json(scenario: &Scenario) -> (String, String) {
         .turns()
         .list(
             scenario.org,
-            scenario.conversa,
+            scenario.conversation,
             poph_store::Page::with_limit(5),
         )
         .expect("lista os turnos");
@@ -391,10 +391,10 @@ async fn g5_chooses_product_skips_tool() {
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
 
-    let gatilho = scenario.say("how much does it cost to kill the cockroaches at my house?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("how much does it cost to kill the cockroaches at my house?");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert_eq!(summary.timings.tool_rounds, 0);
     assert_eq!(
         provider.received().len(),
@@ -425,7 +425,7 @@ async fn g5_chooses_product_skips_tool() {
     let (chunks_json, jev_json) = turns_json(&scenario);
     assert!(chunks_json.contains(&cheap), "{chunks_json}");
     assert!(
-        chunks_json.contains("\"tipo\":\"produto\""),
+        chunks_json.contains("\"kind\":\"product\""),
         "{chunks_json}"
     );
     assert!(jev_json.contains("\"gate\":\"g5\""), "{jev_json}");
@@ -458,13 +458,13 @@ impl GateEvaluator for JevInventor {
         let product = self.product.clone();
         Box::pin(async move {
             JevResult {
-                decisions: vec![Decisao {
+                decisions: vec![Decision {
                     gate: IdGate::G5,
                     choice: Some(product),
                     origin: DecisionOrigin::Jev,
                     confidence: 0.99,
                     margin: 0.9,
-                    motivo: None,
+                    reason: None,
                     ms: 1,
                     tokens: 1,
                 }],
@@ -485,10 +485,10 @@ async fn g5_id_out_candidates_never_injected_code() {
         Some(jev),
     );
 
-    let gatilho = scenario.say("how much does the disinfestation cost?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("how much does the disinfestation cost?");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     let request = &provider.received()[0];
     let prompt = text_prompt(request);
     assert!(
@@ -512,10 +512,10 @@ async fn g5_id_invented_keeps_behaviour_today() {
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
 
-    let gatilho = scenario.say("how much does the disinfestation cost?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("how much does the disinfestation cost?");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     let request = &provider.received()[0];
     let prompt = text_prompt(request);
     assert!(
@@ -540,10 +540,10 @@ async fn g5_none_keeps_behaviour_today() {
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
 
-    let gatilho = scenario.say("what is the delivery deadline?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("what is the delivery deadline?");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     let request = &provider.received()[0];
     assert!(!text_prompt(request).contains(PRICE_TERMITES));
     let tools = names_tools(request);
@@ -578,10 +578,10 @@ async fn g5_confidence_low_keeps_behaviour_today() {
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
 
-    let gatilho = scenario.say("how much does the disinfestation cost?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("how much does the disinfestation cost?");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     let request = &provider.received()[0];
     assert!(!text_prompt(request).contains(PRICE_CHEAP));
     assert!(names_tools(request).contains(&"buscar_produto".to_owned()));
@@ -592,17 +592,17 @@ async fn g5_judge_out_ar_keeps_behaviour_today() {
     let scenario = Scenario::new("fora", false);
     let jev = Arc::new(FakeJev::failing(JevError::Status {
         code: 503,
-        motivo: "Service Unavailable".to_owned(),
+        reason: "Service Unavailable".to_owned(),
     }));
     let (engine, provider) = scenario.engine(
         vec![script_text("Hello! How can I help?")],
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
 
-    let gatilho = scenario.say("good morning, how much does the disinfestation cost?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("good morning, how much does the disinfestation cost?");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     let request = &provider.received()[0];
     assert!(!text_prompt(request).contains(PRICE_CHEAP));
     assert!(names_tools(request).contains(&"buscar_produto".to_owned()));
@@ -623,10 +623,10 @@ async fn g5_judge_not_answers_deadline_keeps_behaviour_today() {
         Some(evaluator),
     );
 
-    let gatilho = scenario.say("how much does the disinfestation cost?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("how much does the disinfestation cost?");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     let request = &provider.received()[0];
     assert!(!text_prompt(request).contains(PRICE_CHEAP));
     assert!(names_tools(request).contains(&"buscar_produto".to_owned()));
@@ -649,10 +649,10 @@ async fn g5_without_candidates_not_question() {
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
 
-    let gatilho = scenario.say("do you do disinfestation?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("do you do disinfestation?");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert!(
         jev.requests().is_empty(),
         "with no candidates the G5 is not even asked: {:?}",
@@ -671,10 +671,10 @@ async fn g5_disabled_not_does_search_product_nor_question() {
         Some(engine_judge(Arc::clone(&jev), JevGates::default())),
     );
 
-    let gatilho = scenario.say("how much does the disinfestation cost?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("how much does the disinfestation cost?");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert!(
         summary.jev.is_none()
             || summary
@@ -704,20 +704,20 @@ async fn g5_tool_invented_model_not_executed() {
             Script::Events(vec![
                 LlmEvent::Tool(ToolCall {
                     id: "c1".to_owned(),
-                    nome: "buscar_produto".to_owned(),
+                    name: "buscar_produto".to_owned(),
                     arguments: serde_json::json!({"termo": "baratas"}),
                 }),
-                LlmEvent::Fim(FinishReason::ToolCalls),
+                LlmEvent::End(FinishReason::ToolCalls),
             ]),
             script_text("Cockroach disinfestation costs R$ 180.00."),
         ],
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
 
-    let gatilho = scenario.say("how much does it cost to kill cockroaches?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("how much does it cost to kill cockroaches?");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert_eq!(
         scenario.catalog_searches(),
         1,
@@ -725,10 +725,10 @@ async fn g5_tool_invented_model_not_executed() {
     );
     let requests = provider.received();
     assert_eq!(requests.len(), 2);
-    let resultado = text_prompt(&requests[1]);
+    let result = text_prompt(&requests[1]);
     assert!(
-        resultado.contains("already been queried"),
-        "the model receives the error explaining the catalog was already queried: {resultado}"
+        result.contains("already been queried"),
+        "the model receives the error explaining the catalog was already queried: {result}"
     );
 }
 
@@ -750,10 +750,10 @@ async fn g3_nothing_skips_g5() {
         Some(engine_judge(Arc::clone(&jev), gates)),
     );
 
-    let gatilho = scenario.say("oi, bom dia");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("oi, bom dia");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert_eq!(scenario.catalog_searches(), 0);
     let tools = names_tools(&provider.received()[0]);
     assert!(
@@ -783,18 +783,18 @@ async fn measurement_rounds_tool_by_turn() {
             Script::Events(vec![
                 LlmEvent::Tool(ToolCall {
                     id: "c1".to_owned(),
-                    nome: "buscar_produto".to_owned(),
+                    name: "buscar_produto".to_owned(),
                     arguments: serde_json::json!({"termo": "baratas"}),
                 }),
-                LlmEvent::Fim(FinishReason::ToolCalls),
+                LlmEvent::End(FinishReason::ToolCalls),
             ]),
             script_text("Cockroach disinfestation costs R$ 180.00."),
         ],
         Some(engine_judge(Arc::clone(&jev), JevGates::default())),
     );
-    let gatilho = without.say("how much does it cost to kill cockroaches?");
-    let without_g5 = without.turno(&engine_without, gatilho).await;
-    assert_eq!(without_g5.estado, poph_store::TurnState::Completed);
+    let trigger = without.say("how much does it cost to kill cockroaches?");
+    let without_g5 = without.turn(&engine_without, trigger).await;
+    assert_eq!(without_g5.state, poph_store::TurnState::Completed);
     assert_eq!(
         without_g5.timings.tool_rounds, 1,
         "without the G5 there is one round"
@@ -810,9 +810,9 @@ async fn measurement_rounds_tool_by_turn() {
         vec![script_text("Cockroach disinfestation costs R$ 180.00.")],
         Some(engine_judge(Arc::clone(&jev), so_g5())),
     );
-    let gatilho = with.say("how much does it cost to kill cockroaches?");
-    let with_g5 = with.turno(&engine_with, gatilho).await;
-    assert_eq!(with_g5.estado, poph_store::TurnState::Completed);
+    let trigger = with.say("how much does it cost to kill cockroaches?");
+    let with_g5 = with.turn(&engine_with, trigger).await;
+    assert_eq!(with_g5.state, poph_store::TurnState::Completed);
     assert_eq!(
         with_g5.timings.tool_rounds, 0,
         "with the G5 there is no round"
@@ -840,10 +840,10 @@ async fn default_installation_enables_g5_without_configure_agent() {
         Some(engine_judge(Arc::clone(&jev), gates_default)),
     );
 
-    let gatilho = scenario.say("how much does it cost to kill the cockroaches at my house?");
-    let summary = scenario.turno(&engine, gatilho).await;
+    let trigger = scenario.say("how much does it cost to kill the cockroaches at my house?");
+    let summary = scenario.turn(&engine, trigger).await;
 
-    assert_eq!(summary.estado, poph_store::TurnState::Completed);
+    assert_eq!(summary.state, poph_store::TurnState::Completed);
     assert_eq!(summary.timings.tool_rounds, 0, "no tool round");
     let request = &provider.received()[0];
     assert!(

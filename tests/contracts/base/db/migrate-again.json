@@ -3,16 +3,16 @@
     "aplicadas": [],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "versao_antes": 23,
-    "versao_depois": 23
+    "version_after": 24,
+    "version_before": 24
   },
   "ja_estava_em_dia": true,
   "rag": {
     "aplicadas": [],
     "banco": "rag.db",
     "caminho": "data/rag.db",
-    "versao_antes": 0,
-    "versao_depois": 0
+    "version_after": 0,
+    "version_before": 0
   },
-  "versao_relatorio": 1
+  "report_version": 1
 }

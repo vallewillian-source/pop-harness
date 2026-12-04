@@ -36,7 +36,7 @@ echo "==> native release build (${TARGET}): cargo build --release --locked -p po
 cargo build --release --locked -p poph -p poph-files --bins
 
 SOURCE_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/release"
-for bin in poph poph-extrator; do
+for bin in poph poph-extractor; do
     if [ ! -x "$SOURCE_DIR/$bin" ]; then
         echo "build-dist: executable not found at ${SOURCE_DIR}/${bin} after the build." >&2
         exit 1
@@ -61,7 +61,7 @@ if [[ "$EXTRACTOR_REPLY" != *'"ok":false'* ]]; then
     exit 1
 fi
 
-(cd "$OUTPUT" && sha256sum poph poph-extrator > SHA256SUMS)
+(cd "$OUTPUT" && sha256sum poph poph-extractor > SHA256SUMS)
 
 cat > "$OUTPUT/LEIA-ME.txt" <<EOF
 POP Harness ${VERSION} (${TARGET})

@@ -152,7 +152,7 @@ It runs on Python and `git` (no toolchain) and takes about 5 s on the whole tree
 `docs/GLOSSARY.md` defines the domain terms in English, one row per term with its definition. The gate is:
 
 ```bash
-python3 scripts/glossary-terms.py --validar
+python3 scripts/glossary-terms.py --validate
 ```
 
 It fails when a term is missing, when a row has no definition, and when the document brings back the old
