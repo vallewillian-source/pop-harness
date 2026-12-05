@@ -58,6 +58,12 @@ function estimateTokens(portrait) {
         .reduce((total, line) => total + Math.ceil(line.length / 4) + 1, 0);
 }
 
+function percentile(ordered, fraction) {
+    if (ordered.length === 0) return 0;
+    const index = Math.min(ordered.length - 1, Math.ceil(fraction * ordered.length) - 1);
+    return ordered[Math.max(0, index)];
+}
+
 function parseSse(body) {
     const events = [];
     for (const block of body.split(/\r?\n\r?\n/)) {
@@ -102,18 +108,67 @@ async function tray(threadId) {
     return body.items ?? [];
 }
 
-function matches(success, text, items) {
-    const lower = text.toLowerCase();
+function includesAny(haystack, needles) {
+    if (needles === undefined) return true;
+    const lower = haystack.toLowerCase();
+    return needles.some((value) => lower.includes(String(value).toLowerCase()));
+}
+
+function trayAffordances(items, needles) {
+    if (needles === undefined) return true;
+    return needles.some((value) =>
+        items.some((item) => String(item.affordance_id ?? "") === String(value)),
+    );
+}
+
+function resourcesContain(resources, needles) {
+    if (needles === undefined) return true;
+    const text = (resources ?? [])
+        .map((resource) =>
+            [resource.kind, resource.ref, resource.title, resource.subtitle]
+                .filter((part) => part !== undefined && part !== null)
+                .join(" "),
+        )
+        .join("\n");
+    return includesAny(text, needles);
+}
+
+function stateContains(results, needles) {
+    if (needles === undefined) return true;
+    const text = (results ?? [])
+        .map((result) => String(result.body?.snapshot_diff ?? ""))
+        .join("\n");
+    return includesAny(text, needles);
+}
+
+function matches(success, last, items, pageUrl) {
+    const stateHit = stateContains(last.uiResults, success.state_contains);
+    const resourceHit = resourcesContain(last.resources, success.resource_contains);
+    const affordanceHit = trayAffordances(items, success.tray_affordances);
+    const trayMinHit =
+        success.tray_min === undefined || items.length >= Number(success.tray_min);
+    const noTrayHit =
+        success.no_tray === undefined || (success.no_tray ? items.length === 0 : true);
+    const routeHit =
+        success.route_contains === undefined ||
+        String(pageUrl).includes(String(success.route_contains));
+    const textHit = includesAny(last.text ?? "", success.text_contains);
     const summaries = items.map((item) => String(item.summary ?? "").toLowerCase());
-    const textHit =
-        success.text_contains === undefined ||
-        success.text_contains.some((value) => lower.includes(String(value).toLowerCase()));
     const trayHit =
         success.tray_contains === undefined ||
         success.tray_contains.some((value) =>
             summaries.some((summary) => summary.includes(String(value).toLowerCase())),
         );
-    return textHit && trayHit;
+    return (
+        stateHit &&
+        resourceHit &&
+        affordanceHit &&
+        trayMinHit &&
+        noTrayHit &&
+        routeHit &&
+        textHit &&
+        trayHit
+    );
 }
 
 function routeFor(scenario) {
@@ -124,21 +179,42 @@ function routeFor(scenario) {
 }
 
 async function waitForScreen(page, screen) {
-    if (screen === "agents.instructions") {
-        await page.locator(".poph-sp").waitFor({ state: "visible", timeout: 20_000 });
-        return;
-    }
+    const roots = {
+        "agents.instructions": ".poph-sp",
+        "agents.knowledge": ".poph-knw",
+        channels: ".poph-ch",
+        products: ".poph-cat",
+        team: ".poph-team",
+        company: ".poph-co",
+        "inbox.list": ".poph-inbox",
+        "inbox.conversation": ".poph-conv",
+        help: ".poph-interim",
+    };
+    const root = roots[screen] ?? ".poph-app__main";
+    await page.locator(root).first().waitFor({ state: "visible", timeout: 20_000 });
     if (screen === "agents.knowledge") {
-        await page.locator(".poph-knw").waitFor({ state: "visible", timeout: 20_000 });
-        await page.getByText("Delivery deadline").first().waitFor({ state: "visible", timeout: 20_000 });
-        return;
+        await page
+            .getByText("Delivery deadline")
+            .first()
+            .waitFor({ state: "visible", timeout: 20_000 })
+            .catch(() => undefined);
+    }
+    if (screen === "inbox.list") {
+        await page
+            .locator(".poph-inbox-card__name")
+            .first()
+            .waitFor({ state: "visible", timeout: 20_000 })
+            .catch(() => undefined);
     }
     if (screen === "inbox.conversation") {
-        await page.locator('textarea[aria-label="Message to the customer"]').waitFor({
-            state: "visible",
-            timeout: 20_000,
-        });
+        await page
+            .locator(".poph-conv-composer textarea")
+            .first()
+            .waitFor({ state: "visible", timeout: 20_000 })
+            .catch(() => undefined);
     }
+    await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
+    await page.waitForTimeout(250);
 }
 
 async function openPanel(page) {
@@ -146,7 +222,59 @@ async function openPanel(page) {
     await button.waitFor({ state: "visible", timeout: 20_000 });
     const pressed = await button.getAttribute("aria-pressed");
     if (pressed !== "true") await button.click();
-    await page.locator(".poph-assistant textarea").waitFor({ state: "visible", timeout: 20_000 });
+    const composer = page.locator(".poph-assistant textarea");
+    await composer.waitFor({ state: "visible", timeout: 20_000 });
+    await page.waitForFunction(
+        () => {
+            const field = document.querySelector(".poph-assistant textarea");
+            return field !== null && !field.disabled;
+        },
+        null,
+        { timeout: 20_000 },
+    );
+}
+
+async function startNew(page) {
+    const button = page.getByRole("button", { name: "New conversation" });
+    if ((await button.count()) === 0) return;
+    await button.first().click();
+    await page
+        .getByText("Start a conversation")
+        .waitFor({ state: "visible", timeout: 5_000 })
+        .catch(() => undefined);
+    await page.waitForTimeout(150);
+}
+
+function describeCall(event) {
+    const actions = Array.isArray(event.data?.actions) ? event.data.actions : [];
+    const read = actions.every((action) => action.type === "read");
+    const parts = actions.map((action) => {
+        switch (action.type) {
+            case "read":
+                return action.screen === true ? "screen" : String(action.id ?? "");
+            case "fill":
+                return `fill:${action.id}`;
+            case "select":
+                return `select:${action.id}=${action.value}`;
+            case "toggle":
+                return `toggle:${action.id}=${action.value}`;
+            case "click":
+                return `click:${action.id}`;
+            case "navigate":
+                return `navigate:${action.route}`;
+            case "focus":
+                return `focus:${action.id}`;
+            case "highlight":
+                return `highlight:${action.id}`;
+            case "scroll":
+                return `scroll:${action.direction}`;
+            case "wait_for":
+                return `wait_for:${action.screen}`;
+            default:
+                return String(action.type ?? "action");
+        }
+    });
+    return `${read ? "ui_read" : "ui_act"}(${parts.join(",")})`;
 }
 
 async function sendPrompt(page, prompt) {
@@ -191,19 +319,46 @@ async function sendPrompt(page, prompt) {
         state: end?.data?.state ?? "error",
         error: error?.data?.message ?? end?.data?.reason ?? null,
         fatal: isFatal(events),
+        resources: Array.isArray(end?.data?.resources) ? end.data.resources : [],
+        toolCalls: events
+            .filter((event) => event.name === "ui.request")
+            .map((event) => describeCall(event)),
     };
 }
 
 async function main() {
-    const scenarios = JSON.parse(readFileSync(scenariosFile, "utf8")).scenarios;
+    const only = (process.env.PILOT_ONLY ?? "")
+        .split(",")
+        .map((value) => value.trim())
+        .filter((value) => value !== "");
+    const all = JSON.parse(readFileSync(scenariosFile, "utf8")).scenarios;
+    const scenarios = only.length === 0 ? all : all.filter((scenario) => only.includes(scenario.id));
+    if (scenarios.length === 0) throw new Error(`unknown scenario: ${only.join(",")}`);
     const browser = await chromium.launch({
         executablePath: chromiumPath(),
         headless: true,
         args: ["--no-sandbox", "--disable-dev-shm-usage"],
     });
-    const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+    const context = await browser.newContext({
+        viewport: { width: 1600, height: 1000 },
+        locale: "en-US",
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
+
+    const uiResults = [];
+    page.on("request", (request) => {
+        if (request.method() !== "POST") return;
+        const url = request.url();
+        if (!url.includes("/assistant/turns/") || !url.endsWith("/ui-results")) return;
+        let body = null;
+        try {
+            body = request.postDataJSON();
+        } catch {
+            body = request.postData();
+        }
+        uiResults.push({ body, at: Date.now() });
+    });
 
     await page.goto(`${baseUrl}/login`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /access token/i }).click();
@@ -222,28 +377,33 @@ async function main() {
         let outputTokens = 0;
         let latency = 0;
         let prompt = scenario.goal;
+        const toolCalls = [];
         try {
             await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded" });
             await waitForScreen(page, scenario.screen);
             await openPanel(page);
+            await startNew(page);
 
             for (let attempt = 0; attempt < 2; attempt += 1) {
                 attempts = attempt + 1;
+                uiResults.length = 0;
                 last = await sendPrompt(page, prompt);
                 if (portraitTokens === 0) portraitTokens = last.portraitTokens;
                 inputTokens += last.inputTokens;
                 outputTokens += last.outputTokens;
                 latency += last.latency;
+                toolCalls.push(...last.toolCalls);
                 if (last.fatal) {
                     throw new Error(`model stopped on quota or rate limit: ${last.error ?? last.body.slice(0, 200)}`);
                 }
                 const items = await tray(last.threadId);
                 last.tray = items;
-                if (matches(scenario.success, last.text, items)) {
+                last.uiResults = [...uiResults];
+                if (matches(scenario.success, last, items, page.url())) {
                     outcome = attempt === 0 ? "completed" : "corrected";
                     break;
                 }
-                prompt = `The previous attempt did not complete. Try again using only the affordances in the portrait, in one batch: ${scenario.goal}`;
+                prompt = `The previous attempt did not finish. Continue from the current screen and complete this goal, using one small step at a time: ${scenario.goal}`;
             }
         } catch (failure) {
             if (String(failure?.message ?? failure).includes("quota or rate limit")) throw failure;
@@ -256,6 +416,8 @@ async function main() {
                 state: "error",
                 error: String(failure?.message ?? failure),
                 tray: [],
+                uiResults: [],
+                resources: [],
             };
         }
 
@@ -265,57 +427,90 @@ async function main() {
         results.push({
             id: scenario.id,
             screen: scenario.screen,
+            bucket: scenario.bucket,
             outcome,
             attempts,
             inputTokens,
             outputTokens,
             portraitTokens,
             latency,
+            toolCalls,
             note,
+            stateDiffs: (last.uiResults ?? [])
+                .map((result) => String(result.body?.snapshot_diff ?? ""))
+                .filter((value) => value !== ""),
+            trayItems: (last.tray ?? []).map((item) => ({
+                id: item.id,
+                affordance_id: item.affordance_id,
+                state: item.state,
+            })),
         });
         console.log(
-            `${scenario.id}: ${outcome} in=${inputTokens} out=${outputTokens} portrait=${portraitTokens} ${latency}ms`,
+            `${scenario.id}: ${outcome} in=${inputTokens} out=${outputTokens} portrait=${portraitTokens} ${latency}ms calls=${toolCalls.join(" ")}`,
         );
     }
 
     await browser.close();
 
     const completed = results.filter((result) => result.outcome === "completed").length;
-    const transport = results.filter((result) => result.outcome === "corrected").length;
+    const corrected = results.filter((result) => result.outcome === "corrected").length;
+    const failed = results.filter((result) => result.outcome === "failed").length;
     const values = results.map((result) => result.portraitTokens).filter((value) => value > 0);
     const ordered = [...values].sort((left, right) => left - right);
-    const median = ordered.length === 0 ? 0 : ordered[Math.floor((ordered.length - 1) / 2)];
+    const median = percentile(ordered, 0.5);
+    const p95 = percentile(ordered, 0.95);
+    const bucket = (name) => results.filter((result) => result.bucket === name).length;
 
     const table = [
-        "| Scenario | Screen | Outcome | Input tokens | Output tokens | Portrait tokens | Latency (ms) |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: |",
+        "| Scenario | Screen | Bucket | Outcome | Attempts | Input tokens | Output tokens | Portrait tokens | Latency (ms) | Tool calls |",
+        "| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
         ...results.map(
             (result) =>
-                `| ${result.id} | ${result.screen} | ${result.outcome} | ${result.inputTokens} | ${result.outputTokens} | ${result.portraitTokens} | ${result.latency} |`,
+                `| ${result.id} | ${result.screen} | ${result.bucket} | ${result.outcome} | ${result.attempts} | ${result.inputTokens} | ${result.outputTokens} | ${result.portraitTokens} | ${result.latency} | ${result.toolCalls.join("<br>")} |`,
         ),
     ].join("\n");
 
     writeFileSync(
         resultsFile,
         [
-            "# Pilot results",
+            "# Evaluation results",
             "",
             `Model: ${model}`,
             `Mode: ${mode}`,
             `Scenarios: ${results.length}`,
+            `Read: ${bucket("read")} · Prepare: ${bucket("prepare")} · Commit: ${bucket("commit")}`,
             "",
             table,
             "",
             `Completed: ${completed}/${results.length}`,
+            `Corrected: ${corrected}`,
+            `Failed: ${failed}`,
             `Portrait median: ${median} tokens`,
+            `Portrait p95: ${p95} tokens`,
             "",
         ].join("\n"),
     );
     writeFileSync(
         jsonFile,
-        JSON.stringify({ model, mode, completed, corrected: transport, median, results }, null, 2),
+        JSON.stringify(
+            {
+                model,
+                mode,
+                completed,
+                corrected,
+                failed,
+                median,
+                p95,
+                buckets: { read: bucket("read"), prepare: bucket("prepare"), commit: bucket("commit") },
+                results,
+            },
+            null,
+            2,
+        ),
     );
-    console.log(`RESULTS ${completed}/${results.length} median=${median}`);
+    console.log(
+        `RESULTS ${completed}/${results.length} corrected=${corrected} failed=${failed} median=${median} p95=${p95}`,
+    );
 }
 
 main().catch((failure) => {

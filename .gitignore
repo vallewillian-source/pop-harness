@@ -22,3 +22,5 @@ record*.yaml
 
 __pycache__/
 *.pyc
+
+assistant/logs/
