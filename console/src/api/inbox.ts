@@ -2,6 +2,28 @@ import { request } from "./client";
 
 export const LIMIT_UNREAD = 200;
 
+export type InboxOwnerType = "agent" | "human" | "queue" | "closed";
+
+export type InboxPerson = {
+    id: string;
+    name: string;
+};
+
+export type InboxLastMessage = {
+    text: string;
+    at: number;
+    origin: string;
+    author_name: string | null;
+};
+
+export type InboxCounts = {
+    all: number;
+    queue: number;
+    mine: number;
+    ai: number;
+    unread: number;
+};
+
 export type InboxConversation = {
     id: string;
     org_id: string;
@@ -11,14 +33,21 @@ export type InboxConversation = {
     external_peer: string | null;
     client_name?: string | null;
     agent_name?: string | null;
+    agent?: InboxPerson | null;
     summary: string | null;
     target_department_id: string | null;
     assignee_id: string | null;
+    assignee?: InboxPerson | null;
+    owner_type?: InboxOwnerType | string | null;
     assigned_at?: number | null;
+    transferred_at?: number | null;
+    closed_by?: InboxPerson | null;
+    closed_by_name?: string | null;
     version: number;
     created_at: number;
     updated_at: number;
     last_message_at: number | null;
+    last_message?: InboxLastMessage | null;
     unread?: number;
 };
 
@@ -39,6 +68,7 @@ export type InboxQuery = {
 export type InboxPage = {
     items: InboxConversation[];
     next_cursor: string | null;
+    counts?: InboxCounts;
 };
 
 export type ConversationRead = {

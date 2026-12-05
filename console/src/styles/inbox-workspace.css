@@ -45,8 +45,8 @@
 }
 
 .poph-inbox-workspace__list {
-    border-right: 1px solid var(--poph-line);
-    background: var(--poph-bg);
+    border-right: 1px solid var(--pop-line);
+    background: var(--poph-rail-bg);
 }
 
 .poph-inbox-workspace__centre {
@@ -79,7 +79,7 @@
     max-width: none;
     min-height: 100%;
     margin: 0;
-    padding: 20px 12px 24px;
+    padding: 0;
 }
 
 .poph-inbox-workspace__centre .poph-inbox {
@@ -96,41 +96,6 @@
 
 .poph-inbox-workspace__centre .poph-conv-scroll {
     max-height: none;
-}
-
-.poph-inbox-workspace__list .poph-inbox-head__top {
-    flex-direction: column;
-    gap: 8px;
-}
-
-.poph-inbox-workspace__list .poph-inbox-head__actions {
-    flex-wrap: wrap;
-}
-
-.poph-inbox-workspace__list .poph-inbox-head__eyebrow {
-    white-space: normal;
-}
-
-.poph-inbox-workspace__list .poph-inbox-toolbar {
-    gap: 8px;
-}
-
-.poph-inbox-workspace__list .poph-inbox-toolbar__left {
-    width: 100%;
-    gap: 6px;
-}
-
-.poph-inbox-workspace__list .poph-inbox-toolbar__search {
-    flex: 1 1 100%;
-    width: 100%;
-}
-
-.poph-inbox-workspace__list .poph-inbox-toolbar__left > * {
-    max-width: 100%;
-}
-
-.poph-inbox-workspace__list .poph-inbox-tabs .sofa-tab-switcher__tab {
-    padding: 0 8px;
 }
 
 .poph-inbox-workspace__panel-toggle {
