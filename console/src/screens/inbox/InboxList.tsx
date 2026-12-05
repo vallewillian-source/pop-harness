@@ -28,6 +28,8 @@ import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { InboxConvItem } from "../../components/inbox/InboxConvItem";
+import { InboxFilterDrawer } from "../../components/inbox/InboxFilterDrawer";
+import { InboxMobileBar } from "../../components/inbox/InboxMobileBar";
 import { InternalConversationList } from "../../components/inbox/InternalConversationList";
 import {
     InboxDenied,
@@ -36,6 +38,8 @@ import {
     InboxFeedBanner,
     InboxListSkeleton,
 } from "../../components/inbox/InboxStates";
+import { useIsMobile } from "../../components/inbox/responsive";
+import { InstallBanner, PushBanner } from "../../components/pwa/PwaBanners";
 import {
     EMPTY_INBOX_FILTERS,
     INBOX_CHANNELS,
@@ -96,6 +100,10 @@ function ExternalInboxList() {
     const navigate = useNavigate();
     const { translate: t } = useI18n();
     const { session, canWrite } = useSession();
+    const mobile = useIsMobile();
+    const org = session?.orgs.find((item) => item.id === orgId);
+    const orgName = org?.name ?? "";
+    const accountName = session?.user?.display_name ?? "";
     const departments = useInboxDepartments(orgId);
     const [filters, setFilters] = useState<InboxFilters>(EMPTY_INBOX_FILTERS);
     const [filterOpen, setFilterOpen] = useState(false);
@@ -146,7 +154,7 @@ function ExternalInboxList() {
         setFilters((previous) => ({ ...previous, ...change }));
 
     useEffect(() => {
-        if (!filterOpen) return;
+        if (!filterOpen || mobile) return;
         const onPointerDown = (event: MouseEvent) => {
             const target = event.target;
             if (!(target instanceof Node)) return;
@@ -162,7 +170,13 @@ function ExternalInboxList() {
             document.removeEventListener("mousedown", onPointerDown);
             document.removeEventListener("keydown", onKeyDown);
         };
-    }, [filterOpen]);
+    }, [filterOpen, mobile]);
+
+    useEffect(() => {
+        if (!mobile) return;
+        const active = document.querySelector<HTMLElement>(".poph-inbox-tab--active");
+        active?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }, [filters.scope, mobile]);
 
     useEffect(() => {
         if (selectedId !== null && navigable.some((item) => item.id === selectedId)) {
@@ -246,39 +260,49 @@ function ExternalInboxList() {
         }
     };
 
-    const scopeTabs: Array<{
+    const scopeTab = (id: InboxScope): {
         id: InboxScope;
         label: string;
         short: string;
         count: number;
         queue?: boolean;
-    }> = [
-        {
-            id: "all",
-            label: t("inbox.presetAll"),
-            short: t("inbox.presetAllShort"),
-            count: counts.all,
-        },
-        {
-            id: "queue",
-            label: t("inbox.presetQueue"),
-            short: t("inbox.presetQueueShort"),
-            count: counts.queue,
-            queue: true,
-        },
-        {
-            id: "mine",
-            label: t("inbox.presetMine"),
-            short: t("inbox.presetMineShort"),
-            count: counts.mine,
-        },
-        {
-            id: "ai",
-            label: t("inbox.presetAi"),
-            short: t("inbox.presetAiShort"),
-            count: counts.ai,
-        },
-    ];
+    } => {
+        switch (id) {
+            case "all":
+                return {
+                    id,
+                    label: t("inbox.presetAll"),
+                    short: t("inbox.presetAllShort"),
+                    count: counts.all,
+                };
+            case "queue":
+                return {
+                    id,
+                    label: t("inbox.presetQueue"),
+                    short: t("inbox.presetQueueShort"),
+                    count: counts.queue,
+                    queue: true,
+                };
+            case "mine":
+                return {
+                    id,
+                    label: t("inbox.presetMine"),
+                    short: t("inbox.presetMineShort"),
+                    count: counts.mine,
+                };
+            case "ai":
+                return {
+                    id,
+                    label: t("inbox.presetAi"),
+                    short: t("inbox.presetAiShort"),
+                    count: counts.ai,
+                };
+        }
+    };
+    const scopeOrder: InboxScope[] = mobile
+        ? ["mine", "queue", "all", "ai"]
+        : ["all", "queue", "mine", "ai"];
+    const scopeTabs = scopeOrder.map(scopeTab);
 
     const channelOptions = [
         { value: "all", label: t("inbox.allChannels") },
@@ -484,7 +508,12 @@ function ExternalInboxList() {
 
     return (
         <section className="poph-inbox">
+            {mobile && (
+                <InboxMobileBar orgId={orgId} orgName={orgName} accountName={accountName} />
+            )}
             <InboxFeedBanner status={feed.status} onReconnect={feed.reconnect} />
+            {mobile && <InstallBanner />}
+            {mobile && <PushBanner orgId={orgId} />}
             <header className="poph-inbox-head">
                 {departmentActive && (
                     <button
@@ -546,54 +575,74 @@ function ExternalInboxList() {
                         size="md"
                     />
                     <div className="poph-inbox-filter" ref={filterRef}>
-                        <SofaIconButton
-                            className={
-                                popoverFilters
-                                    ? "poph-inbox-filter__button poph-inbox-filter__button--active"
-                                    : "poph-inbox-filter__button"
-                            }
-                            label={t("inbox.filters")}
-                            size={32}
-                            aria-expanded={filterOpen}
-                            aria-haspopup="dialog"
-                            onClick={() => setFilterOpen((open) => !open)}
-                        >
-                            <IconSliders size={16} />
-                        </SofaIconButton>
-                        {filterOpen && (
-                            <div
-                                className="poph-inbox-filter__panel"
-                                role="dialog"
-                                aria-label={t("inbox.filters")}
+                        {mobile ? (
+                            <SofaButton
+                                variant="subtle"
+                                size="sm"
+                                className={
+                                    popoverFilters
+                                        ? "poph-inbox-filter__label poph-inbox-filter__label--active"
+                                        : "poph-inbox-filter__label"
+                                }
+                                icon={<IconSliders size={16} aria-hidden="true" />}
+                                aria-expanded={filterOpen}
+                                aria-haspopup="dialog"
+                                onClick={() => setFilterOpen((open) => !open)}
                             >
-                                <SofaFilterSelect
-                                    label={t("inbox.filterChannel")}
-                                    value={filters.channel}
-                                    onChange={(channel) => update({ channel })}
-                                    options={channelOptions}
-                                />
-                                <SofaFilterSelect
-                                    label={t("inbox.filterDepartment")}
-                                    value={filters.department}
-                                    onChange={(departmentId) =>
-                                        update({ department: departmentId })
+                                {t("inbox.filters")}
+                            </SofaButton>
+                        ) : (
+                            <>
+                                <SofaIconButton
+                                    className={
+                                        popoverFilters
+                                            ? "poph-inbox-filter__button poph-inbox-filter__button--active"
+                                            : "poph-inbox-filter__button"
                                     }
-                                    options={departmentOptions}
-                                />
-                                <SofaFilterSelect
-                                    label={t("inbox.filterStatus")}
-                                    value={filters.status}
-                                    onChange={(status) =>
-                                        update({ status: status as InboxStatus })
-                                    }
-                                    options={statusOptions}
-                                />
-                                <SofaFilterToggle
-                                    label={t("inbox.filterUnread")}
-                                    pressed={filters.unread}
-                                    onChange={(unread) => update({ unread })}
-                                />
-                            </div>
+                                    label={t("inbox.filters")}
+                                    size={32}
+                                    aria-expanded={filterOpen}
+                                    aria-haspopup="dialog"
+                                    onClick={() => setFilterOpen((open) => !open)}
+                                >
+                                    <IconSliders size={16} />
+                                </SofaIconButton>
+                                {filterOpen && (
+                                    <div
+                                        className="poph-inbox-filter__panel"
+                                        role="dialog"
+                                        aria-label={t("inbox.filters")}
+                                    >
+                                        <SofaFilterSelect
+                                            label={t("inbox.filterChannel")}
+                                            value={filters.channel}
+                                            onChange={(channel) => update({ channel })}
+                                            options={channelOptions}
+                                        />
+                                        <SofaFilterSelect
+                                            label={t("inbox.filterDepartment")}
+                                            value={filters.department}
+                                            onChange={(departmentId) =>
+                                                update({ department: departmentId })
+                                            }
+                                            options={departmentOptions}
+                                        />
+                                        <SofaFilterSelect
+                                            label={t("inbox.filterStatus")}
+                                            value={filters.status}
+                                            onChange={(status) =>
+                                                update({ status: status as InboxStatus })
+                                            }
+                                            options={statusOptions}
+                                        />
+                                        <SofaFilterToggle
+                                            label={t("inbox.filterUnread")}
+                                            pressed={filters.unread}
+                                            onChange={(unread) => update({ unread })}
+                                        />
+                                    </div>
+                                )}
+                            </>
                         )}
                     </div>
                 </div>
@@ -745,6 +794,19 @@ function ExternalInboxList() {
                     </>
                 )}
             </div>
+
+            {mobile && (
+                <InboxFilterDrawer
+                    open={filterOpen}
+                    onClose={() => setFilterOpen(false)}
+                    filters={filters}
+                    channelOptions={channelOptions}
+                    departmentOptions={departmentOptions}
+                    statusOptions={statusOptions}
+                    onChange={update}
+                    onClear={clearPopoverFilters}
+                />
+            )}
         </section>
     );
 }

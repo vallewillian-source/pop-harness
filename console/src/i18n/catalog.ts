@@ -2,6 +2,7 @@ import { agents as ptBRAgents } from "./pt-BR/agents";
 import { inbox as ptBRInbox } from "./pt-BR/inbox";
 import { conversation as ptBRConversation } from "./pt-BR/conversation";
 import { internal as ptBRInternal } from "./pt-BR/internal";
+import { pwa as ptBRPwa } from "./pt-BR/pwa";
 import { client as ptBRClient } from "./pt-BR/client";
 import { common as ptBRCommon } from "./pt-BR/common";
 import { files as ptBRFiles } from "./pt-BR/files";
@@ -45,6 +46,7 @@ import { agents as enUSAgents } from "./en-US/agents";
 import { inbox as enUSInbox } from "./en-US/inbox";
 import { conversation as enUSConversation } from "./en-US/conversation";
 import { internal as enUSInternal } from "./en-US/internal";
+import { pwa as enUSPwa } from "./en-US/pwa";
 import { client as enUSClient } from "./en-US/client";
 import { common as enUSCommon } from "./en-US/common";
 import { files as enUSFiles } from "./en-US/files";
@@ -130,6 +132,7 @@ export const ptBR = {
     inbox: ptBRInbox,
     conversation: ptBRConversation,
     internal: ptBRInternal,
+    pwa: ptBRPwa,
 };
 
 export const enUS = {
@@ -176,6 +179,7 @@ export const enUS = {
     inbox: enUSInbox,
     conversation: enUSConversation,
     internal: enUSInternal,
+    pwa: enUSPwa,
 };
 
 export type Catalog = {

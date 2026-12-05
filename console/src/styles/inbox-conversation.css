@@ -726,3 +726,180 @@
         white-space: normal;
     }
 }
+
+@media (max-width: 768px) {
+    .poph-conv {
+        gap: 0;
+        height: 100%;
+        min-height: 0;
+    }
+
+    .poph-conv-head {
+        flex: none;
+        flex-wrap: nowrap;
+        gap: 8px;
+        height: 56px;
+        padding: 0 8px;
+        border-bottom: 1px solid var(--poph-line);
+    }
+
+    .poph-conv-head__back {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--poph-radius-control);
+        background: transparent;
+        color: var(--poph-text-secondary);
+    }
+
+    .poph-conv-head__back:hover {
+        background: var(--poph-surface-hover);
+        color: var(--poph-text-primary);
+    }
+
+    .poph-conv-head__back:focus-visible {
+        outline: 2px solid var(--poph-accent-ink);
+        outline-offset: -2px;
+    }
+
+    .poph-conv-head__back-label {
+        display: none;
+    }
+
+    .poph-conv-head__identity {
+        flex: 1 1 auto;
+        gap: 8px;
+    }
+
+    .poph-conv-head__title {
+        font-size: 15px;
+        line-height: 20px;
+        letter-spacing: 0;
+    }
+
+    .poph-conv-head__subtitle {
+        font-size: 10.5px;
+        line-height: 14px;
+        letter-spacing: 0;
+        text-transform: none;
+    }
+
+    .poph-conv-head__mobile-actions {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .poph-conv-head__mobile-actions .sofa-button {
+        min-height: 44px;
+    }
+
+    .poph-conv-head__mobile-actions .poph-conv-head__more.sofa-icon-button {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .poph-inbox-feed.sofa-banner {
+        margin: 8px 12px 0;
+    }
+
+    .poph-conv-strip {
+        flex: none;
+        margin: 8px 12px 0;
+        padding: 8px 10px;
+        border-radius: 8px;
+    }
+
+    .poph-conv-strip__cta {
+        display: none;
+    }
+
+    .poph-conv-banner {
+        margin: 8px 12px 0;
+    }
+
+    .poph-conv-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        max-height: none;
+        padding: 8px 12px 12px;
+    }
+
+    .poph-conv-msg__card {
+        max-width: 88%;
+    }
+
+    .poph-conv-msg__file-link,
+    .poph-conv-msg__file-download {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+    }
+
+    .poph-conv-empty,
+    .poph-conv-loading,
+    .poph-conv-error {
+        flex: 1 1 auto;
+    }
+
+    .poph-conv-composer {
+        flex: none;
+        margin: 0;
+        padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+        border-right: 0;
+        border-bottom: 0;
+        border-left: 0;
+        border-radius: 0;
+    }
+
+    .poph-conv-composer__row {
+        gap: 6px;
+    }
+
+    .poph-conv-composer__attach.sofa-icon-button {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .poph-conv-composer__field.sofa-textarea {
+        height: 44px;
+        min-height: 44px;
+    }
+
+    .poph-conv-composer .sofa-button {
+        min-height: 44px;
+    }
+
+    .poph-conv-composer__hint {
+        display: none;
+    }
+
+    .poph-conv-skeleton {
+        padding: 12px;
+    }
+}
+
+@media (max-width: 360px) {
+    .poph-conv-head {
+        gap: 6px;
+        padding: 0 6px;
+    }
+
+    .poph-conv-head__identity {
+        gap: 6px;
+    }
+
+    .poph-conv-head__title {
+        font-size: 14px;
+    }
+
+    .poph-conv-head__mobile-actions {
+        gap: 4px;
+    }
+}
