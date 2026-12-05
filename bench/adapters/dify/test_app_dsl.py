@@ -36,9 +36,10 @@ class AppDslTest(unittest.TestCase):
         self.assertIn("temperature: 0", self.text)
         self.assertIn("mode: chat", self.text)
 
-    def test_the_session_header_uses_the_conversation_id(self):
+    def test_the_session_header_is_pinned(self):
         self.assertIn("x-opencode-session", self.text)
-        self.assertIn("{{#sys.conversation_id#}}", self.text)
+        self.assertIn("bench07-dify", self.text)
+        self.assertNotIn("{{#sys.conversation_id#}}", self.text)
 
     def test_the_plugin_is_a_pinned_dependency(self):
         self.assertIn("langgenius/openai_api_compatible:0.0.87@", self.text)

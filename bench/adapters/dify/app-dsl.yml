@@ -69,7 +69,7 @@ model_config:
       - remote_url
   model:
     completion_params:
-      extra_headers: '{"x-opencode-session": "{{#sys.conversation_id#}}"}'
+      extra_headers: '{"x-opencode-session": "bench07-dify"}'
       stop: []
       temperature: 0
     mode: chat
