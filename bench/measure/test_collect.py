@@ -126,8 +126,8 @@ class FixtureTest(unittest.TestCase):
         self.assertEqual(row["model"], "deepseek-v4.1-flash")
         self.assertEqual(row["ts"], "2026-12-05T20:00:10Z")
         self.assertEqual(row["jev"], {"gate": "G3", "decision": "answer"})
-        self.assertEqual(row["tool_calls"], [{"name": "refund_status", "args": {"order": "4821"}, "ok": True}])
-        self.assertIn("schedule_slot", row["tools_offered"])
+        self.assertEqual(row["tool_calls"], [{"name": "get_order", "args": {"order_id": "4821"}, "ok": True}])
+        self.assertIn("transfer_to_department", row["tools_offered"])
 
     def test_keeps_the_wall_time_the_harness_recorded(self):
         for number, wall_ms in zip((1, 2, 3, 4, 5), (1100, 1250, 1234, 1200, 1336)):
@@ -136,15 +136,18 @@ class FixtureTest(unittest.TestCase):
 
     def test_keeps_the_refused_tool_call_unsuccessful(self):
         row = self.record("faq-001", 5)
-        self.assertEqual(row["tool_calls"], [{"name": "schedule_slot", "args": {"day": "Saturday"}, "ok": False}])
+        self.assertEqual(
+            row["tool_calls"],
+            [{"name": "search_knowledge", "args": {"query": "warranty for a used product"}, "ok": False}],
+        )
 
     def test_keeps_what_a_platform_does_not_expose(self):
-        row = self.record("checkout-014", 1)
+        row = self.record("order-014", 1)
         self.assertEqual(row["harness"], "dify")
         self.assertIsNone(row["internal_ms"])
         self.assertIsNone(row["jev"])
         self.assertEqual(row["cache_read_tokens"], 128)
-        self.assertEqual(row["model"], "gpt-4o-mini")
+        self.assertEqual(row["model"], "deepseek-v4.1-flash")
 
     def test_sums_the_conversation(self):
         self.assertEqual(
@@ -163,20 +166,20 @@ class FixtureTest(unittest.TestCase):
                 "judge": {
                     "resolved": True,
                     "correct": True,
-                    "reason": "every reply answers the question with the order facts from the tools",
+                    "reason": "the replies state the 7-day window, the unused condition and the 5 December 2026 deadline for order 4821",
                 },
             },
         )
 
     def test_sums_a_platform_conversation(self):
-        row = self.conversation("checkout-014")
+        row = self.conversation("order-014")
         self.assertEqual(row["turns"], 2)
         self.assertEqual(row["total_wall_ms"], 3900)
         self.assertEqual(row["total_input_tokens"], 1152)
         self.assertEqual(row["total_output_tokens"], 82)
         self.assertEqual(row["total_cache_read_tokens"], 192)
         self.assertEqual(row["words_per_response"], 21)
-        self.assertEqual(row["judge"]["correct"], False)
+        self.assertEqual(row["judge"]["correct"], True)
 
 
 class DefaultsTest(unittest.TestCase):

@@ -1,19 +1,19 @@
 {
-  "case_id": "checkout-014",
+  "case_id": "order-014",
   "harness": "dify",
   "run": 1,
-  "model": "gpt-4o-mini",
+  "model": "deepseek-v4.1-flash",
   "reask_count": 0,
   "judge": {
     "resolved": true,
-    "correct": false,
-    "reason": "the second reply gives the wrong delivery date"
+    "correct": true,
+    "reason": "the replies give the status of order 4822 and the 3 to 5 business day delivery window"
   },
   "turns": [
     {
       "turn": 1,
       "role": "assistant",
-      "text": "Your basket is saved under the e-mail address from the checkout page, and the payment link stays valid for one day.",
+      "text": "Order 4822 is in transit and should arrive within 3 to 5 business days after confirmation. The count uses business days.",
       "wall_ms": 2100,
       "internal_ms": null,
       "input_tokens": 640,
@@ -21,13 +21,14 @@
       "reasoning_tokens": 0,
       "cache_read_tokens": 128,
       "tools_offered": [
-        "lookup_order"
+        "search_knowledge",
+        "get_order"
       ],
       "tool_calls": [
         {
-          "name": "lookup_order",
+          "name": "get_order",
           "args": {
-            "order": "5510"
+            "order_id": "4822"
           },
           "ok": true
         }
@@ -38,7 +39,7 @@
     {
       "turn": 2,
       "role": "assistant",
-      "text": "The parcel leaves the depot on Friday and reaches you the same afternoon, so no signature is needed at the door.",
+      "text": "Delivery takes 3 to 5 business days after the order is confirmed, so order 4822 can still be on its way.",
       "wall_ms": 1800,
       "internal_ms": null,
       "input_tokens": 512,
@@ -46,13 +47,14 @@
       "reasoning_tokens": 0,
       "cache_read_tokens": 64,
       "tools_offered": [
-        "lookup_order"
+        "search_knowledge",
+        "get_order"
       ],
       "tool_calls": [
         {
-          "name": "lookup_order",
+          "name": "search_knowledge",
           "args": {
-            "order": "5510"
+            "query": "delivery deadline"
           },
           "ok": true
         }
