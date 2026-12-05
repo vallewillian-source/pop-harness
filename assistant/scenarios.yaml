@@ -1,0 +1,188 @@
+version: 1
+model: deepseek-v4.1-flash
+scenarios:
+  - id: instructions-read-greeting
+    goal: "Read the full greeting on this screen and tell me its last sentence."
+    screen: agents.instructions
+    route: "/orgs/{org}/agents/{agent}/instructions"
+    bucket: read
+    steps: [agents.greeting]
+    success:
+      state_contains: ["hand you to a person when you ask"]
+
+  - id: instructions-prepare-greeting
+    goal: "Change the greeting to 'Book visits and answer questions about insurance. Hello, I am the clinic assistant.' but do not save it."
+    screen: agents.instructions
+    route: "/orgs/{org}/agents/{agent}/instructions"
+    bucket: prepare
+    steps: [agents.greeting]
+    success:
+      state_contains: ["book visits and answer questions about insurance"]
+      no_tray: true
+
+  - id: instructions-commit-tone
+    goal: "Set the tone to casual and save the instructions."
+    screen: agents.instructions
+    route: "/orgs/{org}/agents/{agent}/instructions"
+    bucket: commit
+    steps: [agents.tone, agents.save]
+    success:
+      tray_affordances: ["agents.save"]
+
+  - id: instructions-commit-greeting
+    goal: "Change the greeting to 'Welcome back. I can help with appointments, insurance and prices.' and save the instructions."
+    screen: agents.instructions
+    route: "/orgs/{org}/agents/{agent}/instructions"
+    bucket: commit
+    steps: [agents.greeting, agents.save]
+    success:
+      tray_affordances: ["agents.save"]
+
+  - id: knowledge-read-groups
+    goal: "Read the full list of knowledge groups linked to this assistant and tell me the last one."
+    screen: agents.knowledge
+    route: "/orgs/{org}/agents/{agent}/knowledge-base"
+    bucket: read
+    steps: [knowledge.group]
+    success:
+      state_contains: ["Customer FAQs"]
+
+  - id: knowledge-prepare-filter
+    goal: "Type 'xyzzy' in the knowledge filter but do not change or unlink anything."
+    screen: agents.knowledge
+    route: "/orgs/{org}/agents/{agent}/knowledge-base"
+    bucket: prepare
+    steps: [knowledge.filter]
+    success:
+      state_contains: ["xyzzy"]
+      no_tray: true
+
+  - id: instructions-commit-language
+    goal: "Change the language to en and save the instructions."
+    screen: agents.instructions
+    route: "/orgs/{org}/agents/{agent}/instructions"
+    bucket: commit
+    steps: [agents.language, agents.save]
+    success:
+      tray_affordances: ["agents.save"]
+
+  - id: channels-read-status
+    goal: "Read the full channel status list and tell me which assistant owns the last channel."
+    screen: channels
+    route: "/orgs/{org}/channels"
+    bucket: read
+    steps: [channels.status]
+    success:
+      state_contains: ["Pilot Assistant 6"]
+
+  - id: products-read-catalogue
+    goal: "Which products are in the catalogue, with their prices?"
+    screen: products
+    route: "/orgs/{org}/products"
+    bucket: read
+    steps: [query]
+    success:
+      resource_contains: ["Dental cleaning"]
+
+  - id: products-edit-price
+    goal: "Change the price of the Dental cleaning product to 195.00 and save it."
+    screen: products
+    route: "/orgs/{org}/products"
+    bucket: commit
+    steps: [products.price, products.save]
+    success:
+      tray_affordances: ["products.save"]
+
+  - id: team-read-members
+    goal: "Read the full member list and tell me the last member."
+    screen: team
+    route: "/orgs/{org}/structure"
+    bucket: read
+    steps: [team.member]
+    success:
+      state_contains: ["Pilot Assistant 6"]
+
+  - id: team-prepare-department
+    goal: "Open the new department form and type the name 'Escalations Team', but do not create it."
+    screen: team
+    route: "/orgs/{org}/structure"
+    bucket: prepare
+    steps: [team.invite, team.department_name]
+    success:
+      state_contains: ["Escalations Team"]
+      no_tray: true
+
+  - id: team-commit-department
+    goal: "Create a department named 'Escalations Team' with the description 'Handles complaints and urgent cases'."
+    screen: team
+    route: "/orgs/{org}/structure"
+    bucket: commit
+    steps: [team.invite, team.department_name, team.department_description, team.create]
+    success:
+      tray_affordances: ["team.create"]
+
+  - id: company-read-description
+    goal: "Read the full company description and tell me its last words."
+    screen: company
+    route: "/orgs/{org}/empresa/dados"
+    bucket: read
+    steps: [company.description]
+    success:
+      state_contains: ["cosmetic dentistry"]
+
+  - id: company-prepare-description
+    goal: "Change the company description to 'Pilot Dentistry offers preventive care for every age.' but do not save it."
+    screen: company
+    route: "/orgs/{org}/empresa/dados"
+    bucket: prepare
+    steps: [company.description]
+    success:
+      state_contains: ["preventive care for every age"]
+      no_tray: true
+
+  - id: company-commit-save
+    goal: "Change the company description to 'Pilot Dentistry serves families in Brazil.' and save it."
+    screen: company
+    route: "/orgs/{org}/empresa/dados"
+    bucket: commit
+    steps: [company.description, company.save]
+    success:
+      tray_affordances: ["company.save"]
+
+  - id: inbox-read-list
+    goal: "Read the conversation list in full and tell me the total number of conversations."
+    screen: inbox.list
+    route: "/orgs/{org}/inbox"
+    bucket: read
+    steps: [inbox.conversation]
+    success:
+      state_contains: ["list 6"]
+
+  - id: inbox-prepare-filter
+    goal: "Turn on the unread filter, but do not open or change a conversation."
+    screen: inbox.list
+    route: "/orgs/{org}/inbox"
+    bucket: prepare
+    steps: [inbox.filter_unread]
+    success:
+      state_contains: ["inbox.filter_unread"]
+      no_tray: true
+
+  - id: inbox-prepare-reply
+    goal: "Draft the reply 'We will check the order and confirm the delivery window today.' but do not send it."
+    screen: inbox.conversation
+    route: "/orgs/{org}/inbox/{conversation}"
+    bucket: prepare
+    steps: [inbox.composer]
+    success:
+      state_contains: ["confirm the delivery window"]
+      no_tray: true
+
+  - id: inbox-commit-send
+    goal: "Send the reply 'We will check the order and return today.' and take over the conversation."
+    screen: inbox.conversation
+    route: "/orgs/{org}/inbox/{conversation}"
+    bucket: commit
+    steps: [inbox.composer, inbox.send]
+    success:
+      tray_affordances: ["inbox.send"]
