@@ -274,6 +274,39 @@ describe("Inbox workspace", () => {
         expect(workspace()).toHaveClass("poph-inbox-workspace--stacked");
     });
 
+    it.each([768, 390])(
+        "renders the details inside the drawer at %ipx and closes it from the panel",
+        async (width) => {
+            const user = userEvent.setup();
+            stubViewport(width);
+            window.localStorage.setItem(INBOX_PANEL_STORAGE_KEY, "open");
+            install();
+            build(`/orgs/${ORG}/inbox/${CONVERSATION}`);
+
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+            expect(workspace()).toHaveClass("poph-inbox-workspace--drawer");
+            expect(workspace()).toHaveAttribute("data-panel", "open");
+            const panel = screen.getByRole("complementary", {
+                name: "Conversation details",
+            });
+            expect(within(panel).getByText("CONTROL & TRANSFER")).toBeInTheDocument();
+            expect(within(panel).getByText("CONTACT & CHANNEL")).toBeInTheDocument();
+            expect(within(panel).getByText("CONTEXT & ATTACHMENTS")).toBeInTheDocument();
+            expect(within(panel).getByLabelText("Department")).toBeInTheDocument();
+            expect(within(panel).getByLabelText("Responsible")).toBeInTheDocument();
+            expect(within(panel).getByRole("tab", { name: "POP Bot" })).toBeInTheDocument();
+
+            await user.click(
+                within(panel).getByRole("button", { name: "Collapse panel" }),
+            );
+
+            expect(workspace()).toHaveAttribute("data-panel", "closed");
+            expect(
+                screen.getByRole("heading", { level: 1, name: "Ana Paula" }),
+            ).toBeInTheDocument();
+        },
+    );
+
     it("mounts the workspace on both internal routes", async () => {
         install();
         build(`/orgs/${ORG}/inbox/internal`);
