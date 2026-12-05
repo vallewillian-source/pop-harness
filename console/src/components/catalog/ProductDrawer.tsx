@@ -20,6 +20,7 @@ import {
 } from "../../api/products";
 import type { Category } from "../../api/structure";
 import type { Agent } from "../../api/agents";
+import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 import {
     agentsForCategory,
@@ -158,6 +159,57 @@ export function ProductDrawer({
     }, [agents, categoryId, t]);
 
     const showAdvanced = advanced;
+
+    useAffordance({
+        id: "products.name",
+        kind: "text",
+        label: t("catalog.fieldName"),
+        value: name,
+        visible: open,
+        enabled: !busy,
+        onChange: (value) => setName(String(value)),
+    });
+
+    useAffordance({
+        id: "products.price",
+        kind: "text",
+        label: t("catalog.fieldPrice"),
+        value: price,
+        visible: open,
+        enabled: !busy,
+        onChange: (value) => setPrice(String(value)),
+    });
+
+    useAffordance({
+        id: "products.sku",
+        kind: "text",
+        label: t("catalog.fieldSlug"),
+        value: slug,
+        visible: open && showAdvanced,
+        enabled: !busy,
+        onChange: (value) => setSlug(String(value)),
+    });
+
+    useAffordance({
+        id: "products.active",
+        kind: "toggle",
+        label: t("catalog.statusActive"),
+        value: status === "active",
+        visible: open,
+        enabled: !busy,
+        onChange: (value) =>
+            setStatus(value === true || value === "on" ? "active" : "inactive"),
+    });
+
+    useAffordance({
+        id: "products.save",
+        kind: "commit",
+        label: editing ? t("catalog.saveChanges") : t("catalog.createProduct"),
+        visible: open,
+        enabled: !busy && name.trim() !== "" && cents !== null,
+        summary: editing ? t("catalog.saveChanges") : t("catalog.createProduct"),
+        commit: { risk: "R1", destructive: false },
+    });
 
     function validate(): number | null {
         const found: Errors = {};

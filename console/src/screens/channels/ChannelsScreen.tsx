@@ -12,6 +12,7 @@ import {
     SofaSkeleton,
 } from "@sofacoding/sofa-ui";
 import { disconnectWhatsapp, type Integration } from "../../api/integrations";
+import { useAffordance } from "../../assistant";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { useConsoleMode } from "../../components/shell/mode";
 import { useI18n } from "../../i18n";
@@ -152,6 +153,57 @@ export function ChannelsScreen() {
         : whatsappTotal + siteTotal;
     const empty =
         channels.integrations.length === 0 && matrix.state !== null && !matrix.state.enabled;
+
+    const channelStatus = channels.integrations.map(
+        ({ integration, agent }) =>
+            `${agent.name} · ${integration.kind} · ${integration.connection_state}`,
+    );
+    const siteStatus = channels.sites
+        .filter((site): site is Exclude<SiteConnection, null> => site !== null)
+        .map(
+            (site) =>
+                `${site.agent.name} · ${
+                    site.url !== "" ? site.url : t("channels.siteUnavailable")
+                }`,
+        );
+    const hasConnectedWhatsapp = channels.whatsappChannels.some((item) => item.connected);
+
+    useAffordance({
+        id: "channels.connect",
+        kind: "commit",
+        label: t("channels.connect"),
+        enabled: !home.loading,
+        summary: t("channels.connect"),
+        commit: { risk: "R3", destructive: true },
+    });
+
+    useAffordance({
+        id: "channels.disconnect",
+        kind: "commit",
+        label: t("whatsapp.disconnect"),
+        visible: hasConnectedWhatsapp,
+        enabled: !home.loading && !disconnecting,
+        summary: t("whatsapp.disconnect"),
+        commit: { risk: "R3", destructive: true },
+    });
+
+    useAffordance({
+        id: "channels.status",
+        kind: "list",
+        label: t("channels.statusLabel"),
+        total: channelStatus.length,
+        items: channelStatus,
+        enabled: !home.loading,
+    });
+
+    useAffordance({
+        id: "channels.site",
+        kind: "list",
+        label: t("channels.siteName"),
+        total: siteStatus.length,
+        items: siteStatus,
+        enabled: !home.loading,
+    });
 
     return (
         <div className="poph-ch">
