@@ -78,7 +78,7 @@
 }
 
 .poph-orgs__tabs .poph-tab:focus-visible {
-    outline: 2px solid var(--pop-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
 }
 
@@ -196,11 +196,11 @@
 }
 
 .poph-orgs__name--selected {
-    color: var(--pop-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-orgs__name:focus-visible {
-    outline: 2px solid var(--pop-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
     border-radius: var(--pop-radius-sm, 4px);
 }

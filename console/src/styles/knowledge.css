@@ -99,11 +99,11 @@
 }
 
 .poph-knowledge__name:hover {
-    color: var(--pop-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-knowledge__name:focus-visible {
-    outline: 2px solid var(--pop-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
     border-radius: 2px;
 }

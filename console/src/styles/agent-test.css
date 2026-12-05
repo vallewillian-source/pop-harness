@@ -98,7 +98,7 @@
 }
 
 .poph-tst__conversation:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
 }
 
@@ -355,7 +355,7 @@
 }
 
 .poph-tst__caret {
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-tst__indicators {

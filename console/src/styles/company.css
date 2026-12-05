@@ -363,7 +363,7 @@
     height: 32px;
     border-radius: 9px;
     background: var(--pop-accent-soft);
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-co-ai__texts {

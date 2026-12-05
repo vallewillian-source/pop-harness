@@ -127,6 +127,26 @@ describe("theme provider", () => {
         expect(computed.getPropertyValue("--pop-identity-members").trim()).toBe("#7e22ce");
         expect(computed.getPropertyValue("--pop-identity-clients").trim()).toBe("#0e7490");
         expect(computed.getPropertyValue("--pop-on-identity").trim()).toBe("#ffffff");
+        expect(computed.getPropertyValue("--poph-accent").trim()).toBe("#f5a623");
+        expect(computed.getPropertyValue("--poph-accent-ink").trim()).toBe("#6e4806");
+
+        style.remove();
+    });
+
+    it("keeps the amber text token identical to the fill token in the dark theme", async () => {
+        const nodeFs = "node:fs";
+        const { readFileSync } = await import(nodeFs);
+        const tokensCss = readFileSync("src/styles/tokens.css", "utf8");
+        const style = document.createElement("style");
+        style.textContent = tokensCss;
+        document.head.append(style);
+
+        build();
+
+        const computed = getComputedStyle(document.documentElement);
+
+        expect(computed.getPropertyValue("--poph-accent").trim()).toBe("#f5a623");
+        expect(computed.getPropertyValue("--poph-accent-ink").trim()).toBe("#f5a623");
 
         style.remove();
     });

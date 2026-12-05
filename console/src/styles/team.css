@@ -394,7 +394,7 @@
     margin-bottom: 4px;
     border-radius: 12px;
     background: var(--pop-accent-soft);
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-team-state .sofa-state__icon--danger {

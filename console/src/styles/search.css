@@ -47,7 +47,7 @@
 }
 
 .poph-search__field:focus-visible {
-    outline: 2px solid var(--pop-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 1px;
 }
 
@@ -107,7 +107,7 @@
 
 .poph-search__option--active {
     background: var(--pop-surface-hover);
-    box-shadow: inset 2px 0 0 var(--pop-accent);
+    box-shadow: inset 2px 0 0 var(--poph-accent-ink);
 }
 
 .poph-search__label-option {
@@ -163,7 +163,7 @@
 
 .poph-gsearch--panel:focus-within {
     border-color: transparent;
-    box-shadow: 0 0 0 2px var(--poph-accent);
+    box-shadow: 0 0 0 2px var(--poph-accent-ink);
 }
 
 .poph-gsearch--panel .poph-gsearch__icon svg {

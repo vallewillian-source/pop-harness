@@ -418,7 +418,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-ch-how__card-title {
@@ -456,7 +456,7 @@
     width: 48px;
     height: 48px;
     border-radius: 12px;
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
     background: var(--pop-accent-soft);
 }
 
@@ -512,7 +512,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-ch-empty__option-title {
@@ -612,7 +612,7 @@
 
 .poph-ch-adv__card-mono {
     margin: 0;
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 11.5px;
     line-height: 15px;
@@ -870,7 +870,7 @@
 }
 
 .poph-ch-wiz__radio--selected {
-    border-color: var(--poph-accent);
+    border-color: var(--poph-accent-ink);
 }
 
 .poph-ch-wiz__radio-dot {

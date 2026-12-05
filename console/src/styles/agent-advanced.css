@@ -197,7 +197,7 @@
 }
 
 .poph-av__gate:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 1px;
 }
 
@@ -251,7 +251,7 @@
     padding: 0;
     border: 0;
     background: none;
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
     font-family: inherit;
     font-size: 12px;
     font-weight: var(--poph-weight-semibold);
@@ -264,7 +264,7 @@
 }
 
 .poph-av__link:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
     border-radius: 2px;
 }

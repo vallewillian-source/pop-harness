@@ -63,7 +63,7 @@
     border: 0;
     padding: 4px 6px;
     background: transparent;
-    color: var(--pop-accent);
+    color: var(--poph-accent-ink);
     font: inherit;
     font-size: var(--pop-font-size-body-sm, 12px);
     cursor: pointer;
@@ -71,11 +71,11 @@
 }
 
 .poph-login__switch:hover {
-    color: var(--pop-accent-strong, var(--pop-accent));
+    color: var(--poph-accent-ink);
 }
 
 .poph-login__switch:focus-visible {
-    outline: 2px solid var(--pop-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
 }
 

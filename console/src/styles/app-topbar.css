@@ -246,7 +246,7 @@
     border: 0;
     border-radius: 6px;
     background: transparent;
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
     font-family: inherit;
     font-size: 11.5px;
     font-weight: var(--poph-weight-semibold);
@@ -259,7 +259,7 @@
 }
 
 .poph-mode-chip:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
 }
 
@@ -288,7 +288,7 @@
 }
 
 .poph-account:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
 }
 
