@@ -9,6 +9,7 @@ import {
 } from "./InboxWorkspace";
 import { ConversationView } from "./ConversationView";
 import { InternalChat } from "./InternalChat";
+import { InternalInboxProvider } from "../../components/inbox/internalInbox";
 import { FakeServer } from "../../testing/server";
 
 vi.mock("../../session/Session", () => ({
@@ -146,7 +147,14 @@ function build(path: string) {
     return render(
         <MemoryRouter initialEntries={[path]}>
             <Routes>
-                <Route path="/orgs/:orgId/inbox" element={<InboxWorkspace />}>
+                <Route
+                    path="/orgs/:orgId/inbox"
+                    element={
+                        <InternalInboxProvider>
+                            <InboxWorkspace />
+                        </InternalInboxProvider>
+                    }
+                >
                     <Route index element={<InboxWorkspaceEmpty />} />
                     <Route path=":conversationId" element={<ConversationView />} />
                     <Route path="internal" element={<InternalChat />} />

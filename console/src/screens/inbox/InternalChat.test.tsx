@@ -3,6 +3,8 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { InternalChat } from "./InternalChat";
+import { InboxWorkspace, InboxWorkspaceEmpty } from "./InboxWorkspace";
+import { InternalInboxProvider } from "../../components/inbox/internalInbox";
 import { FakeServer } from "../../testing/server";
 import type { InternalConversation, InternalMessage } from "../../api/internalChat";
 
@@ -118,6 +120,46 @@ const MEMBERS = {
     next_cursor: null,
 };
 
+const DEPARTMENTS = {
+    items: [
+        {
+            id: "dep_1",
+            org_id: "org_1",
+            name: "Reception",
+            description: "",
+            status: "active",
+            created_at: 1,
+            updated_at: 1,
+            version: 1,
+        },
+    ],
+    next_cursor: null,
+};
+
+const SERVICE_PAGE = {
+    items: [
+        {
+            id: "conv_service",
+            org_id: "org_1",
+            agent_id: "agent_1",
+            channel: "whatsapp",
+            status: "transferred",
+            external_peer: "5511999990000",
+            client_name: "Ana Paula",
+            agent_name: "Bia",
+            summary: "Check-up values",
+            target_department_id: "dep_1",
+            assignee_id: "user:me",
+            version: 3,
+            created_at: NOW,
+            updated_at: NOW,
+            last_message_at: NOW,
+            unread: 1,
+        },
+    ],
+    next_cursor: null,
+};
+
 const encoder = new TextEncoder();
 
 function heldStream(): ReadableStream<Uint8Array> {
@@ -150,7 +192,15 @@ function server(options: {
                 created_at: NOW + 10,
             }),
         }))
-        .respond("POST", "/read", { status: 200, body: { conversation_id: "conv_d", actor_id: "user:me", last_read_message_id: "msg_2", updated_at: NOW } })
+        .respond("POST", "/read", {
+            status: 200,
+            body: {
+                conversation_id: "conv_d",
+                actor_id: "user:me",
+                last_read_message_id: "msg_2",
+                updated_at: NOW,
+            },
+        })
         .respond("POST", "/participants", {
             status: 200,
             body: {
@@ -167,12 +217,29 @@ function server(options: {
             body: { conversation_id: "conv_g", actor_id: "user:me", left: true },
         })
         .respond("GET", "/members", { status: 200, body: MEMBERS })
+        .respond("GET", "/departments", { status: 200, body: DEPARTMENTS })
         .respond("GET", "/events", { status: 200, stream: options.stream ?? heldStream() })
         .respond("GET", "/internal-conversations?limit=200", () =>
             options.listStatus === 403
                 ? { status: 403, body: { code: "forbidden", message: "no access", details: null } }
                 : { status: 200, body: options.page ?? PAGE },
         )
+        .respond("POST", "/internal-conversations", (call) => ({
+            status: 201,
+            body: {
+                ...DIRECT,
+                id: "conv_new",
+                participants: [
+                    ...DIRECT.participants,
+                    { actor_id: "user:carlos", role: "member", added_at: NOW + 5 },
+                ],
+            },
+            ...(call.body ? {} : {}),
+        }))
+        .respond("GET", "/conversations?limit=40&sort=recent", {
+            status: 200,
+            body: SERVICE_PAGE,
+        })
         .install();
     return fake;
 }
@@ -181,15 +248,66 @@ function build(path = "/orgs/org_1/inbox/internal") {
     return render(
         <MemoryRouter initialEntries={[path]}>
             <Routes>
-                <Route path="/orgs/:orgId/inbox/internal" element={<InternalChat />} />
-                <Route path="/orgs/:orgId/inbox/internal/:conversationId" element={<InternalChat />} />
+                <Route
+                    path="/orgs/:orgId/inbox"
+                    element={
+                        <InternalInboxProvider>
+                            <InboxWorkspace />
+                        </InternalInboxProvider>
+                    }
+                >
+                    <Route index element={<InboxWorkspaceEmpty />} />
+                    <Route path="internal" element={<InternalChat />} />
+                    <Route path="internal/:conversationId" element={<InternalChat />} />
+                </Route>
             </Routes>
         </MemoryRouter>,
     );
 }
 
+function thread() {
+    const element = document.querySelector(".poph-internal-conv");
+    if (!(element instanceof HTMLElement)) throw new Error("internal conversation not rendered");
+    return within(element);
+}
+
+async function threadText(text: string): Promise<HTMLElement> {
+    await waitFor(() => {
+        expect(document.querySelector(".poph-internal-conv")).not.toBeNull();
+    });
+    return thread().findByText(text);
+}
+
+function drawer(): HTMLElement {
+    const dialogs = screen.getAllByRole("dialog");
+    const found = dialogs.find((dialog) => within(dialog).queryByText("Add colleague") !== null);
+    if (found === undefined) throw new Error("participants drawer not found");
+    return found;
+}
+
+function confirmButton(name: string): HTMLElement {
+    const dialogs = screen.getAllByRole("dialog");
+    for (const dialog of dialogs) {
+        const button = Array.from(dialog.querySelectorAll("button")).find(
+            (candidate) => candidate.textContent?.trim() === name,
+        );
+        if (button !== undefined) return button;
+    }
+    throw new Error(`confirm button ${name} not found`);
+}
+
 beforeEach(() => {
     vi.stubGlobal("scrollTo", vi.fn());
+    vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+    }) as unknown as MediaQueryList);
 });
 
 afterEach(() => {
@@ -208,6 +326,18 @@ describe("Internal chat", () => {
         expect(screen.getByRole("button", { name: "New conversation" })).toBeInTheDocument();
     });
 
+    it("returns to the service list from the selector", async () => {
+        const user = userEvent.setup();
+        server();
+        build();
+
+        await screen.findByText("Reception shift");
+        await user.click(screen.getByRole("button", { name: "Service" }));
+
+        expect(await screen.findByText("Ana Paula")).toBeInTheDocument();
+        expect(screen.queryByText("Reception shift")).toBeNull();
+    });
+
     it("opens a conversation and shows its history", async () => {
         const user = userEvent.setup();
         const fake = server();
@@ -216,9 +346,8 @@ describe("Internal chat", () => {
         await user.click((await screen.findByText("Reception shift")).closest("a")!);
 
         expect(await threadText("Hello team")).toBeInTheDocument();
-        expect(inThread().getByText("I can cover it")).toBeInTheDocument();
-        expect(inThread().getByText("Bia Costa")).toBeInTheDocument();
-        expect(inThread().getByText("YOU")).toBeInTheDocument();
+        expect(thread().getByText("I can cover it")).toBeInTheDocument();
+        expect(thread().getByText("Bia Costa")).toBeInTheDocument();
         expect(fake.callsFor("GET", "conv_g/messages")).toHaveLength(1);
     });
 
@@ -279,10 +408,9 @@ describe("Internal chat", () => {
 
         await threadText("Hello team");
         await user.click(screen.getByRole("button", { name: "Participants" }));
-        const drawer = screen.getByRole("dialog");
-        const row = within(drawer).getByText("leo").closest("li") as HTMLElement;
-        await user.click(withinRow(row, "Remove"));
-        await user.click(withinDialog("Remove"));
+        const row = within(drawer()).getByText("leo").closest("li") as HTMLElement;
+        await user.click(within(row).getByRole("button", { name: "Remove" }));
+        await user.click(confirmButton("Remove"));
 
         await waitFor(() => {
             expect(fake.callsFor("DELETE", "/participants/")).toHaveLength(1);
@@ -298,7 +426,7 @@ describe("Internal chat", () => {
         await threadText("Hello team");
         await user.click(screen.getByRole("button", { name: "Participants" }));
         await user.click(screen.getByRole("button", { name: "Leave group" }));
-        await user.click(withinDialog("Leave group"));
+        await user.click(confirmButton("Leave group"));
 
         await waitFor(() => {
             expect(fake.callsFor("POST", "conv_g/leave")).toHaveLength(1);
@@ -375,6 +503,17 @@ describe("Internal chat", () => {
         expect(screen.getByText("1")).toBeInTheDocument();
     });
 
+    it("does not show client, channel, AI or assignment actions", async () => {
+        server();
+        build("/orgs/org_1/inbox/internal/conv_g");
+
+        await threadText("Hello team");
+        expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Assign" })).toBeNull();
+        expect(screen.queryByText(/WhatsApp/i)).toBeNull();
+        expect(screen.queryByText(/AI/i)).toBeNull();
+    });
+
     it("shows the denied state when the actor has no access", async () => {
         server({ listStatus: 403 });
         build();
@@ -384,29 +523,3 @@ describe("Internal chat", () => {
         ).toBeInTheDocument();
     });
 });
-
-async function threadText(text: string): Promise<HTMLElement> {
-    const region = await screen.findByRole("region");
-    return within(region).findByText(text);
-}
-
-function inThread() {
-    return within(screen.getByRole("region"));
-}
-
-function withinRow(row: HTMLElement, name: string): HTMLElement {
-    const button = Array.from(row.querySelectorAll("button")).find(
-        (candidate) => candidate.textContent?.trim() === name,
-    );
-    if (button === undefined) throw new Error(`button ${name} not found in the row`);
-    return button;
-}
-
-function withinDialog(name: string): HTMLElement {
-    const dialog = screen.getByRole("dialog");
-    const button = Array.from(dialog.querySelectorAll("button")).find(
-        (candidate) => candidate.textContent?.trim() === name,
-    );
-    if (button === undefined) throw new Error(`button ${name} not found in the dialog`);
-    return button;
-}

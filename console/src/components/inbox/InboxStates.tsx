@@ -130,7 +130,7 @@ export function InboxEmpty({
           ? t("inbox.emptyDescription")
           : t("inbox.emptyFilteredDescription");
     const actionLabel = internal
-        ? undefined
+        ? t("internal.newConversation")
         : mine
           ? t("inbox.emptyAction")
           : t("inbox.clearFilters");
@@ -142,7 +142,7 @@ export function InboxEmpty({
             action={
                 onAction !== undefined && actionLabel !== undefined ? (
                     <SofaButton
-                        variant={mine ? "primary" : "secondary"}
+                        variant={internal || mine ? "primary" : "secondary"}
                         size="sm"
                         onClick={onAction}
                     >

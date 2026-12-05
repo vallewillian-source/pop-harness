@@ -1,0 +1,661 @@
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ReactNode,
+} from "react";
+import { useMatch, useNavigate, useParams } from "react-router-dom";
+import {
+    ORG_EVENT_CONVERSATION_UPDATED,
+    ORG_EVENT_MESSAGE_CREATED,
+    type OrgEvent,
+} from "../../api/events";
+import {
+    addInternalParticipants,
+    createInternalConversation,
+    leaveInternalConversation,
+    listInternalConversations,
+    listInternalMessages,
+    listOrganizationMembers,
+    markInternalRead,
+    removeInternalParticipant,
+    sendInternalMessage,
+    type InternalConversation,
+    type InternalMemberGroup,
+    type InternalMessage,
+} from "../../api/internalChat";
+import { listStructure } from "../../api/structure";
+import { useOrgEvents } from "../../hooks/useOrgEvents";
+import { useI18n } from "../../i18n";
+import { useSession } from "../../session/Session";
+import {
+    actorLabel,
+    conversationTitle,
+    isGroup,
+    isInternalEvent,
+    lastActivityAt,
+    mergeMessages,
+    namesFromMessages,
+    participantChange,
+    participantIds,
+    previewFromMessages,
+    systemEventsFor,
+    unreadAfterInternalMessage,
+    type InternalNames,
+    type InternalPreview,
+    type InternalSystemEvent,
+} from "../internal/internalData";
+import type { NewInternalConversationInput } from "./InternalNewConversationModal";
+
+const MANAGER_ROLES = new Set(["manager", "admin", "owner"]);
+
+function sortConversations(items: InternalConversation[]): InternalConversation[] {
+    return [...items].sort((left, right) => lastActivityAt(right) - lastActivityAt(left));
+}
+
+function flattenActors(groups: InternalMemberGroup[]): string[] {
+    const actors: string[] = [];
+    for (const group of groups) {
+        for (const actor of group.actor_ids ?? []) {
+            if (actor !== "" && !actors.includes(actor)) actors.push(actor);
+        }
+    }
+    return actors;
+}
+
+export type InternalInboxContextValue = {
+    active: boolean;
+    orgId: string;
+    listPath: string;
+    selfId: string | null;
+    selfName: string;
+    canWrite: boolean;
+    manager: boolean;
+    conversations: InternalConversation[];
+    conversationsCount: number;
+    listLoading: boolean;
+    listError: unknown;
+    reloadList: () => void;
+    names: InternalNames;
+    previews: Record<string, InternalPreview>;
+    pending: Record<string, boolean>;
+    unread: Record<string, number>;
+    systemEvents: Record<string, InternalSystemEvent[]>;
+    memberDepartments: Record<string, string>;
+    departmentNames: Record<string, string>;
+    selectedId: string | null;
+    selected: InternalConversation | null;
+    messages: InternalMessage[];
+    messagesLoading: boolean;
+    messagesFailed: boolean;
+    reloadMessages: () => void;
+    sending: boolean;
+    sendError: string | null;
+    send: (text: string) => Promise<boolean>;
+    markingRead: boolean;
+    readError: string | null;
+    markRead: () => void;
+    drawerOpen: boolean;
+    setDrawerOpen: (open: boolean) => void;
+    participantsBusy: boolean;
+    participantsError: string | null;
+    candidates: string[];
+    addParticipant: (actorId: string) => void;
+    removeParticipant: (actorId: string) => void;
+    leave: () => void;
+    newOpen: boolean;
+    setNewOpen: (open: boolean) => void;
+    creating: boolean;
+    createError: string | null;
+    newCandidates: string[];
+    startConversation: (input: NewInternalConversationInput) => void;
+    feedStatus: "idle" | "connecting" | "open" | "retrying" | "failed";
+    reconnectFeed: () => void;
+    conversationTitleOf: (conversation: InternalConversation) => string;
+};
+
+const InternalInboxContext = createContext<InternalInboxContextValue | null>(null);
+
+export function useInternalInboxOptional(): InternalInboxContextValue | null {
+    return useContext(InternalInboxContext);
+}
+
+export function useInternalInbox(): InternalInboxContextValue {
+    const context = useInternalInboxOptional();
+    if (context === null) {
+        throw new Error("useInternalInbox must be used inside InternalInboxProvider");
+    }
+    return context;
+}
+
+export function InternalInboxProvider({ children }: { children: ReactNode }) {
+    const { orgId = "" } = useParams();
+    const navigate = useNavigate();
+    const { translate: t } = useI18n();
+    const { session, canWrite } = useSession();
+    const internalMatch = useMatch("/orgs/:orgId/inbox/internal/*");
+    const active = internalMatch !== null;
+    const conversationMatch = useMatch("/orgs/:orgId/inbox/internal/:conversationId");
+    const selectedId = conversationMatch?.params.conversationId ?? null;
+
+    const selfId = session?.user?.id ?? null;
+    const selfName =
+        session?.user?.display_name?.trim() || session?.user?.email?.trim() || "";
+    const manager = session?.kind === "token" || MANAGER_ROLES.has(session?.role ?? "");
+    const listPath = `/orgs/${encodeURIComponent(orgId)}/inbox/internal`;
+
+    const [conversations, setConversations] = useState<InternalConversation[]>([]);
+    const [listLoading, setListLoading] = useState(true);
+    const [listError, setListError] = useState<unknown>(null);
+    const [listToken, setListToken] = useState(0);
+    const [memberGroups, setMemberGroups] = useState<InternalMemberGroup[]>([]);
+    const [departmentNames, setDepartmentNames] = useState<Record<string, string>>({});
+    const [names, setNames] = useState<InternalNames>({});
+    const [previews, setPreviews] = useState<Record<string, InternalPreview>>({});
+    const [pending, setPending] = useState<Record<string, boolean>>({});
+    const [unread, setUnread] = useState<Record<string, number>>({});
+    const [systemEvents, setSystemEvents] = useState<Record<string, InternalSystemEvent[]>>({});
+
+    const [messages, setMessages] = useState<InternalMessage[]>([]);
+    const [messagesLoading, setMessagesLoading] = useState(false);
+    const [messagesFailed, setMessagesFailed] = useState(false);
+    const [messagesToken, setMessagesToken] = useState(0);
+    const [sending, setSending] = useState(false);
+    const [sendError, setSendError] = useState<string | null>(null);
+    const [markingRead, setMarkingRead] = useState(false);
+    const [readError, setReadError] = useState<string | null>(null);
+
+    const [drawerOpen, setDrawerOpen] = useState(false);
+    const [participantsBusy, setParticipantsBusy] = useState(false);
+    const [participantsError, setParticipantsError] = useState<string | null>(null);
+    const [newOpen, setNewOpen] = useState(false);
+    const [creating, setCreating] = useState(false);
+    const [createError, setCreateError] = useState<string | null>(null);
+
+    const selected = conversations.find((conversation) => conversation.id === selectedId) ?? null;
+    const selectedIdRef = useRef<string | null>(selectedId);
+    selectedIdRef.current = selectedId;
+    const conversationsRef = useRef(conversations);
+    conversationsRef.current = conversations;
+
+    useEffect(() => {
+        const user = session?.user;
+        if (user === null || user === undefined) return;
+        const name = user.display_name.trim() || user.email.trim();
+        if (name === "") return;
+        setNames((previous) =>
+            previous[user.id] === name ? previous : { ...previous, [user.id]: name },
+        );
+    }, [session]);
+
+    const loadConversations = useCallback(
+        async (silent: boolean) => {
+            if (!silent) {
+                setListLoading(true);
+                setListError(null);
+            }
+            try {
+                const page = await listInternalConversations(orgId);
+                setConversations(sortConversations(page.items));
+                if (!silent) setListError(null);
+            } catch (failure: unknown) {
+                if (!silent) {
+                    setConversations([]);
+                    setListError(failure);
+                }
+            } finally {
+                if (!silent) setListLoading(false);
+            }
+        },
+        [orgId],
+    );
+
+    useEffect(() => {
+        if (!active) return;
+        void loadConversations(false);
+    }, [active, loadConversations, listToken]);
+
+    useEffect(() => {
+        if (!active) return;
+        let current = true;
+        listOrganizationMembers(orgId)
+            .then((groups) => {
+                if (current) setMemberGroups(groups);
+            })
+            .catch(() => undefined);
+        listStructure("department", orgId)
+            .then((items) => {
+                if (!current) return;
+                const map: Record<string, string> = {};
+                for (const department of items) map[department.id] = department.name;
+                setDepartmentNames(map);
+            })
+            .catch(() => undefined);
+        return () => {
+            current = false;
+        };
+    }, [active, orgId]);
+
+    const loadMessages = useCallback(
+        async (id: string, silent: boolean) => {
+            if (!silent) {
+                setMessages([]);
+                setMessagesLoading(true);
+                setMessagesFailed(false);
+            }
+            try {
+                const page = await listInternalMessages(orgId, id);
+                if (selectedIdRef.current !== id) return;
+                setMessages(page.items);
+                setNames((previous) => namesFromMessages(previous, page.items));
+                const preview = previewFromMessages(page.items);
+                if (preview !== null) {
+                    setPreviews((previous) => ({ ...previous, [id]: preview }));
+                }
+                setPending((previous) => {
+                    if (previous[id] === undefined) return previous;
+                    const next = { ...previous };
+                    delete next[id];
+                    return next;
+                });
+                setMessagesFailed(false);
+            } catch {
+                if (selectedIdRef.current !== id) return;
+                if (!silent) {
+                    setMessages([]);
+                    setMessagesFailed(true);
+                }
+            } finally {
+                if (!silent && selectedIdRef.current === id) setMessagesLoading(false);
+            }
+        },
+        [orgId],
+    );
+
+    useEffect(() => {
+        if (!active) return;
+        if (selectedId === null) {
+            setMessages([]);
+            setMessagesFailed(false);
+            setMessagesLoading(false);
+            setSendError(null);
+            setReadError(null);
+            return;
+        }
+        setSendError(null);
+        setReadError(null);
+        void loadMessages(selectedId, false);
+    }, [active, selectedId, loadMessages, messagesToken]);
+
+    const appendSystemEvents = useCallback((id: string, events: InternalSystemEvent[]) => {
+        if (events.length === 0) return;
+        setSystemEvents((current) => {
+            const known = current[id] ?? [];
+            const fresh = events.filter(
+                (event) =>
+                    !known.some(
+                        (item) =>
+                            item.kind === event.kind &&
+                            item.actorId === event.actorId &&
+                            item.memberId === event.memberId,
+                    ),
+            );
+            if (fresh.length === 0) return current;
+            return { ...current, [id]: [...known, ...fresh] };
+        });
+    }, []);
+
+    const handleEvent = (event: OrgEvent) => {
+        if (!isInternalEvent(event)) return;
+        const id = event.conversationId;
+        if (id === null) return;
+
+        if (event.kind === ORG_EVENT_MESSAGE_CREATED) {
+            const author = typeof event.data["author_id"] === "string" ? event.data["author_id"] : null;
+            const authorName =
+                typeof event.data["author_name"] === "string" ? event.data["author_name"] : null;
+            if (author !== null && authorName !== null) {
+                setNames((previous) =>
+                    previous[author] === authorName ? previous : { ...previous, [author]: authorName },
+                );
+            }
+            setUnread((previous) =>
+                unreadAfterInternalMessage(previous, event, selectedIdRef.current, selfId),
+            );
+            if (selectedIdRef.current === id) {
+                void loadMessages(id, true);
+            } else {
+                setPending((previous) => (previous[id] ? previous : { ...previous, [id]: true }));
+            }
+            void loadConversations(true);
+            return;
+        }
+
+        if (event.kind === ORG_EVENT_CONVERSATION_UPDATED) {
+            const previous = conversationsRef.current.find((conversation) => conversation.id === id);
+            if (previous !== undefined) {
+                const change = participantChange(participantIds(previous), event.data);
+                if (change !== null) {
+                    appendSystemEvents(id, systemEventsFor(change, Date.now(), `event-${event.id}`));
+                }
+            }
+            void loadConversations(true);
+        }
+    };
+
+    const feed = useOrgEvents(active ? orgId : null, {
+        actorId: selfId,
+        loadUnread: false,
+        onEvent: handleEvent,
+    });
+
+    const applyConversation = (updated: InternalConversation) => {
+        setConversations((previous) =>
+            previous.map((conversation) =>
+                conversation.id === updated.id ? { ...conversation, ...updated } : conversation,
+            ),
+        );
+    };
+
+    const send = async (text: string): Promise<boolean> => {
+        if (selected === null || sending || !canWrite) return false;
+        const clean = text.trim();
+        if (clean === "") return false;
+        setSending(true);
+        setSendError(null);
+        try {
+            const message = await sendInternalMessage(orgId, selected.id, clean);
+            setMessages((previous) => mergeMessages(previous, [message]));
+            setPreviews((previous) => ({
+                ...previous,
+                [selected.id]: { author: message.author_id, text: message.text },
+            }));
+            return true;
+        } catch {
+            setSendError(t("internal.sendError"));
+            return false;
+        } finally {
+            setSending(false);
+        }
+    };
+
+    const markRead = () => {
+        if (selected === null || messages.length === 0) return;
+        setMarkingRead(true);
+        setReadError(null);
+        void (async () => {
+            try {
+                const last = messages[messages.length - 1]?.id ?? null;
+                await markInternalRead(orgId, selected.id, last);
+                setUnread((previous) => {
+                    if (previous[selected.id] === undefined) return previous;
+                    const next = { ...previous };
+                    delete next[selected.id];
+                    return next;
+                });
+                setPending((previous) => {
+                    if (previous[selected.id] === undefined) return previous;
+                    const next = { ...previous };
+                    delete next[selected.id];
+                    return next;
+                });
+            } catch {
+                setReadError(t("internal.readError"));
+            } finally {
+                setMarkingRead(false);
+            }
+        })();
+    };
+
+    const addParticipant = (actorId: string) => {
+        if (selected === null) return;
+        setParticipantsBusy(true);
+        setParticipantsError(null);
+        void (async () => {
+            try {
+                const updated = await addInternalParticipants(orgId, selected.id, [actorId]);
+                applyConversation(updated);
+                appendSystemEvents(
+                    selected.id,
+                    systemEventsFor(
+                        { actorId: selfId ?? "", added: [actorId], removed: [], left: [] },
+                        Date.now(),
+                        "local-add",
+                    ),
+                );
+            } catch {
+                setParticipantsError(t("internal.participantsError"));
+            } finally {
+                setParticipantsBusy(false);
+            }
+        })();
+    };
+
+    const removeParticipant = (actorId: string) => {
+        if (selected === null) return;
+        setParticipantsBusy(true);
+        setParticipantsError(null);
+        void (async () => {
+            try {
+                const updated = await removeInternalParticipant(orgId, selected.id, actorId);
+                applyConversation(updated);
+                appendSystemEvents(
+                    selected.id,
+                    systemEventsFor(
+                        { actorId: selfId ?? "", added: [], removed: [actorId], left: [] },
+                        Date.now(),
+                        "local-remove",
+                    ),
+                );
+            } catch {
+                setParticipantsError(t("internal.participantsError"));
+            } finally {
+                setParticipantsBusy(false);
+            }
+        })();
+    };
+
+    const leave = () => {
+        if (selected === null) return;
+        setParticipantsBusy(true);
+        setParticipantsError(null);
+        void (async () => {
+            try {
+                await leaveInternalConversation(orgId, selected.id);
+                setConversations((previous) =>
+                    previous.filter((conversation) => conversation.id !== selected.id),
+                );
+                setDrawerOpen(false);
+                navigate(listPath);
+            } catch {
+                setParticipantsError(t("internal.leaveError"));
+            } finally {
+                setParticipantsBusy(false);
+            }
+        })();
+    };
+
+    const startConversation = (input: NewInternalConversationInput) => {
+        setCreateError(null);
+        if (input.type === "direct" && input.participantIds.length === 1) {
+            const other = input.participantIds[0];
+            const existing = conversations.find(
+                (conversation) =>
+                    !isGroup(conversation) &&
+                    conversation.participants.length === 2 &&
+                    conversation.participants.some(
+                        (participant) => participant.actor_id === other,
+                    ) &&
+                    conversation.participants.some(
+                        (participant) => participant.actor_id === selfId,
+                    ),
+            );
+            if (existing !== undefined) {
+                setNewOpen(false);
+                navigate(`${listPath}/${encodeURIComponent(existing.id)}`);
+                return;
+            }
+        }
+        setCreating(true);
+        void (async () => {
+            try {
+                const created = await createInternalConversation(orgId, {
+                    title: input.title,
+                    participant_ids: input.participantIds,
+                });
+                setConversations((previous) =>
+                    sortConversations([created, ...previous.filter((item) => item.id !== created.id)]),
+                );
+                setNewOpen(false);
+                navigate(`${listPath}/${encodeURIComponent(created.id)}`);
+                void loadConversations(true);
+            } catch {
+                setCreateError(t("internal.createError"));
+            } finally {
+                setCreating(false);
+            }
+        })();
+    };
+
+    const actors = useMemo(() => flattenActors(memberGroups), [memberGroups]);
+    const memberDepartments = useMemo(() => {
+        const map: Record<string, string> = {};
+        for (const group of memberGroups) {
+            for (const actor of group.actor_ids ?? []) map[actor] = group.department_id;
+        }
+        return map;
+    }, [memberGroups]);
+    const candidates = useMemo(
+        () =>
+            selected === null
+                ? []
+                : actors.filter(
+                      (actorId) =>
+                          actorId !== selfId &&
+                          !selected.participants.some(
+                              (participant) => participant.actor_id === actorId,
+                          ),
+                  ),
+        [actors, selected, selfId],
+    );
+    const newCandidates = useMemo(
+        () => actors.filter((actorId) => actorId !== selfId),
+        [actors, selfId],
+    );
+
+    const conversationTitleOf = useCallback(
+        (conversation: InternalConversation) =>
+            conversationTitle(conversation, names, selfId, t("internal.groupFallback")),
+        [names, selfId, t],
+    );
+
+    useEffect(() => {
+        if (!newOpen) setCreateError(null);
+    }, [newOpen]);
+
+    useEffect(() => {
+        if (!drawerOpen) setParticipantsError(null);
+    }, [drawerOpen]);
+
+    const value = useMemo<InternalInboxContextValue>(
+        () => ({
+            active,
+            orgId,
+            listPath,
+            selfId,
+            selfName,
+            canWrite,
+            manager,
+            conversations,
+            conversationsCount: conversations.length,
+            listLoading,
+            listError,
+            reloadList: () => setListToken((value) => value + 1),
+            names,
+            previews,
+            pending,
+            unread,
+            systemEvents,
+            memberDepartments,
+            departmentNames,
+            selectedId,
+            selected,
+            messages,
+            messagesLoading,
+            messagesFailed,
+            reloadMessages: () => setMessagesToken((value) => value + 1),
+            sending,
+            sendError,
+            send,
+            markingRead,
+            readError,
+            markRead,
+            drawerOpen,
+            setDrawerOpen,
+            participantsBusy,
+            participantsError,
+            candidates,
+            addParticipant,
+            removeParticipant,
+            leave,
+            newOpen,
+            setNewOpen,
+            creating,
+            createError,
+            newCandidates,
+            startConversation,
+            feedStatus: feed.status,
+            reconnectFeed: feed.reconnect,
+            conversationTitleOf,
+        }),
+        [
+            active,
+            orgId,
+            listPath,
+            selfId,
+            selfName,
+            canWrite,
+            manager,
+            conversations,
+            listLoading,
+            listError,
+            names,
+            previews,
+            pending,
+            unread,
+            systemEvents,
+            memberDepartments,
+            departmentNames,
+            selectedId,
+            selected,
+            messages,
+            messagesLoading,
+            messagesFailed,
+            sending,
+            sendError,
+            markingRead,
+            readError,
+            drawerOpen,
+            participantsBusy,
+            participantsError,
+            candidates,
+            newOpen,
+            creating,
+            createError,
+            newCandidates,
+            feed.status,
+            feed.reconnect,
+            conversationTitleOf,
+        ],
+    );
+
+    return <InternalInboxContext.Provider value={value}>{children}</InternalInboxContext.Provider>;
+}
+
+export function internalActorLabel(actorId: string, names: InternalNames): string {
+    return actorLabel(actorId, names);
+}

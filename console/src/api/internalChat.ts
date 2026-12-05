@@ -35,7 +35,13 @@ export type InternalMessage = {
     author_id: string | null;
     author_name: string | null;
     text: string;
+    attachments?: unknown;
     created_at: number;
+};
+
+export type InternalMemberGroup = {
+    department_id: string;
+    actor_ids: string[];
 };
 
 export type InternalPage<T> = {
@@ -162,17 +168,19 @@ export async function leaveInternalConversation(
     });
 }
 
-type MemberGroup = {
-    department_id: string;
-    actor_ids: string[];
-};
-
-export async function listOrganizationActors(org: string): Promise<string[]> {
-    const page = await request<InternalPage<MemberGroup>>(
+export async function listOrganizationMembers(
+    org: string,
+): Promise<InternalMemberGroup[]> {
+    const page = await request<InternalPage<InternalMemberGroup>>(
         `/admin/v1/orgs/${encodeURIComponent(org)}/members${pageQuery(null, INTERNAL_PAGE_LIMIT)}`,
     );
+    return page.items;
+}
+
+export async function listOrganizationActors(org: string): Promise<string[]> {
+    const groups = await listOrganizationMembers(org);
     const actors: string[] = [];
-    for (const group of page.items) {
+    for (const group of groups) {
         for (const actor of group.actor_ids ?? []) {
             if (actor !== "" && !actors.includes(actor)) actors.push(actor);
         }
