@@ -142,7 +142,7 @@ class FixtureTest(unittest.TestCase):
         )
 
     def test_keeps_what_a_platform_does_not_expose(self):
-        row = self.record("order-014", 1)
+        row = self.record("order-006", 1)
         self.assertEqual(row["harness"], "dify")
         self.assertIsNone(row["internal_ms"])
         self.assertIsNone(row["jev"])
@@ -172,7 +172,7 @@ class FixtureTest(unittest.TestCase):
         )
 
     def test_sums_a_platform_conversation(self):
-        row = self.conversation("order-014")
+        row = self.conversation("order-006")
         self.assertEqual(row["turns"], 2)
         self.assertEqual(row["total_wall_ms"], 3900)
         self.assertEqual(row["total_input_tokens"], 1152)

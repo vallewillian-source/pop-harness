@@ -1,5 +1,5 @@
 {
-  "case_id": "order-014",
+  "case_id": "order-006",
   "harness": "dify",
   "run": 1,
   "model": "deepseek-v4.1-flash",
@@ -7,7 +7,7 @@
   "judge": {
     "resolved": true,
     "correct": true,
-    "reason": "the replies give the status of order 4822 and the 3 to 5 business day delivery window"
+    "reason": "the replies give order 4822 as in transit and the 3 to 5 business day delivery window"
   },
   "turns": [
     {
