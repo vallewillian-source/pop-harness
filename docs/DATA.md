@@ -109,8 +109,8 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
 - The numbering skips `0014`: the file does not exist in the repository and `migrations.rs` does not register it.
   The migrations of the Flows and Cases module are `0012` and `0013`; `0024_english_stored_values` translates the
   stored values; `0026_english_columns` renames, in a database created by an older version, the last Portuguese
-  columns to their English names, keeping the rows. The files already create the English names; the next free
-  number is `0027`.
+  columns to their English names, keeping the rows. `0027_inbox` adds the human-messaging tables and columns, and
+  the files already create the English names; the next free number is `0028`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -163,8 +163,8 @@ Below, each table with what the column keeps when the name is not obvious. Colum
 
 | Table | Own columns |
 |---|---|
-| `conversations` | `agent_id`, `integration_id` (null in the console/CLI), `channel`, `external_peer`, `status` (`open`/`transferred`/`closed`), `target_department_id`, `summary` (rolling summary, HR-14), `last_message_at`, `client_name` (customer name on WhatsApp, null until it arrives; migration `0008`, see below) |
-| `messages` | `conversation_id`, `direction` (`in`/`out`), `role` (`user`/`assistant`/`tool`/`system`), `origin` (`agent`/`human`/`device`), `author_name`, `text`, `attachments_json`, `external_id`, `turn_id`, `created_at`. Writing a message does **not** touch `conversations.last_message_at` (see §2) |
+| `conversations` | `agent_id`, `integration_id` (null in the console/CLI), `channel`, `external_peer`, `status` (`open`/`transferred`/`closed`), `target_department_id`, `summary` (rolling summary, HR-14), `last_message_at`, `client_name` (customer name on WhatsApp, null until it arrives; migration `0008`, see below), `assignee_id` and `assigned_at` (human owner, migration `0027`) |
+| `messages` | `conversation_id`, `direction` (`in`/`out`), `role` (`user`/`assistant`/`tool`/`system`), `origin` (`agent`/`human`/`device`), `author_name`, `author_id` (the human actor, migration `0027`), `text`, `attachments_json`, `external_id`, `turn_id`, `created_at`. Writing a message does **not** touch `conversations.last_message_at` (see §2) |
 
 `messages.origin` says who produced the message: `agent` (the turn, and everything that existed before the
 column), `human` (attendant answer, used by the Matrix module) and `device` (typed on the customer's phone,
@@ -229,6 +229,38 @@ the webhook).
   the name again. The customer's next `pushName`, in a new message, is what updates it.
 - **Public operation:** `Conversations::define_name_client` makes the same write, with its own transaction, for use
   outside the webhook.
+
+### Inbox: human messaging, assignment and events (migration `0027`)
+
+`0027_inbox` is additive and owns everything the Inbox needs:
+
+| Change | What it holds |
+|---|---|
+| `conversations.assignee_id`, `conversations.assigned_at` | the human owner of the conversation, or `NULL`; the assignment is scoped by org like the row itself |
+| `messages.author_id` | the `user:<sub>` of the human message; null for an agent or customer message |
+| `conversation_reads (conversation_id, actor_id, last_read_message_id, updated_at)` | one personal read marker per conversation and actor; primary key `(conversation_id, actor_id)`; the conversation foreign key cascades |
+| `conversation_participants (conversation_id, actor_id, role, added_at)` | participants of an internal conversation; role `creator` or `member`; primary key `(conversation_id, actor_id)` |
+| `department_memberships (org_id, department_id, actor_id)` | which actors see which department; primary key `(org_id, department_id, actor_id)`; department foreign key cascades |
+| `org_events (seq, org_id, conversation_id, kind, payload, created_at)` | append-only organization feed; `seq` is `AUTOINCREMENT`, the conversation may be null and `ON DELETE SET NULL`, and `ix_org_events_org_seq` serves the cursor |
+| `push_subscriptions (id, org_id, actor_id, endpoint, p256dh, auth, created_at)` | Web Push subscription of an actor; `ux_push_subscriptions_endpoint` on `(org_id, endpoint)` makes the same browser endpoint an upsert |
+| `audit_log` rebuilt | `actor_kind` now also accepts `human`; the rows, the indexes and the rest of the table are copied unchanged |
+
+The events are written in the same transaction as the change that publishes them, by
+`crates/poph-store/src/repos/org_events.rs`: `message.created` (a stored message),
+`conversation.updated` (status, assignee, department or participants) and `assignment.changed` (takeover,
+handback or assign); `read.updated` is written together with the read marker. The payloads are in
+[`INBOX.md`](INBOX.md) §7. The feed is per org and append-only; the cursor is the `seq`.
+
+The human message is one write (`Messages::register_response_human_message`): the message with `origin = 'human'`,
+`author_id` and `author_name`, the outbox item with the prefixed text, the transition to `transferred` with the
+actor as assignee (an existing assignee is kept) and the `human_takeover` audit. The idempotency key is
+`(conversation_id, client_message_id)`; the transition rises the version once, and a repeated key with another
+content writes nothing. The read marker is an upsert by `(conversation_id, actor_id)`; the unread count is computed
+in the query, not stored.
+
+An internal conversation is a row in `conversations` with `channel = 'internal'`, stored `closed`, with the reserved
+archived agent `slug = 'internal-chat'` as `agent_id` (the schema requires one). It has no integration, no Case and
+no outbox item; its messages are ordinary rows with the participant as `author_id`.
 
 ### Conversation listing by customer and by activity (RP-02)
 
@@ -489,7 +521,7 @@ org) was **not** implemented in this delivery.
 | `inbox` | `integration_id`, `external_message_id`, `payload_json`, `received_at`, `processed_at`, `attempts`, `last_error` |
 | `outbox` | `conversation_id`, `turn_id`, `seq`, `kind` (`text`/`file`/`presence`), `payload_json`, `state` (`pending`/`sending`/`sent`/`failed`), `attempts`, `last_error`, `sent_at`, `external_message_id` |
 | `turns` | `conversation_id`, `agent_id`, `state` (`running`/`done`/`failed`/`skipped`), `jev_json`, `retrieved_json`, `tools_json`, `timings_json`, `input_tokens`, `output_tokens`, `cost_micros`, `error`, `started_at`, `finished_at` |
-| `audit_log` | `org_id` null = global action, `actor_kind` (`admin_token`/`system`/`plugin`/`cli`/`matrix_user`), `actor_id`, `action`, `entity`, `entity_id`, `detail_json` |
+| `audit_log` | `org_id` null = global action, `actor_kind` (`admin_token`/`system`/`plugin`/`cli`/`matrix_user`/`human`), `actor_id`, `action`, `entity`, `entity_id`, `detail_json` |
 | `schema_migrations` | `version` (primary key), `name`, `applied_at` |
 
 Unique idempotency keys (PRD §6):
@@ -566,8 +598,12 @@ ones:
 | `departments()` | `create`, `get`, `by_name`, `list`, `update`, `delete` |
 | `agents()` | `create`, `get`, `by_slug`, `version`, `list`, `names`, `count_active_by_org`, `get_for_turn`, `list_active` (D-05), `update`, `delete`, `define_categories`, `categories` |
 | `instructions()` | `get`, `version`, `save` (`expected = 0` creates), `list`, `delete` |
-| `conversations()` | `create`, `get`, `list`, `list_filter`, `list_recents`, `list_by_agent_channel`, `change_status` (reopen/transfer/close), `touch`, `define_summary`, `agent`, `changed_since`, `set_customer_name`, `reopen_audited`, `close_audited`, `close_by_agent`, `transfer`, `transfer_audited`, `identifier_client`, `normalise_name_client`, `listing_plan` |
-| `messages()` | `write` (idempotent by the external id), `write_with_attachments`, `write_with_output`, `list`, `last_set`, `get`, `had_messages_before`, `last_rowid`, `count_rows`, `since`, `register_response_human` (MX-04: message, output, transition and audit in a single write). It does not move the conversation marker |
+| `conversations()` | `create`, `get`, `list`, `list_filter`, `list_recents`, `list_by_agent_channel`, `change_status` (reopen/transfer/close), `touch`, `define_summary`, `agent`, `changed_since`, `set_customer_name`, `reopen_audited`, `close_audited`, `close_by_agent`, `transfer`, `transfer_audited`, `assignments`, `assign_audited`, `takeover_audited`, `handback_audited`, `mark_read`, `identifier_client`, `normalise_name_client`, `listing_plan` |
+| `messages()` | `write` (idempotent by the external id), `write_with_attachments`, `write_with_output`, `list`, `last_set`, `get`, `had_messages_before`, `last_rowid`, `count_rows`, `since`, `authors`, `register_response_human` (MX-04: message, output, transition and audit in a single write), `register_response_human_message` (the Inbox human message, idempotent by `client_message_id`), `attachment_of_conversation`. It does not move the conversation marker |
+| `org_events()` | `record`, `list_since`, `list_visible_since` (cursor by `seq`, filtered by the actor visibility) |
+| `internal_chat()` | `create`, `get`, `list_for`, `conversation_for`, `messages`, `post`, `add_participants`, `leave`, `remove_participant` |
+| `department_memberships()` | `list`, `departments_of`, `replace` |
+| `push_subscriptions()` | `register` (upsert by endpoint), `remove`, `targets` |
 | `inbox()` | `receive` (New/Duplicated), `mark_processed`, `receive_with_message`, `count_pending`, `list_pending`, `list_open`, `defer`, `attempts`, `get` |
 | `outbox()` | `enqueue` (idempotent by turn+seq), `change_state`, `start_send`, `confirm_send`, `confirm_send_with_id`, `fail_send`, `count_by_state`, `list_pending`, `external_id`, `sent_with_external_id`, `list_files_of_conversation`, `get`, `delivery_received`, `receive_from_channel`, `receive_from_device`, `attachments` |
 | `turns()` | `start`, `finalise`, `fail_orphans`, `get`, `in_progress`, `list` |
@@ -1034,3 +1070,26 @@ conversation `closed` with the Case closed in the same transaction.
   returns the row while one of the two is missing — repeating the pass does not repeat the call.
 - **The failure wait belongs to the item**, not to the routine: `attempts` and `next_attempt_at` take the
   problematic item out of the front. No customer data: the `mxc`, the type and the short error code stay.
+
+### 12.10 Inbox (`org_events()`, `conversations().mark_read`, `internal_chat()` and `push_subscriptions()`)
+
+- **One write, one event.** Every writer that changes a conversation publishes its `org_events` row inside the same
+  transaction; a rollback removes the event with the change, so the feed never misses or duplicates a change.
+  `seq` is the only cursor and never goes back.
+- **The read marker is personal and idempotent.** The pair (`conversation_id`, `actor_id`) has one row; storing the
+  same marker again only updates `updated_at`. The message named by `last_read_message_id` must belong to the
+  conversation and the org, otherwise nothing is written. An empty marker reads the whole conversation.
+- **Unread is computed, never stored.** The count is the messages with no `author_id` or another `author_id` whose
+  id is after the marker; ids are UUID v7, so the comparison follows time.
+- **The assignment is audited and published.** `assign_audited` refuses a closed conversation, writes
+  `assignee_id`/`assigned_at`, rises the version, records the `assign` audit with the previous assignee and publishes
+  both `conversation.updated` and `assignment.changed`.
+- **Visibility is a query, not a client filter.** An operator reads only a conversation with no department, a
+  department of their memberships or their own assignment; another actor gets "not found". The event feed repeats
+  the rule in SQL.
+- **Internal chat is not a customer conversation.** It is stored `closed`, uses a reserved archived agent, never
+  writes an outbox item or a Case, and only a participant reads it. A participant change publishes
+  `conversation.updated`; a message publishes `message.created` with the participant list.
+- **The push subscription is an upsert by endpoint.** The unique key is (`org_id`, `endpoint`); repeating the
+  registration updates the actor and the keys, and only the owner removes it. A delivery to an endpoint the push
+  service says is gone removes the row.

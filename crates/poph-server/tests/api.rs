@@ -1640,70 +1640,22 @@ async fn write_audit_identifies_actor_and_redacts_secrets() {
         && r.actor_id.as_deref() == Some("global:teste")));
 }
 
-const ROUTES_AWAITING_DOCS: &[(&str, &str)] = &[
-    (
-        "get",
-        "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}",
-    ),
-    (
-        "post",
-        "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages",
-    ),
-    (
-        "post",
-        "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/takeover",
-    ),
-    (
-        "post",
-        "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/handback",
-    ),
+const ROUTES_AWAITING_DOCS: &[(&str, &str)] = &[];
+
+const ROUTES_WITHOUT_ORG_AUDIT: &[(&str, &str)] = &[
     (
         "post",
         "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/read",
     ),
     (
         "post",
-        "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/assign",
-    ),
-    ("get", "/admin/v1/orgs/{org_id}/members"),
-    (
-        "put",
-        "/admin/v1/orgs/{org_id}/departments/{department_id}/members",
-    ),
-    ("post", "/admin/v1/orgs/{org_id}/internal-conversations"),
-    ("get", "/admin/v1/orgs/{org_id}/internal-conversations"),
-    (
-        "get",
-        "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
-    ),
-    (
-        "post",
-        "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
-    ),
-    (
-        "post",
         "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/read",
     ),
-    (
-        "post",
-        "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants",
-    ),
-    (
-        "delete",
-        "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants/{actor_id}",
-    ),
-    (
-        "post",
-        "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/leave",
-    ),
-    ("get", "/admin/v1/orgs/{org_id}/events"),
-    ("get", "/admin/v1/orgs/{org_id}/push/key"),
     ("post", "/admin/v1/orgs/{org_id}/push/subscriptions"),
     (
         "delete",
         "/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}",
     ),
-    ("get", "/admin/v1/ui-config"),
 ];
 
 #[tokio::test]
@@ -4913,7 +4865,10 @@ async fn api_docs_cover_all_published_routes() {
         raw_line: String,
     }
 
-    const INSTANCE_GLOBALS: &[(&str, &str)] = &[("post", "/admin/v1/cluster/reload")];
+    const INSTANCE_GLOBALS: &[(&str, &str)] = &[
+        ("post", "/admin/v1/cluster/reload"),
+        ("get", "/admin/v1/ui-config"),
+    ];
     let methods = ["get", "post", "put", "patch", "delete"];
     let mut lines: Vec<Row> = Vec::new();
     for line in text.lines() {
@@ -4991,14 +4946,18 @@ async fn api_docs_cover_all_published_routes() {
         };
         assert_eq!(
             line.version, expected,
-            "coluna 412 errada em `{}`",
+            "wrong 412 column in `{}`",
             line.raw_line
         );
 
         let so_calcula =
             line.route.ends_with("/flows/validate") || line.route.ends_with("/flows/format");
-        let write =
-            matches!(line.method.as_str(), "post" | "put" | "patch" | "delete") && !so_calcula;
+        let audit_exempt = ROUTES_WITHOUT_ORG_AUDIT
+            .iter()
+            .any(|(method, route)| *method == line.method && *route == line.route);
+        let write = matches!(line.method.as_str(), "post" | "put" | "patch" | "delete")
+            && !so_calcula
+            && !audit_exempt;
         assert_eq!(
             line.audit,
             if write && !instance_global {
@@ -5006,7 +4965,7 @@ async fn api_docs_cover_all_published_routes() {
             } else {
                 "n/a"
             },
-            "coluna auditoria errada em `{}`",
+            "wrong audit column in `{}`",
             line.raw_line
         );
 

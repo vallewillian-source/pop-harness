@@ -1518,6 +1518,74 @@ depend on colour.
   (`01-export-1280.png`, `02-refusal-1280.png`, `02-refusal-1024.png`, `03-report-1280.png`,
   `03-report-1024.png`).
 
+## Inbox, internal chat and Web Push (INB-03 to INB-11)
+
+The Inbox is part of the normal shell: the navigation item `inbox` (`shell.navInbox`) opens
+`/orgs/:orgId/inbox` and carries the unread counter. The legacy `/orgs/:orgId/matrix` route is a redirect to the
+channels screen; the Inbox itself never reads the Matrix module.
+
+### Session and roles
+
+- The Console signs in with an external identity when `[ui].login_url` is set (`GET /admin/v1/ui-config` publishes
+  `login_url`, `return_param` and `token_param`), or with the administrative token pasted in the login screen. The
+  token stays in memory and in `sessionStorage`; `401` ends the session, `403` shows the error of the call.
+- `roles` from the identity become a level by the same mapping the server uses: `viewer` is `read`, `operator` and
+  `service` are `write`, `manager`, `admin` and `owner` are `admin`. The screen uses `canWrite` and `canAdmin` from
+  `console/src/session/access.ts`; the server is the one that enforces the level.
+- A `viewer` sees the Inbox and the history, may mark read and has no composer or assignment action. A manager sees
+  the assignment control and the member management; an operator sees only the conversation they may answer.
+
+### Inbox list (`/orgs/:orgId/inbox`)
+
+- Scopes `all`, `queue` and `mine` map to no filter, `queue=true` and `assignee=me`; the channel, department, unread
+  and search controls map to `channel`, `department`, `unread` and `q`. The request uses `sort=recent` and a page of
+  40; there is no infinite scroll beyond the page.
+- Each row shows the customer (name or phone), the channel, the department, the last activity and the owner kind:
+  `human-you`, `human-other`, `ai`, `queue` or `closed`.
+- Loading, empty, filtered-empty and error are distinct states; `403` from visibility shows the denied state instead
+  of an empty list. The conversation opens at `/orgs/:orgId/inbox/:conversationId`.
+
+### Conversation (`/orgs/:orgId/inbox/:conversationId`)
+
+- The timeline brings the messages with `author_id`, `author_name`, `origin` and the signed URL of each attachment;
+  the agent messages carry the `AGENTE IA` tag next to the configured agent name.
+- The control strip exposes takeover, handback, assign, close and reopen according to the conversation status and the
+  actor level; each action is disabled while the request runs. The composer sends
+  `POST …/conversations/{id}/messages` with a `client_message_id` generated for the attempt, so a retry is
+  idempotent, and the selected attachments as `attachment_ids`.
+- `useOrgEvents` keeps the conversation current: `message.created` appends, `conversation.updated` and
+  `assignment.changed` refresh the header and the controls, `read.updated` refreshes the unread counter. The hook
+  reconnects with backoff and resumes from the last `seq` through `Last-Event-ID`.
+- Opening the conversation marks it read with `POST …/read`; a `viewer` may do it too. The page keeps the read marker
+  of the actor, not a global state.
+
+### Internal chat (`/orgs/:orgId/inbox/internal` and `/…/internal/:conversationId`)
+
+- The list shows the internal conversations of the actor with the last message and the unread badge; the new
+  conversation modal creates a direct or group conversation with the actors returned by `GET …/members` and the
+  organization departments.
+- The thread shows the author name, merges the history with the `message.created` events and renders the participant
+  changes as system lines from `conversation.updated`. The participants drawer adds participants, lets the actor leave
+  and removes a participant when the actor created the group or is a manager; a direct conversation only offers leave.
+- The internal chat lives in the same shell and the same styles as the Inbox conversation, without the customer
+  header, without an agent tag and without the takeover/handback controls.
+
+### PWA and Web Push
+
+- `console/public/manifest.webmanifest` and `console/public/sw.js` are served by the Harness with the Console; the
+  service worker caches the shell and receives the push event. The app is installable and has no native build.
+- `main.tsx` registers the service worker at boot. `enablePush` in `console/src/api/push.ts` reads
+  `GET …/push/key`, asks the browser for the permission and sends the subscription (`endpoint`, `p256dh`, `auth`) to
+  `POST …/push/subscriptions`; `enabled: false` leaves push off. `disablePush` calls
+  `DELETE …/push/subscriptions/{id}` and unsubscribes the browser. The screens of this round do not expose a push
+  toggle; the helper is ready for the settings screen of a later round.
+- The notification body is the department and the channel only; the title is "New message" or "New assignment". The
+  customer name and the message text never enter the notification. Clicking it opens
+  `/orgs/{org}/inbox/{conversation}`.
+- With `[matrix]` absent from the server configuration the Inbox and the PWA work exactly the same; the Channels
+  screen is the only place that mentions the optional Matrix/Element integration, and it reads the org state with
+  `connected: null` when the instance has no module.
+
 ## Rules of the API layer, session and tests
 
 Rules that used to be in the comments of `console/src/api`, `console/src/session`, `console/src/i18n`,

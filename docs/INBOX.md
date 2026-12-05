@@ -1,0 +1,188 @@
+# Inbox: human messaging in the Harness
+
+The Inbox is the part of the Harness that lets a person answer a conversation. The conversation, the
+messages, the assignment and the read markers live in the Harness store; Matrix is not on the path
+between the attendant and the customer. The Matrix module may run beside it as a mirror, with its own
+documentation in [`MATRIX.md`](MATRIX.md), but no Inbox route depends on it.
+
+The channel contract stays the one of [`CHANNEL_CONTRACT.md`](CHANNEL_CONTRACT.md): a customer message
+enters through the channel, the agent answers through the turn, and a human answer written by an
+attendant becomes an outbox item delivered by the same output loop that delivers the agent's answer.
+The schema is in [`DATA.md`](DATA.md) §4; the routes are in [`API.md`](API.md).
+
+## 1. Actors and levels
+
+The actor is `user:<sub>` from the external identity (decision D-33), stored in
+`messages.author_id` and `audit_log.actor_id`. The administrative token keeps its own actor id and
+behaves as an organization-wide actor. The external role is mapped to a level by
+`[auth.external.levels]`; the Inbox groups the levels in three authorities:
+
+| Authority | Roles | What it may do |
+|---|---|---|
+| viewer | `read` | list conversations of the organization, read history, mark a conversation read (a personal marker) |
+| operator | `write` and not `manager` | everything a viewer does, plus write in the conversations they see, self-assign in their department, take over, hand back and use the internal chat |
+| manager | `write` with the `manager` role, `admin`, `owner`, platform | everything an operator does, plus assign anyone, change the department composition and remove an internal-chat participant |
+
+The administrative token and a platform identity are managers. The middleware that compares the
+required level with the identity level is in `crates/poph-server/src/api/authz.rs`; the Inbox rules
+below are checked by each handler, because `403` from the level only says the actor may write.
+
+## 2. Visibility
+
+- **Operator:** sees a conversation when it has no `target_department_id`, when its
+  `target_department_id` is one of the departments the actor belongs to (`department_memberships`),
+  or when `conversations.assignee_id` is the actor. A conversation outside that set answers `404`,
+  never `403`, so the route does not reveal that it exists.
+- **Viewer, manager and administrative token:** see every conversation of the organization.
+- **Internal conversations:** only the participants read and write them; another actor receives `404`.
+- **Events:** the SSE feed applies the rule per event. A manager, an administrative token and a platform identity
+  see every event of the organization; any other actor sees an event of a conversation assigned to them, of a
+  conversation in a department they belong to, or of an internal conversation they participate in. An event without
+  a conversation is visible to the whole organization. A customer conversation with no target department has no
+  department membership to match, so its events reach only the assignee and the managers.
+
+The queue is a filter, not a table: `queue=true` selects `status = 'transferred'`,
+`assignee_id IS NULL` and a `target_department_id` that is not null. `GET /conversations` also accepts
+`assignee` (an actor id or `me`), `unassigned`, `department`, `channel`, `status`, `external_peer`,
+`q` (client name, phone or summary), `unread` and `sort=recent`; `unread` and `sort=recent` are
+computed by the server.
+
+## 3. Sending a human answer
+
+`POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` takes
+`{text, client_message_id, attachment_ids?, author_name?}`:
+
+- `text` is required (at most 16 KiB). The stored message keeps the raw text in `messages.text`; the
+  outbox item carries `**[Name]**:` in front of it, exactly as the Matrix delivery path already did
+  (`queued_text` in `crates/poph-server/src/matrix_response.rs`). The name is `author_name` when the
+  body sends one, otherwise the actor's display name (the token label or the identity subject), cut at
+  100 characters.
+- `client_message_id` is the idempotency key (1 to 128 characters). The first call answers `201`; an
+  identical repetition answers `200` with the stored message and `repeated: true`; the same key with
+  another content answers `409 idempotency_conflict`.
+- `attachment_ids` are attachments already stored for the conversation (at most 10). The attachment
+  list of the response carries the signed URL of each one.
+- The first message of a conversation moves it to `transferred`, assigns it to the actor and pauses
+  the agent, in the same write that stores the message, the outbox item and the `human_takeover`
+  audit; a later message keeps the current assignee when there is one. A closed conversation answers
+  `409 conversation_closed`; the customer's next message opens a new one.
+
+The outbox item is delivered by the channel loop (WhatsApp, site chat or plugin). The Inbox does not
+call the channel directly, and a channel failure stays in the outbox as any agent answer does.
+
+## 4. Takeover, handback and assignment
+
+| Route | Effect |
+|---|---|
+| `POST …/conversations/{id}/takeover` | `open` → `transferred`, `assignee_id` = actor, version + 1, audit `takeover` |
+| `POST …/conversations/{id}/handback` | `transferred` → `open`, `assignee_id` cleared, version + 1, audit `handback` |
+| `POST …/conversations/{id}/assign` | body `{actor_id}` or `{actor_id: null}`; writes `assignee_id` and `assigned_at`, version + 1, audit `assign` |
+
+`takeover` and `handback` require the actor to see the conversation. `assign` follows the authority:
+
+- a manager assigns anyone, including an actor of another department, or releases the conversation
+  with `null`;
+- an operator self-assigns only a conversation that has a `target_department_id` the operator belongs
+  to, and releases only a conversation assigned to themselves; anything else is `403`;
+- a viewer is `403`.
+
+The assignment routes emit both `conversation.updated` and `assignment.changed` with
+`{conversation_id, status, assignee_id, assigned_at, actor_id}`. The agent answers again only after
+the conversation is `open`; `handback` is what makes that happen.
+
+## 5. Read markers and unread
+
+`POST …/conversations/{id}/read` takes `{last_read_message_id}` (an empty body marks the whole
+conversation). The marker is personal: the pair (`conversation_id`, `actor_id`) in
+`conversation_reads`, so one attendant does not change what another sees. The route is allowed for a
+viewer (personal marker) and does not write an audit row; it writes a `read.updated` event.
+
+The server computes unread per actor: a message counts when it has no `author_id` or its `author_id`
+is not the actor, and its id is after the stored `last_read_message_id`. Ids are UUID v7, so the
+comparison is chronological. `GET /conversations?unread=true` filters by that count. The same route
+works for an internal conversation, with the same table and the same visibility check.
+
+## 6. Attachments
+
+`GET …/conversations/{id}/attachments/{attachment_id}` serves the bytes from the Harness blob. The URL
+must carry `exp` and `sig`: an HMAC-SHA256 over `{org_id}/{conversation_id}/{attachment_id}/{exp}`,
+keyed by `POPH_MEDIA_SIGNING_KEY`, with a 600-second lifetime. A missing, invalid or expired signature
+is `403 invalid_signature`; an attachment of another organization or conversation is `404`. Without
+the signing key the route answers `404`.
+
+The message listing issues these URLs in `attachments[].url`; the Console renders the media from the
+Harness, without the `mxc://` proxy.
+
+## 7. Events
+
+`GET /admin/v1/orgs/{org_id}/events` is a `text/event-stream` over the append-only `org_events` table.
+Each frame carries the monotonic `seq` in `id:` and the kind in `event:`; the data is the stored event:
+
+```json
+{"seq":42,"org_id":"…","conversation_id":"…","kind":"message.created","payload":{…},"created_at":1795300000000}
+```
+
+| Kind | Written when | Payload |
+|---|---|---|
+| `message.created` | a customer, agent or human message is stored | `conversation_id`, `message_id`, `direction`, `origin`, `author_id` (and `role` when the writer records it) |
+| `message.created` (internal chat) | an internal message is stored | `conversation_id`, `channel`, `message_id`, `author_id`, `author_name`, `participants` |
+| `conversation.updated` | status, assignee or department change | `conversation_id`, `status`, `assignee_id`, `target_department_id` (the assignment routes add `assigned_at` and `actor_id`) |
+| `conversation.updated` (internal chat) | a participant is added or leaves | `conversation_id`, `channel`, `participants`, `actor_id` (a removal adds `removed_id`) |
+| `assignment.changed` | takeover, handback or assign | the same payload as the assignment's `conversation.updated` |
+| `read.updated` | a read marker is stored | `conversation_id`, `actor_id`, `last_read_message_id` |
+
+`after` (query) and `Last-Event-ID` (header) are cursors; the stream resumes after the greater of the
+two. The server polls the log every 200 ms and sends a keep-alive comment every 15 seconds. The feed
+is scoped to the organization and to the visibility of the actor, and an invalid cursor is `422`. The
+cluster has no event bus: the stream belongs to the instance that owns the connection and drops when
+that instance restarts (the cursor lets the client recover what it missed).
+
+## 8. Internal chat
+
+An internal conversation is a row in `conversations` with `channel = 'internal'`, stored `closed` so
+that the customer message route refuses it, with a reserved archived agent as the required agent
+column. It has no integration, no turn, no outbox item and no Case. Its participants live in
+`conversation_participants` with role `creator` or `member`; a direct conversation has two
+participants and a group has more.
+
+| Route | What it does |
+|---|---|
+| `POST /internal-conversations` | body `{title?, participant_ids}`; the creator is added first, at most 100 `participant_ids`, title up to 120 characters |
+| `GET /internal-conversations` | conversations of the actor, in id order with cursor |
+| `GET` / `POST /internal-conversations/{id}/messages` | history and a new message (at most 16 KiB); the write publishes `message.created` and writes no outbox item |
+| `POST /internal-conversations/{id}/read` | personal read marker, same rules as §5 |
+| `POST /internal-conversations/{id}/participants` | body `{actor_ids}`; only a participant adds participants |
+| `POST /internal-conversations/{id}/leave` | any participant leaves |
+| `DELETE /internal-conversations/{id}/participants/{actor_id}` | the creator of the group or a manager removes a participant; a direct conversation answers `409 direct_conversation` |
+
+Every participant change publishes `conversation.updated` with the full participant list. The Console
+shows the internal chat in the same Inbox area, with its own list and thread.
+
+## 9. Web Push
+
+The server sends a Web Push notification for a new message and for a new assignment (VAPID, keys in
+`POPH_VAPID_PRIVATE_KEY`, `POPH_VAPID_PUBLIC_KEY` and `POPH_VAPID_SUBJECT`). The subscription belongs
+to the actor; repeating the same endpoint updates the keys instead of creating a second row.
+
+| Route | What it does |
+|---|---|
+| `GET …/push/key` | public VAPID key (`{enabled, public_key}`); `enabled: false` when the server has no key pair |
+| `POST …/push/subscriptions` | body `{endpoint, keys: {p256dh, auth}}`; `201`, or `503 push_disabled` without a key pair |
+| `DELETE …/push/subscriptions/{id}` | removes the subscription of the actor; `204`, `404` for another actor |
+
+The notification carries the department and the channel, never the customer name or the message text.
+A customer-channel event triggers it only for an inbound message not written by the subscriber; an
+internal-chat message triggers it for any participant except its author, and an assignment triggers it
+for the new assignee.
+
+## 10. Configuration and limits
+
+- `[auth].mode` chooses the identity: `token` keeps the administrative token, `external` trusts the
+  configured issuer and `token+external` accepts both while an installation migrates.
+- `POPH_MEDIA_SIGNING_KEY` signs the attachment URLs; without it the route is `404`.
+- The VAPID variables are all-or-nothing: none disables Web Push, and a partial set is a warning in
+  the log with Web Push left off; the server still starts.
+- The Inbox needs no `[matrix]` section. With the Matrix module absent or disabled the server still
+  starts, the WhatsApp webhook still stores and answers messages, and no Application Service route is
+  mounted; the Console navigation has no Matrix item, and the Inbox does not read the module. With
+  `[matrix]` enabled the mirror keeps working as in [`MATRIX.md`](MATRIX.md), in parallel with the Inbox.

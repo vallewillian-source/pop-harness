@@ -369,7 +369,8 @@ It fails if the file comes out empty or without `export interface paths`.
 
 ## What does not exist yet
 
-- User/customer authentication (the Console uses the same administration token).
+- Customer authentication. The Console identity is the administrative token or the external identity of D-33; the
+  customer never authenticates against the administrative API.
 - Rate limit per token: also a following task. What exists today is the per-org limit of the LLM provider
   (outside the API).
 - **Forwarding between instances** (signed webhook/admin/SSE, `x-poph-hop`, `?cluster=true`, owner down → 503): done;
@@ -532,6 +533,27 @@ Columns:
 | Adapter conversations | POST | `/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}/cancel` | exception: no equivalent in the CLI | n/a | yes | yes |
 | Adapter conversations | GET | `/admin/v1/orgs/{org_id}/adapter-conversations/{id}/events` | exception: no CLI equivalent | n/a | n/a | yes |
 | Adapter conversations | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations/{id}/events` | exception: no CLI equivalent | n/a | n/a | yes |
+| Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}` | exception: the CLI has no conversation command | n/a | n/a | yes |
+| Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` | exception: the CLI has no conversation command | n/a | yes | yes |
+| Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/takeover` | exception: the CLI has no conversation command | n/a | yes | yes |
+| Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/handback` | exception: the CLI has no conversation command | n/a | yes | yes |
+| Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/read` | exception: the CLI has no conversation command | n/a | n/a | yes |
+| Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/assign` | exception: the CLI has no conversation command | n/a | yes | yes |
+| Members | GET | `/admin/v1/orgs/{org_id}/members` | exception: the CLI has no member command | n/a | n/a | yes |
+| Members | PUT | `/admin/v1/orgs/{org_id}/departments/{department_id}/members` | exception: the CLI has no member command | n/a | yes | yes |
+| Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations` | exception: the CLI has no internal chat command | n/a | yes | yes |
+| Internal conversations | GET | `/admin/v1/orgs/{org_id}/internal-conversations` | exception: the CLI has no internal chat command | n/a | n/a | yes |
+| Internal conversations | GET | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages` | exception: the CLI has no internal chat command | n/a | n/a | yes |
+| Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages` | exception: the CLI has no internal chat command | n/a | yes | yes |
+| Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/read` | exception: the CLI has no internal chat command | n/a | n/a | yes |
+| Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants` | exception: the CLI has no internal chat command | n/a | yes | yes |
+| Internal conversations | DELETE | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants/{actor_id}` | exception: the CLI has no internal chat command | n/a | yes | yes |
+| Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/leave` | exception: the CLI has no internal chat command | n/a | yes | yes |
+| Organization events | GET | `/admin/v1/orgs/{org_id}/events` | exception: the CLI has no event feed | n/a | n/a | yes |
+| Web Push | GET | `/admin/v1/orgs/{org_id}/push/key` | exception: the CLI has no push command | n/a | n/a | yes |
+| Web Push | POST | `/admin/v1/orgs/{org_id}/push/subscriptions` | exception: the CLI has no push command | n/a | n/a | yes |
+| Web Push | DELETE | `/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}` | exception: the CLI has no push command | n/a | n/a | yes |
+| Console runtime configuration | GET | `/admin/v1/ui-config` | exception: the CLI has no equivalent | n/a | n/a | n/a |
 
 ## Closing a conversation (MX-06)
 
@@ -682,6 +704,85 @@ Tests: `crates/poph-server/tests/conversations_filters.rs` (filters, order, `lim
 values), `crates/poph-server/tests/conversations_transfer.rs` (cut by last activity) and
 `crates/poph-store/tests/conversation_filters.rs` (query plan and identifier). The index that sustains the filter by
 customer is in `docs/DATA.md`, section 4 (migration `0015`).
+
+## Inbox: human messaging, assignment and events (INB-01 to INB-06)
+
+The Inbox lets a person answer a conversation without Matrix. The actor is `user:<sub>` from the external identity
+(D-33); the administrative token keeps its own actor id. The visibility and the authority rules are in
+[`INBOX.md`](INBOX.md) §1–2; the schema is in [`DATA.md`](DATA.md) §4.
+
+### Human answer
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| POST | `…/conversations/{conversation_id}/messages` | body `{text, client_message_id, attachment_ids?, author_name?}`; `201` stores the message and the outbox item, `200` is an identical repetition of `client_message_id`, `409` is another content for the same key (`idempotency_conflict`) or a closed conversation (`conversation_closed`) |
+
+The first human answer moves the conversation to `transferred`, assigns it to the actor and pauses the agent (a
+later answer keeps an existing assignee). The outbox item carries
+`**[Name]**:` in front of the text, the same prefix the Matrix delivery path applies; the raw text stays in
+`messages.text`. The name is `author_name` when sent, otherwise the actor's display name, cut at 100 characters.
+`text` is limited to 16 KiB, `client_message_id` to 128 characters and `attachment_ids` to 10 items. The response
+brings `message`, `outbox`, `conversation`, `transferred` and `repeated`.
+
+### Assignment and read markers
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| POST | `…/conversations/{conversation_id}/takeover` | `open` → `transferred` with the actor as assignee; audit `takeover` |
+| POST | `…/conversations/{conversation_id}/handback` | `transferred` → `open`, assignee cleared; audit `handback` |
+| POST | `…/conversations/{conversation_id}/assign` | body `{actor_id}` or `{actor_id: null}`; manager assigns anyone, operator self-assigns in the department or releases their own conversation, viewer is `403`; audit `assign` |
+| POST | `…/conversations/{conversation_id}/read` | body `{last_read_message_id}` or empty; personal marker per actor; writes `read.updated` |
+
+A closed conversation answers `409 conversation_closed` on the four routes. An operator that cannot see the
+conversation receives `404`. `GET /conversations` accepts `assignee` (actor id or `me`), `unassigned`, `department`,
+`channel`, `unread`, `queue` (`transferred`, unassigned, with a department) and `q` (client name, phone or summary),
+besides the filters of RP-02.
+
+### Attachments
+
+`GET …/conversations/{conversation_id}/attachments/{attachment_id}` serves the blob when `exp` and `sig` are valid.
+The signature is an HMAC-SHA256 over `{org}/{conversation}/{attachment}/{exp}`, keyed by `POPH_MEDIA_SIGNING_KEY`,
+valid for 600 seconds. Invalid or expired signature is `403 invalid_signature`; another org, another conversation or
+no signing key in the server is `404`.
+
+### Organization events
+
+`GET …/events` is a `text/event-stream` over `org_events`. The `id:` is the monotonic `seq`; `after` (query) and
+`Last-Event-ID` (header) are cursors, and the stream resumes after the greater of the two. The kinds are
+`message.created`, `conversation.updated`, `assignment.changed` and `read.updated`; the data is
+`{seq, org_id, conversation_id, kind, payload, created_at}`. The feed applies the visibility of the actor, sends a
+keep-alive every 15 seconds and answers `422` for an invalid cursor. It is scoped to the instance: the connection
+drops when the instance that owns it restarts.
+
+### Members and internal chat
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| GET | `…/members` | departments with their actor ids, in id order with cursor |
+| PUT | `…/departments/{department_id}/members` | body `{actor_ids}`; replaces the composition; manager only |
+| POST | `…/internal-conversations` | body `{title?, participant_ids}`; creator plus participants, at most 100 |
+| GET | `…/internal-conversations` | internal conversations of the actor |
+| GET/POST | `…/internal-conversations/{conversation_id}/messages` | history and a new message; no outbox and no Case |
+| POST | `…/internal-conversations/{conversation_id}/read` | personal read marker |
+| POST | `…/internal-conversations/{conversation_id}/participants` | body `{actor_ids}`; a participant adds participants |
+| POST | `…/internal-conversations/{conversation_id}/leave` | any participant leaves |
+| DELETE | `…/internal-conversations/{conversation_id}/participants/{actor_id}` | creator of the group or manager removes; a direct conversation is `409 direct_conversation` |
+
+An internal conversation is `channel = 'internal'`; another actor receives `404`. A new message publishes
+`message.created`, a participant change publishes `conversation.updated`, and neither writes an outbox item nor
+opens a Case.
+
+### Web Push
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| GET | `…/push/key` | `{enabled, public_key}`; `enabled: false` without a VAPID key pair |
+| POST | `…/push/subscriptions` | body `{endpoint, keys: {p256dh, auth}}`; `201`, `503 push_disabled` without keys |
+| DELETE | `…/push/subscriptions/{subscription_id}` | removes the subscription of the actor; `204`, `404` for another actor |
+
+The keys come from `POPH_VAPID_PRIVATE_KEY`, `POPH_VAPID_PUBLIC_KEY` and `POPH_VAPID_SUBJECT`. The notification
+carries the department and the channel, never the customer name or the text. The console runtime configuration
+`GET /admin/v1/ui-config` is public and outside the organization scope.
 
 ## Test chat of the Console (HR-22)
 
@@ -1267,7 +1368,9 @@ retry) or `None` (module off in this instance). It is what the administrative AP
 
 These routes are part of the administrative API (`/admin/v1`) and of the OpenAPI. An org token operates only its own
 org (token of org A on a route of org B → `403`); without a token it is `401`; a nonexistent org is `404`. **None of
-them changes the configuration of the homeserver** — that is `poph.toml` + environment.
+them changes the configuration of the homeserver** — that is `poph.toml` + environment. **They answer even when
+`[matrix]` is absent or `enabled = false` in this instance**: they read and write the per-org state, and `connected`
+is `null` because there is no module talking to Synapse. The Inbox does not need them; see [`INBOX.md`](INBOX.md).
 
 The same operation is in the CLI, without a token and without a server (`--offline --org <org>`, MX-23):
 `poph matrix state`, `poph matrix enable`, `poph matrix disable`, `poph matrix space` and `poph matrix space
