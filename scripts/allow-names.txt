@@ -258,6 +258,20 @@ name	apikey	published plugin protocol: apikey
 name	assign	published route: assign
 name	assigned_at	published column: assigned_at
 name	assignee_id	published column: assignee_id
+name	assistant	published route: assistant
+name	assistant_message_create	published operation id: assistant_message_create
+name	assistant_thread_create	published operation id: assistant_thread_create
+name	assistant_thread_delete	published operation id: assistant_thread_delete
+name	assistant_thread_list	published operation id: assistant_thread_list
+name	assistant_thread_show	published operation id: assistant_thread_show
+name	assistant_thread_update	published operation id: assistant_thread_update
+name	assistant_threads	published table: assistant_threads
+name	assistant_turn_cancel	published operation id: assistant_turn_cancel
+name	assistant_turn_ui_results	published operation id: assistant_turn_ui_results
+name	AssistantMessageData	published openapi schema: AssistantMessageData
+name	AssistantThreadChange	published openapi schema: AssistantThreadChange
+name	AssistantThreadData	published openapi schema: AssistantThreadData
+name	AssistantUiResultData	published openapi schema: AssistantUiResultData
 name	attachment_ids	published json field: attachment_ids
 name	attachments	published table: attachments
 name	attachments_json	published column: attachments_json
@@ -276,9 +290,11 @@ name	backup_import	published operation id: backup_import
 name	blob_path	published column: blob_path
 name	blobs	published backup: blobs
 name	bool	flow language word, frozen by P6
+name	bucket	published column: bucket
 name	by_agent	published json field: by_agent
 name	by_channel	published json field: by_channel
 name	by_day	published json field: by_day
+name	call_id	published json field: call_id
 name	calls	published cli flag: calls
 name	cancel	published route: cancel
 name	capabilities	published plugin protocol: capabilities
@@ -587,6 +603,7 @@ name	ix_agent_instructions_org	published index: ix_agent_instructions_org
 name	ix_agent_knowledge_groups_org	published index: ix_agent_knowledge_groups_org
 name	ix_agent_product_categories_org	published index: ix_agent_product_categories_org
 name	ix_agents_status	published index: ix_agents_status
+name	ix_assistant_threads_owner	published index: ix_assistant_threads_owner
 name	ix_attachments_message	published index: ix_attachments_message
 name	ix_audit_log_org	published index: ix_audit_log_org
 name	ix_audit_log_time	published index: ix_audit_log_time
@@ -898,7 +915,11 @@ name	PublicationData	published openapi schema: PublicationData
 name	publish	published route: publish
 name	published_at	published column: published_at
 name	published_by	published column: published_by
+name	push	published route: push
+name	push_key	published operation id: push_key
+name	push_subscribe	published operation id: push_subscribe
 name	push_subscriptions	published table: push_subscriptions
+name	push_unsubscribe	published operation id: push_unsubscribe
 name	qrcode	published route: qrcode
 name	quantity	published column: quantity
 name	queued_outbox	published json field: queued_outbox
@@ -927,6 +948,7 @@ name	reply_message_id	published column: reply_message_id
 name	reply_to	published plugin protocol: reply_to
 name	resolutions_json	published column: resolutions_json
 name	result	published column: result
+name	results	published route: results
 name	retention	published cli command: retention
 name	retries	published toml key: retries
 name	retrieved_json	published column: retrieved_json
@@ -973,6 +995,7 @@ name	sla	published route: sla
 name	sla_analytics	published operation id: sla_analytics
 name	SlaReportJson	published openapi schema: SlaReportJson
 name	slug	published column: slug
+name	snapshot_diff	published json field: snapshot_diff
 name	sorted	flow language word, frozen by P6
 name	source	published column: source
 name	source_org	published backup: source_org
@@ -995,6 +1018,7 @@ name	stream	published route: stream
 name	structured	published json field: structured
 name	structured_json	published column: structured_json
 name	submit	published operation id: submit
+name	subscriptions	published route: subscriptions
 name	summary	published column: summary
 name	SummaryJson	published openapi schema: SummaryJson
 name	sync_calendar	flow language word, frozen by P6
@@ -1015,6 +1039,7 @@ name	test_chat_reopen	published operation id: test_chat_reopen
 name	TestMessageData	published openapi schema: TestMessageData
 name	text	published column: text
 name	theme	published json field: theme
+name	threads	published route: threads
 name	timeout_seconds	published toml key: timeout_seconds
 name	timings_json	published column: timings_json
 name	title	published column: title
@@ -1072,7 +1097,9 @@ name	url	published json field: url
 name	url_base	published toml key: url_base
 name	usage	published route: usage
 name	usage_tokens	published operation id: usage_tokens
+name	user_sub	published column: user_sub
 name	ux_admin_tokens_hash	published index: ux_admin_tokens_hash
+name	ux_agents_assistant	published index: ux_agents_assistant
 name	ux_agents_org_id	published index: ux_agents_org_id
 name	ux_agents_slug	published index: ux_agents_slug
 name	ux_carts_open	published index: ux_carts_open

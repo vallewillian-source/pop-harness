@@ -98,6 +98,7 @@ define_id!(RevisionId, "flow revision");
 define_id!(ExecutionId, "flow execution");
 define_id!(RecordEventId, "case event");
 define_id!(EffectId, "flow effect");
+define_id!(PushSubscriptionId, "push subscription");
 
 #[cfg(test)]
 mod tests {

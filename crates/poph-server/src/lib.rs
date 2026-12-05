@@ -22,6 +22,7 @@ pub mod matrix_metrics;
 pub mod matrix_mirror;
 pub mod matrix_response;
 pub mod matrix_state;
+pub mod push_service;
 mod site_chat;
 pub mod state;
 pub mod turn_input;
@@ -70,6 +71,7 @@ where
     let output = whatsapp_output::start(&state);
     let effects = flow_effects::start(&state);
     let turn = turn_input::start(&state);
+    let push = push_service::start(&state);
     let matrix = matrix_beginning::start(&mut state);
     let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(desligamento)
@@ -85,6 +87,9 @@ where
     }
     if let Some(effects) = effects {
         effects.abort();
+    }
+    if let Some(push) = push {
+        push.abort();
     }
     result
 }

@@ -238,6 +238,10 @@ impl Store {
         Categories(self)
     }
 
+    pub fn push_subscriptions(&self) -> PushSubscriptions<'_> {
+        PushSubscriptions(self)
+    }
+
     pub fn products(&self) -> Products<'_> {
         Products(self)
     }

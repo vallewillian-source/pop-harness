@@ -250,6 +250,10 @@ async fn security_headers_accompany_page() {
         csp.contains("frame-ancestors 'none'"),
         "CSP without anti-framing"
     );
+    assert!(
+        csp.contains("worker-src 'self'"),
+        "CSP without the service worker origin: `{csp}`"
+    );
     assert_eq!(
         headers
             .get("x-content-type-options")
@@ -268,6 +272,35 @@ async fn security_headers_accompany_page() {
             .and_then(|value| value.to_str().ok()),
         Some("no-cache")
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pwa_manifest_and_service_worker_are_served_from_the_root() {
+    let scenario = Scenario::new().await;
+    let manifest = scenario.get("/manifest.webmanifest").await;
+    if poph_server::console::has_bundle() {
+        assert_eq!(manifest.status(), StatusCode::OK);
+        assert_eq!(kind(&manifest), "application/manifest+json");
+        let body: serde_json::Value = manifest.json().await.expect("manifest JSON");
+        assert_eq!(body["scope"], "/");
+        assert_eq!(body["start_url"], "/");
+        assert_eq!(body["display"], "standalone");
+
+        let worker = scenario.get("/sw.js").await;
+        assert_eq!(worker.status(), StatusCode::OK);
+        assert_eq!(kind(&worker), "text/javascript; charset=utf-8");
+        let source = worker.text().await.expect("service worker");
+        assert!(
+            source.contains("notificationclick"),
+            "without the click handler"
+        );
+        assert!(
+            source.contains("showNotification"),
+            "without the push notification handler"
+        );
+    } else {
+        assert_eq!(manifest.status(), StatusCode::NOT_FOUND);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

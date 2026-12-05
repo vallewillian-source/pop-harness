@@ -221,3 +221,4 @@ named_id!(poph_types::AttachmentId, "attachment");
 named_id!(poph_types::ProductId, "product");
 
 named_id!(poph_types::IntegrationId, "integration");
+named_id!(poph_types::PushSubscriptionId, "push subscription");

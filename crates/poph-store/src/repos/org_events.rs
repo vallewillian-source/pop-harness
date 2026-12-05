@@ -115,7 +115,7 @@ impl OrgEvents<'_> {
     }
 }
 
-fn event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrgEvent> {
+pub(crate) fn event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrgEvent> {
     Ok(OrgEvent {
         seq: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
         org_id: column_id(row, 1)?,

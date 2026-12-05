@@ -10,6 +10,7 @@ mod embedded {
 
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
                    img-src 'self' data: https:; font-src 'self'; connect-src 'self'; \
+                   worker-src 'self'; manifest-src 'self'; \
                    frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 pub fn has_bundle() -> bool {
