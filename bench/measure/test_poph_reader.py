@@ -17,7 +17,7 @@ TIMINGS = json.dumps(
 
 TOOLS = json.dumps(
     {
-        "names": ["get_order", "schedule_slot"],
+        "names": ["get_order", "book_slot"],
         "calls": [
             {
                 "name": "get_order",
@@ -30,13 +30,13 @@ TOOLS = json.dumps(
                 "result": '{"status": "shipped"}',
             },
             {
-                "name": "schedule_slot",
+                "name": "book_slot",
                 "round": 0,
                 "order": 2,
                 "state": "refused",
                 "reason": "not_enabled",
                 "duration_ms": 0,
-                "arguments": '{"day": "Satur…[truncated]',
+                "arguments": '{"slot_id": "2026-12-0…[truncated]',
                 "result": "",
             },
         ],
@@ -86,7 +86,7 @@ class TurnMappingTest(unittest.TestCase):
         self.assertEqual(record["output_tokens"], 59)
         self.assertEqual(record["reasoning_tokens"], 0)
         self.assertEqual(record["cache_read_tokens"], 0)
-        self.assertEqual(record["tools_offered"], ["get_order", "schedule_slot"])
+        self.assertEqual(record["tools_offered"], ["get_order", "book_slot"])
         self.assertEqual(record["jev"], {"gate": "G3", "decision": "answer"})
         self.assertEqual(record["model"], "deepseek-v4.1-flash")
         self.assertEqual(record["ts"], "2026-12-05T20:00:10Z")
@@ -143,7 +143,7 @@ class ToolMappingTest(unittest.TestCase):
     def test_marks_a_call_successful_only_when_the_harness_executed_it(self):
         _, calls = poph_reader.tool_parts(TOOLS)
         self.assertEqual([call["ok"] for call in calls], [True, False])
-        self.assertEqual([call["name"] for call in calls], ["get_order", "schedule_slot"])
+        self.assertEqual([call["name"] for call in calls], ["get_order", "book_slot"])
 
     def test_parses_the_recorded_arguments(self):
         _, calls = poph_reader.tool_parts(TOOLS)
@@ -151,7 +151,7 @@ class ToolMappingTest(unittest.TestCase):
 
     def test_keeps_a_truncated_argument_summary_as_is(self):
         _, calls = poph_reader.tool_parts(TOOLS)
-        self.assertEqual(calls[1]["args"], {"summary": '{"day": "Satur…[truncated]'})
+        self.assertEqual(calls[1]["args"], {"summary": '{"slot_id": "2026-12-0…[truncated]'})
 
     def test_reads_an_empty_record_as_no_tool(self):
         for value in ("{}", "", None, "[]", "not json"):

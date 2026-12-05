@@ -7,66 +7,66 @@
   "judge": {
     "resolved": true,
     "correct": true,
-    "reason": "every reply answers the question with the order facts from the tools"
+    "reason": "the replies state the 7-day window, the unused condition and the 5 December 2026 deadline for order 4821"
   },
   "turns": [
     {
       "turn": 1,
       "role": "assistant",
-      "text": "Thanks for reaching out. Order 4821 left the warehouse this morning, the tracking link is active, and the courier will send a message before the final delivery. It should arrive safely within two business days at your address.",
+      "text": "You have 7 days from the delivery date to request an exchange, and the product must be unused. Order 4821 was delivered on 28 November 2026, so the exchange window for your order closes today, 5 December 2026.",
       "input_tokens": 420,
       "output_tokens": 60,
-      "tools_json": "{\"names\": [\"get_order\", \"get_invoice\", \"get_tracking\", \"refund_status\", \"schedule_slot\"], \"calls\": [{\"name\": \"get_order\", \"round\": 0, \"order\": 1, \"state\": \"executed\", \"reason\": null, \"duration_ms\": 24, \"arguments\": \"{\\\"order\\\": \\\"4821\\\"}\", \"result\": \"{\\\"order\\\": \\\"4821\\\", \\\"status\\\": \\\"shipped\\\"}\"}]}",
+      "tools_json": "{\"names\": [\"search_knowledge\", \"get_order\", \"start_exchange\", \"list_slots\", \"book_slot\", \"transfer_to_department\"], \"calls\": [{\"name\": \"search_knowledge\", \"round\": 0, \"order\": 1, \"state\": \"executed\", \"reason\": null, \"duration_ms\": 24, \"arguments\": \"{\\\"query\\\": \\\"exchange window for a delivered order\\\"}\", \"result\": \"Exchanges are accepted within 7 days of delivery, as long as the product is unused.\"}]}",
       "timings_json": "{\"queue_ms\": 40, \"assembly_ms\": 10, \"first_text_ms\": 700, \"total_ms\": 1100, \"tool_rounds\": 1, \"model\": \"deepseek-v4.1-flash\", \"end_reason\": \"stop\"}",
-      "jev_json": "{\"chamada\": {\"perguntas\": 1, \"decididas_por_cache\": 0, \"ms\": 18, \"tokens\": 42, \"usage\": {\"input\": 30, \"output\": 12}, \"failure\": null}, \"decisoes\": [{\"gate\": \"G2\", \"escolha\": \"answer\", \"origem\": \"jev\", \"confianca\": 0.93, \"margem\": 0.41, \"reason\": \"the customer asked about a known order\", \"ms\": 18, \"tokens\": 42, \"escolha_do_jev\": null}]}",
+      "jev_json": "{\"chamada\": {\"perguntas\": 1, \"decididas_por_cache\": 0, \"ms\": 18, \"tokens\": 42, \"usage\": {\"input\": 30, \"output\": 12}, \"failure\": null}, \"decisoes\": [{\"gate\": \"G2\", \"escolha\": \"answer\", \"origem\": \"jev\", \"confianca\": 0.93, \"margem\": 0.41, \"reason\": \"the customer asked about the exchange policy\", \"ms\": 18, \"tokens\": 42, \"escolha_do_jev\": null}]}",
       "started_at": 1796500799900,
       "finished_at": 1796500801000
     },
     {
       "turn": 2,
       "role": "assistant",
-      "text": "I checked the payment record for your last invoice and the charge was approved on Monday. The receipt is attached to your account as a PDF so you can download it free of charge at any time today.",
+      "text": "The exchange window starts on the delivery date of the order, not on the purchase date, and it applies to unused products only. The 90-day warranty is counted from the delivery date as well for any defect found.",
       "input_tokens": 380,
       "output_tokens": 61,
-      "tools_json": "{\"names\": [\"get_order\", \"get_invoice\", \"get_tracking\", \"refund_status\", \"schedule_slot\"], \"calls\": [{\"name\": \"get_invoice\", \"round\": 0, \"order\": 1, \"state\": \"executed\", \"reason\": null, \"duration_ms\": 24, \"arguments\": \"{\\\"invoice\\\": \\\"A-7781\\\"}\", \"result\": \"{\\\"order\\\": \\\"4821\\\", \\\"status\\\": \\\"shipped\\\"}\"}]}",
+      "tools_json": "{\"names\": [\"search_knowledge\", \"get_order\", \"start_exchange\", \"list_slots\", \"book_slot\", \"transfer_to_department\"], \"calls\": [{\"name\": \"search_knowledge\", \"round\": 0, \"order\": 1, \"state\": \"executed\", \"reason\": null, \"duration_ms\": 24, \"arguments\": \"{\\\"query\\\": \\\"when the exchange window starts\\\"}\", \"result\": \"Exchanges are accepted within 7 days of delivery, as long as the product is unused.\"}]}",
       "timings_json": "{\"queue_ms\": 45, \"assembly_ms\": 11, \"first_text_ms\": 780, \"total_ms\": 1250, \"tool_rounds\": 1, \"model\": \"deepseek-v4.1-flash\", \"end_reason\": \"stop\"}",
-      "jev_json": "{\"chamada\": {\"perguntas\": 1, \"decididas_por_cache\": 0, \"ms\": 18, \"tokens\": 42, \"usage\": {\"input\": 30, \"output\": 12}, \"failure\": null}, \"decisoes\": [{\"gate\": \"G2\", \"escolha\": \"answer\", \"origem\": \"jev\", \"confianca\": 0.93, \"margem\": 0.41, \"reason\": \"the customer asked about a known order\", \"ms\": 18, \"tokens\": 42, \"escolha_do_jev\": null}]}",
+      "jev_json": "{\"chamada\": {\"perguntas\": 1, \"decididas_por_cache\": 0, \"ms\": 18, \"tokens\": 42, \"usage\": {\"input\": 30, \"output\": 12}, \"failure\": null}, \"decisoes\": [{\"gate\": \"G3\", \"escolha\": \"answer\", \"origem\": \"jev\", \"confianca\": 0.93, \"margem\": 0.41, \"reason\": \"the customer asked about the exchange policy\", \"ms\": 18, \"tokens\": 42, \"escolha_do_jev\": null}]}",
       "started_at": 1796500803750,
       "finished_at": 1796500805000
     },
     {
       "turn": 3,
       "role": "assistant",
-      "text": "Your refund of fifty two dollars was processed today. The amount returns to the card used for the purchase, and the bank usually posts it within three business days from now. Please keep this message as your receipt.",
+      "text": "For order 4821 the delivery date is 28 November 2026, so the exchange window ends on 5 December 2026. Send the order number and the reason before that date, and then keep the product unused until we reply.",
       "input_tokens": 318,
       "output_tokens": 59,
-      "tools_json": "{\"names\": [\"get_order\", \"get_invoice\", \"get_tracking\", \"refund_status\", \"schedule_slot\"], \"calls\": [{\"name\": \"refund_status\", \"round\": 0, \"order\": 1, \"state\": \"executed\", \"reason\": null, \"duration_ms\": 24, \"arguments\": \"{\\\"order\\\": \\\"4821\\\"}\", \"result\": \"{\\\"order\\\": \\\"4821\\\", \\\"status\\\": \\\"shipped\\\"}\"}]}",
+      "tools_json": "{\"names\": [\"search_knowledge\", \"get_order\", \"start_exchange\", \"list_slots\", \"book_slot\", \"transfer_to_department\"], \"calls\": [{\"name\": \"get_order\", \"round\": 0, \"order\": 1, \"state\": \"executed\", \"reason\": null, \"duration_ms\": 24, \"arguments\": \"{\\\"order_id\\\": \\\"4821\\\"}\", \"result\": \"{\\\"order_id\\\": \\\"4821\\\", \\\"status\\\": \\\"delivered\\\", \\\"delivered_at\\\": \\\"2026-11-28\\\"}\"}]}",
       "timings_json": "{\"queue_ms\": 38, \"assembly_ms\": 12, \"first_text_ms\": 690, \"total_ms\": 1234, \"tool_rounds\": 1, \"model\": \"deepseek-v4.1-flash\", \"end_reason\": \"stop\"}",
-      "jev_json": "{\"chamada\": {\"perguntas\": 1, \"decididas_por_cache\": 0, \"ms\": 18, \"tokens\": 42, \"usage\": {\"input\": 30, \"output\": 12}, \"failure\": null}, \"decisoes\": [{\"gate\": \"G3\", \"escolha\": \"answer\", \"origem\": \"jev\", \"confianca\": 0.93, \"margem\": 0.41, \"reason\": \"the customer asked about a known order\", \"ms\": 18, \"tokens\": 42, \"escolha_do_jev\": null}]}",
+      "jev_json": "{\"chamada\": {\"perguntas\": 1, \"decididas_por_cache\": 0, \"ms\": 18, \"tokens\": 42, \"usage\": {\"input\": 30, \"output\": 12}, \"failure\": null}, \"decisoes\": [{\"gate\": \"G3\", \"escolha\": \"answer\", \"origem\": \"jev\", \"confianca\": 0.93, \"margem\": 0.41, \"reason\": \"the customer asked about the exchange policy\", \"ms\": 18, \"tokens\": 42, \"escolha_do_jev\": null}]}",
       "started_at": 1796500808766,
       "finished_at": 1796500810000
     },
     {
       "turn": 4,
       "role": "assistant",
-      "text": "The replacement item is in stock at the regional hub. It leaves tonight, and you will receive a new tracking number by email once the carrier scans the parcel at the sorting centre. Reply here if anything changes.",
+      "text": "To start the exchange, give me the order number and the reason, and keep the product unused. The request only works inside the 7-day window counted from the delivery date, so send it now before the window closes.",
       "input_tokens": 482,
       "output_tokens": 70,
-      "tools_json": "{\"names\": [\"get_order\", \"get_invoice\", \"get_tracking\", \"refund_status\", \"schedule_slot\"], \"calls\": [{\"name\": \"get_tracking\", \"round\": 0, \"order\": 1, \"state\": \"executed\", \"reason\": null, \"duration_ms\": 24, \"arguments\": \"{\\\"order\\\": \\\"4821\\\"}\", \"result\": \"{\\\"order\\\": \\\"4821\\\", \\\"status\\\": \\\"shipped\\\"}\"}]}",
+      "tools_json": "{\"names\": [\"search_knowledge\", \"get_order\", \"start_exchange\", \"list_slots\", \"book_slot\", \"transfer_to_department\"], \"calls\": [{\"name\": \"search_knowledge\", \"round\": 0, \"order\": 1, \"state\": \"executed\", \"reason\": null, \"duration_ms\": 24, \"arguments\": \"{\\\"query\\\": \\\"how to start an exchange\\\"}\", \"result\": \"Exchanges are accepted within 7 days of delivery, as long as the product is unused.\"}]}",
       "timings_json": "{\"queue_ms\": 36, \"assembly_ms\": 9, \"first_text_ms\": 640, \"total_ms\": 1200, \"tool_rounds\": 1, \"model\": \"deepseek-v4.1-flash\", \"end_reason\": \"stop\"}",
-      "jev_json": "{\"chamada\": {\"perguntas\": 1, \"decididas_por_cache\": 0, \"ms\": 18, \"tokens\": 42, \"usage\": {\"input\": 30, \"output\": 12}, \"failure\": null}, \"decisoes\": [{\"gate\": \"G2\", \"escolha\": \"answer\", \"origem\": \"jev\", \"confianca\": 0.93, \"margem\": 0.41, \"reason\": \"the customer asked about a known order\", \"ms\": 18, \"tokens\": 42, \"escolha_do_jev\": null}]}",
+      "jev_json": "{\"chamada\": {\"perguntas\": 1, \"decididas_por_cache\": 0, \"ms\": 18, \"tokens\": 42, \"usage\": {\"input\": 30, \"output\": 12}, \"failure\": null}, \"decisoes\": [{\"gate\": \"G2\", \"escolha\": \"answer\", \"origem\": \"jev\", \"confianca\": 0.93, \"margem\": 0.41, \"reason\": \"the customer asked about the exchange policy\", \"ms\": 18, \"tokens\": 42, \"escolha_do_jev\": null}]}",
       "started_at": 1796500813800,
       "finished_at": 1796500815000
     },
     {
       "turn": 5,
       "role": "assistant",
-      "text": "I could not find a delivery slot for Saturday, so the next available window is Monday between nine and noon. Reply with the time that suits you best and I will book it for you right away today.",
+      "text": "The exchange needs an unused product, so a used item does not qualify. Every product carries a 90-day warranty counted from the delivery date, and support answers monday to friday from 09:00 to 18:00, so use those hours.",
       "input_tokens": 500,
       "output_tokens": 70,
-      "tools_json": "{\"names\": [\"get_order\", \"get_invoice\", \"get_tracking\", \"refund_status\", \"schedule_slot\"], \"calls\": [{\"name\": \"schedule_slot\", \"round\": 0, \"order\": 1, \"state\": \"refused\", \"reason\": \"not_enabled\", \"duration_ms\": 24, \"arguments\": \"{\\\"day\\\": \\\"Saturday\\\"}\", \"result\": \"{\\\"reason\\\": \\\"not_enabled\\\"}\"}]}",
+      "tools_json": "{\"names\": [\"search_knowledge\", \"get_order\", \"start_exchange\", \"list_slots\", \"book_slot\", \"transfer_to_department\"], \"calls\": [{\"name\": \"search_knowledge\", \"round\": 0, \"order\": 1, \"state\": \"refused\", \"reason\": \"call_limit\", \"duration_ms\": 24, \"arguments\": \"{\\\"query\\\": \\\"warranty for a used product\\\"}\", \"result\": \"{\\\"reason\\\": \\\"call_limit\\\"}\"}]}",
       "timings_json": "{\"queue_ms\": 52, \"assembly_ms\": 13, \"first_text_ms\": 810, \"total_ms\": 1336, \"tool_rounds\": 1, \"model\": \"deepseek-v4.1-flash\", \"end_reason\": \"stop\"}",
-      "jev_json": "{\"chamada\": {\"perguntas\": 1, \"decididas_por_cache\": 0, \"ms\": 18, \"tokens\": 42, \"usage\": {\"input\": 30, \"output\": 12}, \"failure\": null}, \"decisoes\": [{\"gate\": \"G4\", \"escolha\": \"answer\", \"origem\": \"jev\", \"confianca\": 0.93, \"margem\": 0.41, \"reason\": \"the customer asked about a known order\", \"ms\": 18, \"tokens\": 42, \"escolha_do_jev\": null}]}",
+      "jev_json": "{\"chamada\": {\"perguntas\": 1, \"decididas_por_cache\": 0, \"ms\": 18, \"tokens\": 42, \"usage\": {\"input\": 30, \"output\": 12}, \"failure\": null}, \"decisoes\": [{\"gate\": \"G4\", \"escolha\": \"answer\", \"origem\": \"jev\", \"confianca\": 0.93, \"margem\": 0.41, \"reason\": \"the customer asked about the exchange policy\", \"ms\": 18, \"tokens\": 42, \"escolha_do_jev\": null}]}",
       "started_at": 1796500818664,
       "finished_at": 1796500820000
     }
