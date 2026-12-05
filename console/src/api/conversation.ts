@@ -150,6 +150,18 @@ export async function assignConversation(
     });
 }
 
+export async function transferConversation(
+    org: string,
+    conversationId: string,
+    departmentId: string | null,
+    reason: string,
+): Promise<InboxConversation> {
+    return request<InboxConversation>(`${conversationPath(org, conversationId)}/transfer`, {
+        method: "POST",
+        body: JSON.stringify({ department_id: departmentId, reason: reason }),
+    });
+}
+
 export async function closeConversation(
     org: string,
     conversationId: string,

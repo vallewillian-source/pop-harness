@@ -1,0 +1,280 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { InboxRightPanel, INBOX_PANEL_MODE_STORAGE_KEY } from "./InboxRightPanel";
+import type { InboxConversation } from "../../api/inbox";
+import type { ConversationAbilities } from "./conversationData";
+import { FakeServer } from "../../testing/server";
+import { setLocale } from "../../i18n";
+
+vi.mock("../../session/Session", () => ({
+    useSession: () => ({
+        session: {
+            token: "poph_teste",
+            scope: "org",
+            orgs: [],
+            kind: "human",
+            role: "manager",
+            level: "write",
+            user: {
+                id: "actor_1",
+                email: "marina@example.com",
+                display_name: "Marina Souza",
+                organizations: [],
+            },
+        },
+        canWrite: true,
+        canAdmin: true,
+        level: "write",
+    }),
+}));
+
+const ORG = "org_1";
+const CONVERSATION = "conv_1";
+
+const DEPARTMENTS = [
+    {
+        id: "dep_1",
+        org_id: ORG,
+        name: "Reception",
+        description: "",
+        status: "active",
+        created_at: 1,
+        updated_at: 1,
+        version: 1,
+    },
+    {
+        id: "dep_2",
+        org_id: ORG,
+        name: "Billing",
+        description: "",
+        status: "active",
+        created_at: 1,
+        updated_at: 1,
+        version: 1,
+    },
+];
+
+const ABILITIES: ConversationAbilities = {
+    canReply: true,
+    canTakeover: true,
+    canHandback: true,
+    canAssignSelf: true,
+    canAssignOthers: true,
+    canClose: true,
+    canReopen: true,
+    canMarkRead: true,
+};
+
+function conversation(overrides: Partial<InboxConversation> = {}): InboxConversation {
+    return {
+        id: CONVERSATION,
+        org_id: ORG,
+        agent_id: "agent_1",
+        channel: "whatsapp",
+        status: "open",
+        external_peer: "5511999990000",
+        client_name: "Ana Paula",
+        agent_name: "Bia",
+        summary: "Check-up values",
+        target_department_id: "dep_1",
+        assignee_id: null,
+        version: 3,
+        created_at: 1_700_000_000_000,
+        updated_at: 1_700_000_300_000,
+        last_message_at: 1_700_000_300_000,
+        ...overrides,
+    };
+}
+
+function install(): FakeServer {
+    const server = new FakeServer();
+    server
+        .respond("GET", "/members", {
+            status: 200,
+            body: {
+                items: [{ department_id: "dep_1", actor_ids: ["actor_1", "user_2"] }],
+                next_cursor: null,
+            },
+        })
+        .respond("GET", "/assistant/threads?limit=50", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .install();
+    return server;
+}
+
+function renderPanel(
+    overrides: Partial<Parameters<typeof InboxRightPanel>[0]> = {},
+) {
+    const handlers = {
+        onTakeover: vi.fn(),
+        onHandback: vi.fn(),
+        onClose: vi.fn(),
+        onReopen: vi.fn(),
+        onAssign: vi.fn(),
+        onTransferDepartment: vi.fn(),
+    };
+    const view = render(
+        <InboxRightPanel
+            orgId={ORG}
+            conversation={conversation()}
+            channelLabel="WhatsApp"
+            departments={DEPARTMENTS}
+            owner="ai"
+            abilities={ABILITIES}
+            actorId="actor_1"
+            attachments={[]}
+            busy={false}
+            lastEventId={42}
+            lastOutboxState={null}
+            {...handlers}
+            {...overrides}
+        />,
+    );
+    return { view, handlers };
+}
+
+beforeEach(() => {
+    setLocale("en-US");
+    window.localStorage.clear();
+    vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
+
+describe("inbox right panel", () => {
+    it("renders the three essential levels with the owner actions", () => {
+        install();
+        renderPanel();
+
+        expect(screen.getByText("CONTROL & TRANSFER")).toBeInTheDocument();
+        expect(screen.getByText("CONTACT & CHANNEL")).toBeInTheDocument();
+        expect(screen.getByText("CONTEXT & ATTACHMENTS")).toBeInTheDocument();
+        expect(screen.getByText("AI AGENT · Bia")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Take over" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "End conversation" })).toBeInTheDocument();
+        expect(screen.queryByText("TECHNICAL DATA & DELIVERY")).toBeNull();
+        expect(screen.queryByText(/SLA|JEV|Favorite|Favourite/i)).toBeNull();
+    });
+
+    it("runs the department and assignee selects", async () => {
+        const user = userEvent.setup();
+        install();
+        const { handlers } = renderPanel();
+        await screen.findByRole("option", { name: "user_2" });
+
+        await user.selectOptions(screen.getByLabelText("Department"), "dep_2");
+        expect(handlers.onTransferDepartment).toHaveBeenCalledWith("dep_2");
+
+        await user.selectOptions(screen.getByLabelText("Responsible"), "user_2");
+        expect(handlers.onAssign).toHaveBeenCalledWith("user_2");
+    });
+
+    it("adds the technical block in advanced mode and keeps the choice on reload", async () => {
+        const user = userEvent.setup();
+        install();
+        const first = renderPanel({ lastOutboxState: "sent" });
+
+        await user.click(screen.getByRole("button", { name: "Panel mode" }));
+        expect(screen.getByRole("button", { name: "Panel mode" })).toHaveTextContent("Advanced");
+        expect(screen.getByText("TECHNICAL DATA & DELIVERY")).toBeInTheDocument();
+        expect(screen.getByText(CONVERSATION)).toBeInTheDocument();
+        expect(screen.getByText("whatsapp")).toBeInTheDocument();
+        expect(screen.getByText("sent")).toBeInTheDocument();
+        expect(screen.getByText("42")).toBeInTheDocument();
+        expect(window.localStorage.getItem(INBOX_PANEL_MODE_STORAGE_KEY)).toBe("advanced");
+
+        first.view.unmount();
+        renderPanel({ lastOutboxState: "sent" });
+        expect(screen.getByRole("button", { name: "Panel mode" })).toHaveTextContent("Advanced");
+        expect(screen.getByText("TECHNICAL DATA & DELIVERY")).toBeInTheDocument();
+    });
+
+    it("says when a per-conversation outbox count is not available", async () => {
+        const user = userEvent.setup();
+        install();
+        renderPanel({ lastOutboxState: null });
+
+        await user.click(screen.getByRole("button", { name: "Panel mode" }));
+        expect(screen.getByText("No per-conversation count in the API")).toBeInTheDocument();
+    });
+
+    it("switches between details and the assistant tab", async () => {
+        const user = userEvent.setup();
+        install();
+        renderPanel();
+
+        await user.click(screen.getByRole("tab", { name: "POP Bot" }));
+        expect(await screen.findByText("Start a conversation")).toBeInTheDocument();
+        expect(screen.queryByText("CONTROL & TRANSFER")).toBeNull();
+
+        await user.click(screen.getByRole("tab", { name: "Details" }));
+        expect(screen.getByText("CONTROL & TRANSFER")).toBeInTheDocument();
+    });
+
+    it("shows the closed owner and reopens", async () => {
+        const user = userEvent.setup();
+        install();
+        const { handlers } = renderPanel({
+            conversation: conversation({ status: "closed" }),
+            owner: "closed",
+        });
+
+        expect(screen.getByText("CLOSED")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Reopen conversation" }));
+        expect(handlers.onReopen).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole("button", { name: "End conversation" })).toBeNull();
+    });
+
+    it("calls the handback confirmation when a human owns the conversation", async () => {
+        const user = userEvent.setup();
+        install();
+        const { handlers } = renderPanel({
+            conversation: conversation({ status: "transferred", assignee_id: "actor_1" }),
+            owner: "human",
+        });
+
+        expect(screen.getByText("HUMAN · YOU")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Hand back to AI" }));
+        expect(handlers.onHandback).toHaveBeenCalledTimes(1);
+    });
+
+    it("renders attachments with a download link", () => {
+        install();
+        renderPanel({
+            attachments: [
+                { id: "att_1", name: "exam.pdf", url: null, mime: "application/pdf", sizeBytes: 2048 },
+            ],
+        });
+
+        expect(screen.getByRole("link", { name: "exam.pdf" })).toHaveAttribute(
+            "href",
+            `/admin/v1/orgs/${ORG}/conversations/${CONVERSATION}/attachments/att_1`,
+        );
+        expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
+    });
+
+    it("shows the empty context when there is no summary or attachment", () => {
+        install();
+        renderPanel({
+            conversation: conversation({ summary: null }),
+        });
+
+        expect(
+            screen.getByText("No summary or attachments in this conversation."),
+        ).toBeInTheDocument();
+    });
+
+    it("waits for the members before offering them", async () => {
+        install();
+        renderPanel();
+
+        await waitFor(() => {
+            expect(screen.getByRole("option", { name: "user_2" })).toBeInTheDocument();
+        });
+    });
+});

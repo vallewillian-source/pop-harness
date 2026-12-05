@@ -1,101 +1,489 @@
-import { useState } from "react";
-import { SofaTabSwitcher } from "@sofacoding/sofa-ui";
+import { useEffect, useMemo, useState } from "react";
+import {
+    IconClose,
+    IconCopy,
+    SofaAvatar,
+    SofaButton,
+    SofaIconButton,
+    SofaSelect,
+    SofaTabSwitcher,
+} from "@sofacoding/sofa-ui";
+import { request } from "../../api/client";
+import { attachmentPath, type ConversationAttachment } from "../../api/conversation";
 import type { InboxConversation } from "../../api/inbox";
+import type { Department } from "../../api/structure";
 import { useI18n } from "../../i18n";
+import { useInboxPanelOptional } from "../../screens/inbox/InboxWorkspace";
 import { AssistantPanel, type AssistantPanelProps } from "../assistant";
-import { conversationName } from "./inboxData";
-import { conversationOwner } from "./conversationData";
+import { conversationName, ownerKind } from "./inboxData";
+import {
+    departmentMembers,
+    membersPath,
+    type MembersPage,
+} from "./ConversationAssignDialog";
+import {
+    conversationOwner,
+    type ConversationAbilities,
+} from "./conversationData";
+import "../../styles/inbox-panel.css";
 
+export const INBOX_PANEL_MODE_STORAGE_KEY = "poph-console.inbox-panel-mode";
+
+type PanelMode = "essential" | "advanced";
+type RightTab = "details" | "assistant";
 type ConversationOwner = ReturnType<typeof conversationOwner>;
+
+function readStoredMode(): PanelMode {
+    try {
+        const stored = globalThis.localStorage?.getItem(INBOX_PANEL_MODE_STORAGE_KEY);
+        return stored === "advanced" ? "advanced" : "essential";
+    } catch {
+        return "essential";
+    }
+}
+
+function persistMode(mode: PanelMode): void {
+    try {
+        globalThis.localStorage?.setItem(INBOX_PANEL_MODE_STORAGE_KEY, mode);
+    } catch {
+        return;
+    }
+}
+
+function attachmentUrl(
+    orgId: string,
+    conversationId: string,
+    attachment: ConversationAttachment,
+): string | null {
+    if (attachment.url !== null && attachment.url !== "") return attachment.url;
+    if (attachment.id.startsWith("attachment-")) return null;
+    return attachmentPath(orgId, conversationId, attachment.id);
+}
 
 export type InboxRightPanelProps = {
     orgId: string;
     conversation: InboxConversation;
     channelLabel: string;
-    departmentName: string;
+    departments: Department[];
     owner: ConversationOwner;
+    abilities: ConversationAbilities;
+    actorId: string | null;
+    attachments: ConversationAttachment[];
+    busy: boolean;
+    lastEventId: number | null;
+    lastOutboxState: string | null;
+    onTakeover: () => void;
+    onHandback: () => void;
+    onClose: () => void;
+    onReopen: () => void;
+    onAssign: (actorId: string | null) => void;
+    onTransferDepartment: (departmentId: string) => void;
     onNavigate?: AssistantPanelProps["onNavigate"];
 };
-
-type RightTab = "details" | "bot";
 
 export function InboxRightPanel({
     orgId,
     conversation,
     channelLabel,
-    departmentName,
+    departments,
     owner,
+    abilities,
+    actorId,
+    attachments,
+    busy,
+    lastEventId,
+    lastOutboxState,
+    onTakeover,
+    onHandback,
+    onClose,
+    onReopen,
+    onAssign,
+    onTransferDepartment,
     onNavigate,
 }: InboxRightPanelProps) {
     const { translate: t, formatDate, formatTime } = useI18n();
+    const panel = useInboxPanelOptional();
     const [tab, setTab] = useState<RightTab>("details");
+    const [mode, setMode] = useState<PanelMode>(readStoredMode);
+    const [members, setMembers] = useState<string[]>([]);
+    const [copied, setCopied] = useState(false);
+    const advanced = mode === "advanced";
     const name = conversationName(conversation);
+    const kind = ownerKind(conversation, actorId);
+    const closed = owner === "closed";
+    const assignee = conversation.assignee_id ?? "";
+    const peer = conversation.external_peer?.trim() ?? "";
 
-    const ownerLabel =
-        owner === "ai"
-            ? t("inbox.statusWithAgent")
-            : owner === "human"
-              ? t("inbox.statusAssigned")
-              : owner === "queue"
-                ? t("inbox.statusQueued")
-                : t("inbox.statusClosed");
+    useEffect(() => {
+        if (!abilities.canAssignOthers) {
+            setMembers([]);
+            return;
+        }
+        let active = true;
+        request<MembersPage>(membersPath(orgId))
+            .then((page) => {
+                if (active) setMembers(departmentMembers(page, conversation.target_department_id));
+            })
+            .catch(() => {
+                if (active) setMembers([]);
+            });
+        return () => {
+            active = false;
+        };
+    }, [orgId, abilities.canAssignOthers, conversation.target_department_id]);
+
+    const assigneeOptions = useMemo(() => {
+        const options: Array<{ value: string; label: string }> = [];
+        if (actorId !== null) {
+            options.push({ value: actorId, label: t("conversation.assignSelf") });
+        }
+        if (assignee !== "" && assignee !== actorId && !members.includes(assignee)) {
+            options.push({ value: assignee, label: assignee });
+        }
+        for (const member of members) {
+            if (member === actorId || options.some((option) => option.value === member)) continue;
+            options.push({ value: member, label: member });
+        }
+        return options;
+    }, [actorId, assignee, members, t]);
+
+    const ownerLabel = (): string => {
+        switch (kind) {
+            case "human-you":
+                return t("inbox.ownerHumanYouTag");
+            case "human-other":
+                return assignee === "" ? t("inbox.ownerHumanOtherTag") : assignee;
+            case "ai": {
+                const agent = conversation.agent_name?.trim() ?? "";
+                return agent === ""
+                    ? t("inbox.ownerAiTag")
+                    : t("inbox.ownerAiNamed", { name: agent });
+            }
+            case "queue":
+                return t("inbox.ownerQueueTag");
+            case "closed":
+                return t("inbox.ownerClosedTag");
+        }
+    };
+
+    const toggleMode = () => {
+        const next: PanelMode = advanced ? "essential" : "advanced";
+        persistMode(next);
+        setMode(next);
+    };
+
+    const copyConversationId = async () => {
+        try {
+            const clipboard = globalThis.navigator?.clipboard;
+            if (clipboard === undefined) return;
+            await clipboard.writeText(conversation.id);
+            setCopied(true);
+        } catch {
+            setCopied(false);
+        }
+    };
+
+    const summary = conversation.summary?.trim() ?? "";
+    const hasSummary = summary !== "";
 
     return (
-        <aside className="poph-inbox-right" aria-label={t("assistant.botTab")}>
-            <SofaTabSwitcher
-                tabs={[
-                    { id: "details", label: t("assistant.detailsTab") },
-                    { id: "bot", label: t("assistant.botTab") },
-                ]}
-                value={tab}
-                onChange={(next) => setTab(next as RightTab)}
-                label={t("assistant.botTab")}
-                className="poph-inbox-right__tabs"
-            />
+        <aside
+            className="poph-inbox-panel"
+            data-mode={mode}
+            aria-label={t("conversation.rightTabDetails")}
+        >
+            <header className="poph-inbox-panel__head">
+                <SofaTabSwitcher
+                    tabs={[
+                        { id: "details", label: t("conversation.rightTabDetails") },
+                        { id: "assistant", label: t("assistant.headerTitle") },
+                    ]}
+                    value={tab}
+                    onChange={(next) => setTab(next as RightTab)}
+                    label={t("conversation.rightTabDetails")}
+                    className="poph-inbox-panel__tabs"
+                />
+                <div className="poph-inbox-panel__controls">
+                    <SofaButton
+                        variant="subtle"
+                        size="sm"
+                        className={`poph-inbox-panel__mode${advanced ? " poph-inbox-panel__mode--advanced" : ""}`}
+                        aria-pressed={advanced}
+                        aria-label={t("conversation.panelModeLabel")}
+                        onClick={toggleMode}
+                    >
+                        {advanced ? t("conversation.advancedHint") : t("conversation.essentialHint")}
+                    </SofaButton>
+                    {panel !== null && (
+                        <SofaIconButton
+                            size={28}
+                            label={t("conversation.collapsePanel")}
+                            onClick={panel.closePanel}
+                        >
+                            <IconClose size={16} aria-hidden="true" />
+                        </SofaIconButton>
+                    )}
+                </div>
+            </header>
+
             {tab === "details" ? (
-                <div className="poph-inbox-right__details">
-                    {name === "" ? (
-                        <p className="poph-inbox-right__empty">{t("assistant.detailsEmpty")}</p>
-                    ) : (
-                        <dl className="poph-inbox-right__facts">
-                            <div className="poph-inbox-right__fact">
-                                <dt>{t("assistant.detailsContact")}</dt>
-                                <dd>{name}</dd>
+                <div className="poph-inbox-panel__details">
+                    <section className="poph-inbox-panel__section">
+                        <h3 className="poph-inbox-panel__title">
+                            {t("conversation.sectionControl")}
+                        </h3>
+                        <div className="poph-inbox-panel__owner">
+                            <SofaAvatar
+                                name={name === "" ? "?" : name}
+                                size={28}
+                                identity={
+                                    kind === "ai"
+                                        ? "agents"
+                                        : kind === "human-you" || kind === "human-other"
+                                          ? "members"
+                                          : "clients"
+                                }
+                            />
+                            <div className="poph-inbox-panel__owner-texts">
+                                <span className="poph-inbox-panel__owner-label">
+                                    {t("conversation.ownerLabel")}
+                                </span>
+                                <span className="poph-inbox-panel__owner-value">{ownerLabel()}</span>
                             </div>
-                            <div className="poph-inbox-right__fact">
-                                <dt>{t("assistant.detailsChannel")}</dt>
-                                <dd>{channelLabel}</dd>
+                        </div>
+
+                        <label className="poph-inbox-panel__field">
+                            <span>{t("inbox.filterDepartment")}</span>
+                            <SofaSelect
+                                value={conversation.target_department_id ?? ""}
+                                disabled={busy || closed || !abilities.canTakeover}
+                                onChange={(event) => {
+                                    const next = event.target.value;
+                                    if (next !== (conversation.target_department_id ?? "")) {
+                                        onTransferDepartment(next);
+                                    }
+                                }}
+                            >
+                                <option value="">{t("inbox.allDepartments")}</option>
+                                {departments.map((department) => (
+                                    <option value={department.id} key={department.id}>
+                                        {department.name}
+                                    </option>
+                                ))}
+                            </SofaSelect>
+                        </label>
+
+                        <label className="poph-inbox-panel__field">
+                            <span>{t("conversation.assignResponsible")}</span>
+                            <SofaSelect
+                                value={assignee}
+                                disabled={
+                                    busy ||
+                                    closed ||
+                                    !(abilities.canAssignSelf || abilities.canAssignOthers)
+                                }
+                                onChange={(event) => {
+                                    const next = event.target.value;
+                                    if (next !== assignee) {
+                                        onAssign(next === "" ? null : next);
+                                    }
+                                }}
+                            >
+                                <option value="">{t("conversation.assignNone")}</option>
+                                {assigneeOptions.map((option) => (
+                                    <option value={option.value} key={option.value}>
+                                        {option.label}
+                                    </option>
+                                ))}
+                            </SofaSelect>
+                        </label>
+
+                        <div className="poph-inbox-panel__actions">
+                            {!closed && owner !== "human" && abilities.canTakeover && (
+                                <SofaButton
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={busy}
+                                    onClick={onTakeover}
+                                >
+                                    {t("conversation.panelTakeover")}
+                                </SofaButton>
+                            )}
+                            {owner === "human" && abilities.canHandback && (
+                                <SofaButton
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={busy}
+                                    onClick={onHandback}
+                                >
+                                    {t("conversation.panelHandback")}
+                                </SofaButton>
+                            )}
+                            {!closed && abilities.canClose && (
+                                <SofaButton
+                                    variant="subtle"
+                                    size="sm"
+                                    disabled={busy}
+                                    onClick={onClose}
+                                >
+                                    {t("conversation.panelClose")}
+                                </SofaButton>
+                            )}
+                            {closed && abilities.canReopen && (
+                                <SofaButton
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={busy}
+                                    onClick={onReopen}
+                                >
+                                    {t("conversation.panelReopen")}
+                                </SofaButton>
+                            )}
+                        </div>
+                    </section>
+
+                    <section className="poph-inbox-panel__section">
+                        <h3 className="poph-inbox-panel__title">
+                            {t("conversation.sectionContact")}
+                        </h3>
+                        <dl className="poph-inbox-panel__facts">
+                            <div className="poph-inbox-panel__fact">
+                                <dt>{t("conversation.contactPeer")}</dt>
+                                <dd>{peer === "" ? "—" : peer}</dd>
                             </div>
-                            <div className="poph-inbox-right__fact">
-                                <dt>{t("assistant.detailsDepartment")}</dt>
-                                <dd>{departmentName === "" ? t("inbox.allDepartments") : departmentName}</dd>
+                            <div className="poph-inbox-panel__fact">
+                                <dt>{t("conversation.contactChannel")}</dt>
+                                <dd>{channelLabel === "" ? conversation.channel : channelLabel}</dd>
                             </div>
-                            <div className="poph-inbox-right__fact">
-                                <dt>{t("assistant.detailsStatus")}</dt>
-                                <dd>{ownerLabel}</dd>
-                            </div>
-                            <div className="poph-inbox-right__fact">
-                                <dt>{t("assistant.detailsAssignee")}</dt>
-                                <dd>{conversation.assignee_id ?? t("inbox.unassigned")}</dd>
-                            </div>
-                            <div className="poph-inbox-right__fact">
-                                <dt>{t("assistant.detailsStarted")}</dt>
+                            <div className="poph-inbox-panel__fact">
+                                <dt>{t("conversation.contactStarted")}</dt>
                                 <dd>
                                     {formatDate(conversation.created_at)} ·{" "}
                                     {formatTime(conversation.created_at)}
                                 </dd>
                             </div>
-                            {conversation.summary !== null && conversation.summary !== "" && (
-                                <div className="poph-inbox-right__fact">
-                                    <dt>{t("assistant.detailsSummary")}</dt>
-                                    <dd>{conversation.summary}</dd>
-                                </div>
-                            )}
                         </dl>
+                    </section>
+
+                    <section className="poph-inbox-panel__section">
+                        <h3 className="poph-inbox-panel__title">
+                            {t("conversation.sectionContext")}
+                        </h3>
+                        {!hasSummary && attachments.length === 0 ? (
+                            <p className="poph-inbox-panel__empty">
+                                {t("conversation.contextEmpty")}
+                            </p>
+                        ) : (
+                            <>
+                                {hasSummary && (
+                                    <p className="poph-inbox-panel__summary">{summary}</p>
+                                )}
+                                {attachments.length === 0 ? (
+                                    <p className="poph-inbox-panel__empty">
+                                        {t("conversation.attachmentsEmpty")}
+                                    </p>
+                                ) : (
+                                    <ul className="poph-inbox-panel__files">
+                                        {attachments.map((attachment, index) => {
+                                            const url = attachmentUrl(
+                                                orgId,
+                                                conversation.id,
+                                                attachment,
+                                            );
+                                            const label =
+                                                attachment.name ?? t("conversation.attachmentName");
+                                            return (
+                                                <li
+                                                    className="poph-inbox-panel__file"
+                                                    key={`${attachment.id}-${index}`}
+                                                >
+                                                    {url === null ? (
+                                                        <span className="poph-inbox-panel__file-missing">
+                                                            {label} ·{" "}
+                                                            {t("conversation.attachmentMissing")}
+                                                        </span>
+                                                    ) : (
+                                                        <a
+                                                            className="poph-inbox-panel__file-link"
+                                                            href={url}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                        >
+                                                            {label}
+                                                        </a>
+                                                    )}
+                                                    {url !== null && (
+                                                        <a
+                                                            className="poph-inbox-panel__download"
+                                                            href={url}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                        >
+                                                            {t("conversation.downloadAttachment")}
+                                                        </a>
+                                                    )}
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                )}
+                            </>
+                        )}
+                    </section>
+
+                    {advanced && (
+                        <section className="poph-inbox-panel__section poph-inbox-panel__section--advanced">
+                            <h3 className="poph-inbox-panel__title">
+                                {t("conversation.sectionTechDelivery")}
+                            </h3>
+                            <dl className="poph-inbox-panel__facts">
+                                <div className="poph-inbox-panel__fact">
+                                    <dt>{t("conversation.techConversationId")}</dt>
+                                    <dd className="poph-inbox-panel__technical">
+                                        <code>{conversation.id}</code>
+                                        <SofaIconButton
+                                            size={24}
+                                            label={
+                                                copied
+                                                    ? t("conversation.copiedValue")
+                                                    : t("conversation.copyValue")
+                                            }
+                                            title={t("conversation.copyConversationId")}
+                                            onClick={() => void copyConversationId()}
+                                        >
+                                            <IconCopy size={13} aria-hidden="true" />
+                                        </SofaIconButton>
+                                    </dd>
+                                </div>
+                                <div className="poph-inbox-panel__fact">
+                                    <dt>{t("conversation.techChannelAdapter")}</dt>
+                                    <dd className="poph-inbox-panel__technical">
+                                        <code>{conversation.channel}</code>
+                                    </dd>
+                                </div>
+                                <div className="poph-inbox-panel__fact">
+                                    <dt>{t("conversation.techOutbox")}</dt>
+                                    <dd className="poph-inbox-panel__technical">
+                                        <code>{lastOutboxState ?? "—"}</code>
+                                        {lastOutboxState === null && (
+                                            <span className="poph-inbox-panel__note">
+                                                {t("conversation.techOutboxUnavailable")}
+                                            </span>
+                                        )}
+                                    </dd>
+                                </div>
+                                <div className="poph-inbox-panel__fact">
+                                    <dt>{t("conversation.techLastEventId")}</dt>
+                                    <dd className="poph-inbox-panel__technical">
+                                        <code>{lastEventId ?? "—"}</code>
+                                    </dd>
+                                </div>
+                            </dl>
+                        </section>
                     )}
                 </div>
             ) : (
-                <div className="poph-inbox-right__bot">
+                <div className="poph-inbox-panel__assistant">
                     <AssistantPanel
                         orgId={orgId}
                         variant="inbox"

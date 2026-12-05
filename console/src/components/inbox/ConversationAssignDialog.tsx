@@ -5,7 +5,7 @@ import type { InboxConversation } from "../../api/inbox";
 import { useI18n } from "../../i18n";
 import type { ConversationAbilities } from "./conversationData";
 
-type MembersPage = {
+export type MembersPage = {
     items: Array<{ department_id: string; actor_ids: string[] }>;
     next_cursor: string | null;
 };

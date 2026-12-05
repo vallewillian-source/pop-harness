@@ -196,6 +196,10 @@ function install(options: ServerOptions = {}) {
         })
         .respond("GET", "/departments", { status: 200, body: DEPARTMENTS })
         .respond("GET", "/members", { status: 200, body: MEMBERS })
+        .respond("GET", "/assistant/threads?limit=50", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
         .respond("GET", "/events", { status: 200, stream: openStream() })
         .respond("GET", `/conversations/${CONVERSATION}`, {
             status: options.showStatus ?? 200,
@@ -220,6 +224,7 @@ function build() {
 
 beforeEach(() => {
     currentCanWrite = true;
+    window.localStorage.clear();
     currentSession = {
         token: "poph_teste",
         scope: "org",
@@ -360,6 +365,64 @@ describe("conversation view", () => {
         await waitFor(() => {
             expect(server.callsFor("POST", `/conversations/${CONVERSATION}/read`)).toHaveLength(1);
         });
+    });
+
+    it("transfers the department and assigns from the details panel", async () => {
+        const user = userEvent.setup();
+        const server = install({
+            conversation: conversation({ target_department_id: null, assignee_id: "actor_1" }),
+        });
+        build();
+
+        const department = await screen.findByLabelText("Department");
+        await user.selectOptions(department, "dep_1");
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/conversations/${CONVERSATION}/transfer`)).toHaveLength(1);
+        });
+        expect(server.callsFor("POST", `/conversations/${CONVERSATION}/transfer`)[0]?.body).toEqual({
+            department_id: "dep_1",
+            reason: "Department changed from the details panel",
+        });
+
+        const assignee = screen.getByLabelText("Responsible");
+        await screen.findByRole("option", { name: "user_2" });
+        await user.selectOptions(assignee, "user_2");
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/conversations/${CONVERSATION}/assign`)).toHaveLength(1);
+        });
+        expect(server.callsFor("POST", `/conversations/${CONVERSATION}/assign`)[0]?.body).toEqual({
+            actor_id: "user_2",
+        });
+    });
+
+    it("closes from the details panel after the confirmation", async () => {
+        const user = userEvent.setup();
+        const server = install();
+        build();
+
+        await user.click(await screen.findByRole("button", { name: "End conversation" }));
+        const dialog = await screen.findByRole("dialog");
+        expect(within(dialog).getByText("Close conversation")).toBeInTheDocument();
+        await user.click(within(dialog).getByRole("button", { name: "Close" }));
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/conversations/${CONVERSATION}/close`)).toHaveLength(1);
+        });
+    });
+
+    it("switches to the assistant tab without losing the conversation", async () => {
+        const user = userEvent.setup();
+        install();
+        build();
+
+        expect(await screen.findByRole("heading", { level: 1, name: "Ana Paula" })).toBeInTheDocument();
+        await user.click(screen.getByRole("tab", { name: "POP Bot" }));
+
+        expect(await screen.findByText("Start a conversation")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 1, name: "Ana Paula" })).toBeInTheDocument();
+        expect(screen.queryByText("CONTROL & TRANSFER")).toBeNull();
+
+        await user.click(screen.getByRole("tab", { name: "Details" }));
+        expect(screen.getByText("CONTROL & TRANSFER")).toBeInTheDocument();
     });
 
     it("shows the agent reply in streaming while the turn runs", async () => {
