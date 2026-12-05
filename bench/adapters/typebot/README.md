@@ -59,6 +59,11 @@ bound on the host, so the tools call `http://bench-mock:18779/tools/<name>` thro
 network; the host port exists for inspection only. The builder allows `bench-mock` through
 `SSRF_ALLOWED_HOSTS`.
 
+The service runs `bench/mock-api/server.py` unchanged with `--call-log /state/call-log.jsonl`;
+the file is mounted from `.state/mock/call-log.jsonl`. Each received call adds one JSON line
+with the tool, the arguments, the idempotency key and the instant. `run_case.py` reads this
+shared log for the turn window, so the call source is the same for every harness.
+
 Reserved ports that this stack does not use: `5432`, `6379`, `8080`, `8081`, `8008`, `8045`,
 `8096` to `8107`, `9000`, `18491`, `18777`, `18778`, `18779`, `18790`.
 
@@ -149,7 +154,7 @@ alone.
 | `internal_ms` | `null`; there is no separate internal timing |
 | `jev` | `null`; Typebot has no gate layer |
 | `tools_offered` | The six tools the bot enables for the model; the adapter records this bot-level set on every turn, not the tools called in the turn |
-| `tool_calls` | Calls logged by `bench-mock`, with name, arguments and HTTP success |
+| `tool_calls` | Calls in the shared `bench-mock` call log inside the turn window |
 | `model` | `deepseek-v4.1-flash` |
 | `ts` | UTC instant of the request |
 
@@ -159,7 +164,10 @@ was actually called. `tool_calls` is the observed subset. Typebot does not expos
 set per request, so the bot export is the source.
 
 If the `ChatSession` read is unavailable, the token counters stay at `0` and both files are
-still written. The mock calls come from the `bench-mock` container log for the turn window.
+still written. The mock calls come from the shared `--call-log` file for the turn window. The
+shared log records received calls and not the response status, so `ok` is true when the call
+reached the mock API; argument validation remains the server's, and an invalid call is logged
+as received.
 
 ## Bootstrap, and why there is SQL here
 
@@ -227,6 +235,6 @@ python3 -m unittest discover -s bench/adapters/typebot -v
 
 The tests use only the standard library plus the Node runtime that the stack already needs
 for the shim proof. They check the pinned Compose versions and port map, the six tool
-declarations against `bench/mock-api/tools.json`, the session header and the forced
-temperature in the outgoing body, the absence of a key or seed in the bot export, and that the
-exported records pass `bench/measure/schema.py`.
+declarations against `bench/mock-api/tools.json`, the shared call log mapping, the session
+header and the forced temperature in the outgoing body, the absence of a key or seed in the
+bot export, and that the exported records pass `bench/measure/schema.py`.

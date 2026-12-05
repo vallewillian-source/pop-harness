@@ -34,8 +34,8 @@ services:
       - "127.0.0.1:18779:18779"
     volumes:
       - ../../mock-api:/mock:ro
-      - ./mock_logger.py:/mock_logger.py:ro
-    command: ["python", "/mock_logger.py", "--host", "0.0.0.0", "--port", "18779"]
+      - ./.state/mock:/state
+    command: ["python", "/mock/server.py", "--host", "0.0.0.0", "--port", "18779", "--call-log", "/state/call-log.jsonl"]
 
   typebot-db:
     image: postgres:16.16-alpine

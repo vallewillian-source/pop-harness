@@ -50,6 +50,7 @@ TOOL_NAMES = (
     "transfer_to_department",
 )
 COMPOSE_FILE = ADAPTER_DIR / "docker-compose.yml"
+CALL_LOG = ADAPTER_DIR / ".state" / "mock" / "call-log.jsonl"
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
@@ -128,32 +129,41 @@ def ensure_mock_api():
     raise AdapterError("bench-mock did not become healthy")
 
 
-def read_calls(since_epoch):
-    command = [
-        "docker",
-        "compose",
-        "-f",
-        str(COMPOSE_FILE),
-        "logs",
-        "--no-log-prefix",
-        "--since",
-        str(int(since_epoch)),
-        "bench-mock",
-    ]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        raise AdapterError(f"cannot read bench-mock logs: {result.stderr.strip()[:1000]}")
+def read_call_log():
+    if not CALL_LOG.exists():
+        return []
+    records = []
+    with CALL_LOG.open(encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(record, dict) and record.get("tool"):
+                records.append(record)
+    return records
+
+
+def calls_in_window(records, start_epoch, end_epoch):
     calls = []
-    for line in result.stdout.splitlines():
-        line = line.strip()
-        if not line.startswith("{"):
-            continue
+    for record in records:
         try:
-            call = json.loads(line)
-        except json.JSONDecodeError:
+            when = datetime.fromisoformat(str(record["ts"]).replace("Z", "+00:00")).timestamp()
+        except (KeyError, TypeError, ValueError):
             continue
-        if isinstance(call, dict) and call.get("name"):
-            calls.append(call)
+        if not start_epoch - 1 <= when <= end_epoch + 1:
+            continue
+        arguments = record.get("arguments")
+        calls.append(
+            {
+                "name": record["tool"],
+                "args": arguments if isinstance(arguments, dict) else {},
+                "ok": True,
+            }
+        )
     return calls
 
 
@@ -316,7 +326,7 @@ def run(case_id, out_dir):
     ]
     if not replies:
         raise AdapterError(f"the bot sent no text message: {response}")
-    calls = [call for call in read_calls(started_at) if started_at - 1 <= call.get("started", 0) <= finished_at + 1]
+    calls = calls_in_window(read_call_log(), started_at, finished_at)
     prompt_tokens, completion_tokens = read_usage(session_id)
     turns, conversation = build_records(
         case,
