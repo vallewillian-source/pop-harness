@@ -52,6 +52,7 @@ class ExportTest(unittest.TestCase):
         user, reply = self.turns
         self.assertEqual(user["role"], "user")
         self.assertEqual(user["wall_ms"], 0)
+        self.assertEqual(user["tools_offered"], list(run_case.TOOL_NAMES))
         self.assertEqual(reply["role"], "assistant")
         self.assertEqual(reply["wall_ms"], 1234)
         self.assertEqual(reply["input_tokens"], 420)

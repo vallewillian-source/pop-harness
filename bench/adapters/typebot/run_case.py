@@ -248,7 +248,7 @@ def build_records(case, replies, wall_ms, calls, case_started_at, prompt_tokens=
             "output_tokens": 0,
             "reasoning_tokens": 0,
             "cache_read_tokens": 0,
-            "tools_offered": [],
+            "tools_offered": offered,
             "tool_calls": [],
             "jev": None,
             "model": MODEL,

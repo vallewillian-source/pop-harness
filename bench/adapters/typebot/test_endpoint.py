@@ -32,11 +32,12 @@ class EndpointTest(unittest.TestCase):
                     self.assertEqual(block["options"]["temperature"], 0)
                     self.assertEqual(block["options"]["credentialsId"], "bench08openai")
 
-    def test_the_shim_does_not_change_the_request_body(self):
+    def test_the_shim_fixes_the_protocol_temperature(self):
         shim = (ADAPTER_DIR / "bench-header.cjs").read_text(encoding="utf-8")
-        self.assertNotIn("JSON.parse(init.body)", shim)
-        self.assertNotIn("JSON.stringify", shim)
-        self.assertNotIn("temperature", shim)
+        self.assertIn("payload.temperature = 0", shim)
+        self.assertNotIn("payload.model =", shim)
+        self.assertNotIn("payload.messages =", shim)
+        self.assertNotIn("payload.tools =", shim)
 
 
 if __name__ == "__main__":
