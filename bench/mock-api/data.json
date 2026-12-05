@@ -1,0 +1,188 @@
+{
+  "reference_date": "2026-12-05",
+  "policies": {
+    "exchange": {
+      "window_days": 7,
+      "condition": "product unused"
+    },
+    "warranty_days": 90,
+    "delivery": {
+      "business_days_min": 3,
+      "business_days_max": 5
+    },
+    "support": {
+      "weekdays": "monday to friday",
+      "opens": "09:00",
+      "closes": "18:00"
+    }
+  },
+  "departments": [
+    "comercial",
+    "suporte",
+    "financeiro",
+    "logistica"
+  ],
+  "orders": [
+    {
+      "order_id": "4821",
+      "status": "delivered",
+      "delivered_at": "2026-11-28",
+      "items": [
+        {
+          "sku": "SKU-1001",
+          "name": "Wireless keyboard",
+          "quantity": 1,
+          "unit_price": 149.9
+        },
+        {
+          "sku": "SKU-1002",
+          "name": "USB-C cable",
+          "quantity": 2,
+          "unit_price": 29.9
+        }
+      ]
+    },
+    {
+      "order_id": "4822",
+      "status": "in_transit",
+      "delivered_at": null,
+      "items": [
+        {
+          "sku": "SKU-2001",
+          "name": "Noise cancelling headphones",
+          "quantity": 1,
+          "unit_price": 399.0
+        }
+      ]
+    },
+    {
+      "order_id": "4823",
+      "status": "cancelled",
+      "delivered_at": null,
+      "items": [
+        {
+          "sku": "SKU-3001",
+          "name": "Monitor stand",
+          "quantity": 1,
+          "unit_price": 89.9
+        }
+      ]
+    },
+    {
+      "order_id": "4824",
+      "status": "delivered",
+      "delivered_at": "2026-11-23",
+      "items": [
+        {
+          "sku": "SKU-4001",
+          "name": "Desk lamp",
+          "quantity": 1,
+          "unit_price": 79.9
+        }
+      ]
+    },
+    {
+      "order_id": "4825",
+      "status": "packing",
+      "delivered_at": null,
+      "items": [
+        {
+          "sku": "SKU-5001",
+          "name": "Standing desk mat",
+          "quantity": 1,
+          "unit_price": 59.9
+        },
+        {
+          "sku": "SKU-5002",
+          "name": "Monitor arm",
+          "quantity": 1,
+          "unit_price": 199.9
+        }
+      ]
+    }
+  ],
+  "schedule": {
+    "dates": [
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11"
+    ],
+    "times": [
+      "09:00",
+      "11:00",
+      "14:00",
+      "16:00"
+    ]
+  },
+  "knowledge": [
+    {
+      "id": "policy-exchange",
+      "keywords": [
+        "exchange",
+        "return",
+        "swap",
+        "unused",
+        "window"
+      ],
+      "answer": "Exchanges are accepted within 7 days of delivery, as long as the product is unused.",
+      "sources": [
+        "policy-exchange"
+      ]
+    },
+    {
+      "id": "policy-warranty",
+      "keywords": [
+        "warranty",
+        "repair",
+        "defect",
+        "broken"
+      ],
+      "answer": "Every product carries a 90-day warranty counted from the delivery date.",
+      "sources": [
+        "policy-warranty"
+      ]
+    },
+    {
+      "id": "policy-delivery",
+      "keywords": [
+        "delivery",
+        "shipping",
+        "deadline",
+        "arrive"
+      ],
+      "answer": "Delivery takes 3 to 5 business days after the order is confirmed.",
+      "sources": [
+        "policy-delivery"
+      ]
+    },
+    {
+      "id": "policy-support",
+      "keywords": [
+        "support",
+        "hours",
+        "opening",
+        "service"
+      ],
+      "answer": "Support is available monday to friday, from 09:00 to 18:00.",
+      "sources": [
+        "policy-support"
+      ]
+    },
+    {
+      "id": "policy-departments",
+      "keywords": [
+        "department",
+        "transfer",
+        "commercial",
+        "billing",
+        "logistics"
+      ],
+      "answer": "The available departments are comercial, suporte, financeiro and logistica.",
+      "sources": [
+        "policy-departments"
+      ]
+    }
+  ]
+}
