@@ -27,12 +27,6 @@
     }
 }
 
-@media (max-width: 1100px) {
-    .poph-inbox-panel {
-        display: none;
-    }
-}
-
 .poph-inbox-panel__head {
     display: flex;
     flex: none;
