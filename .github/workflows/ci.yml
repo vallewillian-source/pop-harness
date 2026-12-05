@@ -82,10 +82,31 @@ jobs:
           shared-key: rust
           cache-on-failure: true
       - name: Tests (shard ${{ matrix.shard }} of 4)
-        run: cargo nextest run --workspace --locked --partition count:${{ matrix.shard }}/4
+        run: >-
+          cargo nextest run --workspace --locked
+          -E 'not test(=org_isolation_generated_from_openapi)'
+          --partition count:${{ matrix.shard }}/4
       - name: Doc tests
         if: matrix.shard == 1
         run: cargo test --workspace --locked --doc
+
+  slow:
+    name: Slow API sweep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+          cache-on-failure: true
+      - name: Org isolation over every published operation
+        run: cargo nextest run --workspace --locked -E 'test(=org_isolation_generated_from_openapi)'
 
   console:
     name: Console
