@@ -102,38 +102,42 @@ properties and required flags.
 In the sample run the model called `search_knowledge` and answered from its result, so the
 native call path is exercised end to end, not just declared.
 
-## The session header: a transport shim, not a substitute
+## The runtime shim: session header and temperature
 
 The benchmark endpoint rejects a request without an `x-opencode-session` header
 (`MissingSessionID`). Typebot's OpenAI credential has only `apiKey` and `baseUrl`
 (`packages/forge/blocks/openai/src/auth.ts`), and the block has no option for a custom header.
 This is the same transport problem the POP Harness adapter solves with a local relay.
 
-Here the shim is a preload module, `bench-header.cjs`, mounted into the builder and loaded by
-`builder-entrypoint.sh` (a copy of the image entrypoint that keeps
-`--no-node-snapshot` and adds `--require /app/bench-header.cjs`). It wraps `fetch` and adds
-`x-opencode-session: bench-08` and the user agent `bench08-typebot/1.0` only for requests to
-`https://opencode.ai/`. It changes no URL, no body, no model, no temperature and no tool
-schema; the credential still names the fixed base URL. The header is required just to run the
-case, not a substitute for the endpoint or for function calling.
+Typebot also does not send temperature 0 natively: the block stores `temperature: 0`, but the
+bundled AI SDK treats `deepseek-v4.1-flash` as a reasoning model and logs `The "temperature"
+setting is not supported by this model - temperature is not supported for reasoning models`,
+so the setting never reaches the provider. The benchmark protocol fixes temperature 0 for
+every harness, and the shim sets it in the request body to keep that common setting; without
+it Typebot would run at the provider default and the comparison would measure the platform
+SDK instead of the harness.
+
+The shim is a preload module, `bench-header.cjs`, mounted into the builder and loaded by
+`builder-entrypoint.sh` (a copy of the image entrypoint that keeps `--no-node-snapshot` and
+adds `--require /app/bench-header.cjs`). For requests to `https://opencode.ai/` it adds
+`x-opencode-session: bench-08` and the user agent `bench08-typebot/1.0`, and it replaces
+`temperature` with `0` in a JSON object body. It changes no URL, model, message list or tool
+schema; the credential still names the fixed base URL. The header and the temperature are
+required just to run the case, not a substitute for the endpoint or for function calling.
 
 The shim is in `bench-header.cjs`, and the entrypoint copies are `builder-entrypoint.sh` and
-`viewer-entrypoint.sh`. Both are mounted read-only by `docker-compose.yml`.
+`viewer-entrypoint.sh`. Both are mounted read-only by `docker-compose.yml`. `test_shim.py`
+runs the module with a recording fetch and asserts the upstream body carries
+`temperature: 0` with the model, messages and tools untouched, while a mock-API call is left
+alone.
 
-## Temperature and seed
+## Seed
 
-**Seed: Typebot does not accept a seed, and the adapter does not send one.** The
+**Typebot does not accept a seed, and the adapter does not send one.** The
 `Create chat completion` options are `model`, `messages`, `tools`, `temperature` and
 `responseMapping` (`packages/ai/src/parseChatCompletionOptions.ts`); there is no seed field,
 `runChatCompletion.ts` does not pass one to `generateText`, and `run_case.py` exposes
 `SEED_SUPPORTED = False`. The methodology must record Typebot as a no-seed platform.
-
-**Temperature: configured as 0, but the AI SDK drops it.** The block stores `temperature: 0`,
-and that is what the export shows. At run time the bundled AI SDK treats `deepseek-v4.1-flash`
-as a reasoning model and logs `The "temperature" setting is not supported by this model -
-temperature is not supported for reasoning models`, so the provider request carries no
-temperature. This is a platform behaviour, not a configuration choice; it belongs in the
-methodology next to the seed column.
 
 ## What the platform does not expose
 
@@ -144,10 +148,15 @@ methodology next to the seed column.
 | `reasoning_tokens`, `cache_read_tokens` | `0`; the block does not save them and the schema requires an integer |
 | `internal_ms` | `null`; there is no separate internal timing |
 | `jev` | `null`; Typebot has no gate layer |
-| `tools_offered` | The six names from the bot export |
+| `tools_offered` | The six tools the bot enables for the model; the adapter records this bot-level set on every turn, not the tools called in the turn |
 | `tool_calls` | Calls logged by `bench-mock`, with name, arguments and HTTP success |
 | `model` | `deepseek-v4.1-flash` |
 | `ts` | UTC instant of the request |
+
+`tools_offered` follows the coordinator's definition: it is the set the platform makes
+available to the model at the agent level (the six tools enabled in the bot), not the set that
+was actually called. `tool_calls` is the observed subset. Typebot does not expose the offered
+set per request, so the bot export is the source.
 
 If the `ChatSession` read is unavailable, the token counters stay at `0` and both files are
 still written. The mock calls come from the `bench-mock` container log for the turn window.
@@ -216,7 +225,8 @@ knowledge base, through one native `search_knowledge` call.
 python3 -m unittest discover -s bench/adapters/typebot -v
 ```
 
-The tests use only the standard library. They check the pinned Compose versions and port map,
-the six tool declarations against `bench/mock-api/tools.json`, the runtime header shim, the
-absence of a key or seed in the bot export, and that the exported records pass
-`bench/measure/schema.py`.
+The tests use only the standard library plus the Node runtime that the stack already needs
+for the shim proof. They check the pinned Compose versions and port map, the six tool
+declarations against `bench/mock-api/tools.json`, the session header and the forced
+temperature in the outgoing body, the absence of a key or seed in the bot export, and that the
+exported records pass `bench/measure/schema.py`.
