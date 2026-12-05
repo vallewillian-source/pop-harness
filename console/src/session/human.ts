@@ -197,7 +197,7 @@ export async function reauthenticateHuman(
 
 export function reauthAuthTime(value: string): number | null {
     const parsed = Date.parse(value);
-    if (Number.isNaN(parsed)) return null;
+    if (!Number.isFinite(parsed)) return null;
     return Math.floor(parsed / 1000);
 }
 

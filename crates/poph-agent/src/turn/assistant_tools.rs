@@ -12,6 +12,8 @@ pub const REASON_FORBIDDEN: &str = "forbidden";
 pub const DEFAULT_LIMIT: u32 = 10;
 pub const MAX_LIMIT: u32 = 20;
 pub const LIMIT_SEARCH: usize = 200;
+pub const MAX_RESOURCES: usize = 10;
+pub const MAX_RESOURCE_FIELD: usize = 80;
 
 pub const RESOURCES: [&str; 9] = [
     "conversations",
@@ -38,6 +40,64 @@ impl Caller {
             actor: actor.into(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceRow {
+    pub kind: String,
+    pub reference: String,
+    pub title: String,
+    pub subtitle: String,
+}
+
+impl ResourceRow {
+    fn card(
+        kind: &str,
+        reference: impl Into<String>,
+        title: impl Into<String>,
+        subtitle: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: kind.to_owned(),
+            reference: reference.into(),
+            title: clipped(title.into()),
+            subtitle: clipped(subtitle.into()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryResult {
+    pub text: String,
+    pub resources: Vec<ResourceRow>,
+}
+
+#[derive(Debug, Clone)]
+struct Row {
+    line: String,
+    resource: ResourceRow,
+}
+
+impl Row {
+    fn card(line: impl Into<String>, resource: ResourceRow) -> Self {
+        Self {
+            line: line.into(),
+            resource,
+        }
+    }
+}
+
+fn clipped(text: String) -> String {
+    text.chars().take(MAX_RESOURCE_FIELD).collect()
+}
+
+fn caption(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,6 +273,15 @@ pub fn run(
     caller: &Caller,
     arguments: &Value,
 ) -> Result<String, ToolError> {
+    run_with_resources(store, org, caller, arguments).map(|result| result.text)
+}
+
+pub fn run_with_resources(
+    store: &Store,
+    org: OrgId,
+    caller: &Caller,
+    arguments: &Value,
+) -> Result<QueryResult, ToolError> {
     let parsed: Arguments = serde_json::from_value(arguments.clone())
         .map_err(|error| ToolError::invalid(format!("invalid `query` arguments: {error}")))?;
     let resource = Resource::parse(&parsed.resource)?;
@@ -230,7 +299,7 @@ pub fn run(
         )));
     }
     check_filter(resource, &filter)?;
-    Ok(render(store, org, caller, resource, &filter, limit)?)
+    render(store, org, caller, resource, &filter, limit).map_err(ToolError::from)
 }
 
 fn rank(level: AuthLevel) -> u8 {
@@ -297,7 +366,7 @@ fn render(
     resource: Resource,
     filter: &Filter,
     limit: u32,
-) -> Result<String, String> {
+) -> Result<QueryResult, String> {
     let (rows, total) = match resource {
         Resource::Conversations | Resource::Queue => {
             conversations(store, org, caller, resource, filter, limit)?
@@ -311,13 +380,25 @@ fn render(
         Resource::Usage => usage(store, org, filter, limit)?,
     };
     if rows.is_empty() {
-        return Ok(format!("no rows for {}", resource.as_text()));
+        return Ok(QueryResult {
+            text: format!("no rows for {}", resource.as_text()),
+            resources: Vec::new(),
+        });
     }
-    let mut lines = rows;
+    let mut lines = Vec::with_capacity(rows.len() + 1);
+    let mut resources = Vec::new();
+    for row in rows {
+        lines.push(row.line);
+        resources.push(row.resource);
+    }
     if total > u64::try_from(lines.len()).unwrap_or(u64::MAX) {
         lines.push(format!("total={total}"));
     }
-    Ok(lines.join("\n"))
+    resources.truncate(MAX_RESOURCES);
+    Ok(QueryResult {
+        text: lines.join("\n"),
+        resources,
+    })
 }
 
 fn conversations(
@@ -327,7 +408,7 @@ fn conversations(
     resource: Resource,
     filter: &Filter,
     limit: u32,
-) -> Result<(Vec<String>, u64), String> {
+) -> Result<(Vec<Row>, u64), String> {
     let status = match filter.status.as_deref() {
         None => None,
         Some("open") => Some(poph_store::ConversationStatus::Open),
@@ -371,16 +452,44 @@ fn conversations(
         .assignments(org, &ids)
         .map_err(|error| format!("could not query conversation assignments: {error}"))?;
     let now = store.now();
-    let lines = rows
+    let rows = rows
         .iter()
         .map(|conversation| {
             let assignee = assignments
                 .get(&conversation.id)
                 .and_then(|assignment| assignment.assignee_id.as_deref());
-            conversation_line(conversation, assignee, &caller.actor, now)
+            let department = conversation
+                .target_department
+                .map(|id| format!("d:{}", short_id(&id.to_string(), 8)))
+                .unwrap_or_default();
+            let assignee_text = match assignee {
+                Some(actor) if actor == caller.actor => "me".to_owned(),
+                Some(actor) => format!("asg:{}", short_actor(actor)),
+                None => String::new(),
+            };
+            Row::card(
+                conversation_line(conversation, assignee, &caller.actor, now),
+                ResourceRow::card(
+                    "conversation",
+                    conversation.id.to_string(),
+                    conversation_name(conversation),
+                    caption(&[
+                        conversation.status.as_text(),
+                        &conversation.channel,
+                        &department,
+                        &assignee_text,
+                        &age(
+                            now,
+                            conversation
+                                .last_message_at
+                                .unwrap_or(conversation.updated_at),
+                        ),
+                    ]),
+                ),
+            )
         })
         .collect();
-    Ok((lines, total))
+    Ok((rows, total))
 }
 
 fn visibility_of(
@@ -406,30 +515,42 @@ fn assistants(
     org: OrgId,
     filter: &Filter,
     limit: u32,
-) -> Result<(Vec<String>, u64), String> {
+) -> Result<(Vec<Row>, u64), String> {
     let status = status_of(filter.status.as_deref())?;
     let (rows, total) = store
         .agents()
         .list_customer_query(org, search_of(filter), status, limit)
         .map_err(|error| format!("could not query assistants: {error}"))?;
-    let lines = rows
+    let rows = rows
         .iter()
         .map(|agent| {
             let department = agent
                 .default_department
                 .map(|id| format!(" d:{}", short_id(&id.to_string(), 4)))
                 .unwrap_or_default();
-            format!(
-                "agent:{} {} {}{} {}",
-                agent.id,
-                agent.status.as_text(),
-                agent.model,
-                department,
-                quote(&agent.name, 20)
+            let department_ref = agent
+                .default_department
+                .map(|id| format!("d:{}", short_id(&id.to_string(), 8)))
+                .unwrap_or_default();
+            Row::card(
+                format!(
+                    "agent:{} {} {}{} {}",
+                    agent.id,
+                    agent.status.as_text(),
+                    agent.model,
+                    department,
+                    quote(&agent.name, 20)
+                ),
+                ResourceRow::card(
+                    "agent",
+                    agent.id.to_string(),
+                    agent.name.clone(),
+                    caption(&[agent.status.as_text(), &agent.model, &department_ref]),
+                ),
             )
         })
         .collect();
-    Ok((lines, total))
+    Ok((rows, total))
 }
 
 fn knowledge(
@@ -437,25 +558,33 @@ fn knowledge(
     org: OrgId,
     filter: &Filter,
     limit: u32,
-) -> Result<(Vec<String>, u64), String> {
+) -> Result<(Vec<Row>, u64), String> {
     let status = status_of(filter.status.as_deref())?;
     let (rows, total) = store
         .knowledge()
         .list_groups_query(org, search_of(filter), status, limit)
         .map_err(|error| format!("could not query knowledge: {error}"))?;
-    let lines = rows
+    let rows = rows
         .iter()
         .map(|group| {
-            format!(
-                "kb:{} {} {} {}",
-                group.id,
-                group.status.as_text(),
-                quote(&group.name, 20),
-                quote(&group.description, 16)
+            Row::card(
+                format!(
+                    "kb:{} {} {} {}",
+                    group.id,
+                    group.status.as_text(),
+                    quote(&group.name, 20),
+                    quote(&group.description, 16)
+                ),
+                ResourceRow::card(
+                    "knowledge",
+                    group.id.to_string(),
+                    group.name.clone(),
+                    caption(&[group.status.as_text(), &group.description]),
+                ),
             )
         })
         .collect();
-    Ok((lines, total))
+    Ok((rows, total))
 }
 
 fn products(
@@ -463,13 +592,13 @@ fn products(
     org: OrgId,
     filter: &Filter,
     limit: u32,
-) -> Result<(Vec<String>, u64), String> {
+) -> Result<(Vec<Row>, u64), String> {
     let status = status_of(filter.status.as_deref())?;
     let (rows, total) = store
         .products()
         .list_query(org, search_of(filter), status, limit)
         .map_err(|error| format!("could not query products: {error}"))?;
-    let lines = rows
+    let rows = rows
         .iter()
         .map(|product| {
             let price = if product.price_text.trim().is_empty() {
@@ -477,16 +606,29 @@ fn products(
             } else {
                 product.price_text.replace(' ', "_")
             };
-            format!(
-                "product:{} {} {} {}",
-                product.id,
-                product.status.as_text(),
-                price,
-                quote(&product.name, 18)
+            let price_text = if product.price_text.trim().is_empty() {
+                format!("{}c", product.price_cents)
+            } else {
+                product.price_text.clone()
+            };
+            Row::card(
+                format!(
+                    "product:{} {} {} {}",
+                    product.id,
+                    product.status.as_text(),
+                    price,
+                    quote(&product.name, 18)
+                ),
+                ResourceRow::card(
+                    "product",
+                    product.id.to_string(),
+                    product.name.clone(),
+                    caption(&[product.status.as_text(), &price_text]),
+                ),
             )
         })
         .collect();
-    Ok((lines, total))
+    Ok((rows, total))
 }
 
 fn departments(
@@ -494,25 +636,33 @@ fn departments(
     org: OrgId,
     filter: &Filter,
     limit: u32,
-) -> Result<(Vec<String>, u64), String> {
+) -> Result<(Vec<Row>, u64), String> {
     let status = status_of(filter.status.as_deref())?;
     let (rows, total) = store
         .departments()
         .list_query(org, search_of(filter), status, limit)
         .map_err(|error| format!("could not query departments: {error}"))?;
-    let lines = rows
+    let rows = rows
         .iter()
         .map(|department| {
-            format!(
-                "dept:{} {} {} {}",
-                department.id,
-                department.status.as_text(),
-                quote(&department.name, 20),
-                quote(&department.description, 16)
+            Row::card(
+                format!(
+                    "dept:{} {} {} {}",
+                    department.id,
+                    department.status.as_text(),
+                    quote(&department.name, 20),
+                    quote(&department.description, 16)
+                ),
+                ResourceRow::card(
+                    "department",
+                    department.id.to_string(),
+                    department.name.clone(),
+                    caption(&[department.status.as_text(), &department.description]),
+                ),
             )
         })
         .collect();
-    Ok((lines, total))
+    Ok((rows, total))
 }
 
 fn members(
@@ -520,23 +670,31 @@ fn members(
     org: OrgId,
     filter: &Filter,
     limit: u32,
-) -> Result<(Vec<String>, u64), String> {
+) -> Result<(Vec<Row>, u64), String> {
     let (rows, total) = store
         .department_memberships()
         .list_query(org, search_of(filter), limit)
         .map_err(|error| format!("could not query members: {error}"))?;
-    let lines = rows
+    let rows = rows
         .iter()
         .map(|(department, name, actor)| {
-            format!(
-                "member:{} d:{} {}",
-                actor,
-                short_id(&department.to_string(), 4),
-                quote(name, 20)
+            Row::card(
+                format!(
+                    "member:{} d:{} {}",
+                    actor,
+                    short_id(&department.to_string(), 4),
+                    quote(name, 20)
+                ),
+                ResourceRow::card(
+                    "member",
+                    actor.clone(),
+                    name.clone(),
+                    caption(&[&format!("d:{}", short_id(&department.to_string(), 8))]),
+                ),
             )
         })
         .collect();
-    Ok((lines, total))
+    Ok((rows, total))
 }
 
 fn cases(
@@ -544,7 +702,7 @@ fn cases(
     org: OrgId,
     filter: &Filter,
     limit: u32,
-) -> Result<(Vec<String>, u64), String> {
+) -> Result<(Vec<Row>, u64), String> {
     let status = match filter.status.as_deref() {
         None => None,
         Some("open") => Some(RecordStatus::Open),
@@ -560,21 +718,40 @@ fn cases(
         .list_query(org, &record_filter, search_of(filter), limit)
         .map_err(|error| format!("could not query cases: {error}"))?;
     let now = store.now();
-    let lines = rows
+    let rows = rows
         .iter()
         .map(|case| {
-            format!(
-                "case:{} {} {} a:{} {} {}",
-                case.id,
-                case.status.as_text(),
-                channel_short(&case.channel),
-                short_id(&case.agent_id.to_string(), 8),
-                quote(case.external_peer.as_deref().unwrap_or("-"), 12),
-                age(now, case.opened_at)
+            let customer = case
+                .external_peer
+                .as_deref()
+                .filter(|peer| !peer.trim().is_empty())
+                .unwrap_or("-");
+            let opened = age(now, case.opened_at);
+            let title = if customer == "-" {
+                format!("case {}", short_id(&case.id.to_string(), 8))
+            } else {
+                customer.to_owned()
+            };
+            Row::card(
+                format!(
+                    "case:{} {} {} a:{} {} {}",
+                    case.id,
+                    case.status.as_text(),
+                    channel_short(&case.channel),
+                    short_id(&case.agent_id.to_string(), 8),
+                    quote(customer, 12),
+                    opened
+                ),
+                ResourceRow::card(
+                    "case",
+                    case.id.to_string(),
+                    title,
+                    caption(&[case.status.as_text(), channel_short(&case.channel), &opened]),
+                ),
             )
         })
         .collect();
-    Ok((lines, total))
+    Ok((rows, total))
 }
 
 fn usage(
@@ -582,7 +759,7 @@ fn usage(
     org: OrgId,
     filter: &Filter,
     limit: u32,
-) -> Result<(Vec<String>, u64), String> {
+) -> Result<(Vec<Row>, u64), String> {
     let to = store.now();
     let from = to.saturating_sub(period_ms(filter.period.as_deref())?);
     let tokens = store
@@ -590,26 +767,57 @@ fn usage(
         .tokens(org, from, to)
         .map_err(|error| format!("could not query usage: {error}"))?;
     let mut rows = Vec::new();
-    rows.push(format!(
-        "usage:total turns={} in={} out={} cost={}",
-        tokens.turn_count,
-        tokens.total_input_tokens,
-        tokens.total_output_tokens,
-        tokens.total_cost_micros
+    rows.push(Row::card(
+        format!(
+            "usage:total turns={} in={} out={} cost={}",
+            tokens.turn_count,
+            tokens.total_input_tokens,
+            tokens.total_output_tokens,
+            tokens.total_cost_micros
+        ),
+        ResourceRow::card(
+            "usage",
+            "usage:total",
+            "Usage",
+            format!(
+                "turns={} in={} out={} cost={}",
+                tokens.turn_count,
+                tokens.total_input_tokens,
+                tokens.total_output_tokens,
+                tokens.total_cost_micros
+            ),
+        ),
     ));
     for day in &tokens.by_day {
-        rows.push(format!(
-            "usage:day:{} turns={} out={}",
-            day.date, day.turn_count, day.output_tokens
+        rows.push(Row::card(
+            format!(
+                "usage:day:{} turns={} out={}",
+                day.date, day.turn_count, day.output_tokens
+            ),
+            ResourceRow::card(
+                "usage",
+                format!("usage:day:{}", day.date),
+                format!("Usage {}", day.date),
+                format!("turns={} out={}", day.turn_count, day.output_tokens),
+            ),
         ));
     }
     for agent in &tokens.by_agent {
-        rows.push(format!(
-            "usage:agent:{} turns={} in={} out={}",
-            agent.agent_id.as_deref().unwrap_or("none"),
-            agent.turn_count,
-            agent.input_tokens,
-            agent.output_tokens
+        let agent_id = agent.agent_id.as_deref().unwrap_or("none");
+        rows.push(Row::card(
+            format!(
+                "usage:agent:{} turns={} in={} out={}",
+                agent_id, agent.turn_count, agent.input_tokens, agent.output_tokens
+            ),
+            ResourceRow::card(
+                "usage",
+                format!("usage:agent:{agent_id}"),
+                format!("Usage {agent_id}"),
+                format!(
+                    "turns={} in={} out={}",
+                    agent.turn_count, agent.input_tokens, agent.output_tokens
+                ),
+            ),
         ));
     }
     let total = u64::try_from(rows.len()).unwrap_or(u64::MAX);
@@ -657,6 +865,15 @@ fn status_of(text: Option<&str>) -> Result<Option<Status>, String> {
     }
 }
 
+fn conversation_name(conversation: &Conversation) -> &str {
+    conversation
+        .customer_name
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+        .or(conversation.external_peer.as_deref())
+        .unwrap_or("-")
+}
+
 fn conversation_line(
     conversation: &Conversation,
     assignee: Option<&str>,
@@ -672,12 +889,7 @@ fn conversation_line(
         Some(actor) => format!(" asg:{}", short_actor(actor)),
         None => String::new(),
     };
-    let name = conversation
-        .customer_name
-        .as_deref()
-        .filter(|name| !name.trim().is_empty())
-        .or(conversation.external_peer.as_deref())
-        .unwrap_or("-");
+    let name = conversation_name(conversation);
     let last = conversation
         .last_message_at
         .unwrap_or(conversation.updated_at);
