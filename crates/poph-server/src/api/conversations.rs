@@ -54,8 +54,10 @@ fn complements_of(
     agent_ids.dedup();
     let agents = e.store.agents().names(org, &agent_ids)?;
     let ids: Vec<ConversationId> = conversations.iter().map(|c| c.id).collect();
-    let assignments = e.store.conversations().assignments(org, &ids)?;
-    let last_messages = e.store.messages().last_by_conversation(org, &ids)?;
+    let (assignments, last_messages) = e
+        .store
+        .conversations()
+        .assignments_and_last_messages(org, &ids)?;
     let room = if e.store.matrix().state(org)?.linked {
         e.store.matrix().rooms_ready(org, &ids)?
     } else {
@@ -502,20 +504,22 @@ pub async fn list(
     let mut filter = query_filter(&q, &ident.actor_id())?;
     filter.visibility = visibility.restriction();
     let counted = counts_filter(&q, &filter);
-    let counts = e
-        .store
-        .conversations()
-        .counts(org, &counted, &ident.actor_id())?;
     let order = query_order(&q)?;
-    let (conversations, next_page) = match order {
+    let (conversations, counts, next_page) = match order {
         OrderConversations::Id => {
             let p = PageQuery {
                 limit: q.limit,
                 cursor: q.cursor.clone(),
             }
             .page()?;
-            let conversations = e.store.conversations().list_filter(org, &filter, p)?;
-            (conversations, Some(p))
+            let (conversations, counts) = e.store.conversations().list_filter_with_counts(
+                org,
+                &filter,
+                p,
+                &counted,
+                &ident.actor_id(),
+            )?;
+            (conversations, counts, Some(p))
         }
         OrderConversations::Recent => {
             if q.cursor.as_deref().is_some_and(|cursor| !cursor.is_empty()) {
@@ -527,8 +531,14 @@ pub async fn list(
             if !(1..=200).contains(&limit) {
                 return Err(ApiError::invalid("limit must be between 1 and 200"));
             }
-            let conversations = e.store.conversations().list_recents(org, &filter, limit)?;
-            (conversations, None)
+            let (conversations, counts) = e.store.conversations().list_recents_with_counts(
+                org,
+                &filter,
+                limit,
+                &counted,
+                &ident.actor_id(),
+            )?;
+            (conversations, counts, None)
         }
     };
     let complements = complements_of(&e, org, &conversations)?;

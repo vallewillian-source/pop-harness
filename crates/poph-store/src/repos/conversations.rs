@@ -119,6 +119,44 @@ impl Conversation {
 
 type ValueSql = rusqlite::types::Value;
 
+fn assignments_in(
+    conn: &rusqlite::Connection,
+    org: OrgId,
+    ids: &[ConversationId],
+) -> TransitionOutcome<HashMap<ConversationId, ConversationAssignment>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let text_org = org.to_string();
+    let values: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+    let placeholders = (2..=values.len() + 1)
+        .map(|position| format!("?{position}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "SELECT id, assignee_id, assigned_at FROM conversations
+          WHERE org_id = ?1 AND id IN ({placeholders})"
+    );
+    let mut parameters: Vec<rusqlite::types::Value> = vec![rusqlite::types::Value::Text(text_org)];
+    parameters.extend(values.into_iter().map(rusqlite::types::Value::Text));
+    let mut statement = conn.prepare(&sql)?;
+    let rows = statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
+        Ok((
+            column_id::<ConversationId>(row, 0)?,
+            ConversationAssignment {
+                assignee_id: row.get(1)?,
+                assigned_at: row.get(2)?,
+            },
+        ))
+    })?;
+    let mut assignments = HashMap::new();
+    for row in rows {
+        let (id, assignment) = row?;
+        assignments.insert(id, assignment);
+    }
+    Ok(assignments)
+}
+
 fn build_conditions(
     org: String,
     filter: &FilterConversations,
@@ -258,6 +296,71 @@ fn build_listing(
         values.len()
     );
     (sql, values)
+}
+
+fn counters_sql(org: String, filter: &FilterConversations, actor: &str) -> (String, Vec<ValueSql>) {
+    let mut counted = filter.clone();
+    counted.queue = false;
+    counted.unread_by = None;
+    let (conditions, mut values) = build_conditions(org, &counted, false);
+    values.push(ValueSql::Text(actor.to_owned()));
+    let actor_position = values.len();
+    let unread = unread_expression(actor_position, "conversations");
+    let sql = format!(
+        "SELECT COUNT(*),
+                COALESCE(SUM(CASE WHEN status = 'transferred' AND assignee_id IS NULL
+                                   AND target_department_id IS NOT NULL
+                                  THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN assignee_id = ?{actor_position}
+                                  THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN status = 'open' AND assignee_id IS NULL
+                                  THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN {unread} THEN 1 ELSE 0 END), 0)
+           FROM conversations
+          WHERE {}",
+        conditions.join(" AND ")
+    );
+    (sql, values)
+}
+
+fn counters_from_conn(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    values: &[ValueSql],
+) -> TransitionOutcome<InboxCounts> {
+    let (all, queue, mine, ai, unread): (i64, i64, i64, i64, i64) = conn
+        .query_row(sql, rusqlite::params_from_iter(values.iter()), |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })
+        .map_err(StoreError::from)?;
+    let count = |value: i64| u64::try_from(value.max(0)).unwrap_or(0);
+    Ok(InboxCounts {
+        all: count(all),
+        queue: count(queue),
+        mine: count(mine),
+        ai: count(ai),
+        unread: count(unread),
+    })
+}
+
+fn query_conn(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    values: &[ValueSql],
+) -> TransitionOutcome<Vec<Conversation>> {
+    let mut statement = conn.prepare(sql)?;
+    let rows = statement.query_map(rusqlite::params_from_iter(values.iter()), row)?;
+    let mut conversations = Vec::new();
+    for conversation in rows {
+        conversations.push(conversation?);
+    }
+    Ok(conversations)
 }
 
 pub struct Conversations<'a>(pub(crate) &'a Store);
@@ -520,40 +623,21 @@ impl Conversations<'_> {
         org: OrgId,
         ids: &[ConversationId],
     ) -> TransitionOutcome<HashMap<ConversationId, ConversationAssignment>> {
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let text_org = org.to_string();
-        let values: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
-        let placeholders = (2..=values.len() + 1)
-            .map(|position| format!("?{position}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let sql = format!(
-            "SELECT id, assignee_id, assigned_at FROM conversations
-              WHERE org_id = ?1 AND id IN ({placeholders})"
-        );
-        let mut parameters: Vec<rusqlite::types::Value> =
-            vec![rusqlite::types::Value::Text(text_org)];
-        parameters.extend(values.into_iter().map(rusqlite::types::Value::Text));
+        self.0.read(move |conn| assignments_in(conn, org, ids))
+    }
+
+    pub fn assignments_and_last_messages(
+        &self,
+        org: OrgId,
+        ids: &[ConversationId],
+    ) -> TransitionOutcome<(
+        HashMap<ConversationId, ConversationAssignment>,
+        HashMap<ConversationId, crate::model::ConversationLastMessage>,
+    )> {
         self.0.read(move |conn| {
-            let mut statement = conn.prepare(&sql)?;
-            let rows =
-                statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
-                    Ok((
-                        column_id::<ConversationId>(row, 0)?,
-                        ConversationAssignment {
-                            assignee_id: row.get(1)?,
-                            assigned_at: row.get(2)?,
-                        },
-                    ))
-                })?;
-            let mut assignments = HashMap::new();
-            for row in rows {
-                let (id, assignment) = row?;
-                assignments.insert(id, assignment);
-            }
-            Ok(assignments)
+            let assignments = assignments_in(conn, org, ids)?;
+            let last_messages = super::messages::last_by_conversation_in(conn, org, ids)?;
+            Ok((assignments, last_messages))
         })
     }
 
@@ -1028,47 +1112,55 @@ impl Conversations<'_> {
         filter: &FilterConversations,
         actor: &str,
     ) -> TransitionOutcome<InboxCounts> {
-        let mut counted = filter.clone();
-        counted.queue = false;
-        counted.unread_by = None;
-        let (conditions, mut values) = build_conditions(org.to_string(), &counted, false);
-        values.push(ValueSql::Text(actor.to_owned()));
-        let actor_position = values.len();
-        let unread = unread_expression(actor_position, "conversations");
-        let sql = format!(
-            "SELECT COUNT(*),
-                    COALESCE(SUM(CASE WHEN status = 'transferred' AND assignee_id IS NULL
-                                       AND target_department_id IS NOT NULL
-                                      THEN 1 ELSE 0 END), 0),
-                    COALESCE(SUM(CASE WHEN assignee_id = ?{actor_position}
-                                      THEN 1 ELSE 0 END), 0),
-                    COALESCE(SUM(CASE WHEN status = 'open' AND assignee_id IS NULL
-                                      THEN 1 ELSE 0 END), 0),
-                    COALESCE(SUM(CASE WHEN {unread} THEN 1 ELSE 0 END), 0)
-               FROM conversations
-              WHERE {}",
-            conditions.join(" AND ")
+        let (sql, values) = counters_sql(org.to_string(), filter, actor);
+        self.0
+            .read(move |conn| counters_from_conn(conn, &sql, &values))
+    }
+
+    pub fn list_filter_with_counts(
+        &self,
+        org: OrgId,
+        filter: &FilterConversations,
+        page: Page,
+        counted: &FilterConversations,
+        actor: &str,
+    ) -> TransitionOutcome<(Vec<Conversation>, InboxCounts)> {
+        let after = page.after.map(|id| id.to_string());
+        let (list_sql, list_values) = build_listing(
+            org.to_string(),
+            filter,
+            OrderConversations::Id,
+            after,
+            i64::from(page.limit),
         );
+        let (count_sql, count_values) = counters_sql(org.to_string(), counted, actor);
         self.0.read(move |conn| {
-            let (all, queue, mine, ai, unread): (i64, i64, i64, i64, i64) = conn
-                .query_row(&sql, rusqlite::params_from_iter(values.iter()), |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                })
-                .map_err(StoreError::from)?;
-            let count = |value: i64| u64::try_from(value.max(0)).unwrap_or(0);
-            Ok(InboxCounts {
-                all: count(all),
-                queue: count(queue),
-                mine: count(mine),
-                ai: count(ai),
-                unread: count(unread),
-            })
+            let conversations = query_conn(conn, &list_sql, &list_values)?;
+            let counts = counters_from_conn(conn, &count_sql, &count_values)?;
+            Ok((conversations, counts))
+        })
+    }
+
+    pub fn list_recents_with_counts(
+        &self,
+        org: OrgId,
+        filter: &FilterConversations,
+        limit: u32,
+        counted: &FilterConversations,
+        actor: &str,
+    ) -> TransitionOutcome<(Vec<Conversation>, InboxCounts)> {
+        let (list_sql, list_values) = build_listing(
+            org.to_string(),
+            filter,
+            OrderConversations::Recent,
+            None,
+            i64::from(limit.clamp(1, 200)),
+        );
+        let (count_sql, count_values) = counters_sql(org.to_string(), counted, actor);
+        self.0.read(move |conn| {
+            let conversations = query_conn(conn, &list_sql, &list_values)?;
+            let counts = counters_from_conn(conn, &count_sql, &count_values)?;
+            Ok((conversations, counts))
         })
     }
 
@@ -1213,15 +1305,7 @@ impl Conversations<'_> {
     }
 
     fn query(&self, sql: String, values: Vec<ValueSql>) -> TransitionOutcome<Vec<Conversation>> {
-        self.0.read(move |conn| {
-            let mut statement = conn.prepare(&sql)?;
-            let rows = statement.query_map(rusqlite::params_from_iter(values.iter()), row)?;
-            let mut conversations = Vec::new();
-            for row in rows {
-                conversations.push(row?);
-            }
-            Ok(conversations)
-        })
+        self.0.read(move |conn| query_conn(conn, &sql, &values))
     }
 
     pub fn list_by_agent_channel(
