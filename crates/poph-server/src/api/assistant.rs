@@ -12,7 +12,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures::stream;
-use poph_agent::turn::client_tools::{ClientError, Outcome, UiResult, apply_ui_result};
+use poph_agent::turn::client_tools::{Action, ClientError, Outcome, UiResult, apply_ui_result};
 use poph_agent::turn::{AssistantCaller, TurnEvent, TurnInput, TurnObserver, TurnSummary};
 use poph_store::{
     AssistantThread, AssistantThreadStatus, Direction, NewConversation, NewMessage, Origin, Role,
@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use utoipa::ToSchema;
 
+use super::assistant_changes::items_json;
 use super::{ListJson, PageQuery, next_cursor};
 use crate::auth::Identity;
 use crate::error::{ApiError, id_from_url as parse_path_id};
@@ -137,7 +138,16 @@ pub struct UiResultBody {
 enum StreamOutput {
     Started(TurnId),
     Text(String),
+    UiRequest {
+        call_id: String,
+        actions: Vec<Action>,
+    },
+    TrayUpdate {
+        thread_id: String,
+        items: Vec<Value>,
+    },
     Summary(Box<TurnSummary>),
+    Aborted(TurnId),
     Error(String),
 }
 
@@ -146,6 +156,7 @@ struct AssistantObserver {
     state: ServerState,
     org: OrgId,
     entry: TurnInput,
+    turn: Option<TurnId>,
 }
 
 impl TurnObserver for AssistantObserver {
@@ -166,13 +177,50 @@ impl TurnObserver for AssistantObserver {
                 {
                     tracing::warn!(%error, "could not mark the assistant turn bucket");
                 }
+                self.turn = Some(turn);
                 let _ = self.tx.send(StreamOutput::Started(turn));
             }
             TurnEvent::Text(delta) => {
                 let _ = self.tx.send(StreamOutput::Text(delta));
             }
+            TurnEvent::UiRequest { call_id, actions } => {
+                let _ = self.tx.send(StreamOutput::UiRequest { call_id, actions });
+            }
             _ => {}
         }
+    }
+
+    fn ui_result(&mut self, _call_id: &str, _outcome: &Outcome) {
+        let Some(turn) = self.turn else {
+            return;
+        };
+        let Ok(Some(thread)) = self
+            .state
+            .store
+            .assistant()
+            .by_conversation(self.org, self.entry.conversation)
+        else {
+            return;
+        };
+        let Ok(items) = self
+            .state
+            .store
+            .assistant()
+            .list_tray_items(self.org, thread.id)
+        else {
+            return;
+        };
+        let current: Vec<_> = items
+            .into_iter()
+            .filter(|item| item.turn_id == turn)
+            .collect();
+        if current.is_empty() {
+            return;
+        }
+        let _ = self.tx.send(StreamOutput::TrayUpdate {
+            thread_id: thread.id.to_string(),
+            items: items_json(&current),
+        });
     }
 }
 
@@ -562,18 +610,27 @@ pub async fn send_message(
             state: observer_state,
             org,
             entry: observer_entry,
+            turn: None,
         };
         let result = engine.run(entry, &mut observer).await;
+        let started = observer.turn;
         forget_conversation(conversation);
         match result {
             Ok(summary) => {
                 let _ = tx.send(StreamOutput::Summary(Box::new(summary)));
             }
             Err(error) => {
-                tracing::warn!(%error, "the assistant turn could not start");
-                let _ = tx.send(StreamOutput::Error(
-                    "could not open the turn of this message".to_owned(),
-                ));
+                tracing::warn!(%error, "the assistant turn failed");
+                match started {
+                    Some(turn) => {
+                        let _ = tx.send(StreamOutput::Aborted(turn));
+                    }
+                    None => {
+                        let _ = tx.send(StreamOutput::Error(
+                            "could not open the turn of this message".to_owned(),
+                        ));
+                    }
+                }
             }
         }
     });
@@ -594,7 +651,16 @@ pub async fn send_message(
                     }),
                 ),
                 StreamOutput::Text(delta) => event("message.text", json!({ "delta": delta })),
+                StreamOutput::UiRequest { call_id, actions } => event(
+                    "ui.request",
+                    json!({ "call_id": call_id, "actions": actions }),
+                ),
+                StreamOutput::TrayUpdate { thread_id, items } => event(
+                    "tray.update",
+                    json!({ "thread_id": thread_id, "items": items }),
+                ),
                 StreamOutput::Summary(summary) => end_event(&summary),
+                StreamOutput::Aborted(turn) => aborted_event(turn),
                 StreamOutput::Error(message) => event(
                     "error",
                     json!({ "code": "turn_failed", "message": message }),
@@ -730,12 +796,13 @@ fn end_event(summary: &TurnSummary) -> Event {
             })
         })
         .collect();
+    let reason = summary.end_reason.clone().or_else(|| summary.error.clone());
     event(
         "message.end",
         json!({
             "turn_id": summary.turn.to_string(),
             "state": summary.state.as_text(),
-            "reason": summary.end_reason,
+            "reason": reason,
             "timings": {
                 "queue_ms": summary.timings.queue_ms,
                 "assembly_ms": summary.timings.assembly_ms,
@@ -748,6 +815,29 @@ fn end_event(summary: &TurnSummary) -> Event {
                 "output": summary.output_tokens,
             },
             "resources": resources,
+        }),
+    )
+}
+
+fn aborted_event(turn: TurnId) -> Event {
+    event(
+        "message.end",
+        json!({
+            "turn_id": turn.to_string(),
+            "state": "failed",
+            "reason": "the turn ended without a summary",
+            "timings": {
+                "queue_ms": 0,
+                "assembly_ms": 0,
+                "first_text_ms": null,
+                "total_ms": 0,
+                "tool_rounds": 0,
+            },
+            "tokens": {
+                "input": 0,
+                "output": 0,
+            },
+            "resources": [],
         }),
     )
 }

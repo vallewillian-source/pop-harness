@@ -116,7 +116,7 @@ fn item_json(item: &AssistantTrayItem) -> Value {
     })
 }
 
-fn items_json(items: &[AssistantTrayItem]) -> Vec<Value> {
+pub(super) fn items_json(items: &[AssistantTrayItem]) -> Vec<Value> {
     items.iter().map(item_json).collect()
 }
 

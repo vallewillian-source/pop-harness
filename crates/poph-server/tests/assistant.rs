@@ -16,7 +16,7 @@ use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
 use poph_core::llm::{
-    FakeProvider, FinishReason, LlmEvent, LlmProvider, Message, Request, Script, ToolCall,
+    FakeProvider, FinishReason, LlmError, LlmEvent, LlmProvider, Message, Request, Script, ToolCall,
 };
 use poph_server::ServerState;
 use poph_server::api::assistant::CHANNEL_OF_ASSISTANT;
@@ -711,6 +711,191 @@ async fn message_end_carries_the_resources_the_query_returned() {
 }
 
 #[tokio::test]
+async fn a_ui_act_turn_emits_ui_request_and_ends_done_after_the_result() {
+    let ui_act = Script::Events(vec![
+        LlmEvent::Tool(ToolCall {
+            id: "call-1".to_owned(),
+            name: "ui_act".to_owned(),
+            arguments: json!({
+                "actions": [
+                    {"type": "fill", "id": "name", "value": "Bia"},
+                    {"type": "click", "id": "save"}
+                ]
+            }),
+        }),
+        LlmEvent::End(FinishReason::ToolCalls),
+    ]);
+    let c = Scenario::new(
+        "ui-request",
+        vec![ui_act, done_script("The form is filled.")],
+        true,
+    )
+    .await;
+    let thread = c.create_thread(TOKEN_GLOBAL, Some("UI request")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+
+    let response = c.send_message(TOKEN_GLOBAL, &id, "fill the name").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    use futures::StreamExt;
+    let mut stream = response.bytes_stream();
+    let mut received = String::new();
+    let start = Instant::now();
+    while !events(&received)
+        .iter()
+        .any(|event| event.name == "ui.request")
+    {
+        let chunk = tokio::time::timeout(Duration::from_secs(10), stream.next())
+            .await
+            .expect("the stream opens")
+            .expect("the SSE emits")
+            .expect("SSE bytes");
+        received.push_str(&String::from_utf8_lossy(&chunk));
+        assert!(start.elapsed() < Duration::from_secs(10), "SSE: {received}");
+    }
+    let parsed = events(&received);
+    let turn_id = parsed
+        .iter()
+        .find(|event| event.name == "message.start")
+        .and_then(|event| event.data["turn_id"].as_str())
+        .expect("turn id in message.start")
+        .to_owned();
+    let request = parsed
+        .iter()
+        .find(|event| event.name == "ui.request")
+        .expect("ui.request");
+    let call_id = request.data["call_id"]
+        .as_str()
+        .expect("call id in ui.request")
+        .to_owned();
+    assert_eq!(
+        request.data["actions"],
+        json!([
+            {"type": "fill", "id": "name", "value": "Bia"},
+            {"type": "click", "id": "save"}
+        ])
+    );
+
+    let (status, item) = c
+        .request(
+            Method::POST,
+            &format!("/threads/{id}/tray"),
+            TOKEN_GLOBAL,
+            Some(json!({
+                "kind": "ui",
+                "summary": "Fill the name",
+                "risk": "R1",
+                "affordance_id": "save",
+                "turn_id": turn_id,
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{item}");
+
+    let (status, result) = c
+        .request(
+            Method::POST,
+            &format!("/turns/{turn_id}/ui-results"),
+            TOKEN_GLOBAL,
+            Some(json!({
+                "call_id": call_id,
+                "outcome": "ok",
+                "snapshot_diff": "~ f name text \"Bia\" (3c)",
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+
+    let deadline = Instant::now();
+    while !events(&received)
+        .iter()
+        .any(|event| event.name == "message.end")
+    {
+        match tokio::time::timeout(Duration::from_secs(10), stream.next()).await {
+            Ok(Some(Ok(chunk))) => received.push_str(&String::from_utf8_lossy(&chunk)),
+            Ok(None) | Ok(Some(Err(_))) => break,
+            Err(_) => panic!("the stream did not end: {received}"),
+        }
+        assert!(
+            deadline.elapsed() < Duration::from_secs(15),
+            "SSE: {received}"
+        );
+    }
+    let parsed = events(&received);
+    let end = parsed
+        .iter()
+        .find(|event| event.name == "message.end")
+        .expect("message.end after the result");
+    assert_eq!(end.data["state"], "done");
+    assert_eq!(
+        parsed.last().map(|event| event.name.as_str()),
+        Some("message.end")
+    );
+    let tray = parsed
+        .iter()
+        .find(|event| event.name == "tray.update")
+        .expect("tray.update for the item created during the turn");
+    assert_eq!(tray.data["thread_id"], id);
+    assert_eq!(
+        tray.data["items"][0]["summary"],
+        Value::String("Fill the name".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn a_turn_that_calls_a_failing_tool_ends_with_message_end_failed() {
+    let failing_tool = Script::Events(vec![
+        LlmEvent::Tool(ToolCall {
+            id: "query-1".to_owned(),
+            name: "query".to_owned(),
+            arguments: json!({"resource": "not-a-resource"}),
+        }),
+        LlmEvent::End(FinishReason::ToolCalls),
+    ]);
+    let c = Scenario::new(
+        "tool-failure",
+        vec![
+            failing_tool,
+            Script::Failure(LlmError::Rejected {
+                status: 503,
+                message: "provider down".to_owned(),
+            }),
+        ],
+        true,
+    )
+    .await;
+    let thread = c.create_thread(TOKEN_GLOBAL, Some("Failure")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+
+    let response = c.send_message(TOKEN_GLOBAL, &id, "look it up").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    let parsed = events(&body);
+    assert_eq!(
+        parsed.first().map(|event| event.name.as_str()),
+        Some("message.start")
+    );
+    assert_eq!(
+        parsed.last().map(|event| event.name.as_str()),
+        Some("message.end")
+    );
+    let end = parsed.last().expect("message.end");
+    assert_eq!(end.data["state"], "failed");
+    assert!(
+        end.data["reason"]
+            .as_str()
+            .is_some_and(|reason| !reason.is_empty()),
+        "{}",
+        end.data
+    );
+    assert!(
+        parsed.iter().all(|event| event.name != "error"),
+        "a turn that opened must end with message.end: {body}"
+    );
+}
+
+#[tokio::test]
 async fn cancel_stops_the_stream_and_a_running_turn_answers_409() {
     let c = Scenario::new(
         "cancel",
@@ -783,6 +968,11 @@ async fn cancel_stops_the_stream_and_a_running_turn_answers_409() {
         .find(|event| event.name == "message.end")
         .expect("message.end after cancel");
     assert_eq!(end.data["state"], "failed");
+    assert_eq!(end.data["reason"], "cancelled");
+    assert_eq!(
+        tail_events.last().map(|event| event.name.as_str()),
+        Some("message.end")
+    );
 }
 
 #[tokio::test]
