@@ -52,7 +52,11 @@ import {
     useConversationMessages,
     useRunningTurn,
 } from "../../components/inbox/useConversation";
-import { InboxPanelSlot, InboxPanelToggle } from "./InboxWorkspace";
+import {
+    InboxPanelSlot,
+    InboxPanelToggle,
+    useInboxPanelOptional,
+} from "./InboxWorkspace";
 import "../../styles/inbox.css";
 import "../../styles/inbox-conversation.css";
 
@@ -63,6 +67,7 @@ export function ConversationView() {
     const navigate = useNavigate();
     const { translate: t } = useI18n();
     const { session, canWrite } = useSession();
+    const inboxPanel = useInboxPanelOptional();
 
     const actorId = session?.user?.id ?? null;
     const actorName = session?.user?.display_name ?? "";
@@ -335,6 +340,7 @@ export function ConversationView() {
                         false,
                     )
                 }
+                onHandback={() => setDialog("handback")}
                 onAssign={() => setDialog("assign")}
                 onClose={() => setDialog("close")}
                 onMarkRead={() => void markRead()}
@@ -345,6 +351,7 @@ export function ConversationView() {
                         false,
                     )
                 }
+                onTogglePanel={inboxPanel === null ? undefined : inboxPanel.togglePanel}
             />
 
             <ConversationControlStrip

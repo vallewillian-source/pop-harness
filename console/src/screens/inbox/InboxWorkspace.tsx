@@ -2,7 +2,6 @@ import {
     createContext,
     useCallback,
     useContext,
-    useEffect,
     useMemo,
     useState,
     type ReactNode,
@@ -11,6 +10,7 @@ import { createPortal } from "react-dom";
 import { Outlet, useMatch } from "react-router-dom";
 import { SofaIconButton, type SofaIconProps } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { matches, useMediaQuery } from "../../components/inbox/responsive";
 import { InboxList } from "./InboxList";
 import "../../styles/inbox-workspace.css";
 
@@ -44,30 +44,6 @@ function persistPanel(state: InboxPanelState): void {
     } catch {
         return;
     }
-}
-
-function matches(query: string): boolean {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-        return false;
-    }
-    return window.matchMedia(query).matches;
-}
-
-function useMediaQuery(query: string): boolean {
-    const [value, setValue] = useState(() => matches(query));
-
-    useEffect(() => {
-        if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-            return;
-        }
-        const list = window.matchMedia(query);
-        const update = () => setValue(list.matches);
-        update();
-        list.addEventListener?.("change", update);
-        return () => list.removeEventListener?.("change", update);
-    }, [query]);
-
-    return value;
 }
 
 function initialPanelState(): InboxPanelState {

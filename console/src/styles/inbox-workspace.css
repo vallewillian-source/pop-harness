@@ -202,3 +202,45 @@
         border-left: 0;
     }
 }
+
+@media (max-width: 768px) {
+    .poph-app:has(.poph-inbox-workspace) .poph-app__mobilebar {
+        display: none;
+    }
+
+    .poph-inbox-workspace__list,
+    .poph-inbox-workspace__centre {
+        overflow-x: hidden;
+    }
+
+    .poph-inbox-workspace__centre {
+        display: flex;
+        overflow-y: hidden;
+    }
+
+    .poph-inbox-workspace__centre .poph-conv-layout {
+        display: flex;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+    }
+
+    .poph-inbox-workspace__centre .poph-inbox {
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        padding: 0;
+    }
+
+    .poph-inbox-workspace__list .poph-inbox {
+        padding: 0;
+    }
+
+    .poph-inbox-workspace__panel-toggle {
+        display: none;
+    }
+
+    .poph-inbox-workspace__list {
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+}
