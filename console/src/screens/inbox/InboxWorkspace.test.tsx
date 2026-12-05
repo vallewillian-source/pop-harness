@@ -1,0 +1,282 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import {
+    INBOX_PANEL_STORAGE_KEY,
+    InboxWorkspace,
+    InboxWorkspaceEmpty,
+} from "./InboxWorkspace";
+import { ConversationView } from "./ConversationView";
+import { InternalChat } from "./InternalChat";
+import { FakeServer } from "../../testing/server";
+
+vi.mock("../../session/Session", () => ({
+    useSession: () => ({
+        session: {
+            token: "poph_teste",
+            scope: "org",
+            orgs: [{ id: "org_1", name: "Aurora Clinic", slug: "aurora", status: "active" }],
+            kind: "human",
+            role: "manager",
+            level: "write",
+            user: {
+                id: "actor_1",
+                email: "marina@example.com",
+                display_name: "Marina Souza",
+                organizations: [],
+            },
+        },
+        canWrite: true,
+        canAdmin: true,
+    }),
+}));
+
+const ORG = "org_1";
+const CONVERSATION = "conv_1";
+
+const DEPARTMENTS = {
+    items: [
+        {
+            id: "dep_1",
+            org_id: ORG,
+            name: "Reception",
+            description: "",
+            status: "active",
+            created_at: 1,
+            updated_at: 1,
+            version: 1,
+        },
+    ],
+    next_cursor: null,
+};
+
+function conversation(overrides: Record<string, unknown> = {}) {
+    return {
+        id: CONVERSATION,
+        org_id: ORG,
+        agent_id: "agent_1",
+        channel: "whatsapp",
+        status: "transferred",
+        external_peer: "5511999990000",
+        client_name: "Ana Paula",
+        agent_name: "Bia",
+        summary: "Check-up values",
+        target_department_id: "dep_1",
+        assignee_id: "actor_1",
+        version: 3,
+        created_at: 1_700_000_000_000,
+        updated_at: 1_700_000_300_000,
+        last_message_at: 1_700_000_300_000,
+        unread: 1,
+        ...overrides,
+    };
+}
+
+const PAGE = { items: [conversation()], next_cursor: null };
+
+const MESSAGES = {
+    items: [
+        {
+            id: "msg_1",
+            org_id: ORG,
+            conversation_id: CONVERSATION,
+            direction: "in",
+            role: "user",
+            origin: "human",
+            author_id: null,
+            author_name: null,
+            text: "What does the check-up cost?",
+            attachments: null,
+            turn_id: null,
+            created_at: 1_700_000_060_000,
+        },
+    ],
+    next_cursor: null,
+};
+
+function openStream(): ReadableStream<Uint8Array> {
+    return new ReadableStream({ start() {} });
+}
+
+function install(): FakeServer {
+    return new FakeServer()
+        .respond("GET", `/admin/v1/orgs/${ORG}/conversations/${CONVERSATION}/messages`, {
+            status: 200,
+            body: MESSAGES,
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/conversations/${CONVERSATION}/turns`, {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("POST", `/admin/v1/orgs/${ORG}/conversations/${CONVERSATION}/read`, {
+            status: 200,
+            body: {
+                conversation_id: CONVERSATION,
+                actor_id: "actor_1",
+                last_read_message_id: null,
+                updated_at: 1,
+            },
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/conversations/${CONVERSATION}`, {
+            status: 200,
+            body: conversation(),
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/conversations`, {
+            status: 200,
+            body: PAGE,
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
+            status: 200,
+            body: DEPARTMENTS,
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/internal-conversations`, {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/members`, {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/events`, { status: 200, stream: openStream() })
+        .install();
+}
+
+function build(path: string) {
+    return render(
+        <MemoryRouter initialEntries={[path]}>
+            <Routes>
+                <Route path="/orgs/:orgId/inbox" element={<InboxWorkspace />}>
+                    <Route index element={<InboxWorkspaceEmpty />} />
+                    <Route path=":conversationId" element={<ConversationView />} />
+                    <Route path="internal" element={<InternalChat />} />
+                    <Route path="internal/:conversationId" element={<InternalChat />} />
+                </Route>
+            </Routes>
+        </MemoryRouter>,
+    );
+}
+
+function stubViewport(width: number) {
+    vi.stubGlobal("matchMedia", (query: string) => {
+        const max = /max-width:\s*(\d+)px/.exec(query);
+        const min = /min-width:\s*(\d+)px/.exec(query);
+        const matches = max
+            ? width <= Number(max[1])
+            : min
+              ? width >= Number(min[1])
+              : false;
+        return {
+            matches,
+            media: query,
+            onchange: null,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            addListener: vi.fn(),
+            removeListener: vi.fn(),
+            dispatchEvent: vi.fn(),
+        } as unknown as MediaQueryList;
+    });
+}
+
+function workspace(): HTMLElement {
+    const element = document.querySelector(".poph-inbox-workspace");
+    if (!(element instanceof HTMLElement)) throw new Error("workspace not rendered");
+    return element;
+}
+
+beforeEach(() => {
+    window.localStorage.clear();
+    stubViewport(1920);
+    vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+});
+
+describe("Inbox workspace", () => {
+    it("renders the three regions and the empty centre on the inbox index", async () => {
+        install();
+        build(`/orgs/${ORG}/inbox`);
+
+        expect(await screen.findByText("Ana Paula")).toBeInTheDocument();
+        expect(screen.getByText("Select a conversation")).toBeInTheDocument();
+
+        expect(
+            screen.getByRole("complementary", { name: "Conversations list" }),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "Conversation" })).toBeInTheDocument();
+        const panel = workspace().querySelector("[data-region='panel']");
+        expect(panel).not.toBeNull();
+        expect(panel).toHaveAttribute("aria-label", "Conversation details");
+        expect(panel).toHaveAttribute("hidden");
+        expect(document.querySelectorAll("[data-region]")).toHaveLength(3);
+    });
+
+    it("keeps the list, the conversation and the panel on a conversation route", async () => {
+        install();
+        build(`/orgs/${ORG}/inbox/${CONVERSATION}`);
+
+        const centre = screen.getByRole("region", { name: "Conversation" });
+        const list = screen.getByRole("complementary", { name: "Conversations list" });
+        const panel = screen.getByRole("complementary", { name: "Conversation details" });
+
+        expect(
+            await within(centre).findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(within(list).getByText("Ana Paula")).toBeInTheDocument();
+        expect(within(panel).getByText("Details")).toBeInTheDocument();
+        expect(within(centre).getByText("What does the check-up cost?")).toBeInTheDocument();
+    });
+
+    it("persists the panel toggle across a reload", async () => {
+        const user = userEvent.setup();
+        install();
+        const first = build(`/orgs/${ORG}/inbox/${CONVERSATION}`);
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        expect(workspace()).toHaveAttribute("data-panel", "open");
+
+        await user.click(screen.getByRole("button", { name: "Close details panel" }));
+        expect(workspace()).toHaveAttribute("data-panel", "closed");
+        expect(window.localStorage.getItem(INBOX_PANEL_STORAGE_KEY)).toBe("closed");
+
+        first.unmount();
+        build(`/orgs/${ORG}/inbox/${CONVERSATION}`);
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        expect(workspace()).toHaveAttribute("data-panel", "closed");
+        expect(screen.getByRole("button", { name: "Open details panel" })).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: "Open details panel" }));
+        expect(workspace()).toHaveAttribute("data-panel", "open");
+        expect(window.localStorage.getItem(INBOX_PANEL_STORAGE_KEY)).toBe("open");
+    });
+
+    it("stacks below 769px and keeps the panel closed by default", async () => {
+        stubViewport(600);
+        install();
+        build(`/orgs/${ORG}/inbox/${CONVERSATION}`);
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        expect(workspace()).toHaveAttribute("data-layout", "stacked");
+        expect(workspace()).toHaveAttribute("data-has-conversation", "true");
+        expect(workspace()).toHaveAttribute("data-panel", "closed");
+        expect(workspace()).toHaveClass("poph-inbox-workspace--stacked");
+    });
+
+    it("mounts the workspace on both internal routes", async () => {
+        install();
+        build(`/orgs/${ORG}/inbox/internal`);
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Internal chat" }),
+        ).toBeInTheDocument();
+        expect(document.querySelectorAll("[data-region]")).toHaveLength(3);
+        expect(workspace()).toHaveAttribute("data-layout", "columns");
+        expect(
+            screen.queryByRole("button", { name: "Open details panel" }),
+        ).not.toBeInTheDocument();
+    });
+});

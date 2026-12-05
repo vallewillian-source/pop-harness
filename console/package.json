@@ -7,6 +7,7 @@
     "scripts": {
         "dev": "vite",
         "build": "tsc --noEmit -p tsconfig.json && vite build",
+        "typecheck": "tsc --noEmit -p tsconfig.json",
         "tipos": "bash scripts/verify-api.sh",
         "api": "bash gen-api.sh",
         "preview": "vite preview",

@@ -66,4 +66,12 @@ export const inbox: Record<keyof typeof ptBRInbox, string> = {
     openConversation: "Open conversation with {name}",
     noPreview: "No message preview",
     loadingLabel: "Loading conversations",
+    selectConversationTitle: "Select a conversation",
+    selectConversationDescription:
+        "Choose a conversation from the list to see its history here.",
+    workspaceListRegion: "Conversations list",
+    workspaceConversationRegion: "Conversation",
+    workspacePanelRegion: "Conversation details",
+    openDetailsPanel: "Open details panel",
+    closeDetailsPanel: "Close details panel",
 };

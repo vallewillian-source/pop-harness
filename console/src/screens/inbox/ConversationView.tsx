@@ -43,6 +43,7 @@ import {
     useConversationMessages,
     useRunningTurn,
 } from "../../components/inbox/useConversation";
+import { InboxPanelSlot } from "./InboxWorkspace";
 import "../../styles/inbox.css";
 import "../../styles/inbox-conversation.css";
 
@@ -424,14 +425,16 @@ export function ConversationView() {
                 }
             />
             </section>
-            <InboxRightPanel
-                orgId={orgId}
-                conversation={conversation}
-                channelLabel={channelLabel}
-                departmentName={departmentName}
-                owner={owner}
-                onNavigate={assistantNavigate}
-            />
+            <InboxPanelSlot>
+                <InboxRightPanel
+                    orgId={orgId}
+                    conversation={conversation}
+                    channelLabel={channelLabel}
+                    departmentName={departmentName}
+                    owner={owner}
+                    onNavigate={assistantNavigate}
+                />
+            </InboxPanelSlot>
         </div>
     );
 }

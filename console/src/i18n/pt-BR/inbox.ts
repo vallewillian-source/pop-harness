@@ -64,4 +64,12 @@ export const inbox = {
     openConversation: "Abrir conversa de {name}",
     noPreview: "Sem prévia de mensagem",
     loadingLabel: "Carregando conversas",
+    selectConversationTitle: "Selecione uma conversa",
+    selectConversationDescription:
+        "Escolha uma conversa na lista para ver o histórico aqui.",
+    workspaceListRegion: "Lista de conversas",
+    workspaceConversationRegion: "Conversa",
+    workspacePanelRegion: "Detalhes da conversa",
+    openDetailsPanel: "Abrir painel de detalhes",
+    closeDetailsPanel: "Fechar painel de detalhes",
 } as const satisfies Record<string, string>;
