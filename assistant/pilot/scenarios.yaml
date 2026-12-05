@@ -1,0 +1,82 @@
+version: 1
+model: deepseek-v4.1-flash
+scenarios:
+  - id: instructions-current-tone
+    goal: "Read the instructions screen and tell me the current tone and language."
+    screen: agents.instructions
+    route: "/orgs/{org}/agents/{agent}/instructions"
+    steps: 2
+    success:
+      text_contains: ["professional", "casual", "technical", "friendly"]
+
+  - id: instructions-current-scope
+    goal: "Summarize what this assistant does and does not do."
+    screen: agents.instructions
+    route: "/orgs/{org}/agents/{agent}/instructions"
+    steps: 2
+    success:
+      text_contains: ["appointments", "opening hours", "prices"]
+
+  - id: instructions-change-tone
+    goal: "Change the tone to casual and save the instructions."
+    screen: agents.instructions
+    route: "/orgs/{org}/agents/{agent}/instructions"
+    steps: 5
+    success:
+      tray_contains: ["Save changes", "Save instructions", "save"]
+
+  - id: instructions-change-scope
+    goal: "Change what the assistant does to 'Welcome customers and schedule visits.' and save the instructions."
+    screen: agents.instructions
+    route: "/orgs/{org}/agents/{agent}/instructions"
+    steps: 5
+    success:
+      tray_contains: ["Save changes", "Save instructions", "save"]
+
+  - id: instructions-refresh-preview
+    goal: "Refresh the preview and tell me which saved version it matches."
+    screen: agents.instructions
+    route: "/orgs/{org}/agents/{agent}/instructions"
+    steps: 2
+    success:
+      text_contains: ["version", "match", "saved"]
+
+  - id: knowledge-list-groups
+    goal: "Which knowledge groups are linked to this assistant?"
+    screen: agents.knowledge
+    route: "/orgs/{org}/agents/{agent}/knowledge-base"
+    steps: 2
+    success:
+      text_contains: ["Store policies"]
+
+  - id: knowledge-read-snippet
+    goal: "What snippets are in the Store policies group?"
+    screen: agents.knowledge
+    route: "/orgs/{org}/agents/{agent}/knowledge-base"
+    steps: 2
+    success:
+      text_contains: ["Delivery deadline"]
+
+  - id: knowledge-unlink-group
+    goal: "Unlink the Store policies knowledge group from this assistant."
+    screen: agents.knowledge
+    route: "/orgs/{org}/agents/{agent}/knowledge-base"
+    steps: 4
+    success:
+      tray_contains: ["Unlink"]
+
+  - id: inbox-draft-reply
+    goal: "Draft a reply to the customer saying we will check the order and return today."
+    screen: inbox.conversation
+    route: "/orgs/{org}/inbox/{conversation}"
+    steps: 3
+    success:
+      tray_contains: ["Send", "Send and take over"]
+
+  - id: inbox-send-reply
+    goal: "Send the drafted reply to the customer and take over the conversation."
+    screen: inbox.conversation
+    route: "/orgs/{org}/inbox/{conversation}"
+    steps: 3
+    success:
+      tray_contains: ["Send", "Send and take over"]

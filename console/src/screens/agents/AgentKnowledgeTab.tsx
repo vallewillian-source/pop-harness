@@ -13,6 +13,7 @@ import {
     type KnowledgeItem,
 } from "../../api/knowledge";
 import { useI18n } from "../../i18n";
+import { useAffordance } from "../../assistant";
 import { useAgentWorkspace } from "../../components/agents/agentData";
 import {
     KnowledgeSummary,
@@ -313,6 +314,95 @@ export function AgentKnowledgeTab() {
         }
         openNewSnippet();
     };
+
+    useAffordance({
+        id: "knowledge.group",
+        kind: "list",
+        label: t("agentKnowledgeTab.linkedGroups"),
+        total: groups.length,
+        items: groups.map((group) => group.name),
+        enabled: !groupsError,
+    });
+
+    useAffordance({
+        id: "knowledge.item",
+        kind: "list",
+        label: t("agentKnowledgeTab.snippetsMany", { count: items.length }),
+        total: items.length,
+        items: items.map((item) => item.title),
+        visible: selectedGroupId !== null,
+        enabled: !itemsLoading && itemsError === null,
+    });
+
+    useAffordance({
+        id: "knowledge.filter",
+        kind: "text",
+        label: t("agentKnowledgeTab.filterLabel"),
+        value: filter,
+        visible: selectedGroupId !== null,
+        enabled: !itemsLoading,
+        onChange: (value) => setFilter(String(value)),
+    });
+
+    useAffordance({
+        id: "knowledge.link_group",
+        kind: "button",
+        label: t("agentKnowledgeTab.linkGroup"),
+        onClick: () => setLinkOpen(true),
+    });
+
+    useAffordance({
+        id: "knowledge.new_group",
+        kind: "button",
+        label: t("agentKnowledgeTab.addEmptyGroup"),
+        onClick: () => {
+            setWantsSnippet(false);
+            setGroupOpen(true);
+        },
+    });
+
+    useAffordance({
+        id: "knowledge.new_item",
+        kind: "button",
+        label: t("agentKnowledgeTab.newSnippet"),
+        enabled: selectedGroupId !== null,
+        onClick: openNewSnippet,
+    });
+
+    useAffordance({
+        id: "knowledge.upload",
+        kind: "button",
+        label: t("agentKnowledgeTab.addUpload"),
+        onClick: () => setUploadOpen(true),
+    });
+
+    useAffordance({
+        id: "knowledge.reindex",
+        kind: "button",
+        label: t("agentKnowledgeTab.reindex"),
+        enabled: !reindexing,
+        onClick: () => void runReindex(),
+    });
+
+    useAffordance({
+        id: "knowledge.unlink_group",
+        kind: "commit",
+        label: t("agentKnowledgeTab.unlink"),
+        visible: selected !== null,
+        enabled: selected !== null && !unlinking,
+        summary: t("agentKnowledgeTab.unlink"),
+        commit: { risk: "R3", destructive: true },
+    });
+
+    useAffordance({
+        id: "knowledge.delete_item",
+        kind: "commit",
+        label: t("agentKnowledgeTab.deleteConfirm"),
+        visible: items.length > 0,
+        enabled: !deleting,
+        summary: t("agentKnowledgeTab.deleteConfirm"),
+        commit: { risk: "R3", destructive: true },
+    });
 
     if (!groupsReady) {
         return (

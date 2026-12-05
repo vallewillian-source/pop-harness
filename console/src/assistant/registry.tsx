@@ -312,13 +312,15 @@ export function useAssistantPaused(): AssistantPause {
 }
 
 export function useAffordance(spec: AffordanceSpec): (node: HTMLElement | null) => void {
-    const { registry } = useAssistantContext();
+    const context = useContext(AssistantContext);
+    const registry = context?.registry;
     const token = useRef(Symbol(spec.id)).current;
     const element = useRef<HTMLElement | null>(spec.element ?? null);
     const current = useRef(spec);
     current.current = spec;
 
     useEffect(() => {
+        if (!registry) return;
         registry.register(
             { ...current.current, element: element.current ?? current.current.element ?? null },
             token,
@@ -329,6 +331,7 @@ export function useAffordance(spec: AffordanceSpec): (node: HTMLElement | null) 
     }, [registry, spec.id, token]);
 
     useEffect(() => {
+        if (!registry) return;
         registry.update(spec.id, {
             ...current.current,
             element: element.current ?? current.current.element ?? null,
@@ -338,6 +341,7 @@ export function useAffordance(spec: AffordanceSpec): (node: HTMLElement | null) 
     return useCallback(
         (node: HTMLElement | null) => {
             element.current = node;
+            if (!registry) return;
             registry.setElement(current.current.id, node);
         },
         [registry],
