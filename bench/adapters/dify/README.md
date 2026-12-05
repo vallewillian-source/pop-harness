@@ -117,6 +117,14 @@ The mock API is the one from BENCH-04, mounted read-only as
 `../../mock-api:/srv/mock-api:ro`. It is not copied and not edited. The copy running here
 listens on 18778 only, which is the port reserved for this adapter.
 
+The service runs with `--call-log /state/calls.jsonl`. That directory is mounted from
+`.state/mock-api/`, so the file is on the host at `.state/mock-api/calls.jsonl`. It is
+truncated when the service starts and receives one JSON line per tool call with `ts`, `tool`,
+`arguments` and `idempotency_key`; the path is git-ignored. This is the per-instance call log
+the coordinator defined for the three harnesses. The adapter's `tool_calls` still comes from
+Dify's stored agent thoughts, which already carry the arguments; the call log is the shared
+source for verifying calls across platforms.
+
 ## Provider configuration
 
 The provider is the official plugin `langgenius/openai_api_compatible`, addressed by Dify as
@@ -206,7 +214,7 @@ matching the BENCH-02 fixtures.
 | `input_tokens`, `output_tokens` | `metadata.usage` of the closing `message_end` |
 | `reasoning_tokens` | `0`; Dify exposes no reasoning counter |
 | `cache_read_tokens` | `0`; Dify exposes no cache counter |
-| `tools_offered` | the six configured tools, in contract order |
+| `tools_offered` | the six tools enabled on the app, in contract order; Dify does not expose a per-request offered set, so the app-level set is used and not the calls of the turn |
 | `tool_calls` | stored agent thoughts, each with `name`, parsed `args` and `ok` |
 | `jev` | `null`; there is no gate layer |
 | `model` | `deepseek-v4.1-flash` |
