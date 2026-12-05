@@ -41,6 +41,7 @@ export type ShellNavItem = {
     exact?: boolean;
     requiresAdmin?: boolean;
     toggle?: "assistant";
+    seal?: string;
 };
 
 export function allowedShellNav(
@@ -82,6 +83,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
     {
         id: "home",
         labelKey: "shell.navHome",
+        seal: "inicio",
         icon: IconHome,
         route: (orgId) => shellRoute("home", orgId),
         section: 1,
@@ -90,6 +92,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
     {
         id: "inbox",
         labelKey: "shell.navInbox",
+        seal: "conversas",
         icon: IconInbox,
         route: (orgId) => shellRoute("inbox", orgId),
         section: 1,
@@ -98,6 +101,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
     {
         id: "assistants",
         labelKey: "shell.navAssistants",
+        seal: "agentes",
         icon: IconUsers,
         route: (orgId) => shellRoute("assistants", orgId),
         section: 1,
@@ -106,6 +110,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
     {
         id: "knowledge",
         labelKey: "shell.navKnowledge",
+        seal: "conhecimento",
         icon: IconBookOpen,
         route: (orgId) => shellRoute("knowledge", orgId),
         section: 1,
@@ -113,6 +118,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
     {
         id: "channels",
         labelKey: "shell.navChannels",
+        seal: "canais",
         icon: IconMessage,
         route: (orgId) => shellRoute("channels", orgId),
         section: 1,
@@ -121,6 +127,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
     {
         id: "catalog",
         labelKey: "shell.navCatalog",
+        seal: "catalogo",
         icon: IconLayoutGrid,
         route: (orgId) => shellRoute("catalog", orgId),
         section: 2,
@@ -128,6 +135,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
     {
         id: "team",
         labelKey: "shell.navTeam",
+        seal: "membros",
         icon: IconUsers,
         route: (orgId) => shellRoute("team", orgId),
         section: 2,
@@ -135,16 +143,18 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
     {
         id: "company",
         labelKey: "shell.navCompany",
+        seal: "empresa",
         icon: IconBuilding,
         route: (orgId) => shellRoute("company", orgId),
-        section: 3,
+        section: 2,
     },
     {
         id: "help",
         labelKey: "shell.navHelp",
+        seal: "ajuda",
         icon: IconCircleHelp,
         route: (orgId) => shellRoute("help", orgId),
-        section: 3,
+        section: 2,
     },
     {
         id: "assistant",
@@ -160,6 +170,7 @@ export const SHELL_NAV_ADVANCED: readonly ShellNavItem[] = [
     {
         id: "diagnostics",
         labelKey: "shell.navDiagnostics",
+        seal: "diagnostico",
         icon: IconBarChart,
         route: (orgId) => shellRoute("diagnostics", orgId),
         section: 4,

@@ -14,10 +14,12 @@ import {
 } from "../search";
 import { SHELL_NAV, SHELL_NAV_ADVANCED, type ShellNavId } from "./nav";
 import { useConsoleMode } from "./mode";
+import "../../styles/search.css";
 
 export type GlobalSearchProps = {
     orgs: { id: string; name: string; slug?: string }[];
     orgId: string;
+    variant?: "topbar" | "panel";
 };
 
 const DURATION_NOTICE_MS = 3000;
@@ -75,7 +77,7 @@ function screensFor(
     return screens;
 }
 
-export function GlobalSearch({ orgs, orgId }: GlobalSearchProps) {
+export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchProps) {
     const { translate } = useI18n();
     const { pathname } = useLocation();
     const guard = useGuardChanges();
@@ -173,7 +175,11 @@ export function GlobalSearch({ orgs, orgId }: GlobalSearchProps) {
     }
 
     return (
-        <div className="poph-gsearch">
+        <div
+            className={
+                variant === "panel" ? "poph-gsearch poph-gsearch--panel" : "poph-gsearch"
+            }
+        >
             <label htmlFor={idField} className="poph-gsearch__hidden">
                 {translate("shell.searchLabel")}
             </label>
@@ -186,7 +192,11 @@ export function GlobalSearch({ orgs, orgId }: GlobalSearchProps) {
                 type="text"
                 role="combobox"
                 className="poph-gsearch__field"
-                placeholder={translate("shell.searchPlaceholder")}
+                placeholder={translate(
+                    variant === "panel"
+                        ? "navigation.panelSearchPlaceholder"
+                        : "shell.searchPlaceholder",
+                )}
                 autoComplete="off"
                 spellCheck={false}
                 value={term}
