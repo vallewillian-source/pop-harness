@@ -234,10 +234,15 @@ both visible in `bench_dify.py`:
    application sets
 
    ```json
-   {"x-opencode-session": "{{#sys.conversation_id#}}"}
+   {"x-opencode-session": "bench07-dify"}
    ```
 
-   in `model.completion_params`, so the header follows the Dify conversation id.
+   in `model.completion_params`. Dify's Agent app passes completion parameters to the model
+   plugin as literals: unlike a workflow LLM node, it has no variable pool for
+   `completion_params`, so the documented `{{#sys.conversation_id#}}` form arrives at the
+   gateway as that literal string. The adapter therefore pins one session id for the
+   application. This is a Dify limitation, recorded in the findings; it does not change the
+   endpoint, the model or the measured tokens, and Dify does not expose cache-read counters.
 2. **Setup time.** The credential is first validated against the local `model_stub` service
    (which answers a minimal OpenAI completion), and the stored credential is then pointed at
    the fixed base URL by rewriting the endpoint in Dify's `provider_model_credentials` row and
@@ -269,9 +274,14 @@ Calling, temperature, no credential), the Compose port and image pins, and the C
   required lists match.
 - **No seed.** Dify and the plugin expose no seed for this provider, so the runs are not
   seeded. Temperature 0 is sent.
-- **Session header needs a workaround.** The gateway requires `x-opencode-session`; Dify can
-  send it at run time through the plugin's `extra_headers` parameter, but credential
-  validation cannot, hence the local stub and the stored endpoint rewrite in setup.
+- **Session header needs a workaround, and it is constant per application.** The gateway
+  requires `x-opencode-session`; Dify can send it at run time through the plugin's
+  `extra_headers` parameter, but credential validation cannot, hence the local stub and the
+  stored endpoint rewrite in setup. Dify's Agent app does not resolve variables inside
+  `completion_params`, so the adapter pins `bench07-dify` instead of a per-conversation id.
+  A workflow LLM node would allow the plugin's documented
+  `{{#sys.conversation_id#}}` form, but that is a different application type and is not the
+  measured path here.
 - **Missing counters.** Reasoning and cache-read tokens are not exposed, so they are `0`;
   `internal_ms` and `jev` are `null`.
 - **Agent loop.** The app allows up to 8 agent iterations. A turn can contain several model
