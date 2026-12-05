@@ -2,6 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { SofaBanner, SofaConfirmDialog, SofaSegmentedPresets } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import {
+    EMOJIS,
+    ESTILOS,
+    FORMATS,
+    IDIOMAS,
+    TOOLS,
     readInstructions,
     sameInstructions,
     saveInstructions,
@@ -9,6 +14,7 @@ import {
     type Instructions,
     type Structured,
 } from "../../api/instructions";
+import { useAffordance } from "../../assistant";
 import { useAgentWorkspace } from "../../components/agents/agentData";
 import { AgentSaveBar } from "../../components/agents/AgentSaveBar";
 import { useGuardChanges } from "../../components/GuardChanges";
@@ -220,6 +226,209 @@ export function AgentSpeech() {
         setConflict(null);
         setInfo(parsed.found ? null : translate("agentSpeech.convertEmpty"));
     }
+
+    useAffordance({
+        id: "agents.mode_guided",
+        kind: "tab",
+        label: translate("agentSpeech.modeGuided"),
+        active: mode === "guided",
+        onClick: () => requestMode("guided"),
+    });
+
+    useAffordance({
+        id: "agents.mode_free",
+        kind: "tab",
+        label: translate("agentSpeech.modeFree"),
+        active: mode === "free",
+        onClick: () => requestMode("free"),
+    });
+
+    useAffordance({
+        id: "agents.name",
+        kind: "text",
+        label: translate("agentSpeech.nameLabel"),
+        value: draft.identity.name,
+        visible: mode === "guided",
+        enabled: !saving,
+        onChange: (value) =>
+            setDraft((current) => ({
+                ...current,
+                identity: { ...current.identity, name: String(value) },
+            })),
+    });
+
+    useAffordance({
+        id: "agents.role",
+        kind: "text",
+        label: translate("agentSpeech.roleLabel"),
+        value: draft.identity.role,
+        visible: mode === "guided",
+        enabled: !saving,
+        onChange: (value) =>
+            setDraft((current) => ({
+                ...current,
+                identity: { ...current.identity, role: String(value) },
+            })),
+    });
+
+    useAffordance({
+        id: "agents.language",
+        kind: "select",
+        label: translate("agentSpeech.languageLabel"),
+        value: draft.tone.language,
+        options: IDIOMAS.map((item) => item.value),
+        visible: mode === "guided",
+        enabled: !saving,
+        onChange: (value) =>
+            setDraft((current) => ({
+                ...current,
+                tone: { ...current.tone, language: String(value) },
+            })),
+    });
+
+    useAffordance({
+        id: "agents.tone",
+        kind: "select",
+        label: translate("agentSpeech.styleLabel"),
+        value: draft.tone.style,
+        options: ESTILOS.map((item) => item.value),
+        visible: mode === "guided",
+        enabled: !saving,
+        onChange: (value) =>
+            setDraft((current) => ({
+                ...current,
+                tone: { ...current.tone, style: String(value) },
+            })),
+    });
+
+    useAffordance({
+        id: "agents.emoji",
+        kind: "select",
+        label: translate("agentSpeech.emojiLabel"),
+        value: draft.tone.emoji_policy,
+        options: EMOJIS.map((item) => item.value),
+        visible: mode === "guided",
+        enabled: !saving,
+        onChange: (value) =>
+            setDraft((current) => ({
+                ...current,
+                tone: { ...current.tone, emoji_policy: String(value) },
+            })),
+    });
+
+    useAffordance({
+        id: "agents.format",
+        kind: "select",
+        label: translate("agentSpeech.formatLabel"),
+        value: draft.tone.format,
+        options: FORMATS.map((item) => item.value),
+        visible: mode === "guided",
+        enabled: !saving,
+        onChange: (value) =>
+            setDraft((current) => ({
+                ...current,
+                tone: { ...current.tone, format: String(value) },
+            })),
+    });
+
+    useAffordance({
+        id: "agents.greeting",
+        kind: "text",
+        label: translate("agentSpeech.doesLabel"),
+        value: draft.scope.does,
+        visible: mode === "guided",
+        enabled: !saving,
+        onChange: (value) =>
+            setDraft((current) => ({
+                ...current,
+                scope: { ...current.scope, does: String(value) },
+            })),
+    });
+
+    useAffordance({
+        id: "agents.does_not",
+        kind: "text",
+        label: translate("agentSpeech.doesNotLabel"),
+        value: draft.scope.does_not,
+        visible: mode === "guided",
+        enabled: !saving,
+        onChange: (value) =>
+            setDraft((current) => ({
+                ...current,
+                scope: { ...current.scope, does_not: String(value) },
+            })),
+    });
+
+    useAffordance({
+        id: "agents.rules",
+        kind: "list",
+        label: translate("agentSpeech.scopeTitle"),
+        total: draft.principles.length,
+        items: draft.principles.map((principle) => principle.rule),
+        visible: mode === "guided",
+        enabled: !saving,
+    });
+
+    useAffordance({
+        id: "agents.tools",
+        kind: "list",
+        label: translate("agentSpeech.toolsTitle"),
+        total: TOOLS.length,
+        items: draft.tools.filter((tool) => tool.enabled).map((tool) => tool.name),
+        visible: mode === "guided",
+        enabled: !saving,
+    });
+
+    useAffordance({
+        id: "agents.extra",
+        kind: "text",
+        label: translate("agentSpeech.extraLabel"),
+        value: draft.extra_instructions,
+        visible: mode === "guided" && advanced,
+        enabled: !saving,
+        onChange: (value) =>
+            setDraft((current) => ({
+                ...current,
+                extra_instructions: String(value),
+            })),
+    });
+
+    useAffordance({
+        id: "agents.markdown",
+        kind: "text",
+        label: translate("agentSpeech.modeFree"),
+        value: draftMarkdown,
+        visible: mode === "free",
+        enabled: !saving,
+        onChange: (value) => setDraftMarkdown(String(value)),
+    });
+
+    useAffordance({
+        id: "agents.preview",
+        kind: "button",
+        label: translate("agentSpeech.refreshPreview"),
+        enabled: !refreshing,
+        onClick: () => void refreshPreview(),
+    });
+
+    useAffordance({
+        id: "agents.discard",
+        kind: "button",
+        label: translate("agentHeader.saveDiscard"),
+        enabled: dirty && !saving,
+        onClick: discard,
+    });
+
+    useAffordance({
+        id: "agents.save",
+        kind: "commit",
+        label: translate("agentHeader.saveSubmit"),
+        dirty,
+        enabled: dirty && !saving,
+        visible: mode === "guided",
+        summary: translate("agentHeader.saveSubmit"),
+        commit: { risk: "R1", destructive: false },
+    });
 
     if (agent === null) return null;
 

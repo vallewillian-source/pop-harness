@@ -7,6 +7,7 @@ import {
     SofaIconButton,
     SofaTextarea,
 } from "@sofacoding/sofa-ui";
+import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 
 function IconPaperclip({ size = 15 }: { size?: number }) {
@@ -47,6 +48,33 @@ export function ConversationComposer({
     const text = draft.trim();
     const blocked = files.length > 0;
     const canSend = canReply && !closed && !sending && text !== "" && !blocked;
+
+    useAffordance({
+        id: "inbox.composer",
+        kind: "text",
+        label: t("conversation.composerLabel"),
+        value: draft,
+        enabled: !locked,
+        onChange: (value) => setDraft(String(value)),
+    });
+
+    useAffordance({
+        id: "inbox.attach",
+        kind: "button",
+        label: t("conversation.attachFile"),
+        enabled: !locked,
+        onClick: () => input.current?.click(),
+    });
+
+    useAffordance({
+        id: "inbox.send",
+        kind: "commit",
+        label: aiActive ? t("conversation.sendAndTakeover") : t("conversation.send"),
+        dirty: text !== "",
+        enabled: canSend,
+        summary: aiActive ? t("conversation.sendAndTakeover") : t("conversation.send"),
+        commit: { risk: "R2", destructive: false },
+    });
 
     const hint = closed
         ? t("conversation.closedComposerHint")
