@@ -1,4 +1,5 @@
 import { IconPlus, SofaButton, SofaCountChip } from "@sofacoding/sofa-ui";
+import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 
 export type TeamHeaderProps = {
@@ -9,6 +10,13 @@ export type TeamHeaderProps = {
 
 export function TeamHeader({ orgName, total, onNew }: TeamHeaderProps) {
     const { translate: t } = useI18n();
+
+    useAffordance({
+        id: "team.invite",
+        kind: "button",
+        label: t("team.newDepartment"),
+        onClick: onNew,
+    });
 
     return (
         <header className="poph-team-head">

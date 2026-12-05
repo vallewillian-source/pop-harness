@@ -1,5 +1,6 @@
 import { useNavigate, useParams } from "react-router-dom";
 import { IconChevronRight, IconMessage, SofaButton, SofaCard } from "@sofacoding/sofa-ui";
+import { useAffordance } from "../assistant";
 import { useConsoleMode } from "../components/shell/mode";
 import { shellRoute } from "../components/shell/nav";
 import { IconBookOpen, IconCircleHelp } from "../components/shell/icons";
@@ -41,6 +42,62 @@ export function Help() {
     const scrollToGlossary = () => {
         document.getElementById(GLOSSARY_ANCHOR)?.scrollIntoView({ block: "start" });
     };
+
+    const openSearch = () => {
+        const field = document.querySelector<HTMLInputElement>(".poph-gsearch__field");
+        field?.focus();
+        field?.select();
+    };
+
+    useAffordance({
+        id: "help.topic",
+        kind: "list",
+        label: t("helpCenter.glossaryTitle"),
+        items: GLOSSARY.map((entry) => t(entry.term)),
+        total: GLOSSARY.length,
+    });
+
+    useAffordance({
+        id: "help.search",
+        kind: "button",
+        label: t("helpCenter.shortcutSearch"),
+        onClick: openSearch,
+    });
+
+    useAffordance({
+        id: "help.agents",
+        kind: "button",
+        label: t("home.helpTeachTitle"),
+        onClick: () => navigate(`${base}/agents`),
+    });
+
+    useAffordance({
+        id: "help.channels",
+        kind: "button",
+        label: t("home.helpWhatsappTitle"),
+        onClick: () => navigate(`${base}/channels`),
+    });
+
+    useAffordance({
+        id: "help.glossary",
+        kind: "button",
+        label: t("home.helpGlossaryTitle"),
+        onClick: scrollToGlossary,
+    });
+
+    useAffordance({
+        id: "help.support",
+        kind: "button",
+        label: ui.help.url === "" ? t("helpCenter.supportAction") : helpText,
+        visible: advanced,
+        onClick: () => {
+            if (ui.help.url === "") {
+                navigate(shellRoute("diagnostics", orgId));
+            } else {
+                window.open(ui.help.url, "_blank", "noopener,noreferrer");
+            }
+        },
+    });
 
     return (
         <div className="poph-interim">

@@ -15,6 +15,7 @@ import {
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import type { Org } from "../../api/client";
+import { useAffordance } from "../../assistant";
 import {
     deleteOrg,
     getOrg,
@@ -198,6 +199,114 @@ export function CompanyDataTab({
         { value: "forever", label: t("company.retentionForever") },
         { value: "custom", label: t("company.retentionCustom") },
     ];
+
+    useAffordance({
+        id: "company.name",
+        kind: "text",
+        label: t("company.name"),
+        value: name,
+        enabled: !readOnly,
+        onChange: (value) => setName(String(value)),
+    });
+
+    useAffordance({
+        id: "company.description",
+        kind: "text",
+        label: t("company.descriptionLabel"),
+        value: description,
+        enabled: !readOnly,
+        onChange: (value) => setDescription(String(value)),
+    });
+
+    useAffordance({
+        id: "company.active",
+        kind: "toggle",
+        label: t("company.activeLabel"),
+        value: active && !archived,
+        visible: !archived,
+        enabled: !readOnly,
+        onChange: (value) => setActive(value === true || value === "true"),
+    });
+
+    useAffordance({
+        id: "company.retention",
+        kind: "select",
+        label: t("company.retentionLabel"),
+        value: choice,
+        options: retentionOptions.map((option) => option.value),
+        enabled: !readOnly,
+        onChange: (value) => setChoice(String(value) as RetentionChoice),
+    });
+
+    useAffordance({
+        id: "company.retention_days",
+        kind: "number",
+        label: t("company.retentionDaysLabel"),
+        value: custom,
+        visible: choice === "custom",
+        enabled: !readOnly,
+        onChange: (value) => setCustom(String(value)),
+    });
+
+    useAffordance({
+        id: "company.discard",
+        kind: "button",
+        label: t("company.discard"),
+        visible: !readOnly,
+        enabled: dirty && !busy,
+        onClick: () => {
+            setName(org.name);
+            setDescription(companyDescription(org.config));
+            setActive(org.status === "active");
+            const saved = retentionChoice(retentionDays(org));
+            setChoice(saved.choice);
+            setCustom(saved.custom);
+        },
+    });
+
+    useAffordance({
+        id: "company.save",
+        kind: "commit",
+        label: t("company.save"),
+        summary: t("company.saved"),
+        visible: !readOnly,
+        enabled: dirty && !busy,
+        dirty,
+        commit: { risk: "R1", destructive: false },
+    });
+
+    useAffordance({
+        id: "company.archive",
+        kind: "button",
+        label: t("company.archive"),
+        visible: !readOnly && !archived,
+        onClick: () => setConfirmArchive(true),
+    });
+
+    useAffordance({
+        id: "company.reactivate",
+        kind: "button",
+        label: t("company.reactivate"),
+        visible: !readOnly && archived,
+        onClick: () => void setStatus("active", t("company.unarchived")),
+    });
+
+    useAffordance({
+        id: "company.delete",
+        kind: "commit",
+        label: t("company.delete"),
+        summary: t("company.deleteConfirm"),
+        visible: !readOnly,
+        commit: { risk: "R3", destructive: true },
+    });
+
+    useAffordance({
+        id: "company.copy_id",
+        kind: "button",
+        label: t("company.copyId"),
+        visible: advanced,
+        onClick: () => void copyId(),
+    });
 
     return (
         <div className="poph-co-stack">

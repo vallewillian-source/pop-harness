@@ -1,5 +1,6 @@
 import type { Agent } from "../../api/agents";
 import { deleteDepartment, type Department } from "../../api/structure";
+import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 import { DialogExclusion } from "../DialogExclusion";
 import { departmentAgents, departmentRoles } from "./teamData";
@@ -22,6 +23,15 @@ export function DeleteDepartmentDialog({
     onDeleted,
 }: DeleteDepartmentDialogProps) {
     const { translate: t } = useI18n();
+
+    useAffordance({
+        id: "team.delete_confirm",
+        kind: "commit",
+        label: t("team.deleteConfirm"),
+        summary: t("team.deleteConfirm"),
+        visible: open && department !== null,
+        commit: { risk: "R3", destructive: true },
+    });
 
     if (department === null) return null;
 

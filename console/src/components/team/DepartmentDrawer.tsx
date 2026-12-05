@@ -13,6 +13,7 @@ import {
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import type { Agent } from "../../api/agents";
+import { useAffordance } from "../../assistant";
 import {
     createStructure,
     getStructure,
@@ -205,6 +206,74 @@ export function DepartmentDrawer({
             setGeneral(t("team.copyFailed"));
         }
     };
+
+    const dirty =
+        current === null
+            ? name.trim() !== "" || description.trim() !== ""
+            : name !== current.name ||
+              description !== current.description ||
+              active !== (current.status === "active");
+
+    useAffordance({
+        id: "team.department_name",
+        kind: "text",
+        label: t("team.fieldName"),
+        value: name,
+        visible: open,
+        enabled: !busy,
+        onChange: (value) => setName(String(value)),
+    });
+
+    useAffordance({
+        id: "team.department_description",
+        kind: "text",
+        label: t("team.fieldDescription"),
+        value: description,
+        visible: open,
+        enabled: !busy,
+        onChange: (value) => setDescription(String(value)),
+    });
+
+    useAffordance({
+        id: "team.department_active",
+        kind: "toggle",
+        label: t("team.activeLabel"),
+        value: active,
+        visible: open && editing,
+        enabled: !busy,
+        onChange: (value) => setActive(value === true || value === "true"),
+    });
+
+    useAffordance({
+        id: "team.copy_id",
+        kind: "button",
+        label: t("team.copyId"),
+        visible: open && advanced && editing,
+        enabled: !busy,
+        onClick: () => void copyId(),
+    });
+
+    useAffordance({
+        id: "team.create",
+        kind: "commit",
+        label: t("team.create"),
+        summary: t("team.createdDepartment"),
+        visible: open && !editing,
+        enabled: !busy && name.trim() !== "",
+        dirty,
+        commit: { risk: "R1", destructive: false },
+    });
+
+    useAffordance({
+        id: "team.save",
+        kind: "commit",
+        label: t("team.save"),
+        summary: t("team.savedDepartment"),
+        visible: open && editing,
+        enabled: !busy && dirty,
+        dirty,
+        commit: { risk: "R1", destructive: false },
+    });
 
     const title = editing ? t("team.drawerEditTitle") : t("team.drawerNewTitle");
 
