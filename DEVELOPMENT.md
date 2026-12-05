@@ -101,7 +101,7 @@ cargo nextest run --workspace --locked    # the Rust suite, the way CI runs it
 scope, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo nextest run` (no separate build), the doc
 tests, the public-name guard on the lines the change adds, and the Console type check, tests and API client
 check only when `console/**` or the API routes changed. It ends with `CI-FAST: OK` or the failed steps. CI
-splits the test run into two shards and runs the Console in its own job; the local mirror runs everything in
+splits the test run into four shards and runs the Console in its own job; the local mirror runs everything in
 one pass.
 
 `scripts/ci.sh` runs the full suite: cache pruning, the Console bundle, the API client check, Console tests,

@@ -63,13 +63,13 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   tests:
-    name: Tests (${{ matrix.shard }}/2)
+    name: Tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - name: Install the pinned toolchain
@@ -81,8 +81,8 @@ jobs:
         with:
           shared-key: rust
           cache-on-failure: true
-      - name: Tests (shard ${{ matrix.shard }} of 2)
-        run: cargo nextest run --workspace --locked --partition count:${{ matrix.shard }}/2
+      - name: Tests (shard ${{ matrix.shard }} of 4)
+        run: cargo nextest run --workspace --locked --partition count:${{ matrix.shard }}/4
       - name: Doc tests
         if: matrix.shard == 1
         run: cargo test --workspace --locked --doc
