@@ -35,7 +35,7 @@ import { CatalogScreen } from "./screens/catalog/CatalogScreen";
 import { CompanyScreen } from "./screens/company/CompanyScreen";
 import { DiagnosticsScreen } from "./screens/diagnostics/DiagnosticsScreen";
 import { CompaniesScreen } from "./screens/companies/CompaniesScreen";
-import { InboxList } from "./screens/inbox/InboxList";
+import { InboxWorkspace, InboxWorkspaceEmpty } from "./screens/inbox/InboxWorkspace";
 import { ConversationView } from "./screens/inbox/ConversationView";
 import { InternalChat } from "./screens/inbox/InternalChat";
 
@@ -150,13 +150,12 @@ export function App() {
                     }
                 />
                 <Route path="/orgs/:orgId/knowledge" element={<KnowledgeScreen />} />
-                <Route path="/orgs/:orgId/inbox" element={<InboxList />} />
-                <Route path="/orgs/:orgId/inbox/internal" element={<InternalChat />} />
-                <Route
-                    path="/orgs/:orgId/inbox/internal/:conversationId"
-                    element={<InternalChat />}
-                />
-                <Route path="/orgs/:orgId/inbox/:conversationId" element={<ConversationView />} />
+                <Route path="/orgs/:orgId/inbox" element={<InboxWorkspace />}>
+                    <Route index element={<InboxWorkspaceEmpty />} />
+                    <Route path=":conversationId" element={<ConversationView />} />
+                    <Route path="internal" element={<InternalChat />} />
+                    <Route path="internal/:conversationId" element={<InternalChat />} />
+                </Route>
                 <Route path="/orgs/:orgId/channels" element={<ChannelsScreen />} />
                 <Route
                     path="/orgs/:orgId/channels/whatsapp/connect"
