@@ -40,7 +40,7 @@ cargo build --workspace
 Verification tools (once):
 
 ```bash
-cargo install cargo-deny cargo-audit --locked
+cargo install cargo-deny cargo-audit cargo-nextest --locked
 ```
 
 To work on the Console (React and TypeScript) you also need Node 22.18 or newer and pnpm. See
@@ -48,16 +48,25 @@ To work on the Console (React and TypeScript) you also need Node 22.18 or newer 
 
 ## What to run before opening a pull request
 
-The single command is:
+The command is:
+
+```bash
+bash scripts/ci-fast.sh
+```
+
+It is the same job GitHub runs on the pull request, in the same order: `cargo fmt --check`, `cargo clippy`
+with `-D warnings`, the Rust tests through `cargo nextest` (with no separate build step), the doc tests, a
+guard that fails when the change adds a private product name, and, only when `console/**` or the API routes
+changed, the Console type check, component tests and API client check. It ends with one line, `CI-FAST: OK`
+or the steps that failed. CI splits the same test run into two shards; the local mirror runs it in one pass.
+
+Before a release, and in the weekly workflow, run the full suite instead; it adds the Console bundle, the
+comment, glossary, name and English gates with their tests, the model RAM measurement, the ARM64 check,
+`cargo deny` and `cargo audit`:
 
 ```bash
 bash scripts/ci.sh
 ```
-
-It runs, in order: build-cache pruning, the Console build and API client check (skipped if
-`console/node_modules` does not exist), `cargo fmt --check`, `cargo clippy` with `-D warnings`, build,
-tests, an ARM64 check of the crates without C code, `cargo deny` and `cargo audit`. At the end it prints
-`CI LOCATION: OK` or the number of checks that failed.
 
 To iterate faster, run only what you touched:
 
@@ -176,7 +185,7 @@ Prefer small commits that compile. A pull request should do one thing.
 ## Open the pull request
 
 1. Fork and create a branch from `main` (`feat/short-name` or `fix/short-name`).
-2. Run `bash scripts/ci.sh` and confirm it passed.
+2. Run `bash scripts/ci-fast.sh` and confirm it passed.
 3. Open the pull request and fill in the template. Say **what changes in practice**, **how you tested**
    and what you did **not** check.
 4. Answer reviews in the thread. A maintainer may ask for changes or explain why we will not accept it;

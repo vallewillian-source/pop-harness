@@ -33,6 +33,7 @@ run "names (gate: allowlist of published names and pending per module)" bash scr
 run "names (renamer test)" python3 scripts/tests/test-rename.py
 run "english (codemod test)" python3 scripts/tests/test-english-codemod.py
 run "english (gate: Portuguese outside the Console catalogue)" bash scripts/check-english.sh
+run "public names (guard test)" python3 scripts/tests/test-private-names.py
 
 run "formatting" cargo fmt --all -- --check
 run "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings

@@ -10,7 +10,7 @@ read [`AGENTS.md`](AGENTS.md). To contribute, read [`CONTRIBUTING.md`](CONTRIBUT
 | Linux | x86_64 or ARM64 | other systems have not been tested |
 | Rust | `1.100.0` | pinned in `rust-toolchain.toml`; `rustup` installs it on its own. Targets `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`, plus `clippy` and `rustfmt` |
 | C compiler | `gcc` or `clang` | the bundled SQLite (`rusqlite`, `bundled`) and TLS (`aws-lc-sys`) compile C code |
-| `cargo-deny`, `cargo-audit` | recent | `cargo install cargo-deny cargo-audit --locked`; used by `scripts/ci.sh` |
+| `cargo-deny`, `cargo-audit`, `cargo-nextest` | recent | `cargo install cargo-deny cargo-audit cargo-nextest --locked`; the first two are used by `scripts/ci.sh`, the last one by `scripts/ci-fast.sh` |
 | Node and pnpm | Node 22.18 or newer | only for the Console |
 
 ## Local files
@@ -89,18 +89,29 @@ bash console/gen-api.sh        # regenerates console/src/api/schema.d.ts (do not
 ## Test
 
 ```bash
-bash scripts/ci.sh                        # everything, in CI order
+bash scripts/ci-fast.sh                   # the pull request proof, in CI order
+bash scripts/ci.sh                        # everything, weekly and before a release
 cargo test --locked -p poph-retention     # one crate
-cargo test --workspace                    # all Rust tests
+cargo nextest run --workspace --locked    # the Rust suite, the way CI runs it
 (cd console && pnpm run testar)           # Console tests
 (cd console && npx vitest run src/screens/Operation.test.tsx)   # one component test
 ```
 
-`scripts/ci.sh` runs: cache pruning, the Console bundle, the API client check, Console tests, the comment
-remover test, the comment gate, the domain glossary check, the identifier gate, `cargo fmt --check`,
-`cargo clippy -D warnings`, build, Rust tests, the model RAM test, `cargo check` for ARM64, `cargo deny` and
-`cargo audit`. The Console steps declare themselves skipped when
-`console/node_modules` does not exist. It ends with `CI LOCATION: OK` or the number of checks that failed.
+`scripts/ci-fast.sh` runs the steps of the `fast` job of `.github/workflows/ci.yml`: the changed-path
+scope, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo nextest run` (no separate build), the doc
+tests, the public-name guard on the lines the change adds, and the Console type check, tests and API client
+check only when `console/**` or the API routes changed. It ends with `CI-FAST: OK` or the failed steps. CI
+splits the test run into two shards and runs the Console in its own job; the local mirror runs everything in
+one pass.
+
+`scripts/ci.sh` runs the full suite: cache pruning, the Console bundle, the API client check, Console tests,
+the comment remover test, the comment gate, the domain glossary check, the identifier gate, the English gate
+and its test, the public-name guard test, `cargo fmt --check`, `cargo clippy -D warnings`, build, Rust
+tests, the model RAM test, `cargo check` for ARM64, `cargo deny` and `cargo audit`. The Console steps
+declare themselves skipped when `console/node_modules` does not exist. It ends with `LOCAL CI: OK` or the
+number of checks that failed. The weekly `CI Full` workflow runs the same gates, dependencies and ARM64
+checks from `.github/workflows/ci-full.yml`, and compiles the workspace once to refresh the cache the fast
+jobs restore.
 
 Tests that talk to external services (model, Jev, EvolutionAPI, Synapse) use in-process fake servers: the
 suite needs no network and no keys. Tests marked `#[ignore]` are measurements or depend on files from
