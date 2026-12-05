@@ -4,6 +4,7 @@ import {
     SofaTag,
 } from "@sofacoding/sofa-ui";
 import type { Org } from "../../api/client";
+import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 import { statusLabelKey, statusTone, type CompanyTab } from "./companyData";
 
@@ -26,6 +27,40 @@ export function CompanyHeader({ org, tab, onChangeTab, admin }: CompanyHeaderPro
               ]
             : []),
     ];
+
+    useAffordance({
+        id: "company.tab_data",
+        kind: "tab",
+        label: t("company.tabData"),
+        active: tab === "data",
+        onClick: () => onChangeTab("data"),
+    });
+
+    useAffordance({
+        id: "company.tab_ai",
+        kind: "tab",
+        label: t("company.tabAi"),
+        active: tab === "ai",
+        onClick: () => onChangeTab("ai"),
+    });
+
+    useAffordance({
+        id: "company.tab_access",
+        kind: "tab",
+        label: t("company.tabAccess"),
+        active: tab === "access",
+        visible: admin,
+        onClick: () => onChangeTab("access"),
+    });
+
+    useAffordance({
+        id: "company.tab_backup",
+        kind: "tab",
+        label: t("company.tabBackup"),
+        active: tab === "backup",
+        visible: admin,
+        onClick: () => onChangeTab("backup"),
+    });
 
     return (
         <header className="poph-co-head">

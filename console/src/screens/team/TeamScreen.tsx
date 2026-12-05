@@ -7,6 +7,7 @@ import {
     type Department,
 } from "../../api/structure";
 import type { Agent } from "../../api/agents";
+import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 import { useConsoleMode } from "../../components/shell/mode";
 import { useSession } from "../../session/Session";
@@ -124,6 +125,48 @@ export function TeamScreen() {
         ? data.departments.length
         : data.departments.filter((department) => department.status === "active")
               .length;
+
+    const memberNames = useMemo(
+        () => [
+            ...new Set((data.agents ?? []).map((agent) => agent.name.trim()).filter(Boolean)),
+        ],
+        [data.agents],
+    );
+    const roleItems = useMemo(() => {
+        const items: string[] = [];
+        for (const agent of data.agents ?? []) {
+            if (agent.default_department_id !== null) items.push(`${agent.name} · default`);
+            if (agent.human_handoff_department_id !== null) items.push(`${agent.name} · handoff`);
+        }
+        return items;
+    }, [data.agents]);
+
+    useAffordance({
+        id: "team.member",
+        kind: "list",
+        label: t("team.columnAgents"),
+        items: memberNames,
+        total: memberNames.length,
+        visible: memberNames.length > 0,
+    });
+
+    useAffordance({
+        id: "team.role",
+        kind: "list",
+        label: t("team.sectionAgents"),
+        items: roleItems,
+        total: roleItems.length,
+        visible: roleItems.length > 0,
+    });
+
+    useAffordance({
+        id: "team.remove",
+        kind: "commit",
+        label: t("team.deleteDepartment"),
+        summary: t("team.deleteConfirm"),
+        visible: rows.length > 0,
+        commit: { risk: "R3", destructive: true },
+    });
 
     const filterActive =
         filters.search.trim() !== "" ||

@@ -9,6 +9,7 @@ import {
     SofaSegmentedPresets,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
+import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { InboxConversationRow } from "../../components/inbox/InboxConversationRow";
@@ -76,6 +77,116 @@ export function InboxList() {
         { id: "mine", label: t("inbox.scopeMine") },
     ];
 
+    const channelOptions = [
+        { value: "all", label: t("inbox.allChannels") },
+        ...INBOX_CHANNELS.map((channel) => {
+            const key = channelKey(channel);
+            return {
+                value: channel,
+                label: key === null ? channel : t(key),
+            };
+        }),
+    ];
+
+    const departmentOptions = [
+        { value: "all", label: t("inbox.allDepartments") },
+        ...departments.map((department) => ({
+            value: department.id,
+            label: department.name,
+        })),
+    ];
+
+    useAffordance({
+        id: "inbox.scope_all",
+        kind: "tab",
+        label: t("inbox.scopeAll"),
+        active: filters.scope === "all",
+        onClick: () => update({ scope: "all" }),
+    });
+
+    useAffordance({
+        id: "inbox.scope_queue",
+        kind: "tab",
+        label: t("inbox.scopeQueue"),
+        active: filters.scope === "queue",
+        onClick: () => update({ scope: "queue" }),
+    });
+
+    useAffordance({
+        id: "inbox.scope_mine",
+        kind: "tab",
+        label: t("inbox.scopeMine"),
+        active: filters.scope === "mine",
+        onClick: () => update({ scope: "mine" }),
+    });
+
+    useAffordance({
+        id: "inbox.search",
+        kind: "text",
+        label: t("inbox.searchLabel"),
+        value: filters.search,
+        onChange: (value) => update({ search: String(value) }),
+    });
+
+    useAffordance({
+        id: "inbox.filter",
+        kind: "select",
+        label: t("inbox.filterChannel"),
+        value: filters.channel,
+        options: channelOptions.map((option) => option.value),
+        onChange: (value) => update({ channel: String(value) }),
+    });
+
+    useAffordance({
+        id: "inbox.filter_department",
+        kind: "select",
+        label: t("inbox.filterDepartment"),
+        value: filters.department,
+        options: departmentOptions.map((option) => option.value),
+        onChange: (value) => update({ department: String(value) }),
+    });
+
+    useAffordance({
+        id: "inbox.filter_unread",
+        kind: "toggle",
+        label: t("inbox.filterUnread"),
+        value: filters.unread,
+        onChange: (value) => update({ unread: value === true || value === "true" }),
+    });
+
+    useAffordance({
+        id: "inbox.clear_filters",
+        kind: "button",
+        label: t("inbox.clearFilters"),
+        visible: filtered,
+        onClick: () => setFilters(EMPTY_INBOX_FILTERS),
+    });
+
+    useAffordance({
+        id: "inbox.internal",
+        kind: "button",
+        label: t("inbox.scopeInternal"),
+        onClick: () => navigate(`/orgs/${encodeURIComponent(orgId)}/inbox/internal`),
+    });
+
+    useAffordance({
+        id: "inbox.conversation",
+        kind: "list",
+        label: t("inbox.pageTitle"),
+        items: [],
+        total: list.items.length,
+        visible: !list.loading && list.error === null && list.items.length > 0,
+    });
+
+    useAffordance({
+        id: "inbox.load_more",
+        kind: "button",
+        label: t("inbox.loadMore"),
+        visible: list.nextCursor !== null,
+        enabled: !list.loadingMore,
+        onClick: list.loadMore,
+    });
+
     return (
         <section className="poph-inbox">
             <header className="poph-inbox-head">
@@ -130,28 +241,13 @@ export function InboxList() {
                         label={t("inbox.filterChannel")}
                         value={filters.channel}
                         onChange={(channel) => update({ channel })}
-                        options={[
-                            { value: "all", label: t("inbox.allChannels") },
-                            ...INBOX_CHANNELS.map((channel) => {
-                                const key = channelKey(channel);
-                                return {
-                                    value: channel,
-                                    label: key === null ? channel : t(key),
-                                };
-                            }),
-                        ]}
+                        options={channelOptions}
                     />
                     <SofaFilterSelect
                         label={t("inbox.filterDepartment")}
                         value={filters.department}
                         onChange={(department) => update({ department })}
-                        options={[
-                            { value: "all", label: t("inbox.allDepartments") },
-                            ...departments.map((department) => ({
-                                value: department.id,
-                                label: department.name,
-                            })),
-                        ]}
+                        options={departmentOptions}
                     />
                     <SofaFilterToggle
                         label={t("inbox.filterUnread")}
