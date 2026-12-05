@@ -28,6 +28,7 @@ import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { InboxConvItem } from "../../components/inbox/InboxConvItem";
+import { InternalConversationList } from "../../components/inbox/InternalConversationList";
 import {
     InboxDenied,
     InboxEmpty,
@@ -85,6 +86,12 @@ function conversationPath(orgId: string, conversationId: string): string {
 }
 
 export function InboxList() {
+    const internal = useMatch("/orgs/:orgId/inbox/internal/*");
+    if (internal !== null) return <InternalConversationList />;
+    return <ExternalInboxList />;
+}
+
+function ExternalInboxList() {
     const { orgId = "" } = useParams();
     const navigate = useNavigate();
     const { translate: t } = useI18n();

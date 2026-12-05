@@ -29,6 +29,9 @@ export type ConversationComposerProps = {
     error: string | null;
     conflict: boolean;
     onReload: () => void;
+    label?: string;
+    placeholder?: string;
+    hint?: string;
     onSend: (text: string) => Promise<boolean>;
 };
 
@@ -41,6 +44,9 @@ export function ConversationComposer({
     error,
     conflict,
     onReload,
+    label,
+    placeholder,
+    hint,
     onSend,
 }: ConversationComposerProps) {
     const { translate: t } = useI18n();
@@ -48,6 +54,7 @@ export function ConversationComposer({
     const [files, setFiles] = useState<File[]>([]);
     const [fileError, setFileError] = useState<string | null>(null);
     const input = useRef<HTMLInputElement | null>(null);
+    const composerLabel = label ?? t("conversation.composerLabel");
     const locked = !canReply || closed || sending;
     const text = draft.trim();
     const blocked = files.length > 0;
@@ -56,7 +63,7 @@ export function ConversationComposer({
     useAffordance({
         id: "inbox.composer",
         kind: "text",
-        label: t("conversation.composerLabel"),
+        label: composerLabel,
         value: draft,
         enabled: !locked,
         onChange: (value) => setDraft(String(value)),
@@ -80,13 +87,15 @@ export function ConversationComposer({
         commit: { risk: "R2", destructive: false },
     });
 
-    const hint = closed
-        ? t("conversation.closedComposerHint")
-        : !canReply
-          ? t("conversation.readOnlyHint")
-          : aiActive
-            ? t("conversation.composerAssumeHint")
-            : t("conversation.composerHumanHint", { name: actorName });
+    const resolvedHint =
+        hint ??
+        (closed
+            ? t("conversation.closedComposerHint")
+            : !canReply
+              ? t("conversation.readOnlyHint")
+              : aiActive
+                ? t("conversation.composerAssumeHint")
+                : t("conversation.composerHumanHint", { name: actorName }));
 
     const choose = (event: ChangeEvent<HTMLInputElement>) => {
         const chosen = Array.from(event.target.files ?? []);
@@ -120,7 +129,7 @@ export function ConversationComposer({
     return (
         <form
             className="poph-conv-composer"
-            aria-label={t("conversation.composerLabel")}
+            aria-label={composerLabel}
             onSubmit={submitForm}
         >
             {files.length > 0 && (
@@ -185,11 +194,12 @@ export function ConversationComposer({
                     resize="none"
                     value={draft}
                     disabled={locked}
-                    aria-label={t("conversation.composerLabel")}
+                    aria-label={composerLabel}
                     placeholder={
-                        closed
+                        placeholder ??
+                        (closed
                             ? t("conversation.composerClosedPlaceholder")
-                            : t("conversation.composerPlaceholder")
+                            : t("conversation.composerPlaceholder"))
                     }
                     onChange={(event) => setDraft(event.target.value)}
                     onKeyDown={keyDown}
@@ -208,7 +218,7 @@ export function ConversationComposer({
                 )}
             </div>
 
-            <p className="poph-conv-composer__hint">{hint}</p>
+            <p className="poph-conv-composer__hint">{resolvedHint}</p>
             {blocked && (
                 <p className="poph-conv-composer__notice" role="status">
                     {t("conversation.attachmentPending")}

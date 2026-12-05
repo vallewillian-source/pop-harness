@@ -38,6 +38,7 @@ import { CompaniesScreen } from "./screens/companies/CompaniesScreen";
 import { InboxWorkspace, InboxWorkspaceEmpty } from "./screens/inbox/InboxWorkspace";
 import { ConversationView } from "./screens/inbox/ConversationView";
 import { InternalChat } from "./screens/inbox/InternalChat";
+import { InternalInboxProvider } from "./components/inbox/internalInbox";
 
 function RememberLastOrg() {
     const { session } = useSession();
@@ -150,7 +151,14 @@ export function App() {
                     }
                 />
                 <Route path="/orgs/:orgId/knowledge" element={<KnowledgeScreen />} />
-                <Route path="/orgs/:orgId/inbox" element={<InboxWorkspace />}>
+                <Route
+                    path="/orgs/:orgId/inbox"
+                    element={
+                        <InternalInboxProvider>
+                            <InboxWorkspace />
+                        </InternalInboxProvider>
+                    }
+                >
                     <Route index element={<InboxWorkspaceEmpty />} />
                     <Route path=":conversationId" element={<ConversationView />} />
                     <Route path="internal" element={<InternalChat />} />
