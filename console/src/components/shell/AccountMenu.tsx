@@ -1,3 +1,4 @@
+import type { ReactElement, ReactNode } from "react";
 import {
     IconBuilding,
     IconChevronDown,
@@ -13,6 +14,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
+import { useTheme } from "../../ui/theme";
 import { IconCircleHelp } from "./icons";
 import { useConsoleMode } from "./mode";
 
@@ -21,6 +23,7 @@ export type AccountMenuProps = {
     orgName: string;
     onOpenShortcuts: () => void;
     global?: boolean;
+    trigger?: ReactNode;
 };
 
 function IconGlobe(props: SofaIconProps) {
@@ -33,20 +36,42 @@ function IconGlobe(props: SofaIconProps) {
     );
 }
 
+function IconSun(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props}>
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41" />
+            <path d="M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+        </SofaIcon>
+    );
+}
+
+function IconMoon(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props}>
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+        </SofaIcon>
+    );
+}
+
 export function AccountMenu({
     orgId,
     orgName,
     onOpenShortcuts,
     global = false,
+    trigger,
 }: AccountMenuProps) {
     const { translate, locale, setLocale } = useI18n();
     const { session, signOut, canAdmin } = useSession();
     const { advanced, toggleMode } = useConsoleMode();
+    const { theme, toggleTheme } = useTheme();
     const navigate = useNavigate();
     const nextLocale = locale === "pt-BR" ? "en-US" : "pt-BR";
     const nextLanguage = translate(
         nextLocale === "pt-BR" ? "common.languagePortuguese" : "common.languageEnglish",
     );
+    const nextTheme = theme === "dark" ? "light" : "dark";
+    const nextThemeName = translate(nextTheme === "dark" ? "shell.themeDark" : "shell.themeLight");
     const accountName = translate("shell.accountName");
     const accountInitial = accountName.trim().charAt(0).toLocaleUpperCase(locale);
 
@@ -94,6 +119,12 @@ export function AccountMenu({
             icon: <IconSliders size={14} />,
             onSelect: toggleMode,
         },
+        {
+            id: "theme",
+            label: translate("shell.accountThemeSwitch", { theme: nextThemeName }),
+            icon: nextTheme === "light" ? <IconSun size={14} /> : <IconMoon size={14} />,
+            onSelect: toggleTheme,
+        },
         ...(!global && canAdmin
             ? [
                   {
@@ -123,29 +154,31 @@ export function AccountMenu({
         },
     ];
 
+    const defaultTrigger = (
+        <button
+            type="button"
+            className="poph-account"
+            aria-label={`${accountName} · ${translate("shell.accountMenuLabel")}`}
+        >
+            <span
+                className="poph-account__avatar"
+                data-initial={accountInitial}
+                aria-hidden="true"
+            />
+            <span className="poph-account__name">{accountName}</span>
+            <span className="poph-account__chevron" aria-hidden="true">
+                <IconChevronDown size={10} />
+            </span>
+        </button>
+    );
+
     return (
         <SofaMenu
             label={translate("shell.accountMenuLabel")}
             align="end"
             className="poph-account-menu"
             items={items}
-            trigger={
-                <button
-                    type="button"
-                    className="poph-account"
-                    aria-label={`${accountName} · ${translate("shell.accountMenuLabel")}`}
-                >
-                    <span
-                        className="poph-account__avatar"
-                        data-initial={accountInitial}
-                        aria-hidden="true"
-                    />
-                    <span className="poph-account__name">{accountName}</span>
-                    <span className="poph-account__chevron" aria-hidden="true">
-                        <IconChevronDown size={10} />
-                    </span>
-                </button>
-            }
+            trigger={(trigger ?? defaultTrigger) as ReactElement}
         />
     );
 }

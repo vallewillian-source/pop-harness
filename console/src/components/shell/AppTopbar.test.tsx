@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { GuardChangesProvider } from "../GuardChanges";
 import { ConsoleModeProvider } from "./mode";
 import { AppTopbar } from "./AppTopbar";
+import { ThemeProvider } from "../../ui/theme";
 import { UiConfigProvider } from "../../ui/UiConfigProvider";
 import { DEFAULT_UI_CONFIG, type UiConfig } from "../../ui/config";
 
@@ -44,18 +45,20 @@ function build(config: UiConfig) {
     );
     return render(
         <MemoryRouter>
-            <ConsoleModeProvider>
-                <GuardChangesProvider>
-                    <UiConfigProvider initialConfig={config}>
-                        <AppTopbar
-                            orgs={[]}
-                            orgId="org_1"
-                            orgName="Old Market"
-                            onOpenShortcuts={() => {}}
-                        />
-                    </UiConfigProvider>
-                </GuardChangesProvider>
-            </ConsoleModeProvider>
+            <ThemeProvider>
+                <ConsoleModeProvider>
+                    <GuardChangesProvider>
+                        <UiConfigProvider initialConfig={config}>
+                            <AppTopbar
+                                orgs={[]}
+                                orgId="org_1"
+                                orgName="Old Market"
+                                onOpenShortcuts={() => {}}
+                            />
+                        </UiConfigProvider>
+                    </GuardChangesProvider>
+                </ConsoleModeProvider>
+            </ThemeProvider>
         </MemoryRouter>,
     );
 }

@@ -114,4 +114,13 @@ export const shell: Record<keyof typeof ptBRShell, string> = {
     accountSignOut: "Sign out",
     accountModeOn: "Turn off advanced mode",
     accountModeOff: "Turn on advanced mode",
+    accountThemeSwitch: "Switch to {theme}",
+    themeDark: "Dark",
+    themeLight: "Light",
+    roleOwner: "Owner",
+    roleAdmin: "Admin",
+    roleManager: "Manager",
+    roleOperator: "Operator",
+    roleViewer: "Viewer",
+    roleService: "Service",
 };

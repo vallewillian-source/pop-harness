@@ -113,4 +113,13 @@ export const shell = {
     accountSignOut: "Sair",
     accountModeOn: "Desativar modo avançado",
     accountModeOff: "Ativar modo avançado",
+    accountThemeSwitch: "Mudar para {theme}",
+    themeDark: "Escuro",
+    themeLight: "Claro",
+    roleOwner: "Proprietário",
+    roleAdmin: "Administrador",
+    roleManager: "Gestor",
+    roleOperator: "Operador",
+    roleViewer: "Visualizador",
+    roleService: "Serviço",
 } as const satisfies Record<string, string>;

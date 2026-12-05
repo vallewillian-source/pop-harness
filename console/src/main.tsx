@@ -10,6 +10,7 @@ import { App } from "./App";
 import { registerServiceWorker } from "./api/push";
 import { I18nProvider } from "./i18n";
 import { SessionProvider } from "./session/Session";
+import { ThemeProvider } from "./ui/theme";
 import { UiConfigProvider } from "./ui/UiConfigProvider";
 
 const root = document.getElementById("root");
@@ -21,14 +22,16 @@ void registerServiceWorker().catch(() => undefined);
 
 createRoot(root).render(
     <StrictMode>
-        <BrowserRouter>
-            <I18nProvider>
-                <UiConfigProvider>
-                    <SessionProvider>
-                        <App />
-                    </SessionProvider>
-                </UiConfigProvider>
-            </I18nProvider>
-        </BrowserRouter>
+        <ThemeProvider>
+            <BrowserRouter>
+                <I18nProvider>
+                    <UiConfigProvider>
+                        <SessionProvider>
+                            <App />
+                        </SessionProvider>
+                    </UiConfigProvider>
+                </I18nProvider>
+            </BrowserRouter>
+        </ThemeProvider>
     </StrictMode>,
 );
