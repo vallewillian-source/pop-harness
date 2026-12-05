@@ -22,18 +22,32 @@ outside its own data directory.
 ## From zero
 
 Requirements: Python 3 (standard library only), the compiled `poph` binary,
-the key file and this repository checked out with `bench/`.
+the model key file and this repository checked out with `bench/`. The Jev key
+comes from `TYPESAFE_API_KEY` in the environment and is optional; without it
+the run is recorded as a run without Jev.
 
 ```bash
 export BENCH_OPENCODE_KEY="$(cat ~/.secrets/opencode-go-bench)"
+export TYPESAFE_API_KEY="..."   # optional, turns the Jev on
 python3 bench/adapters/poph/run_case.py --case faq-001 --harness pop-harness --out /tmp/bench-06
+```
+
+Run the same case without the Jev key to record the missing-key state:
+
+```bash
+env -u TYPESAFE_API_KEY python3 bench/adapters/poph/run_case.py \
+  --case faq-001 --harness pop-harness --out /tmp/bench-06-no-jev
 ```
 
 `run_case.py` starts everything it needs. It is safe to run it again: it creates
 a new adapter conversation for every run and overwrites the two output files.
+The mock API port and the harness port must be free, because the adapter owns
+both for the run. The first run with the Jev on downloads the embedding model
+into the data directory, which the G3 gate needs.
 
 The command prints the case, the number of turns, the tool names the harness
-offered and the calls the mock API executed. It never prints the key.
+offered, the calls the mock API executed and whether the Jev was on. It never
+prints either key.
 
 Inspect the result:
 
@@ -52,7 +66,9 @@ python3 bench/adapters/poph/export_turns.py \
 ```
 
 The pair `--case-id faq-001 --run 1` selects the newest conversation for that
-case and run when the conversation id is not known.
+case and run when the conversation id is not known. Pass
+`--call-log ~/.cache/poph-bench/mock-calls.jsonl` to fill the tool arguments and
+`--jev-unavailable` when the run had no `TYPESAFE_API_KEY`.
 
 Run the adapter tests:
 
@@ -70,18 +86,23 @@ python3 -m unittest discover -s bench/adapters/poph -v
 3. Creates the `bench-assistant` agent with the fixed provider, model and
    temperature, and writes `agent-instructions.json` so the six tools are
    enabled.
-4. Creates a fresh organization token for the run and keeps it in memory. The
+4. With the Jev on, installs the embedding model on the first run, because the
+   G3 gate is only applicable when the knowledge base exists. The model is
+   downloaded once per data directory.
+5. Creates a fresh organization token for the run and keeps it in memory. The
    token command is the only place the value exists.
-5. Starts the mock API when `127.0.0.1:18777` is not already healthy, starts
-   the relay and starts `poph serve` with `BENCH_OPENCODE_KEY`,
-   `POPH_HTTP_TOOL_BENCH` and `POPH_LLM_URL_BASE` in its environment.
-6. Calls `POST /admin/v1/orgs/{org}/agents/{agent}/adapter-conversations` with
+6. Starts the mock API with `--call-log <data>/mock-calls.jsonl`, starts the
+   relay and starts `poph serve` with `BENCH_OPENCODE_KEY`,
+   `POPH_HTTP_TOOL_BENCH`, `POPH_LLM_URL_BASE` and, when present,
+   `TYPESAFE_API_KEY` in its environment. Without `TYPESAFE_API_KEY` the
+   command prints a warning and the records carry the missing-key marker.
+7. Calls `POST /admin/v1/orgs/{org}/agents/{agent}/adapter-conversations` with
    the channel `email` and a unique external reference
    `<case_id>:<run>:<nonce>`.
-7. Calls `POST /admin/v1/orgs/{org}/adapter-conversations/{id}/turns` with
+8. Calls `POST /admin/v1/orgs/{org}/adapter-conversations/{id}/turns` with
    `first_message` from `bench/cases/cases.jsonl` and polls the turn until it
    succeeds or fails.
-8. Stops the services it started and exports the conversation.
+9. Stops the services it started and exports the conversation.
 
 ## Configuration
 
@@ -101,6 +122,52 @@ temperature = 0
 The harness reads the key from the environment; no key value is written in the
 repository, the generated configuration, a log or the output. The data
 directory uses the `data.directory` key that this harness version accepts.
+
+The same template turns the Jev on and writes every gate, so the run does not
+depend on an installation default:
+
+```toml
+[jev]
+active = true
+url_base = "https://api.typesafe.ai"
+model = "jev-latest"
+timeout_seconds = 8
+retries = 1
+
+[jev.gates]
+g1 = false
+g2 = false
+g3 = true
+g4 = false
+g5 = true
+g6 = false
+g7 = false
+g8 = true
+g9 = true
+```
+
+The ship gates are G3, G5 and G8; G9 follows the flow configuration in the
+harness documentation. The Jev key comes only from `TYPESAFE_API_KEY` and only
+enters the `Authorization` header. `run_case.py` reads that variable and passes
+it to the harness process; it never writes the value to a file, a log, the
+output or the repository.
+
+G3 is only applicable when the agent has a knowledge base or a product
+catalogue. With the six contract tools and no catalogue, the adapter installs
+the embedding model on the first run with the Jev on (`poph model install`), so
+the knowledge base capability exists and G3 asks its question. Without the
+model the command warns that G3 is not applicable and the Jev may record no
+decision.
+
+When `TYPESAFE_API_KEY` is absent, the command is explicit about it:
+
+```text
+run_case: jev=off (TYPESAFE_API_KEY is not set); turns.jsonl records jev={'gate': 'unavailable', 'decision': 'missing_typesafe_key'}
+```
+
+Every exported turn then carries that marker in `jev` instead of `null`, so a
+record produced without the Jev can never be mistaken for a turn that ran with
+the key and had no gate decision.
 
 `tools.toml` declares the six tools for the organization. The names are the
 contract names: `search_knowledge`, `get_order`, `start_exchange`,
@@ -152,12 +219,39 @@ Values come from the stored turn through `bench/measure/poph_reader.py`:
 - `input_tokens` and `output_tokens` are the stored counters;
 - `reasoning_tokens` and `cache_read_tokens` are `0`, because the stored row has
   no separate counter;
-- `tools_offered` is `tools_json.names` and a call is `ok: true` only when the
-  harness marked it `executed`;
+- `tools_offered` is the tool set the platform makes available to the model in
+  the conversation (see the definition below);
+- a call is `ok: true` only when the harness marked it `executed`;
 - `jev` is the first decided gate in the stored Jev record, or `null` when the
-  instance ran without a gate decision;
+  instance ran with the key and had no gate decision; when the key is absent it
+  is `{"gate": "unavailable", "decision": "missing_typesafe_key"}`;
 - `model` is `timings_json.model` and `ts` is the stored finish instant in
   UTC.
+
+### Definition of `tools_offered`
+
+For every harness in the benchmark, `tools_offered` is the set of tools the
+platform makes available to the model in the conversation. When the Jev cuts
+tools in one specific turn, that appears in the input tokens of the turn and in
+the Jev decision, not in `tools_offered`.
+
+The harness stores `tools_json.names` as the set of tools the model **called**
+in the turn, not the set it was offered, and
+`bench/measure/poph_reader.py` reads it that way. The adapter does not change
+that reader: `export_turns.py` replaces the offered set with the enabled tool
+set of the agent, read from the stored agent instructions, which is the set the
+turn request carries.
+
+### Tool arguments
+
+The harness omits the arguments of HTTP tools from the stored turn, so the
+stored value is the string `"null"`. The mock API receives the real arguments
+and writes them to its optional call log (`--call-log`, one JSON line per call
+with the tool name, the arguments, the idempotency key and the instant).
+`export_turns.py` reads that log and fills `tool_calls[].args` with the
+arguments the mock API received, matching the adapter turn id in the
+idempotency key. Without the log the placeholder from the reader stays in the
+record.
 
 `text` is the assistant message stored for the same `turn_id`. The export
 refuses a completed turn without a reply and a record that does not validate,

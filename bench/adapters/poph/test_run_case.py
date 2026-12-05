@@ -38,6 +38,21 @@ class RenderConfigTest(unittest.TestCase):
         self.assertEqual(config["llm"]["model"], MODEL)
         self.assertEqual(config["llm"]["temperature"], 0)
 
+    def test_turns_the_jev_on_with_explicit_ship_gates(self):
+        config = self.parse()
+        jev = config["jev"]
+        self.assertTrue(jev["active"])
+        self.assertEqual(jev["url_base"], "https://api.typesafe.ai")
+        self.assertEqual(jev["model"], "jev-latest")
+        gates = jev["gates"]
+        self.assertTrue(gates["g3"])
+        self.assertTrue(gates["g5"])
+        self.assertTrue(gates["g8"])
+        self.assertTrue(gates["g9"])
+        for gate in ("g1", "g2", "g4", "g6", "g7"):
+            with self.subTest(gate=gate):
+                self.assertFalse(gates[gate])
+
     def test_has_no_key_value(self):
         text = run_case.render_config(self.data, 18790, 18777, None)
         self.assertNotIn("oc_", text)

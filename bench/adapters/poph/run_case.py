@@ -52,6 +52,8 @@ AGENT_NAME = "Bench Assistant"
 MODEL = "deepseek-v4.1-flash"
 TOOL_AUTH_ENV = "POPH_HTTP_TOOL_BENCH"
 TOOL_AUTH_VALUE = "Bearer bench-06"
+TYPESAFE_ENV = "TYPESAFE_API_KEY"
+MODEL_FILES = ("model_int8.onnx", "tokenizer.json")
 HARNESS = "pop-harness"
 
 
@@ -88,6 +90,18 @@ def main(argv=None):
     )
     print(f"run_case: tools_offered={result['tools_offered']}")
     print(f"run_case: tool_calls={result['tool_calls']}")
+    if result["jev_available"]:
+        print("run_case: jev=on")
+        if not result["jev_decisions"]:
+            print(
+                "run_case: WARNING: the Jev key is set but no gate decision was "
+                "recorded in this conversation"
+            )
+    else:
+        print(
+            "run_case: jev=off (TYPESAFE_API_KEY is not set); "
+            f"turns.jsonl records jev={export_turns.JEV_UNAVAILABLE}"
+        )
     return 0
 
 
@@ -99,12 +113,16 @@ def run(arguments):
     if not binary.is_file():
         raise RunError(f"harness binary not found: {binary}")
     key = read_key()
+    typesafe_key = os.environ.get(TYPESAFE_ENV, "").strip()
+    jev_available = bool(typesafe_key)
     case = load_case(arguments.case)
     instance = provision(
         binary, data_dir, arguments.port, arguments.mock_port
     )
+    ensure_model(binary, instance["config"], data_dir, jev_available)
     nonce = int(time.time() * 1000)
     external_ref = f"{case['id']}:{arguments.run}:{nonce}"
+    call_log = data_dir / "mock-calls.jsonl"
     started = []
     relay = None
     thread = None
@@ -118,6 +136,7 @@ def run(arguments):
             instance["config"],
             data_dir,
             key,
+            typesafe_key,
             arguments.port,
             arguments.relay_port,
         )
@@ -134,7 +153,11 @@ def run(arguments):
             token,
         )
         turns, _ = export_turns.export_conversation(
-            instance["db"], arguments.out, conversation_id=conversation
+            instance["db"],
+            arguments.out,
+            conversation_id=conversation,
+            jev_available=jev_available,
+            call_log=call_log,
         )
         tools_offered = sorted(
             {name for record in turns for name in record["tools_offered"]}
@@ -149,6 +172,8 @@ def run(arguments):
             "tools_offered": tools_offered,
             "tool_calls": tool_calls,
             "turn_id": turn,
+            "jev_available": jev_available,
+            "jev_decisions": any(record["jev"] for record in turns),
         }
     finally:
         for process in reversed(started):
@@ -335,12 +360,48 @@ def create_token(binary, config):
     return token
 
 
+def ensure_model(binary, config, data_dir, jev_available):
+    """Install the embedding model that makes the G3 gate applicable."""
+    if not jev_available:
+        return
+    models = data_dir / "models"
+    if all((models / name).is_file() for name in MODEL_FILES):
+        return
+    print("run_case: installing the embedding model required by the Jev G3 gate")
+    try:
+        result = subprocess.run(
+            [str(binary), "--config", str(config), "model", "install"],
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        returncode = result.returncode
+    except subprocess.TimeoutExpired:
+        returncode = 1
+    if returncode != 0:
+        print(
+            "run_case: WARNING: the embedding model is not installed; "
+            "G3 is not applicable and the Jev may record no decision",
+            file=sys.stderr,
+        )
+
+
 def start_mock_api(port, data_dir):
     if healthy(f"http://127.0.0.1:{port}/health"):
-        return []
+        raise RunError(
+            f"mock API port {port} is already in use; stop that service or pass --mock-port"
+        )
+    call_log = data_dir / "mock-calls.jsonl"
     log = (data_dir / "logs" / "mock-api.log").open("w", encoding="utf-8")
     process = subprocess.Popen(
-        [sys.executable, str(MOCK_API), "--port", str(port)],
+        [
+            sys.executable,
+            str(MOCK_API),
+            "--port",
+            str(port),
+            "--call-log",
+            str(call_log),
+        ],
         stdout=log,
         stderr=subprocess.STDOUT,
     )
@@ -349,7 +410,7 @@ def start_mock_api(port, data_dir):
     return [process]
 
 
-def start_harness(binary, config, data_dir, key, port, relay_port):
+def start_harness(binary, config, data_dir, key, typesafe_key, port, relay_port):
     base = f"http://127.0.0.1:{port}"
     if healthy(f"{base}/healthz"):
         raise RunError(
@@ -359,6 +420,10 @@ def start_harness(binary, config, data_dir, key, port, relay_port):
     environment["BENCH_OPENCODE_KEY"] = key
     environment["POPH_LLM_URL_BASE"] = f"http://127.0.0.1:{relay_port}/v1"
     environment[TOOL_AUTH_ENV] = TOOL_AUTH_VALUE
+    if typesafe_key:
+        environment[TYPESAFE_ENV] = typesafe_key
+    else:
+        environment.pop(TYPESAFE_ENV, None)
     log = (data_dir / "logs" / "harness.log").open("w", encoding="utf-8")
     process = subprocess.Popen(
         [str(binary), "--config", str(config), "serve"],
