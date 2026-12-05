@@ -1,0 +1,64 @@
+{
+  "case_id": "checkout-014",
+  "harness": "dify",
+  "run": 1,
+  "model": "gpt-4o-mini",
+  "reask_count": 0,
+  "judge": {
+    "resolved": true,
+    "correct": false,
+    "reason": "the second reply gives the wrong delivery date"
+  },
+  "turns": [
+    {
+      "turn": 1,
+      "role": "assistant",
+      "text": "Your basket is saved under the e-mail address from the checkout page, and the payment link stays valid for one day.",
+      "wall_ms": 2100,
+      "internal_ms": null,
+      "input_tokens": 640,
+      "output_tokens": 44,
+      "reasoning_tokens": 0,
+      "cache_read_tokens": 128,
+      "tools_offered": [
+        "lookup_order"
+      ],
+      "tool_calls": [
+        {
+          "name": "lookup_order",
+          "args": {
+            "order": "5510"
+          },
+          "ok": true
+        }
+      ],
+      "jev": null,
+      "ts": "2026-12-05T20:01:02Z"
+    },
+    {
+      "turn": 2,
+      "role": "assistant",
+      "text": "The parcel leaves the depot on Friday and reaches you the same afternoon, so no signature is needed at the door.",
+      "wall_ms": 1800,
+      "internal_ms": null,
+      "input_tokens": 512,
+      "output_tokens": 38,
+      "reasoning_tokens": 0,
+      "cache_read_tokens": 64,
+      "tools_offered": [
+        "lookup_order"
+      ],
+      "tool_calls": [
+        {
+          "name": "lookup_order",
+          "args": {
+            "order": "5510"
+          },
+          "ok": true
+        }
+      ],
+      "jev": null,
+      "ts": "2026-12-05T20:01:09Z"
+    }
+  ]
+}
