@@ -6,8 +6,8 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
-    Conversation, ConversationAssignment, ConversationRead, ConversationStatus, NewConversation,
-    Page,
+    Conversation, ConversationAssignment, ConversationRead, ConversationStatus, DepartmentCount,
+    InboxCounts, NewConversation, Page,
 };
 use crate::repos::org_events::{
     EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED, EVENT_READ_UPDATED,
@@ -119,6 +119,44 @@ impl Conversation {
 
 type ValueSql = rusqlite::types::Value;
 
+fn assignments_in(
+    conn: &rusqlite::Connection,
+    org: OrgId,
+    ids: &[ConversationId],
+) -> TransitionOutcome<HashMap<ConversationId, ConversationAssignment>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let text_org = org.to_string();
+    let values: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+    let placeholders = (2..=values.len() + 1)
+        .map(|position| format!("?{position}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "SELECT id, assignee_id, assigned_at FROM conversations
+          WHERE org_id = ?1 AND id IN ({placeholders})"
+    );
+    let mut parameters: Vec<rusqlite::types::Value> = vec![rusqlite::types::Value::Text(text_org)];
+    parameters.extend(values.into_iter().map(rusqlite::types::Value::Text));
+    let mut statement = conn.prepare(&sql)?;
+    let rows = statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
+        Ok((
+            column_id::<ConversationId>(row, 0)?,
+            ConversationAssignment {
+                assignee_id: row.get(1)?,
+                assigned_at: row.get(2)?,
+            },
+        ))
+    })?;
+    let mut assignments = HashMap::new();
+    for row in rows {
+        let (id, assignment) = row?;
+        assignments.insert(id, assignment);
+    }
+    Ok(assignments)
+}
+
 fn build_conditions(
     org: String,
     filter: &FilterConversations,
@@ -178,42 +216,54 @@ fn build_conditions(
     if let Some(actor) = &filter.unread_by {
         values.push(ValueSql::Text(actor.clone()));
         let position = values.len();
-        conditions.push(format!(
-            "EXISTS (
-                SELECT 1 FROM messages m
-                 WHERE m.org_id = conversations.org_id
-                   AND m.conversation_id = conversations.id
-                   AND (m.author_id IS NULL OR m.author_id <> ?{position})
-                   AND m.id > COALESCE((
-                       SELECT COALESCE(r.last_read_message_id, '~')
-                         FROM conversation_reads r
-                        WHERE r.conversation_id = conversations.id
-                          AND r.actor_id = ?{position}
-                   ), '')
-             )"
-        ));
+        conditions.push(unread_expression(position, "conversations"));
     }
     if let Some(visibility) = &filter.visibility {
-        values.push(ValueSql::Text(visibility.actor_id.clone()));
-        let position = values.len();
-        if visibility.departments.is_empty() {
-            conditions.push(format!(
-                "(assignee_id = ?{position} OR target_department_id IS NULL)"
-            ));
-        } else {
-            let mut marks = Vec::with_capacity(visibility.departments.len());
-            for department in &visibility.departments {
-                values.push(ValueSql::Text(department.to_string()));
-                marks.push(format!("?{}", values.len()));
-            }
-            conditions.push(format!(
-                "(assignee_id = ?{position} OR target_department_id IS NULL
-                  OR target_department_id IN ({}))",
-                marks.join(", ")
-            ));
-        }
+        push_visibility(&mut conditions, &mut values, visibility);
     }
     (conditions, values)
+}
+
+fn unread_expression(actor_position: usize, table: &str) -> String {
+    format!(
+        "EXISTS (
+            SELECT 1 FROM messages m
+             WHERE m.org_id = {table}.org_id
+               AND m.conversation_id = {table}.id
+               AND (m.author_id IS NULL OR m.author_id <> ?{actor_position})
+               AND m.id > COALESCE((
+                   SELECT COALESCE(r.last_read_message_id, '~')
+                     FROM conversation_reads r
+                    WHERE r.conversation_id = {table}.id
+                      AND r.actor_id = ?{actor_position}
+               ), '')
+         )"
+    )
+}
+
+fn push_visibility(
+    conditions: &mut Vec<String>,
+    values: &mut Vec<ValueSql>,
+    visibility: &ConversationVisibility,
+) {
+    values.push(ValueSql::Text(visibility.actor_id.clone()));
+    let position = values.len();
+    if visibility.departments.is_empty() {
+        conditions.push(format!(
+            "(assignee_id = ?{position} OR target_department_id IS NULL)"
+        ));
+    } else {
+        let mut marks = Vec::with_capacity(visibility.departments.len());
+        for department in &visibility.departments {
+            values.push(ValueSql::Text(department.to_string()));
+            marks.push(format!("?{}", values.len()));
+        }
+        conditions.push(format!(
+            "(assignee_id = ?{position} OR target_department_id IS NULL
+              OR target_department_id IN ({}))",
+            marks.join(", ")
+        ));
+    }
 }
 
 fn build_listing(
@@ -246,6 +296,71 @@ fn build_listing(
         values.len()
     );
     (sql, values)
+}
+
+fn counters_sql(org: String, filter: &FilterConversations, actor: &str) -> (String, Vec<ValueSql>) {
+    let mut counted = filter.clone();
+    counted.queue = false;
+    counted.unread_by = None;
+    let (conditions, mut values) = build_conditions(org, &counted, false);
+    values.push(ValueSql::Text(actor.to_owned()));
+    let actor_position = values.len();
+    let unread = unread_expression(actor_position, "conversations");
+    let sql = format!(
+        "SELECT COUNT(*),
+                COALESCE(SUM(CASE WHEN status = 'transferred' AND assignee_id IS NULL
+                                   AND target_department_id IS NOT NULL
+                                  THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN assignee_id = ?{actor_position}
+                                  THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN status = 'open' AND assignee_id IS NULL
+                                  THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN {unread} THEN 1 ELSE 0 END), 0)
+           FROM conversations
+          WHERE {}",
+        conditions.join(" AND ")
+    );
+    (sql, values)
+}
+
+fn counters_from_conn(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    values: &[ValueSql],
+) -> TransitionOutcome<InboxCounts> {
+    let (all, queue, mine, ai, unread): (i64, i64, i64, i64, i64) = conn
+        .query_row(sql, rusqlite::params_from_iter(values.iter()), |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })
+        .map_err(StoreError::from)?;
+    let count = |value: i64| u64::try_from(value.max(0)).unwrap_or(0);
+    Ok(InboxCounts {
+        all: count(all),
+        queue: count(queue),
+        mine: count(mine),
+        ai: count(ai),
+        unread: count(unread),
+    })
+}
+
+fn query_conn(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    values: &[ValueSql],
+) -> TransitionOutcome<Vec<Conversation>> {
+    let mut statement = conn.prepare(sql)?;
+    let rows = statement.query_map(rusqlite::params_from_iter(values.iter()), row)?;
+    let mut conversations = Vec::new();
+    for conversation in rows {
+        conversations.push(conversation?);
+    }
+    Ok(conversations)
 }
 
 pub struct Conversations<'a>(pub(crate) &'a Store);
@@ -508,40 +623,21 @@ impl Conversations<'_> {
         org: OrgId,
         ids: &[ConversationId],
     ) -> TransitionOutcome<HashMap<ConversationId, ConversationAssignment>> {
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let text_org = org.to_string();
-        let values: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
-        let placeholders = (2..=values.len() + 1)
-            .map(|position| format!("?{position}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let sql = format!(
-            "SELECT id, assignee_id, assigned_at FROM conversations
-              WHERE org_id = ?1 AND id IN ({placeholders})"
-        );
-        let mut parameters: Vec<rusqlite::types::Value> =
-            vec![rusqlite::types::Value::Text(text_org)];
-        parameters.extend(values.into_iter().map(rusqlite::types::Value::Text));
+        self.0.read(move |conn| assignments_in(conn, org, ids))
+    }
+
+    pub fn assignments_and_last_messages(
+        &self,
+        org: OrgId,
+        ids: &[ConversationId],
+    ) -> TransitionOutcome<(
+        HashMap<ConversationId, ConversationAssignment>,
+        HashMap<ConversationId, crate::model::ConversationLastMessage>,
+    )> {
         self.0.read(move |conn| {
-            let mut statement = conn.prepare(&sql)?;
-            let rows =
-                statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
-                    Ok((
-                        column_id::<ConversationId>(row, 0)?,
-                        ConversationAssignment {
-                            assignee_id: row.get(1)?,
-                            assigned_at: row.get(2)?,
-                        },
-                    ))
-                })?;
-            let mut assignments = HashMap::new();
-            for row in rows {
-                let (id, assignment) = row?;
-                assignments.insert(id, assignment);
-            }
-            Ok(assignments)
+            let assignments = assignments_in(conn, org, ids)?;
+            let last_messages = super::messages::last_by_conversation_in(conn, org, ids)?;
+            Ok((assignments, last_messages))
         })
     }
 
@@ -1010,6 +1106,149 @@ impl Conversations<'_> {
         self.query(sql, values)
     }
 
+    pub fn counts(
+        &self,
+        org: OrgId,
+        filter: &FilterConversations,
+        actor: &str,
+    ) -> TransitionOutcome<InboxCounts> {
+        let (sql, values) = counters_sql(org.to_string(), filter, actor);
+        self.0
+            .read(move |conn| counters_from_conn(conn, &sql, &values))
+    }
+
+    pub fn list_filter_with_counts(
+        &self,
+        org: OrgId,
+        filter: &FilterConversations,
+        page: Page,
+        counted: &FilterConversations,
+        actor: &str,
+    ) -> TransitionOutcome<(Vec<Conversation>, InboxCounts)> {
+        let after = page.after.map(|id| id.to_string());
+        let (list_sql, list_values) = build_listing(
+            org.to_string(),
+            filter,
+            OrderConversations::Id,
+            after,
+            i64::from(page.limit),
+        );
+        let (count_sql, count_values) = counters_sql(org.to_string(), counted, actor);
+        self.0.read(move |conn| {
+            let conversations = query_conn(conn, &list_sql, &list_values)?;
+            let counts = counters_from_conn(conn, &count_sql, &count_values)?;
+            Ok((conversations, counts))
+        })
+    }
+
+    pub fn list_recents_with_counts(
+        &self,
+        org: OrgId,
+        filter: &FilterConversations,
+        limit: u32,
+        counted: &FilterConversations,
+        actor: &str,
+    ) -> TransitionOutcome<(Vec<Conversation>, InboxCounts)> {
+        let (list_sql, list_values) = build_listing(
+            org.to_string(),
+            filter,
+            OrderConversations::Recent,
+            None,
+            i64::from(limit.clamp(1, 200)),
+        );
+        let (count_sql, count_values) = counters_sql(org.to_string(), counted, actor);
+        self.0.read(move |conn| {
+            let conversations = query_conn(conn, &list_sql, &list_values)?;
+            let counts = counters_from_conn(conn, &count_sql, &count_values)?;
+            Ok((conversations, counts))
+        })
+    }
+
+    pub fn department_counts(
+        &self,
+        org: OrgId,
+        actor: &str,
+        visibility: Option<&ConversationVisibility>,
+    ) -> TransitionOutcome<Vec<DepartmentCount>> {
+        let mut parameters = vec![ValueSql::Text(org.to_string())];
+        let mut membership_marks = Vec::new();
+        if let Some(visible) = visibility {
+            for department in &visible.departments {
+                parameters.push(ValueSql::Text(department.to_string()));
+                membership_marks.push(format!("?{}", parameters.len()));
+            }
+        }
+        parameters.push(ValueSql::Text(actor.to_owned()));
+        let actor_position = parameters.len();
+        parameters.push(ValueSql::Text(super::CHANNEL_INTERNAL.to_owned()));
+        let internal_position = parameters.len();
+        let unread = unread_expression(actor_position, "c");
+        let sql = if visibility.is_some() {
+            let membership = if membership_marks.is_empty() {
+                "0".to_owned()
+            } else {
+                format!("d.id IN ({})", membership_marks.join(", "))
+            };
+            format!(
+                "SELECT d.id,
+                        COALESCE(SUM(CASE WHEN ({membership} OR c.assignee_id = ?{actor_position})
+                                           AND c.status IS NOT NULL AND c.status <> 'closed'
+                                          THEN 1 ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN ({membership} OR c.assignee_id = ?{actor_position})
+                                           AND {unread}
+                                          THEN 1 ELSE 0 END), 0)
+                   FROM departments d
+                   LEFT JOIN conversations c
+                     ON c.org_id = d.org_id
+                    AND c.target_department_id = d.id
+                    AND c.channel <> ?{internal_position}
+                  WHERE d.org_id = ?1 AND d.status <> 'archived'
+                    AND ({membership} OR EXISTS (
+                        SELECT 1 FROM conversations a
+                         WHERE a.org_id = d.org_id
+                           AND a.target_department_id = d.id
+                           AND a.assignee_id = ?{actor_position}
+                           AND a.channel <> ?{internal_position}
+                    ))
+                  GROUP BY d.id
+                  ORDER BY d.id"
+            )
+        } else {
+            format!(
+                "SELECT d.id,
+                        COALESCE(SUM(CASE WHEN c.status IS NOT NULL AND c.status <> 'closed'
+                                          THEN 1 ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN {unread} THEN 1 ELSE 0 END), 0)
+                   FROM departments d
+                   LEFT JOIN conversations c
+                     ON c.org_id = d.org_id
+                    AND c.target_department_id = d.id
+                    AND c.channel <> ?{internal_position}
+                  WHERE d.org_id = ?1 AND d.status <> 'archived'
+                  GROUP BY d.id
+                  ORDER BY d.id"
+            )
+        };
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(&sql)?;
+            let rows =
+                statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
+                    let open: i64 = row.get(1)?;
+                    let unread: i64 = row.get(2)?;
+                    Ok(DepartmentCount {
+                        department_id: column_id(row, 0)?,
+                        open: u64::try_from(open.max(0)).unwrap_or(0),
+                        unread: u64::try_from(unread.max(0)).unwrap_or(0),
+                    })
+                })?;
+            let mut counts = Vec::new();
+            for row in rows {
+                counts.push(row?);
+            }
+            Ok(counts)
+        })
+    }
+
     pub fn assistant_list(
         &self,
         org: OrgId,
@@ -1066,15 +1305,7 @@ impl Conversations<'_> {
     }
 
     fn query(&self, sql: String, values: Vec<ValueSql>) -> TransitionOutcome<Vec<Conversation>> {
-        self.0.read(move |conn| {
-            let mut statement = conn.prepare(&sql)?;
-            let rows = statement.query_map(rusqlite::params_from_iter(values.iter()), row)?;
-            let mut conversations = Vec::new();
-            for row in rows {
-                conversations.push(row?);
-            }
-            Ok(conversations)
-        })
+        self.0.read(move |conn| query_conn(conn, &sql, &values))
     }
 
     pub fn list_by_agent_channel(

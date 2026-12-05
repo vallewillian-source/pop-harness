@@ -1,0 +1,708 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime};
+
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, SaltString};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use poph_server::ServerState;
+use poph_store::{
+    Agent, Conversation, Direction, Message, NewAgent, NewConversation, NewDepartment, NewMessage,
+    NewOrg, Org, Origin, Role, Store,
+};
+use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
+use poph_types::{AgentId, DepartmentId, HarnessConfig, OrgId};
+use rand_core::OsRng;
+use reqwest::Client;
+use ring::signature::KeyPair as _;
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+const ISSUER: &str = "https://auth.example.test";
+const AUDIENCE: &str = "test-harness";
+const TENANT_A: &str = "tenant-a";
+
+fn hash_argon2(value: &str) -> String {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(value.as_bytes(), &salt)
+        .expect("argon2 hash")
+        .to_string()
+}
+
+struct Signer {
+    key: EncodingKey,
+    kid: String,
+    public: String,
+}
+
+impl Signer {
+    fn new(kid: &str) -> Self {
+        let random = ring::rand::SystemRandom::new();
+        let document = ring::signature::Ed25519KeyPair::generate_pkcs8(&random).expect("keypair");
+        let pair =
+            ring::signature::Ed25519KeyPair::from_pkcs8(document.as_ref()).expect("ed25519 pair");
+        Self {
+            key: EncodingKey::from_ed_der(document.as_ref()),
+            kid: kid.to_owned(),
+            public: URL_SAFE_NO_PAD.encode(pair.public_key().as_ref()),
+        }
+    }
+
+    fn jwks_document(&self) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "kid": self.kid,
+                "x": self.public,
+            }]
+        }))
+        .expect("jwks")
+    }
+
+    fn token(&self, subject: &str, tenant: &str, roles: &[&str]) -> String {
+        let issued_at = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs() as i64;
+        let claims = json!({
+            "iss": ISSUER,
+            "aud": [AUDIENCE],
+            "sub": subject,
+            "org_id": tenant,
+            "roles": roles,
+            "scope": [],
+            "sid": "sid_01",
+            "amr": ["pwd"],
+            "jti": "jti_01",
+            "iat": issued_at,
+            "nbf": issued_at - 30,
+            "exp": issued_at + 300,
+        });
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some(self.kid.clone());
+        encode(&header, &claims, &self.key).expect("token")
+    }
+}
+
+fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
+    ExternalAuthConfig {
+        issuer: ISSUER.to_owned(),
+        audience: AUDIENCE.to_owned(),
+        jwks_file: Some(jwks_file),
+        clock_skew_seconds: 60,
+        levels: BTreeMap::from([
+            ("viewer".to_owned(), AuthLevel::Read),
+            ("operator".to_owned(), AuthLevel::Write),
+            ("manager".to_owned(), AuthLevel::Write),
+            ("admin".to_owned(), AuthLevel::Admin),
+            ("owner".to_owned(), AuthLevel::Admin),
+        ]),
+        ..ExternalAuthConfig::default()
+    }
+}
+
+struct Scenario {
+    dir: PathBuf,
+    store: Arc<Store>,
+    config: HarnessConfig,
+    signer: Signer,
+}
+
+#[derive(Clone, Copy)]
+enum MessageKind {
+    Client,
+    Agent,
+    Human,
+}
+
+impl Scenario {
+    fn new(label: &str) -> Self {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "poph-conversations-{label}-{}-{n}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("data")).expect("data folder");
+
+        let signer = Signer::new("key-1");
+        let jwks = dir.join("jwks.json");
+        fs::write(&jwks, signer.jwks_document()).expect("jwks file");
+
+        let mut config = HarnessConfig::default();
+        config.data.directory = dir.join("data");
+        config.auth.mode = AuthMode::TokenAndExternal;
+        config.auth.external = external_config(jwks);
+        config.validate().expect("valid configuration");
+        let clock = Arc::new(AtomicI64::new(1_000_000));
+        let store = Store::open(&config)
+            .expect("opens the database")
+            .with_clock(Arc::new(move || clock.fetch_add(10, Ordering::SeqCst)));
+        Self {
+            dir,
+            store: Arc::new(store),
+            config,
+            signer,
+        }
+    }
+
+    fn state(&self) -> ServerState {
+        ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
+    }
+
+    fn org(&self, slug: &str, tenant: &str) -> Org {
+        self.store
+            .orgs()
+            .create_with_external_tenant(
+                NewOrg {
+                    name: format!("Org {slug}"),
+                    slug: slug.to_owned(),
+                    config_json: String::new(),
+                },
+                Some(tenant.to_owned()),
+            )
+            .expect("creates the org")
+    }
+
+    fn token(&self, org: OrgId, label: &str) -> String {
+        let secret = format!("secret-{label}");
+        let hash = hash_argon2(&secret);
+        let created = self
+            .store
+            .tokens()
+            .create(Some(org), label, &hash)
+            .expect("creates the token");
+        format!("poph_{}_{secret}", created.id)
+    }
+
+    fn agent(&self, org: &Org, slug: &str, name: &str) -> Agent {
+        self.store
+            .agents()
+            .create(
+                org.id,
+                NewAgent {
+                    name: name.to_owned(),
+                    slug: slug.to_owned(),
+                    ..NewAgent::default()
+                },
+            )
+            .expect("creates the agent")
+    }
+
+    fn department(&self, org: &Org, name: &str) -> poph_store::Department {
+        self.store
+            .departments()
+            .create(
+                org.id,
+                NewDepartment {
+                    name: name.to_owned(),
+                    description: String::new(),
+                },
+            )
+            .expect("creates the department")
+    }
+
+    fn conversation(
+        &self,
+        org: &Org,
+        agent: AgentId,
+        peer: &str,
+        channel: &str,
+        department: Option<DepartmentId>,
+    ) -> Conversation {
+        self.store
+            .conversations()
+            .create(
+                org.id,
+                NewConversation {
+                    agent_id: agent,
+                    integration_id: None,
+                    channel: channel.to_owned(),
+                    external_peer: Some(peer.to_owned()),
+                    target_department: department,
+                },
+            )
+            .expect("creates the conversation")
+    }
+
+    fn message(
+        &self,
+        org: &Org,
+        conversation: &Conversation,
+        text: &str,
+        kind: MessageKind,
+        author_name: Option<&str>,
+    ) -> Message {
+        let (direction, role, origin) = match kind {
+            MessageKind::Client => (Direction::Inbound, Role::User, Origin::Agent),
+            MessageKind::Agent => (Direction::Outbound, Role::Assistant, Origin::Agent),
+            MessageKind::Human => (Direction::Outbound, Role::Assistant, Origin::Human),
+        };
+        self.store
+            .messages()
+            .write(
+                org.id,
+                NewMessage {
+                    conversation_id: conversation.id,
+                    direction,
+                    role,
+                    origin,
+                    author_name: author_name.map(str::to_owned),
+                    text: text.to_owned(),
+                    attachments_json: "[]".to_owned(),
+                    external_id: None,
+                    turn_id: None,
+                },
+            )
+            .expect("writes the message")
+    }
+
+    fn members(&self, org: &Org, department: DepartmentId, actors: &[&str]) {
+        let actors: Vec<String> = actors.iter().map(|actor| (*actor).to_owned()).collect();
+        self.store
+            .department_memberships()
+            .replace(org.id, department, &actors)
+            .expect("replaces the members");
+    }
+}
+
+impl Drop for Scenario {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+async fn serve(state: ServerState) -> (String, oneshot::Sender<()>) {
+    let app = poph_server::router(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
+    let (disable, signal) = oneshot::channel();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                let _ = signal.await;
+            })
+            .await;
+    });
+    (address, disable)
+}
+
+struct Response {
+    status: reqwest::StatusCode,
+    json: Value,
+    text: String,
+}
+
+async fn request(base: &str, path: &str, token: &str) -> Response {
+    let client = Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("HTTP client");
+    let response = client
+        .get(format!("{base}{path}"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .expect("HTTP request");
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    let json = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Response { status, json, text }
+}
+
+fn list_path(org: OrgId, query: &str) -> String {
+    if query.is_empty() {
+        format!("/admin/v1/orgs/{org}/conversations")
+    } else {
+        format!("/admin/v1/orgs/{org}/conversations?{query}")
+    }
+}
+
+fn item_of<'a>(response: &'a Response, id: &str) -> &'a Value {
+    response.json["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|item| item["id"].as_str() == Some(id))
+        .unwrap_or_else(|| panic!("the conversation {id} is in the page: {}", response.text))
+}
+
+fn counts_of(response: &Response) -> &Value {
+    &response.json["counts"]
+}
+
+fn count(counts: &Value, field: &str) -> u64 {
+    counts[field]
+        .as_u64()
+        .unwrap_or_else(|| panic!("counts.{field} is a number: {counts}"))
+}
+
+#[tokio::test]
+async fn list_returns_the_preview_of_the_newest_message() {
+    let c = Scenario::new("preview");
+    let org = c.org("a", TENANT_A);
+    let token = c.token(org.id, "console");
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let conversation = c.conversation(&org, agent.id, "5511", "whatsapp", None);
+    c.message(
+        &org,
+        &conversation,
+        "the older message",
+        MessageKind::Client,
+        None,
+    );
+    let long = format!(
+        "**Hello** [there](https://example.test) with `code` {}",
+        "x".repeat(220)
+    );
+    let newest = c.message(&org, &conversation, &long, MessageKind::Agent, None);
+    let empty = c.conversation(&org, agent.id, "5522", "whatsapp", None);
+    let human_conversation = c.conversation(&org, agent.id, "5533", "whatsapp", None);
+    c.message(
+        &org,
+        &human_conversation,
+        "a human answer",
+        MessageKind::Human,
+        Some("Ana"),
+    );
+    let client_conversation = c.conversation(&org, agent.id, "5544", "whatsapp", None);
+    c.message(
+        &org,
+        &client_conversation,
+        "a client question",
+        MessageKind::Client,
+        None,
+    );
+    let (base, disable) = serve(c.state()).await;
+
+    let response = request(&base, &list_path(org.id, ""), &token).await;
+    assert_eq!(
+        response.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        response.text
+    );
+
+    let newest_item = item_of(&response, &conversation.id.to_string());
+    let preview = &newest_item["last_message"];
+    let expected: String = format!("Hello there with code {}", "x".repeat(220))
+        .chars()
+        .take(160)
+        .collect();
+    assert_eq!(preview["text"], expected.as_str());
+    assert_eq!(preview["at"], newest.created_at);
+    assert_eq!(preview["origin"], "agent");
+    assert_eq!(preview["author_name"], "Bia Attendant");
+
+    assert_eq!(
+        item_of(&response, &empty.id.to_string())["last_message"],
+        Value::Null
+    );
+
+    let human_item = item_of(&response, &human_conversation.id.to_string());
+    assert_eq!(human_item["last_message"]["origin"], "human");
+    assert_eq!(human_item["last_message"]["author_name"], "Ana");
+
+    let client_item = item_of(&response, &client_conversation.id.to_string());
+    assert_eq!(client_item["last_message"]["origin"], "client");
+    assert_eq!(client_item["last_message"]["author_name"], Value::Null);
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn counts_follow_the_presets_and_the_active_filters() {
+    let c = Scenario::new("counts");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let support = c.department(&org, "Support");
+    let sales = c.department(&org, "Sales");
+    let manager = "user:manager1";
+    let alice = "user:alice";
+
+    let ai_support = c.conversation(&org, agent.id, "5511", "whatsapp", Some(support.id));
+    let ai_sales = c.conversation(&org, agent.id, "5522", "email", Some(sales.id));
+    let queue_support = c.conversation(&org, agent.id, "5533", "whatsapp", Some(support.id));
+    let queue_sales = c.conversation(&org, agent.id, "5544", "email", Some(sales.id));
+    let mine_support = c.conversation(&org, agent.id, "5555", "whatsapp", Some(support.id));
+    let other_support = c.conversation(&org, agent.id, "5566", "whatsapp", Some(support.id));
+    let closed_support = c.conversation(&org, agent.id, "5577", "whatsapp", Some(support.id));
+
+    c.store
+        .conversations()
+        .transfer(org.id, queue_support.id, None, None, "{}".to_owned())
+        .expect("transfers the support queue");
+    c.store
+        .conversations()
+        .transfer(org.id, queue_sales.id, None, None, "{}".to_owned())
+        .expect("transfers the sales queue");
+    c.store
+        .conversations()
+        .transfer(org.id, mine_support.id, None, None, "{}".to_owned())
+        .expect("transfers the assigned one");
+    c.store
+        .conversations()
+        .transfer(org.id, other_support.id, None, None, "{}".to_owned())
+        .expect("transfers the other one");
+    c.store
+        .conversations()
+        .assign_audited(
+            org.id,
+            mine_support.id,
+            Some(manager.to_owned()),
+            manager.to_owned(),
+        )
+        .expect("assigns to the manager");
+    c.store
+        .conversations()
+        .assign_audited(
+            org.id,
+            other_support.id,
+            Some(alice.to_owned()),
+            manager.to_owned(),
+        )
+        .expect("assigns to Alice");
+    c.store
+        .conversations()
+        .close_by_agent(org.id, closed_support.id, agent.id, "done".to_owned())
+        .expect("closes the conversation");
+
+    c.message(
+        &org,
+        &ai_support,
+        "unread for the manager",
+        MessageKind::Client,
+        None,
+    );
+    let read_message = c.message(&org, &ai_sales, "already read", MessageKind::Client, None);
+    c.store
+        .conversations()
+        .mark_read(
+            org.id,
+            ai_sales.id,
+            manager.to_owned(),
+            Some(read_message.id),
+        )
+        .expect("marks the conversation as read");
+    c.message(
+        &org,
+        &queue_support,
+        "waiting in support",
+        MessageKind::Client,
+        None,
+    );
+    c.message(
+        &org,
+        &queue_sales,
+        "waiting in sales",
+        MessageKind::Client,
+        None,
+    );
+
+    let token = c.signer.token("manager1", TENANT_A, &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+
+    for (label, query) in [
+        ("all", ""),
+        ("queue preset", "queue=true"),
+        ("mine preset", "assignee=me"),
+        ("ai preset", "status=open&unassigned=true"),
+    ] {
+        let response = request(&base, &list_path(org.id, query), &token).await;
+        assert_eq!(
+            response.status,
+            reqwest::StatusCode::OK,
+            "{label}: {}",
+            response.text
+        );
+        let counts = counts_of(&response);
+        assert_eq!(count(counts, "all"), 7, "{label}");
+        assert_eq!(count(counts, "queue"), 2, "{label}");
+        assert_eq!(count(counts, "mine"), 1, "{label}");
+        assert_eq!(count(counts, "ai"), 2, "{label}");
+        assert_eq!(count(counts, "unread"), 3, "{label}");
+    }
+
+    let by_department = request(
+        &base,
+        &list_path(org.id, &format!("department={}", sales.id)),
+        &token,
+    )
+    .await;
+    let counts = counts_of(&by_department);
+    assert_eq!(count(counts, "all"), 2);
+    assert_eq!(count(counts, "queue"), 1);
+    assert_eq!(count(counts, "mine"), 0);
+    assert_eq!(count(counts, "ai"), 1);
+    assert_eq!(count(counts, "unread"), 1);
+
+    let by_channel = request(&base, &list_path(org.id, "channel=email"), &token).await;
+    let counts = counts_of(&by_channel);
+    assert_eq!(count(counts, "all"), 2);
+    assert_eq!(count(counts, "queue"), 1);
+    assert_eq!(count(counts, "mine"), 0);
+    assert_eq!(count(counts, "ai"), 1);
+    assert_eq!(count(counts, "unread"), 1);
+
+    let by_search = request(&base, &list_path(org.id, "q=5533"), &token).await;
+    let counts = counts_of(&by_search);
+    assert_eq!(count(counts, "all"), 1);
+    assert_eq!(count(counts, "queue"), 1);
+    assert_eq!(count(counts, "mine"), 0);
+    assert_eq!(count(counts, "ai"), 0);
+    assert_eq!(count(counts, "unread"), 1);
+
+    let by_assignee = request(
+        &base,
+        &list_path(org.id, &format!("assignee={alice}")),
+        &token,
+    )
+    .await;
+    let counts = counts_of(&by_assignee);
+    assert_eq!(count(counts, "all"), 1);
+    assert_eq!(count(counts, "mine"), 0);
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn department_counts_hide_departments_outside_the_operator_scope() {
+    let c = Scenario::new("departments");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let support = c.department(&org, "Support");
+    let sales = c.department(&org, "Sales");
+    let finance = c.department(&org, "Finance");
+    let operator = "user:operator1";
+    c.members(&org, support.id, &[operator]);
+
+    let support_open = c.conversation(&org, agent.id, "5511", "whatsapp", Some(support.id));
+    let support_queue = c.conversation(&org, agent.id, "5522", "whatsapp", Some(support.id));
+    let support_closed = c.conversation(&org, agent.id, "5533", "whatsapp", Some(support.id));
+    c.conversation(&org, agent.id, "5544", "whatsapp", Some(sales.id));
+    let sales_assigned = c.conversation(&org, agent.id, "5555", "whatsapp", Some(sales.id));
+    let finance_open = c.conversation(&org, agent.id, "5566", "whatsapp", Some(finance.id));
+
+    c.store
+        .conversations()
+        .transfer(org.id, support_queue.id, None, None, "{}".to_owned())
+        .expect("transfers the support conversation");
+    c.store
+        .conversations()
+        .close_by_agent(org.id, support_closed.id, agent.id, "done".to_owned())
+        .expect("closes the conversation");
+    c.store
+        .conversations()
+        .assign_audited(
+            org.id,
+            sales_assigned.id,
+            Some(operator.to_owned()),
+            operator.to_owned(),
+        )
+        .expect("assigns the sales conversation to the operator");
+
+    c.message(
+        &org,
+        &support_open,
+        "unread in support",
+        MessageKind::Client,
+        None,
+    );
+    c.message(
+        &org,
+        &support_queue,
+        "unread in the queue",
+        MessageKind::Client,
+        None,
+    );
+    c.message(
+        &org,
+        &finance_open,
+        "unread in finance",
+        MessageKind::Client,
+        None,
+    );
+
+    let operator_token = c.signer.token("operator1", TENANT_A, &["operator"]);
+    let manager_token = c.signer.token("manager1", TENANT_A, &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let operator_response = request(
+        &base,
+        &format!("/admin/v1/orgs/{}/conversations/department-counts", org.id),
+        &operator_token,
+    )
+    .await;
+    assert_eq!(
+        operator_response.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        operator_response.text
+    );
+    let departments = operator_response.json["departments"]
+        .as_array()
+        .expect("departments");
+    let ids: Vec<&str> = departments
+        .iter()
+        .map(|department| department["department_id"].as_str().expect("id"))
+        .collect();
+    assert!(ids.contains(&support.id.to_string().as_str()));
+    assert!(ids.contains(&sales.id.to_string().as_str()));
+    assert!(
+        !ids.contains(&finance.id.to_string().as_str()),
+        "finance is outside the operator scope: {ids:?}"
+    );
+    let support_count = departments
+        .iter()
+        .find(|department| department["department_id"] == support.id.to_string())
+        .expect("support count");
+    assert_eq!(support_count["open"], 2);
+    assert_eq!(support_count["unread"], 2);
+    let sales_count = departments
+        .iter()
+        .find(|department| department["department_id"] == sales.id.to_string())
+        .expect("sales count");
+    assert_eq!(sales_count["open"], 1);
+    assert_eq!(sales_count["unread"], 0);
+
+    let manager_response = request(
+        &base,
+        &format!("/admin/v1/orgs/{}/conversations/department-counts", org.id),
+        &manager_token,
+    )
+    .await;
+    assert_eq!(
+        manager_response.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        manager_response.text
+    );
+    let departments = manager_response.json["departments"]
+        .as_array()
+        .expect("departments");
+    let ids: Vec<&str> = departments
+        .iter()
+        .map(|department| department["department_id"].as_str().expect("id"))
+        .collect();
+    assert!(ids.contains(&support.id.to_string().as_str()));
+    assert!(ids.contains(&sales.id.to_string().as_str()));
+    assert!(ids.contains(&finance.id.to_string().as_str()));
+    let sales_count = departments
+        .iter()
+        .find(|department| department["department_id"] == sales.id.to_string())
+        .expect("sales count");
+    assert_eq!(sales_count["open"], 2);
+
+    let _ = disable.send(());
+}

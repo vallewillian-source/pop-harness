@@ -47,6 +47,46 @@ The queue is a filter, not a table: `queue=true` selects `status = 'transferred'
 `q` (client name, phone or summary), `unread` and `sort=recent`; `unread` and `sort=recent` are
 computed by the server.
 
+### 2.1 Preview, tab counters and department counters
+
+Every item of `GET …/conversations` carries the newest message of the conversation:
+
+```json
+{"last_message":{"text":"Hello, how can I help?","at":1795300000000,"origin":"agent","author_name":"Bia Attendant"}}
+```
+
+`text` is the plain text of the newest message: markdown is removed, whitespace is collapsed and the
+result is cut at 160 characters. `at` is the `created_at` of that message. `origin` is `client` for
+an inbound customer message, `agent` for the agent, `human` for an attendant and `system` for a device
+message or a system role. `author_name` is the agent or member display name, `null` when there is none.
+A conversation without messages has `last_message: null`.
+
+The page also carries the counters of the tabs, computed over the same role and department scope as
+the list:
+
+```json
+{"items":[…],"next_cursor":null,"counts":{"all":18,"queue":3,"mine":4,"ai":9,"unread":7}}
+```
+
+`all` counts every conversation in the scope, `queue` the queue (`status = 'transferred'`,
+`assignee_id IS NULL` and a department), `mine` the conversations assigned to the caller, `ai` the
+ones the agent owns (`status = 'open'` and `assignee_id IS NULL`) and `unread` the conversations with a
+message the caller has not read. The counters ignore the tab preset (`queue`, `status`, `unassigned`
+and `assignee=me`) and the paging, and honour `channel`, `department`, `assignee` of another actor,
+`q` and the role/department scope, so they describe what the list can show.
+
+`GET /admin/v1/orgs/{org_id}/conversations/department-counts` returns the counters of the left menu:
+
+```json
+{"departments":[{"department_id":"…","open":12,"unread":5}]}
+```
+
+`open` counts the conversations of the department whose status is not `closed`; `unread` counts those
+with a message the caller has not read. An `operator` gets the departments they belong to plus the
+departments of the conversations assigned to them, and outside their own departments only the assigned
+conversations are counted. `viewer`, `manager`, `admin`, `owner` and the administrative token get
+every department of the organization. Archived departments are left out.
+
 ## 3. Sending a human answer
 
 `POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` takes

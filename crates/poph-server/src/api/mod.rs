@@ -275,6 +275,10 @@ pub fn router(state: ServerState) -> Router {
             get(conversations::list),
         )
         .route(
+            "/admin/v1/orgs/{org_id}/conversations/department-counts",
+            get(conversations::department_counts),
+        )
+        .route(
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}",
             get(conversations::show),
         )
@@ -511,6 +515,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         library::content,
         library::delete,
         conversations::list,
+        conversations::department_counts,
         conversations::show,
         conversations::messages,
         conversations::post_message,

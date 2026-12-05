@@ -3633,6 +3633,10 @@ async fn org_isolation_covers_all_published_operations() {
         ("get", "/admin/v1/orgs/{org_id}/conversations"),
         (
             "get",
+            "/admin/v1/orgs/{org_id}/conversations/department-counts",
+        ),
+        (
+            "get",
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}",
         ),
         (

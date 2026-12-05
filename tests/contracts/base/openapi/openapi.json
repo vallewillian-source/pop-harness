@@ -500,6 +500,65 @@
         },
         "type": "object"
       },
+      "ConversationCountsJson": {
+        "properties": {
+          "ai": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "all": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mine": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "queue": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unread": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "all",
+          "queue",
+          "mine",
+          "ai",
+          "unread"
+        ],
+        "type": "object"
+      },
+      "ConversationPage": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ConversationCountsJson"
+          },
+          "items": {
+            "items": {},
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "counts"
+        ],
+        "type": "object"
+      },
       "ConversationReadBody": {
         "properties": {
           "last_read_message_id": {
@@ -768,6 +827,43 @@
         "required": [
           "messages",
           "oldest_seconds"
+        ],
+        "type": "object"
+      },
+      "DepartmentCountJson": {
+        "properties": {
+          "department_id": {
+            "type": "string"
+          },
+          "open": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unread": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "department_id",
+          "open",
+          "unread"
+        ],
+        "type": "object"
+      },
+      "DepartmentCountsJson": {
+        "properties": {
+          "departments": {
+            "items": {
+              "$ref": "#/components/schemas/DepartmentCountJson"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "departments"
         ],
         "type": "object"
       },
@@ -8070,7 +8166,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListJson_Value"
+                  "$ref": "#/components/schemas/ConversationPage"
                 }
               }
             },
@@ -8085,6 +8181,41 @@
               }
             },
             "description": "Invalid parameter"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/conversations/department-counts": {
+      "get": {
+        "operationId": "conversations_department_counts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentCountsJson"
+                }
+              }
+            },
+            "description": "Department counters"
           }
         },
         "security": [

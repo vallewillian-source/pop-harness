@@ -550,6 +550,22 @@ pub struct NewAssistantTrayItem {
     pub payload: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct InboxCounts {
+    pub all: u64,
+    pub queue: u64,
+    pub mine: u64,
+    pub ai: u64,
+    pub unread: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DepartmentCount {
+    pub department_id: DepartmentId,
+    pub open: u64,
+    pub unread: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conversation {
     pub id: ConversationId,
@@ -649,6 +665,17 @@ impl Origin {
             ))),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationLastMessage {
+    pub conversation_id: ConversationId,
+    pub text: String,
+    pub created_at: i64,
+    pub direction: Direction,
+    pub role: Role,
+    pub origin: Origin,
+    pub author_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
