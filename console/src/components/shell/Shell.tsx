@@ -5,11 +5,12 @@ import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { ConsoleModeProvider } from "./mode";
 import { homeCounts, useHomeData } from "./homeData";
-import { AppTopbar } from "./AppTopbar";
 import { AppSidebarRail } from "./AppSidebarRail";
 import { AppFooter } from "./AppFooter";
 import { AccountMenu } from "./AccountMenu";
+import { GlobalSearch } from "./GlobalSearch";
 import { ModeChip } from "./ModeChip";
+import { IconMenu } from "./icons";
 import { useHealth } from "../health";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { LegacyShell } from "../Shell";
@@ -18,6 +19,7 @@ import { useUiConfig } from "../../ui/UiConfigProvider";
 import { AffordanceProvider, AffordanceRegistry, PauseController } from "../../assistant";
 import { AssistantPanel, routeIdForPath, scopeForPath } from "../assistant/AssistantPanel";
 import "../../styles/app-shell.css";
+import "../../styles/app-topbar.css";
 
 function shortcutsHandler(open: () => void): () => void {
     const onPress = (event: KeyboardEvent) => {
@@ -77,6 +79,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const [assistantOpen, setAssistantOpen] = useState(false);
     const assistantRegistry = useRef(new AffordanceRegistry()).current;
     const assistantPause = useRef(new PauseController()).current;
+    const menuButton = useRef<HTMLButtonElement>(null);
     const { translate } = useI18n();
     const { pathname } = useLocation();
 
@@ -84,6 +87,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         setNavOpen(false);
     }, [pathname]);
     const org = session?.orgs.find((item) => item.id === orgId) ?? data?.org ?? null;
+    const orgName = org?.name ?? "";
     const counts = homeCounts(data);
     const openShortcuts = () => setShortcuts(true);
     const routeId = routeIdForPath(pathname);
@@ -91,16 +95,39 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
 
     useEffect(() => shortcutsHandler(openShortcuts), []);
 
+    useEffect(() => {
+        if (!navOpen) return;
+        const onPress = (event: KeyboardEvent) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            setNavOpen(false);
+            menuButton.current?.focus();
+        };
+        window.addEventListener("keydown", onPress);
+        return () => window.removeEventListener("keydown", onPress);
+    }, [navOpen]);
+
+    const closeNav = () => {
+        setNavOpen(false);
+        menuButton.current?.focus();
+    };
+
     return (
         <AffordanceProvider registry={assistantRegistry} pause={assistantPause}>
             <div className="poph-app">
-                <AppTopbar
-                    orgs={session?.orgs ?? []}
-                    orgId={orgId}
-                    orgName={org?.name ?? ""}
-                    onOpenShortcuts={openShortcuts}
-                    onOpenNav={() => setNavOpen(true)}
-                />
+                <div className="poph-app__mobilebar">
+                    <button
+                        ref={menuButton}
+                        type="button"
+                        className="poph-app__menu"
+                        aria-label={translate("shell.openNavigation")}
+                        aria-expanded={navOpen}
+                        onClick={() => setNavOpen(true)}
+                    >
+                        <IconMenu size={18} aria-hidden="true" />
+                    </button>
+                    <span className="poph-app__mobilebar-org">{orgName}</span>
+                </div>
                 <div className={`poph-app__body ${navOpen ? "poph-app__body--nav-open" : ""}`}>
                     <AppSidebarRail
                         orgId={orgId}
@@ -109,13 +136,20 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                         onOpenShortcuts={openShortcuts}
                         assistantOpen={assistantOpen}
                         onToggleAssistant={() => setAssistantOpen((value) => !value)}
+                        search={
+                            <GlobalSearch
+                                orgs={session?.orgs ?? []}
+                                orgId={orgId}
+                                variant="panel"
+                            />
+                        }
                     />
                     {navOpen && (
                         <button
                             type="button"
                             className="poph-app__nav-backdrop"
                             aria-label={translate("common.closeNavigation")}
-                            onClick={() => setNavOpen(false)}
+                            onClick={closeNav}
                         />
                     )}
                     <main className="poph-app__main">
@@ -180,7 +214,6 @@ function GlobalShell({ children }: { children: ReactNode }) {
                             </span>
                         </span>
                     </div>
-                    <div className="poph-topbar-app__search" />
                     <div className="poph-topbar-app__actions">
                         <SofaStatusIndicator tone={tone} className="poph-topbar-app__status">
                             {label}

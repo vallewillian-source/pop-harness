@@ -105,163 +105,29 @@ Access requires an administrative Bearer Token validated by axum.
 
 ### 2.2 Structure of the global shell (App Shell)
 
-The layout is divided into three fixed zones:
-1. **Collapsible sidebar (240 px; 64 px in focus mode):**
-   - **Top of the rail (CF-06, round 1):** the top depends on the screen, as in the drawing — never both.
-     - **In the list (`/orgs`, board 01): the cluster identity chip.** A 32 px high box, `--pop-surface-glass`
-       background, 1 px border, 14 px server glyph in `--pop-text-muted` (the same drawing as FigCraft; SofaUI
-       does not have that glyph), the name "POP Harness Cluster" in 12.5 px Medium and the status dot on the
-       right. The dot is green when the instance answers, red when `/healthz` answers degraded (503) or does not
-       answer, and neutral while health has not arrived; the situation also goes in the `title` and in a
-       screen-reader-only text ("POP Harness Cluster · instance answering" — "instance answering"). In focus
-       mode it becomes a 32×32 tile with the name in the `title`; below 900 px as well.
-     - **With an organisation open (`/orgs/:orgId/...`, boards 02 and 05): the organisation selector
-       (combobox).** A 32 px box with `--pop-surface-glass` background, 1 px border, amber building icon, the
-       name of the open organisation and the up and down arrows. The text changes with the URL: "Select organisation" outside an organisation and "No organisation" when there is none.
-     - When it opens, the popover (in the `body`, fixed, next to the rail in focus mode) puts the focus on the
-       field "Filter organisations…", which filters by name or slug ignoring accents
-       and case. The list brings "All organisations" ("All organisations", only with a global token and
-       without a filter) and the organisations the token can see, each with name, slug, status dot (active in
-       green, inactive in grey) and a check on the current one.
-     - Keyboard: down arrow opens the popover or moves the option; arrows, Home and End walk the list; Enter
-       chooses; Esc closes and returns the focus to the trigger. Clicking outside closes without returning the
-       focus. Choosing goes through the unsaved-changes guard (the same path as clicking the row in the list);
-       choosing the organisation that is already open only closes.
-     - Accessibility: the trigger is `role="combobox"` with `aria-haspopup="listbox"`, `aria-expanded` and
-       `aria-controls`; the list is `role="listbox"` and the field uses `aria-activedescendant`. It does not use
-       the form `SofaSelect`, because SofaUI has no navigation combobox with a popover.
-     - Org token: the trigger shows the organisation itself, stays disabled and does not open the list.
-     - Focus mode: the trigger becomes a 32×32 tile with the icon only, with `title` and `aria-label` carrying
-       the organisation name. Below 900 px the trigger also becomes the tile.
-     - **In the agent view (`/orgs/:orgId/agents/:agentId/...`, board 03, CF-07): the back link and the agent
-       combobox**, in place of the organisation selector.
-       - **Back link:** "← Org agents" ("Org Agents") at 22 px height, 12 px arrow and 11 px text in
-         `--pop-text-muted`, with a 4 px inset. It goes to `/orgs/:orgId/agents` and goes through the
-         unsaved-changes guard like any internal link. In focus mode only the arrow stays, with `aria-label` and
-         `title` "Org agents".
-       - **Agent combobox:** a 36 px box (measurement from the drawing), `--pop-surface-glass` background, 1 px
-         border that turns amber with the popover open, 14 px bot icon in amber, agent name in 12.5 px Medium
-         and a 10.5 px subtitle in a muted tone with the **real model and situation** ("gemini-3.8-flash ·
-         Ativo"; without a model of its own, "server default model · Active" — "server default model"). The
-         up/down arrows stay on the right.
-       - When it opens, the popover (in the `body`, fixed, next to the rail in focus mode) puts the focus on the
-         field "Filter agents…", which filters by name or slug ignoring accents and case.
-         The list brings the organisation's agents with name and the same model-and-situation subtitle, and a
-         check on the open agent.
-       - States: "Loading agents…", "No agent in this organisation", "No agent
-         found for “term”" and, on
-         failure, "Could not read the agents: reason" — the rest of
-         the menu keeps working. Every read ends in ready or error, including through the 12 s deadline.
-       - Choosing navigates to `/orgs/:orgId/agents/:newId/instructions` through the unsaved-changes guard; the
-         agent that is already open only closes the popover. Keyboard and focus: the same as the organisation
-         selector (arrow opens, arrows/Home/End walk, Enter chooses, Esc closes and returns the focus to the
-         trigger).
-       - Data: **one** query per organisation (`GET …/agents`), kept while the rail lives; an agent that is not
-         in that list is read on its own (`GET …/agents/{id}`) and, if it no longer exists, the trigger shows
-         "Agent not found".
-     - The instance version continues in the footer (the drawing also shows it in the header chip).
-   - **Grouped navigation:** the three groups of `navigation.ts` — *TENANTS E RECURSOS* ("tenants and
-     resources"), *RUNTIME AND ENGINE* ("runtime and engine") and *SYSTEM* ("system"). The active item uses the
-     SofaUI tonal step (raised background, no coloured side border); the counter on the right is a thin-bordered
-     chip.
-   - **Agent cockpit (CF-09, board 03):** on the routes `/orgs/:orgId/agents/:agentId/...` the menu stops being
-     the organisation navigation and becomes the agent's vertical cockpit, in the order of the drawing:
-     - first block, **without a section title**: *Instructions & Prompts*, *Knowledge Base*, *Agent Files*,
-       *Routing & Skills*, *Model & Parameters (Jev)*;
-     - section **Diagnostics & Test** (phrase box, 10.5 px Medium, without the upper case and the letter
-       spacing of the other sections — that is what board 03 draws): *Test Chat* and *Turn Inspection*;
-     - each active item points at the real agent tab in `App.tsx` (`instructions`, `knowledge-base`, `files`,
-       `routing`, `model-jev`, `test-chat`) and goes through the unsaved-changes guard. *Turn inspection*
-       has no screen yet: it stays `emBreve` ("coming soon"), disabled and without
-       navigating — no invented page;
-     - the cockpit items have a 12.5 px label (the rest of the rail stays at 12 px), as in the drawing. The
-       glyphs come from SofaUI: `IconFile` (document), `IconDatabase` (book), `IconFolder` (files),
-       `IconWorkflow` (flow), `IconSliders` (cpu/parameters), `IconMessage` (chat) and `IconList` (terminal);
-     - *Integrations* (`/integrations`) does not appear in the drawing and remains reachable through the tabs
-       inside the agent screens, which this menu does not replace;
-     - outside the agent routes the rail does not change: the groups and items of `navigation.ts` stay the same
-       (they also feed the global search of the header).
-   - **Footer:** instance version on the left, the `?` shortcuts button and, on the right, the button that
-     collapses the menu. In the agent view (CF-09) the version gives way to **"Agent: <name>"** ("Agent:
-     <name>"), as in board 03 — the name comes from the same read as the agent combobox, with no new query, and
-     is cut with an ellipsis when it is long. The `?` button stays (it is the only visible path to the
-     shortcuts); the version remains visible in the header chip.
-   - **Focus mode (board 04 of the drawing):** a 64 px rail with 34×34 px icons, the expand button at the top,
-     the cluster chip (in the list) or the organisation selector (with an organisation open) reduced to the
-     32×32 tile and the shortcuts in the footer. In the agent view, the back link becomes the arrow and the
-     combobox becomes a 32×32 tile with the bot icon (CF-07). The label of each item stays in the DOM (hidden by
-     clipping, for screen readers) and comes back as a `title` on hover — including in the "coming soon" items
-     of the cockpit, which in expanded mode have no `title`. In focus mode the section title "Diagnostics & Test" and the "Agent: <name>" of the footer are gone, as in board 04 (which has no text in the collapsed
-     rail). The keyboard focus follows the state change.
-2. **Global topbar (56 px high):**
-   - A 1 px bottom border in amber (`--pop-accent`, `#F5A623`) across the whole screen; `--pop-surface-raised`
-     background.
-   - Three columns: on the left, the `P` monogram, the brand name, the instance version chip (`v0.1.0`, from
-     `/healthz`) and the navigation trail (clickable breadcrumbs, e.g. `Organisations / Example / Structure`; in
-     the agent view, three steps: `Example / Dr. Beatriz / Instructions`); in the centre, the global search; on
-     the right, state, token scope (outside the agent view), sign-out and help.
-   - **Column widths (CF-08, measured at 1440 px):** the left and right ones have the width of their own content
-     and the search gets up to 420 px between them, at least 220 px (`clamp(220px, 35vw, 420px)`); the remaining
-     space is split equally on both sides of the search (`justify-content: space-between`), as in the drawing
-     ("hug" at the ends, search "fill" with a ceiling). At 1440 px the search measures 420 px, at 1280 px 420 px
-     and at 1100 px 385 px. Whatever does not fit is cut inside its own column, never over the search.
-   - **Navigation trail (CF-08, CF-11):** each crumb is a step with the separator inside it. The crumb of the
-     current screen (the last one) **never shrinks**: it appears whole, with `aria-current="page"` and no
-     `title`. The previous ones shrink by priority — the farther from the current one, the earlier they cut with
-     an ellipsis (`flex-shrink` = distance to the current one) — and each one carries the full text in the
-     `title`. On an agent route the trail has **three steps** (organisation › agent › tab, without
-     "Organisations" or "Agentes"): the organisation is a link to `/orgs/:id`, the agent is a link to the agent
-     root when there is a tab (at the root itself it is the current crumb, without a link) and the tab is the
-     current screen. With three steps it fits whole at 1440 px and at 1366 px (measured: 280 px of trail at
-     1440, against ~450 px with the five crumbs before CF-10); on the organisation screens nothing changed.
-   - **Global search** (in the centre, up to 420 px): a single field for organisations, screens and `poph`
-     commands, with the shortcut `⌘K` (or `Ctrl K`) visible inside the field. The result comes out in groups, in
-     this order: *Organisations* (name or slug, as before), *Screens*: the sidebar entries that exist for
-     the current URL — an organisation or an agent only appears when they are open) and *Comandos do poph*
-     (only the commands checked in the binary). Arrows walk all the groups; Enter opens the organisation or the
-     screen through the unsaved-changes guard, or copies the command to the clipboard with a short notice; Esc
-     clears and closes. With nothing found: "Nothing found for “term”".
-   - **Header of the agent view (CF-10, board 03):** only on the routes
-     `/orgs/:orgId/agents/:agentId/...` the header comes closer to the drawing, in three points. (a) The search
-     starts asking "Search instructions, parameters or turns of this agent…" ("Search instructions, parameters or
-     turns of this agent…") and the *Telas* list swaps the agent entries of the organisation menu for the six
-     cockpit tabs (Instructions & Prompts, Knowledge Base, Agent Files, Routing & Skills,
-     Model & Parameters (Jev) and Test Chat), each opening the real route; organisation, structure,
-     products, agents, Matrix and health stay in the list, and the field, the groups, the keyboard and the "copy
-     command" do not change. (b) The indicator on the right becomes the model chip: status dot,
-     `Model: <model of the open agent>` and, in mono, the instance health (`200 OK`, `503 · degradated`,
-     `no connection` or `checking…`). The model comes from the same `GET …/agents/{id}` that the tab already
-     makes — the tab publishes the name (for the trail) and the model (for the chip), with no new query; while
-     the tab has not published, the chip shows `Model: —`. (c) The sign-out button appears with the label
-     "Exit" ("Sign out") next to the icon, keeping the accessible name "Exit the Console", the `?` button and the
-     shortcuts. Outside the agent routes the header stays exactly as before: global search, engine chip with the
-     memory and sign-out with the icon only. **(CF-11)** On an agent route the token-scope seal (padlock +
-     "Token global"/"Org token") is gone, and the trail stays at the three steps described above; on the
-     organisation screens the seal and the trail stay as they were.
-   - **Instance state** (mono text): `Engine: 200 OK · 125 MB` with the situation of `/healthz` and the resident
-     memory from `/metrics`, queried every 15 s. Without the memory, it shows only `Engine: 200 OK`; with
-     `/healthz` answering 503 (a database down), it shows `Engine: 503 · degraded` in red; without an answer,
-     `No connection`. It never shows "0 MB" in place of a datum that did not arrive.
-   - The address of the instance (`Location :port`) and the token scope stay in the hint (`title`) of the state
-     indicator. The seal with the scope stays visible next to the state on the organisation screens; on the
-     agent routes it is gone (CF-11), as in the drawing, and the scope stays only in the chip hint.
-   - **Smaller widths (measured in CF-11, on an agent route):** up to 1320 px the trail shows the last two crumbs
-     (agent and tab, or organisation and screen), with the first step's separator hidden so as not to start with
-     "/"; at 1280 px 52 px are left between the trail and the search and nothing is cut. Up to 1200 px it shows
-     only the crumb of the current screen and the spaces on the right shrink so that the indicator is not cut
-     (at 1100 px 28 px are left between the brand and the search). Up to 1020 px the whole trail is gone, with
-     the divider, because not even the current crumb fits next to the brand (at 900 px 8 px are left between the
-     brand and the search). Up to 900 px the version and the brand name are also gone, and the search takes the
-     remaining space — the token seal is already gone on an agent route; on the organisation screens it goes
-     here. Below 520 px the text of the state disappears and only the status dot stays.
+The organisation shell (`/orgs/:orgId/...`) has no topbar. It is one row with the
+PopSpacePanel on the left and the content on the right, and the content starts at the
+top of the window.
 
-3. **Central workspace (fluid width, min. 1200 px):**
-   - A dense container with independent scrolling, avoiding double scrolling on the page.
+The panel is 240 px expanded and 72 px collapsed. It starts expanded at 1441 px and
+above and collapsed at 1440 px and below, and the person's choice persists. The panel
+header carries the company (logo, organisation name and product name, plus the
+organisation switcher when the session can switch), the global search and the collapse
+control. `Ctrl K` focuses the search, typing filters and `Enter` opens the selected
+result. The navigation lists the role-gated screens with their counters, the optional
+external `[ui]` links after a divider and the assistant toggle. The anchored footer
+carries the instance status, the mode chip and the account card; the card opens the
+account menu with theme, language, help and sign out, and its second line shows the
+session role or the token scope.
 
-Below 900 px the rail enters focus mode through the layout and the manual toggle leaves the scene: the width does
-not hold both states.
+Below 720 px the panel leaves the flow. A compact 44 px bar at the top of the content
+shows the menu button and the organisation name; the button opens the panel as an
+overlay drawer over a backdrop. `Esc` or the backdrop closes the drawer and returns
+the focus to the button, and the content behind does not reflow.
 
----
+The `/orgs` global shell keeps its own header (product, the companies title, the
+instance status, the mode chip and the account). The legacy shell outside
+`/orgs/:orgId` is unchanged.
 
 ## 3. Detailed specification of each screen and component
 
