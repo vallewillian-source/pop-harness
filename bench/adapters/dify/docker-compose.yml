@@ -1,0 +1,210 @@
+name: bench07-dify
+
+x-dify-environment: &dify-environment
+  SECRET_KEY: ${DIFY_SECRET_KEY:?run setup.sh first}
+  LOG_LEVEL: INFO
+  MIGRATION_ENABLED: "true"
+  DB_TYPE: postgresql
+  DB_USERNAME: ${DIFY_DB_USER:-dify}
+  DB_PASSWORD: ${DIFY_DB_PASSWORD:?run setup.sh first}
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_DATABASE: ${DIFY_DB_NAME:-dify}
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_PASSWORD: ${DIFY_REDIS_PASSWORD:?run setup.sh first}
+  CELERY_BROKER_URL: redis://:${DIFY_REDIS_PASSWORD}@redis:6379/1
+  CELERY_BACKEND: redis
+  STORAGE_TYPE: opendal
+  OPENDAL_SCHEME: fs
+  OPENDAL_FS_ROOT: storage
+  PLUGIN_DAEMON_URL: http://plugin_daemon:5002
+  PLUGIN_DAEMON_KEY: ${DIFY_PLUGIN_DAEMON_KEY:?run setup.sh first}
+  PLUGIN_DIFY_INNER_API_KEY: ${DIFY_INNER_API_KEY:?run setup.sh first}
+  PLUGIN_DIFY_INNER_API_URL: http://api:5001
+  INNER_API_KEY_FOR_PLUGIN: ${DIFY_INNER_API_KEY}
+  CODE_EXECUTION_ENDPOINT: http://sandbox:8194
+  CODE_EXECUTION_API_KEY: ${DIFY_SANDBOX_API_KEY:?run setup.sh first}
+  MARKETPLACE_ENABLED: "true"
+  TRIGGER_URL: http://127.0.0.1:18802
+  CONSOLE_API_URL: ""
+  APP_API_URL: ""
+  VECTOR_STORE: weaviate
+  SSRF_PROXY_HTTP_URL: ""
+  SSRF_PROXY_HTTPS_URL: ""
+
+services:
+  init_permissions:
+    image: busybox:1.36
+    command: ["sh", "-c", "chown -R 1001:1001 /app/api/storage /app/plugin_storage"]
+    volumes:
+      - app_storage:/app/api/storage
+      - plugin_storage:/app/plugin_storage
+    restart: "no"
+
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DIFY_DB_USER:-dify}
+      POSTGRES_PASSWORD: ${DIFY_DB_PASSWORD:?run setup.sh first}
+      POSTGRES_DB: ${DIFY_DB_NAME:-dify}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command:
+      - postgres
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=128MB
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - 127.0.0.1:15432:5432
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  redis:
+    image: redis:6-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --requirepass \"$${REDIS_PASSWORD}\""]
+    environment:
+      REDIS_PASSWORD: ${DIFY_REDIS_PASSWORD:?run setup.sh first}
+    volumes:
+      - redis_data:/data
+    ports:
+      - 127.0.0.1:16379:6379
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $${REDIS_PASSWORD} ping | grep -q PONG"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  api:
+    image: langgenius/dify-api:1.13.3
+    restart: unless-stopped
+    environment:
+      <<: *dify-environment
+      MODE: api
+    volumes:
+      - app_storage:/app/api/storage
+    ports:
+      - 127.0.0.1:18802:5001
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      init_permissions:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:5001/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 60s
+
+  worker:
+    image: langgenius/dify-api:1.13.3
+    restart: unless-stopped
+    environment:
+      <<: *dify-environment
+      MODE: worker
+    volumes:
+      - app_storage:/app/api/storage
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      init_permissions:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  sandbox:
+    image: langgenius/dify-sandbox:0.2.14
+    restart: unless-stopped
+    environment:
+      API_KEY: ${DIFY_SANDBOX_API_KEY:?run setup.sh first}
+      GIN_MODE: release
+      WORKER_TIMEOUT: "15"
+      ENABLE_NETWORK: "true"
+      SANDBOX_PORT: "8194"
+    volumes:
+      - sandbox_dependencies:/dependencies
+      - sandbox_conf:/conf
+    ports:
+      - 127.0.0.1:18804:8194
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8194/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  model_stub:
+    image: python:3.12-slim
+    restart: unless-stopped
+    command: ["python3", "/srv/model_stub.py"]
+    volumes:
+      - ./model_stub.py:/srv/model_stub.py:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mock-api:
+    image: python:3.12-slim
+    restart: unless-stopped
+    command: ["python3", "/srv/mock-api/server.py", "--host", "0.0.0.0", "--port", "18778"]
+    volumes:
+      - ../../mock-api:/srv/mock-api:ro
+    ports:
+      - 127.0.0.1:18778:18778
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:18778/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  plugin_daemon:
+    image: langgenius/dify-plugin-daemon:0.5.3-local
+    restart: unless-stopped
+    environment:
+      <<: *dify-environment
+      DB_DATABASE: dify_plugin
+      SERVER_PORT: "5002"
+      SERVER_KEY: ${DIFY_PLUGIN_DAEMON_KEY:?run setup.sh first}
+      DIFY_INNER_API_URL: http://api:5001
+      DIFY_INNER_API_KEY: ${DIFY_INNER_API_KEY:?run setup.sh first}
+      PLUGIN_REMOTE_INSTALLING_HOST: 0.0.0.0
+      PLUGIN_REMOTE_INSTALLING_PORT: "5003"
+      PLUGIN_WORKING_PATH: /app/storage/cwd
+      FORCE_VERIFYING_SIGNATURE: "true"
+      PLUGIN_STORAGE_TYPE: local
+      PLUGIN_STORAGE_LOCAL_ROOT: /app/storage
+      MAX_PLUGIN_PACKAGE_SIZE: "52428800"
+    volumes:
+      - plugin_storage:/app/storage
+    ports:
+      - 127.0.0.1:18806:5002
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      init_permissions:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:
+  redis_data:
+  app_storage:
+  sandbox_dependencies:
+  sandbox_conf:
+  plugin_storage:
