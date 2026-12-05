@@ -21,6 +21,7 @@ import {
     AffordanceProvider,
     PauseController,
     AffordanceRegistry,
+    readAffordanceFor,
     snapshotFor,
     useAffordanceRegistry,
     useAssistantPaused,
@@ -115,6 +116,14 @@ function describeStep(action: ExecutorAction, t: ReturnType<typeof useI18n>["tra
         case "wait_for":
             return { type: action.type, label: t("assistant.stepWaitFor", { screen: action.screen }) };
     }
+}
+
+type ReadAction = { type: "read"; id?: string; screen?: boolean };
+
+function readActionOf(action: ExecutorAction): ReadAction | undefined {
+    return (action as { type?: string }).type === "read"
+        ? (action as unknown as ReadAction)
+        : undefined;
 }
 
 function AssistantPanelView({
@@ -318,6 +327,29 @@ function AssistantPanelView({
             actions: ExecutorAction[],
             turnId: string | null,
         ) => {
+            const read = actions.map(readActionOf).find((action) => action !== undefined);
+            if (read !== undefined) {
+                const current = { route: routeId, level, scope: scope };
+                const answer =
+                    read.screen === true
+                        ? snapshotFor(current, registry)
+                        : read.id !== undefined
+                          ? readAffordanceFor(read.id, registry)
+                          : undefined;
+                if (turnId !== null) {
+                    try {
+                        await sendUiResults(orgId, turnId, {
+                            call_id: callId,
+                            outcome: answer === undefined ? "unavailable" : "ok",
+                            snapshot_diff: answer ?? null,
+                            error: null,
+                        });
+                    } catch {
+                        setError(t("assistant.error"));
+                    }
+                }
+                return;
+            }
             const executor = new ActionExecutor(registry, {
                 screen: { route: routeId, level, scope: scope },
                 pause: pauseController,

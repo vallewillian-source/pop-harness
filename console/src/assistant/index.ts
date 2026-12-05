@@ -18,6 +18,7 @@ export {
     assertTokenBudget,
     diffSnapshots,
     estimateTokens,
+    readAffordanceFor,
     serializeFor,
     snapshotFor,
     type AssistantLevel,

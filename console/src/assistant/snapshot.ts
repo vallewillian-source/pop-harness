@@ -84,6 +84,7 @@ function affordanceLine(affordance: Affordance): string {
             const risk = commit?.risk ?? "R1";
             let line = `c ${id} commit "${label}" risk=${risk}`;
             if (affordance.dirty) line += " (dirty)";
+            if (affordance.enabled === false) line += " (disabled)";
             if (commit?.destructive) line += " destructive";
             return line;
         }
@@ -92,12 +93,40 @@ function affordanceLine(affordance: Affordance): string {
     }
 }
 
+function fullListLine(affordance: Affordance): string {
+    const items = (affordance.items ?? []).map(compact);
+    const total = affordance.total ?? items.length;
+    let line = `l ${affordance.id} list ${total} "${compact(affordance.label)}":`;
+    if (items.length > 0) line += ` ${items.join(", ")}`;
+    return line;
+}
+
+export function readAffordanceFor(
+    id: string,
+    registry: AffordanceRegistry,
+): string | undefined {
+    const affordance = registry.get(id);
+    if (affordance === undefined || affordance.visible === false) return undefined;
+    switch (affordance.kind) {
+        case "text": {
+            const value = textValue(affordance);
+            return `f ${id} text "${compact(affordance.label)}" ="${value}" (${value.length}c)`;
+        }
+        case "list":
+            return fullListLine(affordance);
+        default:
+            return affordanceLine(affordance);
+    }
+}
+
 export function snapshotFor(screen: SnapshotScreen, registry: AffordanceRegistry): string {
     const scope = screen.scope ? ` scope="${compact(screen.scope)}"` : "";
     const lines = [`@screen ${screen.route}${scope} (lvl ${screen.level})`];
     for (const affordance of registry.all()) {
         if (affordance.visible === false) continue;
-        if (affordance.enabled === false) continue;
+        // A commit stays in the portrait when it cannot run yet, so the model
+        // learns the action exists; its line carries `(disabled)`.
+        if (affordance.kind !== "commit" && affordance.enabled === false) continue;
         lines.push(affordanceLine(affordance));
     }
     const routes = allowedRoutes(screen.level);
