@@ -1,0 +1,104 @@
+name: bench08-typebot
+
+x-typebot-common: &typebot-common
+  image: baptistearno/typebot-builder:3.19.1
+  restart: unless-stopped
+  depends_on:
+    typebot-db:
+      condition: service_healthy
+    typebot-redis:
+      condition: service_healthy
+  networks:
+    - bench08-typebot
+  environment:
+    DATABASE_URL: postgresql://postgres:typebot@typebot-db:5432/typebot
+    REDIS_URL: redis://typebot-redis:6379
+    ENCRYPTION_SECRET: bench08-typebot-local-32char-key
+    NEXTAUTH_URL: http://localhost:18810
+    NEXT_PUBLIC_VIEWER_URL: http://127.0.0.1:18811
+    NEXT_PUBLIC_BUILDER_ORIGIN: http://localhost:18810
+    ADMIN_EMAIL: bench@example.com
+    DISABLE_SIGNUP: "false"
+    DEFAULT_WORKSPACE_PLAN: UNLIMITED
+    NODE_OPTIONS: --no-node-snapshot --require /app/bench-header.cjs
+    SSRF_ALLOWED_HOSTS: bench-mock
+    TYPEBOT_DEBUG: "false"
+
+services:
+  bench-mock:
+    image: python:3.12.12-alpine
+    restart: unless-stopped
+    networks:
+      - bench08-typebot
+    ports:
+      - "127.0.0.1:18779:18779"
+    volumes:
+      - ../../mock-api:/mock:ro
+      - ./mock_logger.py:/mock_logger.py:ro
+    command: ["python", "/mock_logger.py", "--host", "0.0.0.0", "--port", "18779"]
+
+  typebot-db:
+    image: postgres:16.16-alpine
+    restart: unless-stopped
+    networks:
+      - bench08-typebot
+    ports:
+      - "127.0.0.1:17017:5432"
+    environment:
+      POSTGRES_DB: typebot
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: typebot
+    volumes:
+      - bench08-typebot-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d typebot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  typebot-redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    networks:
+      - bench08-typebot
+    ports:
+      - "127.0.0.1:17018:6379"
+    command: --save 60 1 --loglevel warning
+    volumes:
+      - bench08-typebot-redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
+      start_period: 10s
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  typebot-builder:
+    <<: *typebot-common
+    container_name: bench08-typebot-builder
+    volumes:
+      - ./bench-header.cjs:/app/bench-header.cjs:ro
+      - ./builder-entrypoint.sh:/app/builder-entrypoint.sh:ro
+    ports:
+      - "127.0.0.1:18810:3000"
+
+  typebot-viewer:
+    <<: *typebot-common
+    image: baptistearno/typebot-viewer:3.19.1
+    container_name: bench08-typebot-viewer
+    volumes:
+      - ./bench-header.cjs:/app/bench-header.cjs:ro
+      - ./viewer-entrypoint.sh:/app/viewer-entrypoint.sh:ro
+    ports:
+      - "127.0.0.1:18811:3000"
+
+networks:
+  bench08-typebot:
+    name: bench08-typebot
+    driver: bridge
+
+volumes:
+  bench08-typebot-db:
+    name: bench08-typebot-db
+  bench08-typebot-redis:
+    name: bench08-typebot-redis
