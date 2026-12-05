@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FakeServer, apiError, textStream } from "../../testing/server";
+import { AffordanceRegistry } from "../../assistant";
 import { AssistantPanel } from "./AssistantPanel";
 
 vi.mock("../../session/Session", () => ({
@@ -96,9 +97,11 @@ function installStream(server: FakeServer, frames: string[]): FakeServer {
     });
 }
 
-function renderPanel(server: FakeServer) {
+function renderPanel(server: FakeServer, registry?: AffordanceRegistry) {
     server.install();
-    return render(<AssistantPanel orgId={ORG} routeId="inbox.conversation" />);
+    return render(
+        <AssistantPanel orgId={ORG} routeId="inbox.conversation" registry={registry} />,
+    );
 }
 
 async function sendMessage(text: string): Promise<void> {
@@ -184,6 +187,59 @@ describe("AssistantPanel", () => {
                 (calls[0]?.body as { outcome?: string }).outcome,
             );
         });
+    });
+
+    it("answers ui_read screen with the current portrait before the call timeout", async () => {
+        const server = baseServer().respond("POST", `/assistant/turns/turn_1/ui-results`, {
+            status: 200,
+            body: {
+                call_id: "call_read",
+                outcome: "ok",
+                snapshot_diff: null,
+                error: null,
+            },
+        });
+        installStream(server, [
+            frame("message.start", {
+                thread_id: THREAD.id,
+                turn_id: "turn_1",
+                message_id: "msg_1",
+            }),
+            frame("ui.request", {
+                call_id: "call_read",
+                actions: [{ type: "read", screen: true }],
+            }),
+            frame("message.end", {
+                turn_id: "turn_1",
+                state: "done",
+                reason: null,
+            }),
+        ]);
+        const registry = new AffordanceRegistry();
+        registry.register({
+            id: "inbox.send",
+            kind: "commit",
+            label: "Send",
+            enabled: false,
+            commit: { risk: "R2", destructive: false },
+        });
+        renderPanel(server, registry);
+        await sendMessage("What is on my screen?");
+
+        await waitFor(
+            () => {
+                const calls = server.callsFor("POST", "/ui-results");
+                expect(calls).toHaveLength(1);
+                expect(calls[0]?.body).toMatchObject({
+                    call_id: "call_read",
+                    outcome: "ok",
+                });
+                expect(
+                    (calls[0]?.body as { snapshot_diff?: string }).snapshot_diff,
+                ).toContain('c inbox.send commit "Send" risk=R2 (disabled)');
+            },
+            { timeout: 2_000 },
+        );
     });
 
     it("opens and closes the tray and approves the two selected items", async () => {

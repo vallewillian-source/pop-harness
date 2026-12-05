@@ -120,7 +120,27 @@ describe("snapshotFor", () => {
 
         const snapshot = snapshotFor(SCREEN, registry);
         expect(snapshot).not.toContain("hidden");
-        expect(snapshot).not.toContain("disabled");
+        expect(snapshot).not.toContain('b disabled button "Disabled"');
+    });
+
+    it("always lists a commit, marking a clean one disabled and a dirty one dirty", () => {
+        const registry = new AffordanceRegistry();
+        registry.register({
+            id: "save",
+            kind: "commit",
+            label: "Save instructions",
+            dirty: false,
+            enabled: false,
+            commit: { risk: "R1", destructive: false },
+        });
+
+        const clean = snapshotFor(SCREEN, registry);
+        expect(clean).toContain('c save commit "Save instructions" risk=R1 (disabled)');
+
+        registry.update("save", { dirty: true, enabled: true });
+        const dirty = snapshotFor(SCREEN, registry);
+        expect(dirty).toContain('c save commit "Save instructions" risk=R1 (dirty)');
+        expect(dirty).not.toContain('c save commit "Save instructions" risk=R1 (disabled)');
     });
 
     it("lists only the routes the level allows", () => {

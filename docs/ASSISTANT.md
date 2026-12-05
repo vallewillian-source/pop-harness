@@ -44,8 +44,10 @@ the DOM tree: the model sees semantic ids and labels, not a free selector.
 
 ### 1.2 Affordance lines
 
-One line per affordance, in the visual order of the screen. Only affordances that are **visible and
-enabled** appear. Kinds:
+One line per affordance, in the visual order of the screen. A control other than a commit appears only
+when it is **visible and enabled**. A `commit` is always listed while it is visible, even when it cannot
+run yet, so the model learns the action exists; its line carries `(disabled)` until it becomes
+actionable. Kinds:
 
 | Kind | Line |
 | --- | --- |
@@ -85,10 +87,11 @@ Commit:
 c <id> commit "<label>" risk=R1|R2|R3
 ```
 
-A commit carries ` (dirty)` while the form has unsaved changes and ` destructive` for archive, delete,
-disconnect and equivalents, for example:
+A commit carries ` (dirty)` while the form has unsaved changes, ` (disabled)` while it cannot run yet,
+and ` destructive` for archive, delete, disconnect and equivalents, for example:
 
 ```text
+c save commit "Save instructions" risk=R1 (disabled)
 c save commit "Save instructions" risk=R1 (dirty)
 c archive commit "Archive assistant" risk=R3 destructive
 ```
