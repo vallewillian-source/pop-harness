@@ -303,3 +303,27 @@ Three invariants come with the decision:
 The cluster does not change: forwarding keeps the original `Authorization`, and the owning instance verifies it
 with its own configuration and JWKS cache. The contract is in `docs/API.md`, section Authentication, and the
 cluster behaviour in `docs/CLUSTER.md`.
+
+### D-34 — The Inbox lives in the Harness store and Matrix is optional (04/12/2026)
+The attendant works inside the Harness Console, against the Harness API: the conversation, the human message, the
+assignment, the read marker and the internal chat are rows of `harness.db`, and the human answer becomes an outbox
+item delivered by the same channel loop that delivers the agent's answer. The identity is the external actor of
+D-33 (`user:<sub>`), written in `messages.author_id` and `audit_log.actor_id`; the role becomes a level by the same
+mapping the server enforces.
+
+Consequences:
+
+- **`poph-matrix` is a removable mirror.** The crate stays in the workspace and the server mounts it only when
+  `[matrix]` is present and enabled; with the module off the server starts, WhatsApp is served, no Synapse task runs,
+  no `poph_matrix_*` metric is published and the Application Service routes answer `404`. The five administrative
+  routes of the module still answer with the per-org state, `connected: null`. Nothing in the Inbox imports the
+  crate.
+- **The store is the source of truth.** Message, outbox item, transition to `transferred` and audit are one write;
+  the read marker and the assignment are also one write each, and every writer publishes its `org_events` row in
+  the same transaction. There is no read receipt of Matrix and no room membership in the visibility rule.
+- **The public contract is the Inbox API.** Roles, visibility, the signed attachment URL, the SSE feed with
+  `Last-Event-ID` and the Web Push subscription are documented in `docs/INBOX.md`; the routes are in `docs/API.md`
+  and the schema in `docs/DATA.md`.
+
+The accepted limits are the ones of [`INBOX.md`](INBOX.md) §10: no shared event bus between cluster instances,
+a channel send with at-least-once delivery, and Web Push without the customer name or the message text.

@@ -434,6 +434,14 @@ impl Scenario {
     }
 
     async fn boot(&self, port: Arc<dyn ResponsePort>) -> Server {
+        self.boot_with_matrix(port, true).await
+    }
+
+    async fn boot_without_matrix(&self, port: Arc<dyn ResponsePort>) -> Server {
+        self.boot_with_matrix(port, false).await
+    }
+
+    async fn boot_with_matrix(&self, port: Arc<dyn ResponsePort>, with_matrix: bool) -> Server {
         let channels = vec![
             self.channel(self.org, self.conversation, &self.url_evo),
             self.channel(self.org_b, self.conversation_b, &self.url_evo),
@@ -453,15 +461,17 @@ impl Scenario {
                 .with_blob_folder(self.dir.join("blobs")),
         );
 
-        let state = ServerState::new(Arc::clone(&self.store), HarnessConfig::default())
+        let mut state = ServerState::new(Arc::clone(&self.store), HarnessConfig::default())
             .expect("server state")
-            .with_evolution_channels(channels)
-            .with_matrix_as(Arc::new(AsReceiver::new(
+            .with_evolution_channels(channels);
+        if with_matrix {
+            state = state.with_matrix_as(Arc::new(AsReceiver::new(
                 PREFIX,
                 SERVER_NAME,
                 Secret::new(HS_TOKEN.to_owned()),
                 delivery.clone(),
             )));
+        }
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -668,6 +678,52 @@ fn texts_sent(sends: &[Value]) -> Vec<String> {
                 .to_owned()
         })
         .collect()
+}
+
+#[tokio::test]
+async fn module_absent_keeps_the_whatsapp_webhook_and_answers_404_on_the_application_service() {
+    let scenario = Scenario::new("module-absent").await;
+    let port = Arc::new(HarnessResponsePort::fresh(Arc::clone(&scenario.store)));
+    let server = scenario.boot_without_matrix(port).await;
+
+    let reply = server
+        .client
+        .put(format!(
+            "{}/_matrix/app/v1/transactions/txn-module-absent",
+            server.base
+        ))
+        .header("authorization", format!("Bearer {HS_TOKEN}"))
+        .json(&json!({"events": []}))
+        .send()
+        .await
+        .expect("Application Service request");
+    assert_eq!(reply.status(), StatusHttp::NOT_FOUND);
+
+    let (status, _) = server
+        .webhook(
+            scenario.org,
+            &json!({
+                "event": "connection.update",
+                "instance": INSTANCE,
+                "apikey": EVO_KEY,
+                "data": {"state": "open"}
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusHttp::OK);
+
+    let reply = server
+        .client
+        .get(format!("{}/metrics", server.base))
+        .send()
+        .await
+        .expect("metrics request");
+    assert_eq!(reply.status(), StatusHttp::OK);
+    let metrics = reply.text().await.expect("metrics body");
+    assert!(
+        !metrics.contains("poph_matrix_"),
+        "a disabled module may not publish a matrix metric"
+    );
 }
 
 #[tokio::test]

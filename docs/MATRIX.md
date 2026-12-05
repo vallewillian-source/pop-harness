@@ -7,11 +7,15 @@ metrics. The protocol details (rooms, ghosts, Application Service namespace, med
 `poph-matrix` and in `CHANNEL_CONTRACT.md`; this page keeps the rules that are not visible from the
 code alone.
 
+The module is optional. The attendant's Inbox lives in the Harness store and does not use Matrix
+([`INBOX.md`](INBOX.md)); `poph-matrix` is a mirror that can be absent from the installation. Section
+6 says what "off" means and what still answers.
+
 ## 1. Message mirroring (MX-14, `matrix_mirror`)
 
 The loop is **not** in the customer path: it reads `messages` later, in pages, and delivers to the
-Synapse through the target port. `poph serve` does not start it by itself; whoever mounts the module
-calls `run`.
+Synapse through the target port. The `poph-matrix` crate does not start it by itself; `poph serve`
+mounts it through `matrix_beginning`, and a test or another binary calls `run` explicitly.
 
 Each cycle:
 
@@ -234,7 +238,13 @@ Rules:
 
 - **Off is off.** `[matrix]` absent or `enabled = false` means `start` returns `None`, no task
   enters the runtime, no `poph_matrix_*` metric is declared and the Synapse routes answer `404`,
-  because the receiver is not injected.
+  because the receiver is not injected. The WhatsApp webhook, the agent turns and the outbox keep
+  running; the Inbox ([`INBOX.md`](INBOX.md)) is independent of the module. The five administrative
+  routes of §MX-22 (org state and spaces) still answer, because they read and write the per-org
+  state in the database; `connected` is `null` when this instance has no module.
+- **The configuration is the switch.** Removing the `[matrix]` section (or setting
+  `enabled = false`) is enough; there is no separate feature flag in the binary. `POPH_MATRIX_AS_TOKEN`
+  and `POPH_MATRIX_HS_TOKEN` are required only when the section is on.
 - **Server startup.** Invalid Matrix configuration leaves the module off. If the module starts
   and Synapse is unreachable, the probe marks the connection as degraded and each worker retries
   at its own pace. The turn and the customer outbox keep running.
