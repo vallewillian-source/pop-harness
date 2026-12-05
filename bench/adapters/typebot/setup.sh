@@ -12,7 +12,7 @@ key_file=${OPENCODE_GO_BENCH_KEY_FILE:-$HOME/.secrets/opencode-go-bench}
 state_dir="$here/.state"
 compose=(docker compose -f "$here/docker-compose.yml")
 
-mkdir -p "$state_dir"
+mkdir -p "$state_dir/mock"
 chmod 700 "$state_dir"
 
 if [[ -n "${OPENCODE_GO_BENCH_KEY:-}" ]]; then

@@ -33,7 +33,9 @@ class ComposeTest(unittest.TestCase):
         self.assertIn("bench-mock:", COMPOSE)
         self.assertIn("SSRF_ALLOWED_HOSTS: bench-mock", COMPOSE)
         self.assertIn("../../mock-api:/mock:ro", COMPOSE)
-        self.assertIn("/mock_logger.py", COMPOSE)
+        self.assertIn("/mock/server.py", COMPOSE)
+        self.assertIn("--call-log", COMPOSE)
+        self.assertIn("./.state/mock:/state", COMPOSE)
         self.assertNotIn("host.docker.internal", COMPOSE)
 
     def test_the_session_header_shim_is_mounted(self):
