@@ -718,6 +718,18 @@ fn event(name: &str, data: Value) -> Event {
 }
 
 fn end_event(summary: &TurnSummary) -> Event {
+    let resources: Vec<Value> = summary
+        .resources
+        .iter()
+        .map(|resource| {
+            json!({
+                "kind": resource.kind,
+                "ref": resource.reference,
+                "title": resource.title,
+                "subtitle": resource.subtitle,
+            })
+        })
+        .collect();
     event(
         "message.end",
         json!({
@@ -735,6 +747,7 @@ fn end_event(summary: &TurnSummary) -> Event {
                 "input": summary.input_tokens,
                 "output": summary.output_tokens,
             },
+            "resources": resources,
         }),
     )
 }

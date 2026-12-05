@@ -21,7 +21,7 @@ use poph_core::llm::{
 use poph_server::ServerState;
 use poph_server::api::assistant::CHANNEL_OF_ASSISTANT;
 use poph_server::api::assistant::CONSOLE_MAP;
-use poph_store::{NewConversation, NewOrg, Page, Store};
+use poph_store::{NewConversation, NewDepartment, NewOrg, Page, Store};
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig, GlobalTokenConfig};
 use poph_types::{HarnessConfig, OrgId, TurnId};
 use rand_core::OsRng;
@@ -606,6 +606,7 @@ async fn stream_emits_start_text_and_end_and_hides_the_assistant_agent() {
     assert_eq!(parsed[3].data["state"], "done");
     assert_eq!(parsed[3].data["tokens"]["output"].as_u64(), Some(0));
     assert_eq!(parsed[3].data["timings"]["tool_rounds"], 0);
+    assert_eq!(parsed[3].data["resources"], json!([]));
 
     let prompt = request_text(&c.llm.received()[0]);
     assert!(
@@ -663,6 +664,50 @@ async fn stream_emits_start_text_and_end_and_hides_the_assistant_agent() {
             .expect("bucket"),
         Some("assistant".to_owned())
     );
+}
+
+#[tokio::test]
+async fn message_end_carries_the_resources_the_query_returned() {
+    let c = Scenario::new(
+        "resources",
+        vec![
+            query_script("resources", &["departments"]),
+            done_script("Here they are."),
+        ],
+        true,
+    )
+    .await;
+    let department = c
+        .store
+        .departments()
+        .create(
+            c.org,
+            NewDepartment {
+                name: "Support".to_owned(),
+                description: "After sales".to_owned(),
+            },
+        )
+        .expect("department")
+        .id;
+    let thread = c.create_thread(TOKEN_GLOBAL, Some("Resources")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+
+    let response = c
+        .send_message(TOKEN_GLOBAL, &id, "show the departments")
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    let parsed = events(&body);
+    let end = parsed
+        .iter()
+        .find(|event| event.name == "message.end")
+        .expect("message.end");
+    let resources = end.data["resources"].as_array().expect("resources array");
+    assert_eq!(resources.len(), 1, "{body}");
+    assert_eq!(resources[0]["kind"], "department");
+    assert_eq!(resources[0]["ref"], department.to_string());
+    assert_eq!(resources[0]["title"], "Support");
+    assert_eq!(resources[0]["subtitle"], "active · After sales");
 }
 
 #[tokio::test]

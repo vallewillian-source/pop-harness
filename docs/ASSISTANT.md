@@ -257,12 +257,17 @@ every 10 s, as the test chat does.
 | `message.text` | `delta` | Each piece of the model answer, in order. |
 | `ui.request` | `call_id`, `actions[]` | The model asked for a client batch; the turn is suspended. |
 | `tray.update` | `thread_id`, `items[]` | A tray item was created, became stale, was applied or failed. |
-| `message.end` | `state`, `reason`, `timings`, `tokens` | Last event of a turn that started. |
+| `message.end` | `state`, `reason`, `timings`, `tokens`, `resources[]` | Last event of a turn that started. |
 | `error` | `code`, `message` | The turn could not start. |
 
 `message.end` carries the final state (`done`, `failed` or `skipped`; a cancelled turn ends `failed`), the
 reason when there is one, the timings and the token counts. `error` is the only event of a turn that never
 opened.
+
+`resources` is an array with at most 10 entries, one per row the `query` tool returned during the turn; it
+is an empty array when the turn used no read tool. Each entry carries `kind`, `ref`, `title` and `subtitle`,
+and `title` and `subtitle` hold at most 80 characters each. The field is additive and optional for old
+clients.
 
 ## 5. Approval tray
 

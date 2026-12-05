@@ -263,6 +263,7 @@ pub struct TurnSummary {
     pub end_reason: Option<String>,
     pub error: Option<String>,
     pub model_failure: bool,
+    pub resources: Vec<assistant_tools::ResourceRow>,
     pub jev: Option<JevResult>,
 }
 
@@ -1490,6 +1491,11 @@ impl TurnEngine {
             end_reason: reply.reason.as_ref().map(finish_reason_text),
             error: None,
             model_failure: false,
+            resources: reply
+                .resources
+                .into_iter()
+                .take(assistant_tools::MAX_RESOURCES)
+                .collect(),
             jev,
         })
     }
@@ -1670,8 +1676,11 @@ impl TurnEngine {
                     client_cancelled = cancelled;
                     outcome
                 } else if assistant_tools::is_query(&call.name) {
-                    self.execute_assistant_query(target, caller, channel, &call.arguments)
-                        .await
+                    let (outcome, resources) = self
+                        .execute_assistant_query(target, caller, channel, &call.arguments)
+                        .await;
+                    reply.resources.extend(resources);
+                    outcome
                 } else if let Some(tool) = http_tool
                     && round < max_rounds
                     && hot_agent.tool_enabled(&call.name)
@@ -2297,6 +2306,7 @@ impl TurnEngine {
             end_reason: Some(reason),
             error: None,
             model_failure: false,
+            resources: Vec::new(),
             jev: jev.clone(),
         })
     }
@@ -2593,11 +2603,15 @@ impl TurnEngine {
         caller: Option<&assistant_tools::Caller>,
         channel: &str,
         arguments: &serde_json::Value,
-    ) -> ToolOutcome {
+    ) -> (ToolOutcome, Vec<assistant_tools::ResourceRow>) {
         if channel != client_tools::CHANNEL_ASSISTANT {
-            return ToolOutcome::rejected(
-                REASON_NOT_ENABLED,
-                "error: the `query` tool is only available in an assistant conversation".to_owned(),
+            return (
+                ToolOutcome::rejected(
+                    REASON_NOT_ENABLED,
+                    "error: the `query` tool is only available in an assistant conversation"
+                        .to_owned(),
+                ),
+                Vec::new(),
             );
         }
         let caller = assistant_tools::caller_for_turn(
@@ -2606,9 +2620,17 @@ impl TurnEngine {
             target.conversation,
             caller,
         );
-        match assistant_tools::run(self.store.as_ref(), target.org, &caller, arguments) {
-            Ok(text) => ToolOutcome::Executed(text),
-            Err(error) => ToolOutcome::rejected(error.reason, format!("error: {error}")),
+        match assistant_tools::run_with_resources(
+            self.store.as_ref(),
+            target.org,
+            &caller,
+            arguments,
+        ) {
+            Ok(result) => (ToolOutcome::Executed(result.text), result.resources),
+            Err(error) => (
+                ToolOutcome::rejected(error.reason, format!("error: {error}")),
+                Vec::new(),
+            ),
         }
     }
 
@@ -2879,6 +2901,7 @@ impl TurnEngine {
             end_reason: Some("transferred to a human".to_owned()),
             error: None,
             model_failure: false,
+            resources: Vec::new(),
             jev: Some(jev.clone()),
         })
     }
@@ -2974,6 +2997,7 @@ impl TurnEngine {
             end_reason: Some(reason),
             error: None,
             model_failure: false,
+            resources: Vec::new(),
             jev: Some(jev.clone()),
         })
     }
@@ -3075,6 +3099,7 @@ impl TurnEngine {
             end_reason: Some(reason),
             error: None,
             model_failure: false,
+            resources: Vec::new(),
             jev: Some(jev.clone()),
         })
     }
@@ -3164,6 +3189,7 @@ impl TurnEngine {
             end_reason: None,
             error: Some(reason),
             model_failure: false,
+            resources: Vec::new(),
             jev: None,
         })
     }
@@ -3235,6 +3261,7 @@ impl TurnEngine {
             end_reason,
             error: Some(error),
             model_failure: matches!(class, FailureClass::Model | FailureClass::NoSlot),
+            resources: Vec::new(),
             jev: None,
         })
     }
@@ -3636,6 +3663,7 @@ struct ModelReply {
     first_text_ms: Option<u64>,
     rounds: u32,
     tools: Vec<String>,
+    resources: Vec<assistant_tools::ResourceRow>,
 }
 
 #[derive(Debug, Default)]

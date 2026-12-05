@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use poph_agent::turn::assistant_tools::{Caller, RESOURCES, run};
+use poph_agent::turn::assistant_tools::{
+    Caller, MAX_RESOURCE_FIELD, MAX_RESOURCES, RESOURCES, run, run_with_resources,
+};
 use poph_store::{
     NewAgent, NewCategory, NewConversation, NewDepartment, NewKnowledgeGroup, NewOrg, NewProduct,
     NewRecord, Store, TurnFinalization, TurnState,
@@ -349,6 +351,86 @@ fn every_resource_renders_with_the_fixture_data() {
     let usage = scenario.query(&admin, json!({"resource": "usage", "limit": 5}));
     assert!(usage.contains("usage:total"), "{usage}");
     assert!(usage.contains("turns=1"), "{usage}");
+}
+
+#[test]
+fn resource_rows_carry_kind_ref_and_compact_fields() {
+    let scenario = Scenario::new("resources");
+    let admin = scenario.caller(AuthLevel::Admin, "user:admin");
+
+    let products = run_with_resources(
+        scenario.store.as_ref(),
+        scenario.org,
+        &admin,
+        &json!({"resource": "products"}),
+    )
+    .expect("the products query runs");
+    let product = products.resources.first().expect("one product row");
+    assert_eq!(product.kind, "product");
+    assert_eq!(product.reference, scenario.product);
+    assert_eq!(product.title, "Annual plan");
+    assert!(product.subtitle.contains("1200"), "{}", product.subtitle);
+
+    let knowledge = run_with_resources(
+        scenario.store.as_ref(),
+        scenario.org,
+        &admin,
+        &json!({"resource": "knowledge"}),
+    )
+    .expect("the knowledge query runs");
+    let group = knowledge.resources.first().expect("one knowledge row");
+    assert_eq!(group.kind, "knowledge");
+    assert_eq!(group.reference, scenario.group);
+    assert_eq!(group.title, "Billing");
+    assert!(
+        group.subtitle.contains("How invoices work"),
+        "{}",
+        group.subtitle
+    );
+
+    for row in products.resources.iter().chain(&knowledge.resources) {
+        assert!(
+            row.title.chars().count() <= MAX_RESOURCE_FIELD,
+            "title too long: {}",
+            row.title
+        );
+        assert!(
+            row.subtitle.chars().count() <= MAX_RESOURCE_FIELD,
+            "subtitle too long: {}",
+            row.subtitle
+        );
+    }
+}
+
+#[test]
+fn a_query_publishes_at_most_ten_resources() {
+    let scenario = Scenario::new("resources-cap");
+    let admin = scenario.caller(AuthLevel::Admin, "user:admin");
+    for index in 0..15 {
+        scenario.conversation(
+            &format!("Resource customer {index}"),
+            Some(scenario.department),
+            "whatsapp",
+        );
+    }
+    let result = run_with_resources(
+        scenario.store.as_ref(),
+        scenario.org,
+        &admin,
+        &json!({"resource": "conversations", "limit": 20}),
+    )
+    .expect("the conversations query runs");
+    assert_eq!(result.resources.len(), MAX_RESOURCES);
+    assert!(
+        result
+            .text
+            .lines()
+            .filter(|line| line.starts_with("conv:"))
+            .count()
+            > MAX_RESOURCES,
+        "{}",
+        result.text
+    );
 }
 
 #[test]

@@ -219,6 +219,7 @@ name	added_at	published column: added_at
 name	address	published cli flag: address
 name	admin	published route: admin
 name	admin_tokens	published table: admin_tokens
+name	affordance_id	published column: affordance_id
 name	age_buckets	published json field: age_buckets
 name	age_ms	published json field: age_ms
 name	AgeBucket	published openapi schema: AgeBucket
@@ -255,6 +256,8 @@ name	ANTIGRAVITY_API_KEY	published environment variable: ANTIGRAVITY_API_KEY
 name	any	flow language word, frozen by P6
 name	any_of	flow language word, frozen by P6
 name	apikey	published plugin protocol: apikey
+name	applied_at	published column: applied_at
+name	approve	published route: approve
 name	assign	published route: assign
 name	assigned_at	published column: assigned_at
 name	assignee_id	published column: assignee_id
@@ -266,11 +269,18 @@ name	assistant_thread_list	published operation id: assistant_thread_list
 name	assistant_thread_show	published operation id: assistant_thread_show
 name	assistant_thread_update	published operation id: assistant_thread_update
 name	assistant_threads	published table: assistant_threads
+name	assistant_tray_approve	published operation id: assistant_tray_approve
+name	assistant_tray_create	published operation id: assistant_tray_create
+name	assistant_tray_delete	published operation id: assistant_tray_delete
+name	assistant_tray_items	published table: assistant_tray_items
+name	assistant_tray_list	published operation id: assistant_tray_list
 name	assistant_turn_cancel	published operation id: assistant_turn_cancel
 name	assistant_turn_ui_results	published operation id: assistant_turn_ui_results
 name	AssistantMessageData	published openapi schema: AssistantMessageData
 name	AssistantThreadChange	published openapi schema: AssistantThreadChange
 name	AssistantThreadData	published openapi schema: AssistantThreadData
+name	AssistantTrayApproveData	published openapi schema: AssistantTrayApproveData
+name	AssistantTrayItemData	published openapi schema: AssistantTrayItemData
 name	AssistantUiResultData	published openapi schema: AssistantUiResultData
 name	attachment_ids	published json field: attachment_ids
 name	attachments	published table: attachments
@@ -278,6 +288,7 @@ name	attachments_json	published column: attachments_json
 name	attempts	published column: attempts
 name	audit_log	published table: audit_log
 name	auth	published column: auth
+name	auth_time	published json field: auth_time
 name	author_id	published column: author_id
 name	author_name	published column: author_name
 name	automatic_message	published toml key: automatic_message
@@ -418,10 +429,11 @@ name	departments_show	published operation id: departments_show
 name	departments_update	published operation id: departments_update
 name	derived_from_json	published column: derived_from_json
 name	description	published column: description
+name	destructive	published column: destructive
 name	detail_json	published column: detail_json
 name	details	published json field: details
 name	dict	flow language word, frozen by P6
-name	diff	published route: diff
+name	diff	published column: diff
 name	different	flow language word, frozen by P6
 name	direction	published column: direction
 name	directory	published toml key: directory
@@ -604,6 +616,8 @@ name	ix_agent_knowledge_groups_org	published index: ix_agent_knowledge_groups_or
 name	ix_agent_product_categories_org	published index: ix_agent_product_categories_org
 name	ix_agents_status	published index: ix_agents_status
 name	ix_assistant_threads_owner	published index: ix_assistant_threads_owner
+name	ix_assistant_tray_items_owner	published index: ix_assistant_tray_items_owner
+name	ix_assistant_tray_items_thread	published index: ix_assistant_tray_items_thread
 name	ix_attachments_message	published index: ix_attachments_message
 name	ix_audit_log_org	published index: ix_audit_log_org
 name	ix_audit_log_time	published index: ix_audit_log_time
@@ -958,6 +972,7 @@ name	revision_cache_mb	published toml key: revision_cache_mb
 name	revision_id	published column: revision_id
 name	revisions	published route: revisions
 name	revoked_at	published column: revoked_at
+name	risk	published column: risk
 name	role	published column: role
 name	room_id	published column: room_id
 name	rooms_forgotten	published json field: rooms_forgotten
@@ -1039,6 +1054,7 @@ name	test_chat_reopen	published operation id: test_chat_reopen
 name	TestMessageData	published openapi schema: TestMessageData
 name	text	published column: text
 name	theme	published json field: theme
+name	thread_id	published column: thread_id
 name	threads	published route: threads
 name	timeout_seconds	published toml key: timeout_seconds
 name	timings_json	published column: timings_json
@@ -1068,6 +1084,7 @@ name	tr_flow_revisions_without_update	published trigger: tr_flow_revisions_witho
 name	transfer	published route: transfer
 name	TransferBody	published openapi schema: TransferBody
 name	transferred	published json field: transferred
+name	tray	published route: tray
 name	trigger	flow language word, frozen by P6
 name	True	flow language word, frozen by P6
 name	tuple	flow language word, frozen by P6
@@ -1144,6 +1161,7 @@ name	validate	published route: validate
 name	value	published json field: value
 name	verify	published cli flag: verify
 name	version	published column: version
+name	via	published column: via
 name	whatsapp	published route: whatsapp
 name	whatsapp_disconnect	published operation id: whatsapp_disconnect
 name	whatsapp_qrcode	published operation id: whatsapp_qrcode

@@ -171,6 +171,7 @@ describe("AssistantPanel", () => {
         ).toBeInTheDocument();
         expect(await screen.findByText("Activity · 2 steps")).toBeInTheDocument();
         expect(screen.getByText("Ana Paula Ribeiro")).toBeInTheDocument();
+        expect(screen.getByText("WhatsApp · Reception")).toBeInTheDocument();
         expect(screen.getByText("18 min")).toBeInTheDocument();
 
         await waitFor(() => {
