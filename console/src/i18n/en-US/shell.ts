@@ -88,6 +88,7 @@ export const shell: Record<keyof typeof ptBRShell, string> = {
     footerUpdatedMinutes: "Updated {minutes} min ago",
     navHome: "Home",
     navInbox: "Inbox",
+    navAssistant: "POP Bot",
     navAssistants: "Assistants",
     navKnowledge: "Knowledge",
     navChannels: "Channels",

@@ -133,6 +133,74 @@ async function performRefresh(): Promise<HumanAuth> {
     return result(await parse<unknown>(response));
 }
 
+export type ReauthOrganization = {
+    id: string;
+    name: string;
+    roles: string[];
+};
+
+export type HumanReauth = {
+    reauth_token: string;
+    auth_time: string;
+    expires_at: string;
+    user: {
+        id: string;
+        display_name: string;
+        email: string;
+    };
+    organizations: ReauthOrganization[];
+};
+
+export type ReauthPurpose = "link" | "elevated" | "service_credential" | "support_grant";
+
+export async function reauthenticateHuman(
+    email: string,
+    password: string,
+    purpose: ReauthPurpose = "elevated",
+): Promise<HumanReauth> {
+    let response: Response;
+    try {
+        response = await fetch(endpoint("/v1/auth/reauthenticate"), {
+            method: "POST",
+            credentials: "include",
+            headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ email: email, password: password, purpose: purpose }),
+        });
+    } catch (error) {
+        throw networkError(error);
+    }
+    const body = (await parse<unknown>(response)) as Partial<HumanReauth> | undefined;
+    if (typeof body?.reauth_token !== "string" || body.reauth_token === "") {
+        throw new ApiError(500, "invalid_response", translate("login.unexpectedError"));
+    }
+    return {
+        reauth_token: body.reauth_token,
+        auth_time: typeof body.auth_time === "string" ? body.auth_time : "",
+        expires_at: typeof body.expires_at === "string" ? body.expires_at : "",
+        user: {
+            id: typeof body.user?.id === "string" ? body.user.id : "",
+            display_name:
+                typeof body.user?.display_name === "string" ? body.user.display_name : "",
+            email: typeof body.user?.email === "string" ? body.user.email : "",
+        },
+        organizations: Array.isArray(body.organizations)
+            ? body.organizations.filter(
+                  (item): item is ReauthOrganization =>
+                      item !== null &&
+                      typeof item === "object" &&
+                      typeof item.id === "string" &&
+                      Array.isArray(item.roles),
+              )
+            : [],
+    };
+}
+
+export function reauthAuthTime(value: string): number | null {
+    const parsed = Date.parse(value);
+    if (Number.isNaN(parsed)) return null;
+    return Math.floor(parsed / 1000);
+}
+
 export async function logoutHumanSession(accessToken: string): Promise<void> {
     try {
         await fetch(endpoint("/v1/auth/logout"), {

@@ -25,6 +25,7 @@ const DURATION_NOTICE_MS = 3000;
 const NAV_KEYWORDS: Record<ShellNavId, string[]> = {
     home: ["home", "start", "overview"],
     inbox: ["inbox", "conversations", "queue", "unread"],
+    assistant: ["assistant", "bot", "pop"],
     assistants: ["agents", "assistants"],
     knowledge: ["knowledge", "base", "passages"],
     channels: ["whatsapp", "channels", "channel", "site", "connect"],
@@ -58,11 +59,13 @@ function screensFor(
     translate: ReturnType<typeof useI18n>["translate"],
 ): ScreenSearchable[] {
     const items = advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : [...SHELL_NAV];
-    const screens: ScreenSearchable[] = items.map((item) => ({
-        label: translate(item.labelKey),
-        path: item.route(orgId),
-        keywords: NAV_KEYWORDS[item.id],
-    }));
+    const screens: ScreenSearchable[] = items
+        .filter((item) => item.toggle === undefined)
+        .map((item) => ({
+            label: translate(item.labelKey),
+            path: item.route(orgId),
+            keywords: NAV_KEYWORDS[item.id],
+        }));
     if (agentId === null) return screens;
     for (const item of ITEMS_COCKPIT_AGENT) {
         if (item.state !== "active") continue;

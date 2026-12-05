@@ -9,6 +9,7 @@ import {
 import type { TranslationKey } from "../../i18n/catalog";
 import {
     IconBookOpen,
+    IconBotOutline,
     IconCircleHelp,
     IconHome,
     IconInbox,
@@ -18,6 +19,7 @@ import {
 export type ShellNavId =
     | "home"
     | "inbox"
+    | "assistant"
     | "assistants"
     | "knowledge"
     | "channels"
@@ -38,6 +40,7 @@ export type ShellNavItem = {
     counter?: ShellNavCounter;
     exact?: boolean;
     requiresAdmin?: boolean;
+    toggle?: "assistant";
 };
 
 export function allowedShellNav(
@@ -54,6 +57,8 @@ export function shellRoute(id: ShellNavId, orgId: string): string {
             return `${base}/inicio`;
         case "inbox":
             return `${base}/inbox`;
+        case "assistant":
+            return `${base}/inicio`;
         case "assistants":
             return `${base}/agents`;
         case "knowledge":
@@ -140,6 +145,14 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         icon: IconCircleHelp,
         route: (orgId) => shellRoute("help", orgId),
         section: 3,
+    },
+    {
+        id: "assistant",
+        labelKey: "shell.navAssistant",
+        icon: IconBotOutline,
+        route: (orgId) => shellRoute("assistant", orgId),
+        section: 3,
+        toggle: "assistant",
     },
 ];
 

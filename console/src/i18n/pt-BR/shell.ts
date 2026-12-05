@@ -87,6 +87,7 @@ export const shell = {
     footerUpdatedMinutes: "Atualizado há {minutes} min",
     navHome: "Início",
     navInbox: "Inbox",
+    navAssistant: "POP Bot",
     navAssistants: "Agentes",
     navKnowledge: "Conhecimento",
     navChannels: "Canais",

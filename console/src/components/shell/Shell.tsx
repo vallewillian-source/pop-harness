@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { IconBuilding, SofaModal, SofaStatusIndicator } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
@@ -15,6 +15,8 @@ import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { LegacyShell } from "../Shell";
 import { BrandMark } from "../../ui/BrandMark";
 import { useUiConfig } from "../../ui/UiConfigProvider";
+import { AffordanceProvider, AffordanceRegistry, PauseController } from "../../assistant";
+import { AssistantPanel, routeIdForPath, scopeForPath } from "../assistant/AssistantPanel";
 import "../../styles/app-shell.css";
 
 function shortcutsHandler(open: () => void): () => void {
@@ -72,6 +74,9 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const events = useOrgEvents(orgId, { actorId: session?.user?.id ?? null });
     const [shortcuts, setShortcuts] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
+    const [assistantOpen, setAssistantOpen] = useState(false);
+    const assistantRegistry = useRef(new AffordanceRegistry()).current;
+    const assistantPause = useRef(new PauseController()).current;
     const { translate } = useI18n();
     const { pathname } = useLocation();
 
@@ -81,11 +86,13 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const org = session?.orgs.find((item) => item.id === orgId) ?? data?.org ?? null;
     const counts = homeCounts(data);
     const openShortcuts = () => setShortcuts(true);
+    const routeId = routeIdForPath(pathname);
+    const scope = scopeForPath(pathname);
 
     useEffect(() => shortcutsHandler(openShortcuts), []);
 
     return (
-        <>
+        <AffordanceProvider registry={assistantRegistry} pause={assistantPause}>
             <div className="poph-app">
                 <AppTopbar
                     orgs={session?.orgs ?? []}
@@ -100,6 +107,8 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                         counts={counts}
                         unreadCount={events.unreadTotal}
                         onOpenShortcuts={openShortcuts}
+                        assistantOpen={assistantOpen}
+                        onToggleAssistant={() => setAssistantOpen((value) => !value)}
                     />
                     {navOpen && (
                         <button
@@ -115,10 +124,22 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                             <AppFooter updatedAt={updatedAt} />
                         </div>
                     </main>
+                    {assistantOpen && (
+                        <aside className="poph-app__assistant" aria-label={translate("assistant.panelLabel")}>
+                            <AssistantPanel
+                                orgId={orgId}
+                                routeId={routeId}
+                                scope={scope}
+                                registry={assistantRegistry}
+                                pause={assistantPause}
+                                onClose={() => setAssistantOpen(false)}
+                            />
+                        </aside>
+                    )}
                 </div>
             </div>
             <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} />
-        </>
+        </AffordanceProvider>
     );
 }
 

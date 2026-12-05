@@ -32,6 +32,8 @@ export type AppSidebarRailProps = {
     counts: HomeCounts;
     unreadCount?: number;
     onOpenShortcuts: () => void;
+    assistantOpen?: boolean;
+    onToggleAssistant?: () => void;
 };
 
 function RailItem({
@@ -40,12 +42,16 @@ function RailItem({
     pathname,
     counts,
     unreadCount,
+    assistantOpen,
+    onToggleAssistant,
 }: {
     item: ShellNavItem;
     orgId: string;
     pathname: string;
     counts: HomeCounts;
     unreadCount: number;
+    assistantOpen: boolean;
+    onToggleAssistant?: () => void;
 }) {
     const { translate } = useI18n();
     const label = translate(item.labelKey);
@@ -58,6 +64,24 @@ function RailItem({
               : counts[item.counter];
     const attention = item.counter === "inbox" && count > 0;
     const Icon = RAIL_ICONS[item.labelKey] ?? item.icon;
+
+    if (item.toggle === "assistant") {
+        return (
+            <button
+                type="button"
+                className={`poph-navrail__item poph-navrail__item--button${
+                    assistantOpen ? " poph-navrail__item--assistant-open" : ""
+                }`}
+                aria-pressed={assistantOpen}
+                onClick={onToggleAssistant}
+            >
+                <span className="poph-navrail__label">
+                    <Icon size={16} className="poph-navrail__icon" />
+                    <span className="poph-navrail__text">{label}</span>
+                </span>
+            </button>
+        );
+    }
 
     return (
         <Link
@@ -89,6 +113,8 @@ export function AppSidebarRail({
     counts,
     unreadCount = 0,
     onOpenShortcuts,
+    assistantOpen = false,
+    onToggleAssistant,
 }: AppSidebarRailProps) {
     const { translate } = useI18n();
     const { health } = useHealth();
@@ -134,6 +160,8 @@ export function AppSidebarRail({
                             pathname={pathname}
                             counts={counts}
                             unreadCount={unreadCount}
+                            assistantOpen={assistantOpen}
+                            onToggleAssistant={onToggleAssistant}
                         />
                     </Fragment>
                 );
