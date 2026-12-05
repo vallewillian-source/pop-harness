@@ -1,0 +1,232 @@
+"""Export the turns of one POP Harness conversation in the BENCH-02 schema.
+
+The adapter stores one row per turn in ``turns`` and the assistant reply in
+``messages`` with the same ``turn_id``. This module reads those rows and maps
+them through ``bench/measure/poph_reader.py``, so the exported values are the
+ones the harness measured and never a value recomputed here. It writes
+``turns.jsonl`` and ``conversations.jsonl`` to the output directory, joined on
+``(case_id, harness, run)``.
+
+The conversation is selected by ``--conversation-id`` or by the pair
+``--case-id``/``--run``, which matches the ``<case_id>:<run>:<nonce>`` external
+reference that ``run_case.py`` creates.
+"""
+
+import argparse
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+MEASURE = ROOT / "bench" / "measure"
+for location in (ROOT, MEASURE):
+    if str(location) not in sys.path:
+        sys.path.insert(0, str(location))
+
+import collect
+import poph_reader
+import schema
+
+HARNESS = "pop-harness"
+
+
+class ExportError(Exception):
+    """The conversation cannot be exported in the measurement schema."""
+
+
+def export_conversation(db_path, out_dir, conversation_id=None, case_id=None, run=None):
+    """Read one conversation and write both JSONL files to ``out_dir``."""
+    connection = connect(db_path)
+    try:
+        conversation = find_conversation(connection, conversation_id, case_id, run)
+        case, run_number = conversation_key(conversation, case_id, run)
+        records = turn_records(
+            connection,
+            conversation["id"],
+            case,
+            run_number,
+            conversation.get("agent_id"),
+        )
+        conversation_record = collect.conversation_record(
+            case, HARNESS, run_number, records
+        )
+        checked_turns = [check(schema.validate_turn, record) for record in records]
+        checked_conversation = check(
+            schema.validate_conversation, conversation_record
+        )
+    finally:
+        connection.close()
+    target = Path(out_dir)
+    target.mkdir(parents=True, exist_ok=True)
+    collect.write_jsonl(target / "turns.jsonl", checked_turns)
+    collect.write_jsonl(target / "conversations.jsonl", [checked_conversation])
+    return checked_turns, checked_conversation
+
+
+def connect(db_path):
+    """Open the harness database read-only."""
+    path = Path(db_path).resolve()
+    if not path.is_file():
+        raise ExportError(f"database not found: {path}")
+    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+
+
+def find_conversation(connection, conversation_id=None, case_id=None, run=None):
+    """Return the conversation row selected by id or by case and run."""
+    connection.row_factory = sqlite3.Row
+    if conversation_id:
+        row = connection.execute(
+            "SELECT id, agent_id, external_peer AS external_ref, created_at "
+            "FROM conversations WHERE id = ?",
+            (conversation_id,),
+        ).fetchone()
+        if row is None:
+            raise ExportError(f"conversation not found: {conversation_id}")
+        return dict(row)
+    if case_id is None or run is None:
+        raise ExportError("pass --conversation-id or both --case-id and --run")
+    prefix = f"{case_id}:{run}:"
+    row = connection.execute(
+        "SELECT id, agent_id, external_peer AS external_ref, created_at "
+        "FROM conversations WHERE external_peer LIKE ? "
+        "ORDER BY created_at DESC, id DESC LIMIT 1",
+        (prefix + "%",),
+    ).fetchone()
+    if row is None:
+        raise ExportError(f"no conversation for {case_id} run {run}")
+    return dict(row)
+
+
+def conversation_key(conversation, case_id=None, run=None):
+    """Return the case id and the run number of a conversation."""
+    if case_id is not None and run is not None:
+        return case_id, run
+    parts = (conversation.get("external_ref") or "").split(":")
+    if len(parts) < 2:
+        raise ExportError(
+            f"conversation {conversation['id']} has no <case>:<run> reference"
+        )
+    try:
+        number = int(parts[1])
+    except ValueError:
+        raise ExportError(
+            f"conversation {conversation['id']} has a non-numeric run"
+        )
+    return parts[0], number
+
+
+def turn_records(connection, conversation_id, case_id, run, agent_id=None):
+    """Return one assistant record per completed stored turn, in order."""
+    connection.row_factory = sqlite3.Row
+    rows = connection.execute(
+        "SELECT id, input_tokens, output_tokens, tools_json, timings_json, "
+        "jev_json, started_at, finished_at FROM turns "
+        "WHERE conversation_id = ? AND state = 'done' "
+        "ORDER BY started_at, id",
+        (conversation_id,),
+    ).fetchall()
+    if not rows:
+        raise ExportError(f"conversation {conversation_id} has no completed turn")
+    offered = offered_tools(connection, agent_id)
+    records = []
+    for index, row in enumerate(rows, start=1):
+        text = assistant_text(connection, row["id"])
+        try:
+            record = poph_reader.turn_record(
+                dict(row), case_id, run, index, text, role="assistant"
+            )
+        except ValueError as error:
+            raise ExportError(f"turn {row['id']}: {error}")
+        if offered:
+            record["tools_offered"] = offered
+        records.append(record)
+    return records
+
+
+def offered_tools(connection, agent_id):
+    """Return the enabled tool names of the agent, in instruction order.
+
+    The stored ``tools_json.names`` is the set of tools the model called in the
+    turn, not the set the harness sent in the request. The agent instructions
+    are the authoritative offered set, and the turn request carries exactly
+    the enabled tools.
+    """
+    if not agent_id:
+        return []
+    row = connection.execute(
+        "SELECT structured_json FROM agent_instructions WHERE agent_id = ?",
+        (agent_id,),
+    ).fetchone()
+    if row is None:
+        return []
+    try:
+        structured = json.loads(row["structured_json"])
+        if isinstance(structured, str):
+            structured = json.loads(structured)
+    except (TypeError, json.JSONDecodeError):
+        return []
+    tools = structured.get("tools") if isinstance(structured, dict) else None
+    if not isinstance(tools, list):
+        return []
+    names = []
+    for tool in tools:
+        if not isinstance(tool, dict) or not tool.get("enabled", True):
+            continue
+        name = tool.get("name")
+        if isinstance(name, str) and name.strip():
+            names.append(name)
+    return names
+
+
+def assistant_text(connection, turn_id):
+    """Return the assistant reply stored for one turn."""
+    row = connection.execute(
+        "SELECT text FROM messages WHERE turn_id = ? AND role = 'assistant' "
+        "ORDER BY created_at DESC, id DESC LIMIT 1",
+        (turn_id,),
+    ).fetchone()
+    if row is None:
+        raise ExportError(f"turn {turn_id} has no assistant reply")
+    return row["text"]
+
+
+def check(validate, record):
+    """Validate one record and raise ``ExportError`` on a schema mismatch."""
+    try:
+        return validate(record)
+    except schema.SchemaError as error:
+        raise ExportError(str(error))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="export_turns.py",
+        description="Export one POP Harness conversation as BENCH-02 JSONL.",
+    )
+    parser.add_argument("--db", required=True, help="path to harness.db")
+    parser.add_argument("--out", required=True, help="directory for the JSONL files")
+    parser.add_argument("--conversation-id", help="conversation to export")
+    parser.add_argument("--case-id", help="case id of the conversation")
+    parser.add_argument("--run", type=int, help="run number of the conversation")
+    arguments = parser.parse_args(argv)
+    try:
+        turns, conversation = export_conversation(
+            arguments.db,
+            arguments.out,
+            conversation_id=arguments.conversation_id,
+            case_id=arguments.case_id,
+            run=arguments.run,
+        )
+    except (ExportError, OSError) as error:
+        print(f"export_turns: {error}", file=sys.stderr)
+        return 1
+    print(
+        f"export_turns: wrote {len(turns)} turn(s) and 1 conversation "
+        f"to {Path(arguments.out)}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

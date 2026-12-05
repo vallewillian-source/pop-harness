@@ -173,6 +173,12 @@ def call_tool(name, arguments):
     return handler(arguments)
 
 
+def extract_arguments(payload):
+    if "context" in payload and "arguments" in payload:
+        return payload["arguments"]
+    return payload
+
+
 class MockApiHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "MockApi/1.0"
@@ -204,7 +210,8 @@ class MockApiHandler(BaseHTTPRequestHandler):
             return
         name = path[len("/tools/") :]
         try:
-            arguments = self.read_json()
+            payload = self.read_json()
+            arguments = extract_arguments(payload)
             result = call_tool(name, arguments)
         except ApiError as error:
             self.send_json(
