@@ -22,23 +22,32 @@ pub(crate) async fn middleware(
         Ok(identity) => identity,
         Err(error) => return error.into_response(),
     };
-    if let Identity::External {
-        roles, platform, ..
-    } = &identity
-    {
+    if identity.is_external() {
         let required = required_level(parts.method.as_str(), parts.uri.path());
-        let effective = if *platform {
-            Some(AuthLevel::Platform)
-        } else {
-            highest_level(roles, &state.config.auth.external.levels)
-        };
-        let allowed = effective.is_some_and(|level| rank(level) >= rank(required));
+        let allowed =
+            level_of(&state, &identity).is_some_and(|level| rank(level) >= rank(required));
         if !allowed {
             return ApiError::forbidden("this identity's role does not allow this access level")
                 .into_response();
         }
     }
     next.run(Request::from_parts(parts, body)).await
+}
+
+pub(crate) fn level_of(state: &ServerState, identity: &Identity) -> Option<AuthLevel> {
+    match identity {
+        Identity::Token { org: None, .. } => Some(AuthLevel::Platform),
+        Identity::Token { .. } => Some(AuthLevel::Admin),
+        Identity::External {
+            roles, platform, ..
+        } => {
+            if *platform {
+                Some(AuthLevel::Platform)
+            } else {
+                highest_level(roles, &state.config.auth.external.levels)
+            }
+        }
+    }
 }
 
 pub(crate) fn required_level(method: &str, path: &str) -> AuthLevel {
