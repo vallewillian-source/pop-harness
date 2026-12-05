@@ -13,11 +13,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use poph_store::{
-    AttachmentRecord, ConversationAssignment, ConversationStatus, FilterConversations,
-    HumanMessage, HumanMessageOutcome, NewHumanMessage, OrderConversations,
+    AttachmentRecord, ConversationAssignment, ConversationLastMessage, ConversationStatus,
+    Direction, FilterConversations, HumanMessage, HumanMessageOutcome, NewHumanMessage,
+    OrderConversations, Origin, Role,
 };
 use poph_types::{AgentId, AttachmentId, ConversationId, DepartmentId, MessageId, OrgId, Secret};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use utoipa::ToSchema;
@@ -27,6 +28,7 @@ const LIMIT_CLIENT_MESSAGE_ID: usize = 128;
 const LIMIT_AUTHOR_NAME: usize = 100;
 const LIMIT_ATTACHMENT_IDS: usize = 10;
 const LIMIT_SEARCH_TEXT: usize = 200;
+const LIMIT_PREVIEW_CHARS: usize = 160;
 
 #[derive(Deserialize)]
 pub struct ConversationPath {
@@ -39,6 +41,7 @@ struct Complements {
     agents: HashMap<AgentId, String>,
     room: HashMap<ConversationId, String>,
     assignments: HashMap<ConversationId, ConversationAssignment>,
+    last_messages: HashMap<ConversationId, ConversationLastMessage>,
 }
 
 fn complements_of(
@@ -52,6 +55,7 @@ fn complements_of(
     let agents = e.store.agents().names(org, &agent_ids)?;
     let ids: Vec<ConversationId> = conversations.iter().map(|c| c.id).collect();
     let assignments = e.store.conversations().assignments(org, &ids)?;
+    let last_messages = e.store.messages().last_by_conversation(org, &ids)?;
     let room = if e.store.matrix().state(org)?.linked {
         e.store.matrix().rooms_ready(org, &ids)?
     } else {
@@ -61,6 +65,7 @@ fn complements_of(
         agents,
         room,
         assignments,
+        last_messages,
     })
 }
 
@@ -93,15 +98,177 @@ pub(super) fn require_visible(
     ))
 }
 
+fn strip_links(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut plain = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let start = if chars[index] == '!' && chars.get(index + 1) == Some(&'[') {
+            index + 1
+        } else if chars[index] == '[' {
+            index
+        } else {
+            plain.push(chars[index]);
+            index += 1;
+            continue;
+        };
+        let mut depth = 0;
+        let mut close = None;
+        for (position, character) in chars.iter().enumerate().skip(start) {
+            if *character == '[' {
+                depth += 1;
+            } else if *character == ']' {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(position);
+                    break;
+                }
+            }
+        }
+        let Some(close) = close else {
+            plain.push(chars[index]);
+            index += 1;
+            continue;
+        };
+        if chars.get(close + 1) != Some(&'(') {
+            plain.push(chars[index]);
+            index += 1;
+            continue;
+        }
+        let mut depth = 0;
+        let mut end = None;
+        for (position, character) in chars.iter().enumerate().skip(close + 1) {
+            if *character == '(' {
+                depth += 1;
+            } else if *character == ')' {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(position);
+                    break;
+                }
+            }
+        }
+        let Some(end) = end else {
+            plain.push(chars[index]);
+            index += 1;
+            continue;
+        };
+        for character in &chars[start + 1..close] {
+            plain.push(*character);
+        }
+        index = end + 1;
+    }
+    plain
+}
+
+fn strip_line_prefix(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("```") {
+        return None;
+    }
+    let mut rest = trimmed.trim_start_matches('#').trim_start();
+    if let Some(after) = rest.strip_prefix('>') {
+        rest = after.trim_start();
+    }
+    if let Some(after) = rest
+        .strip_prefix("- ")
+        .or_else(|| rest.strip_prefix("* "))
+        .or_else(|| rest.strip_prefix("+ "))
+    {
+        rest = after.trim_start();
+    } else {
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        if digits > 0 {
+            let after_number = &rest[digits..];
+            if let Some(after) = after_number
+                .strip_prefix(". ")
+                .or_else(|| after_number.strip_prefix(") "))
+            {
+                rest = after.trim_start();
+            }
+        }
+    }
+    Some(rest)
+}
+
+fn preview_text(text: &str) -> String {
+    let plain = strip_links(text);
+    let mut lines = Vec::new();
+    for line in plain.lines() {
+        if let Some(prefix) = strip_line_prefix(line) {
+            lines.push(prefix);
+        }
+    }
+    let joined = lines.join(" ");
+    let collapsed = joined.split_whitespace().collect::<Vec<_>>().join(" ");
+    let characters: Vec<char> = collapsed.chars().collect();
+    let mut without_marks = String::with_capacity(collapsed.len());
+    for (index, character) in characters.iter().enumerate() {
+        match character {
+            '*' | '`' | '~' => {}
+            '_' => {
+                let previous_alphanumeric = index > 0 && characters[index - 1].is_alphanumeric();
+                let next_alphanumeric = characters
+                    .get(index + 1)
+                    .is_some_and(|next| next.is_alphanumeric());
+                if previous_alphanumeric && next_alphanumeric {
+                    without_marks.push('_');
+                }
+            }
+            other => without_marks.push(*other),
+        }
+    }
+    without_marks
+        .chars()
+        .take(LIMIT_PREVIEW_CHARS)
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
+
+fn preview_origin(message: &ConversationLastMessage) -> &'static str {
+    if message.role == Role::System {
+        return "system";
+    }
+    if message.direction == Direction::Inbound {
+        return "client";
+    }
+    match message.origin {
+        Origin::Agent => "agent",
+        Origin::Human => "human",
+        Origin::Device => "system",
+    }
+}
+
+fn last_message_json(message: &ConversationLastMessage, agent_name: Option<&String>) -> Value {
+    let origin = preview_origin(message);
+    let author_name = match origin {
+        "agent" => message.author_name.clone().or_else(|| agent_name.cloned()),
+        "human" => message.author_name.clone(),
+        _ => None,
+    };
+    json!({
+        "text": preview_text(&message.text),
+        "at": message.created_at,
+        "origin": origin,
+        "author_name": author_name,
+    })
+}
+
 fn conversation_json(c: &poph_store::Conversation, complements: &Complements) -> Value {
     let assignment = complements.assignments.get(&c.id);
     let assignee_id = assignment.and_then(|assignment| assignment.assignee_id.clone());
     let assigned_at = assignment.and_then(|assignment| assignment.assigned_at);
+    let last_message = complements
+        .last_messages
+        .get(&c.id)
+        .map(|message| last_message_json(message, complements.agents.get(&c.agent_id)));
     json!({"id":c.id.to_string(), "org_id":c.org_id.to_string(), "agent_id":c.agent_id.to_string(),
       "integration_id":c.integration_id.map(|x| x.to_string()), "channel":c.channel, "external_peer":c.external_peer,
       "status":c.status.as_text(), "target_department_id":c.target_department.map(|x| x.to_string()),
       "summary":c.summary, "version":c.version, "created_at":c.created_at, "updated_at":c.updated_at,
       "last_message_at":c.last_message_at,
+      "last_message": last_message,
       "client_name": c.customer_name.as_deref().filter(|name| !name.trim().is_empty()),
       "agent_name": complements.agents.get(&c.agent_id),
       "assignee_id": assignee_id,
@@ -151,6 +318,50 @@ fn message_json(
     attachments: &[Value],
 ) -> Value {
     json!({"id":m.id.to_string(),"org_id":m.org_id.to_string(),"conversation_id":m.conversation_id.to_string(),"direction":m.direction.as_text(),"role":m.role.as_text(),"origin":m.origin.as_text(),"author_id":author_id,"author_name":m.author_name,"text":m.text,"attachments":attachments,"turn_id":m.turn_id.map(|v|v.to_string()),"created_at":m.created_at})
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, ToSchema)]
+#[schema(as = ConversationCountsJson)]
+pub struct ConversationCountsJson {
+    pub all: u64,
+    pub queue: u64,
+    pub mine: u64,
+    pub ai: u64,
+    pub unread: u64,
+}
+
+impl From<poph_store::InboxCounts> for ConversationCountsJson {
+    fn from(counts: poph_store::InboxCounts) -> Self {
+        Self {
+            all: counts.all,
+            queue: counts.queue,
+            mine: counts.mine,
+            ai: counts.ai,
+            unread: counts.unread,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = ConversationPage)]
+pub struct ConversationPage {
+    pub items: Vec<Value>,
+    pub next_cursor: Option<String>,
+    pub counts: ConversationCountsJson,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = DepartmentCountJson)]
+pub struct DepartmentCountJson {
+    pub department_id: String,
+    pub open: u64,
+    pub unread: u64,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = DepartmentCountsJson)]
+pub struct DepartmentCountsJson {
+    pub departments: Vec<DepartmentCountJson>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -254,6 +465,20 @@ fn query_filter(q: &ConversationsQuery, actor: &str) -> Result<FilterConversatio
     })
 }
 
+fn counts_filter(q: &ConversationsQuery, filter: &FilterConversations) -> FilterConversations {
+    let mut counted = filter.clone();
+    counted.status = None;
+    counted.external_peer = None;
+    counted.last_activity_before = None;
+    counted.unassigned = false;
+    counted.queue = false;
+    counted.unread_by = None;
+    if q.assignee.as_deref().map(str::trim) == Some("me") {
+        counted.assignee = None;
+    }
+    counted
+}
+
 fn query_order(q: &ConversationsQuery) -> Result<OrderConversations, ApiError> {
     match q.sort.as_deref() {
         None => Ok(OrderConversations::Id),
@@ -264,18 +489,23 @@ fn query_order(q: &ConversationsQuery) -> Result<OrderConversations, ApiError> {
     }
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query), ("last_activity_before"=Option<i64>, Query), ("assignee"=Option<String>, Query), ("unassigned"=Option<bool>, Query), ("department"=Option<String>, Query), ("channel"=Option<String>, Query), ("q"=Option<String>, Query), ("unread"=Option<bool>, Query), ("queue"=Option<bool>, Query)), responses((status=200, description="Conversations", body=ListJson<Value>), (status=400, description="Invalid parameter", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query), ("last_activity_before"=Option<i64>, Query), ("assignee"=Option<String>, Query), ("unassigned"=Option<bool>, Query), ("department"=Option<String>, Query), ("channel"=Option<String>, Query), ("q"=Option<String>, Query), ("unread"=Option<bool>, Query), ("queue"=Option<bool>, Query)), responses((status=200, description="Conversations", body=ConversationPage), (status=400, description="Invalid parameter", body=crate::error::ErrorResponse)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<OrgPath>,
     Query(q): Query<ConversationsQuery>,
-) -> Result<Json<ListJson<Value>>, ApiError> {
+) -> Result<Json<ConversationPage>, ApiError> {
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let visibility = visibility_of(&e, org, &ident)?;
     let mut filter = query_filter(&q, &ident.actor_id())?;
     filter.visibility = visibility.restriction();
+    let counted = counts_filter(&q, &filter);
+    let counts = e
+        .store
+        .conversations()
+        .counts(org, &counted, &ident.actor_id())?;
     let order = query_order(&q)?;
     let (conversations, next_page) = match order {
         OrderConversations::Id => {
@@ -312,7 +542,36 @@ pub async fn list(
         }),
         None => None,
     };
-    Ok(Json(ListJson { items, next_cursor }))
+    Ok(Json(ConversationPage {
+        items,
+        next_cursor,
+        counts: counts.into(),
+    }))
+}
+
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/department-counts", tag="conversations", operation_id="conversations_department_counts", security(("bearer"=[])), params(("org_id"=String, Path)), responses((status=200, description="Department counters", body=DepartmentCountsJson)))]
+pub async fn department_counts(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<OrgPath>,
+) -> Result<Json<DepartmentCountsJson>, ApiError> {
+    let org = parse_path_id::<OrgId>(&c.org_id)?;
+    ident.require_org(org)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    let restriction = visibility.restriction();
+    let departments =
+        e.store
+            .conversations()
+            .department_counts(org, &ident.actor_id(), restriction.as_ref())?;
+    let departments = departments
+        .into_iter()
+        .map(|count| DepartmentCountJson {
+            department_id: count.department_id.to_string(),
+            open: count.open,
+            unread: count.unread,
+        })
+        .collect();
+    Ok(Json(DepartmentCountsJson { departments }))
 }
 #[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}", tag="conversations", operation_id="conversations_show", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversation", body=Value)))]
 pub async fn show(

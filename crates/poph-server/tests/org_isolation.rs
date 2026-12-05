@@ -855,6 +855,11 @@ fn cases() -> Vec<IsolationCase> {
             Empty,
         ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/conversations", Empty),
+        isolation_case(
+            "get",
+            "/admin/v1/orgs/{org_id}/conversations/department-counts",
+            Empty,
+        ),
         isolation_case("get", CV, Empty),
         isolation_case("get", &format!("{CV}/messages"), Empty),
         isolation_case("get", &format!("{CV}/attachments/{{attachment_id}}"), Empty),

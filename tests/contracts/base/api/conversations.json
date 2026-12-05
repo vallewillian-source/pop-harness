@@ -16,6 +16,12 @@
         "created_at": 1700000000000,
         "updated_at": 1700000000000,
         "last_message_at": null,
+        "last_message": {
+          "text": "Hello, how can I help?",
+          "at": 1700000000000,
+          "origin": "agent",
+          "author_name": "Ana"
+        },
         "client_name": null,
         "agent_name": "Ana",
         "assignee_id": null,
@@ -36,6 +42,12 @@
         "created_at": 1700000000000,
         "updated_at": 1700000000000,
         "last_message_at": null,
+        "last_message": {
+          "text": "Test chat message",
+          "at": 1700000000000,
+          "origin": "client",
+          "author_name": null
+        },
         "client_name": null,
         "agent_name": "Ana",
         "assignee_id": null,
@@ -43,6 +55,13 @@
         "matrix_room_id": null
       }
     ],
-    "next_cursor": null
+    "next_cursor": null,
+    "counts": {
+      "all": 2,
+      "queue": 0,
+      "mine": 0,
+      "ai": 2,
+      "unread": 2
+    }
   }
 }

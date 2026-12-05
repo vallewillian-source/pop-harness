@@ -465,6 +465,7 @@ Columns:
 | File library | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/content` | exception: the CLI reads the local blob (`poph file show` prints the relative path) | n/a | n/a | yes |
 | File library | DELETE | `/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}` | yes | n/a | yes | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations` | exception: the CLI has no conversation command | n/a | n/a | yes |
+| Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/department-counts` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen` | exception: the CLI has no conversation command | yes | yes | yes |

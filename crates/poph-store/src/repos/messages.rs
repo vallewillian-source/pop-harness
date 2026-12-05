@@ -4,9 +4,10 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
-    AttachmentRecord, ConversationStatus, Direction, HumanMessage, HumanMessageOutcome,
-    HumanRecording, HumanResponse, HumanResponseWithFile, Message, NewChannelAttachment,
-    NewHumanMessage, NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page, Role,
+    AttachmentRecord, ConversationLastMessage, ConversationStatus, Direction, HumanMessage,
+    HumanMessageOutcome, HumanRecording, HumanResponse, HumanResponseWithFile, Message,
+    NewChannelAttachment, NewHumanMessage, NewHumanResponse, NewMessage, NewOutboxItem, Origin,
+    OutboxItem, Page, Role,
 };
 use crate::repos::boxes::{COLUMNS_OUTPUT, new_output_item, output_row};
 use crate::repos::org_events::{
@@ -838,6 +839,83 @@ impl Messages<'_> {
         })?;
         messages.reverse();
         Ok(messages)
+    }
+
+    pub fn last_by_conversation(
+        &self,
+        org: OrgId,
+        ids: &[ConversationId],
+    ) -> TransitionOutcome<std::collections::HashMap<ConversationId, ConversationLastMessage>> {
+        if ids.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        let text_org = org.to_string();
+        let values: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+        let placeholders = (2..=values.len() + 1)
+            .map(|position| format!("?{position}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT m.conversation_id, m.text, m.created_at, m.direction, m.role, m.origin,
+                    m.author_name
+               FROM messages m
+               JOIN (
+                    SELECT conversation_id, MAX(id) AS newest
+                      FROM messages
+                     WHERE org_id = ?1 AND conversation_id IN ({placeholders})
+                     GROUP BY conversation_id
+               ) last ON last.conversation_id = m.conversation_id AND last.newest = m.id
+              WHERE m.org_id = ?1"
+        );
+        let mut parameters: Vec<rusqlite::types::Value> =
+            vec![rusqlite::types::Value::Text(text_org)];
+        parameters.extend(values.into_iter().map(rusqlite::types::Value::Text));
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(&sql)?;
+            let rows =
+                statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
+                    let direction = match row.get::<_, String>(3)?.as_str() {
+                        "in" => Direction::Inbound,
+                        "out" => Direction::Outbound,
+                        another => {
+                            return Err(rusqlite::Error::FromSqlConversionFailure(
+                                3,
+                                rusqlite::types::Type::Text,
+                                format!("unknown direction: `{another}`").into(),
+                            ));
+                        }
+                    };
+                    let role = Role::from_text(&row.get::<_, String>(4)?).map_err(|error| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            4,
+                            rusqlite::types::Type::Text,
+                            Box::new(error),
+                        )
+                    })?;
+                    let origin = Origin::from_text(&row.get::<_, String>(5)?).map_err(|error| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            5,
+                            rusqlite::types::Type::Text,
+                            Box::new(error),
+                        )
+                    })?;
+                    Ok(ConversationLastMessage {
+                        conversation_id: column_id(row, 0)?,
+                        text: row.get(1)?,
+                        created_at: row.get(2)?,
+                        direction,
+                        role,
+                        origin,
+                        author_name: row.get(6)?,
+                    })
+                })?;
+            let mut latest = std::collections::HashMap::new();
+            for row in rows {
+                let message = row?;
+                latest.insert(message.conversation_id, message);
+            }
+            Ok(latest)
+        })
     }
 
     pub fn get(
