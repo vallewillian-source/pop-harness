@@ -121,6 +121,7 @@ type ServerOptions = {
     unread?: number;
     readStatus?: number;
     showStatus?: number;
+    sendStatus?: number;
 };
 
 function install(options: ServerOptions = {}) {
@@ -134,29 +135,35 @@ function install(options: ServerOptions = {}) {
             status: 200,
             body: { items: options.messages ?? MESSAGES, next_cursor: null },
         })
-        .respond("POST", `/conversations/${CONVERSATION}/messages`, {
-            status: 201,
-            body: {
-                message: message({
-                    id: "msg_9",
-                    direction: "out",
-                    role: "assistant",
-                    origin: "human",
-                    author_name: "Marina Souza",
-                    text: "Good morning, Ana!",
-                    created_at: 1_700_000_400_000,
-                }),
-                outbox: {
-                    id: "out_1",
-                    turn_id: "turn_1",
-                    kind: "text",
-                    state: "pending",
-                    created_at: 1_700_000_400_000,
+        .respond("POST", `/conversations/${CONVERSATION}/messages`, (call) => {
+            if (options.sendStatus !== undefined) {
+                return apiError(options.sendStatus, "conflict", "the conversation changed");
+            }
+            void call;
+            return {
+                status: 201,
+                body: {
+                    message: message({
+                        id: "msg_9",
+                        direction: "out",
+                        role: "assistant",
+                        origin: "human",
+                        author_name: "Marina Souza",
+                        text: "Good morning, Ana!",
+                        created_at: 1_700_000_400_000,
+                    }),
+                    outbox: {
+                        id: "out_1",
+                        turn_id: "turn_1",
+                        kind: "text",
+                        state: "pending",
+                        created_at: 1_700_000_400_000,
+                    },
+                    conversation: conversation(),
+                    transferred: false,
+                    repeated: false,
                 },
-                conversation: conversation(),
-                transferred: false,
-                repeated: false,
-            },
+            };
         })
         .respond("POST", `/conversations/${CONVERSATION}/read`, {
             status: options.readStatus ?? 200,
@@ -254,7 +261,9 @@ describe("conversation view", () => {
         expect(
             await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
         ).toBeInTheDocument();
-        expect(screen.getByText("WhatsApp · Reception")).toBeInTheDocument();
+        expect(screen.getByText("WHATSAPP")).toBeInTheDocument();
+        expect(screen.getByText("RECEPTION")).toBeInTheDocument();
+        expect(screen.getByText("WhatsApp · 5511999990000")).toBeInTheDocument();
 
         expect(screen.getByText("What does the check-up cost?")).toBeInTheDocument();
         expect(screen.getByText("The check-up includes an electrocardiogram.")).toBeInTheDocument();
@@ -303,6 +312,32 @@ describe("conversation view", () => {
         expect(within(screen.getByText("Good morning, Ana!").closest("article") as HTMLElement).getByText("HUMAN ATTENDANT")).toBeInTheDocument();
     });
 
+    it("keeps the draft and offers reload when send hits a version conflict", async () => {
+        const user = userEvent.setup();
+        const server = install({ sendStatus: 412 });
+        build();
+
+        const field = await screen.findByRole("textbox", { name: "Message to the customer" });
+        await user.type(field, "Good morning, Ana!");
+        await user.click(screen.getByRole("button", { name: "Send" }));
+
+        expect(
+            await screen.findByText("This conversation changed. Reload to continue."),
+        ).toBeInTheDocument();
+        expect(field).toHaveValue("Good morning, Ana!");
+        expect(screen.getByText("Draft kept")).toBeInTheDocument();
+
+        const [call] = server.callsFor("POST", `/conversations/${CONVERSATION}/messages`);
+        expect(call?.headers["if-match"]).toBe("3");
+
+        await user.click(screen.getByRole("button", { name: "Reload" }));
+        await waitFor(() => {
+            expect(
+                screen.queryByText("This conversation changed. Reload to continue."),
+            ).toBeNull();
+        });
+    });
+
     it("takes over, hands back, assigns and closes", async () => {
         const user = userEvent.setup();
         const server = install({ conversation: conversation({ status: "open", assignee_id: null }) });
@@ -313,7 +348,10 @@ describe("conversation view", () => {
             expect(server.callsFor("POST", `/conversations/${CONVERSATION}/takeover`)).toHaveLength(1);
         });
 
-        await user.click(await screen.findByRole("button", { name: "Hand back to agent" }));
+        const handbackButtons = await screen.findAllByRole("button", {
+            name: "Hand back to AI",
+        });
+        await user.click(handbackButtons[0] as HTMLElement);
         const handbackDialog = await screen.findByRole("dialog");
         await user.click(
             within(handbackDialog).getByRole("button", { name: "Hand back to agent" }),
@@ -322,7 +360,8 @@ describe("conversation view", () => {
             expect(server.callsFor("POST", `/conversations/${CONVERSATION}/handback`)).toHaveLength(1);
         });
 
-        await user.click(await screen.findByRole("button", { name: "Assign" }));
+        await user.click(await screen.findByRole("button", { name: "More actions" }));
+        await user.click(await screen.findByRole("menuitem", { name: "Assign" }));
         const assignDialog = await screen.findByRole("dialog");
         await screen.findByRole("option", { name: "user_2" });
         await user.selectOptions(within(assignDialog).getByLabelText("Responsible"), "user_2");
@@ -334,7 +373,8 @@ describe("conversation view", () => {
             actor_id: "user_2",
         });
 
-        await user.click(await screen.findByRole("button", { name: "Close" }));
+        await user.click(await screen.findByRole("button", { name: "More actions" }));
+        await user.click(await screen.findByRole("menuitem", { name: "Close" }));
         const closeDialog = await screen.findByRole("dialog");
         await user.click(within(closeDialog).getByRole("button", { name: "Close" }));
         await waitFor(() => {

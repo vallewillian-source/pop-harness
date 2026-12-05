@@ -2,8 +2,8 @@ import { Fragment, useEffect, useRef } from "react";
 import { SofaButton, SofaErrorState, SofaSkeleton } from "@sofacoding/sofa-ui";
 import type { ConversationMessage as Message } from "../../api/conversation";
 import { useI18n } from "../../i18n";
-import { unreadDividerIndex } from "./conversationData";
-import { ConversationMessage, StreamingMessage } from "./ConversationMessage";
+import { messageSide, unreadDividerIndex } from "./conversationData";
+import { ConversationMessage, StreamingMessage, SystemEvent } from "./ConversationMessage";
 
 export type ConversationTimelineProps = {
     orgId: string;
@@ -87,14 +87,18 @@ export function ConversationTimeline({
                                 {t("conversation.unreadDivider", { count: unread })}
                             </li>
                         )}
-                        <ConversationMessage
-                            message={message}
-                            orgId={orgId}
-                            conversationId={conversationId}
-                            clientName={names.client}
-                            agentName={names.agent}
-                            actorName={names.actor}
-                        />
+                        {messageSide(message) === "system" ? (
+                            <SystemEvent message={message} />
+                        ) : (
+                            <ConversationMessage
+                                message={message}
+                                orgId={orgId}
+                                conversationId={conversationId}
+                                clientName={names.client}
+                                agentName={names.agent}
+                                actorName={names.actor}
+                            />
+                        )}
                     </Fragment>
                 ))}
                 {streaming !== null && (

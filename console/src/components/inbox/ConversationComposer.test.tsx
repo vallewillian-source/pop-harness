@@ -5,6 +5,7 @@ import { ConversationComposer } from "./ConversationComposer";
 
 function build(overrides: Partial<Parameters<typeof ConversationComposer>[0]> = {}) {
     const onSend = vi.fn(async () => true);
+    const onReload = vi.fn();
     const view = render(
         <ConversationComposer
             canReply={true}
@@ -13,11 +14,13 @@ function build(overrides: Partial<Parameters<typeof ConversationComposer>[0]> = 
             actorName="Marina Souza"
             sending={false}
             error={null}
+            conflict={false}
+            onReload={onReload}
             onSend={onSend}
             {...overrides}
         />,
     );
-    return { view, onSend };
+    return { view, onSend, onReload };
 }
 
 describe("conversation composer", () => {
@@ -67,13 +70,24 @@ describe("conversation composer", () => {
         ).toBeInTheDocument();
     });
 
-    it("keeps a closed conversation without a reply", () => {
+    it("keeps a closed conversation read-only without a send button", () => {
         build({ closed: true });
 
         expect(screen.getByRole("textbox", { name: "Message to the customer" })).toBeDisabled();
+        expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
         expect(
             screen.getByText("This conversation is closed. Reopen it to reply."),
         ).toBeInTheDocument();
+    });
+
+    it("keeps the draft and offers a reload on a version conflict", async () => {
+        const { onReload } = build({ aiActive: false, conflict: true, onSend: vi.fn(async () => false) });
+
+        expect(screen.getByText("This conversation changed. Reload to continue.")).toBeInTheDocument();
+        expect(screen.getByText("Draft kept")).toBeInTheDocument();
+
+        await userEvent.setup().click(screen.getByRole("button", { name: "Reload" }));
+        expect(onReload).toHaveBeenCalledTimes(1);
     });
 
     it("queues an attachment and blocks the text alone", async () => {

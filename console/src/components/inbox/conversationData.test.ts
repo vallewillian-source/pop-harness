@@ -10,6 +10,7 @@ import {
     conversationAbilities,
     conversationOwner,
     isAiActive,
+    isVersionConflict,
     mergeMessages,
     messageSide,
     newClientMessageId,
@@ -83,9 +84,11 @@ describe("message side", () => {
         expect(messageSide(message())).toBe("in");
         expect(messageSide(message({ direction: "out", origin: "agent" }))).toBe("agent");
         expect(messageSide(message({ direction: "out", origin: "human" }))).toBe("human");
+        expect(messageSide(message({ role: "system" }))).toBe("system");
         expect(authorTagKey("agent")).toBe("conversation.authorAgentTag");
         expect(authorTagKey("human")).toBe("conversation.authorHumanTag");
         expect(authorTagKey("in")).toBe("conversation.authorClientTag");
+        expect(authorTagKey("system")).toBe("conversation.authorSystemTag");
     });
 
     it("falls back to the conversation name when the author has none", () => {
@@ -180,6 +183,15 @@ describe("running turn", () => {
             turnIsStreaming(running, [message({ id: "reply", direction: "out", origin: "agent", turn_id: "turn_1" })]),
         ).toBe(false);
         expect(turnIsStreaming(null, [])).toBe(false);
+    });
+});
+
+describe("version conflict", () => {
+    it("recognises the 409 and 412 the API returns for a stale If-Match", () => {
+        expect(isVersionConflict({ status: 409 })).toBe(true);
+        expect(isVersionConflict({ status: 412 })).toBe(true);
+        expect(isVersionConflict({ status: 500 })).toBe(false);
+        expect(isVersionConflict(null)).toBe(false);
     });
 });
 

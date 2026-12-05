@@ -42,6 +42,7 @@ import {
     conversationAbilities,
     conversationOwner,
     isAiActive,
+    isVersionConflict,
     newClientMessageId,
     parseAttachments,
     turnIsStreaming,
@@ -51,7 +52,7 @@ import {
     useConversationMessages,
     useRunningTurn,
 } from "../../components/inbox/useConversation";
-import { InboxPanelSlot } from "./InboxWorkspace";
+import { InboxPanelSlot, InboxPanelToggle } from "./InboxWorkspace";
 import "../../styles/inbox.css";
 import "../../styles/inbox-conversation.css";
 
@@ -82,6 +83,7 @@ export function ConversationView() {
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState<string | null>(null);
     const [lastOutboxState, setLastOutboxState] = useState<string | null>(null);
+    const [sendConflict, setSendConflict] = useState(false);
     const markedRead = useRef<string | null>(null);
     const pendingClientId = useRef<{ id: string; text: string } | null>(null);
 
@@ -214,10 +216,12 @@ export function ConversationView() {
         pendingClientId.current = { id: clientMessageId, text: text };
         setSending(true);
         setSendError(null);
+        setSendConflict(false);
         try {
             const sent = await sendHumanMessage(orgId, conversationId, {
                 text: text,
                 clientMessageId: clientMessageId,
+                ifMatch: conversation?.version,
             });
             pendingClientId.current = null;
             messages.append(sent.message);
@@ -225,12 +229,23 @@ export function ConversationView() {
             setLastOutboxState(sent.outbox.state);
             refresh();
             return true;
-        } catch {
-            setSendError(t("conversation.sendFailed"));
+        } catch (failure) {
+            if (isVersionConflict(failure)) {
+                setSendConflict(true);
+            } else {
+                setSendError(t("conversation.sendFailed"));
+            }
             return false;
         } finally {
             setSending(false);
         }
+    };
+
+    const reloadAfterConflict = () => {
+        setSendConflict(false);
+        setSendError(null);
+        detail.reload();
+        refresh();
     };
 
     const goBack = () => navigate(`/orgs/${encodeURIComponent(orgId)}/inbox`);
@@ -303,16 +318,39 @@ export function ConversationView() {
                 conversation={conversation}
                 channelLabel={channelLabel}
                 departmentName={departmentName}
+                owner={owner}
                 abilities={abilities}
-                busy={busy === "read"}
+                busy={
+                    busy === "takeover" ||
+                    busy === "handback" ||
+                    busy === "reopen" ||
+                    busy === "close" ||
+                    busy === "assign"
+                }
+                panelToggle={<InboxPanelToggle className="poph-conv-head__panel" />}
+                onTakeover={() =>
+                    void runAction(
+                        "takeover",
+                        () => takeoverConversation(orgId, conversationId),
+                        false,
+                    )
+                }
                 onAssign={() => setDialog("assign")}
                 onClose={() => setDialog("close")}
                 onMarkRead={() => void markRead()}
+                onReopen={() =>
+                    void runAction(
+                        "reopen",
+                        () => reopenConversation(orgId, conversationId, conversation.version),
+                        false,
+                    )
+                }
             />
 
             <ConversationControlStrip
                 owner={owner}
                 agentName={agentName}
+                actorName={actorName}
                 departmentName={departmentName}
                 abilities={abilities}
                 busy={busy === "takeover" || busy === "handback" || busy === "reopen"}
@@ -324,13 +362,6 @@ export function ConversationView() {
                     )
                 }
                 onHandback={() => setDialog("handback")}
-                onReopen={() =>
-                    void runAction(
-                        "reopen",
-                        () => reopenConversation(orgId, conversationId, conversation.version),
-                        false,
-                    )
-                }
             />
 
             {actionError !== null && dialog === null && (
@@ -369,6 +400,8 @@ export function ConversationView() {
                 actorName={actorName}
                 sending={sending}
                 error={sendError}
+                conflict={sendConflict}
+                onReload={reloadAfterConflict}
                 onSend={send}
             />
 

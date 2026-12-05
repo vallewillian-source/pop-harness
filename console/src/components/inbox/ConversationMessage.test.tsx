@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import type { ConversationMessage as Message } from "../../api/conversation";
-import { ConversationMessage, StreamingMessage } from "./ConversationMessage";
+import { ConversationMessage, StreamingMessage, SystemEvent } from "./ConversationMessage";
 
 function message(overrides: Partial<Message> = {}): Message {
     return {
@@ -98,6 +98,24 @@ describe("conversation message", () => {
         const item = screen.getByText(/no-url\.png/);
         expect(within(item).getByText(/Attachment unavailable/)).toBeInTheDocument();
         expect(screen.queryByRole("link")).toBeNull();
+    });
+
+    it("renders a system event as a centred divider", () => {
+        render(
+            <ul>
+                <SystemEvent
+                    message={message({
+                        id: "sys_1",
+                        role: "system",
+                        text: "Bia transferred to Reception",
+                        created_at: 1_700_000_120_000,
+                    })}
+                />
+            </ul>,
+        );
+
+        expect(screen.getByText(/Bia transferred to Reception · \d{2}:\d{2}/)).toBeInTheDocument();
+        expect(screen.getByRole("separator")).toBeInTheDocument();
     });
 
     it("marks the streaming agent reply with a caret and the tool step", () => {

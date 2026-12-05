@@ -27,6 +27,8 @@ export type ConversationComposerProps = {
     actorName: string;
     sending: boolean;
     error: string | null;
+    conflict: boolean;
+    onReload: () => void;
     onSend: (text: string) => Promise<boolean>;
 };
 
@@ -37,6 +39,8 @@ export function ConversationComposer({
     actorName,
     sending,
     error,
+    conflict,
+    onReload,
     onSend,
 }: ConversationComposerProps) {
     const { translate: t } = useI18n();
@@ -142,6 +146,20 @@ export function ConversationComposer({
                 </ul>
             )}
 
+            {conflict && (
+                <div className="poph-conv-composer__conflict" role="alert">
+                    <span className="poph-conv-composer__conflict-text">
+                        {t("conversation.conflictReloading")}
+                    </span>
+                    <span className="poph-conv-composer__conflict-note">
+                        {t("conversation.conflictDraftPreserved")}
+                    </span>
+                    <SofaButton variant="subtle" size="sm" onClick={onReload}>
+                        {t("conversation.conflictReload")}
+                    </SofaButton>
+                </div>
+            )}
+
             <div className="poph-conv-composer__row">
                 <input
                     ref={input}
@@ -168,20 +186,26 @@ export function ConversationComposer({
                     value={draft}
                     disabled={locked}
                     aria-label={t("conversation.composerLabel")}
-                    placeholder={t("conversation.composerPlaceholder")}
+                    placeholder={
+                        closed
+                            ? t("conversation.composerClosedPlaceholder")
+                            : t("conversation.composerPlaceholder")
+                    }
                     onChange={(event) => setDraft(event.target.value)}
                     onKeyDown={keyDown}
                 />
-                <SofaButton
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    icon={<IconSend size={14} aria-hidden="true" />}
-                    loading={sending}
-                    disabled={!canSend}
-                >
-                    {aiActive ? t("conversation.sendAndTakeover") : t("conversation.send")}
-                </SofaButton>
+                {!closed && (
+                    <SofaButton
+                        type="submit"
+                        variant="primary"
+                        size="md"
+                        icon={<IconSend size={14} aria-hidden="true" />}
+                        loading={sending}
+                        disabled={!canSend}
+                    >
+                        {aiActive ? t("conversation.sendAndTakeover") : t("conversation.send")}
+                    </SofaButton>
+                )}
             </div>
 
             <p className="poph-conv-composer__hint">{hint}</p>

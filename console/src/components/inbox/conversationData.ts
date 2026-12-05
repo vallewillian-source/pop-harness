@@ -51,9 +51,10 @@ export function conversationAbilities(
     return { ...WRITER_ABILITIES, canAssignOthers: managersOthers(role) };
 }
 
-export type MessageSide = "in" | "agent" | "human";
+export type MessageSide = "in" | "agent" | "human" | "system";
 
 export function messageSide(message: ConversationMessage): MessageSide {
+    if (message.role === "system" || message.origin === "system") return "system";
     if (message.direction === "in") return "in";
     if (message.origin === "agent") return "agent";
     return "human";
@@ -67,7 +68,14 @@ export function authorTagKey(side: MessageSide): TranslationKey {
             return "conversation.authorAgentTag";
         case "human":
             return "conversation.authorHumanTag";
+        case "system":
+            return "conversation.authorSystemTag";
     }
+}
+
+export function isVersionConflict(error: unknown): boolean {
+    const status = (error as { status?: unknown } | null)?.status;
+    return status === 409 || status === 412;
 }
 
 export function authorName(

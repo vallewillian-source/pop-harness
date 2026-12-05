@@ -1,48 +1,116 @@
-import { Link } from "react-router-dom";
-import { IconArrowLeft, SofaAvatar, SofaButton } from "@sofacoding/sofa-ui";
+import { type ReactNode } from "react";
+import {
+    IconCheckCircle,
+    IconClose,
+    IconMoreHorizontal,
+    IconRefresh,
+    IconUser,
+    IconUsers,
+    SofaAvatar,
+    SofaButton,
+    SofaIconButton,
+    SofaMenu,
+    SofaTag,
+    type SofaMenuItemSpec,
+} from "@sofacoding/sofa-ui";
 import type { InboxConversation } from "../../api/inbox";
 import { useI18n } from "../../i18n";
 import { conversationName } from "./inboxData";
 import type { ConversationAbilities } from "./conversationData";
+import type { ConversationOwner } from "./ConversationControlStrip";
 
 export type ConversationHeaderProps = {
     conversation: InboxConversation;
     channelLabel: string;
     departmentName: string;
+    owner: ConversationOwner;
     abilities: ConversationAbilities;
     busy: boolean;
+    panelToggle?: ReactNode;
+    onTakeover: () => void;
     onAssign: () => void;
     onClose: () => void;
     onMarkRead: () => void;
+    onReopen: () => void;
 };
 
 export function ConversationHeader({
     conversation,
     channelLabel,
     departmentName,
+    owner,
     abilities,
     busy,
+    panelToggle,
+    onTakeover,
     onAssign,
     onClose,
     onMarkRead,
+    onReopen,
 }: ConversationHeaderProps) {
     const { translate: t } = useI18n();
-    const orgId = conversation.org_id;
     const name = conversationName(conversation);
     const closed = conversation.status === "closed";
-    const origin = [channelLabel, departmentName]
-        .filter((value) => value.trim() !== "")
-        .join(" · ");
+    const peer = conversation.external_peer?.trim() ?? "";
+    const subtitle = [channelLabel, peer].filter((value) => value.trim() !== "").join(" · ");
+
+    const menu: SofaMenuItemSpec[] = [];
+    if (abilities.canAssignSelf || abilities.canAssignOthers) {
+        menu.push({
+            id: "assign",
+            label: t("conversation.assign"),
+            icon: <IconUsers size={14} aria-hidden="true" />,
+            disabled: closed || busy,
+            onSelect: onAssign,
+        });
+    }
+    if (abilities.canMarkRead) {
+        menu.push({
+            id: "read",
+            label: t("conversation.markAsRead"),
+            icon: <IconCheckCircle size={14} aria-hidden="true" />,
+            disabled: busy,
+            onSelect: onMarkRead,
+        });
+    }
+    if (abilities.canClose && !closed) {
+        menu.push({
+            id: "close",
+            label: t("conversation.close"),
+            icon: <IconClose size={14} aria-hidden="true" />,
+            danger: true,
+            disabled: busy,
+            onSelect: onClose,
+        });
+    }
+
+    const primary =
+        closed && abilities.canReopen ? (
+            <SofaButton
+                variant="primary"
+                size="sm"
+                icon={<IconRefresh size={14} aria-hidden="true" />}
+                loading={busy}
+                onClick={onReopen}
+            >
+                {t("conversation.reopen")}
+            </SofaButton>
+        ) : !closed &&
+          (owner === "ai" || owner === "queue") &&
+          abilities.canTakeover ? (
+            <SofaButton
+                variant="primary"
+                size="sm"
+                icon={<IconUser size={14} aria-hidden="true" />}
+                loading={busy}
+                onClick={onTakeover}
+            >
+                {t("conversation.takeover")}
+            </SofaButton>
+        ) : null;
 
     return (
         <header className="poph-conv-head">
-            <Link
-                className="poph-conv-head__back"
-                to={`/orgs/${encodeURIComponent(orgId)}/inbox`}
-            >
-                <IconArrowLeft size={14} aria-hidden="true" />
-                {t("conversation.backToInbox")}
-            </Link>
             <div className="poph-conv-head__identity">
                 <SofaAvatar
                     name={name === "" ? "?" : name}
@@ -51,27 +119,40 @@ export function ConversationHeader({
                     className="poph-conv-head__avatar"
                 />
                 <div className="poph-conv-head__texts">
-                    <h1 className="poph-conv-head__title">{name === "" ? "—" : name}</h1>
-                    {origin !== "" && (
-                        <p className="poph-conv-head__origin">{origin}</p>
-                    )}
+                    <div className="poph-conv-head__titleline">
+                        <h1 className="poph-conv-head__title">{name === "" ? "—" : name}</h1>
+                        {channelLabel !== "" && (
+                            <SofaTag tier="quiet" className="poph-conv-head__tag">
+                                {channelLabel.toLocaleUpperCase()}
+                            </SofaTag>
+                        )}
+                        {departmentName !== "" && (
+                            <SofaTag tier="quiet" className="poph-conv-head__tag">
+                                {departmentName.toLocaleUpperCase()}
+                            </SofaTag>
+                        )}
+                    </div>
+                    {subtitle !== "" && <p className="poph-conv-head__subtitle">{subtitle}</p>}
                 </div>
             </div>
             <div className="poph-conv-head__actions">
-                {abilities.canAssignSelf || abilities.canAssignOthers ? (
-                    <SofaButton variant="secondary" size="sm" disabled={closed} onClick={onAssign}>
-                        {t("conversation.assign")}
-                    </SofaButton>
-                ) : null}
-                {abilities.canMarkRead && (
-                    <SofaButton variant="subtle" size="sm" loading={busy} onClick={onMarkRead}>
-                        {t("conversation.markAsRead")}
-                    </SofaButton>
-                )}
-                {abilities.canClose && !closed && (
-                    <SofaButton variant="subtle" size="sm" disabled={busy} onClick={onClose}>
-                        {t("conversation.close")}
-                    </SofaButton>
+                {primary}
+                {panelToggle}
+                {menu.length > 0 && (
+                    <SofaMenu
+                        align="end"
+                        label={t("conversation.moreActions")}
+                        items={menu}
+                        trigger={
+                            <SofaIconButton
+                                className="poph-conv-head__more"
+                                label={t("conversation.moreActions")}
+                                size={28}
+                            >
+                                <IconMoreHorizontal size={16} aria-hidden="true" />
+                            </SofaIconButton>
+                        }
+                    />
                 )}
             </div>
         </header>
