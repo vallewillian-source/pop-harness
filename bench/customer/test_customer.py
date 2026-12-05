@@ -143,7 +143,7 @@ class HiddenHarnessTests(unittest.TestCase):
     def test_prompt_never_contains_system_prompt_tools_or_instructions(self):
         markers = {
             "system": "HARNESS-SYSTEM-PROMPT-MARKER",
-            "tool": "lookup_order",
+            "tool": "get_order",
             "tool_description": "HARNESS-TOOL-DESCRIPTION-MARKER",
             "instructions": "HARNESS-INSTRUCTIONS-MARKER",
         }
