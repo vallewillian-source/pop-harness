@@ -31,9 +31,11 @@ import { useConsoleMode } from "./mode";
 import type { HomeCounts } from "./homeData";
 import {
     allowedShellNav,
+    departmentNavItems,
     isShellNavActive,
     SHELL_NAV,
     SHELL_NAV_ADVANCED,
+    type ShellNavDepartment,
     type ShellNavItem,
 } from "./nav";
 import "../../styles/app-rail.css";
@@ -121,8 +123,10 @@ function RailItem({
     item,
     orgId,
     pathname,
+    search,
     counts,
     unreadCount,
+    departmentCounts,
     assistantOpen,
     onToggleAssistant,
     collapsed,
@@ -130,24 +134,29 @@ function RailItem({
     item: ShellNavItem;
     orgId: string;
     pathname: string;
+    search: string;
     counts: HomeCounts;
     unreadCount: number;
+    departmentCounts: Record<string, number>;
     assistantOpen: boolean;
     onToggleAssistant?: () => void;
     collapsed: boolean;
 }) {
     const { translate } = useI18n();
-    const label = translate(item.labelKey);
-    const active = isShellNavActive(item, pathname, orgId);
+    const label =
+        item.label ?? (item.labelKey === undefined ? "" : translate(item.labelKey));
+    const active = isShellNavActive(item, pathname, orgId, search);
     const count =
-        item.counter === undefined
-            ? 0
-            : item.counter === "inbox"
-              ? unreadCount
-              : counts[item.counter];
+        item.departmentId !== undefined
+            ? (departmentCounts[item.departmentId] ?? 0)
+            : item.counter === undefined
+              ? 0
+              : item.counter === "inbox"
+                ? unreadCount
+                : counts[item.counter];
     const attention = item.counter === "inbox" && count > 0;
     const title = count > 0 ? `${label} · ${count}` : label;
-    const LineIcon = RAIL_ICONS[item.labelKey] ?? item.icon;
+    const LineIcon = (item.labelKey === undefined ? undefined : RAIL_ICONS[item.labelKey]) ?? item.icon;
     const isAssistant = item.toggle === "assistant";
     const seal = item.seal;
     const sealSource =
@@ -156,7 +165,14 @@ function RailItem({
             : `/menu/${seal}${active ? "-ativo" : ""}.png`;
 
     const sealNode =
-        sealSource !== null ? (
+        item.departmentId !== undefined ? (
+            <span
+                className={`poph-navrail__seal poph-navrail__seal--department poph-navrail__seal--tone-${item.tone ?? 0}`}
+                aria-hidden="true"
+            >
+                {item.seal ?? ""}
+            </span>
+        ) : sealSource !== null ? (
             <span className="poph-navrail__seal" aria-hidden="true">
                 <img className="poph-navrail__seal-image" src={sealSource} alt="" />
             </span>
@@ -227,6 +243,7 @@ export type AppSidebarRailProps = {
     orgId: string;
     counts: HomeCounts;
     unreadCount?: number;
+    departments?: readonly ShellNavDepartment[];
     onOpenShortcuts: () => void;
     assistantOpen?: boolean;
     onToggleAssistant?: () => void;
@@ -237,6 +254,7 @@ export function AppSidebarRail({
     orgId,
     counts,
     unreadCount = 0,
+    departments = [],
     onOpenShortcuts,
     assistantOpen = false,
     onToggleAssistant,
@@ -246,7 +264,7 @@ export function AppSidebarRail({
     const { health, disconnected, degraded } = useHealth();
     const { advanced } = useConsoleMode();
     const { session, canAdmin } = useSession();
-    const { pathname } = useLocation();
+    const { pathname, search: locationSearch } = useLocation();
     const navigate = useNavigate();
     const ui = useUiConfig();
     const { data } = useHomeData(orgId);
@@ -264,9 +282,17 @@ export function AppSidebarRail({
           ? translate("shell.statusOk")
           : translate("shell.statusNotConfigured");
     const statusTone = disconnected ? "danger" : healthy && configured ? "success" : "attention";
-    const items = allowedShellNav(
+    const navigation = allowedShellNav(
         advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : SHELL_NAV,
         canAdmin,
+    );
+    const departmentItems = departmentNavItems(departments);
+    const departmentCounts: Record<string, number> = {};
+    for (const department of departments) {
+        departmentCounts[department.id] = department.open;
+    }
+    const items = [...navigation, ...departmentItems].sort(
+        (left, right) => left.section - right.section,
     );
     const org = session?.orgs.find((item) => item.id === orgId);
     const orgName = org?.name ?? "";
@@ -440,10 +466,12 @@ export function AppSidebarRail({
                 const divider = previous !== undefined && previous.section !== item.section;
                 const heading =
                     divider && item.section === 2
-                        ? translate("navigation.managementGroup")
-                        : divider && item.section === 4
-                          ? translate("shell.advancedGroup")
-                          : null;
+                        ? translate("navigation.departmentsGroup")
+                        : divider && item.section === 3
+                          ? translate("navigation.managementGroup")
+                          : divider && item.section === 5
+                            ? translate("shell.advancedGroup")
+                            : null;
 
                 return (
                     <Fragment key={item.id}>
@@ -455,8 +483,10 @@ export function AppSidebarRail({
                             item={item}
                             orgId={orgId}
                             pathname={pathname}
+                            search={locationSearch}
                             counts={counts}
                             unreadCount={unreadCount}
+                            departmentCounts={departmentCounts}
                             assistantOpen={assistantOpen}
                             onToggleAssistant={onToggleAssistant}
                             collapsed={collapsed}

@@ -23,6 +23,7 @@ export const navigation = {
     cockpitTurnInspection: "Inspeção de Turnos",
     comingSoon: "em breve",
     railLabel: "Navegação do Console",
+    departmentsGroup: "DEPARTAMENTOS",
     managementGroup: "GESTÃO",
     collapsePanel: "Recolher painel",
     expandPanel: "Expandir painel",

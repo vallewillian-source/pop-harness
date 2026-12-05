@@ -27,22 +27,69 @@ export type ShellNavId =
     | "team"
     | "company"
     | "help"
-    | "diagnostics";
+    | "diagnostics"
+    | `department:${string}`;
 
 export type ShellNavCounter = "inbox" | "agents" | "knowledge" | "channels";
 
+export type ShellNavSection = 1 | 2 | 3 | 4 | 5;
+
 export type ShellNavItem = {
     id: ShellNavId;
-    labelKey: TranslationKey;
+    labelKey?: TranslationKey;
+    label?: string;
     icon: ComponentType<SofaIconProps>;
     route: (orgId: string) => string;
-    section: 1 | 2 | 3 | 4;
+    section: ShellNavSection;
     counter?: ShellNavCounter;
     exact?: boolean;
     requiresAdmin?: boolean;
     toggle?: "assistant";
     seal?: string;
+    departmentId?: string;
+    tone?: number;
 };
+
+export type ShellNavDepartment = {
+    id: string;
+    name: string;
+    open: number;
+};
+
+const DEPARTMENT_TONES = 4;
+
+function departmentTone(id: string): number {
+    let hash = 0;
+    for (let index = 0; index < id.length; index += 1) {
+        hash = (hash * 31 + id.charCodeAt(index)) | 0;
+    }
+    return Math.abs(hash) % DEPARTMENT_TONES;
+}
+
+function departmentInitial(name: string): string {
+    const trimmed = name.trim();
+    return trimmed === "" ? "" : trimmed.charAt(0).toUpperCase();
+}
+
+export function departmentNavItems(
+    departments: readonly ShellNavDepartment[],
+): ShellNavItem[] {
+    return departments
+        .filter((department) => department.open > 0)
+        .map((department) => ({
+            id: `department:${department.id}`,
+            label: department.name,
+            icon: IconUsers,
+            route: (orgId) =>
+                `${shellRoute("inbox", orgId)}?department=${encodeURIComponent(department.id)}`,
+            section: 2,
+            departmentId: department.id,
+            seal: departmentInitial(department.name),
+            tone: departmentTone(department.id),
+        }));
+}
+
+export type ShellRouteId = Exclude<ShellNavId, `department:${string}`>;
 
 export function allowedShellNav(
     items: readonly ShellNavItem[],
@@ -51,7 +98,7 @@ export function allowedShellNav(
     return items.filter((item) => item.requiresAdmin !== true || admin);
 }
 
-export function shellRoute(id: ShellNavId, orgId: string): string {
+export function shellRoute(id: ShellRouteId, orgId: string): string {
     const base = `/orgs/${encodeURIComponent(orgId)}`;
     switch (id) {
         case "home":
@@ -130,7 +177,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         seal: "catalogo",
         icon: IconLayoutGrid,
         route: (orgId) => shellRoute("catalog", orgId),
-        section: 2,
+        section: 3,
     },
     {
         id: "team",
@@ -138,7 +185,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         seal: "membros",
         icon: IconUsers,
         route: (orgId) => shellRoute("team", orgId),
-        section: 2,
+        section: 3,
     },
     {
         id: "company",
@@ -146,7 +193,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         seal: "empresa",
         icon: IconBuilding,
         route: (orgId) => shellRoute("company", orgId),
-        section: 2,
+        section: 3,
     },
     {
         id: "help",
@@ -154,14 +201,14 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         seal: "ajuda",
         icon: IconCircleHelp,
         route: (orgId) => shellRoute("help", orgId),
-        section: 2,
+        section: 3,
     },
     {
         id: "assistant",
         labelKey: "shell.navAssistant",
         icon: IconBotOutline,
         route: (orgId) => shellRoute("assistant", orgId),
-        section: 3,
+        section: 4,
         toggle: "assistant",
     },
 ];
@@ -173,13 +220,26 @@ export const SHELL_NAV_ADVANCED: readonly ShellNavItem[] = [
         seal: "diagnostico",
         icon: IconBarChart,
         route: (orgId) => shellRoute("diagnostics", orgId),
-        section: 4,
+        section: 5,
         requiresAdmin: true,
     },
 ];
 
-export function isShellNavActive(item: ShellNavItem, pathname: string, orgId: string): boolean {
-    const target = item.route(orgId);
+export function isShellNavActive(
+    item: ShellNavItem,
+    pathname: string,
+    orgId: string,
+    search = "",
+): boolean {
+    const [target, targetQuery = ""] = item.route(orgId).split("?");
+    if (item.departmentId !== undefined) {
+        const wanted = new URLSearchParams(targetQuery).get("department");
+        const current = new URLSearchParams(search).get("department");
+        return pathname === target && wanted === current;
+    }
+    if (item.id === "inbox" && new URLSearchParams(search).has("department")) {
+        return false;
+    }
     const legacy =
         item.id === "team"
             ? `/orgs/${encodeURIComponent(orgId)}/structure`

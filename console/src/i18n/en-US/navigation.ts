@@ -25,6 +25,7 @@ export const navigation: Record<keyof typeof ptBR_navigation, string> = {
     cockpitTurnInspection: "Turn Inspection",
     comingSoon: "coming soon",
     railLabel: "Console navigation",
+    departmentsGroup: "DEPARTMENTS",
     managementGroup: "MANAGEMENT",
     collapsePanel: "Collapse panel",
     expandPanel: "Expand panel",

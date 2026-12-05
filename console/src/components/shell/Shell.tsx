@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { IconBuilding, SofaModal, SofaStatusIndicator } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
@@ -6,6 +6,10 @@ import { useSession } from "../../session/Session";
 import { ConsoleModeProvider } from "./mode";
 import { homeCounts, useHomeData } from "./homeData";
 import { AppSidebarRail } from "./AppSidebarRail";
+import { ORG_EVENT_ASSIGNMENT_CHANGED, ORG_EVENT_MESSAGE_CREATED } from "../../api/events";
+import { loadDepartmentCounts } from "../../api/inbox";
+import { listStructure, type Department } from "../../api/structure";
+import type { ShellNavDepartment } from "./nav";
 import { AppFooter } from "./AppFooter";
 import { AccountMenu } from "./AccountMenu";
 import { GlobalSearch } from "./GlobalSearch";
@@ -20,6 +24,15 @@ import { AffordanceProvider, AffordanceRegistry, PauseController } from "../../a
 import { AssistantPanel, routeIdForPath, scopeForPath } from "../assistant/AssistantPanel";
 import "../../styles/app-shell.css";
 import "../../styles/app-topbar.css";
+
+function inboxPath(orgId: string): string {
+    return `/orgs/${encodeURIComponent(orgId)}/inbox`;
+}
+
+function onInboxRoute(pathname: string, orgId: string): boolean {
+    const target = inboxPath(orgId);
+    return pathname === target || pathname.startsWith(`${target}/`);
+}
 
 function shortcutsHandler(open: () => void): () => void {
     const onPress = (event: KeyboardEvent) => {
@@ -82,6 +95,81 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const menuButton = useRef<HTMLButtonElement>(null);
     const { translate } = useI18n();
     const { pathname } = useLocation();
+    const [departments, setDepartments] = useState<Department[]>([]);
+    const [departmentCounts, setDepartmentCounts] = useState<Record<string, number>>({});
+    const previousPath = useRef<string | null>(null);
+    const countsRequest = useRef(0);
+
+    const refreshDepartmentCounts = useCallback(() => {
+        const request = countsRequest.current + 1;
+        countsRequest.current = request;
+        loadDepartmentCounts(orgId)
+            .then((counts) => {
+                if (countsRequest.current !== request) return;
+                const next: Record<string, number> = {};
+                for (const count of counts) {
+                    next[count.department_id] = count.open;
+                }
+                setDepartmentCounts(next);
+            })
+            .catch(() => undefined);
+    }, [orgId]);
+
+    useEffect(() => {
+        setDepartments([]);
+        setDepartmentCounts({});
+    }, [orgId]);
+
+    useEffect(() => {
+        let active = true;
+        listStructure("department", orgId)
+            .then((items) => {
+                if (!active) return;
+                setDepartments(items.filter((item) => item.status !== "archived"));
+            })
+            .catch(() => {
+                if (!active) return;
+                setDepartments([]);
+            });
+        return () => {
+            active = false;
+        };
+    }, [orgId]);
+
+    useEffect(() => {
+        refreshDepartmentCounts();
+    }, [refreshDepartmentCounts]);
+
+    useEffect(() => {
+        const previous = previousPath.current;
+        previousPath.current = pathname;
+        if (previous === null) return;
+        if (onInboxRoute(pathname, orgId) && !onInboxRoute(previous, orgId)) {
+            refreshDepartmentCounts();
+        }
+    }, [pathname, orgId, refreshDepartmentCounts]);
+
+    const lastEvent = events.events[events.events.length - 1] ?? null;
+    const lastEventKind = lastEvent?.kind ?? null;
+
+    useEffect(() => {
+        if (
+            lastEventKind === ORG_EVENT_MESSAGE_CREATED ||
+            lastEventKind === ORG_EVENT_ASSIGNMENT_CHANGED
+        ) {
+            refreshDepartmentCounts();
+        }
+    }, [events.lastEventId, lastEventKind, refreshDepartmentCounts]);
+
+    const sidebarDepartments = useMemo<ShellNavDepartment[]>(
+        () =>
+            departments.map((department) => ({
+                id: department.id,
+                name: department.name,
+                open: departmentCounts[department.id] ?? 0,
+            })),
+        [departments, departmentCounts],
+    );
 
     useEffect(() => {
         setNavOpen(false);
@@ -133,6 +221,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                         orgId={orgId}
                         counts={counts}
                         unreadCount={events.unreadTotal}
+                        departments={sidebarDepartments}
                         onOpenShortcuts={openShortcuts}
                         assistantOpen={assistantOpen}
                         onToggleAssistant={() => setAssistantOpen((value) => !value)}

@@ -64,7 +64,10 @@ function screensFor(
     const screens: ScreenSearchable[] = items
         .filter((item) => item.toggle === undefined)
         .map((item) => ({
-            label: translate(item.labelKey),
+            label:
+                item.labelKey === undefined
+                    ? (item.label ?? "")
+                    : translate(item.labelKey),
             path: item.route(orgId),
             keywords: NAV_KEYWORDS[item.id],
         }));
