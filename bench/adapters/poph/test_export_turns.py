@@ -27,7 +27,19 @@ TOOLS = json.dumps(
     }
 )
 JEV = json.dumps(
-    {"decisoes": [{"gate": "G3", "escolha": "answer", "confianca": 0.9}]}
+    {
+        "chamada": {
+            "perguntas": 1,
+            "decididas_por_cache": 0,
+            "ms": 313,
+            "tokens": 644,
+            "usage": {"entrada": 609, "saida": 35, "total": 644},
+            "failure": None,
+        },
+        "decisoes": [
+            {"gate": "G3", "escolha": "answer", "confianca": 0.9}
+        ],
+    }
 )
 INSTRUCTIONS = json.dumps(
     {
@@ -199,6 +211,36 @@ class ExportTest(unittest.TestCase):
             self.db, self.out, conversation_id="c1", jev_available=False
         )
         self.assertEqual(turns[0]["jev"], export_turns.JEV_UNAVAILABLE)
+
+    def test_writes_the_jev_call_metrics(self):
+        rows = self.read("jev_calls.jsonl")
+        self.assertEqual(len(rows), 2)
+        first = rows[0]
+        self.assertEqual(first["case_id"], "faq-001")
+        self.assertEqual(first["turn"], 1)
+        self.assertEqual(first["calls"], 1)
+        self.assertEqual(first["questions"], 1)
+        self.assertEqual(first["ms"], 313)
+        self.assertEqual(first["tokens"], 644)
+        self.assertEqual(first["input_tokens"], 609)
+        self.assertEqual(first["output_tokens"], 35)
+        self.assertEqual(
+            first["decisions"], [{"gate": "G3", "decision": "answer"}]
+        )
+
+    def test_writes_zero_jev_calls_without_a_decision(self):
+        connection = sqlite3.connect(self.db)
+        connection.execute("UPDATE turns SET jev_json = '{}'")
+        connection.commit()
+        connection.close()
+        export_turns.export_conversation(
+            self.db, self.out, conversation_id="c1", jev_available=False
+        )
+        first = self.read("jev_calls.jsonl")[0]
+        self.assertEqual(first["calls"], 0)
+        self.assertEqual(first["questions"], 0)
+        self.assertIsNone(first["ms"])
+        self.assertEqual(first["decisions"], [])
 
     def test_fills_the_arguments_from_the_mock_call_log(self):
         stored = json.dumps(

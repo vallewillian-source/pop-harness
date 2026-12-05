@@ -66,12 +66,14 @@ def export_conversation(
         checked_conversation = check(
             schema.validate_conversation, conversation_record
         )
+        jev_calls = jev_call_records(connection, conversation["id"], case, run_number)
     finally:
         connection.close()
     target = Path(out_dir)
     target.mkdir(parents=True, exist_ok=True)
     collect.write_jsonl(target / "turns.jsonl", checked_turns)
     collect.write_jsonl(target / "conversations.jsonl", [checked_conversation])
+    collect.write_jsonl(target / "jev_calls.jsonl", jev_calls)
     return checked_turns, checked_conversation
 
 
@@ -215,6 +217,78 @@ def apply_logged_arguments(connection, turn_id, record, logged):
         pool = pools.get(call["name"])
         if pool:
             call["args"] = pool.pop(0)
+
+
+def jev_call_records(connection, conversation_id, case_id, run):
+    """Return one Jev call record per completed turn."""
+    connection.row_factory = sqlite3.Row
+    rows = connection.execute(
+        "SELECT id, jev_json FROM turns "
+        "WHERE conversation_id = ? AND state = 'done' "
+        "ORDER BY started_at, id",
+        (conversation_id,),
+    ).fetchall()
+    records = []
+    for index, row in enumerate(rows, start=1):
+        records.append(jev_call_record(dict(row), case_id, run, index))
+    return records
+
+
+def jev_call_record(row, case_id, run, turn):
+    record = {
+        "case_id": case_id,
+        "harness": HARNESS,
+        "run": run,
+        "turn": turn,
+        "calls": 0,
+        "questions": 0,
+        "cached": 0,
+        "ms": None,
+        "tokens": None,
+        "input_tokens": None,
+        "output_tokens": None,
+        "decisions": [],
+        "failure": None,
+    }
+    parsed = poph_reader.decoded(row.get("jev_json"))
+    if not isinstance(parsed, dict):
+        return record
+    call = parsed.get("chamada")
+    if isinstance(call, dict):
+        record["calls"] = 1
+        record["questions"] = counter(call.get("perguntas"))
+        record["cached"] = counter(call.get("decididas_por_cache"))
+        record["ms"] = optional_counter(call.get("ms"))
+        record["tokens"] = optional_counter(call.get("tokens"))
+        usage = call.get("usage")
+        if isinstance(usage, dict):
+            record["input_tokens"] = optional_counter(usage.get("entrada"))
+            record["output_tokens"] = optional_counter(usage.get("saida"))
+        record["failure"] = call.get("failure")
+    decisions = parsed.get("decisoes")
+    if isinstance(decisions, list):
+        for decision in decisions:
+            if not isinstance(decision, dict):
+                continue
+            gate = decision.get("gate")
+            choice = decision.get("escolha")
+            if isinstance(gate, str) and gate.strip() and isinstance(choice, str):
+                record["decisions"].append(
+                    {"gate": gate, "decision": choice}
+                )
+    return record
+
+
+def counter(value):
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return value
+
+
+def optional_counter(value):
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
 
 
 def offered_tools(connection, agent_id):
