@@ -24,6 +24,7 @@ import { ConversationComposer } from "../../components/inbox/ConversationCompose
 import { ConversationControlStrip } from "../../components/inbox/ConversationControlStrip";
 import { ConversationHeader } from "../../components/inbox/ConversationHeader";
 import { ConversationTimeline } from "../../components/inbox/ConversationTimeline";
+import { InboxRightPanel } from "../../components/inbox/InboxRightPanel";
 import { InboxDenied } from "../../components/inbox/InboxStates";
 import {
     channelKey,
@@ -210,6 +211,38 @@ export function ConversationView() {
 
     const goBack = () => navigate(`/orgs/${encodeURIComponent(orgId)}/inbox`);
 
+    const assistantNavigate = (route: string) => {
+        const base = `/orgs/${encodeURIComponent(orgId)}`;
+        switch (route) {
+            case "inbox":
+                navigate(`${base}/inbox`);
+                return;
+            case "agents":
+                navigate(`${base}/agents`);
+                return;
+            case "knowledge":
+                navigate(`${base}/knowledge`);
+                return;
+            case "channels":
+                navigate(`${base}/channels`);
+                return;
+            case "team":
+                navigate(`${base}/equipe`);
+                return;
+            case "products":
+                navigate(`${base}/products`);
+                return;
+            case "company":
+                navigate(`${base}/empresa`);
+                return;
+            case "help":
+                navigate(`${base}/ajuda`);
+                return;
+            default:
+                return;
+        }
+    };
+
     if (detail.loading && conversation === null) {
         return (
             <section className="poph-inbox poph-conv">
@@ -248,7 +281,8 @@ export function ConversationView() {
     }
 
     return (
-        <section className="poph-inbox poph-conv">
+        <div className="poph-conv-layout">
+            <section className="poph-inbox poph-conv">
             <ConversationHeader
                 conversation={conversation}
                 channelLabel={channelLabel}
@@ -389,6 +423,15 @@ export function ConversationView() {
                     )
                 }
             />
-        </section>
+            </section>
+            <InboxRightPanel
+                orgId={orgId}
+                conversation={conversation}
+                channelLabel={channelLabel}
+                departmentName={departmentName}
+                owner={owner}
+                onNavigate={assistantNavigate}
+            />
+        </div>
     );
 }
