@@ -168,17 +168,17 @@
 
 .poph-ch-card__icon--whatsapp {
     color: var(--poph-success);
-    background: #21332c;
+    background: var(--pop-success-soft);
 }
 
 .poph-ch-card__icon--danger {
     color: var(--poph-danger);
-    background: #2f1f20;
+    background: var(--pop-danger-soft);
 }
 
 .poph-ch-card__icon--site {
-    color: #7cb3f0;
-    background: #1b273a;
+    color: var(--pop-info-strong);
+    background: var(--pop-info-soft);
 }
 
 .poph-ch-card__titlebox {
@@ -209,7 +209,7 @@
 }
 
 .poph-ch-detail--danger {
-    background: #2f1f20;
+    background: var(--pop-danger-soft);
 }
 
 .poph-ch-detail__row {
@@ -265,7 +265,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #3b82f6;
+    background: var(--pop-identity-agents);
 }
 
 .poph-ch-card__connections {
@@ -457,7 +457,7 @@
     height: 48px;
     border-radius: 12px;
     color: var(--poph-accent);
-    background: #372c1a;
+    background: var(--pop-accent-soft);
 }
 
 .poph-ch-empty__title {
@@ -855,7 +855,7 @@
 }
 
 .poph-ch-wiz__agent--selected {
-    background: #262b30;
+    background: var(--pop-neutral-fill-pressed);
 }
 
 .poph-ch-wiz__radio {
@@ -1009,8 +1009,8 @@
 .poph-ch-wiz__pairing-code {
     padding: 9px 14px;
     border-radius: 10px;
-    background: #372c1a;
-    color: #ffe4ba;
+    background: var(--pop-accent-soft);
+    color: var(--pop-warn-text);
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 12.5px;
     font-weight: var(--poph-weight-semibold);
@@ -1154,7 +1154,7 @@
 }
 
 .poph-ch-wiz__bubble--out {
-    background: #21332c;
+    background: var(--pop-success-soft);
 }
 
 .poph-ch-wiz__send {
@@ -1324,7 +1324,7 @@
     margin: 0;
     padding: 14px;
     border-radius: 10px;
-    background: #2f1f20;
+    background: var(--pop-danger-soft);
     list-style: none;
 }
 

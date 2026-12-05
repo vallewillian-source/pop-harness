@@ -156,13 +156,13 @@
 }
 
 .poph-matrix__origin--auto {
-    border-color: #3b82f6;
-    color: #93c5fd;
+    border-color: var(--pop-identity-agents);
+    color: var(--pop-info-strong);
 }
 
 .poph-matrix__origin--linked {
-    border-color: #14b8a6;
-    color: #5eead4;
+    border-color: var(--pop-identity-analytics);
+    color: var(--pop-teal-text);
 }
 
 .poph-matrix__origin--none {

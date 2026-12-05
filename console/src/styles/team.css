@@ -266,7 +266,7 @@
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: #6ea8e6;
+    background: var(--pop-info-strong);
 }
 
 .poph-team-chip--more {
@@ -393,7 +393,7 @@
     height: 48px;
     margin-bottom: 4px;
     border-radius: 12px;
-    background: #33280f;
+    background: var(--pop-accent-soft);
     color: var(--poph-accent);
 }
 

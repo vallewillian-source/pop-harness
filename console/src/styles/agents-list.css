@@ -301,7 +301,7 @@
 
 .poph-al .poph-al-avatar.sofa-avatar {
     padding: 3px;
-    border: 1px solid var(--pop-blue, #3b82f6);
+    border: 1px solid var(--pop-identity-agents);
     border-radius: 9px;
     background: var(--poph-bg);
 }

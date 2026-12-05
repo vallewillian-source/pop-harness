@@ -98,9 +98,9 @@
     gap: 4px;
     height: auto;
     padding: 2px 6px;
-    border: 1px solid #1f422f;
+    border: 1px solid var(--pop-success-line);
     border-radius: var(--pop-radius-tag, 4px);
-    background: #16281f;
+    background: var(--pop-success-soft);
     color: var(--pop-success);
     font-size: 10.5px;
     font-weight: var(--pop-font-weight-medium, 650);

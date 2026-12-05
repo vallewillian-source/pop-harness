@@ -110,7 +110,7 @@
 
 .poph-why__error {
     margin: 0;
-    color: var(--pop-danger, #ef4444);
+    color: var(--pop-danger);
     overflow-wrap: anywhere;
 }
 
@@ -125,16 +125,16 @@
 
 .poph-why__call {
     padding-left: var(--pop-spacing-sm, 8px);
-    border-left: 2px solid var(--pop-success, #14b8a6);
+    border-left: 2px solid var(--pop-success);
 }
 
 .poph-why__call--refused {
-    border-left-color: var(--pop-accent, #f5a623);
+    border-left-color: var(--pop-accent);
 }
 
 .poph-why__reason {
     margin: 0;
-    color: var(--pop-accent, #f5a623);
+    color: var(--pop-accent-deep);
     font-size: var(--pop-font-size-label, 12px);
     overflow-wrap: anywhere;
 }
