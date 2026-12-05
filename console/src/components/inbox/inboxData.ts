@@ -4,6 +4,7 @@ import { listStructure } from "../../api/structure";
 import {
     listConversations,
     type InboxConversation,
+    type InboxCounts,
     type InboxPage,
     type InboxQuery,
 } from "../../api/inbox";
@@ -12,12 +13,15 @@ import type { TranslationParams } from "../../i18n/types";
 
 export const INBOX_PAGE_LIMIT = 40;
 
-export type InboxScope = "mine" | "queue" | "all";
+export type InboxScope = "all" | "queue" | "mine" | "ai";
+
+export type InboxStatus = "all" | "open" | "transferred" | "closed";
 
 export type InboxFilters = {
     scope: InboxScope;
     channel: string;
     department: string;
+    status: InboxStatus;
     unread: boolean;
     search: string;
 };
@@ -26,6 +30,7 @@ export const EMPTY_INBOX_FILTERS: InboxFilters = {
     scope: "all",
     channel: "all",
     department: "all",
+    status: "all",
     unread: false,
     search: "",
 };
@@ -38,6 +43,11 @@ export function buildInboxQuery(filters: InboxFilters): InboxQuery {
     const query: InboxQuery = { limit: INBOX_PAGE_LIMIT, sort: "recent" };
     if (filters.scope === "mine") query.assignee = "me";
     if (filters.scope === "queue") query.queue = true;
+    if (filters.scope === "ai") {
+        query.status = "open";
+        query.unassigned = true;
+    }
+    if (filters.status !== "all") query.status = filters.status;
     if (filters.channel !== "all") query.channel = filters.channel;
     if (filters.department !== "all") query.department = filters.department;
     if (filters.unread) query.unread = true;
@@ -51,9 +61,24 @@ export function hasActiveInboxFilters(filters: InboxFilters): boolean {
         filters.scope !== "all" ||
         filters.channel !== "all" ||
         filters.department !== "all" ||
+        filters.status !== "all" ||
         filters.unread ||
         filters.search.trim() !== ""
     );
+}
+
+export function hasPopoverFilters(filters: InboxFilters): boolean {
+    return (
+        filters.channel !== "all" ||
+        filters.department !== "all" ||
+        filters.status !== "all" ||
+        filters.unread
+    );
+}
+
+function assigneeIdOf(conversation: InboxConversation): string | null {
+    const assignee = conversation.assignee?.id ?? conversation.assignee_id;
+    return assignee === undefined || assignee === "" ? null : assignee;
 }
 
 export function ownerKind(
@@ -61,11 +86,15 @@ export function ownerKind(
     actorId: string | null,
 ): InboxOwnerKind {
     if (conversation.status === "closed") return "closed";
-    if (conversation.assignee_id !== null && conversation.assignee_id !== "") {
-        return actorId !== null && conversation.assignee_id === actorId
-            ? "human-you"
-            : "human-other";
+    const type = conversation.owner_type?.toLowerCase();
+    if (type === "closed") return "closed";
+    if (type === "queue") return "queue";
+    if (type === "agent" || type === "ai") return "ai";
+    const assignee = assigneeIdOf(conversation);
+    if (assignee !== null) {
+        return actorId !== null && assignee === actorId ? "human-you" : "human-other";
     }
+    if (type === "human") return "human-other";
     if (conversation.status === "transferred") return "queue";
     return "ai";
 }
@@ -90,6 +119,80 @@ export function channelKey(channel: string): TranslationKey | null {
     }
 }
 
+export function conversationTimestamp(conversation: InboxConversation): number {
+    return (
+        conversation.last_message?.at ??
+        conversation.last_message_at ??
+        conversation.updated_at
+    );
+}
+
+export function waitingSince(conversation: InboxConversation): number {
+    return conversation.transferred_at ?? conversationTimestamp(conversation);
+}
+
+export function waitingMinutes(conversation: InboxConversation, now: number): number | null {
+    const since = waitingSince(conversation);
+    if (!Number.isFinite(since)) return null;
+    return Math.max(1, Math.floor(Math.max(0, now - since) / 60_000));
+}
+
+export function isToday(at: number, now: number): boolean {
+    if (!Number.isFinite(at)) return false;
+    return new Date(at).toDateString() === new Date(now).toDateString();
+}
+
+export type InboxGroups = {
+    queue: InboxConversation[];
+    active: InboxConversation[];
+    closedToday: InboxConversation[];
+};
+
+export function partitionInbox(
+    items: InboxConversation[],
+    actorId: string | null,
+    now: number,
+): InboxGroups {
+    const queue: InboxConversation[] = [];
+    const active: InboxConversation[] = [];
+    const closedToday: InboxConversation[] = [];
+    for (const item of items) {
+        const owner = ownerKind(item, actorId);
+        if (owner === "closed") {
+            if (isToday(conversationTimestamp(item), now)) closedToday.push(item);
+            continue;
+        }
+        if (owner === "queue") queue.push(item);
+        else active.push(item);
+    }
+    queue.sort((left, right) => waitingSince(left) - waitingSince(right));
+    active.sort((left, right) => conversationTimestamp(right) - conversationTimestamp(left));
+    closedToday.sort(
+        (left, right) => conversationTimestamp(right) - conversationTimestamp(left),
+    );
+    return { queue, active, closedToday };
+}
+
+export function inboxCounts(
+    items: InboxConversation[],
+    actorId: string | null,
+    incoming?: InboxCounts,
+): InboxCounts {
+    if (incoming !== undefined) return incoming;
+    let queue = 0;
+    let mine = 0;
+    let ai = 0;
+    let unread = 0;
+    for (const item of items) {
+        const owner = ownerKind(item, actorId);
+        if (owner === "queue") queue += 1;
+        if (owner === "human-you") mine += 1;
+        if (owner === "ai") ai += 1;
+        if ((item.unread ?? 0) > 0) unread += 1;
+    }
+    return { all: items.length, queue, mine, ai, unread };
+}
+
 export function relativeStamp(
     at: number,
     now: number,
@@ -109,6 +212,7 @@ export function relativeStamp(
 
 export type InboxListState = {
     items: InboxConversation[];
+    counts: InboxCounts | null;
     nextCursor: string | null;
 };
 
@@ -125,7 +229,11 @@ export function useInboxConversations(
     filters: InboxFilters,
 ): UseInboxConversations {
     const query = useMemo(() => buildInboxQuery(filters), [filters]);
-    const [state, setState] = useState<InboxListState>({ items: [], nextCursor: null });
+    const [state, setState] = useState<InboxListState>({
+        items: [],
+        counts: null,
+        nextCursor: null,
+    });
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
     const [error, setError] = useState<unknown>(null);
@@ -139,12 +247,16 @@ export function useInboxConversations(
         listConversations(orgId, query)
             .then((page: InboxPage) => {
                 if (!active) return;
-                setState({ items: page.items, nextCursor: page.next_cursor });
+                setState({
+                    items: page.items,
+                    counts: page.counts ?? null,
+                    nextCursor: page.next_cursor,
+                });
                 setLoading(false);
             })
             .catch((failure: unknown) => {
                 if (!active) return;
-                setState({ items: [], nextCursor: null });
+                setState({ items: [], counts: null, nextCursor: null });
                 setError(failure);
                 setLoading(false);
             });
@@ -164,6 +276,7 @@ export function useInboxConversations(
             .then((page: InboxPage) => {
                 setState((previous) => ({
                     items: [...previous.items, ...page.items],
+                    counts: page.counts ?? previous.counts,
                     nextCursor: page.next_cursor,
                 }));
                 setError(null);
@@ -178,6 +291,7 @@ export function useInboxConversations(
 
     return {
         items: state.items,
+        counts: state.counts,
         nextCursor: state.nextCursor,
         loading,
         loadingMore,

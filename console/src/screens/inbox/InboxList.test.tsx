@@ -1,13 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within, fireEvent } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { InboxList } from "./InboxList";
-import { FakeServer, apiError, textStream } from "../../testing/server";
-
-function openStream(): ReadableStream<Uint8Array> {
-    return new ReadableStream({ start() {} });
-}
+import { FakeServer, apiError, textStream, type Call } from "../../testing/server";
 
 vi.mock("../../session/Session", () => ({
     useSession: () => ({
@@ -30,10 +26,13 @@ vi.mock("../../session/Session", () => ({
     }),
 }));
 
+const NOW = Date.now();
+const ORG = "org_1";
+
 const DEPARTMENTS = {
     items: [
-        { id: "dep_1", org_id: "org_1", name: "Reception", description: "", status: "active", created_at: 1, updated_at: 1, version: 1 },
-        { id: "dep_2", org_id: "org_1", name: "Sales", description: "", status: "active", created_at: 1, updated_at: 1, version: 1 },
+        { id: "dep_1", org_id: ORG, name: "Reception", description: "", status: "active", created_at: 1, updated_at: 1, version: 1 },
+        { id: "dep_2", org_id: ORG, name: "Sales", description: "", status: "active", created_at: 1, updated_at: 1, version: 1 },
     ],
     next_cursor: null,
 };
@@ -41,67 +40,145 @@ const DEPARTMENTS = {
 function conversation(overrides: Record<string, unknown>) {
     return {
         id: "conv_1",
-        org_id: "org_1",
+        org_id: ORG,
         agent_id: "agt_1",
         channel: "whatsapp",
         status: "open",
         external_peer: "5511999990000",
         client_name: "Ana Paula",
         agent_name: "Bia",
-        summary: "Perfect, so can you confirm for Friday?",
+        agent: { id: "agt_1", name: "Bia" },
+        summary: null,
         target_department_id: "dep_1",
         assignee_id: null,
         version: 1,
-        created_at: 1,
-        updated_at: Date.now() - 60_000,
-        last_message_at: Date.now() - 60_000,
-        unread: 2,
+        created_at: NOW - 3_600_000,
+        updated_at: NOW - 60_000,
+        last_message_at: NOW - 60_000,
+        last_message: { text: "Hello", at: NOW - 60_000, origin: "client", author_name: null },
+        unread: 0,
         ...overrides,
     };
 }
 
+const QUEUE_OLD = conversation({
+    id: "conv_q1",
+    client_name: "Ana Old",
+    status: "transferred",
+    owner_type: "queue",
+    transferred_at: NOW - 10 * 60_000,
+    last_message_at: NOW - 10 * 60_000,
+    unread: 1,
+});
+
+const QUEUE_NEW = conversation({
+    id: "conv_q2",
+    client_name: "Carlos New",
+    status: "transferred",
+    owner_type: "queue",
+    transferred_at: NOW - 3 * 60_000,
+    last_message_at: NOW - 3 * 60_000,
+    unread: 3,
+});
+
+const ACTIVE_AI = conversation({
+    id: "conv_a1",
+    client_name: "Juliana AI",
+    owner_type: "agent",
+    last_message_at: NOW - 60_000,
+    last_message: { text: "Can I send the values?", at: NOW - 60_000, origin: "agent", author_name: "Bia" },
+    unread: 2,
+});
+
+const ACTIVE_HUMAN = conversation({
+    id: "conv_h1",
+    client_name: "Marina Human",
+    assignee_id: "actor_1",
+    assignee: { id: "actor_1", name: "Marina Souza" },
+    last_message_at: NOW - 5 * 60_000,
+    last_message: { text: "I replied", at: NOW - 5 * 60_000, origin: "human", author_name: "Marina Souza" },
+});
+
+const CLOSED_TODAY = conversation({
+    id: "conv_c1",
+    client_name: "Marcos Closed",
+    status: "closed",
+    closed_by_name: "Marina Souza",
+    last_message_at: NOW - 30 * 60_000,
+    last_message: { text: "Thanks", at: NOW - 30 * 60_000, origin: "client", author_name: null },
+});
+
+const CLOSED_YESTERDAY = conversation({
+    id: "conv_c2",
+    client_name: "Older Closed",
+    status: "closed",
+    last_message_at: NOW - 48 * 3_600_000,
+    last_message: {
+        text: "Old reply",
+        at: NOW - 48 * 3_600_000,
+        origin: "client",
+        author_name: null,
+    },
+});
+
+const COUNTS = { all: 6, queue: 2, mine: 1, ai: 2, unread: 3 };
+
 const PAGE = {
-    items: [
-        conversation({}),
-        conversation({
-            id: "conv_2",
-            client_name: "Carlos Menezes",
-            status: "transferred",
-            summary: "Bia transferred. I need to confirm.",
-            unread: 3,
-        }),
-        conversation({
-            id: "conv_3",
-            client_name: "Juliana Prado",
-            status: "open",
-            assignee_id: "actor_1",
-            summary: "Bia Attendant: Can I send the values?",
-            unread: 0,
-        }),
-    ],
+    items: [ACTIVE_AI, QUEUE_NEW, CLOSED_TODAY, ACTIVE_HUMAN, QUEUE_OLD, CLOSED_YESTERDAY],
+    counts: COUNTS,
     next_cursor: null,
 };
 
-function installPage(page: unknown = PAGE) {
+const CLOSED_PAGE = {
+    items: [CLOSED_TODAY, CLOSED_YESTERDAY],
+    counts: { all: 6, queue: 0, mine: 0, ai: 0, unread: 0 },
+    next_cursor: null,
+};
+
+function openStream(): ReadableStream<Uint8Array> {
+    return new ReadableStream({ start() {} });
+}
+
+function listPage(call: Call) {
+    return call.url.includes("status=closed")
+        ? { status: 200, body: CLOSED_PAGE }
+        : { status: 200, body: PAGE };
+}
+
+function installPage(page: unknown = PAGE, events: () => unknown = () => ({ status: 200, stream: openStream() })) {
     return new FakeServer()
-        .respond("GET", "/admin/v1/orgs/org_1/conversations", { status: 200, body: page })
+        .respond("GET", "/admin/v1/orgs/org_1/conversations", (call) => {
+            if (page === PAGE) return listPage(call);
+            return { status: 200, body: page };
+        })
         .respond("GET", "/admin/v1/orgs/org_1/departments", { status: 200, body: DEPARTMENTS })
-        .respond("GET", "/admin/v1/orgs/org_1/events", { status: 200, stream: openStream() })
+        .respond("GET", "/admin/v1/orgs/org_1/events", () => events() as never)
         .install();
 }
 
-function build() {
+function build(path = "/orgs/org_1/inbox") {
     return render(
-        <MemoryRouter initialEntries={["/orgs/org_1/inbox"]}>
+        <MemoryRouter initialEntries={[path]}>
             <Routes>
                 <Route path="/orgs/:orgId/inbox" element={<InboxList />} />
+                <Route
+                    path="/orgs/:orgId/inbox/:conversationId"
+                    element={<p>Conversation opened</p>}
+                />
             </Routes>
         </MemoryRouter>,
     );
 }
 
+function namesIn(section: HTMLElement): string[] {
+    return Array.from(section.querySelectorAll(".poph-conv-item__name")).map(
+        (element) => element.textContent ?? "",
+    );
+}
+
 beforeEach(() => {
     vi.stubGlobal("scrollTo", vi.fn());
+    Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
@@ -109,79 +186,172 @@ afterEach(() => {
 });
 
 describe("Inbox list", () => {
-    it("renders the conversations with the owner badge and unread counter", async () => {
+    it("groups the all tab by urgency: waiting oldest first, then in service newest first", async () => {
+        installPage();
+        const { container } = build();
+
+        expect(await screen.findByText("Ana Old")).toBeInTheDocument();
+
+        const waiting = screen.getByLabelText("Waiting for an attendant");
+        const serving = screen.getByLabelText("In service");
+
+        expect(namesIn(waiting)).toEqual(["Ana Old", "Carlos New"]);
+        expect(namesIn(serving)).toEqual(["Juliana AI", "Marina Human"]);
+        expect(screen.queryByText("Marcos Closed")).toBeNull();
+        expect(
+            screen.getByRole("button", { name: /Closed today · 1/ }),
+        ).toBeInTheDocument();
+
+        const allTab = screen.getByRole("tab", { name: /^All/ });
+        const queueTab = screen.getByRole("tab", { name: /^In queue/ });
+        expect(within(allTab).getByText("6")).toBeInTheDocument();
+        expect(within(queueTab).getByText("2")).toBeInTheDocument();
+        expect(
+            container.querySelector(".poph-inbox-tab__count--queue"),
+        ).not.toBeNull();
+    });
+
+    it("applies the closed filter from the closed-today link", async () => {
+        const user = userEvent.setup();
+        const server = installPage();
+        build();
+
+        await screen.findByText("Ana Old");
+        await user.click(screen.getByRole("button", { name: /Closed today/ }));
+
+        await waitFor(() => {
+            expect(
+                server
+                    .callsFor("GET", "/admin/v1/orgs/org_1/conversations")
+                    .some((call) => call.url.includes("status=closed")),
+            ).toBe(true);
+        });
+
+        expect(await screen.findByText("Marcos Closed")).toBeInTheDocument();
+        expect(
+            screen.getByRole("button", { name: /Status: Closed/ }),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Clear" })).toBeInTheDocument();
+    });
+
+    it("keeps the filters in the popover and shows active filters as removable chips", async () => {
+        const user = userEvent.setup();
+        const server = installPage();
+        build();
+
+        await screen.findByText("Ana Old");
+        await user.click(screen.getByRole("button", { name: "Filters" }));
+
+        const panel = screen.getByRole("dialog", { name: "Filters" });
+        await user.selectOptions(within(panel).getByLabelText("Channel"), "whatsapp");
+        await user.click(within(panel).getByRole("button", { name: "Unread" }));
+
+        await waitFor(() => {
+            const calls = server.callsFor("GET", "/admin/v1/orgs/org_1/conversations");
+            const last = calls[calls.length - 1];
+            expect(last?.url).toContain("channel=whatsapp");
+            expect(last?.url).toContain("unread=true");
+        });
+
+        expect(
+            screen.getByRole("button", { name: /Channel: WhatsApp/ }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole("button", { name: "Unread — Clear" }),
+        ).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: /Channel: WhatsApp/ }));
+
+        await waitFor(() => {
+            expect(screen.queryByRole("button", { name: /Channel: WhatsApp/ })).toBeNull();
+            const calls = server.callsFor("GET", "/admin/v1/orgs/org_1/conversations");
+            const last = calls[calls.length - 1];
+            expect(last?.url).not.toContain("channel=whatsapp");
+        });
+
+        await user.click(screen.getByRole("button", { name: "Clear" }));
+
+        await waitFor(() => {
+            expect(screen.queryByRole("button", { name: "Unread — Clear" })).toBeNull();
+        });
+    });
+
+    it("shows the live SSE state and the reconnecting state", async () => {
+        installPage();
+        build();
+        expect(await screen.findByText("Live")).toBeInTheDocument();
+
+        cleanup();
+        installPage(PAGE, () => apiError(500, "events", "boom"));
+        build();
+        expect(await screen.findByText("Reconnecting…")).toBeInTheDocument();
+    });
+
+    it("takes a queued conversation from the row without opening it", async () => {
+        const user = userEvent.setup();
+        const server = installPage();
+        server.respond("POST", "/admin/v1/orgs/org_1/conversations/conv_q1/takeover", {
+            status: 200,
+            body: { ...QUEUE_OLD, status: "transferred", assignee_id: "actor_1" },
+        });
+        server.install();
+        build();
+
+        await screen.findByText("Ana Old");
+        const buttons = screen.getAllByRole("button", { name: "Take over" });
+        await user.click(buttons[0] as HTMLElement);
+
+        await waitFor(() => {
+            expect(
+                server.callsFor(
+                    "POST",
+                    "/admin/v1/orgs/org_1/conversations/conv_q1/takeover",
+                ),
+            ).toHaveLength(1);
+        });
+        expect(screen.queryByText("Conversation opened")).toBeNull();
+    });
+
+    it("moves the selection with the keyboard and opens with Enter", async () => {
         installPage();
         build();
 
-        expect(await screen.findByText("Ana Paula")).toBeInTheDocument();
-        expect(screen.getByText("Carlos Menezes")).toBeInTheDocument();
-        expect(screen.getByText("Juliana Prado")).toBeInTheDocument();
+        await screen.findByText("Ana Old");
+        const list = screen.getByLabelText("Conversations");
+        list.focus();
+        fireEvent.keyDown(list, { key: "ArrowDown" });
+        fireEvent.keyDown(list, { key: "Enter" });
 
-        expect(screen.getByText("AI AGENT · Bia")).toBeInTheDocument();
-        expect(screen.getByText("IN QUEUE · WAITING")).toBeInTheDocument();
-        expect(screen.getByText("HUMAN · Marina Souza")).toBeInTheDocument();
-
-        const first = screen.getByText("Ana Paula").closest("a");
-        expect(first).not.toBeNull();
-        expect(first).toHaveAttribute("href", "/orgs/org_1/inbox/conv_1");
-        expect(within(first as HTMLElement).getByText("2")).toBeInTheDocument();
+        expect(await screen.findByText("Conversation opened")).toBeInTheDocument();
     });
 
-    it("requests the department queue, unread and channel filters additively", async () => {
+    it("loads more with the next cursor", async () => {
         const user = userEvent.setup();
-        const server = installPage();
+        const extra = conversation({ id: "conv_extra", client_name: "Extra Person" });
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/orgs/org_1/conversations", (call) =>
+                call.url.includes("cursor=cur_2")
+                    ? { status: 200, body: { items: [extra], counts: COUNTS, next_cursor: null } }
+                    : { status: 200, body: { ...PAGE, next_cursor: "cur_2" } },
+            )
+            .respond("GET", "/admin/v1/orgs/org_1/departments", { status: 200, body: DEPARTMENTS })
+            .respond("GET", "/admin/v1/orgs/org_1/events", { status: 200, stream: openStream() })
+            .install();
         build();
 
-        await screen.findByText("Ana Paula");
-        await user.click(screen.getByRole("button", { name: "Department queue" }));
+        await screen.findByText("Ana Old");
+        await user.click(screen.getByRole("button", { name: "Load more" }));
 
-        await waitFor(() => {
-            expect(
-                server
-                    .callsFor("GET", "/admin/v1/orgs/org_1/conversations")
-                    .some((call) => call.url.includes("queue=true")),
-            ).toBe(true);
-        });
-
-        await user.click(screen.getByRole("button", { name: "Unread" }));
-        await waitFor(() => {
-            expect(
-                server
-                    .callsFor("GET", "/admin/v1/orgs/org_1/conversations")
-                    .some((call) => call.url.includes("unread=true")),
-            ).toBe(true);
-        });
-
-        await user.selectOptions(screen.getByLabelText("Channel"), "whatsapp");
-        await waitFor(() => {
-            expect(
-                server
-                    .callsFor("GET", "/admin/v1/orgs/org_1/conversations")
-                    .some((call) => call.url.includes("channel=whatsapp") && call.url.includes("queue=true")),
-            ).toBe(true);
-        });
-    });
-
-    it("filters by department once the departments load", async () => {
-        const user = userEvent.setup();
-        const server = installPage();
-        build();
-
-        await screen.findByText("Ana Paula");
-        await screen.findByRole("option", { name: "Reception" });
-        await user.selectOptions(screen.getByLabelText("Department"), "dep_1");
-
-        await waitFor(() => {
-            expect(
-                server
-                    .callsFor("GET", "/admin/v1/orgs/org_1/conversations")
-                    .some((call) => call.url.includes("department=dep_1")),
-            ).toBe(true);
-        });
+        expect(await screen.findByText("Extra Person")).toBeInTheDocument();
+        expect(
+            server
+                .callsFor("GET", "/admin/v1/orgs/org_1/conversations")
+                .some((call) => call.url.includes("cursor=cur_2")),
+        ).toBe(true);
     });
 
     it("shows the empty state when the list has no conversation", async () => {
-        installPage({ items: [], next_cursor: null });
+        installPage({ items: [], counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 }, next_cursor: null });
         build();
 
         expect(await screen.findByText("No conversation found")).toBeInTheDocument();
@@ -202,11 +372,15 @@ describe("Inbox list", () => {
 
     it("shows the empty state with the queue action for mine", async () => {
         const user = userEvent.setup();
-        const server = installPage({ items: [], next_cursor: null });
+        const server = installPage({
+            items: [],
+            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 },
+            next_cursor: null,
+        });
         build();
 
         await screen.findByText("No conversation found");
-        await user.click(screen.getByRole("button", { name: "Mine" }));
+        await user.click(screen.getByRole("tab", { name: /With you/ }));
 
         await waitFor(() => {
             expect(
@@ -237,7 +411,7 @@ describe("Inbox list", () => {
         expect(await screen.findByText("Could not load the conversations")).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Try again" }));
 
-        expect(await screen.findByText("Ana Paula")).toBeInTheDocument();
+        expect(await screen.findByText("Ana Old")).toBeInTheDocument();
         expect(server.callsFor("GET", "/admin/v1/orgs/org_1/conversations")).toHaveLength(2);
     });
 
