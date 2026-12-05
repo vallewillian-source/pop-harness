@@ -8,8 +8,8 @@
     box-sizing: border-box;
     height: 56px;
     padding: 0 var(--pop-spacing-xl, 16px);
-    border-bottom: 1px solid var(--pop-accent, #f5a623);
-    background: var(--pop-surface-raised, #1c1f22);
+    border-bottom: 1px solid var(--pop-accent);
+    background: var(--pop-surface-raised);
 }
 
 
@@ -114,7 +114,7 @@
     padding: 0 var(--pop-spacing-md, 8px);
     border: 1px solid var(--pop-line);
     border-radius: 5px;
-    background: var(--pop-surface-glass, #212529);
+    background: var(--pop-surface-glass);
     font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
     font-size: 11.5px;
 }
@@ -142,7 +142,7 @@
     padding: 2px;
     border: 1px solid var(--pop-line);
     border-radius: var(--pop-radius-sm, 4px);
-    background: var(--pop-surface-glass, #212529);
+    background: var(--pop-surface-glass);
     gap: 2px;
 }
 
@@ -169,12 +169,12 @@
 }
 
 .poph-lang__btn[aria-pressed="true"] {
-    background: var(--pop-surface-raised, #1c1f22);
-    color: var(--pop-accent, #f5a623);
+    background: var(--pop-surface-raised);
+    color: var(--pop-accent);
 }
 
 .poph-lang__btn:focus-visible {
-    outline: 2px solid var(--pop-accent, #f5a623);
+    outline: 2px solid var(--pop-accent);
     outline-offset: 1px;
 }
 

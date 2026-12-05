@@ -355,7 +355,7 @@
 
 .poph-klib-group--selected {
     border-color: var(--poph-line-strong);
-    background: #262b30;
+    background: var(--pop-neutral-fill-pressed);
 }
 
 .poph-klib-group__top {
@@ -461,7 +461,7 @@
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: #6ea8e6;
+    background: var(--pop-info-strong);
 }
 
 .poph-klib-chip--more {
@@ -615,7 +615,7 @@
 }
 
 .poph-klib-item__order {
-    color: #d9b26b;
+    color: var(--pop-accent-deep);
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 10.5px;
     line-height: 16px;
@@ -1014,7 +1014,7 @@
     padding: 24px 18px;
     border: 1px dashed var(--poph-line-strong);
     border-radius: 12px;
-    background: #1a1d20;
+    background: var(--poph-surface);
     color: inherit;
     font-family: inherit;
     text-align: center;
@@ -1024,7 +1024,7 @@
 .poph-klib-dropzone:hover,
 .poph-klib-dropzone--over {
     border-color: var(--poph-accent);
-    background: #1e2124;
+    background: var(--poph-surface-raised);
 }
 
 .poph-klib-dropzone__icon {
@@ -1248,8 +1248,8 @@
 .poph-klib-delete__impact {
     padding: 13px 14px;
     border-radius: 10px;
-    background: #2a2021;
-    color: #e6c3c3;
+    background: var(--pop-danger-soft);
+    color: var(--pop-danger);
     font-size: 12px;
     line-height: 17px;
 }

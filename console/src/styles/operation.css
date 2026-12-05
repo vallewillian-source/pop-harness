@@ -69,7 +69,7 @@
 }
 
 .poph-operation__plugin--unavailable {
-    border-left: 3px solid #f5a623;
+    border-left: 3px solid var(--pop-accent);
 }
 
 .poph-operation__plugin-text {
@@ -104,11 +104,11 @@
 }
 
 .poph-operation__seal--ok {
-    color: #14b8a6;
+    color: var(--pop-identity-analytics);
 }
 
 .poph-operation__seal--unavailable {
-    color: #f5a623;
+    color: var(--pop-accent-deep);
 }
 
 .poph-operation__detail {
