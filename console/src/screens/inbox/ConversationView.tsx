@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { SofaConfirmDialog } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
@@ -9,6 +9,8 @@ import {
     reopenConversation,
     sendHumanMessage,
     takeoverConversation,
+    transferConversation,
+    type ConversationAttachment,
 } from "../../api/conversation";
 import { ORG_EVENT_READ_UPDATED } from "../../api/events";
 import {
@@ -41,6 +43,7 @@ import {
     conversationOwner,
     isAiActive,
     newClientMessageId,
+    parseAttachments,
     turnIsStreaming,
 } from "../../components/inbox/conversationData";
 import {
@@ -78,8 +81,22 @@ export function ConversationView() {
     const [actionError, setActionError] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState<string | null>(null);
+    const [lastOutboxState, setLastOutboxState] = useState<string | null>(null);
     const markedRead = useRef<string | null>(null);
     const pendingClientId = useRef<{ id: string; text: string } | null>(null);
+
+    const attachments = useMemo<ConversationAttachment[]>(() => {
+        const seen = new Set<string>();
+        const list: ConversationAttachment[] = [];
+        for (const message of messages.messages) {
+            for (const attachment of parseAttachments(message.attachments)) {
+                if (seen.has(attachment.id)) continue;
+                seen.add(attachment.id);
+                list.push(attachment);
+            }
+        }
+        return list;
+    }, [messages.messages]);
 
     const agentName = conversation?.agent_name?.trim() ?? "";
     const clientName = conversation === null ? "" : conversationName(conversation);
@@ -205,6 +222,7 @@ export function ConversationView() {
             pendingClientId.current = null;
             messages.append(sent.message);
             detail.apply(sent.conversation);
+            setLastOutboxState(sent.outbox.state);
             refresh();
             return true;
         } catch {
@@ -427,8 +445,50 @@ export function ConversationView() {
                     orgId={orgId}
                     conversation={conversation}
                     channelLabel={channelLabel}
-                    departmentName={departmentName}
+                    departments={departments}
                     owner={owner}
+                    abilities={abilities}
+                    actorId={actorId}
+                    attachments={attachments}
+                    busy={busy !== null && busy !== "read"}
+                    lastEventId={feed.lastEventId}
+                    lastOutboxState={lastOutboxState}
+                    onTakeover={() =>
+                        void runAction(
+                            "takeover",
+                            () => takeoverConversation(orgId, conversationId),
+                            false,
+                        )
+                    }
+                    onHandback={() => setDialog("handback")}
+                    onClose={() => setDialog("close")}
+                    onReopen={() =>
+                        void runAction(
+                            "reopen",
+                            () => reopenConversation(orgId, conversationId, conversation.version),
+                            false,
+                        )
+                    }
+                    onAssign={(target) =>
+                        void runAction(
+                            "assign",
+                            () => assignConversation(orgId, conversationId, target),
+                            false,
+                        )
+                    }
+                    onTransferDepartment={(target) =>
+                        void runAction(
+                            "transfer",
+                            () =>
+                                transferConversation(
+                                    orgId,
+                                    conversationId,
+                                    target === "" ? null : target,
+                                    t("conversation.transferReason"),
+                                ),
+                            false,
+                        )
+                    }
                     onNavigate={assistantNavigate}
                 />
             </InboxPanelSlot>

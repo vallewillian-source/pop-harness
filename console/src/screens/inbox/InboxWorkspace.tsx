@@ -74,8 +74,12 @@ function initialPanelState(): InboxPanelState {
     return readStoredPanel() ?? (matches("(min-width: 1201px)") ? "open" : "closed");
 }
 
+export function useInboxPanelOptional(): InboxPanelContextValue | null {
+    return useContext(InboxPanelContext);
+}
+
 export function useInboxPanel(): InboxPanelContextValue {
-    const context = useContext(InboxPanelContext);
+    const context = useInboxPanelOptional();
     if (context === null) {
         throw new Error("useInboxPanel must be used inside InboxWorkspace");
     }

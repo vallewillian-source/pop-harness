@@ -1,0 +1,322 @@
+.poph-conv-layout {
+    display: flex;
+    flex: 1 1 auto;
+    gap: var(--pop-spacing-lg, 14px);
+    min-height: 0;
+    min-width: 0;
+}
+
+.poph-conv-layout > .poph-conv {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.poph-inbox-panel {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: 360px;
+    min-height: 0;
+    border-left: 1px solid var(--poph-line);
+    background: var(--poph-rail-bg);
+}
+
+@media (max-width: 1440px) {
+    .poph-inbox-panel {
+        width: 300px;
+    }
+}
+
+@media (max-width: 1100px) {
+    .poph-inbox-panel {
+        display: none;
+    }
+}
+
+.poph-inbox-panel__head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 64px;
+    padding: 0 10px 0 var(--pop-spacing-lg, 14px);
+    border-bottom: 1px solid var(--poph-line);
+}
+
+.poph-inbox-panel__tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.poph-inbox-panel__tabs .sofa-tab-switcher__tab {
+    padding: 0 8px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.poph-inbox-panel__controls {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+}
+
+.poph-inbox-panel__mode.sofa-button {
+    height: 28px;
+    padding: 0 6px;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    color: var(--poph-text-secondary);
+}
+
+.poph-inbox-panel__mode.sofa-button:hover:not(:disabled) {
+    background: var(--poph-surface-hover);
+    color: var(--poph-text-primary);
+}
+
+.poph-inbox-panel__mode--advanced.sofa-button {
+    color: var(--pop-accent-deep);
+}
+
+.poph-inbox-panel__mode--advanced.sofa-button:hover:not(:disabled) {
+    background: transparent;
+    color: var(--pop-accent-deep);
+}
+
+.poph-inbox-panel__details {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: var(--pop-spacing-lg, 14px);
+    overflow-y: auto;
+}
+
+.poph-inbox-panel__section {
+    padding: 12px;
+    border: 1px solid var(--poph-line);
+    border-radius: 10px;
+    background: var(--poph-surface);
+}
+
+.poph-inbox-panel__section + .poph-inbox-panel__section {
+    margin-top: 12px;
+}
+
+.poph-inbox-panel__section--advanced {
+    border-color: var(--pop-accent-line);
+}
+
+.poph-inbox-panel__title {
+    margin: 0 0 10px;
+    color: var(--poph-text-muted);
+    font-size: 10.5px;
+    font-weight: var(--poph-weight-semibold);
+    line-height: 14px;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+}
+
+.poph-inbox-panel__owner {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    padding: 7px 8px;
+    border-radius: 8px;
+    background: var(--poph-surface-raised);
+}
+
+.poph-inbox-panel__owner-texts {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.poph-inbox-panel__owner-label {
+    color: var(--poph-text-muted);
+    font-size: 10px;
+    line-height: 13px;
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+}
+
+.poph-inbox-panel__owner-value {
+    overflow: hidden;
+    color: var(--poph-text-primary);
+    font-size: 12px;
+    font-weight: var(--poph-weight-semibold);
+    line-height: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.poph-inbox-panel__field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 10px;
+}
+
+.poph-inbox-panel__field > span {
+    color: var(--poph-text-muted);
+    font-size: 10.5px;
+    line-height: 14px;
+}
+
+.poph-inbox-panel__field .sofa-select-wrap {
+    width: 100%;
+}
+
+.poph-inbox-panel__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+}
+
+.poph-inbox-panel__facts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+}
+
+.poph-inbox-panel__fact {
+    display: grid;
+    grid-template-columns: minmax(94px, 42%) minmax(0, 1fr);
+    gap: var(--pop-spacing-md, 10px);
+    align-items: baseline;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--poph-line);
+}
+
+.poph-inbox-panel__fact:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+.poph-inbox-panel__fact dt {
+    color: var(--poph-text-muted);
+    font-size: 10.5px;
+    line-height: 15px;
+}
+
+.poph-inbox-panel__fact dd {
+    margin: 0;
+    color: var(--poph-text-primary);
+    font-size: 12px;
+    line-height: 17px;
+    overflow-wrap: anywhere;
+}
+
+.poph-inbox-panel__summary {
+    margin: 0 0 10px;
+    color: var(--poph-text-secondary);
+    font-size: 12px;
+    line-height: 17px;
+}
+
+.poph-inbox-panel__empty {
+    margin: 0;
+    color: var(--poph-text-muted);
+    font-size: 11.5px;
+    line-height: 16px;
+}
+
+.poph-inbox-panel__files {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.poph-inbox-panel__file {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 11.5px;
+    line-height: 16px;
+}
+
+.poph-inbox-panel__file-link {
+    overflow: hidden;
+    flex: 1 1 auto;
+    color: var(--pop-info-strong);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.poph-inbox-panel__file-link:focus-visible,
+.poph-inbox-panel__download:focus-visible {
+    outline: 2px solid var(--poph-accent);
+    outline-offset: 2px;
+}
+
+.poph-inbox-panel__file-missing {
+    flex: 1 1 auto;
+    color: var(--poph-text-muted);
+}
+
+.poph-inbox-panel__download {
+    flex: none;
+    color: var(--poph-text-secondary);
+    font-size: 10.5px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.poph-inbox-panel__technical {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.poph-inbox-panel__technical code {
+    overflow: hidden;
+    color: var(--poph-text-primary);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 11px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.poph-inbox-panel__note {
+    color: var(--poph-text-muted);
+    font-size: 10px;
+    line-height: 14px;
+}
+
+.poph-inbox-panel__assistant {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.poph-inbox-panel__assistant .poph-assistant {
+    padding: 0;
+}
+
+.poph-inbox-workspace .poph-inbox-panel {
+    width: 100%;
+    height: 100%;
+    border-left: 0;
+}
+
+@media (max-width: 900px) {
+    .poph-app__assistant {
+        position: fixed;
+        z-index: 40;
+        right: 0;
+        bottom: 0;
+        width: min(480px, 100vw);
+        border-left: 1px solid var(--poph-line-strong);
+    }
+}
