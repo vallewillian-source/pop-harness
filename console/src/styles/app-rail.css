@@ -267,6 +267,29 @@
     color: var(--poph-accent-text);
 }
 
+.poph-navrail__seal--department {
+    color: var(--pop-on-identity);
+    font-size: 11px;
+    font-weight: var(--poph-weight-bold);
+    line-height: 1;
+}
+
+.poph-navrail__seal--tone-0 {
+    background: var(--pop-identity-teal);
+}
+
+.poph-navrail__seal--tone-1 {
+    background: var(--pop-identity-agents);
+}
+
+.poph-navrail__seal--tone-2 {
+    background: var(--pop-identity-members);
+}
+
+.poph-navrail__seal--tone-3 {
+    background: var(--pop-identity-clients);
+}
+
 .poph-navrail__text {
     flex: 1 1 auto;
     min-width: 0;

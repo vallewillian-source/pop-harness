@@ -9,6 +9,7 @@ import { AppSidebarRail } from "./AppSidebarRail";
 import { UiConfigProvider } from "../../ui/UiConfigProvider";
 import { DEFAULT_UI_CONFIG, type UiConfig } from "../../ui/config";
 import type { HomeCounts } from "./homeData";
+import type { ShellNavDepartment } from "./nav";
 
 type TestSession = {
     scope: "org" | "global";
@@ -59,7 +60,13 @@ vi.mock("./homeData", () => ({
 
 const COUNTS: HomeCounts = { agents: 3, knowledge: 2, channels: 1 };
 
-function build(config: UiConfig = DEFAULT_UI_CONFIG, unreadCount = 0, onToggleAssistant = () => undefined) {
+function build(
+    config: UiConfig = DEFAULT_UI_CONFIG,
+    unreadCount = 0,
+    onToggleAssistant = () => undefined,
+    departments: readonly ShellNavDepartment[] = [],
+    path = "/orgs/org_1/inicio",
+) {
     vi.stubGlobal(
         "fetch",
         vi.fn(
@@ -71,7 +78,7 @@ function build(config: UiConfig = DEFAULT_UI_CONFIG, unreadCount = 0, onToggleAs
         ),
     );
     return render(
-        <MemoryRouter initialEntries={["/orgs/org_1/inicio"]}>
+        <MemoryRouter initialEntries={[path]}>
             <ThemeProvider>
                 <ConsoleModeProvider>
                     <GuardChangesProvider>
@@ -80,6 +87,7 @@ function build(config: UiConfig = DEFAULT_UI_CONFIG, unreadCount = 0, onToggleAs
                                 orgId="org_1"
                                 counts={COUNTS}
                                 unreadCount={unreadCount}
+                                departments={departments}
                                 onOpenShortcuts={() => undefined}
                                 onToggleAssistant={onToggleAssistant}
                             />
@@ -148,6 +156,47 @@ describe("AppSidebarRail panel", () => {
         const inbox = screen.getByRole("link", { name: /^Inbox/ });
         expect(inbox).toHaveTextContent("7");
         expect(inbox.querySelector(".poph-navrail__count--attention")).not.toBeNull();
+    });
+
+    it("renders the department counters and hides the departments with nothing open", () => {
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_reception", name: "Reception", open: 3 },
+            { id: "dep_sales", name: "Sales", open: 0 },
+        ]);
+
+        expect(screen.getByText("DEPARTMENTS")).toBeInTheDocument();
+        const reception = screen.getByRole("link", { name: /^Reception/ });
+        expect(reception).toHaveTextContent("3");
+        expect(reception.querySelector(".poph-navrail__count")).not.toBeNull();
+        expect(reception.querySelector(".poph-navrail__count--attention")).toBeNull();
+        expect(screen.queryByRole("link", { name: /^Sales/ })).not.toBeInTheDocument();
+    });
+
+    it("keeps the department rows out of the rail when the caller has no visible department", () => {
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_sales", name: "Sales", open: 0 },
+        ]);
+
+        expect(screen.queryByText("DEPARTMENTS")).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: /^Sales/ })).not.toBeInTheDocument();
+    });
+
+    it("marks the selected department and leaves the conversations row inactive", () => {
+        build(
+            DEFAULT_UI_CONFIG,
+            0,
+            () => undefined,
+            [{ id: "dep_reception", name: "Reception", open: 3 }],
+            "/orgs/org_1/inbox?department=dep_reception",
+        );
+
+        expect(screen.getByRole("link", { name: /^Reception/ })).toHaveAttribute(
+            "aria-current",
+            "page",
+        );
+        expect(screen.getByRole("link", { name: /^Inbox/ })).not.toHaveAttribute(
+            "aria-current",
+        );
     });
 
     it("marks the current route and leaves the assistant toggle without the active style", () => {

@@ -1,0 +1,224 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { SessionProvider } from "../../session/Session";
+import { GuardChangesProvider } from "../GuardChanges";
+import { ThemeProvider } from "../../ui/theme";
+import { FakeServer } from "../../testing/server";
+import { Shell } from "./Shell";
+
+const orgEvents = vi.hoisted(() => ({
+    current: {
+        events: [] as {
+            id: number;
+            kind: string;
+            conversationId: string | null;
+            data: Record<string, unknown>;
+        }[],
+        lastEventId: null as number | null,
+        unreadTotal: 0,
+    },
+}));
+
+vi.mock("../../hooks/useOrgEvents", () => ({
+    useOrgEvents: () => ({
+        events: orgEvents.current.events,
+        lastEventId: orgEvents.current.lastEventId,
+        unread: {},
+        unreadTotal: orgEvents.current.unreadTotal,
+        status: "open",
+        error: null,
+        resetUnread: () => undefined,
+        seedUnread: () => undefined,
+    }),
+}));
+
+const KEY_SESSION = "poph-console.sessao";
+
+const ORGS = [{ id: "org_1", name: "Old Shop", slug: "old-shop", status: "active" }];
+const ORG = ORGS[0];
+const HEALTH = {
+    status: "ok",
+    version: "0.4.2",
+    uptime_seconds: 10,
+    databases: { harness: 1, rag: 1 },
+};
+const DEPARTMENTS = {
+    items: [
+        {
+            id: "dep_reception",
+            org_id: "org_1",
+            name: "Reception",
+            description: "",
+            status: "active",
+            version: 1,
+            created_at: 1,
+            updated_at: 1,
+        },
+        {
+            id: "dep_sales",
+            org_id: "org_1",
+            name: "Sales",
+            description: "",
+            status: "active",
+            version: 1,
+            created_at: 1,
+            updated_at: 1,
+        },
+    ],
+    next_cursor: null,
+};
+
+function prepareSession() {
+    window.sessionStorage.setItem(
+        KEY_SESSION,
+        JSON.stringify({ token: "pophg_test", scope: "global", orgs: ORGS }),
+    );
+}
+
+function server(counts = { departments: [{ department_id: "dep_reception", open: 3, unread: 2 }] }) {
+    return new FakeServer()
+        .respond("GET", "/healthz", { status: 200, body: HEALTH })
+        .respond("GET", "/admin/v1/orgs/org_1/agents", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/departments", {
+            status: 200,
+            body: DEPARTMENTS,
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/conversations/department-counts", {
+            status: 200,
+            body: counts,
+        })
+        .respond("GET", "/admin/v1/orgs/org_1", { status: 200, body: ORG })
+        .install();
+}
+
+function tree(path: string) {
+    return (
+        <MemoryRouter initialEntries={[path]}>
+            <ThemeProvider>
+                <SessionProvider>
+                    <GuardChangesProvider>
+                        <Shell>
+                            <p>Screen content</p>
+                        </Shell>
+                    </GuardChangesProvider>
+                </SessionProvider>
+            </ThemeProvider>
+        </MemoryRouter>
+    );
+}
+
+beforeEach(() => {
+    window.localStorage.setItem("poph-console.rail", "expanded");
+    orgEvents.current = { events: [], lastEventId: null, unreadTotal: 0 };
+});
+
+afterEach(() => {
+    window.sessionStorage.removeItem(KEY_SESSION);
+    window.localStorage.removeItem("poph-console.rail");
+    vi.unstubAllGlobals();
+});
+
+describe("console shell department counters", () => {
+    it("renders only the departments returned by the scoped counter", async () => {
+        prepareSession();
+        server().install();
+
+        render(tree("/orgs/org_1/inbox"));
+
+        expect(await screen.findByRole("link", { name: /^Reception/ })).toHaveTextContent("3");
+        expect(screen.queryByRole("link", { name: /^Sales/ })).not.toBeInTheDocument();
+        expect(screen.getByText("DEPARTMENTS")).toBeInTheDocument();
+    });
+
+    it("refreshes the counters when the feed reports a new message", async () => {
+        prepareSession();
+        const fake = server().install();
+        const view = render(tree("/orgs/org_1/inbox"));
+
+        await screen.findByRole("link", { name: /^Reception/ });
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations/department-counts"),
+            ).toHaveLength(1),
+        );
+
+        orgEvents.current = {
+            events: [
+                {
+                    id: 1,
+                    kind: "message.created",
+                    conversationId: "conv_1",
+                    data: { direction: "in" },
+                },
+            ],
+            lastEventId: 1,
+            unreadTotal: 1,
+        };
+        view.rerender(tree("/orgs/org_1/inbox"));
+
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations/department-counts"),
+            ).toHaveLength(2),
+        );
+    });
+
+    it("refreshes the counters when the feed reports an assignment", async () => {
+        prepareSession();
+        const fake = server().install();
+        const view = render(tree("/orgs/org_1/inbox"));
+
+        await screen.findByRole("link", { name: /^Reception/ });
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations/department-counts"),
+            ).toHaveLength(1),
+        );
+
+        orgEvents.current = {
+            events: [
+                {
+                    id: 1,
+                    kind: "assignment.changed",
+                    conversationId: "conv_1",
+                    data: { department_id: "dep_reception" },
+                },
+            ],
+            lastEventId: 1,
+            unreadTotal: 0,
+        };
+        view.rerender(tree("/orgs/org_1/inbox"));
+
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations/department-counts"),
+            ).toHaveLength(2),
+        );
+    });
+
+    it("refreshes the counters when the route changes to the inbox", async () => {
+        prepareSession();
+        const fake = server().install();
+        const user = userEvent.setup();
+        render(tree("/orgs/org_1/structure"));
+
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations/department-counts"),
+            ).toHaveLength(1),
+        );
+
+        await user.click(screen.getByRole("link", { name: "Inbox" }));
+
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations/department-counts"),
+            ).toHaveLength(2),
+        );
+    });
+});

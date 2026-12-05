@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+    departmentNavItems,
     isShellNavActive,
     shellRoute,
     SHELL_NAV,
@@ -58,7 +59,7 @@ describe("shell navigation panel groups", () => {
             "help",
             "assistant",
         ]);
-        expect(SHELL_NAV.filter((item) => item.section === 2).map((item) => item.id)).toEqual([
+        expect(SHELL_NAV.filter((item) => item.section === 3).map((item) => item.id)).toEqual([
             "catalog",
             "team",
             "company",
@@ -81,5 +82,50 @@ describe("shell navigation panel groups", () => {
         ]);
         expect(SHELL_NAV_ADVANCED[0]?.seal).toBe("diagnostico");
         expect(SHELL_NAV.find((item) => item.id === "assistant")?.seal).toBeUndefined();
+    });
+});
+
+describe("shell navigation departments", () => {
+    const items = departmentNavItems([
+        { id: "dep_reception", name: "Reception", open: 3 },
+        { id: "dep_sales", name: "Sales", open: 0 },
+    ]);
+
+    it("keeps only the departments with open conversations in the department group", () => {
+        expect(items).toHaveLength(1);
+        expect(items[0]?.id).toBe("department:dep_reception");
+        expect(items[0]?.label).toBe("Reception");
+        expect(items[0]?.seal).toBe("R");
+        expect(items[0]?.section).toBe(2);
+        expect(items[0]?.route("org_1")).toBe(
+            "/orgs/org_1/inbox?department=dep_reception",
+        );
+    });
+
+    it("marks only the selected department as active and clears the conversations item", () => {
+        const department = items[0];
+        if (department === undefined) return;
+        expect(isShellNavActive(department, "/orgs/org_1/inbox", "org_1", "")).toBe(false);
+        expect(
+            isShellNavActive(
+                department,
+                "/orgs/org_1/inbox",
+                "org_1",
+                "?department=dep_reception",
+            ),
+        ).toBe(true);
+        expect(
+            isShellNavActive(
+                department,
+                "/orgs/org_1/inbox",
+                "org_1",
+                "?department=dep_sales",
+            ),
+        ).toBe(false);
+        expect(INBOX).toBeDefined();
+        if (INBOX === undefined) return;
+        expect(
+            isShellNavActive(INBOX, "/orgs/org_1/inbox", "org_1", "?department=dep_reception"),
+        ).toBe(false);
     });
 });

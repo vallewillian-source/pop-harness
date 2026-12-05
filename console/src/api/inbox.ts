@@ -48,8 +48,22 @@ export type ConversationRead = {
     updated_at: number;
 };
 
+export type DepartmentCount = {
+    department_id: string;
+    open: number;
+    unread: number;
+};
+
+export type DepartmentCounts = {
+    departments: DepartmentCount[];
+};
+
 export function conversationsPath(org: string): string {
     return `/admin/v1/orgs/${encodeURIComponent(org)}/conversations`;
+}
+
+export function departmentCountsPath(org: string): string {
+    return `${conversationsPath(org)}/department-counts`;
 }
 
 export function conversationPath(org: string, conversationId: string): string {
@@ -78,6 +92,11 @@ export async function listConversations(
     query: InboxQuery = {},
 ): Promise<InboxPage> {
     return request<InboxPage>(`${conversationsPath(org)}${queryString(query)}`);
+}
+
+export async function loadDepartmentCounts(org: string): Promise<DepartmentCount[]> {
+    const response = await request<DepartmentCounts>(departmentCountsPath(org));
+    return response.departments;
 }
 
 export async function markConversationRead(
