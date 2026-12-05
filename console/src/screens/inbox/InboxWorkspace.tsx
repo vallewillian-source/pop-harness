@@ -124,7 +124,9 @@ function IconPanelRight({ size = 16, ...rest }: SofaIconProps) {
  */
 export function InboxPanelToggle({ className }: { className?: string }) {
     const { translate: t } = useI18n();
-    const { open, togglePanel } = useInboxPanel();
+    const panel = useInboxPanelOptional();
+    if (panel === null) return null;
+    const { open, togglePanel } = panel;
     return (
         <SofaIconButton
             className={className}
@@ -216,9 +218,6 @@ export function InboxWorkspace() {
                         data-region="conversation"
                         aria-label={t("inbox.workspaceConversationRegion")}
                     >
-                        {selected && (
-                            <InboxPanelToggle className="poph-inbox-workspace__panel-toggle" />
-                        )}
                         <Outlet />
                     </section>
 

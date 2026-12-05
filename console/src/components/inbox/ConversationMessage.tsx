@@ -8,6 +8,7 @@ const IDENTITY: Record<MessageSide, "clients" | "agents" | "members"> = {
     in: "clients",
     agent: "agents",
     human: "members",
+    system: "members",
 };
 
 function IconPaperclip({ size = 13 }: { size?: number }) {
@@ -16,6 +17,13 @@ function IconPaperclip({ size = 13 }: { size?: number }) {
             <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
         </SofaIcon>
     );
+}
+
+function formatSize(bytes: number | null): string {
+    if (bytes === null || !Number.isFinite(bytes) || bytes <= 0) return "";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function Attachments({
@@ -38,6 +46,7 @@ function Attachments({
                         ? null
                         : attachmentPath(orgId, conversationId, attachment.id));
                 const name = attachment.name ?? t("conversation.attachmentName");
+                const size = formatSize(attachment.sizeBytes);
                 return (
                     <li className="poph-conv-msg__file" key={`${attachment.id}-${index}`}>
                         <span className="poph-conv-msg__file-icon">
@@ -48,14 +57,27 @@ function Attachments({
                                 {name} · {t("conversation.attachmentMissing")}
                             </span>
                         ) : (
-                            <a
-                                className="poph-conv-msg__file-link"
-                                href={url}
-                                target="_blank"
-                                rel="noreferrer"
-                            >
-                                {name}
-                            </a>
+                            <span className="poph-conv-msg__file-body">
+                                <a
+                                    className="poph-conv-msg__file-link"
+                                    href={url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    {name}
+                                </a>
+                                {size !== "" && (
+                                    <span className="poph-conv-msg__file-size">{size}</span>
+                                )}
+                                <a
+                                    className="poph-conv-msg__file-download"
+                                    href={url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    {t("conversation.downloadAttachment")}
+                                </a>
+                            </span>
                         )}
                     </li>
                 );
@@ -116,7 +138,9 @@ export function ConversationMessage({
             ? clientName
             : side === "agent"
               ? agentName
-              : actorName;
+              : side === "system"
+                ? ""
+                : actorName;
     const name = authorName(message, fallback);
     const attachments = parseAttachments(message.attachments);
     const text = message.text?.trim() ?? "";
@@ -135,6 +159,24 @@ export function ConversationMessage({
                     conversationId={conversationId}
                 />
             </article>
+        </li>
+    );
+}
+
+export type SystemEventProps = {
+    message: ConversationMessage;
+};
+
+export function SystemEvent({ message }: SystemEventProps) {
+    const text = message.text?.trim() ?? "";
+    if (text === "") return null;
+    return (
+        <li className="poph-conv-system" role="separator" data-message-id={message.id}>
+            <span className="poph-conv-system__line" aria-hidden="true" />
+            <span className="poph-conv-system__text">
+                {text} · {formatTime(message.created_at)}
+            </span>
+            <span className="poph-conv-system__line" aria-hidden="true" />
         </li>
     );
 }

@@ -69,6 +69,7 @@ export type SendMessageInput = {
     text: string;
     clientMessageId: string;
     attachmentIds?: string[];
+    ifMatch?: number;
 };
 
 export function messagesPath(org: string, conversationId: string): string {
@@ -113,6 +114,8 @@ export async function sendHumanMessage(
 ): Promise<SentMessage> {
     return request<SentMessage>(messagesPath(org, conversationId), {
         method: "POST",
+        headers:
+            input.ifMatch === undefined ? undefined : { "if-match": String(input.ifMatch) },
         body: JSON.stringify({
             text: input.text,
             client_message_id: input.clientMessageId,

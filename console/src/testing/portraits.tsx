@@ -310,6 +310,8 @@ export async function composerPortrait(): Promise<PortraitSample> {
                 actorName="Marina Souza"
                 sending={false}
                 error={null}
+                conflict={false}
+                onReload={() => undefined}
                 onSend={async () => true}
             />
         </AffordanceProvider>,
