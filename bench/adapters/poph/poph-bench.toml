@@ -1,0 +1,13 @@
+[server]
+address = "127.0.0.1"
+port = 18790
+
+[data]
+directory = "__DATA_DIR__"
+
+[llm]
+provider = "openai_compativel"
+url_base = "https://opencode.ai/inference/go/openai/v1"
+key_env = "BENCH_OPENCODE_KEY"
+model = "deepseek-v4.1-flash"
+temperature = 0

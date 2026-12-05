@@ -1,0 +1,47 @@
+[http_tools."__ORG_ID__".search_knowledge]
+url = "http://127.0.0.1:18777/tools/search_knowledge"
+method = "POST"
+authorization_env = "POPH_HTTP_TOOL_BENCH"
+description = "Answer a policy question from the fixed knowledge base of the store."
+parameters = { type = "object", properties = { query = { type = "string", description = "Question about exchange, warranty, delivery or support policy." } }, required = ["query"], additionalProperties = false }
+response_fields = { answer = "/answer", sources = "/sources" }
+
+[http_tools."__ORG_ID__".get_order]
+url = "http://127.0.0.1:18777/tools/get_order"
+method = "POST"
+authorization_env = "POPH_HTTP_TOOL_BENCH"
+description = "Return one order with its status, items, total and delivery date."
+parameters = { type = "object", properties = { order_id = { type = "string", description = "Order number, for example 4821." } }, required = ["order_id"], additionalProperties = false }
+response_fields = { order_number = "/order_id", order_status = "/status", order_total = "/total", order_delivered_at = "/delivered_at" }
+
+[http_tools."__ORG_ID__".start_exchange]
+url = "http://127.0.0.1:18777/tools/start_exchange"
+method = "POST"
+authorization_env = "POPH_HTTP_TOOL_BENCH"
+description = "Open an exchange request for a delivered order when the policy allows it."
+parameters = { type = "object", properties = { order_id = { type = "string", description = "Order number, for example 4821." }, reason = { type = "string", description = "Why the customer wants the exchange." } }, required = ["order_id", "reason"], additionalProperties = false }
+response_fields = { exchange_id = "/exchange_id", exchange_status = "/status" }
+
+[http_tools."__ORG_ID__".list_slots]
+url = "http://127.0.0.1:18777/tools/list_slots"
+method = "POST"
+authorization_env = "POPH_HTTP_TOOL_BENCH"
+description = "List the delivery slots available on one date."
+parameters = { type = "object", properties = { date = { type = "string", description = "Date in the format YYYY-MM-DD, from 2026-12-07 to 2026-12-11." } }, required = ["date"], additionalProperties = false }
+response_fields = { available_slots = "/slots" }
+
+[http_tools."__ORG_ID__".book_slot]
+url = "http://127.0.0.1:18777/tools/book_slot"
+method = "POST"
+authorization_env = "POPH_HTTP_TOOL_BENCH"
+description = "Book one delivery slot for a customer. Booking the same slot again returns the same booking."
+parameters = { type = "object", properties = { slot_id = { type = "string", description = "Slot identifier returned by list_slots." }, customer_id = { type = "string", description = "Customer identifier." } }, required = ["slot_id", "customer_id"], additionalProperties = false }
+response_fields = { booking_id = "/booking_id", booked_slot = "/slot_id", booked_time = "/time" }
+
+[http_tools."__ORG_ID__".transfer_to_department]
+url = "http://127.0.0.1:18777/tools/transfer_to_department"
+method = "POST"
+authorization_env = "POPH_HTTP_TOOL_BENCH"
+description = "Transfer the conversation to one of the store departments."
+parameters = { type = "object", properties = { department = { type = "string", description = "One of comercial, suporte, financeiro or logistica.", enum = ["comercial", "suporte", "financeiro", "logistica"] }, reason = { type = "string", description = "Why the conversation is being transferred." } }, required = ["department", "reason"], additionalProperties = false }
+response_fields = { transfer_id = "/transfer_id", transfer_department = "/department" }
