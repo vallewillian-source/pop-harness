@@ -168,8 +168,8 @@ bash scripts/check-english.sh
 bash scripts/contracts.sh compare
 ```
 
-- Full run log: `apps/pop-harness/assistant/logs/20261205-115724/run.log`
-- Raw results: `apps/pop-harness/assistant/logs/20261205-115724/results.md` and `results.json`
+- Full run log: `assistant/logs/20261205-115724/run.log` (this repository; `apps/pop-harness/assistant/logs/...` in the monorepo checkout)
+- Raw results: `assistant/logs/20261205-115724/results.md` and `results.json`
 - The log directory is git-ignored; the path stays in this report and in the PR.
 
 The `--check` mode validates the 20 scenarios and prints the bucket and screen summary without calling
