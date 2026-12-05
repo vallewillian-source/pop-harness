@@ -1011,7 +1011,6 @@
     .poph-app__assistant {
         position: fixed;
         z-index: 40;
-        top: var(--poph-topbar-height);
         right: 0;
         bottom: 0;
         width: min(480px, 100vw);

@@ -6,6 +6,80 @@
     height: var(--poph-topbar-height);
 }
 
+.poph-app__mobilebar {
+    display: none;
+}
+
+.poph-app__menu {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--poph-text-secondary);
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.poph-app__menu:hover {
+    background: var(--poph-surface-raised);
+    color: var(--poph-text-primary);
+}
+
+.poph-app__menu:focus-visible {
+    outline: 2px solid var(--poph-accent);
+    outline-offset: -2px;
+}
+
+.poph-app__mobilebar-org {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--poph-text-primary);
+    font-size: 13px;
+    font-weight: var(--poph-weight-semibold);
+    line-height: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+@media (min-width: 721px) and (max-width: 780px) {
+    .sofa-sidebar-rail.poph-navrail {
+        position: relative;
+        top: auto;
+        bottom: auto;
+        left: auto;
+        z-index: auto;
+        width: 72px;
+        transform: none;
+        transition: none;
+    }
+
+    .sofa-sidebar-rail.poph-navrail:not(.poph-navrail--collapsed) {
+        width: 240px;
+    }
+
+    .poph-app__body--nav-open .sofa-sidebar-rail.poph-navrail {
+        transform: none;
+    }
+}
+
+@media (max-width: 720px) {
+    .poph-app__mobilebar {
+        display: flex;
+        flex: none;
+        align-items: center;
+        height: 44px;
+        padding: 0 12px;
+        gap: 8px;
+        border-bottom: 1px solid var(--poph-line);
+        background: var(--poph-bg);
+    }
+}
+
 .poph-rail-shell {
     display: flex;
     flex: none;

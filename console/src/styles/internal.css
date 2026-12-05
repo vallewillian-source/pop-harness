@@ -5,7 +5,7 @@
     flex-direction: column;
     width: 100%;
     max-width: calc(var(--poph-content-width) + var(--poph-content-x) * 2);
-    height: calc(100dvh - var(--poph-topbar-height) - 36px);
+    height: calc(100dvh - 36px);
     min-height: 480px;
     margin: 0 auto;
     padding: 24px var(--poph-content-x) 0;
@@ -694,7 +694,7 @@
 @media (max-width: 960px) {
     .poph-internal {
         height: auto;
-        min-height: calc(100dvh - var(--poph-topbar-height) - 36px);
+        min-height: calc(100dvh - 36px);
     }
 
     .poph-internal-thread__back {

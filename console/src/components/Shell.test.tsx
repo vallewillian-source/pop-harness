@@ -1,13 +1,28 @@
 
-import { afterEach, describe, expect, it } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { setLocale } from "../i18n";
 import { SessionProvider } from "../session/Session";
 import { FakeServer, apiError } from "../testing/server";
 import { GuardChangesProvider } from "../components/GuardChanges";
 import { Shell } from "../components/Shell";
+import { Shell as ConsoleShell } from "./shell/Shell";
+import { THEME_STORAGE_KEY, ThemeProvider } from "../ui/theme";
+
+vi.mock("../hooks/useOrgEvents", () => ({
+    useOrgEvents: () => ({
+        events: [],
+        lastEventId: null,
+        unread: {},
+        unreadTotal: 0,
+        status: "idle",
+        error: null,
+        resetUnread: () => undefined,
+        seedUnread: () => undefined,
+    }),
+}));
 
 const KEY_SESSION = "poph-console.sessao";
 
@@ -62,9 +77,51 @@ function build(path: string) {
     );
 }
 
+const ORG = { id: "org_1", name: "Old Shop", slug: "old-shop", status: "active" };
+
+function prepareOrgServer() {
+    return new FakeServer()
+        .respond("GET", "/admin/v1/orgs/org_1/agents", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/conversations", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", "/admin/v1/orgs/org_1", { status: 200, body: ORG })
+        .respond("GET", "/healthz", { status: 200, body: HEALTH })
+        .install();
+}
+
+function ConsolePath() {
+    const { pathname } = useLocation();
+    return <span data-testid="console-path">{pathname}</span>;
+}
+
+function buildConsole(path: string) {
+    window.localStorage.setItem("poph-console.rail", "expanded");
+    return render(
+        <MemoryRouter initialEntries={[path]}>
+            <ThemeProvider>
+                <SessionProvider>
+                    <GuardChangesProvider>
+                        <ConsoleShell>
+                            <p>Screen content</p>
+                        </ConsoleShell>
+                        <ConsolePath />
+                    </GuardChangesProvider>
+                </SessionProvider>
+            </ThemeProvider>
+        </MemoryRouter>,
+    );
+}
+
 afterEach(() => {
     window.sessionStorage.removeItem(KEY_SESSION);
     window.localStorage.removeItem("poph-console.locale");
+    window.localStorage.removeItem("poph-console.rail");
+    window.localStorage.removeItem(THEME_STORAGE_KEY);
     setLocale("en-US");
 });
 
@@ -167,5 +224,98 @@ describe("Console shell (HR-61)", () => {
         ).toBeInTheDocument();
         expect(screen.getByText("Navigate between controls")).toBeInTheDocument();
         expect(screen.getByText("Space")).toBeInTheDocument();
+    });
+});
+
+describe("organisation shell without topbar (CS-03)", () => {
+    it("renders the panel first and no header", async () => {
+        prepareSession();
+        prepareOrgServer();
+        const { container } = buildConsole("/orgs/org_1/structure");
+
+        expect(container.querySelector(".poph-topbar-app")).toBeNull();
+        expect(screen.getByRole("navigation")).toBeInTheDocument();
+        expect(screen.getByText("Screen content")).toBeInTheDocument();
+        expect((await screen.findAllByText("Old Shop")).length).toBeGreaterThan(0);
+    });
+
+    it("focuses the panel search with Ctrl K and Enter navigates", async () => {
+        const user = userEvent.setup();
+        prepareSession();
+        prepareOrgServer();
+        buildConsole("/orgs/org_1/structure");
+
+        const field = screen.getByRole("combobox", {
+            name: "Search organizations, screens, and commands",
+        });
+        fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+        expect(field).toHaveFocus();
+
+        fireEvent.change(field, { target: { value: "products" } });
+        expect(await screen.findByRole("option", { name: "Catalog" })).toBeInTheDocument();
+        await user.keyboard("{Enter}");
+
+        await waitFor(() =>
+            expect(screen.getByTestId("console-path")).toHaveTextContent("/orgs/org_1/products"),
+        );
+    });
+
+    it("opens the drawer from the mobile bar and closes it with Esc", async () => {
+        const user = userEvent.setup();
+        prepareSession();
+        prepareOrgServer();
+        const { container } = buildConsole("/orgs/org_1/structure");
+
+        const trigger = screen.getByRole("button", { name: "Open navigation" });
+        await user.click(trigger);
+
+        expect(container.querySelector(".poph-app__body")).toHaveClass(
+            "poph-app__body--nav-open",
+        );
+        expect(screen.getByRole("button", { name: "Close navigation" })).toBeInTheDocument();
+
+        await user.keyboard("{Escape}");
+
+        expect(container.querySelector(".poph-app__body")).not.toHaveClass(
+            "poph-app__body--nav-open",
+        );
+        expect(trigger).toHaveFocus();
+    });
+
+    it("closes the drawer when the backdrop is clicked", async () => {
+        const user = userEvent.setup();
+        prepareSession();
+        prepareOrgServer();
+        const { container } = buildConsole("/orgs/org_1/structure");
+
+        await user.click(screen.getByRole("button", { name: "Open navigation" }));
+        await user.click(screen.getByRole("button", { name: "Close navigation" }));
+
+        expect(container.querySelector(".poph-app__body")).not.toHaveClass(
+            "poph-app__body--nav-open",
+        );
+    });
+
+    it("opens the account menu from the panel card, with the role line", async () => {
+        const user = userEvent.setup();
+        prepareSession();
+        prepareOrgServer();
+        buildConsole("/orgs/org_1/structure");
+
+        expect(screen.getByText("Global token")).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: "Account · Account menu" }));
+
+        expect(screen.getByRole("menuitem", { name: "Switch to Light" })).toBeInTheDocument();
+    });
+
+    it("keeps the global shell header without an empty search container", () => {
+        prepareSession();
+        new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
+        const { container } = buildConsole("/orgs");
+
+        expect(container.querySelector(".poph-topbar-app")).not.toBeNull();
+        expect(container.querySelector(".poph-topbar-app__search")).toBeNull();
+        expect(screen.getByText("Companies")).toBeInTheDocument();
     });
 });
