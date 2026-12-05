@@ -150,3 +150,48 @@
     font-size: 11px;
     white-space: nowrap;
 }
+
+.poph-gsearch--panel {
+    width: 216px;
+    height: 32px;
+    padding: 0 8px 0 10px;
+    gap: 7px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--poph-surface);
+}
+
+.poph-gsearch--panel:focus-within {
+    border-color: transparent;
+    box-shadow: 0 0 0 2px var(--poph-accent);
+}
+
+.poph-gsearch--panel .poph-gsearch__icon svg {
+    width: 15px;
+    height: 15px;
+}
+
+.poph-gsearch--panel .poph-gsearch__field {
+    font-size: 12.5px;
+}
+
+.poph-gsearch--panel .poph-gsearch__shortcut {
+    width: auto;
+    height: 18px;
+    padding: 0 5px;
+    border: 1px solid var(--poph-line);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--poph-text-muted);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 10px;
+    font-weight: var(--poph-weight-regular);
+}
+
+.poph-gsearch--panel .poph-gsearch__list,
+.poph-gsearch--panel .poph-gsearch__notice {
+    top: 36px;
+    left: -1px;
+    width: calc(100% + 2px);
+    max-width: calc(100vw - 24px);
+}

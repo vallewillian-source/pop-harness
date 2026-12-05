@@ -43,3 +43,43 @@ describe("shell navigation", () => {
         expect(isShellNavActive(DIAGNOSTICS, "/orgs/org_1/agents", "org_1")).toBe(false);
     });
 });
+
+describe("shell navigation panel groups", () => {
+    it("keeps the panel order and the management group", () => {
+        expect(SHELL_NAV.map((item) => item.id)).toEqual([
+            "home",
+            "inbox",
+            "assistants",
+            "knowledge",
+            "channels",
+            "catalog",
+            "team",
+            "company",
+            "help",
+            "assistant",
+        ]);
+        expect(SHELL_NAV.filter((item) => item.section === 2).map((item) => item.id)).toEqual([
+            "catalog",
+            "team",
+            "company",
+            "help",
+        ]);
+        expect(SHELL_NAV[SHELL_NAV.length - 1]?.toggle).toBe("assistant");
+    });
+
+    it("maps every page item to its menu seal", () => {
+        expect(SHELL_NAV.filter((item) => item.toggle === undefined).map((item) => item.seal)).toEqual([
+            "inicio",
+            "conversas",
+            "agentes",
+            "conhecimento",
+            "canais",
+            "catalogo",
+            "membros",
+            "empresa",
+            "ajuda",
+        ]);
+        expect(SHELL_NAV_ADVANCED[0]?.seal).toBe("diagnostico");
+        expect(SHELL_NAV.find((item) => item.id === "assistant")?.seal).toBeUndefined();
+    });
+});

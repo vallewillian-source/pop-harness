@@ -1,17 +1,39 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { GuardChangesProvider } from "../GuardChanges";
+import { ThemeProvider } from "../../ui/theme";
+import { ConsoleModeProvider } from "./mode";
 import { AppSidebarRail } from "./AppSidebarRail";
 import { UiConfigProvider } from "../../ui/UiConfigProvider";
 import { DEFAULT_UI_CONFIG, type UiConfig } from "../../ui/config";
 import type { HomeCounts } from "./homeData";
 
-vi.mock("./mode", () => ({
-    useConsoleMode: () => ({
-        mode: "essential",
-        advanced: false,
-        setMode: () => {},
-        toggleMode: () => {},
+type TestSession = {
+    scope: "org" | "global";
+    kind: "human" | "token";
+    role: "owner" | "admin" | "manager" | "operator" | "viewer" | "service" | null;
+    orgs: { id: string; name: string }[];
+    user: { display_name: string } | null;
+};
+
+const state = vi.hoisted(() => ({
+    session: {
+        scope: "org",
+        kind: "human",
+        role: "manager",
+        orgs: [{ id: "org_1", name: "Clinica Aurora" }],
+        user: { display_name: "Marina Souza" },
+    } as TestSession,
+    canAdmin: false,
+}));
+
+vi.mock("../../session/Session", () => ({
+    useSession: () => ({
+        session: state.session,
+        canAdmin: state.canAdmin,
+        signOut: () => undefined,
     }),
 }));
 
@@ -23,13 +45,21 @@ vi.mock("../health", () => ({
     }),
 }));
 
-vi.mock("../../session/Session", () => ({
-    useSession: () => ({ canAdmin: false }),
+vi.mock("./homeData", () => ({
+    useHomeData: () => ({ data: null, loading: false, error: null, updatedAt: null }),
+    homeReadiness: () => ({
+        activeAgents: 1,
+        aiConnected: true,
+        channelConnected: true,
+        testDone: true,
+        done: {},
+        pending: [],
+    }),
 }));
 
-const COUNTS: HomeCounts = { agents: 0, knowledge: 0, channels: 0 };
+const COUNTS: HomeCounts = { agents: 3, knowledge: 2, channels: 1 };
 
-function build(config: UiConfig, unreadCount = 0) {
+function build(config: UiConfig = DEFAULT_UI_CONFIG, unreadCount = 0, onToggleAssistant = () => undefined) {
     vi.stubGlobal(
         "fetch",
         vi.fn(
@@ -42,35 +72,137 @@ function build(config: UiConfig, unreadCount = 0) {
     );
     return render(
         <MemoryRouter initialEntries={["/orgs/org_1/inicio"]}>
-            <UiConfigProvider initialConfig={config}>
-                <AppSidebarRail
-                    orgId="org_1"
-                    counts={COUNTS}
-                    unreadCount={unreadCount}
-                    onOpenShortcuts={() => {}}
-                />
-            </UiConfigProvider>
+            <ThemeProvider>
+                <ConsoleModeProvider>
+                    <GuardChangesProvider>
+                        <UiConfigProvider initialConfig={config}>
+                            <AppSidebarRail
+                                orgId="org_1"
+                                counts={COUNTS}
+                                unreadCount={unreadCount}
+                                onOpenShortcuts={() => undefined}
+                                onToggleAssistant={onToggleAssistant}
+                            />
+                        </UiConfigProvider>
+                    </GuardChangesProvider>
+                </ConsoleModeProvider>
+            </ThemeProvider>
         </MemoryRouter>,
     );
 }
 
-afterEach(() => {
-    vi.unstubAllGlobals();
-    document.documentElement.removeAttribute("style");
-    document.title = "";
+function nav() {
+    return screen.getByRole("navigation", { name: "Console navigation" });
+}
+
+function labels() {
+    return Array.from(document.querySelectorAll(".poph-navrail__item .poph-navrail__text")).map(
+        (node) => node.textContent,
+    );
+}
+
+beforeEach(() => {
+    window.localStorage.clear();
+    window.localStorage.setItem("poph-console.rail", "expanded");
+    window.localStorage.setItem("poph-console.mode", "essential");
+    state.session = {
+        scope: "org",
+        kind: "human",
+        role: "manager",
+        orgs: [{ id: "org_1", name: "Clinica Aurora" }],
+        user: { display_name: "Marina Souza" },
+    };
+    state.canAdmin = false;
 });
 
-describe("AppSidebarRail external links", () => {
-    it("shows the inbox unread counter and highlights it", () => {
+afterEach(() => {
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+});
+
+describe("AppSidebarRail panel", () => {
+    it("renders the company header and the navigation groups in order", () => {
+        build();
+
+        expect(screen.getByText("Clinica Aurora")).toBeInTheDocument();
+        expect(screen.getByText("POP Harness")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Collapse panel" })).toBeInTheDocument();
+        expect(screen.getByText("MANAGEMENT")).toBeInTheDocument();
+        expect(labels()).toEqual([
+            "Home",
+            "Inbox",
+            "Assistants",
+            "Knowledge",
+            "Channels",
+            "Catalog",
+            "Team",
+            "Company",
+            "Help",
+            "POP Bot",
+        ]);
+    });
+
+    it("keeps the inbox counter in the amber tone when it is above zero", () => {
         build(DEFAULT_UI_CONFIG, 7);
 
         const inbox = screen.getByRole("link", { name: /^Inbox/ });
-        expect(inbox).toHaveAttribute("href", "/orgs/org_1/inbox");
         expect(inbox).toHaveTextContent("7");
         expect(inbox.querySelector(".poph-navrail__count--attention")).not.toBeNull();
     });
 
-    it("renders each configured link as an external anchor", () => {
+    it("marks the current route and leaves the assistant toggle without the active style", () => {
+        build();
+
+        const home = screen.getByRole("link", { name: "Home" });
+        expect(home).toHaveAttribute("aria-current", "page");
+        const assistant = screen.getByRole("button", { name: "POP Bot" });
+        expect(assistant).toHaveAttribute("aria-pressed", "false");
+        expect(assistant).not.toHaveAttribute("aria-current");
+    });
+
+    it("toggles the panel, persists the choice and keeps the labels in the DOM", async () => {
+        const user = userEvent.setup();
+        build();
+
+        await user.click(screen.getByRole("button", { name: "Collapse panel" }));
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("collapsed");
+        expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("title", "Home");
+        expect(screen.getByText("Knowledge")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Expand panel" })).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: "Expand panel" }));
+        expect(nav()).not.toHaveClass("poph-navrail--collapsed");
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("expanded");
+    });
+
+    it("starts expanded at 1441 and collapsed below it when nothing is stored", () => {
+        window.localStorage.removeItem("poph-console.rail");
+        vi.stubGlobal("matchMedia", () => ({ matches: true }));
+        const wide = build();
+        expect(nav()).not.toHaveClass("poph-navrail--collapsed");
+        wide.unmount();
+
+        window.localStorage.removeItem("poph-console.rail");
+        vi.stubGlobal("matchMedia", () => ({ matches: false }));
+        build();
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
+    });
+
+    it("shows diagnostics and the advanced group only for admins in advanced mode", () => {
+        window.localStorage.setItem("poph-console.mode", "advanced");
+        const first = build();
+        expect(screen.queryByRole("link", { name: "Diagnostics" })).not.toBeInTheDocument();
+        expect(screen.queryByText("ADVANCED")).not.toBeInTheDocument();
+        first.unmount();
+
+        state.canAdmin = true;
+        build();
+        expect(screen.getByRole("link", { name: "Diagnostics" })).toBeInTheDocument();
+        expect(screen.getByText("ADVANCED")).toBeInTheDocument();
+    });
+
+    it("renders the configured links after a divider as external anchors", () => {
         build({
             ...DEFAULT_UI_CONFIG,
             links: [
@@ -83,20 +215,78 @@ describe("AppSidebarRail external links", () => {
         expect(documentation).toHaveAttribute("href", "https://docs.example.com");
         expect(documentation).toHaveAttribute("target", "_blank");
         expect(documentation).toHaveAttribute("rel", "noopener noreferrer");
-
-        const status = screen.getByRole("link", { name: "Status" });
-        expect(status).toHaveAttribute("href", "https://status.example.com");
-        expect(status).toHaveAttribute("target", "_blank");
-        expect(status).toHaveAttribute("rel", "noopener noreferrer");
     });
 
-    it("keeps the rail unchanged when there are no links", () => {
-        build(DEFAULT_UI_CONFIG);
+    it("opens the organisation switcher when the session can switch", async () => {
+        state.session = {
+            ...state.session,
+            orgs: [
+                { id: "org_1", name: "Clinica Aurora" },
+                { id: "org_2", name: "Clinica Norte" },
+            ],
+        };
+        build();
 
-        expect(document.querySelectorAll(".poph-navrail__link")).toHaveLength(0);
-        expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute(
-            "href",
-            "/orgs/org_1/inicio",
+        const trigger = screen.getByRole("button", {
+            name: "Switch company: Clinica Aurora",
+        });
+        await userEvent.click(trigger);
+        expect(screen.getByRole("menuitem", { name: "Clinica Norte" })).toBeInTheDocument();
+        expect(screen.queryByRole("menuitem", { name: "All companies" })).not.toBeInTheDocument();
+    });
+
+    it("lists all companies for a global session and stays static with a single organisation", () => {
+        state.session = { ...state.session, scope: "global", kind: "token", user: null };
+        const global = build();
+        fireEvent.click(screen.getByRole("button", { name: "Switch company: Clinica Aurora" }));
+        expect(screen.getByRole("menuitem", { name: "All companies" })).toBeInTheDocument();
+        expect(screen.getByText("Global token")).toBeInTheDocument();
+        global.unmount();
+
+        state.session = { ...state.session, scope: "org" };
+        build();
+        expect(
+            screen.queryByRole("button", { name: "Switch company: Clinica Aurora" }),
+        ).not.toBeInTheDocument();
+        expect(screen.getByText("Clinica Aurora")).toBeInTheDocument();
+    });
+
+    it("shows the account card with the session name and role", () => {
+        build();
+
+        expect(
+            screen.getByRole("button", { name: "Marina Souza · Account menu" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText("Marina Souza")).toBeInTheDocument();
+        expect(screen.getByText("Manager")).toBeInTheDocument();
+    });
+
+    it("exposes the panel search and focuses it with Ctrl K", () => {
+        build();
+
+        const field = screen.getByRole("combobox");
+        expect(field).toHaveAttribute("placeholder", "Search the Console…");
+        fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+        expect(field).toHaveFocus();
+    });
+
+    it("expands from the collapsed search button and focuses the field", async () => {
+        build();
+        const user = userEvent.setup();
+        await user.click(screen.getByRole("button", { name: "Collapse panel" }));
+
+        await user.click(
+            screen.getByRole("button", { name: "Search organizations, screens, and commands" }),
         );
+        expect(nav()).not.toHaveClass("poph-navrail--collapsed");
+        expect(await screen.findByRole("combobox")).toHaveFocus();
+    });
+
+    it("calls the assistant toggle without changing the page", async () => {
+        const onToggle = vi.fn();
+        build(DEFAULT_UI_CONFIG, 0, onToggle);
+
+        await userEvent.click(screen.getByRole("button", { name: "POP Bot" }));
+        expect(onToggle).toHaveBeenCalledTimes(1);
     });
 });
