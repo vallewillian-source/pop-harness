@@ -170,11 +170,11 @@
 
 .poph-lang__btn[aria-pressed="true"] {
     background: var(--pop-surface-raised);
-    color: var(--pop-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-lang__btn:focus-visible {
-    outline: 2px solid var(--pop-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 1px;
 }
 

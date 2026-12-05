@@ -54,7 +54,7 @@
 }
 
 .poph-navrail__company:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: -2px;
 }
 
@@ -158,7 +158,7 @@
 }
 
 .poph-navrail__brand-button:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: -2px;
 }
 
@@ -184,7 +184,7 @@
 }
 
 .poph-navrail__search-button:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: -2px;
 }
 
@@ -231,12 +231,12 @@
 .poph-navrail__item--active,
 .poph-navrail__item--active:hover {
     background: var(--pop-surface-glass);
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
     font-weight: var(--poph-weight-semibold);
 }
 
 .poph-navrail__item:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: -2px;
 }
 
@@ -497,7 +497,7 @@
 }
 
 .poph-rail-account:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: -2px;
 }
 

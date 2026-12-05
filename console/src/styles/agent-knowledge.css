@@ -163,7 +163,7 @@
 }
 
 .poph-knw__group:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
 }
 
@@ -426,17 +426,17 @@
 }
 
 .poph-knw__dropzone:focus-visible {
-    outline: 2px solid var(--poph-accent);
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
 }
 
 .poph-knw__dropzone--over {
-    border-color: var(--poph-accent);
+    border-color: var(--poph-accent-ink);
     background: var(--poph-surface-raised);
 }
 
 .poph-knw__upload-icon {
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-knw__dropzone-title {
@@ -514,7 +514,7 @@
 
 .poph-knw__upload-state {
     flex: none;
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
     font-size: 12px;
     line-height: 16px;
 }

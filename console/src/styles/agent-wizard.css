@@ -274,7 +274,7 @@
     padding: 0;
     border: 0;
     background: transparent;
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
     font-family: inherit;
     font-size: 12px;
     font-weight: var(--poph-weight-semibold);
@@ -410,7 +410,7 @@
 }
 
 .poph-wz-tpl--selected .poph-wz-tpl__name {
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-wz-tpl__hint {
@@ -463,7 +463,7 @@
 }
 
 .poph-wz-tone__chip--selected {
-    border-color: var(--poph-accent);
+    border-color: var(--poph-accent-ink);
     font-weight: var(--poph-weight-semibold);
 }
 
@@ -534,7 +534,7 @@
 }
 
 .poph-wz .sofa-check__input:checked {
-    border-color: var(--poph-accent);
+    border-color: var(--poph-accent-ink);
     background: var(--poph-accent);
 }
 

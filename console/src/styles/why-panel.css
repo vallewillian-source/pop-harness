@@ -129,7 +129,7 @@
 }
 
 .poph-why__call--refused {
-    border-left-color: var(--pop-accent);
+    border-left-color: var(--poph-accent-ink);
 }
 
 .poph-why__reason {

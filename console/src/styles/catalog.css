@@ -374,7 +374,7 @@
 
 .poph-cat-card__price {
     margin: 7px 0 11px;
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
     font-size: 12.5px;
     line-height: 17px;
 }
@@ -450,7 +450,7 @@
     margin-bottom: 4px;
     border-radius: 12px;
     background: var(--pop-accent-soft);
-    color: var(--poph-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-cat-state .sofa-state__title {

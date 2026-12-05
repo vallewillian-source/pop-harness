@@ -92,7 +92,7 @@
 }
 
 .poph-matrix__indicator-value--alert {
-    color: var(--pop-accent);
+    color: var(--poph-accent-ink);
 }
 
 .poph-matrix__indicator-value--error {
