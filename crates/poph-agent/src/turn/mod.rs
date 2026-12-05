@@ -1,3 +1,4 @@
+pub mod assistant_tools;
 pub mod client_tools;
 mod console;
 mod department;
@@ -47,6 +48,9 @@ use crate::products::{FoundProduct, ProductParameters, ProductSearcher};
 use crate::providers::{Providers, ResolvedProvider};
 use crate::summary::{self, Resumidor, SummaryOptions};
 
+pub use assistant_tools::{
+    Caller as AssistantCaller, ToolError as AssistantQueryError, run as assistant_query,
+};
 pub use client_tools::{
     Action as ClientAction, ClientError, Outcome as UiOutcome, PendingCall, UiResult,
     apply_ui_result, begin_turn, is_client_tool,
@@ -160,6 +164,7 @@ pub struct TurnInput {
     pub cancellation: Cancellation,
     pub delivery: TurnDelivery,
     pub adapter_turn: Option<TurnId>,
+    pub caller: Option<assistant_tools::Caller>,
 }
 
 impl TurnInput {
@@ -171,7 +176,13 @@ impl TurnInput {
             cancellation: Cancellation::new(),
             delivery: TurnDelivery::Outbox,
             adapter_turn: None,
+            caller: None,
         }
+    }
+
+    pub fn with_caller(mut self, caller: assistant_tools::Caller) -> Self {
+        self.caller = Some(caller);
+        self
     }
 
     pub fn without_outbox(mut self) -> Self {
@@ -1326,6 +1337,7 @@ impl TurnEngine {
             observer,
             started_at,
             &mut guard_trace,
+            input.caller.as_ref(),
         );
         let (mut reply, final_conversation) =
             match tokio::time::timeout(self.options.turn_timeout, run_model_loop).await {
@@ -1494,6 +1506,7 @@ impl TurnEngine {
         observer: &mut dyn TurnObserver,
         started_at: Instant,
         trace: &mut GuardTrace,
+        caller: Option<&assistant_tools::Caller>,
     ) -> Result<(ModelReply, Vec<Message>), LlmError> {
         let max_rounds = hot_agent.agent.max_tool_rounds.max(1);
         let max_per_message = hot_agent.agent.max_tools_per_message.max(1);
@@ -1656,6 +1669,9 @@ impl TurnEngine {
                         .await;
                     client_cancelled = cancelled;
                     outcome
+                } else if assistant_tools::is_query(&call.name) {
+                    self.execute_assistant_query(target, caller, channel, &call.arguments)
+                        .await
                 } else if let Some(tool) = http_tool
                     && round < max_rounds
                     && hot_agent.tool_enabled(&call.name)
@@ -2569,6 +2585,31 @@ impl TurnEngine {
             ToolOutcome::Executed(text)
         };
         (outcome, cancelled)
+    }
+
+    async fn execute_assistant_query(
+        &self,
+        target: TurnTarget,
+        caller: Option<&assistant_tools::Caller>,
+        channel: &str,
+        arguments: &serde_json::Value,
+    ) -> ToolOutcome {
+        if channel != client_tools::CHANNEL_ASSISTANT {
+            return ToolOutcome::rejected(
+                REASON_NOT_ENABLED,
+                "error: the `query` tool is only available in an assistant conversation".to_owned(),
+            );
+        }
+        let caller = assistant_tools::caller_for_turn(
+            self.store.as_ref(),
+            target.org,
+            target.conversation,
+            caller,
+        );
+        match assistant_tools::run(self.store.as_ref(), target.org, &caller, arguments) {
+            Ok(text) => ToolOutcome::Executed(text),
+            Err(error) => ToolOutcome::rejected(error.reason, format!("error: {error}")),
+        }
     }
 
     async fn execute_tool(

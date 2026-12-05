@@ -49,6 +49,7 @@ const TOOLS: &[&str] = &[
 const NON_TENANT: &[(&str, &str)] = &[
     ("get", "/healthz"),
     ("get", "/metrics"),
+    ("get", "/admin/v1/ui-config"),
     ("post", "/admin/v1/cluster/reload"),
 ];
 
@@ -1820,6 +1821,7 @@ fn missing_case_fails_coverage() {
             },
             "/healthz": {"get": {}},
             "/metrics": {"get": {}},
+            "/admin/v1/ui-config": {"get": {}},
             "/admin/v1/cluster/reload": {"post": {}}
         }
     });

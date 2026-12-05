@@ -700,6 +700,7 @@ async fn capture_contracts() {
 
     for (name, path) in [
         ("healthz", "/healthz".to_owned()),
+        ("ui-config", "/admin/v1/ui-config".to_owned()),
         ("orgs", "/admin/v1/orgs".to_owned()),
         ("orgs-id", base.clone()),
         ("agents", format!("{base}/agents")),

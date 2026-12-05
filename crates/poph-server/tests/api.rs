@@ -1241,6 +1241,7 @@ async fn openapi_is_valid_and_covers_every_route() {
         ),
         ("/healthz", "get"),
         ("/metrics", "get"),
+        ("/admin/v1/ui-config", "get"),
     ];
     for (path, method) in expected {
         let operation = &document["paths"][path][method];
@@ -1639,7 +1640,7 @@ async fn write_audit_identifies_actor_and_redacts_secrets() {
         && r.actor_id.as_deref() == Some("global:teste")));
 }
 
-const INBOX_ROUTES_AWAITING_DOCS: &[(&str, &str)] = &[
+const ROUTES_AWAITING_DOCS: &[(&str, &str)] = &[
     (
         "get",
         "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}",
@@ -1702,6 +1703,7 @@ const INBOX_ROUTES_AWAITING_DOCS: &[(&str, &str)] = &[
         "delete",
         "/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}",
     ),
+    ("get", "/admin/v1/ui-config"),
 ];
 
 #[tokio::test]
@@ -4931,7 +4933,7 @@ async fn api_docs_cover_all_published_routes() {
             }
         }
     }
-    for (method, route) in INBOX_ROUTES_AWAITING_DOCS {
+    for (method, route) in ROUTES_AWAITING_DOCS {
         published.remove(&((*method).to_owned(), (*route).to_owned()));
     }
     assert_eq!(

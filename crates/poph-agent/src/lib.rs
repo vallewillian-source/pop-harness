@@ -43,6 +43,7 @@ pub use queue_integration::{
     command_item, idempotency_key,
 };
 pub use summary::{Summary, SummaryOptions};
+pub use turn::{AssistantCaller, AssistantQueryError, assistant_query};
 pub use turn::{
     ClientAction, ClientError, InternalTool, NoTools, NoopObserver, Pause, PauseReal, ToolContext,
     ToolRegistry, TransportConsole, TurnEngine, TurnEvent, TurnInput, TurnObserver, TurnOptions,

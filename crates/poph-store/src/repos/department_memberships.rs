@@ -12,6 +12,8 @@ pub struct DepartmentMembers {
     pub actor_ids: Vec<String>,
 }
 
+pub type MemberEntry = (DepartmentId, String, String);
+
 pub struct DepartmentMemberships<'a>(pub(crate) &'a Store);
 
 impl DepartmentMemberships<'_> {
@@ -70,6 +72,50 @@ impl DepartmentMemberships<'_> {
                 });
             }
             Ok(groups)
+        })
+    }
+
+    pub fn list_query(
+        &self,
+        org: OrgId,
+        search: Option<&str>,
+        limit: u32,
+    ) -> TransitionOutcome<(Vec<MemberEntry>, u64)> {
+        let text_org = org.to_string();
+        let search = search.map(|text| text.trim().to_lowercase());
+        let limit = i64::from(limit.clamp(1, 20));
+        let condition = "m.org_id = ?1
+            AND (?2 IS NULL OR instr(lower(d.name), ?2) > 0
+                 OR instr(lower(m.actor_id), ?2) > 0)";
+        let count_sql = format!(
+            "SELECT COUNT(*) FROM department_memberships m
+               JOIN departments d ON d.org_id = m.org_id AND d.id = m.department_id
+              WHERE {condition}"
+        );
+        let list_sql = format!(
+            "SELECT m.department_id, d.name, m.actor_id
+               FROM department_memberships m
+               JOIN departments d ON d.org_id = m.org_id AND d.id = m.department_id
+              WHERE {condition}
+              ORDER BY m.actor_id, m.department_id LIMIT ?3"
+        );
+        self.0.read(move |conn| {
+            let total: i64 = conn
+                .query_row(&count_sql, params![text_org, search], |row| row.get(0))
+                .map_err(StoreError::from)?;
+            let mut statement = conn.prepare(&list_sql)?;
+            let rows = statement.query_map(params![text_org, search, limit], |row| {
+                Ok((
+                    column_id::<DepartmentId>(row, 0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?;
+            let mut entries = Vec::new();
+            for entry in rows {
+                entries.push(entry?);
+            }
+            Ok((entries, u64::try_from(total).unwrap_or(0)))
         })
     }
 

@@ -123,6 +123,42 @@ impl Products<'_> {
         self.list_with(org, page, true)
     }
 
+    pub fn list_query(
+        &self,
+        org: OrgId,
+        search: Option<&str>,
+        status: Option<Status>,
+        limit: u32,
+    ) -> TransitionOutcome<(Vec<Product>, u64)> {
+        let text_org = org.to_string();
+        let status = status.unwrap_or(Status::Active).as_text().to_owned();
+        let search = search.map(|text| text.trim().to_lowercase());
+        let limit = i64::from(limit.clamp(1, 20));
+        let conditions = "org_id = ?1
+            AND status = ?2
+            AND (?3 IS NULL OR instr(lower(name), ?3) > 0
+                 OR instr(lower(COALESCE(description, '')), ?3) > 0
+                 OR instr(lower(slug), ?3) > 0)";
+        let count_sql = format!("SELECT COUNT(*) FROM products WHERE {conditions}");
+        let list_sql =
+            format!("SELECT {COLUMNS} FROM products WHERE {conditions} ORDER BY name, id LIMIT ?4");
+        self.0.read(move |conn| {
+            let total: i64 = conn
+                .query_row(&count_sql, params![text_org, status, search], |row| {
+                    row.get(0)
+                })
+                .map_err(StoreError::from)?;
+            let mut statement = conn.prepare(&list_sql)?;
+            let rows =
+                statement.query_map(params![text_org, status, search, limit], product_row)?;
+            let mut products = Vec::new();
+            for product in rows {
+                products.push(product?);
+            }
+            Ok((products, u64::try_from(total).unwrap_or(0)))
+        })
+    }
+
     fn list_with(
         &self,
         org: OrgId,

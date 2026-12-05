@@ -34,6 +34,7 @@ mod site_chat;
 mod sla_analytics;
 pub mod test_chat;
 mod tokens;
+mod ui_config;
 mod usage;
 mod whatsapp;
 
@@ -388,6 +389,7 @@ pub fn router(state: ServerState) -> Router {
         )
         .route("/openapi.json", get(health::openapi))
         .route("/admin/v1/openapi.json", get(health::openapi))
+        .route("/admin/v1/ui-config", get(ui_config::show))
         .fallback(console_page_or_404)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state.clone())
@@ -582,6 +584,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         usage::tokens,
         health::healthz,
         health::metrics,
+        ui_config::show,
     ),
     components(schemas(
         integrations::Data,
@@ -636,6 +639,9 @@ pub fn document() -> utoipa::openapi::OpenApi {
         matrix::SpaceDisabledJson,
         health::HealthJson,
         health::MetricsJson,
+        ui_config::UiConfigJson,
+        ui_config::UiHelpJson,
+        ui_config::UiLinkJson,
         sla_analytics::SlaReportJson, sla_analytics::AgeBucket, sla_analytics::StaleItem,
         conversation_analytics::ConversationReportJson, conversation_analytics::SummaryJson, conversation_analytics::DayJson, conversation_analytics::AgentJson, conversation_analytics::ChannelJson,
         analytics::OperationalSummaryJson,
