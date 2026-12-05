@@ -44,6 +44,7 @@ DEFAULT_RELAY_PORT = 18791
 DEFAULT_DATA_DIR = Path.home() / ".cache" / "poph-bench"
 DEFAULT_POPH = Path.home() / ".cache" / "poph-local-stack" / "poph"
 KEY_FILE = Path.home() / ".secrets" / "opencode-go-bench"
+TYPESAFE_KEY_FILE = Path.home() / ".secrets" / "typesafe-api-key"
 
 ORG_SLUG = "bench-harness"
 ORG_NAME = "Bench Harness"
@@ -74,6 +75,11 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="harness port")
     parser.add_argument("--mock-port", type=int, default=DEFAULT_MOCK_PORT, help="mock API port")
     parser.add_argument("--relay-port", type=int, default=DEFAULT_RELAY_PORT, help="relay port")
+    parser.add_argument(
+        "--no-jev",
+        action="store_true",
+        help="run without the Jev even when the key file or the environment has a key",
+    )
     parser.add_argument("--poph", default=os.environ.get("POPH_BIN", str(DEFAULT_POPH)))
     arguments = parser.parse_args(argv)
     if arguments.harness != HARNESS:
@@ -99,8 +105,14 @@ def main(argv=None):
             )
     else:
         print(
-            "run_case: jev=off (TYPESAFE_API_KEY is not set); "
+            f"run_case: jev=off ({result['jev_reason']}); "
             f"turns.jsonl records jev={export_turns.JEV_UNAVAILABLE}"
+        )
+    for call in result["jev_calls"]:
+        print(
+            f"run_case: jev_call turn={call['turn']} calls={call['calls']} "
+            f"questions={call['questions']} ms={call['ms']} "
+            f"tokens={call['tokens']} decisions={call['decisions']}"
         )
     return 0
 
@@ -113,8 +125,16 @@ def run(arguments):
     if not binary.is_file():
         raise RunError(f"harness binary not found: {binary}")
     key = read_key()
-    typesafe_key = os.environ.get(TYPESAFE_ENV, "").strip()
-    jev_available = bool(typesafe_key)
+    typesafe_key = read_typesafe_key()
+    if arguments.no_jev:
+        jev_available = False
+        jev_reason = "--no-jev"
+    elif typesafe_key:
+        jev_available = True
+        jev_reason = ""
+    else:
+        jev_available = False
+        jev_reason = f"{TYPESAFE_ENV} is not set and {TYPESAFE_KEY_FILE.name} is missing"
     case = load_case(arguments.case)
     instance = provision(
         binary, data_dir, arguments.port, arguments.mock_port
@@ -136,7 +156,7 @@ def run(arguments):
             instance["config"],
             data_dir,
             key,
-            typesafe_key,
+            typesafe_key if jev_available else "",
             arguments.port,
             arguments.relay_port,
         )
@@ -165,6 +185,7 @@ def run(arguments):
         tool_calls = [
             call for record in turns for call in record["tool_calls"]
         ]
+        jev_calls = read_jev_calls(Path(arguments.out) / "jev_calls.jsonl")
         return {
             "case_id": case["id"],
             "out": Path(arguments.out),
@@ -173,7 +194,9 @@ def run(arguments):
             "tool_calls": tool_calls,
             "turn_id": turn,
             "jev_available": jev_available,
+            "jev_reason": jev_reason,
             "jev_decisions": any(record["jev"] for record in turns),
+            "jev_calls": jev_calls,
         }
     finally:
         for process in reversed(started):
@@ -194,6 +217,31 @@ def read_key():
     if not value:
         raise RunError("provider key file is empty")
     return value
+
+
+def read_typesafe_key():
+    value = os.environ.get(TYPESAFE_ENV, "").strip()
+    if value:
+        return value
+    if not TYPESAFE_KEY_FILE.is_file():
+        return ""
+    return TYPESAFE_KEY_FILE.read_text(encoding="utf-8").strip()
+
+
+def read_jev_calls(path):
+    if not path.is_file():
+        return []
+    records = []
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    return records
 
 
 def load_case(case_id):

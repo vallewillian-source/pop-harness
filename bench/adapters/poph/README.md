@@ -23,20 +23,20 @@ outside its own data directory.
 
 Requirements: Python 3 (standard library only), the compiled `poph` binary,
 the model key file and this repository checked out with `bench/`. The Jev key
-comes from `TYPESAFE_API_KEY` in the environment and is optional; without it
-the run is recorded as a run without Jev.
+comes from `TYPESAFE_API_KEY` in the environment or from
+`~/.secrets/typesafe-api-key`; it is optional, and without it the run is
+recorded as a run without Jev.
 
 ```bash
 export BENCH_OPENCODE_KEY="$(cat ~/.secrets/opencode-go-bench)"
-export TYPESAFE_API_KEY="..."   # optional, turns the Jev on
 python3 bench/adapters/poph/run_case.py --case faq-001 --harness pop-harness --out /tmp/bench-06
 ```
 
-Run the same case without the Jev key to record the missing-key state:
+Run the same case with the Jev forced off, as the baseline without Jev:
 
 ```bash
-env -u TYPESAFE_API_KEY python3 bench/adapters/poph/run_case.py \
-  --case faq-001 --harness pop-harness --out /tmp/bench-06-no-jev
+python3 bench/adapters/poph/run_case.py --case faq-001 --harness pop-harness \
+  --out /tmp/bench-06-no-jev --no-jev
 ```
 
 `run_case.py` starts everything it needs. It is safe to run it again: it creates
@@ -147,10 +147,12 @@ g9 = true
 ```
 
 The ship gates are G3, G5 and G8; G9 follows the flow configuration in the
-harness documentation. The Jev key comes only from `TYPESAFE_API_KEY` and only
-enters the `Authorization` header. `run_case.py` reads that variable and passes
-it to the harness process; it never writes the value to a file, a log, the
-output or the repository.
+harness documentation. The Jev key comes from `TYPESAFE_API_KEY` in the
+environment or from `~/.secrets/typesafe-api-key`, and it only enters the
+`Authorization` header. `run_case.py` reads it and passes it only to the
+harness process environment; it never writes the value to a file, a log, the
+output or the repository. `--no-jev` forces the Jev off even when the key is
+present, for the baseline without Jev.
 
 G3 is only applicable when the agent has a knowledge base or a product
 catalogue. With the six contract tools and no catalogue, the adapter installs
@@ -159,10 +161,11 @@ the knowledge base capability exists and G3 asks its question. Without the
 model the command warns that G3 is not applicable and the Jev may record no
 decision.
 
-When `TYPESAFE_API_KEY` is absent, the command is explicit about it:
+When `TYPESAFE_API_KEY` is absent and the key file does not exist, or when
+`--no-jev` is passed, the command is explicit about it:
 
 ```text
-run_case: jev=off (TYPESAFE_API_KEY is not set); turns.jsonl records jev={'gate': 'unavailable', 'decision': 'missing_typesafe_key'}
+run_case: jev=off (TYPESAFE_API_KEY is not set and typesafe-api-key is missing); turns.jsonl records jev={'gate': 'unavailable', 'decision': 'missing_typesafe_key'}
 ```
 
 Every exported turn then carries that marker in `jev` instead of `null`, so a
@@ -208,9 +211,10 @@ provider, not from an omitted setting in the record.
 
 ## Records
 
-`turns.jsonl` has one object per completed assistant turn and
-`conversations.jsonl` has one object per conversation. Both join on
-`(case_id, harness, run)`.
+`turns.jsonl` has one object per completed assistant turn,
+`conversations.jsonl` has one object per conversation and `jev_calls.jsonl`
+has one object per turn with the Jev call metrics. The first two join on
+`(case_id, harness, run)`; the sidecar joins on `(case_id, harness, run, turn)`.
 
 Values come from the stored turn through `bench/measure/poph_reader.py`:
 
@@ -252,6 +256,17 @@ with the tool name, the arguments, the idempotency key and the instant).
 arguments the mock API received, matching the adapter turn id in the
 idempotency key. Without the log the placeholder from the reader stays in the
 record.
+
+### Jev call metrics
+
+`jev_calls.jsonl` is a sidecar with one line per turn, because the fixed
+BENCH-02 `jev` field only carries the gate and the decision. The sidecar joins
+on `(case_id, harness, run, turn)` and carries `calls` (the Jev requests made
+in the turn), `questions`, `cached`, `ms`, `tokens`, `input_tokens`,
+`output_tokens`, `decisions` and `failure`, read from the stored Jev record.
+A turn that ran without the Jev has `calls` and `questions` at `0`, `ms` at
+`null` and no decisions, so the report can count the Jev decisions and the
+model calls they avoided without guessing.
 
 `text` is the assistant message stored for the same `turn_id`. The export
 refuses a completed turn without a reply and a record that does not validate,
