@@ -329,9 +329,10 @@
 
 .poph-inbox-skeleton__row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 10px;
     padding: 10px 12px;
+    overflow: hidden;
     border: 1px solid var(--poph-line);
     border-radius: 10px;
     background: var(--poph-surface);
@@ -343,6 +344,58 @@
     flex-direction: column;
     gap: 6px;
     min-width: 0;
+}
+
+.poph-inbox-feed {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    margin: 0 0 8px;
+}
+
+.poph-inbox-feed.sofa-banner {
+    flex-wrap: wrap;
+}
+
+.poph-inbox-feed .sofa-banner__action {
+    flex: 0 0 100%;
+    justify-content: flex-end;
+}
+
+.poph-inbox-state {
+    border: 1px solid var(--poph-line);
+    border-radius: 12px;
+    background: var(--poph-surface);
+}
+
+.poph-inbox-body > .sofa-state {
+    border: 1px solid var(--poph-line);
+    border-radius: 12px;
+    background: var(--poph-surface);
+}
+
+.poph-conv-skeleton__header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.poph-conv-skeleton__header-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.poph-conv-skeleton__block {
+    display: flex;
+}
+
+.poph-conv-skeleton__block--left {
+    justify-content: flex-start;
+}
+
+.poph-conv-skeleton__block--right {
+    justify-content: flex-end;
 }
 
 .poph-inbox--placeholder .poph-inbox-body {

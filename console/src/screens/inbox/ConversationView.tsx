@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { SofaButton, SofaConfirmDialog, SofaSkeleton } from "@sofacoding/sofa-ui";
+import { SofaConfirmDialog } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import {
     assignConversation,
@@ -25,7 +25,12 @@ import { ConversationControlStrip } from "../../components/inbox/ConversationCon
 import { ConversationHeader } from "../../components/inbox/ConversationHeader";
 import { ConversationTimeline } from "../../components/inbox/ConversationTimeline";
 import { InboxRightPanel } from "../../components/inbox/InboxRightPanel";
-import { InboxDenied } from "../../components/inbox/InboxStates";
+import {
+    ConversationSkeleton,
+    InboxDenied,
+    InboxError,
+    InboxFeedBanner,
+} from "../../components/inbox/InboxStates";
 import {
     channelKey,
     conversationName,
@@ -125,7 +130,7 @@ export function ConversationView() {
         };
     }, [orgId, conversation]);
 
-    useOrgEvents(orgId, {
+    const feed = useOrgEvents(orgId, {
         actorId: actorId,
         loadUnread: false,
         onEvent: (event) => {
@@ -247,16 +252,8 @@ export function ConversationView() {
     if (detail.loading && conversation === null) {
         return (
             <section className="poph-inbox poph-conv">
-                <div
-                    className="poph-conv-skeleton"
-                    aria-busy="true"
-                    aria-label={t("conversation.loadingHistory")}
-                >
-                    <SofaSkeleton width={240} height={22} />
-                    <SofaSkeleton width="100%" height={56} radius="12px" />
-                    <SofaSkeleton width="70%" height={64} radius="12px" />
-                    <SofaSkeleton width="58%" height={48} radius="12px" />
-                </div>
+                <InboxFeedBanner status={feed.status} onReconnect={feed.reconnect} />
+                <ConversationSkeleton />
             </section>
         );
     }
@@ -264,19 +261,18 @@ export function ConversationView() {
     if (conversation === null) {
         return (
             <section className="poph-inbox poph-conv">
-                {detail.error instanceof ApiError && detail.error.status === 403 ? (
-                    <InboxDenied onBack={goBack} />
-                ) : (
-                    <div className="poph-conv-skeleton">
-                        <p className="poph-conv-empty">{t("inbox.errorDescription")}</p>
-                        <SofaButton variant="secondary" size="sm" onClick={detail.reload}>
-                            {t("inbox.retry")}
-                        </SofaButton>
-                        <SofaButton variant="subtle" size="sm" onClick={goBack}>
-                            {t("inbox.deniedAction")}
-                        </SofaButton>
-                    </div>
-                )}
+                <InboxFeedBanner status={feed.status} onReconnect={feed.reconnect} />
+                <div className="poph-inbox-state">
+                    {detail.error instanceof ApiError && detail.error.status === 403 ? (
+                        <InboxDenied onBack={goBack} />
+                    ) : (
+                        <InboxError
+                            error={detail.error}
+                            onRetry={detail.reload}
+                            onBack={() => navigate(`/orgs/${encodeURIComponent(orgId)}/inicio`)}
+                        />
+                    )}
+                </div>
             </section>
         );
     }
@@ -284,6 +280,7 @@ export function ConversationView() {
     return (
         <div className="poph-conv-layout">
             <section className="poph-inbox poph-conv">
+            <InboxFeedBanner status={feed.status} onReconnect={feed.reconnect} />
             <ConversationHeader
                 conversation={conversation}
                 channelLabel={channelLabel}

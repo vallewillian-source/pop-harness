@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useMatch, useNavigate, useParams } from "react-router-dom";
 import {
     SofaButton,
     SofaCountChip,
@@ -10,6 +10,7 @@ import {
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import { useAffordance } from "../../assistant";
+import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { InboxConversationRow } from "../../components/inbox/InboxConversationRow";
@@ -17,6 +18,7 @@ import {
     InboxDenied,
     InboxEmpty,
     InboxError,
+    InboxFeedBanner,
     InboxListSkeleton,
 } from "../../components/inbox/InboxStates";
 import {
@@ -39,6 +41,11 @@ export function InboxList() {
     const departments = useInboxDepartments(orgId);
     const [filters, setFilters] = useState<InboxFilters>(EMPTY_INBOX_FILTERS);
     const list = useInboxConversations(orgId, filters);
+    const index = useMatch("/orgs/:orgId/inbox");
+    const feed = useOrgEvents(index === null ? null : orgId, {
+        actorId: session?.user?.id ?? null,
+        loadUnread: false,
+    });
 
     const orgName = session?.orgs.find((org) => org.id === orgId)?.name ?? "";
     const actorId = session?.user?.id ?? null;
@@ -189,6 +196,7 @@ export function InboxList() {
 
     return (
         <section className="poph-inbox">
+            <InboxFeedBanner status={feed.status} onReconnect={feed.reconnect} />
             <header className="poph-inbox-head">
                 <div className="poph-inbox-head__top">
                     <div className="poph-inbox-head__texts">
@@ -273,11 +281,13 @@ export function InboxList() {
                 ) : forbidden ? (
                     <InboxDenied onBack={() => navigate(`/orgs/${encodeURIComponent(orgId)}/inbox`)} />
                 ) : list.error !== null && list.items.length === 0 ? (
-                    <InboxError onRetry={list.reload} onBack={goHome} />
+                    <InboxError error={list.error} onRetry={list.reload} onBack={goHome} />
                 ) : list.items.length === 0 ? (
                     <InboxEmpty
                         variant={filters.scope === "mine" ? "mine" : "filtered"}
-                        onAction={emptyAction}
+                        onAction={
+                            filters.scope === "mine" || filtered ? emptyAction : undefined
+                        }
                     />
                 ) : (
                     <>

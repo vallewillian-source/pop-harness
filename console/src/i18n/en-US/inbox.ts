@@ -41,7 +41,7 @@ export const inbox: Record<keyof typeof ptBRInbox, string> = {
     showingCountMany: "{count} conversations",
     emptyTitle: "No conversation assigned to you",
     emptyDescription:
-        "Take a conversation from the department queue or wait for a new transfer.",
+        "Take a conversation from your department queue or wait for a new transfer.",
     emptyAction: "See department queue",
     emptyFilteredTitle: "No conversation found",
     emptyFilteredDescription: "No conversation matches the current filters.",

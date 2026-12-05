@@ -98,6 +98,10 @@ const CONVERSATIONS = {
     next_cursor: null,
 };
 
+function openStream(): ReadableStream<Uint8Array> {
+    return new ReadableStream({ start() {} });
+}
+
 function mount(registry: AffordanceRegistry): void {
     render(
         <AffordanceProvider registry={registry} pause={new PauseController()}>
@@ -119,6 +123,10 @@ async function inboxPortrait() {
         .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
             status: 200,
             body: DEPARTMENTS,
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/events`, {
+            status: 200,
+            stream: openStream(),
         })
         .install();
     const registry = new AffordanceRegistry();

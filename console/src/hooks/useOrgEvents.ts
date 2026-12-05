@@ -29,6 +29,7 @@ export type OrgEventsSnapshot = {
     unreadTotal: number;
     status: OrgEventsStatus;
     error: Error | null;
+    reconnect: () => void;
     resetUnread: (conversationId?: string) => void;
     seedUnread: (counts: Record<string, number>) => void;
 };
@@ -104,11 +105,18 @@ export function useOrgEvents(
     const [state, setState] = useState<State>(() =>
         emptyState(org ?? null, options.initialUnread ?? {}),
     );
+    const [generation, setGeneration] = useState(0);
+    const stateRef = useRef(state);
+    stateRef.current = state;
 
     useEffect(() => {
         const chosen = org ?? null;
         const initial = settings.current.initialUnread ?? {};
-        setState(emptyState(chosen, initial));
+        const current = stateRef.current;
+        const cursor = current.org === chosen ? current.lastEventId : null;
+        setState((previous) =>
+            previous.org === chosen ? previous : emptyState(chosen, initial),
+        );
         if (chosen === null) return;
 
         const controller = new AbortController();
@@ -130,6 +138,7 @@ export function useOrgEvents(
         }
 
         void streamOrgEvents(chosen, {
+            cursor: cursor,
             signal: controller.signal,
             maxDelayMs: settings.current.maxDelayMs,
             delay: settings.current.delay,
@@ -169,7 +178,12 @@ export function useOrgEvents(
         });
 
         return () => controller.abort();
-    }, [org]);
+    }, [org, generation]);
+
+    const reconnect = useCallback(() => {
+        if (stateRef.current.org === null) return;
+        setGeneration((value) => value + 1);
+    }, []);
 
     const resetUnread = useCallback((conversationId?: string) => {
         setState((previous) => {
@@ -205,6 +219,7 @@ export function useOrgEvents(
         unreadTotal: unreadTotal,
         status: visible.status,
         error: visible.error,
+        reconnect: reconnect,
         resetUnread: resetUnread,
         seedUnread: seedUnread,
     };

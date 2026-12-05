@@ -39,7 +39,7 @@ export const inbox = {
     showingCountMany: "{count} conversas",
     emptyTitle: "Nenhuma conversa atribuída a você",
     emptyDescription:
-        "Assuma um atendimento na fila do setor ou aguarde uma nova transferência.",
+        "Assuma um atendimento na fila do seu setor ou aguarde uma nova transferência.",
     emptyAction: "Ver fila do setor",
     emptyFilteredTitle: "Nenhuma conversa encontrada",
     emptyFilteredDescription: "Nenhuma conversa corresponde aos filtros atuais.",

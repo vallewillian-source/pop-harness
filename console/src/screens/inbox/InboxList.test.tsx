@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { InboxList } from "./InboxList";
-import { FakeServer, apiError } from "../../testing/server";
+import { FakeServer, apiError, textStream } from "../../testing/server";
+
+function openStream(): ReadableStream<Uint8Array> {
+    return new ReadableStream({ start() {} });
+}
 
 vi.mock("../../session/Session", () => ({
     useSession: () => ({
@@ -82,6 +86,7 @@ function installPage(page: unknown = PAGE) {
     return new FakeServer()
         .respond("GET", "/admin/v1/orgs/org_1/conversations", { status: 200, body: page })
         .respond("GET", "/admin/v1/orgs/org_1/departments", { status: 200, body: DEPARTMENTS })
+        .respond("GET", "/admin/v1/orgs/org_1/events", { status: 200, stream: openStream() })
         .install();
 }
 
@@ -180,7 +185,19 @@ describe("Inbox list", () => {
         build();
 
         expect(await screen.findByText("No conversation found")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+    });
+
+    it("offers to clear the filters when the empty result comes from a search", async () => {
+        installPage({ items: [], next_cursor: null });
+        build();
+
+        await screen.findByText("No conversation found");
+        fireEvent.change(screen.getByLabelText("Search conversations"), {
+            target: { value: "ana" },
+        });
+
+        expect(await screen.findByText("Clear filters")).toBeInTheDocument();
     });
 
     it("shows the empty state with the queue action for mine", async () => {
@@ -213,6 +230,7 @@ describe("Inbox list", () => {
                     : { status: 200, body: PAGE };
             })
             .respond("GET", "/admin/v1/orgs/org_1/departments", { status: 200, body: DEPARTMENTS })
+            .respond("GET", "/admin/v1/orgs/org_1/events", { status: 200, stream: openStream() })
             .install();
         build();
 
@@ -230,11 +248,42 @@ describe("Inbox list", () => {
                 body: { code: "forbidden", message: "no access", details: null },
             })
             .respond("GET", "/admin/v1/orgs/org_1/departments", { status: 200, body: DEPARTMENTS })
+            .respond("GET", "/admin/v1/orgs/org_1/events", { status: 200, stream: openStream() })
             .install();
         build();
 
         expect(
             await screen.findByText("You do not have access to this department"),
         ).toBeInTheDocument();
+    });
+
+    it("keeps the reconnecting banner until the feed opens again", async () => {
+        const user = userEvent.setup();
+        let attempts = 0;
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/orgs/org_1/conversations", { status: 200, body: PAGE })
+            .respond("GET", "/admin/v1/orgs/org_1/departments", { status: 200, body: DEPARTMENTS })
+            .respond("GET", "/admin/v1/orgs/org_1/events", () => {
+                attempts += 1;
+                return attempts === 1
+                    ? { status: 200, stream: textStream([]) }
+                    : { status: 200, stream: openStream() };
+            })
+            .install();
+        build();
+
+        expect(
+            await screen.findByText("Real-time connection interrupted. Reconnecting automatically…"),
+        ).toBeInTheDocument();
+        expect(server.callsFor("GET", "/admin/v1/orgs/org_1/events")).toHaveLength(1);
+
+        await user.click(screen.getByRole("button", { name: "Reconnect now" }));
+
+        await waitFor(() => {
+            expect(
+                screen.queryByText("Real-time connection interrupted. Reconnecting automatically…"),
+            ).not.toBeInTheDocument();
+        });
+        expect(server.callsFor("GET", "/admin/v1/orgs/org_1/events")).toHaveLength(2);
     });
 });
