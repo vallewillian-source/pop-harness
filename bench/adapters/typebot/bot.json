@@ -1,0 +1,280 @@
+{
+  "version": "6.1",
+  "id": "roy5a07xlnz1flpa39nw8jv2",
+  "name": "BENCH-08 store support",
+  "events": [
+    {
+      "id": "evstart000000000000000001",
+      "outgoingEdgeId": "edgestart00000000000000001",
+      "graphCoordinates": {
+        "x": -320,
+        "y": 0
+      },
+      "type": "start"
+    }
+  ],
+  "groups": [
+    {
+      "id": "grpchat000000000000000001",
+      "title": "Store support",
+      "graphCoordinates": {
+        "x": 0,
+        "y": 0
+      },
+      "blocks": [
+        {
+          "id": "blkinput00000000000000001",
+          "type": "text input",
+          "options": {
+            "variableId": "varuser00000000000000001"
+          }
+        },
+        {
+          "id": "blkappenduser0000000000001",
+          "type": "Set variable",
+          "options": {
+            "variableId": "varhistory00000000000001",
+            "type": "Append value(s)",
+            "item": "{{User Message}}"
+          }
+        },
+        {
+          "id": "blkopenai0000000000000001",
+          "type": "openai",
+          "options": {
+            "credentialsId": "bench08openai",
+            "action": "Create chat completion",
+            "model": "deepseek-v4.1-flash",
+            "messages": [
+              {
+                "role": "system",
+                "content": "You are the customer support agent of an online store. Today is 5 December 2026. Answer in English and keep every reply short. Always call the provided tools when the question is about policy, an order, an exchange, a delivery slot or a department transfer. Never invent order data, policy numbers, slots or identifiers. Use search_knowledge for policy questions, get_order for an order, start_exchange to open a return inside the policy, list_slots and book_slot for delivery, and transfer_to_department to hand the conversation over."
+              },
+              {
+                "role": "Dialogue",
+                "dialogueVariableId": "varhistory00000000000001",
+                "startsBy": "user"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "name": "search_knowledge",
+                "description": "Answer a policy question from the fixed knowledge base of the store.",
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "query",
+                    "description": "Question about exchange, warranty, delivery or support policy.",
+                    "required": true
+                  }
+                ],
+                "code": "return await fetch(\"http://bench-mock:18779/tools/search_knowledge\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify({ query: query }) });"
+              },
+              {
+                "type": "function",
+                "name": "get_order",
+                "description": "Return one order with its status, items, total and delivery date.",
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "order_id",
+                    "description": "Order number, for example 4821.",
+                    "required": true
+                  }
+                ],
+                "code": "return await fetch(\"http://bench-mock:18779/tools/get_order\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify({ order_id: order_id }) });"
+              },
+              {
+                "type": "function",
+                "name": "start_exchange",
+                "description": "Open an exchange request for a delivered order when the policy allows it.",
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "order_id",
+                    "description": "Order number, for example 4821.",
+                    "required": true
+                  },
+                  {
+                    "type": "string",
+                    "name": "reason",
+                    "description": "Why the customer wants the exchange.",
+                    "required": true
+                  }
+                ],
+                "code": "return await fetch(\"http://bench-mock:18779/tools/start_exchange\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify({ order_id: order_id, reason: reason }) });"
+              },
+              {
+                "type": "function",
+                "name": "list_slots",
+                "description": "List the delivery slots available on one date.",
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "date",
+                    "description": "Date in the format YYYY-MM-DD, from 2026-12-07 to 2026-12-11.",
+                    "required": true
+                  }
+                ],
+                "code": "return await fetch(\"http://bench-mock:18779/tools/list_slots\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify({ date: date }) });"
+              },
+              {
+                "type": "function",
+                "name": "book_slot",
+                "description": "Book one delivery slot for a customer. Booking the same slot again returns the same booking.",
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "slot_id",
+                    "description": "Slot identifier returned by list_slots.",
+                    "required": true
+                  },
+                  {
+                    "type": "string",
+                    "name": "customer_id",
+                    "description": "Customer identifier.",
+                    "required": true
+                  }
+                ],
+                "code": "return await fetch(\"http://bench-mock:18779/tools/book_slot\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify({ slot_id: slot_id, customer_id: customer_id }) });"
+              },
+              {
+                "type": "function",
+                "name": "transfer_to_department",
+                "description": "Transfer the conversation to one of the store departments.",
+                "parameters": [
+                  {
+                    "type": "enum",
+                    "values": [
+                      "comercial",
+                      "suporte",
+                      "financeiro",
+                      "logistica"
+                    ],
+                    "name": "department",
+                    "description": "One of comercial, suporte, financeiro or logistica.",
+                    "required": true
+                  },
+                  {
+                    "type": "string",
+                    "name": "reason",
+                    "description": "Why the conversation is being transferred.",
+                    "required": true
+                  }
+                ],
+                "code": "return await fetch(\"http://bench-mock:18779/tools/transfer_to_department\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify({ department: department, reason: reason }) });"
+              }
+            ],
+            "temperature": 0,
+            "responseMapping": [
+              {
+                "item": "Message content",
+                "variableId": "varassistant000000000001"
+              },
+              {
+                "item": "Prompt tokens",
+                "variableId": "varprompt00000000000001"
+              },
+              {
+                "item": "Completion tokens",
+                "variableId": "varcompletion0000000001"
+              }
+            ]
+          }
+        },
+        {
+          "id": "blkreply0000000000000001",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "type": "p",
+                "children": [
+                  {
+                    "text": "{{Assistant Message}}"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "blkappendassistant0000001",
+          "outgoingEdgeId": "edgeloop000000000000000001",
+          "type": "Set variable",
+          "options": {
+            "variableId": "varhistory00000000000001",
+            "type": "Append value(s)",
+            "item": "{{Assistant Message}}"
+          }
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "edgestart00000000000000001",
+      "from": {
+        "eventId": "evstart000000000000000001"
+      },
+      "to": {
+        "groupId": "grpchat000000000000000001"
+      }
+    },
+    {
+      "id": "edgeloop000000000000000001",
+      "from": {
+        "blockId": "blkappendassistant0000001"
+      },
+      "to": {
+        "groupId": "grpchat000000000000000001"
+      }
+    }
+  ],
+  "variables": [
+    {
+      "id": "varuser00000000000000001",
+      "name": "User Message",
+      "isSessionVariable": false
+    },
+    {
+      "id": "varhistory00000000000001",
+      "name": "Chat history",
+      "isSessionVariable": true
+    },
+    {
+      "id": "varassistant000000000001",
+      "name": "Assistant Message",
+      "isSessionVariable": true
+    },
+    {
+      "id": "varprompt00000000000001",
+      "name": "Prompt Tokens",
+      "isSessionVariable": true
+    },
+    {
+      "id": "varcompletion0000000001",
+      "name": "Completion Tokens",
+      "isSessionVariable": true
+    }
+  ],
+  "theme": {},
+  "selectedThemeTemplateId": null,
+  "settings": {
+    "general": {}
+  },
+  "createdAt": "2026-12-05T22:46:35.152Z",
+  "updatedAt": "2026-12-05T22:46:35.152Z",
+  "icon": "🤖",
+  "folderId": null,
+  "publicId": null,
+  "customDomain": null,
+  "workspaceId": "cmxb054x700002ao2zgx5hpi6",
+  "resultsTablePreferences": null,
+  "isArchived": false,
+  "isClosed": false,
+  "whatsAppCredentialsId": null,
+  "riskLevel": null,
+  "spaceId": null
+}
