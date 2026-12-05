@@ -2,7 +2,8 @@ import argparse
 import hashlib
 import json
 import re
-from datetime import date
+import threading
+from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -20,6 +21,35 @@ class ApiError(Exception):
         self.status = status
         self.code = code
         self.message = message
+
+
+class CallLog:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text("", encoding="utf-8")
+        self.lock = threading.Lock()
+
+    def write(self, tool, arguments, idempotency_key):
+        record = {
+            "ts": instant(),
+            "tool": tool,
+            "arguments": arguments,
+            "idempotency_key": idempotency_key,
+        }
+        line = json.dumps(record, ensure_ascii=False)
+        with self.lock:
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(line)
+                handle.write("\n")
+
+
+def instant():
+    return (
+        datetime.now(timezone.utc)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z")
+    )
 
 
 def load_json(name):
@@ -212,6 +242,7 @@ class MockApiHandler(BaseHTTPRequestHandler):
         try:
             payload = self.read_json()
             arguments = extract_arguments(payload)
+            self.record_call(name, arguments)
             result = call_tool(name, arguments)
         except ApiError as error:
             self.send_json(
@@ -220,6 +251,12 @@ class MockApiHandler(BaseHTTPRequestHandler):
             )
             return
         self.send_json(200, result)
+
+    def record_call(self, name, arguments):
+        log = getattr(self.server, "call_log", None)
+        if log is None:
+            return
+        log.write(name, arguments, self.headers.get("Idempotency-Key"))
 
     def read_json(self):
         length_header = self.headers.get("Content-Length")
@@ -249,9 +286,10 @@ class MockApiHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def create_server(host=DEFAULT_HOST, port=DEFAULT_PORT):
+def create_server(host=DEFAULT_HOST, port=DEFAULT_PORT, call_log=None):
     server = ThreadingHTTPServer((host, port), MockApiHandler)
     server.daemon_threads = True
+    server.call_log = CallLog(call_log) if call_log else None
     return server
 
 
@@ -261,8 +299,12 @@ def main():
     )
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument(
+        "--call-log",
+        help="optional JSONL file that receives one line per received tool call",
+    )
     options = parser.parse_args()
-    server = create_server(options.host, options.port)
+    server = create_server(options.host, options.port, call_log=options.call_log)
     host, port = server.server_address[:2]
     print(f"mock-api listening on http://{host}:{port}", flush=True)
     try:

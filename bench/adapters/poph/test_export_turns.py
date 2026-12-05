@@ -58,6 +58,10 @@ def build_database(path):
             agent_id TEXT PRIMARY KEY,
             structured_json TEXT
         );
+        CREATE TABLE adapter_turns (
+            id TEXT PRIMARY KEY,
+            engine_turn_id TEXT
+        );
         CREATE TABLE turns (
             id TEXT PRIMARY KEY,
             conversation_id TEXT,
@@ -85,6 +89,7 @@ def build_database(path):
     connection.execute(
         "INSERT INTO agent_instructions VALUES ('a1', ?)", (INSTRUCTIONS,)
     )
+    connection.execute("INSERT INTO adapter_turns VALUES ('at1', 't1')")
     connection.execute(
         "INSERT INTO turns VALUES "
         "('t1', 'c1', 'done', 318, 59, ?, ?, ?, 1000, 2234)",
@@ -188,6 +193,75 @@ class ExportTest(unittest.TestCase):
         connection.close()
         with self.assertRaises(export_turns.ExportError):
             export_turns.export_conversation(self.db, self.out, conversation_id="c1")
+
+    def test_records_the_missing_jev_key(self):
+        turns, _ = export_turns.export_conversation(
+            self.db, self.out, conversation_id="c1", jev_available=False
+        )
+        self.assertEqual(turns[0]["jev"], export_turns.JEV_UNAVAILABLE)
+
+    def test_fills_the_arguments_from_the_mock_call_log(self):
+        stored = json.dumps(
+            {
+                "names": ["search_knowledge"],
+                "calls": [
+                    {
+                        "name": "search_knowledge",
+                        "state": "executed",
+                        "arguments": "null",
+                    }
+                ],
+            }
+        )
+        connection = sqlite3.connect(self.db)
+        connection.execute(
+            "UPDATE turns SET tools_json = ? WHERE id = 't1'", (stored,)
+        )
+        connection.commit()
+        connection.close()
+        call_log = Path(self.directory.name) / "mock-calls.jsonl"
+        call_log.write_text(
+            json.dumps(
+                {
+                    "ts": "2026-12-05T20:00:00.000Z",
+                    "tool": "search_knowledge",
+                    "arguments": {"query": "exchange window"},
+                    "idempotency_key": "at1:call_1",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        turns, _ = export_turns.export_conversation(
+            self.db, self.out, conversation_id="c1", call_log=call_log
+        )
+        self.assertEqual(
+            turns[0]["tool_calls"][0]["args"], {"query": "exchange window"}
+        )
+
+    def test_keeps_the_placeholder_without_a_call_log(self):
+        stored = json.dumps(
+            {
+                "names": ["search_knowledge"],
+                "calls": [
+                    {
+                        "name": "search_knowledge",
+                        "state": "executed",
+                        "arguments": "null",
+                    }
+                ],
+            }
+        )
+        connection = sqlite3.connect(self.db)
+        connection.execute(
+            "UPDATE turns SET tools_json = ? WHERE id = 't1'", (stored,)
+        )
+        connection.commit()
+        connection.close()
+        turns, _ = export_turns.export_conversation(
+            self.db, self.out, conversation_id="c1"
+        )
+        self.assertEqual(turns[0]["tool_calls"][0]["args"], {"summary": "null"})
 
 
 if __name__ == "__main__":

@@ -29,13 +29,22 @@ import poph_reader
 import schema
 
 HARNESS = "pop-harness"
+JEV_UNAVAILABLE = {"gate": "unavailable", "decision": "missing_typesafe_key"}
 
 
 class ExportError(Exception):
     """The conversation cannot be exported in the measurement schema."""
 
 
-def export_conversation(db_path, out_dir, conversation_id=None, case_id=None, run=None):
+def export_conversation(
+    db_path,
+    out_dir,
+    conversation_id=None,
+    case_id=None,
+    run=None,
+    jev_available=True,
+    call_log=None,
+):
     """Read one conversation and write both JSONL files to ``out_dir``."""
     connection = connect(db_path)
     try:
@@ -47,6 +56,8 @@ def export_conversation(db_path, out_dir, conversation_id=None, case_id=None, ru
             case,
             run_number,
             conversation.get("agent_id"),
+            jev_available=jev_available,
+            call_log=call_log,
         )
         conversation_record = collect.conversation_record(
             case, HARNESS, run_number, records
@@ -116,7 +127,15 @@ def conversation_key(conversation, case_id=None, run=None):
     return parts[0], number
 
 
-def turn_records(connection, conversation_id, case_id, run, agent_id=None):
+def turn_records(
+    connection,
+    conversation_id,
+    case_id,
+    run,
+    agent_id=None,
+    jev_available=True,
+    call_log=None,
+):
     """Return one assistant record per completed stored turn, in order."""
     connection.row_factory = sqlite3.Row
     rows = connection.execute(
@@ -129,6 +148,7 @@ def turn_records(connection, conversation_id, case_id, run, agent_id=None):
     if not rows:
         raise ExportError(f"conversation {conversation_id} has no completed turn")
     offered = offered_tools(connection, agent_id)
+    logged = load_call_log(call_log)
     records = []
     for index, row in enumerate(rows, start=1):
         text = assistant_text(connection, row["id"])
@@ -140,8 +160,61 @@ def turn_records(connection, conversation_id, case_id, run, agent_id=None):
             raise ExportError(f"turn {row['id']}: {error}")
         if offered:
             record["tools_offered"] = offered
+        if not jev_available:
+            record["jev"] = dict(JEV_UNAVAILABLE)
+        apply_logged_arguments(connection, row["id"], record, logged)
         records.append(record)
     return records
+
+
+def load_call_log(path):
+    """Read the optional JSONL call log of the mock API."""
+    if not path:
+        return []
+    source = Path(path)
+    if not source.is_file():
+        return []
+    records = []
+    with source.open(encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(entry, dict):
+                records.append(entry)
+    return records
+
+
+def apply_logged_arguments(connection, turn_id, record, logged):
+    """Replace the placeholder arguments with the ones the mock API received."""
+    if not logged:
+        return
+    try:
+        row = connection.execute(
+            "SELECT id FROM adapter_turns WHERE engine_turn_id = ?", (turn_id,)
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return
+    if row is None:
+        return
+    prefix = f"{row['id']}:"
+    pools = {}
+    for entry in logged:
+        key = entry.get("idempotency_key")
+        if not isinstance(key, str) or not key.startswith(prefix):
+            continue
+        name = entry.get("tool")
+        arguments = entry.get("arguments")
+        if isinstance(name, str) and isinstance(arguments, dict):
+            pools.setdefault(name, []).append(arguments)
+    for call in record["tool_calls"]:
+        pool = pools.get(call["name"])
+        if pool:
+            call["args"] = pool.pop(0)
 
 
 def offered_tools(connection, agent_id):
@@ -209,6 +282,15 @@ def main(argv=None):
     parser.add_argument("--conversation-id", help="conversation to export")
     parser.add_argument("--case-id", help="case id of the conversation")
     parser.add_argument("--run", type=int, help="run number of the conversation")
+    parser.add_argument(
+        "--call-log",
+        help="optional JSONL call log of the mock API, used to fill the tool arguments",
+    )
+    parser.add_argument(
+        "--jev-unavailable",
+        action="store_true",
+        help="record that the turn ran without Jev because the key was absent",
+    )
     arguments = parser.parse_args(argv)
     try:
         turns, conversation = export_conversation(
@@ -217,6 +299,8 @@ def main(argv=None):
             conversation_id=arguments.conversation_id,
             case_id=arguments.case_id,
             run=arguments.run,
+            jev_available=not arguments.jev_unavailable,
+            call_log=arguments.call_log,
         )
     except (ExportError, OSError) as error:
         print(f"export_turns: {error}", file=sys.stderr)

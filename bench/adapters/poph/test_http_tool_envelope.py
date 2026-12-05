@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -82,6 +83,70 @@ class EnvelopeHttpTest(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertEqual(body["error"]["code"], "invalid_arguments")
+
+
+class CallLogTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.log = Path(self.directory.name) / "calls.jsonl"
+        self.server = MOCK.create_server("127.0.0.1", 0, call_log=self.log)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = "http://127.0.0.1:%d" % self.server.server_address[1]
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.directory.cleanup()
+
+    def post(self, name, payload, key):
+        body = json.dumps(payload).encode("utf-8")
+        request = Request(
+            f"{self.base}/tools/{name}",
+            data=body,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "Idempotency-Key": key,
+            },
+        )
+        with urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+
+    def lines(self):
+        return [
+            json.loads(line)
+            for line in self.log.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+
+    def test_records_the_direct_body(self):
+        self.post("search_knowledge", {"query": "exchange"}, "turn:call-1")
+        entry = self.lines()[0]
+        self.assertEqual(entry["tool"], "search_knowledge")
+        self.assertEqual(entry["arguments"], {"query": "exchange"})
+        self.assertEqual(entry["idempotency_key"], "turn:call-1")
+        self.assertTrue(entry["ts"].endswith("Z"))
+
+    def test_records_the_envelope_body(self):
+        self.post(
+            "get_order",
+            {
+                "context": {"org_id": "org", "turn_id": "turn"},
+                "call_id": "call_2",
+                "arguments": {"order_id": "4821"},
+            },
+            "turn:call-2",
+        )
+        entry = self.lines()[0]
+        self.assertEqual(entry["tool"], "get_order")
+        self.assertEqual(entry["arguments"], {"order_id": "4821"})
+        self.assertEqual(entry["idempotency_key"], "turn:call-2")
+
+    def test_writes_nothing_without_a_log(self):
+        server = MOCK.create_server("127.0.0.1", 0)
+        server.server_close()
+        self.assertIsNone(server.call_log)
 
 
 if __name__ == "__main__":
