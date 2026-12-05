@@ -59,6 +59,77 @@
     --poph-weight-medium: 500;
     --poph-weight-semibold: 600;
     --poph-weight-bold: 700;
+
+    color-scheme: dark;
+}
+
+[data-theme="light"] {
+    --poph-bg: #ced5dc;
+    --poph-topbar-bg: #eceff2;
+    --poph-rail-bg: #dde2e7;
+    --poph-surface: #eceff2;
+    --poph-surface-raised: #c6cdd5;
+    --poph-surface-hover: #bbc3cc;
+    --poph-line: #a9b3be;
+    --poph-line-strong: #929da8;
+    --poph-line-reader: #58616a;
+
+    --poph-text-primary: #0e1114;
+    --poph-text-secondary: #2b3138;
+    --poph-text-muted: #4c545d;
+    --poph-text-muted-strong: #3c434a;
+    --poph-text-soft: #3c434a;
+
+    --poph-accent: #f5a623;
+    --poph-accent-text: #16120a;
+    --poph-success: #1f7a4a;
+    --poph-danger: #a8221b;
+
+    --poph-hero-success-bg: #d2e8da;
+    --poph-hero-success-title: #0b2e1c;
+    --poph-hero-success-body: #2c4f3d;
+    --poph-hero-success-seal: #bfe0cc;
+    --poph-hero-success-chip: #bfe0cc;
+    --poph-hero-success-button: #c6e4d2;
+    --poph-hero-success-button-border: #86b89b;
+
+    --poph-hero-warning-bg: #f3e4c4;
+    --poph-hero-warning-title: #3d2a07;
+    --poph-hero-warning-body: #6e4806;
+    --poph-hero-warning-seal: #f2d9a6;
+    --poph-hero-warning-chip: #f2d9a6;
+    --poph-hero-warning-border: #d9b163;
+
+    --poph-step-seal-success: #bfe0cc;
+    --poph-step-seal-pending: #f2d9a6;
+
+    --pop-bg: #ced5dc;
+    --pop-surface: #dde2e7;
+    --pop-surface-raised: #eceff2;
+    --pop-surface-glass: #c6cdd5;
+    --pop-surface-hover: #bbc3cc;
+    --pop-shell: #dde2e7;
+    --pop-container: #c6cdd5;
+    --pop-hover: #bbc3cc;
+    --pop-line: #a9b3be;
+    --pop-line-strong: #929da8;
+    --pop-text-primary: #0e1114;
+    --pop-text-secondary: #2b3138;
+    --pop-text-muted: #4c545d;
+    --pop-accent: #f5a623;
+    --pop-accent-hover: #e19920;
+    --pop-accent-pressed: #ce8b1d;
+    --pop-accent-soft: #f2d9a6;
+    --pop-accent-deep: #6e4806;
+    --pop-accent-text: #16120a;
+    --pop-accent-line: #6e4806;
+    --pop-success: #1f7a4a;
+    --pop-danger: #a8221b;
+    --pop-neutral-fill: #c6cdd5;
+    --pop-neutral-fill-hover: #bbc3cc;
+    --pop-neutral-fill-pressed: #afb8c3;
+
+    color-scheme: light;
 }
 
 .poph-app {

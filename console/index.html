@@ -12,6 +12,20 @@
         <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
         <link rel="apple-touch-icon" href="/icons/icon-192.png" />
         <title>POP Harness — Console</title>
+        <script>
+            (function () {
+                var theme = "dark";
+                try {
+                    if (window.localStorage.getItem("poph-console.theme") === "light") {
+                        theme = "light";
+                    }
+                } catch {
+                    theme = "dark";
+                }
+                document.documentElement.setAttribute("data-theme", theme);
+                document.documentElement.style.colorScheme = theme;
+            })();
+        </script>
     </head>
     <body>
         <div id="root"></div>
