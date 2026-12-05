@@ -106,6 +106,21 @@ impl Library<'_> {
         self.get(org, new.agent_id, id)
     }
 
+    pub fn by_id(&self, org: OrgId, id: FileId) -> TransitionOutcome<LibraryFile> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let located = self.0.read(move |conn| {
+            conn.query_row(
+                &format!("SELECT {COLUMNS} FROM file_library WHERE org_id = ?1 AND id = ?2"),
+                params![text_org, text_id],
+                row,
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })?;
+        require(located, ENTITY, &id.to_string())
+    }
+
     pub fn get(&self, org: OrgId, agent: AgentId, id: FileId) -> TransitionOutcome<LibraryFile> {
         let text_org = org.to_string();
         let text_agent = agent.to_string();

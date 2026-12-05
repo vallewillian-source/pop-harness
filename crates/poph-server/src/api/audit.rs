@@ -18,7 +18,19 @@ pub(super) fn register(
     entity: &str,
     id: String,
 ) -> Result<(), ApiError> {
-    state.store.audit().register(
+    register_via(state, identity, org, action, entity, id, None)
+}
+
+pub(super) fn register_via(
+    state: &ServerState,
+    identity: &Identity,
+    org: Option<OrgId>,
+    action: &str,
+    entity: &str,
+    id: String,
+    via: Option<String>,
+) -> Result<(), ApiError> {
+    state.store.audit().register_via(
         org,
         NewAuditEntry {
             actor_kind: actor_kind(identity).into(),
@@ -28,6 +40,7 @@ pub(super) fn register(
             entity_id: Some(id),
             detail_json: "{}".into(),
         },
+        via,
     )?;
     Ok(())
 }

@@ -1170,6 +1170,28 @@ fn cases() -> Vec<IsolationCase> {
             "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/ui-results",
             Json(r#"{"call_id":"invasao","outcome":"ok"}"#),
         ),
+        isolation_case(
+            "get",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray",
+            Json(
+                r#"{"kind":"ui","summary":"Invadido","payload":{},"risk":"R1","destructive":false}"#,
+            ),
+        ),
+        isolation_case(
+            "delete",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray/{item_id}",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray/approve",
+            Json(r#"{"items":[]}"#),
+        ),
     ]
 }
 

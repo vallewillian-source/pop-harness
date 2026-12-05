@@ -1770,6 +1770,18 @@ async fn all_openapi_writes_require_audit_coverage() {
             "post",
             "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/ui-results",
         ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray",
+        ),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray/{item_id}",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray/approve",
+        ),
         ("post", "/admin/v1/orgs/{org_id}/knowledge"),
         ("patch", "/admin/v1/orgs/{org_id}/knowledge/{group_id}"),
         ("delete", "/admin/v1/orgs/{org_id}/knowledge/{group_id}"),
@@ -3622,6 +3634,22 @@ async fn org_isolation_covers_all_published_operations() {
         (
             "post",
             "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/ui-results",
+        ),
+        (
+            "get",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray",
+        ),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray/{item_id}",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray/approve",
         ),
         (
             "post",

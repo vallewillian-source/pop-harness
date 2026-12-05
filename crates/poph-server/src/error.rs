@@ -216,6 +216,7 @@ named_id!(poph_types::ConversationId, "conversation");
 named_id!(poph_types::RecordId, "case");
 named_id!(poph_types::MessageId, "message");
 named_id!(poph_types::AssistantThreadId, "assistant thread");
+named_id!(poph_types::AssistantTrayItemId, "assistant tray item");
 named_id!(poph_types::AttachmentId, "attachment");
 named_id!(poph_types::ProductId, "product");
 

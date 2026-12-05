@@ -108,11 +108,15 @@
       {
         "nome": "0028_assistant",
         "versao": 28
+      },
+      {
+        "nome": "0029_assistant_tray",
+        "versao": 29
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 28,
+    "version_after": 29,
     "version_before": 0
   },
   "ja_estava_em_dia": false,
