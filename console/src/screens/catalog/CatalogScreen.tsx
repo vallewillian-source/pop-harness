@@ -4,6 +4,7 @@ import { IconPlus, IconClose, SofaBanner, SofaButton } from "@sofacoding/sofa-ui
 import { ApiError } from "../../api/client";
 import { updateProduct, type Product } from "../../api/products";
 import type { Category } from "../../api/structure";
+import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 import { useConsoleMode } from "../../components/shell/mode";
 import { useSession } from "../../session/Session";
@@ -299,6 +300,16 @@ export function CatalogScreen({ tab }: { tab: CatalogTab }) {
         categoryToDelete === null || data.agents === null
             ? []
             : agentsForCategory(data.agents, categoryToDelete.id);
+
+    useAffordance({
+        id: "products.delete",
+        kind: "commit",
+        label: t("catalog.deleteProduct"),
+        visible: productScope.length > 0,
+        enabled: !data.loading,
+        summary: t("catalog.deleteProduct"),
+        commit: { risk: "R3", destructive: true },
+    });
 
     return (
         <main className="poph-cat">
