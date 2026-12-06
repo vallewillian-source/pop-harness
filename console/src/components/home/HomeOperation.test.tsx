@@ -94,6 +94,45 @@ describe("HomeOperation", () => {
         expect(within(channels as HTMLElement).getByText("Online")).toBeVisible();
     });
 
+    it("uses a provided snapshot without fetching it again", () => {
+        loader.load.mockReturnValue(new Promise(() => undefined));
+        render(
+            <MemoryRouter>
+                <HomeOperation
+                    orgId="org_1"
+                    operation={{ data: snapshot(), loading: false }}
+                />
+            </MemoryRouter>,
+        );
+
+        expect(screen.getByText("Running now")).toBeVisible();
+        expect(loader.load).not.toHaveBeenCalled();
+    });
+
+    it("keeps at most three agent names in the AI footer", async () => {
+        loader.load.mockResolvedValue(
+            snapshot({
+                ai: {
+                    count: 10,
+                    by_agent: [
+                        { agent_id: "ag_1", name: "Bia", count: 4 },
+                        { agent_id: "ag_2", name: "Léo", count: 3 },
+                        { agent_id: "ag_3", name: "Dora", count: 2 },
+                        { agent_id: "ag_4", name: "Eva", count: 1 },
+                    ],
+                },
+            }),
+        );
+        const { container } = renderBlock();
+
+        await screen.findByText("Running now");
+        const ai = container.querySelector<HTMLAnchorElement>(
+            'a[href="/orgs/org_1/inbox?scope=ai"]',
+        );
+        expect(within(ai as HTMLElement).getByText("Bia (4) · Léo (3) · Dora (2)")).toBeVisible();
+        expect(within(ai as HTMLElement).queryByText(/Eva/)).toBeNull();
+    });
+
     it("maps the site aliases, element and uppercase kinds and keeps unknown kinds as the fallback", async () => {
         loader.load.mockResolvedValue(
             snapshot({

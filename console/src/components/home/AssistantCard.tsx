@@ -1,13 +1,10 @@
 import { useNavigate } from "react-router-dom";
 import {
     IconArrowRight,
-    IconEye,
-    IconMoreHorizontal,
-    IconPlay,
     SofaAvatar,
     SofaButton,
     SofaCard,
-    SofaMenu,
+    SofaSkeleton,
     SofaStatusIndicator,
     SofaTag,
 } from "@sofacoding/sofa-ui";
@@ -19,7 +16,7 @@ export type AssistantCardProps = {
     orgId: string;
     agent: Agent;
     channel: string | null;
-    meta: string;
+    meta: string | null;
     notTested: boolean;
 };
 
@@ -55,36 +52,11 @@ export function AssistantCard({ orgId, agent, channel, meta, notTested }: Assist
                 <div className="poph-hm-agent__identity">
                     <h3 className="poph-hm-agent__name">{agent.name}</h3>
                     <p className="poph-hm-agent__role">
-                        {agent.description.trim() === "" ? translate("home.assistantRoleFallback") : agent.description}
+                        {agent.description.trim() === ""
+                            ? translate("home.assistantRoleFallback")
+                            : agent.description}
                     </p>
                 </div>
-                <SofaMenu
-                    align="end"
-                    label={translate("home.assistantMore")}
-                    items={[
-                        {
-                            id: "open",
-                            label: translate("home.open"),
-                            icon: <IconEye size={14} />,
-                            onSelect: open,
-                        },
-                        {
-                            id: "test",
-                            label: translate("home.test"),
-                            icon: <IconPlay size={14} />,
-                            onSelect: test,
-                        },
-                    ]}
-                    trigger={
-                        <button
-                            type="button"
-                            className="poph-hm-agent__more"
-                            aria-label={translate("home.assistantMore")}
-                        >
-                            <IconMoreHorizontal size={18} />
-                        </button>
-                    }
-                />
             </div>
             <div className="poph-hm-agent__status">
                 <SofaStatusIndicator tone={tone} className="poph-hm-agent__state">
@@ -97,9 +69,13 @@ export function AssistantCard({ orgId, agent, channel, meta, notTested }: Assist
                     {channel ?? translate("home.assistantNoChannel")}
                 </SofaTag>
             </div>
-            <p className="poph-hm-agent__meta">
-                {notTested ? translate("home.assistantNotTestedTag") : meta}
-            </p>
+            <div className="poph-hm-agent__meta">
+                {notTested
+                    ? translate("home.assistantNotTestedTag")
+                    : meta === null
+                      ? <SofaSkeleton width={155} height={15} />
+                      : meta}
+            </div>
             <div className="poph-hm-agent__actions">
                 <SofaButton
                     variant="secondary"
@@ -107,10 +83,10 @@ export function AssistantCard({ orgId, agent, channel, meta, notTested }: Assist
                     className="poph-hm-agent__open"
                     onClick={open}
                 >
-                    {translate("home.open")}
+                    {translate("home.assistantConfigure")}
                 </SofaButton>
                 <button type="button" className="poph-hm-agent__test" onClick={test}>
-                    {translate("home.test")}
+                    {translate("home.assistantTest")}
                     <IconArrowRight size={11} />
                 </button>
             </div>

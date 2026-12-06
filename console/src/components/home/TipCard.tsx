@@ -18,7 +18,10 @@ export function TipCard({ orgId }: TipCardProps) {
                 <h2 className="poph-hm-tip__title">{translate("home.tipTitle")}</h2>
             </div>
             <p className="poph-hm-tip__body">{translate("home.tipBody")}</p>
-            <Link className="poph-hm-tip__link" to={`/orgs/${encodeURIComponent(orgId)}/ajuda`}>
+            <Link
+                className="poph-hm-tip__link"
+                to={`/orgs/${encodeURIComponent(orgId)}/ajuda#simulator`}
+            >
                 {translate("home.tipLink")}
                 <IconArrowRight size={11} />
             </Link>

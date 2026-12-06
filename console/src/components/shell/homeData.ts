@@ -8,6 +8,8 @@ import {
     listTestConversations,
     type TestConversation,
 } from "../../api/testChat";
+import { listConversations, type InboxConversation } from "../../api/inbox";
+import { listStructure, type Department } from "../../api/structure";
 import { readInstructions, type Instructions } from "../../api/instructions";
 import type { Org } from "../../api/client";
 
@@ -21,6 +23,8 @@ export type HomeData = {
     integrations: Record<string, Integration[]>;
     tests: Record<string, TestConversation[]>;
     instructions: Record<string, Instructions | null>;
+    conversations: InboxConversation[];
+    departments: Department[];
 };
 
 export type HomeCounts = {
@@ -46,7 +50,8 @@ export type HomeActivityKind =
     | "channel"
     | "agent"
     | "product"
-    | "company";
+    | "company"
+    | "conversation";
 
 export type HomeActivity = {
     id: string;
@@ -56,6 +61,9 @@ export type HomeActivity = {
     agentName?: string;
     subject?: string;
     messageCount?: number;
+    conversationId?: string;
+    departmentName?: string;
+    clientName?: string;
 };
 
 export function homeCounts(data: HomeData | null): HomeCounts {
@@ -116,6 +124,29 @@ export function homeReadiness(data: HomeData | null): HomeReadiness {
 export function homeActivities(data: HomeData | null): HomeActivity[] {
     if (!data) return [];
     const events: HomeActivity[] = [];
+    const departmentNames = new Map(
+        data.departments.map((department) => [department.id, department.name]),
+    );
+    for (const conversation of data.conversations) {
+        if (conversation.status !== "transferred") continue;
+        const clientName = conversation.client_name?.trim();
+        const agentName = conversation.agent_name ?? conversation.agent?.name ?? undefined;
+        events.push({
+            id: `conversation-${conversation.id}`,
+            kind: "conversation",
+            at:
+                conversation.transferred_at ??
+                conversation.last_message_at ??
+                conversation.updated_at,
+            conversationId: conversation.id,
+            departmentName:
+                conversation.target_department_id === null
+                    ? undefined
+                    : departmentNames.get(conversation.target_department_id),
+            clientName: clientName === "" ? undefined : clientName,
+            agentName: agentName?.trim() === "" ? undefined : agentName,
+        });
+    }
     for (const agent of data.agents) {
         const tests = data.tests[agent.id] ?? [];
         for (const test of tests) {
@@ -190,9 +221,19 @@ const pending = new Map<string, Promise<HomeData>>();
 async function loadHome(orgId: string): Promise<HomeData> {
     const org = await getOrg(orgId);
     const agents = await listAgents(orgId);
-    const [groups, products] = await Promise.all([
+    const [groups, products, conversations, departments] = await Promise.all([
         listGroups(orgId).catch(() => [] as KnowledgeGroup[]),
         listProducts(orgId).catch(() => [] as Product[]),
+        listConversations(orgId, {
+            status: "transferred",
+            sort: "recent",
+            limit: 20,
+        })
+            .then((page) => page.items)
+            .catch(() => [] as InboxConversation[]),
+        listStructure("department", orgId)
+            .then((items) => items as Department[])
+            .catch(() => [] as Department[]),
     ]);
     const integrations: Record<string, Integration[]> = {};
     const tests: Record<string, TestConversation[]> = {};
@@ -212,7 +253,17 @@ async function loadHome(orgId: string): Promise<HomeData> {
             instructions[agent.id] = doc;
         }),
     );
-    return { org, agents, groups, products, integrations, tests, instructions };
+    return {
+        org,
+        agents,
+        groups,
+        products,
+        integrations,
+        tests,
+        instructions,
+        conversations,
+        departments,
+    };
 }
 
 export function homeData(orgId: string): Promise<HomeData> {

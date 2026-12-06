@@ -14,20 +14,20 @@ import {
     type HomeStepId,
 } from "../components/shell/homeData";
 import { HeroStatus, type HeroTone } from "../components/home/HeroStatus";
-import { HomeOperation } from "../components/home/HomeOperation";
+import {
+    HomeOperation,
+    useHomeOperation,
+    type UseHomeOperation,
+} from "../components/home/HomeOperation";
 import { useHeroDismissed } from "../components/home/useHeroDismissed";
 import { NextSteps, type HomeStep } from "../components/home/NextSteps";
 import { AssistantCard } from "../components/home/AssistantCard";
 import { AssistantAddCard, AssistantEmpty } from "../components/home/AssistantEmpty";
-import { ActivityPanel } from "../components/home/ActivityPanel";
+import { ActivityPanel, type HomeStage } from "../components/home/ActivityPanel";
 import { QuickHelp } from "../components/home/QuickHelp";
 import { TipCard } from "../components/home/TipCard";
 import { HomeSkeleton } from "../components/home/HomeSkeleton";
-import {
-    pageDate,
-    relativeText,
-    shortAgo,
-} from "../components/home/homeTime";
+import { pageDate, shortAgo } from "../components/home/homeTime";
 import "../styles/home.css";
 
 type Translate = (key: TranslationKey, params?: TranslationParams) => string;
@@ -198,14 +198,22 @@ function agentChannel(
 
 function agentMeta(
     tests: TestConversation[] | undefined,
+    agentId: string,
+    operation: UseHomeOperation,
     translate: Translate,
-): string {
+): string | null {
     const latest = latestTest(tests);
-    if (latest === null) return translate("home.assistantNotTested");
-    if (latest.last_message_at !== null) {
-        return translate("home.assistantLastReply", { when: shortAgo(latest.last_message_at) });
-    }
-    return translate("home.assistantLastTested", { when: relativeText(latest.updated_at) });
+    if (latest === null) return null;
+    if (operation.loading) return null;
+    const count =
+        operation.data?.ai.by_agent.find((item) => item.agent_id === agentId)?.count ?? 0;
+    const when =
+        latest.last_message_at !== null
+            ? shortAgo(latest.last_message_at)
+            : translate("home.assistantTestedWhen", {
+                  when: shortAgo(latest.updated_at),
+              });
+    return translate("home.assistantActiveConversations", { count, when });
 }
 
 export function Home() {
@@ -213,6 +221,7 @@ export function Home() {
     const navigate = useNavigate();
     const { translate, locale } = useI18n();
     const { data, loading, error, reload } = useHomeData(orgId);
+    const operation = useHomeOperation(orgId);
     const readiness = useMemo(() => homeReadiness(data), [data]);
     const activities = useMemo(
         () => (data !== null && data.agents.length === 0 ? [] : homeActivities(data)),
@@ -226,6 +235,7 @@ export function Home() {
     const success = !empty && readiness.pending.length === 0;
     const heroVisible = !(success && dismissed);
     const tone: HeroTone = success ? "success" : empty ? "empty" : "attention";
+    const stage: HomeStage = empty ? 1 : success ? (dismissed ? 4 : 3) : 2;
 
     const channelNames = data === null ? [] : activeChannelNames(data, translate);
     const channelsFact =
@@ -333,7 +343,11 @@ export function Home() {
                             dismissLabel={translate("home.heroDismiss")}
                         />
                     )}
-                    {success ? <HomeOperation orgId={orgId} /> : <NextSteps steps={steps} />}
+                    {success ? (
+                        <HomeOperation orgId={orgId} operation={operation} />
+                    ) : (
+                        <NextSteps steps={steps} />
+                    )}
                     <div className="poph-hm__grid">
                         <section className="poph-hm-assistants" aria-labelledby="poph-hm-assistants-title">
                             <div className="poph-hm-section-head">
@@ -366,7 +380,7 @@ export function Home() {
                                 <div className="poph-hm-assistants__grid">
                                     {(tone === "attention"
                                         ? data.agents.slice(0, 1)
-                                        : data.agents.slice(0, 3)
+                                        : data.agents.slice(0, 2)
                                     ).map((agent) => (
                                         <AssistantCard
                                             key={agent.id}
@@ -377,7 +391,12 @@ export function Home() {
                                                 agent.id,
                                                 translate,
                                             )}
-                                            meta={agentMeta(data.tests[agent.id], translate)}
+                                            meta={agentMeta(
+                                                data.tests[agent.id],
+                                                agent.id,
+                                                operation,
+                                                translate,
+                                            )}
                                             notTested={latestTest(data.tests[agent.id]) === null}
                                         />
                                     ))}
@@ -385,11 +404,8 @@ export function Home() {
                                 </div>
                             )}
                         </section>
-                        <ActivityPanel orgId={orgId} activities={activities} />
-                        <QuickHelp
-                            orgId={orgId}
-                            channelConnected={readiness.channelConnected}
-                        />
+                        <ActivityPanel orgId={orgId} activities={activities} stage={stage} />
+                        <QuickHelp orgId={orgId} live={success} />
                         <TipCard orgId={orgId} />
                     </div>
                 </div>

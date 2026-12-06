@@ -224,7 +224,7 @@ fn conversations_operation_empty_queue_has_null_derived_fields() {
 }
 
 #[test]
-fn conversations_operation_splits_the_ai_count_by_agent_at_most_three() {
+fn conversations_operation_orders_the_ai_count_by_agent() {
     let c = Scenario::new("agents");
     let org = c.org("a");
     let bia = c.agent(&org, "bia", "Bia Attendant");
@@ -259,8 +259,9 @@ fn conversations_operation_splits_the_ai_count_by_agent_at_most_three() {
             ("Bia Attendant".to_owned(), 3),
             ("Caio Attendant".to_owned(), 2),
             ("Dora Attendant".to_owned(), 1),
+            ("Eva Attendant".to_owned(), 1),
         ],
-        "ordered by count, cut at three"
+        "ordered by count"
     );
 }
 
