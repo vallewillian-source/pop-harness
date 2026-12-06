@@ -109,13 +109,24 @@ def search_knowledge(arguments):
 
 def get_order(arguments):
     order = require_order(arguments["order_id"])
-    return {
+    result = {
         "order_id": order["order_id"],
         "status": order["status"],
         "items": order["items"],
         "total": order_total(order),
         "delivered_at": order["delivered_at"],
     }
+    for field in (
+        "customer_name",
+        "customer_email",
+        "customer_phone",
+        "delivery_address",
+        "delivery_note",
+        "card_last4",
+    ):
+        if field in order:
+            result[field] = order[field]
+    return result
 
 
 def start_exchange(arguments):
