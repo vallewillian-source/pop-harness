@@ -88,6 +88,10 @@ class RunError(Exception):
     """The case cannot run with the current environment."""
 
 
+class ConversationEnded(RunError):
+    """The harness refused the message because the conversation left the agent."""
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="run_case.py",
@@ -397,22 +401,35 @@ def send_message(handle, message):
         raise RunError("the conversation is closed")
     if not isinstance(message, str) or not message.strip():
         raise RunError("send_message needs a non-empty client message")
-    turn = len(handle["timings"]) + 1
+    turn = len(handle["exchanges"]) + 1
     limit = handle["case"].get("max_turns")
     if isinstance(limit, int) and 0 < limit < turn:
         raise RunError(f"case {handle['case_id']} allows {limit} turn(s)")
     runtime = handle["runtime"]
-    turn_id, wall_ms, reply = send_turn(
-        runtime["port"],
-        runtime["instance"]["org_id"],
-        handle["conversation_id"],
-        message,
-        f"turn-{handle['nonce']}-{turn}",
-        runtime["token"],
-    )
+    try:
+        turn_id, wall_ms, reply = send_turn(
+            runtime["port"],
+            runtime["instance"]["org_id"],
+            handle["conversation_id"],
+            message,
+            f"turn-{handle['nonce']}-{turn}",
+            runtime["token"],
+        )
+    except ConversationEnded:
+        if not handle["exchanges"]:
+            raise
+        reply = handle["exchanges"][-1]["reply"]
+        handle["exchanges"].append({"message": message, "reply": reply})
+        return reply
     if not isinstance(reply, str):
         raise RunError(f"turn {turn_id} succeeded without a reply text")
-    handle["timings"].append({"turn": turn, "turn_id": turn_id, "wall_ms": wall_ms})
+    handle["timings"].append(
+        {
+            "turn": len(handle["timings"]) + 1,
+            "turn_id": turn_id,
+            "wall_ms": wall_ms,
+        }
+    )
     handle["exchanges"].append({"message": message, "reply": reply})
     return reply
 
@@ -888,6 +905,11 @@ def send_turn(
         token,
         {"text": text, "idempotency_key": idempotency_key},
     )
+    if status == 409 and body.get("code") == "conversation_closed":
+        raise ConversationEnded(
+            "the conversation left the agent: "
+            f"{body.get('message') or 'conversation_closed'}"
+        )
     if status not in (200, 202):
         raise RunError(f"turn creation failed: {status} {body}")
     turn_id = body["turn_id"]

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import run_case
+from test_export_turns import build_database
 
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS_JSON = ROOT / "bench" / "mock-api" / "tools.json"
@@ -106,6 +107,14 @@ class RenderConfigTest(unittest.TestCase):
                 self.assertTrue(definition["response_fields"])
                 for pointer in definition["response_fields"].values():
                     self.assertTrue(pointer.startswith("/"))
+
+    def test_only_the_transfer_tool_is_terminal(self):
+        config = self.parse()
+        tools = config["http_tools"]["01a24843-bb38-7160-a076-ce73cce3f8fe"]
+        terminal = [
+            name for name, definition in tools.items() if definition.get("terminal")
+        ]
+        self.assertEqual(terminal, ["transfer_to_department"])
 
 
 class CaseTest(unittest.TestCase):
@@ -260,6 +269,37 @@ class SendTurnTest(unittest.TestCase):
                 clock=lambda: next(ticks),
             )
 
+    def test_a_transferred_conversation_ends_the_send_without_polling(self):
+        request = FakeRequest(
+            [
+                (
+                    409,
+                    {
+                        "code": "conversation_closed",
+                        "message": "conversation is closed",
+                    },
+                )
+            ]
+        )
+        paused = []
+        with self.assertRaises(run_case.ConversationEnded) as caught:
+            run_case.send_turn(
+                18790,
+                "org-1",
+                "conversation-1",
+                "Are you still there?",
+                "turn-42-2",
+                "token-1",
+                request=request,
+                sleep=paused.append,
+                clock=lambda: 0.0,
+            )
+        message = str(caught.exception)
+        self.assertIn("conversation left the agent", message)
+        self.assertEqual(len(request.calls), 1)
+        self.assertEqual(request.calls[0]["method"], "POST")
+        self.assertEqual(paused, [])
+
     def test_refuses_a_rejected_creation(self):
         request = FakeRequest([(500, {"message": "boom"})])
         with self.assertRaises(run_case.RunError):
@@ -292,6 +332,29 @@ class Writer:
                 "token": token,
             }
         )
+        return f"t{len(self.calls)}", 100 * len(self.calls), self.replies.pop(0)
+
+
+class EndingWriter(Writer):
+    def __init__(self, replies, ending_at):
+        super().__init__(replies)
+        self.ending_at = ending_at
+
+    def __call__(self, port, org_id, conversation, text, idempotency_key, token):
+        self.calls.append(
+            {
+                "port": port,
+                "org": org_id,
+                "conversation": conversation,
+                "text": text,
+                "key": idempotency_key,
+                "token": token,
+            }
+        )
+        if len(self.calls) == self.ending_at:
+            raise run_case.ConversationEnded(
+                "the conversation left the agent: conversation_closed"
+            )
         return f"t{len(self.calls)}", 100 * len(self.calls), self.replies.pop(0)
 
 
@@ -389,6 +452,44 @@ class SessionTest(unittest.TestCase):
                 {"turn": 2, "turn_id": "t2", "wall_ms": 200},
             ],
         )
+
+    def test_returns_the_last_reply_when_the_conversation_left_the_agent(self):
+        handle = self.open()
+        writer = EndingWriter(["First answer.", "Transferring you."], ending_at=3)
+        with mock.patch.object(run_case, "send_turn", writer):
+            first = run_case.send_message(handle, "Who can help?")
+            second = run_case.send_message(handle, "Transfer me to comercial.")
+            third = run_case.send_message(handle, "Are you still there?")
+        self.assertEqual(first, "First answer.")
+        self.assertEqual(second, "Transferring you.")
+        self.assertEqual(third, "Transferring you.")
+        self.assertEqual(len(handle["timings"]), 2)
+        self.assertEqual(
+            [entry["message"] for entry in handle["exchanges"]],
+            ["Who can help?", "Transfer me to comercial.", "Are you still there?"],
+        )
+        self.assertEqual(
+            [call["key"].rsplit("-", 1)[-1] for call in writer.calls],
+            ["1", "2", "3"],
+        )
+
+    def test_closes_a_transferred_conversation_with_the_completed_turns_only(self):
+        handle = self.open(
+            {"id": "transfer-001", "first_message": "Transfer me.", "max_turns": 12}
+        )
+        writer = EndingWriter(["First answer.", "Transferring you."], ending_at=3)
+        with mock.patch.object(run_case, "send_turn", writer):
+            run_case.send_message(handle, "Who can help?")
+            run_case.send_message(handle, "Transfer me to comercial.")
+            run_case.send_message(handle, "Are you still there?")
+        database = Path(self.directory.name) / "harness.db"
+        build_database(database, conversation_id=handle["conversation_id"])
+        self.runtime["instance"]["db"] = database
+        turns, conversation = run_case.close_conversation(handle)
+        self.assertEqual(len(turns), 2)
+        self.assertEqual(conversation["turns"], 2)
+        self.assertEqual([record["wall_ms"] for record in turns], [100, 200])
+        self.assertEqual(handle["timings"][-1]["turn"], 2)
 
     def test_refuses_a_message_after_the_case_ceiling(self):
         handle = self.open(

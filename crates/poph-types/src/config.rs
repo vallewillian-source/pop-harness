@@ -71,6 +71,8 @@ pub struct HttpToolConfig {
     pub description: String,
     pub parameters: serde_json::Value,
     pub response_fields: BTreeMap<String, String>,
+    #[serde(default)]
+    pub terminal: bool,
 }
 
 fn default_http_timeout_ms() -> u64 {
@@ -1876,6 +1878,26 @@ mod tests {
     #[test]
     fn defaults_are_valid() {
         assert_eq!(HarnessConfig::default().validate(), Ok(()));
+    }
+
+    #[test]
+    fn http_tool_is_not_terminal_by_default() {
+        let base = serde_json::json!({
+            "url": "https://store.internal/orders",
+            "method": "POST",
+            "authorization_env": "POPH_HTTP_TOOL_STORE",
+            "description": "Look up one order.",
+            "parameters": {"type": "object"},
+            "response_fields": {"status": "/status"}
+        });
+        let definition: HttpToolConfig =
+            serde_json::from_value(base.clone()).expect("definition without terminal");
+        assert!(!definition.terminal);
+        let mut terminal = base;
+        terminal["terminal"] = serde_json::Value::Bool(true);
+        let definition: HttpToolConfig =
+            serde_json::from_value(terminal).expect("definition with terminal");
+        assert!(definition.terminal);
     }
 
     fn http_effect_config(kind: &str, definition: HttpEffectConfig) -> HarnessConfig {
