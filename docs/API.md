@@ -542,6 +542,12 @@ Columns:
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/assign` | exception: the CLI has no conversation command | n/a | yes | yes |
 | Members | GET | `/admin/v1/orgs/{org_id}/members` | exception: the CLI has no member command | n/a | n/a | yes |
 | Members | PUT | `/admin/v1/orgs/{org_id}/departments/{department_id}/members` | exception: the CLI has no member command | n/a | yes | yes |
+| Department invites | GET | `/admin/v1/orgs/{org_id}/department-invites` | exception: the CLI has no invite command | n/a | n/a | yes |
+| Department invites | GET | `/admin/v1/orgs/{org_id}/departments/{department_id}/invites` | exception: the CLI has no invite command | n/a | n/a | yes |
+| Department invites | POST | `/admin/v1/orgs/{org_id}/departments/{department_id}/invites` | exception: the CLI has no invite command | n/a | yes | yes |
+| Department invites | POST | `/admin/v1/orgs/{org_id}/department-invites/{invite_id}/accept` | exception: the CLI has no invite command | n/a | yes | yes |
+| Department invites | POST | `/admin/v1/orgs/{org_id}/department-invites/{invite_id}/decline` | exception: the CLI has no invite command | n/a | yes | yes |
+| Department invites | DELETE | `/admin/v1/orgs/{org_id}/departments/{department_id}/invites/{invite_id}` | exception: the CLI has no invite command | n/a | yes | yes |
 | Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations` | exception: the CLI has no internal chat command | n/a | yes | yes |
 | Internal conversations | GET | `/admin/v1/orgs/{org_id}/internal-conversations` | exception: the CLI has no internal chat command | n/a | n/a | yes |
 | Internal conversations | GET | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages` | exception: the CLI has no internal chat command | n/a | n/a | yes |

@@ -14,6 +14,7 @@ mod cart;
 mod cases;
 mod categories;
 mod conversations;
+mod department_invites;
 mod department_memberships;
 mod departments;
 mod effects;
@@ -55,6 +56,7 @@ pub use conversations::{
     ConversationVisibility, Conversations, FilterConversations, LIMIT_NAME_CLIENT,
     OrderConversations, normalise_name_client,
 };
+pub use department_invites::{DepartmentInvite, DepartmentInvites};
 pub use department_memberships::{DepartmentMembers, DepartmentMemberships};
 pub use departments::Departments;
 pub use effects::Effects;

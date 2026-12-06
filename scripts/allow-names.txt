@@ -421,6 +421,7 @@ name	delete	published cli command: delete
 name	deleted_at	published column: deleted_at
 name	department	published route: department
 name	department_id	published column: department_id
+name	department_invites	published table: department_invites
 name	department_members_replace	published operation id: department_members_replace
 name	department_memberships	published table: department_memberships
 name	department_name	published json field: department_name
@@ -605,6 +606,7 @@ name	InternalConversationBody	published openapi schema: InternalConversationBody
 name	InternalMessageBody	published openapi schema: InternalMessageBody
 name	InternalParticipantsBody	published openapi schema: InternalParticipantsBody
 name	InternalReadBody	published openapi schema: InternalReadBody
+name	invited_by	published column: invited_by
 name	item	published cli command: item
 name	ItemData	published openapi schema: ItemData
 name	items	published route: items
@@ -634,6 +636,7 @@ name	ix_conversations_org_peer_id	published index: ix_conversations_org_peer_id
 name	ix_conversations_peer	published index: ix_conversations_peer
 name	ix_conversations_status	published index: ix_conversations_status
 name	ix_conversations_updated	published index: ix_conversations_updated
+name	ix_department_invites_actor	published index: ix_department_invites_actor
 name	ix_file_library_agent	published index: ix_file_library_agent
 name	ix_flow_effects_org	published index: ix_flow_effects_org
 name	ix_flow_effects_queue	published index: ix_flow_effects_queue
@@ -1136,6 +1139,7 @@ name	ux_case_events_seq	published index: ux_case_events_seq
 name	ux_cases_conversation	published index: ux_cases_conversation
 name	ux_cases_org_id	published index: ux_cases_org_id
 name	ux_conversations_org_id	published index: ux_conversations_org_id
+name	ux_department_invites_actor	published index: ux_department_invites_actor
 name	ux_departments_name	published index: ux_departments_name
 name	ux_departments_org_id	published index: ux_departments_org_id
 name	ux_flow_effects_key	published index: ux_flow_effects_key

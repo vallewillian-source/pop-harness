@@ -262,6 +262,18 @@ An internal conversation is a row in `conversations` with `channel = 'internal'`
 archived agent `slug = 'internal-chat'` as `agent_id` (the schema requires one). It has no integration, no Case and
 no outbox item; its messages are ordinary rows with the participant as `author_id`.
 
+### Department invites (migration `0032`)
+
+`0032_department_invites` is additive and holds the pending invite that the console shows in the left menu
+(SB-02). An invite is always pending: accepting creates the `department_memberships` row and deletes the invite;
+declining or revoking only deletes it.
+
+| Change | What it holds |
+|---|---|
+| `department_invites (id, org_id, department_id, actor_id, invited_by, created_at)` | one pending invite of an actor to a department; `invited_by` is the actor that created it; the department foreign key cascades |
+| `ux_department_invites_actor` | unique on `(org_id, department_id, actor_id)`: one pending invite per actor and department |
+| `ix_department_invites_actor` | `(org_id, actor_id)`: serves the list of the current actor |
+
 ### Conversation listing by customer and by activity (RP-02)
 
 **Migration `0015` (RP-02): `ix_conversations_org_peer_id (org_id, external_peer, id)`.** Additive, it only
@@ -602,6 +614,7 @@ ones:
 | `org_events()` | `record`, `list_since`, `list_visible_since` (cursor by `seq`, filtered by the actor visibility) |
 | `internal_chat()` | `create`, `get`, `list_for`, `conversation_for`, `messages`, `post`, `add_participants`, `leave`, `remove_participant` |
 | `department_memberships()` | `list`, `departments_of`, `replace` |
+| `department_invites()` | `for_actor`, `for_department`, `find`, `create`, `accept`, `decline`, `revoke` |
 | `push_subscriptions()` | `register` (upsert by endpoint), `remove`, `targets` |
 | `inbox()` | `receive` (New/Duplicated), `mark_processed`, `receive_with_message`, `count_pending`, `list_pending`, `list_open`, `defer`, `attempts`, `get` |
 | `outbox()` | `enqueue` (idempotent by turn+seq), `change_state`, `start_send`, `confirm_send`, `confirm_send_with_id`, `fail_send`, `count_by_state`, `list_pending`, `external_id`, `sent_with_external_id`, `list_files_of_conversation`, `get`, `delivery_received`, `receive_from_channel`, `receive_from_device`, `attachments` |

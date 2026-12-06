@@ -347,6 +347,7 @@ impl Org {
             ("message_id", self.message.clone()),
             ("attachment_id", self.attachment.clone()),
             ("token_id", self.token_id.clone()),
+            ("invite_id", self.token_id.clone()),
             ("flow_id", self.flow.clone()),
             ("case_id", self.service_case.clone()),
             ("run_id", self.execution.clone()),
@@ -889,6 +890,32 @@ fn cases() -> Vec<IsolationCase> {
             "put",
             "/admin/v1/orgs/{org_id}/departments/{department_id}/members",
             Json(r#"{"actor_ids":[]}"#),
+        ),
+        isolation_case("get", "/admin/v1/orgs/{org_id}/department-invites", Empty),
+        isolation_case(
+            "get",
+            "/admin/v1/orgs/{org_id}/departments/{department_id}/invites",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/departments/{department_id}/invites",
+            Json(r#"{"actor_id":"user:invasion"}"#),
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/department-invites/{invite_id}/accept",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/department-invites/{invite_id}/decline",
+            Empty,
+        ),
+        isolation_case(
+            "delete",
+            "/admin/v1/orgs/{org_id}/departments/{department_id}/invites/{invite_id}",
+            Empty,
         ),
         isolation_case(
             "get",
