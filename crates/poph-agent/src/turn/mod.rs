@@ -8,6 +8,7 @@ mod http_tools;
 mod pause;
 mod prompt;
 mod site_chat;
+mod tool_history;
 mod tools;
 
 use std::sync::Arc;
@@ -997,7 +998,14 @@ impl TurnEngine {
         );
         let mut history: Vec<Message> = Vec::new();
         let mut images = ImageBudget::default();
+        let turns = tool_history::conversation_turns(&self.store, org, conversation_id);
+        let available = u64::from(hot_agent.agent.max_context_tokens)
+            .saturating_sub(history_assembly.tokens_estimate);
+        let mut rebuilt = tool_history::plan(&turns, &history_assembly.messages, available);
         for message in &history_assembly.messages {
+            if let Some(exchange) = rebuilt.before(message) {
+                history.extend(exchange);
+            }
             let parts = if message.role == Role::User {
                 self.attachment_parts(org, message, &mut images)
             } else {
