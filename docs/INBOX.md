@@ -91,6 +91,31 @@ same scope as `open`. `viewer`, `manager`, `admin`, `owner` and the administrati
 department of the organization. Archived departments are left out, and a department without
 conversations answers `waiting: 0` and `activity: false`.
 
+### 2.2 Operation now
+
+`GET /admin/v1/orgs/{org_id}/operation` is the single snapshot behind the Home block that shows the operation
+now; the full contract is in [`API.md`](API.md) ("Operation now"). It repeats the counters of §2.1 in four
+blocks and adds the queue age, the busiest department, the AI split by agent and the state of the channels:
+
+```json
+{"queue":{"count":3,"oldest_waiting_at":1796580000000,"department_id":"…","department_name":"Reception"},
+ "ai":{"count":7,"by_agent":[{"agent_id":"…","name":"Bia Attendant","count":5}]},
+ "team":{"count":2,"mine":1},
+ "channels":{"connected":2,"total":2,"online":true,"items":[{"channel":"whatsapp","connected":true,"online":true}]},
+ "generated_at":1796580000000}
+```
+
+`queue` is the same queue filter of this section (`transferred`, no assignee, with a department) and its
+`oldest_waiting_at` is the smallest `COALESCE(last_message_at, created_at)` among those conversations; the
+department is the one with the most conversations waiting. `ai` is `counts.ai` (`open` without assignee),
+split by agent with at most three items. `team.count` is every open conversation with a human assignee and
+`team.mine` is the caller's. A channel is connected when its integration is active; with a health signal
+(today the WhatsApp `connection_state`) `online` follows it, and without one it follows `connected`. Every
+instant is in milliseconds since 1970.
+
+The scope is the one of the list and of the department counters: the organization plus the visibility of the
+actor. An org token of another organization is `403` and an unknown org is `404`.
+
 ## 3. Sending a human answer
 
 `POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` takes

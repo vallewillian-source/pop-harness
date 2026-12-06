@@ -368,6 +368,110 @@ pub struct DepartmentCountsJson {
     pub departments: Vec<DepartmentCountJson>,
 }
 
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = OperationQueueJson)]
+pub struct OperationQueueJson {
+    pub count: u64,
+    pub oldest_waiting_at: Option<i64>,
+    pub department_id: Option<String>,
+    pub department_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = OperationAgentCountJson)]
+pub struct OperationAgentCountJson {
+    pub agent_id: String,
+    pub name: String,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = OperationAiJson)]
+pub struct OperationAiJson {
+    pub count: u64,
+    pub by_agent: Vec<OperationAgentCountJson>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = OperationTeamJson)]
+pub struct OperationTeamJson {
+    pub count: u64,
+    pub mine: u64,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = OperationChannelJson)]
+pub struct OperationChannelJson {
+    pub channel: String,
+    pub connected: bool,
+    pub online: bool,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = OperationChannelsJson)]
+pub struct OperationChannelsJson {
+    pub connected: u64,
+    pub total: u64,
+    pub online: bool,
+    pub items: Vec<OperationChannelJson>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = OperationSnapshotJson)]
+pub struct OperationSnapshotJson {
+    pub queue: OperationQueueJson,
+    pub ai: OperationAiJson,
+    pub team: OperationTeamJson,
+    pub channels: OperationChannelsJson,
+    pub generated_at: i64,
+}
+
+impl From<poph_store::OperationSnapshot> for OperationSnapshotJson {
+    fn from(snapshot: poph_store::OperationSnapshot) -> Self {
+        Self {
+            queue: OperationQueueJson {
+                count: snapshot.queue.count,
+                oldest_waiting_at: snapshot.queue.oldest_waiting_at,
+                department_id: snapshot.queue.department_id.map(|id| id.to_string()),
+                department_name: snapshot.queue.department_name,
+            },
+            ai: OperationAiJson {
+                count: snapshot.ai.count,
+                by_agent: snapshot
+                    .ai
+                    .by_agent
+                    .into_iter()
+                    .map(|agent| OperationAgentCountJson {
+                        agent_id: agent.agent_id.to_string(),
+                        name: agent.name,
+                        count: agent.count,
+                    })
+                    .collect(),
+            },
+            team: OperationTeamJson {
+                count: snapshot.team.count,
+                mine: snapshot.team.mine,
+            },
+            channels: OperationChannelsJson {
+                connected: snapshot.channels.connected,
+                total: snapshot.channels.total,
+                online: snapshot.channels.online,
+                items: snapshot
+                    .channels
+                    .items
+                    .into_iter()
+                    .map(|item| OperationChannelJson {
+                        channel: item.channel,
+                        connected: item.connected,
+                        online: item.online,
+                    })
+                    .collect(),
+            },
+            generated_at: snapshot.generated_at,
+        }
+    }
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub struct ConversationsQuery {
     limit: Option<u32>,
@@ -586,6 +690,24 @@ pub async fn department_counts(
         })
         .collect();
     Ok(Json(DepartmentCountsJson { departments }))
+}
+
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/operation", tag="conversations", operation_id="conversations_operation", security(("bearer"=[])), params(("org_id"=String, Path)), responses((status=200, description="Operation snapshot: queue, AI, team and channels", body=OperationSnapshotJson), (status=404, description="Organization not found", body=crate::error::ErrorResponse)))]
+pub async fn operation(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<OrgPath>,
+) -> Result<Json<OperationSnapshotJson>, ApiError> {
+    let org = parse_path_id::<OrgId>(&c.org_id)?;
+    ident.require_org(org)?;
+    e.store.orgs().get(org)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    let snapshot = e.store.conversations().operation(
+        org,
+        &ident.actor_id(),
+        visibility.restriction().as_ref(),
+    )?;
+    Ok(Json(snapshot.into()))
 }
 #[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}", tag="conversations", operation_id="conversations_show", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversation", body=Value)))]
 pub async fn show(

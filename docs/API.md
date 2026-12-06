@@ -466,6 +466,7 @@ Columns:
 | File library | DELETE | `/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}` | yes | n/a | yes | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/department-counts` | exception: the CLI has no conversation command | n/a | n/a | yes |
+| Conversations | GET | `/admin/v1/orgs/{org_id}/operation` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen` | exception: the CLI has no conversation command | yes | yes | yes |
@@ -744,6 +745,47 @@ A closed conversation answers `409 conversation_closed` on the four routes. An o
 conversation receives `404`. `GET /conversations` accepts `assignee` (actor id or `me`), `unassigned`, `department`,
 `channel`, `unread`, `queue` (`transferred`, unassigned, with a department) and `q` (client name, phone or summary),
 besides the filters of RP-02.
+
+### Operation now
+
+`GET /admin/v1/orgs/{org_id}/operation` is the snapshot of the Home block that shows the operation now. It is
+one read route, with no query parameter, and it answers `200`:
+
+```json
+{
+  "queue": {"count": 3, "oldest_waiting_at": 1796580000000, "department_id": "…", "department_name": "Reception"},
+  "ai": {"count": 7, "by_agent": [{"agent_id": "…", "name": "Bia Attendant", "count": 5}]},
+  "team": {"count": 2, "mine": 1},
+  "channels": {"connected": 2, "total": 2, "online": true,
+               "items": [{"channel": "whatsapp", "connected": true, "online": true}]},
+  "generated_at": 1796580000000
+}
+```
+
+- `queue` is the queue of `counts.queue` and of `queue=true`: `status = 'transferred'`, no `assignee_id` and a
+  `target_department_id`. `oldest_waiting_at` is the smallest `COALESCE(last_message_at, created_at)` of those
+  conversations, `department_id`/`department_name` is the department with the most waiting conversations
+  (ties by department id). With `count = 0` the three derived fields are `null`.
+- `ai` is `counts.ai`: `status = 'open'` and no `assignee_id`. `by_agent` groups those conversations by agent,
+  ordered by `count` descending, at most three items, each name coming from `agents.name`.
+- `team.count` is every open (`status <> 'closed'`) conversation with an `assignee_id`; `team.mine` is the
+  caller's, with the `assignee_id = actor` rule of `counts.mine`.
+- `channels` is one item per integration kind of the organization (archived integrations are out). A channel
+  is `connected` when at least one integration of that kind is `active`; `online` is the health of the
+  connected ones. Today only `whatsapp` has a stored health signal (`integrations.connection_state`, written
+  by the EvolutionAPI state events): it is online when the state is `connected`. Every other kind has no health
+  signal, so its `online` follows `connected`. The block `online` is true only when at least one channel is
+  connected and all the connected ones are online.
+- Every instant is in milliseconds since 1970, like the rest of the API (`created_at`, `last_message_at`,
+  `generated_at`).
+
+The scope is the one of the list and of `department-counts`: the organization plus the visibility of the
+actor, so an operator only counts their departments and the conversations assigned to them. The channels are
+of the whole organization. An org token of another organization is `403`, an unknown org is `404`.
+
+Tests: `crates/poph-store/tests/conversations_operation.rs` and
+`crates/poph-server/tests/conversations.rs` (`operation_snapshot_*`), plus the org isolation sweep
+`crates/poph-server/tests/org_isolation.rs`.
 
 ### Attachments
 

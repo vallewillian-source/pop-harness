@@ -7,7 +7,8 @@ use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
     Conversation, ConversationAssignment, ConversationRead, ConversationStatus, DepartmentCount,
-    InboxCounts, NewConversation, Page,
+    InboxCounts, NewConversation, OperationAgentCount, OperationAi, OperationChannel,
+    OperationChannels, OperationQueue, OperationSnapshot, OperationTeam, Page,
 };
 use crate::repos::org_events::{
     EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED, EVENT_READ_UPDATED,
@@ -19,6 +20,10 @@ const COLUMNS: &str = "id, org_id, agent_id, integration_id, channel, external_p
     target_department_id, summary, version, created_at, updated_at, last_message_at, client_name";
 
 pub const LIMIT_NAME_CLIENT: usize = 100;
+
+const OPERATION_AGENTS_LIMIT: i64 = 3;
+const CHANNEL_WHATSAPP: &str = "whatsapp";
+const CHANNEL_STATE_CONNECTED: &str = "connected";
 
 pub const REASON_CLOSING_ADMIN: &str = "closed by the administrator";
 
@@ -1269,6 +1274,193 @@ impl Conversations<'_> {
                 counts.push(row?);
             }
             Ok(counts)
+        })
+    }
+
+    pub fn operation(
+        &self,
+        org: OrgId,
+        actor: &str,
+        visibility: Option<&ConversationVisibility>,
+    ) -> TransitionOutcome<OperationSnapshot> {
+        let filter = FilterConversations {
+            visibility: visibility.cloned(),
+            ..FilterConversations::default()
+        };
+        let (conditions, base_values) = build_conditions(org.to_string(), &filter, false);
+        let where_clause = conditions.join(" AND ");
+        let mut counter_values = base_values.clone();
+        counter_values.push(ValueSql::Text(actor.to_owned()));
+        let actor_position = counter_values.len();
+        let waiting = "status = 'transferred' AND assignee_id IS NULL \
+                       AND target_department_id IS NOT NULL";
+        let counters_sql = format!(
+            "SELECT COALESCE(SUM(CASE WHEN {waiting} THEN 1 ELSE 0 END), 0),
+                    MIN(CASE WHEN {waiting}
+                             THEN COALESCE(last_message_at, created_at) END),
+                    COALESCE(SUM(CASE WHEN status = 'open' AND assignee_id IS NULL
+                                      THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN status <> 'closed' AND assignee_id IS NOT NULL
+                                      THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN assignee_id = ?{actor_position}
+                                      THEN 1 ELSE 0 END), 0)
+               FROM conversations
+              WHERE {where_clause}"
+        );
+        let department_sql = format!(
+            "SELECT q.department_id, d.name, q.waiting, q.oldest
+               FROM (
+                     SELECT target_department_id AS department_id,
+                            COUNT(*) AS waiting,
+                            MIN(COALESCE(last_message_at, created_at)) AS oldest
+                       FROM conversations
+                      WHERE {where_clause} AND {waiting}
+                      GROUP BY target_department_id
+                    ) q
+               LEFT JOIN departments d ON d.org_id = ?1 AND d.id = q.department_id
+              ORDER BY q.waiting DESC, q.department_id ASC
+              LIMIT 1"
+        );
+        let by_agent_sql = format!(
+            "SELECT q.agent_id, COALESCE(a.name, q.agent_id), q.total
+               FROM (
+                     SELECT agent_id, COUNT(*) AS total
+                       FROM conversations
+                      WHERE {where_clause} AND status = 'open' AND assignee_id IS NULL
+                      GROUP BY agent_id
+                      ORDER BY total DESC, agent_id ASC
+                      LIMIT ?{}
+                    ) q
+               LEFT JOIN agents a ON a.org_id = ?1 AND a.id = q.agent_id
+              ORDER BY q.total DESC, q.agent_id ASC",
+            base_values.len() + 1
+        );
+        let channel_sql = "SELECT kind, status, connection_state
+                             FROM integrations
+                            WHERE org_id = ?1 AND status <> 'archived'
+                            ORDER BY kind, id";
+        let org_text = org.to_string();
+        let generated_at = self.0.now();
+        self.0.read(move |conn| {
+            let (queue, oldest, ai, team, mine): (i64, Option<i64>, i64, i64, i64) = conn
+                .query_row(
+                    &counters_sql,
+                    rusqlite::params_from_iter(counter_values.iter()),
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                        ))
+                    },
+                )
+                .map_err(StoreError::from)?;
+            let count = |value: i64| u64::try_from(value.max(0)).unwrap_or(0);
+            let queue_count = count(queue);
+
+            let department = if queue_count == 0 {
+                None
+            } else {
+                let mut statement = conn.prepare(&department_sql)?;
+                let mut rows =
+                    statement.query_map(rusqlite::params_from_iter(base_values.iter()), |row| {
+                        Ok((
+                            column_id::<DepartmentId>(row, 0)?,
+                            row.get::<_, Option<String>>(1)?,
+                        ))
+                    })?;
+                match rows.next() {
+                    Some(row) => {
+                        let (department_id, department_name) = row?;
+                        Some((department_id, department_name))
+                    }
+                    None => None,
+                }
+            };
+
+            let mut by_agent_values = base_values.clone();
+            by_agent_values.push(ValueSql::Integer(OPERATION_AGENTS_LIMIT));
+            let mut statement = conn.prepare(&by_agent_sql)?;
+            let rows =
+                statement.query_map(rusqlite::params_from_iter(by_agent_values.iter()), |row| {
+                    Ok(OperationAgentCount {
+                        agent_id: column_id::<AgentId>(row, 0)?,
+                        name: row.get(1)?,
+                        count: u64::try_from(row.get::<_, i64>(2)?.max(0)).unwrap_or(0),
+                    })
+                })?;
+            let mut by_agent = Vec::new();
+            for row in rows {
+                by_agent.push(row?);
+            }
+            drop(statement);
+
+            let mut channels: std::collections::BTreeMap<String, (bool, bool)> =
+                std::collections::BTreeMap::new();
+            let mut statement = conn.prepare(channel_sql)?;
+            let rows = statement.query_map(params![org_text], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?;
+            for row in rows {
+                let (kind, status, state) = row?;
+                let active = status == "active";
+                let has_health_signal = kind.eq_ignore_ascii_case(CHANNEL_WHATSAPP);
+                let online = if has_health_signal {
+                    state == CHANNEL_STATE_CONNECTED
+                } else {
+                    active
+                };
+                let entry = channels.entry(kind).or_insert((false, true));
+                if active {
+                    entry.0 = true;
+                    entry.1 = entry.1 && online;
+                }
+            }
+            let items: Vec<OperationChannel> = channels
+                .into_iter()
+                .map(|(channel, (connected, online))| OperationChannel {
+                    channel,
+                    connected,
+                    online: connected && online,
+                })
+                .collect();
+            let connected = items.iter().filter(|item| item.connected).count();
+            let channels = OperationChannels {
+                connected: u64::try_from(connected).unwrap_or(0),
+                total: u64::try_from(items.len()).unwrap_or(0),
+                online: connected > 0
+                    && items.iter().filter(|item| item.connected).all(|i| i.online),
+                items,
+            };
+
+            let (department_id, department_name) = match department {
+                Some((department_id, department_name)) => (Some(department_id), department_name),
+                None => (None, None),
+            };
+            Ok(OperationSnapshot {
+                queue: OperationQueue {
+                    count: queue_count,
+                    oldest_waiting_at: oldest,
+                    department_id,
+                    department_name,
+                },
+                ai: OperationAi {
+                    count: count(ai),
+                    by_agent,
+                },
+                team: OperationTeam {
+                    count: count(team),
+                    mine: count(mine),
+                },
+                channels,
+                generated_at,
+            })
         })
     }
 

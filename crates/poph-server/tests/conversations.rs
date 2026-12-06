@@ -282,6 +282,50 @@ impl Scenario {
             .replace(org.id, department, &actors)
             .expect("replaces the members");
     }
+
+    fn touch(&self, org: &Org, conversation: &Conversation, when: i64) {
+        self.store
+            .conversations()
+            .touch(org.id, conversation.id, when)
+            .expect("touches the conversation");
+    }
+
+    fn transfer(&self, org: &Org, conversation: &Conversation) {
+        self.store
+            .conversations()
+            .transfer(org.id, conversation.id, None, None, "{}".to_owned())
+            .expect("transfers the conversation");
+    }
+
+    fn assign(&self, org: &Org, conversation: &Conversation, actor: &str) {
+        self.store
+            .conversations()
+            .assign_audited(
+                org.id,
+                conversation.id,
+                Some(actor.to_owned()),
+                "user:manager1".to_owned(),
+            )
+            .expect("assigns the conversation");
+    }
+
+    fn integration(&self, org: &Org, agent: &Agent, kind: &str, status: &str) -> String {
+        self.store
+            .create_integration(org.id, agent.id, kind.to_owned(), status.to_owned())
+            .expect("creates the integration")
+            .id
+            .to_string()
+    }
+
+    fn connect(&self, org: &Org, integration: &str, state: &str) {
+        self.store
+            .set_integration_connection_state(
+                org.id,
+                integration.parse().expect("integration id"),
+                state,
+            )
+            .expect("sets the connection state");
+    }
 }
 
 impl Drop for Scenario {
@@ -802,6 +846,174 @@ async fn department_counts_mark_activity_only_inside_the_last_day() {
     assert_eq!(beyond.status, reqwest::StatusCode::OK, "{}", beyond.text);
     assert!(!flag(department_count(&beyond, expired.id), "activity"));
     assert_eq!(count(department_count(&beyond, expired.id), "waiting"), 1);
+
+    let _ = disable.send(());
+}
+
+fn operation_path(org: OrgId) -> String {
+    format!("/admin/v1/orgs/{org}/operation")
+}
+
+#[tokio::test]
+async fn operation_snapshot_reports_queue_ai_team_and_channels() {
+    let c = Scenario::new("operation");
+    let org = c.org("a", TENANT_A);
+    let bia = c.agent(&org, "bia", "Bia Attendant");
+    let caio = c.agent(&org, "caio", "Caio Attendant");
+    let support = c.department(&org, "Support");
+    let sales = c.department(&org, "Sales");
+
+    let oldest = c.conversation(&org, bia.id, "5511", "whatsapp", Some(support.id));
+    let second = c.conversation(&org, bia.id, "5522", "whatsapp", Some(support.id));
+    let third = c.conversation(&org, bia.id, "5533", "whatsapp", Some(sales.id));
+    for (conversation, when) in [(&oldest, 1_000), (&second, 2_000), (&third, 3_000)] {
+        c.touch(&org, conversation, when);
+        c.transfer(&org, conversation);
+    }
+
+    c.conversation(&org, bia.id, "5544", "whatsapp", None);
+    c.conversation(&org, bia.id, "5555", "whatsapp", None);
+    c.conversation(&org, caio.id, "5566", "whatsapp", None);
+
+    let mine = c.conversation(&org, bia.id, "5577", "whatsapp", Some(support.id));
+    let colleague = c.conversation(&org, bia.id, "5588", "whatsapp", Some(support.id));
+    c.transfer(&org, &mine);
+    c.transfer(&org, &colleague);
+    c.assign(&org, &mine, "user:manager1");
+    c.assign(&org, &colleague, "user:alice");
+
+    let whatsapp = c.integration(&org, &bia, "whatsapp", "active");
+    c.integration(&org, &bia, "site", "active");
+    c.integration(&org, &bia, "email", "archived");
+    c.connect(&org, &whatsapp, "connected");
+
+    let token = c.signer.token("manager1", TENANT_A, &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+    let response = request(&base, &operation_path(org.id), &token).await;
+    assert_eq!(
+        response.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        response.text
+    );
+
+    let queue = &response.json["queue"];
+    assert_eq!(queue["count"], 3);
+    assert_eq!(queue["oldest_waiting_at"], 1_000);
+    assert_eq!(queue["department_id"], support.id.to_string());
+    assert_eq!(queue["department_name"], "Support");
+
+    let ai = &response.json["ai"];
+    assert_eq!(ai["count"], 3);
+    let by_agent = ai["by_agent"].as_array().expect("by_agent");
+    assert_eq!(by_agent.len(), 2);
+    assert_eq!(by_agent[0]["name"], "Bia Attendant");
+    assert_eq!(by_agent[0]["count"], 2);
+    assert_eq!(by_agent[1]["name"], "Caio Attendant");
+    assert_eq!(by_agent[1]["count"], 1);
+
+    let team = &response.json["team"];
+    assert_eq!(team["count"], 2);
+    assert_eq!(team["mine"], 1);
+
+    let channels = &response.json["channels"];
+    assert_eq!(channels["total"], 2);
+    assert_eq!(channels["connected"], 2);
+    assert_eq!(channels["online"], true);
+    let items = channels["items"].as_array().expect("items");
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["channel"], "site");
+    assert_eq!(items[1]["channel"], "whatsapp");
+    assert_eq!(items[1]["connected"], true);
+    assert_eq!(items[1]["online"], true);
+
+    assert!(
+        response.json["generated_at"].as_i64().unwrap_or(0) > 0,
+        "generated_at is a timestamp: {}",
+        response.text
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn operation_snapshot_with_an_empty_queue_nulls_the_derived_fields() {
+    let c = Scenario::new("operation-empty");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    c.conversation(&org, agent.id, "5511", "whatsapp", None);
+    let token = c.signer.token("manager1", TENANT_A, &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let response = request(&base, &operation_path(org.id), &token).await;
+    assert_eq!(
+        response.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        response.text
+    );
+    assert_eq!(response.json["queue"]["count"], 0);
+    assert_eq!(response.json["queue"]["oldest_waiting_at"], Value::Null);
+    assert_eq!(response.json["queue"]["department_id"], Value::Null);
+    assert_eq!(response.json["queue"]["department_name"], Value::Null);
+    assert_eq!(response.json["ai"]["count"], 1);
+    assert_eq!(response.json["ai"]["by_agent"][0]["name"], "Bia Attendant");
+    assert_eq!(response.json["team"]["count"], 0);
+    assert_eq!(response.json["channels"]["total"], 0);
+    assert_eq!(response.json["channels"]["connected"], 0);
+    assert_eq!(response.json["channels"]["online"], false);
+    assert!(
+        response.json["channels"]["items"]
+            .as_array()
+            .expect("items")
+            .is_empty()
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn operation_snapshot_is_isolated_per_org_and_answers_404_for_an_unknown_org() {
+    let c = Scenario::new("operation-isolation");
+    let a = c.org("a", TENANT_A);
+    let b = c.org("b", "tenant-b");
+    let b_agent = c.agent(&b, "bia", "Bia Attendant");
+    let b_department = c.department(&b, "Support");
+    let waiting = c.conversation(&b, b_agent.id, "5511", "whatsapp", Some(b_department.id));
+    c.transfer(&b, &waiting);
+
+    let token = c.token(a.id, "console");
+    let secret = "global-secret-operation";
+    let hash = hash_argon2(secret);
+    let created = c
+        .store
+        .tokens()
+        .create(None, "global", &hash)
+        .expect("creates the global token");
+    let global = format!("poph_{}_{secret}", created.id);
+    let (base, disable) = serve(c.state()).await;
+
+    let foreign = request(&base, &operation_path(b.id), &token).await;
+    assert_eq!(
+        foreign.status,
+        reqwest::StatusCode::FORBIDDEN,
+        "an org token only reads its own org: {}",
+        foreign.text
+    );
+    assert!(
+        !foreign.text.contains("5511"),
+        "the other org data does not leak: {}",
+        foreign.text
+    );
+
+    let unknown = OrgId::generate();
+    let missing = request(&base, &operation_path(unknown), &global).await;
+    assert_eq!(
+        missing.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "an unknown org is 404: {}",
+        missing.text
+    );
 
     let _ = disable.send(());
 }
