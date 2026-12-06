@@ -12,10 +12,11 @@ data) and every published name (tables, columns, indexes, triggers, routes, `ope
 `poph.toml` keys, CLI commands and flags, environment variables, metric names, plugin protocol terms and the
 words of the flow language). The only Portuguese allowed is the Console translation catalogue,
 `console/src/i18n/pt-BR/`, plus the data sets that are not product text and are listed in
-`scripts/check-english.py` as `EXCEPTION_PATHS`: the rename dictionaries and the gate tooling that reads
-them, the external Jev wire fixture, the Element UI automation selectors and the frozen embedding
-fixture. Those files are vocabulary or external contract data; they are not a licence to write
-Portuguese prose anywhere else. This section is the single statement of the policy; every other
+`scripts/check-english.py` as `EXCEPTION_PATHS` or `EXCLUDED_PREFIXES`: the rename dictionaries and the
+gate tooling that reads them, the external Jev wire fixture, the Element UI automation selectors, the
+frozen embedding fixture and the raw model output recorded as benchmark data under `bench/runs/gate/`.
+Those files are vocabulary or external contract data; they are not a licence to write Portuguese prose
+anywhere else. This section is the single statement of the policy; every other
 document references it.
 
 The names became English in one direction. There is no alias, no dual field and no compatibility shim: a
