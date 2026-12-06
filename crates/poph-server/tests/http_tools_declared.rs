@@ -424,15 +424,19 @@ async fn send_message(client: &Client, chat: &str, text: &str) -> String {
     body
 }
 
-fn tool_call(id: &str, name: &str, arguments: Value) -> Script {
-    Script::Events(vec![
-        LlmEvent::Tool(ToolCall {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            arguments,
-        }),
-        LlmEvent::End(FinishReason::ToolCalls),
-    ])
+fn tool_calls(calls: Vec<(&str, &str, Value)>) -> Script {
+    let mut events = calls
+        .into_iter()
+        .map(|(id, name, arguments)| {
+            LlmEvent::Tool(ToolCall {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                arguments,
+            })
+        })
+        .collect::<Vec<_>>();
+    events.push(LlmEvent::End(FinishReason::ToolCalls));
+    Script::Events(events)
 }
 
 fn text_reply(text: &str) -> Script {
@@ -443,7 +447,7 @@ fn text_reply(text: &str) -> Script {
 }
 
 #[tokio::test]
-async fn terminal_tool_runs_once_and_a_failed_call_does_not_lock_it() {
+async fn terminal_tool_ends_the_turn_and_the_conversation() {
     let backend_listener = TcpListener::bind("127.0.0.1:0").await.expect("store port");
     let base = format!("http://{}", backend_listener.local_addr().unwrap());
     let (calls, mut received) = mpsc::unbounded_channel();
@@ -471,16 +475,18 @@ async fn terminal_tool_runs_once_and_a_failed_call_does_not_lock_it() {
 
     let transfer_arguments = json!({"department": "suporte", "reason": "customer asked"});
     let fake = Arc::new(FakeProvider::with_scripts(vec![
-        tool_call("t-1", TRANSFER_TOOL, transfer_arguments.clone()),
-        tool_call("t-2", TRANSFER_TOOL, transfer_arguments.clone()),
-        text_reply("The conversation was transferred."),
-        tool_call("o-1", ORDER_TOOL, json!({"order_id": "4821"})),
-        tool_call("o-2", ORDER_TOOL, json!({"order_id": "4821"})),
-        tool_call("t-3", TRANSFER_TOOL, transfer_arguments.clone()),
-        text_reply("Your order is on the way."),
-        tool_call("f-1", FAIL_TOOL, json!({"department": "suporte"})),
-        text_reply("The transfer failed."),
-        text_reply("How else can I help?"),
+        tool_calls(vec![
+            ("o-0", ORDER_TOOL, json!({"order_id": "4821"})),
+            ("f-1", FAIL_TOOL, json!({"department": "suporte"})),
+        ]),
+        text_reply("Your order is on the way; the transfer failed."),
+        tool_calls(vec![
+            ("o-1", ORDER_TOOL, json!({"order_id": "4821"})),
+            ("t-1", TRANSFER_TOOL, transfer_arguments.clone()),
+            ("t-2", TRANSFER_TOOL, transfer_arguments.clone()),
+        ]),
+        text_reply("Transferred to suporte, reference tr-1."),
+        text_reply("This script must not be consumed."),
     ]));
     let registry = HttpToolRegistry::from_config(&config.http_tools, |name| {
         (name == "POPH_HTTP_TOOL_TEST").then(|| Secret::new(AUTHORIZATION.to_owned()))
@@ -541,7 +547,7 @@ async fn terminal_tool_runs_once_and_a_failed_call_does_not_lock_it() {
     )
     .await;
     let chat = format!("{agent_url}/test-chat");
-    let conversation = read(
+    let created = read(
         client
             .post(&chat)
             .bearer_auth(GLOBAL_TOKEN)
@@ -551,16 +557,21 @@ async fn terminal_tool_runs_once_and_a_failed_call_does_not_lock_it() {
         StatusCode::CREATED,
     )
     .await;
-    let conversation_id = conversation["id"].as_str().expect("conversation");
+    let conversation_id = created["id"].as_str().expect("conversation");
+    let conversation = conversation_id.parse().expect("conversation id");
 
     let messages = format!("{chat}/{conversation_id}");
-    send_message(&client, &messages, "Please transfer me to support.").await;
     send_message(&client, &messages, "Where is my order?").await;
-    send_message(&client, &messages, "Try the transfer again.").await;
-    send_message(&client, &messages, "Thanks.").await;
+    let stored = store
+        .conversations()
+        .get(org, conversation)
+        .expect("conversation after the failed transfer");
+    assert_eq!(stored.status, poph_store::ConversationStatus::Open);
+    let body = send_message(&client, &messages, "Please transfer me to support.").await;
+    assert!(body.contains("tr-1"));
 
     let requests = fake.received();
-    assert_eq!(requests.len(), 10);
+    assert_eq!(requests.len(), 4);
     let offered_names = |index: usize| {
         requests[index]
             .tools
@@ -568,61 +579,78 @@ async fn terminal_tool_runs_once_and_a_failed_call_does_not_lock_it() {
             .map(|tool| tool.name.clone())
             .collect::<Vec<_>>()
     };
-    assert_eq!(offered_names(0).len(), 3);
-    for name in [TRANSFER_TOOL, FAIL_TOOL, ORDER_TOOL] {
-        assert!(offered_names(0).contains(&name.to_owned()));
+    for index in 0..=2 {
+        assert_eq!(offered_names(index).len(), 3);
+        for name in [TRANSFER_TOOL, FAIL_TOOL, ORDER_TOOL] {
+            assert!(offered_names(index).contains(&name.to_owned()));
+        }
     }
-    assert!(!offered_names(1).contains(&TRANSFER_TOOL.to_owned()));
-    assert!(offered_names(1).contains(&FAIL_TOOL.to_owned()));
-    assert!(!offered_names(3).contains(&TRANSFER_TOOL.to_owned()));
-    assert!(offered_names(3).contains(&ORDER_TOOL.to_owned()));
-    assert!(offered_names(9).contains(&FAIL_TOOL.to_owned()));
-    assert!(!offered_names(9).contains(&TRANSFER_TOOL.to_owned()));
+    assert!(offered_names(3).is_empty());
 
     let mut received_calls = Vec::new();
     while let Ok((kind, _)) = received.try_recv() {
         received_calls.push(kind);
     }
-    assert_eq!(received_calls, vec!["transfer", "order", "order", "fail"]);
+    assert_eq!(received_calls, vec!["order", "fail", "order", "transfer"]);
 
+    let conversation = conversation_id.parse().expect("conversation id");
     let turns = store
         .turns()
-        .list(org, conversation_id.parse().unwrap(), Page::with_limit(10))
+        .list(org, conversation, Page::with_limit(10))
         .expect("turns recorded");
-    assert_eq!(turns.len(), 4);
+    assert_eq!(turns.len(), 2);
     let record = |index: usize| -> Value {
         serde_json::from_str(&turns[index].tools_json).expect("calls JSON")
     };
     let first = record(0);
     let calls = first["calls"].as_array().expect("calls");
     assert_eq!(calls.len(), 2);
-    assert_eq!(calls[0]["name"], TRANSFER_TOOL);
+    assert_eq!(calls[0]["name"], ORDER_TOOL);
     assert_eq!(calls[0]["state"], "executed");
-    assert!(calls[0]["result"].as_str().unwrap().contains("tr-1"));
-    assert_eq!(calls[1]["name"], TRANSFER_TOOL);
+    assert_eq!(calls[1]["name"], FAIL_TOOL);
     assert_eq!(calls[1]["state"], "refused");
-    assert_eq!(calls[1]["reason"], "already_done");
-    let replayed = calls[1]["result"].as_str().unwrap();
-    assert!(replayed.starts_with(ALREADY_DONE_PREFIX));
-    assert!(replayed.contains(calls[0]["result"].as_str().unwrap()));
+    assert_eq!(calls[1]["reason"], "execution_error");
 
     let second = record(1);
     let calls = second["calls"].as_array().expect("calls");
     assert_eq!(calls.len(), 3);
+    assert_eq!(calls[0]["name"], ORDER_TOOL);
     assert_eq!(calls[0]["state"], "executed");
+    assert_eq!(calls[1]["name"], TRANSFER_TOOL);
     assert_eq!(calls[1]["state"], "executed");
+    assert!(calls[1]["result"].as_str().unwrap().contains("tr-1"));
     assert_eq!(calls[2]["name"], TRANSFER_TOOL);
     assert_eq!(calls[2]["state"], "refused");
     assert_eq!(calls[2]["reason"], "already_done");
+    let replayed = calls[2]["result"].as_str().unwrap();
+    assert!(replayed.starts_with(ALREADY_DONE_PREFIX));
+    assert!(replayed.contains(calls[1]["result"].as_str().unwrap()));
 
-    let third = record(2);
-    let calls = third["calls"].as_array().expect("calls");
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0]["name"], FAIL_TOOL);
-    assert_eq!(calls[0]["state"], "refused");
-    assert_eq!(calls[0]["reason"], "execution_error");
+    let stored = store
+        .conversations()
+        .get(org, conversation)
+        .expect("conversation");
+    assert_eq!(stored.status, poph_store::ConversationStatus::Transferred);
+    let audits = store
+        .audit()
+        .list(org, Page::with_limit(50))
+        .expect("audit entries");
+    let entry = audits
+        .iter()
+        .find(|entry| entry.action == "transfer")
+        .expect("transfer audit entry");
+    let detail: Value = serde_json::from_str(&entry.detail_json).expect("audit detail");
+    assert_eq!(detail["origin"], "terminal_tool");
+    assert_eq!(detail["tool"], TRANSFER_TOOL);
 
-    assert!(record(3)["calls"].as_array().expect("calls").is_empty());
+    send_message(&client, &messages, "Are you still there?").await;
+    assert_eq!(fake.received().len(), 4);
+    let turns = store
+        .turns()
+        .list(org, conversation, Page::with_limit(10))
+        .expect("turns recorded");
+    assert_eq!(turns.len(), 3);
+    assert_eq!(turns[2].state, poph_store::TurnState::Skipped);
 
     server.abort();
     backend_task.abort();

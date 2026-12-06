@@ -1457,6 +1457,9 @@ impl TurnEngine {
         self.store
             .conversations()
             .touch(org, conversation_id, self.store.now())?;
+        if let Some(tool) = reply.terminal_tool.as_deref() {
+            self.close_for_terminal_tool(org, conversation_id, &hot_agent, tool, observer)?;
+        }
 
         let model = self.selected_model(&hot_agent);
         let jev_json = build_jev_record(&jev, &guard_trace, &review, &turn_flow.outcome_record);
@@ -1606,8 +1609,9 @@ impl TurnEngine {
         let mut conversation = prepared.messages;
         let mut reply = ModelReply::default();
         let mut credit_blocked = false;
+        let mut closing = false;
         for round in 0..=max_rounds {
-            let list = if round == max_rounds {
+            let list = if closing || round == max_rounds {
                 Vec::new()
             } else {
                 offered.clone()
@@ -1653,11 +1657,19 @@ impl TurnEngine {
             if calls.is_empty() {
                 break;
             }
+            if closing {
+                conversation.push(Message::Assistant {
+                    text: round_text,
+                    calls,
+                });
+                break;
+            }
             reply.rounds += 1;
             conversation.push(Message::Assistant {
                 text: round_text,
                 calls: calls.clone(),
             });
+            let mut terminal_in_round = None;
             for (index, call) in calls.iter().enumerate() {
                 let http_tool = self.http_tools.tool(target.org, &call.name);
                 let audit_arguments = if http_tool.is_some() {
@@ -1786,6 +1798,7 @@ impl TurnEngine {
                 }
                 if executed && http_tool.is_some_and(|tool| tool.terminal()) {
                     terminal_done.insert(call.name.clone(), content.clone());
+                    terminal_in_round = Some(call.name.clone());
                     offered.retain(|tool| tool.name != call.name);
                 }
                 let http_result = http_tool.map(|tool| tool.audit_result(&call.name, &raw));
@@ -1809,6 +1822,10 @@ impl TurnEngine {
                 if client_cancelled {
                     return Err(LlmError::Cancelled);
                 }
+            }
+            if let Some(tool) = terminal_in_round {
+                reply.terminal_tool = Some(tool);
+                closing = true;
             }
         }
         Ok((reply, conversation))
@@ -2986,6 +3003,42 @@ impl TurnEngine {
         })
     }
 
+    fn close_for_terminal_tool(
+        &self,
+        org: OrgId,
+        conversation_id: ConversationId,
+        hot_agent: &HotAgent,
+        tool: &str,
+        observer: &mut dyn TurnObserver,
+    ) -> TransitionOutcome<()> {
+        let department = hot_agent.agent.handoff_department;
+        let detail = json!({
+            "origin": "terminal_tool",
+            "tool": tool,
+            "department": department.map(|dep| dep.to_string()),
+        })
+        .to_string();
+        let conversation = self.store.conversations().transfer(
+            org,
+            conversation_id,
+            department,
+            Some("turn".to_owned()),
+            detail,
+        )?;
+        tracing::info!(
+            conversation_id = %conversation_id,
+            status = conversation.status.as_text(),
+            tool,
+            "conversation transferred by a terminal HTTP tool"
+        );
+        observer.event(TurnEvent::Handoff {
+            department,
+            risk_kind: None,
+            guidance: false,
+        });
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn send_g7_reply(
         &self,
@@ -3744,6 +3797,7 @@ struct ModelReply {
     rounds: u32,
     tools: Vec<String>,
     resources: Vec<assistant_tools::ResourceRow>,
+    terminal_tool: Option<String>,
 }
 
 #[derive(Debug, Default)]

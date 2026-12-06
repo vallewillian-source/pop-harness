@@ -30,6 +30,11 @@ customer message
      7½. risk question → guidance text + automatic message → messages.gravar +
          outbox.enfileirar → conversas.transferir(status=transferred, audit) → turns.finalizar
          The text model is NOT called; the following turns fall into step 1 (D12).
+
+   A successful terminal HTTP tool (`terminal = true`) ends the turn inside step 7 instead:
+      one last round with no tools writes the reply with the tool result, the reply is stored,
+      then conversas.transferir(status=transferred, audit naming the tool) runs. The following
+      turns fall into step 1 (D12) as well.
                             │
         Flow::send_pending(transport) → customer
 ```

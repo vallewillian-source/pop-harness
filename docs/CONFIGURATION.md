@@ -178,6 +178,13 @@ recorded result prefixed by `already done earlier in this conversation; reuse th
 do not publish a new reference:`, and the call is recorded as refused with the reason
 `already_done`. A call that did not execute does not make the tool terminal.
 
+A successful terminal call also ends the turn: the model gets one last round with no tools
+offered, so it writes the reply to the customer with the result, and then the conversation
+moves to `transferred` with the department from the agent's `handoff_department`. The audit
+entry names the tool as the origin. The turn is the last one the agent answers in that
+conversation; later messages are recorded and skipped, as after the internal transfer, until
+someone reopens the conversation.
+
 ### Flow effect HTTP delivery
 
 Flow effects that go to an external service are declared per organization under
