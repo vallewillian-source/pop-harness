@@ -68,6 +68,7 @@ NAMES_GATE = ROOT / "scripts" / "check_names.py"
 
 EXCLUDED_PREFIXES = (
     ".git/",
+    "bench/runs/gate/",
     "console/src/i18n/pt-BR/",
     "console/dist/",
     "data/",
