@@ -86,6 +86,12 @@ class ComposeTest(unittest.TestCase):
         self.assertIn("../../mock-api:/srv/mock-api:ro", self.text)
         self.assertIn("127.0.0.1:18778:18778", self.text)
 
+    def test_mock_api_writes_the_shared_call_log(self):
+        self.assertIn("--call-log", self.text)
+        self.assertIn("/state/calls.jsonl", self.text)
+        self.assertIn("./.state/mock-api:/state", self.text)
+        self.assertNotIn("./.state:/state", self.text)
+
     def test_no_world_reachable_port(self):
         self.assertNotRegex(self.text, r"^\s+-\s+0\.0\.0\.0:")
 
