@@ -7,6 +7,7 @@ import type { TranslationKey } from "../../i18n/catalog";
 
 export type QuickHelpProps = {
     orgId: string;
+    channelConnected: boolean;
 };
 
 type HelpCard = {
@@ -17,7 +18,7 @@ type HelpCard = {
     body: TranslationKey;
 };
 
-export function QuickHelp({ orgId }: QuickHelpProps) {
+export function QuickHelp({ orgId, channelConnected }: QuickHelpProps) {
     const { translate } = useI18n();
     const base = `/orgs/${encodeURIComponent(orgId)}`;
     const cards: HelpCard[] = [
@@ -28,20 +29,21 @@ export function QuickHelp({ orgId }: QuickHelpProps) {
             title: "home.helpTeachTitle",
             body: "home.helpTeachBody",
         },
-        {
-            id: "whatsapp",
-            to: `${base}/channels`,
-            icon: <IconPhone size={16} />,
-            title: "home.helpWhatsappTitle",
-            body: "home.helpWhatsappBody",
-        },
-        {
-            id: "glossary",
-            to: `${base}/ajuda`,
-            icon: <IconCircleHelp size={16} />,
-            title: "home.helpGlossaryTitle",
-            body: "home.helpGlossaryBody",
-        },
+        channelConnected
+            ? {
+                  id: "glossary",
+                  to: `${base}/ajuda`,
+                  icon: <IconCircleHelp size={16} />,
+                  title: "home.helpGlossaryTitle",
+                  body: "home.helpGlossaryBody",
+              }
+            : {
+                  id: "whatsapp",
+                  to: `${base}/channels`,
+                  icon: <IconPhone size={16} />,
+                  title: "home.helpWhatsappTitle",
+                  body: "home.helpWhatsappBody",
+              },
     ];
 
     return (

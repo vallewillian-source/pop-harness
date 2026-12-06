@@ -20,6 +20,7 @@ export type AssistantCardProps = {
     agent: Agent;
     channel: string | null;
     meta: string;
+    notTested: boolean;
 };
 
 const STATUS_TONE: Record<string, "success" | "danger" | "muted"> = {
@@ -34,7 +35,7 @@ const STATUS_KEY: Record<string, TranslationKey> = {
     archived: "home.statusArchived",
 };
 
-export function AssistantCard({ orgId, agent, channel, meta }: AssistantCardProps) {
+export function AssistantCard({ orgId, agent, channel, meta, notTested }: AssistantCardProps) {
     const { translate } = useI18n();
     const navigate = useNavigate();
     const base = `/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agent.id)}`;
@@ -89,13 +90,16 @@ export function AssistantCard({ orgId, agent, channel, meta }: AssistantCardProp
                 <SofaStatusIndicator tone={tone} className="poph-hm-agent__state">
                     {translate(status)}
                 </SofaStatusIndicator>
-                {channel !== null && (
-                    <SofaTag tier="quiet" className="poph-hm-agent__channel">
-                        {channel}
-                    </SofaTag>
-                )}
+                <SofaTag
+                    tier="quiet"
+                    className={`poph-hm-agent__channel${channel === null ? " poph-hm-agent__channel--none" : ""}`}
+                >
+                    {channel ?? translate("home.assistantNoChannel")}
+                </SofaTag>
             </div>
-            <p className="poph-hm-agent__meta">{meta}</p>
+            <p className="poph-hm-agent__meta">
+                {notTested ? translate("home.assistantNotTestedTag") : meta}
+            </p>
             <div className="poph-hm-agent__actions">
                 <SofaButton
                     variant="secondary"

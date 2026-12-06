@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { SofaButton, SofaCard, SofaEmptyState, SofaTag } from "@sofacoding/sofa-ui";
+import { IconPlus, SofaButton, SofaEmptyState } from "@sofacoding/sofa-ui";
 import { IconBotOutline } from "../shell/icons";
 import { useI18n } from "../../i18n";
 
@@ -11,33 +11,40 @@ export function AssistantEmpty({ orgId }: AssistantEmptyProps) {
     const { translate } = useI18n();
     const navigate = useNavigate();
     return (
-        <SofaCard padding="none" className="poph-hm-assistant-empty">
-            <SofaEmptyState
-                className="poph-hm-empty-state"
-                icon={<IconBotOutline size={22} />}
-                title={translate("home.emptyAssistantsTitle")}
-                description={translate("home.emptyAssistantsBody")}
-                action={
-                    <>
-                        <SofaButton
-                            variant="primary"
-                            className="poph-hm-empty-state__action"
-                            onClick={() => navigate(`/orgs/${encodeURIComponent(orgId)}/agents`)}
-                        >
-                            {translate("home.emptyAssistantsAction")}
-                        </SofaButton>
-                        <SofaTag tier="quiet" className="poph-hm-empty-state__tag">
-                            {translate("home.templateClinic")}
-                        </SofaTag>
-                        <SofaTag tier="quiet" className="poph-hm-empty-state__tag">
-                            {translate("home.templateStore")}
-                        </SofaTag>
-                        <SofaTag tier="quiet" className="poph-hm-empty-state__tag">
-                            {translate("home.templateServices")}
-                        </SofaTag>
-                    </>
-                }
-            />
-        </SofaCard>
+        <SofaEmptyState
+            className="poph-hm-assistant-slot poph-hm-assistant-empty"
+            icon={<IconBotOutline size={18} />}
+            title={translate("home.emptyAssistantsTitle")}
+            action={
+                <SofaButton
+                    variant="secondary"
+                    className="poph-hm-assistant-slot__action"
+                    onClick={() => navigate(`/orgs/${encodeURIComponent(orgId)}/agents`)}
+                >
+                    {translate("home.emptyAssistantsAction")}
+                </SofaButton>
+            }
+        />
+    );
+}
+
+export function AssistantAddCard({ orgId }: AssistantEmptyProps) {
+    const { translate } = useI18n();
+    const navigate = useNavigate();
+    return (
+        <SofaEmptyState
+            className="poph-hm-assistant-slot poph-hm-assistant-add"
+            icon={<IconPlus size={16} />}
+            title={translate("home.assistantAddTitle")}
+            action={
+                <SofaButton
+                    variant="secondary"
+                    className="poph-hm-assistant-slot__action"
+                    onClick={() => navigate(`/orgs/${encodeURIComponent(orgId)}/agents`)}
+                >
+                    {translate("home.assistantAddAction")}
+                </SofaButton>
+            }
+        />
     );
 }

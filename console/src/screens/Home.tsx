@@ -18,7 +18,7 @@ import { HomeOperation } from "../components/home/HomeOperation";
 import { useHeroDismissed } from "../components/home/useHeroDismissed";
 import { NextSteps, type HomeStep } from "../components/home/NextSteps";
 import { AssistantCard } from "../components/home/AssistantCard";
-import { AssistantEmpty } from "../components/home/AssistantEmpty";
+import { AssistantAddCard, AssistantEmpty } from "../components/home/AssistantEmpty";
 import { ActivityPanel } from "../components/home/ActivityPanel";
 import { QuickHelp } from "../components/home/QuickHelp";
 import { TipCard } from "../components/home/TipCard";
@@ -268,16 +268,27 @@ export function Home() {
         : empty
           ? translate("home.heroTagEmpty")
           : translate("home.heroTagAttention");
+    const firstAgent = data === null ? undefined : data.agents[0];
+    const testChatTo =
+        firstAgent === undefined
+            ? `${base}/agents`
+            : `${base}/agents/${encodeURIComponent(firstAgent.id)}/test-chat`;
     const heroAction = success
         ? translate("home.heroActionLive")
         : empty
           ? translate("home.heroEmptyAction")
-          : translate("home.heroAction");
+          : pendingStep === "channel"
+            ? translate("home.stepChannelPending")
+            : translate("home.stepTestAction");
     const heroTo = success
         ? `${base}/inbox`
         : empty
-          ? `${base}/empresa`
-          : `${base}/diagnostico`;
+          ? readiness.done.company
+              ? `${base}/agents`
+              : `${base}/empresa`
+          : pendingStep === "channel"
+            ? `${base}/channels`
+            : testChatTo;
 
     const steps = useMemo(() => {
         if (data === null) return [];
@@ -348,10 +359,15 @@ export function Home() {
                                 )}
                             </div>
                             {data.agents.length === 0 ? (
-                                <AssistantEmpty orgId={orgId} />
+                                <div className="poph-hm-assistants__grid">
+                                    <AssistantEmpty orgId={orgId} />
+                                </div>
                             ) : (
                                 <div className="poph-hm-assistants__grid">
-                                    {data.agents.slice(0, 3).map((agent) => (
+                                    {(tone === "attention"
+                                        ? data.agents.slice(0, 1)
+                                        : data.agents.slice(0, 3)
+                                    ).map((agent) => (
                                         <AssistantCard
                                             key={agent.id}
                                             orgId={orgId}
@@ -362,13 +378,18 @@ export function Home() {
                                                 translate,
                                             )}
                                             meta={agentMeta(data.tests[agent.id], translate)}
+                                            notTested={latestTest(data.tests[agent.id]) === null}
                                         />
                                     ))}
+                                    {tone === "attention" && <AssistantAddCard orgId={orgId} />}
                                 </div>
                             )}
                         </section>
                         <ActivityPanel orgId={orgId} activities={activities} />
-                        <QuickHelp orgId={orgId} />
+                        <QuickHelp
+                            orgId={orgId}
+                            channelConnected={readiness.channelConnected}
+                        />
                         <TipCard orgId={orgId} />
                     </div>
                 </div>
