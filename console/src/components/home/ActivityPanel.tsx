@@ -6,6 +6,7 @@ import {
     IconLink,
     IconMessage,
     IconTag,
+    IconUser,
     IconUsers,
     SofaCard,
 } from "@sofacoding/sofa-ui";
@@ -36,6 +37,8 @@ function iconFor(kind: HomeActivity["kind"]): ReactNode {
             return <IconTag size={14} />;
         case "company":
             return <IconBuilding size={14} />;
+        case "conversation":
+            return <IconUser size={14} />;
     }
 }
 
@@ -67,6 +70,10 @@ export function ActivityPanel({ orgId, activities, stage }: ActivityPanelProps) 
                 return `${base}/products`;
             case "company":
                 return `${base}/empresa`;
+            case "conversation":
+                return activity.conversationId === undefined
+                    ? `${base}/inbox`
+                    : `${base}/inbox/${encodeURIComponent(activity.conversationId)}`;
         }
     }
 
@@ -84,6 +91,13 @@ export function ActivityPanel({ orgId, activities, stage }: ActivityPanelProps) 
                 return translate("home.activityProductTitle");
             case "company":
                 return translate("home.activityCompanyTitle");
+            case "conversation":
+                return activity.departmentName === undefined ||
+                    activity.departmentName.trim() === ""
+                    ? translate("home.activityConversationTransferredNoDepartment")
+                    : translate("home.activityConversationTransferred", {
+                          department: activity.departmentName,
+                      });
         }
     }
 
@@ -100,6 +114,10 @@ export function ActivityPanel({ orgId, activities, stage }: ActivityPanelProps) 
                 return activity.subject ?? agent;
             case "agent":
                 return agent === "" ? (activity.subject ?? "") : agent;
+            case "conversation":
+                return [activity.clientName, activity.agentName]
+                    .filter((part) => part !== undefined && part !== "")
+                    .join(" · ");
             default:
                 return activity.subject ?? "";
         }

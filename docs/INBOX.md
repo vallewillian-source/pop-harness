@@ -108,7 +108,7 @@ blocks and adds the queue age, the busiest department, the AI split by agent and
 `queue` is the same queue filter of this section (`transferred`, no assignee, with a department) and its
 `oldest_waiting_at` is the smallest `COALESCE(last_message_at, created_at)` among those conversations; the
 department is the one with the most conversations waiting. `ai` is `counts.ai` (`open` without assignee),
-split by agent with at most three items. `team.count` is every open conversation with a human assignee and
+split by agent with up to 20 agents. `team.count` is every open conversation with a human assignee and
 `team.mine` is its subset assigned to the caller (`status <> 'closed' AND assignee_id = actor`). Every instant
 is in milliseconds since 1970, `oldest_waiting_at` and `generated_at` included.
 

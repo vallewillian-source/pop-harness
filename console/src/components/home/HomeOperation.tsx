@@ -134,11 +134,17 @@ function HomeOperationSkeleton() {
 
 export type HomeOperationProps = {
     orgId: string;
+    operation?: UseHomeOperation;
 };
 
-export function HomeOperation({ orgId }: HomeOperationProps) {
+type HomeOperationViewProps = {
+    orgId: string;
+    data: HomeOperationData | null;
+    loading: boolean;
+};
+
+function HomeOperationView({ orgId, data, loading }: HomeOperationViewProps) {
     const { translate } = useI18n();
-    const { data, loading } = useHomeOperation(orgId);
 
     if (loading) return <HomeOperationSkeleton />;
 
@@ -148,6 +154,7 @@ export function HomeOperation({ orgId }: HomeOperationProps) {
     const minutes = queueMinutes(operation);
     const department = operation.queue.department_name;
     const aiFooter = operation.ai.by_agent
+        .slice(0, 3)
         .map((agent) => `${agent.name} (${agent.count})`)
         .join(" · ");
     const teamMine =
@@ -275,4 +282,16 @@ export function HomeOperation({ orgId }: HomeOperationProps) {
             </div>
         </SofaCard>
     );
+}
+
+function HomeOperationFetched({ orgId }: { orgId: string }) {
+    const operation = useHomeOperation(orgId);
+    return <HomeOperationView orgId={orgId} data={operation.data} loading={operation.loading} />;
+}
+
+export function HomeOperation({ orgId, operation }: HomeOperationProps) {
+    if (operation !== undefined) {
+        return <HomeOperationView orgId={orgId} data={operation.data} loading={operation.loading} />;
+    }
+    return <HomeOperationFetched orgId={orgId} />;
 }

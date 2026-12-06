@@ -4,6 +4,8 @@ import type { Integration } from "../../api/integrations";
 import type { KnowledgeGroup } from "../../api/knowledge";
 import type { Product } from "../../api/products";
 import type { TestConversation } from "../../api/testChat";
+import type { InboxConversation } from "../../api/inbox";
+import type { Department } from "../../api/structure";
 import type { Org } from "../../api/client";
 import {
     homeActivities,
@@ -99,6 +101,8 @@ function data(overrides: Partial<HomeData> = {}): HomeData {
         integrations: { [agent.id]: [integration({})] },
         tests: { [agent.id]: [conversation] },
         instructions: { [agent.id]: null },
+        conversations: [],
+        departments: [],
         ...overrides,
     };
 }
@@ -208,6 +212,95 @@ describe("homeActivities", () => {
             }),
         );
         expect(activities.some((item) => item.kind === "channel")).toBe(false);
+    });
+
+    it("turns a transferred conversation into an activity with the department and the client", () => {
+        const activities = homeActivities(
+            data({
+                groups: [],
+                products: [],
+                tests: {},
+                integrations: {},
+                conversations: [
+                    {
+                        id: "conversation-9",
+                        org_id: org.id,
+                        agent_id: agent.id,
+                        channel: "whatsapp",
+                        status: "transferred",
+                        external_peer: "5511999998888",
+                        client_name: "Ana Paula",
+                        agent_name: "Bia Attendant",
+                        summary: null,
+                        target_department_id: "department-9",
+                        assignee_id: null,
+                        version: 1,
+                        created_at: NOW - 500,
+                        updated_at: NOW - 100,
+                        last_message_at: NOW - 200,
+                        transferred_at: NOW - 150,
+                    } as InboxConversation,
+                ],
+                departments: [
+                    {
+                        id: "department-9",
+                        org_id: org.id,
+                        name: "Reception",
+                        description: "",
+                        status: "active",
+                        version: 1,
+                        created_at: NOW,
+                        updated_at: NOW,
+                    } as Department,
+                ],
+            }),
+        );
+
+        const conversationActivity = activities.find((item) => item.kind === "conversation");
+        expect(conversationActivity?.id).toBe("conversation-conversation-9");
+        expect(conversationActivity?.conversationId).toBe("conversation-9");
+        expect(conversationActivity?.departmentName).toBe("Reception");
+        expect(conversationActivity?.clientName).toBe("Ana Paula");
+        expect(conversationActivity?.agentName).toBe("Bia Attendant");
+        expect(conversationActivity?.at).toBe(NOW - 150);
+        expect(conversationActivity?.clientName).not.toBe("5511999998888");
+    });
+
+    it("keeps the conversation activity without a client, agent or department name", () => {
+        const activities = homeActivities(
+            data({
+                groups: [],
+                products: [],
+                tests: {},
+                integrations: {},
+                conversations: [
+                    {
+                        id: "conversation-10",
+                        org_id: org.id,
+                        agent_id: agent.id,
+                        channel: "whatsapp",
+                        status: "transferred",
+                        external_peer: "5511999997777",
+                        client_name: null,
+                        agent_name: null,
+                        summary: null,
+                        target_department_id: null,
+                        assignee_id: null,
+                        version: 1,
+                        created_at: NOW - 500,
+                        updated_at: NOW - 400,
+                        last_message_at: null,
+                        transferred_at: null,
+                    } as InboxConversation,
+                ],
+            }),
+        );
+
+        const conversationActivity = activities.find((item) => item.kind === "conversation");
+        expect(conversationActivity?.clientName).toBeUndefined();
+        expect(conversationActivity?.agentName).toBeUndefined();
+        expect(conversationActivity?.departmentName).toBeUndefined();
+        expect(conversationActivity?.at).toBe(NOW - 400);
     });
 });
 

@@ -21,7 +21,7 @@ const COLUMNS: &str = "id, org_id, agent_id, integration_id, channel, external_p
 
 pub const LIMIT_NAME_CLIENT: usize = 100;
 
-const OPERATION_AGENTS_LIMIT: i64 = 3;
+const OPERATION_AGENTS_LIMIT: i64 = 20;
 const CHANNEL_WHATSAPP: &str = "whatsapp";
 const CHANNEL_STATE_CONNECTED: &str = "connected";
 

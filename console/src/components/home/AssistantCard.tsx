@@ -4,6 +4,7 @@ import {
     SofaAvatar,
     SofaButton,
     SofaCard,
+    SofaSkeleton,
     SofaStatusIndicator,
     SofaTag,
 } from "@sofacoding/sofa-ui";
@@ -15,7 +16,7 @@ export type AssistantCardProps = {
     orgId: string;
     agent: Agent;
     channel: string | null;
-    meta: string;
+    meta: string | null;
     notTested: boolean;
 };
 
@@ -68,9 +69,13 @@ export function AssistantCard({ orgId, agent, channel, meta, notTested }: Assist
                     {channel ?? translate("home.assistantNoChannel")}
                 </SofaTag>
             </div>
-            <p className="poph-hm-agent__meta">
-                {notTested ? translate("home.assistantNotTestedTag") : meta}
-            </p>
+            <div className="poph-hm-agent__meta">
+                {notTested
+                    ? translate("home.assistantNotTestedTag")
+                    : meta === null
+                      ? <SofaSkeleton width={155} height={15} />
+                      : meta}
+            </div>
             <div className="poph-hm-agent__actions">
                 <SofaButton
                     variant="secondary"

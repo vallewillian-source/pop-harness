@@ -124,6 +124,8 @@ function dataWith(count: number): HomeData {
                       ],
                   },
         instructions: {},
+        conversations: [],
+        departments: [],
     };
 }
 
@@ -179,6 +181,10 @@ function renderHome() {
                     <Route path="/orgs/:orgId" element={<Home />} />
                     <Route path="/orgs/:orgId/channels" element={<div>Channels page</div>} />
                     <Route
+                        path="/orgs/:orgId/inbox/:conversationId"
+                        element={<div>Inbox conversation page</div>}
+                    />
+                    <Route
                         path="/orgs/:orgId/agents/:agentId/test-chat"
                         element={<div>Test chat page</div>}
                     />
@@ -209,6 +215,7 @@ describe("Home live stages", () => {
         expect(screen.queryByText("Next steps")).toBeNull();
         expect(screen.getByText("Today")).toBeVisible();
         expect(screen.getByText("Glossary and shortcuts")).toBeVisible();
+        expect(await screen.findByText(/^7 active conversations · /)).toBeVisible();
 
         await user.click(screen.getByRole("button", { name: "Close for good" }));
 
@@ -314,6 +321,99 @@ describe("Home setup stages", () => {
 
         await user.click(screen.getByRole("button", { name: "Test now" }));
         expect(await screen.findByText("Test chat page")).toBeVisible();
+    });
+
+    it("shows the assistant meta skeleton while the operation snapshot loads", async () => {
+        loader.load.mockReturnValue(new Promise(() => undefined));
+        store.data = dataWith(1);
+
+        const view = renderHome();
+
+        expect(await screen.findByRole("heading", { name: "Bia" })).toBeVisible();
+        await waitFor(() =>
+            expect(
+                view.container.querySelector(
+                    '.poph-hm-agent__meta [class*="sofa-skeleton"]',
+                ),
+            ).not.toBeNull(),
+        );
+        expect(screen.queryByText(/active conversations/)).toBeNull();
+    });
+
+    it("uses the tested phrasing when the latest test has no message", async () => {
+        const data = dataWith(1);
+        data.tests = {
+            ag_1: [
+                {
+                    ...data.tests["ag_1"]![0]!,
+                    last_message_at: null,
+                    updated_at: NOW,
+                },
+            ],
+        };
+        store.data = data;
+
+        renderHome();
+
+        expect(await screen.findByText(/^7 active conversations · tested /)).toBeVisible();
+    });
+
+    it("falls back to zero production conversations and keeps the when after a failure", async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        loader.load.mockRejectedValue(new Error("offline"));
+        store.data = dataWith(1);
+
+        renderHome();
+
+        expect(await screen.findByText(/^0 active conversations · /)).toBeVisible();
+        expect(logged).toHaveBeenCalled();
+        logged.mockRestore();
+    });
+
+    it("opens the transferred conversation from the activity row", async () => {
+        const user = userEvent.setup();
+        store.data = {
+            ...dataWith(1),
+            conversations: [
+                {
+                    id: "conv_1",
+                    org_id: ORG,
+                    agent_id: "ag_1",
+                    channel: "whatsapp",
+                    status: "transferred",
+                    external_peer: "5511999998888",
+                    client_name: "Ana Paula",
+                    agent_name: "Bia",
+                    summary: null,
+                    target_department_id: "dep_1",
+                    assignee_id: null,
+                    version: 1,
+                    created_at: NOW,
+                    updated_at: NOW,
+                    last_message_at: NOW,
+                    transferred_at: NOW + 100,
+                },
+            ],
+            departments: [
+                {
+                    id: "dep_1",
+                    org_id: ORG,
+                    name: "Reception",
+                    description: "",
+                    status: "active",
+                    version: 1,
+                    created_at: NOW,
+                    updated_at: NOW,
+                },
+            ],
+        };
+
+        renderHome();
+
+        await user.click(
+            await screen.findByRole("button", { name: /^Forwarded to Reception/ }),
+        );
+        expect(await screen.findByText("Inbox conversation page")).toBeVisible();
     });
 
     it("caps the assistant cards at two and opens the activity resource", async () => {

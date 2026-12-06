@@ -8,6 +8,7 @@
     margin: 0 auto;
     padding: var(--poph-content-x) var(--poph-content-x) 0;
     color: var(--poph-text-primary);
+    --poph-hm-avatar-radius: 9px;
 }
 
 .poph-hm *,
@@ -696,12 +697,12 @@ a.poph-hm-metric--attention:hover {
     height: 36px;
     padding: 0;
     border: 0;
-    border-radius: 9px;
+    border-radius: var(--poph-hm-avatar-radius);
     background: var(--poph-surface-hover);
 }
 
 .poph-hm-agent .poph-hm-agent__avatar .sofa-avatar__inner {
-    border-radius: 9px;
+    border-radius: var(--poph-hm-avatar-radius);
     background: var(--poph-surface-hover);
 }
 
@@ -854,7 +855,7 @@ a.poph-hm-metric--attention:hover {
     width: 36px;
     height: 36px;
     margin: 0;
-    border-radius: var(--poph-radius-avatar);
+    border-radius: var(--poph-hm-avatar-radius);
     background: var(--poph-surface);
     color: var(--poph-text-muted);
     line-height: 0;

@@ -767,7 +767,7 @@ one read route, with no query parameter, and it answers `200`:
   conversations, `department_id`/`department_name` is the department with the most waiting conversations
   (ties by department id). With `count = 0` the three derived fields are `null`.
 - `ai` is `counts.ai`: `status = 'open'` and no `assignee_id`. `by_agent` groups those conversations by agent,
-  ordered by `count` descending, at most three items, each name coming from `agents.name`.
+  ordered by `count` descending, up to 20 agents, each name coming from `agents.name`.
 - `team.count` is every open (`status <> 'closed'`) conversation with an `assignee_id`; `team.mine` is its
   subset assigned to the caller (`status <> 'closed' AND assignee_id = actor`), so it is never greater than
   `team.count`. It differs from the Inbox `counts.mine`, which counts every conversation assigned to the
