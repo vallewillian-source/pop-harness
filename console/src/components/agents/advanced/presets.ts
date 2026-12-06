@@ -32,7 +32,6 @@ export const MODEL_PRESETS: Record<NamedPresetId, Partial<TextModel>> = {
 
 const FACTORY_GATES: Record<IdGate, GateState> = {
     g1: "inherit",
-    g2: "inherit",
     g3: "inherit",
     g4: "inherit",
     g5: "inherit",

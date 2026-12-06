@@ -18,7 +18,6 @@ import type { TranslationKey } from "../../../i18n/catalog";
 
 const GATE_KEY: Record<IdGate, TranslationKey> = {
     g1: "agentAdvancedTab.gateG1",
-    g2: "agentAdvancedTab.gateG2",
     g3: "agentAdvancedTab.gateG3",
     g4: "agentAdvancedTab.gateG4",
     g5: "agentAdvancedTab.gateG5",

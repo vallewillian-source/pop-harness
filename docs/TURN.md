@@ -17,17 +17,16 @@ customer message
                     ProcessadorTurn → Engine::run
                             │
    1. conversation + agent (D-05: an inactive agent does not open a turn; D12: a transferred conversation does not reply)
-   2. grouping window (Agent.grouping_window_ms, ceiling of 8 s)
-   3. group = tail of customer messages that still have no reply
-   4. turns.iniciar (state=running)
-   5. turn slot (Limits: org, agent, instance) + provider slot
-   6. prompt = stable prefix + volatile block + context window (HR-11)
-   7. tool loop (limit of rounds and of calls per message, D-04)
-   8. reply = messages.gravar(output) + outbox.enfileirar(turn, seq 0)
-   9. turns.finalizar (times, tokens, model, reason, error)
+   2. group = tail of customer messages that still have no reply
+   3. turns.iniciar (state=running)
+   4. turn slot (Limits: org, agent, instance) + provider slot
+   5. prompt = stable prefix + volatile block + context window (HR-11)
+   6. tool loop (limit of rounds and of calls per message, D-04)
+   7. reply = messages.gravar(output) + outbox.enfileirar(turn, seq 0)
+   8. turns.finalizar (times, tokens, model, reason, error)
 
-   (HR-29) if the Jev's G1 decided to transfer, the turn ends at step 7½:
-     7½. risk question → guidance text + automatic message → messages.gravar +
+   (HR-29) if the Jev's G1 decided to transfer, the turn ends at step 6½:
+     6½. risk question → guidance text + automatic message → messages.gravar +
          outbox.enfileirar → conversas.transferir(status=transferred, audit) → turns.finalizar
          The text model is NOT called; the following turns fall into step 1 (D12).
                             │
@@ -39,20 +38,17 @@ tokens). It returns `Err` only when storage fails before the turn is opened. An 
 transferred conversation, an already-answered message, and a provider error all end as a `SummaryTurn`
 with `state` and `error` set. The processor has to close the entry in both cases.
 
-## 2. Grouping window
+## 2. Grouping
 
-- The wait is measured **from the arrival of the message** that triggered the turn: `window − elapsed`,
-  never more than `grouping_window_ms` (0 uses 2 s) nor the 8 s ceiling from PRD §6.3.
-- After the wait, the engine reads the conversation and groups **all** consecutive customer messages that
-  still have no reply. That is why a "hi" followed by "I'd like a quote" within the window becomes a single
-  turn, while a message that arrives after the reply opens another turn.
-- The pause is injectable (`Pause`), so the test proves the window with a controlled clock, without sleeping.
-- The **Jev's G2** (wait for more / process now) governs the window since HR-30. With G2 on, the Jev's batch
-  goes out **before** the wait (its time fits in the window), and the decision adjusts the wait:
-  `esperar_mais` (wait more) doubles the window up to the 8 s ceiling, `processar_agora` (process now)
-  reduces it to the short 250 ms confirmation, and the fallback keeps the fixed window. If the customer sends
-  another message during the wait, the batch is redone. Details and measurements in `docs/JEV.md` §5-B;
-  test in `tests/g2_window.rs`.
+- The turn starts **as soon as the message arrives**: the engine never pauses before answering, in any channel
+  and in any situation.
+- The engine reads the conversation and groups **all** consecutive customer messages that still have no reply.
+  That is why a "hi" followed by "I'd like a quote", already stored when the turn opens, becomes a single turn
+  with one call to the model, while a message that arrives after the reply opens another turn.
+- A message that arrives while a turn is running waits in the conversation queue and is answered by the next
+  turn, which groups whatever is still without a reply. There is no cancellation nor recomposition of the turn
+  that is running.
+- There is no grouping wait to configure or to measure: `Agent.grouping_window_ms` is stored and ignored.
 
 ## 3. Stable prompt (PRD §6.1)
 
@@ -70,8 +66,8 @@ the earlier turns of the conversation as real messages (§6, XFER-01).
 
 The **Jev** came in with HR-28 and **does not** touch the prompt: it runs in parallel with the search, decides the
 gates, and writes the result to `turns.jev_json` ([`JEV.md`](JEV.md)). G1 has had effect since HR-29
-(it transfers the conversation and ends the turn before the model), G2 since HR-30 (it governs the grouping
-window), and G4 since HR-32 (it chooses the transfer department, validated by the code). The effect of G3
+(it transfers the conversation and ends the turn before the model) and G4 since HR-32 (it chooses the
+transfer department, validated by the code). The effect of G3
 (skip the search, HR-31) is still missing. All of them start disabled and only turn on after being measured.
 
 ## 4. Tool loop (D-04)
@@ -115,7 +111,7 @@ own for these two, and HR-04b closed the schema (a new migration requires the ma
  "tool_rounds":0,"model":"gemini-3.8-flash-tiered","end_reason":"completed"}
 ```
 
-- `queue_ms`: from the arrival of the message that triggered the turn until the turn starts (includes the window).
+- `queue_ms`: from the arrival of the message that triggered the turn until the turn starts (the wait in the conversation queue).
 - `assembly_ms`: assembling the prompt and the tools.
 - `first_text_ms`: from the start of the turn to the model's first piece of text.
 - `total_ms`: the whole turn (includes the tool rounds).
@@ -198,7 +194,7 @@ in `Request` and one line in `build_body`), and nothing changes for anyone who d
 | HR-20 (API/SSE) | `Engine::run` + an `Observer` that publishes the events; `turns` already stores the "why"; `Engine::with_cancellation` serves the orderly shutdown |
 | HR-28 (Jev) | done: `Engine::with_jev`, decisions in `turns.jev_json` and in `SummaryTurn`, in parallel with the search (see `JEV.md`) |
 | HR-29 (G1) | done: `Engine::with_handoff`, `EvaluatorGates::orientar`, `Conversations::transfer` (status + audit in one transaction), and the `EventTurn::Transfer` event (see `JEV.md` §5-A) |
-| HR-30 (gate G2) | replace the fixed pause with "wait more / process now" |
+| HR-30 (gate G2) | removed: the turn starts on arrival and the grouping is the tail of messages without a reply |
 | HR-55 (load) | 500 active conversations: `Actors` + `Engine` are already cheap `Clone` and partitioned by org |
 
 ## 9. Known limits
@@ -240,8 +236,8 @@ from `turns`:
 | 4 | 2003 ms | 0 ms | 5081 ms | 5712 ms | 592 / 78 |
 | 5 | 2001 ms | 0 ms | 3704 ms | 4237 ms | 677 / 41 |
 
-10 messages recorded, 5 outgoing items `sent`, no pending entries. The `queue_ms` of ~2000 ms is the grouping
-window (the agent's default of 2 s).
+10 messages recorded, 5 outgoing items `sent`, no pending entries. The `queue_ms` of ~2000 ms was the grouping window
+of that measurement; the engine no longer waits, so `queue_ms` is only the time the message spent in the queue.
 
 ## 11. Turn in `poph serve` (HR-26h)
 

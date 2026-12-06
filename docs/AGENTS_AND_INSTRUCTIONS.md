@@ -30,7 +30,7 @@ HR-04b schema. What this task adds is the rule and the entry point:
 - **LLM per agent:** `provider`, `model`, `temperature`, `max_output_tokens`, `max_context_tokens`.
   In POP Atende these fields were saved and ignored; in the Harness they take effect (the difference is
   recorded in HR-03).
-- **Turn:** `grouping_window_ms` (grouping window), `max_tool_rounds`, `max_tool_calls_per_message`.
+- **Turn:** `grouping_window_ms` (unused: the turn starts on arrival), `max_tool_rounds`, `max_tool_calls_per_message`.
 - **RAG:** `rag_top_k`, `rag_min_score` (per agent; in POP Atende they were global).
 - **Jev:** `jev_json` (flags and thresholds that override the configuration).
 - **Product categories:** link table `agent_product_categories`.
@@ -165,9 +165,8 @@ Observers receive events inline and must return promptly.
   through consecutive inbound customer messages and opens a turn only if that group
   contains the triggering message. The actor completes both the original inbox item and
   the items for the grouped messages, scanning up to 500 pending items for the org.
-- **Jev and search.** With G2 enabled, the first batch starts during the grouping window.
-  It is reused if the ID of the latest customer message stays the same. The search and
-  any fresh Jev batch can run in parallel. A reliable G3 `nada` or an applicable G8
+- **Jev and search.** The Jev batch and the search start together, in parallel, when the
+  turn opens; the engine never waits before the model. A reliable G3 `nada` or an applicable G8
   farewell may allow the turn to stop waiting for search. G3 `nada` also disables the
   knowledge and catalog tools for that turn. G5 validates the selected product against
   the current candidates and suppresses a duplicate catalog lookup. G6 gets its own

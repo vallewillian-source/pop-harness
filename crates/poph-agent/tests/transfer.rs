@@ -7,8 +7,7 @@ use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::{
-    FuturePause, NoopObserver, Pause, TurnEngine, TurnEvent, TurnInput, TurnObserver, TurnOptions,
-    TurnSummary,
+    NoopObserver, TurnEngine, TurnEvent, TurnInput, TurnObserver, TurnOptions, TurnSummary,
 };
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, Usage};
 use poph_jev::{
@@ -34,14 +33,6 @@ const APPROVED_AUTOMATIC: &str = "Your conversation has been transferred to a hu
 our team, who will answer it here. 🙋";
 
 const REPLY_MODEL: &str = "Hello! How can I help?";
-
-struct NoWait;
-
-impl Pause for NoWait {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 #[derive(Default)]
 struct Gravador {
@@ -207,7 +198,6 @@ impl Scenario {
             TurnOptions::default(),
             MetricsTurn::own(),
         )
-        .with_pause(Arc::new(NoWait))
         .with_handoff(guidance);
         if let Some(jev) = jev {
             engine = engine.with_jev(jev);

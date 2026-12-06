@@ -13,9 +13,7 @@ use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::products::{
     FoundProduct, FutureProducts, ProductParameters, ProductSearcher, SearchProduct,
 };
-use poph_agent::turn::{
-    FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
-};
+use poph_agent::turn::{NoopObserver, TurnEngine, TurnInput, TurnOptions, TurnSummary};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, Usage};
 use poph_jev::{
     BatchResponse, FakeJev, G8_DEFAULT_FAREWELL, JevEngine, JevError, JevResponse as ReplyJudge,
@@ -27,14 +25,6 @@ use poph_store::{
 use poph_types::{
     AgentId, ConversationId, JevGates, MessageId, OrgId, StructuredInstructions, ToolConfig,
 };
-
-struct NoWait;
-
-impl Pause for NoWait {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 struct FakeSearch {
     searches: Arc<AtomicU64>,
@@ -253,7 +243,6 @@ impl Scenario {
             TurnOptions::default(),
             self.metrics.clone(),
         )
-        .with_pause(Arc::new(NoWait))
         .with_search(Arc::clone(&self.lookup));
         let registration =
             QueryKnowledge::registration(Arc::clone(engine.hot_config()), Arc::clone(&self.lookup))

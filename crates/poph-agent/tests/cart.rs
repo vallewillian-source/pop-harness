@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use poph_agent::cart::format_brl;
 use poph_agent::cart::{self, NAME_ADD, NAME_CLEAN, NAME_REMOVE, NAME_SUMMARY};
@@ -8,8 +7,7 @@ use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::{
-    DefaultRegistry, FuturePause, NoopObserver, Pause, ToolContext, ToolRegistry, TurnEngine,
-    TurnOptions, UseTools,
+    DefaultRegistry, NoopObserver, ToolContext, ToolRegistry, TurnEngine, TurnOptions, UseTools,
 };
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, ToolCall};
 use poph_store::{NewAgent, NewCategory, NewConversation, NewOrg, NewProduct, Page, Store};
@@ -17,15 +15,6 @@ use poph_types::{
     AgentId, ConversationId, OrgId, ProductId, StructuredInstructions, ToolConfig, TurnId,
 };
 use serde_json::{Value, json};
-
-#[derive(Default, Clone)]
-struct FakePause;
-
-impl Pause for FakePause {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 struct Scenario {
     folder: PathBuf,
@@ -227,8 +216,7 @@ impl Scenario {
             provider,
             TurnOptions::default(),
             MetricsTurn::own(),
-        )
-        .with_pause(Arc::new(FakePause));
+        );
         let registration = cart::register(DefaultRegistry::new(), Arc::clone(&self.store));
         let engine = engine.with_tools(Arc::new(registration) as Arc<dyn ToolRegistry>);
         (engine, fake)

@@ -10,7 +10,6 @@ use serde_json::Value;
 pub struct GateOverrides {
     pub enabled: Option<bool>,
     pub g1: Option<bool>,
-    pub g2: Option<bool>,
     pub g3: Option<bool>,
     pub g4: Option<bool>,
     pub g5: Option<bool>,
@@ -29,7 +28,6 @@ impl GateOverrides {
         let mut overrides = Self {
             enabled: Some(true),
             g1: Some(false),
-            g2: Some(false),
             g3: Some(false),
             g4: Some(false),
             g5: Some(false),
@@ -40,7 +38,6 @@ impl GateOverrides {
         };
         match gate {
             IdGate::G1 => overrides.g1 = Some(true),
-            IdGate::G2 => overrides.g2 = Some(true),
             IdGate::G3 => overrides.g3 = Some(true),
             IdGate::G4 => overrides.g4 = Some(true),
             IdGate::G5 => overrides.g5 = Some(true),
@@ -81,7 +78,6 @@ impl GateOverrides {
         }
         JevGates {
             g1: self.g1.unwrap_or(base.g1),
-            g2: self.g2.unwrap_or(base.g2),
             g3: self.g3.unwrap_or(base.g3),
             g4: self.g4.unwrap_or(base.g4),
             g5: self.g5.unwrap_or(base.g5),
@@ -97,7 +93,6 @@ fn assign(overrides: &mut GateOverrides, field: &str, value: Option<bool>) {
     let Some(value) = value else { return };
     match field {
         "g1" => overrides.g1 = Some(value),
-        "g2" => overrides.g2 = Some(value),
         "g3" => overrides.g3 = Some(value),
         "g4" => overrides.g4 = Some(value),
         "g5" => overrides.g5 = Some(value),

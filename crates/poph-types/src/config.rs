@@ -566,27 +566,60 @@ impl FlowsConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 pub struct JevGates {
-    #[serde(default)]
     pub g1: bool,
-    #[serde(default)]
-    pub g2: bool,
-    #[serde(default = "enabled_by_default")]
     pub g3: bool,
-    #[serde(default)]
     pub g4: bool,
-    #[serde(default = "enabled_by_default")]
     pub g5: bool,
-    #[serde(default)]
     pub g6: bool,
-    #[serde(default)]
     pub g7: bool,
-    #[serde(default = "enabled_by_default")]
     pub g8: bool,
-    #[serde(default = "enabled_by_default")]
     pub g9: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredJevGates {
+    #[serde(default)]
+    g1: bool,
+    #[serde(default, rename = "g2")]
+    _g2: bool,
+    #[serde(default = "enabled_by_default")]
+    g3: bool,
+    #[serde(default)]
+    g4: bool,
+    #[serde(default = "enabled_by_default")]
+    g5: bool,
+    #[serde(default)]
+    g6: bool,
+    #[serde(default)]
+    g7: bool,
+    #[serde(default = "enabled_by_default")]
+    g8: bool,
+    #[serde(default = "enabled_by_default")]
+    g9: bool,
+}
+
+impl From<StoredJevGates> for JevGates {
+    fn from(stored: StoredJevGates) -> Self {
+        Self {
+            g1: stored.g1,
+            g3: stored.g3,
+            g4: stored.g4,
+            g5: stored.g5,
+            g6: stored.g6,
+            g7: stored.g7,
+            g8: stored.g8,
+            g9: stored.g9,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for JevGates {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        StoredJevGates::deserialize(deserializer).map(Self::from)
+    }
 }
 
 fn enabled_by_default() -> bool {
@@ -597,7 +630,6 @@ impl JevGates {
     pub const fn default_value() -> Self {
         Self {
             g1: false,
-            g2: false,
             g3: true,
             g4: false,
             g5: true,
@@ -2635,7 +2667,27 @@ mod gates_tests {
         assert_eq!(empty, JevGates::default_value());
         let so_g1: JevGates = serde_json::from_str(r#"{"g1": true}"#).expect("desserializa");
         assert!(so_g1.g1 && so_g1.g3 && so_g1.g5);
-        assert!(!so_g1.g2 && so_g1.g8);
+        assert!(so_g1.g8);
+    }
+
+    #[test]
+    fn stored_g2_key_is_ignored() {
+        let stored: JevGates =
+            serde_json::from_str(r#"{"g1": true, "g2": true}"#).expect("desserializa");
+        assert_eq!(
+            stored,
+            JevGates {
+                g1: true,
+                ..JevGates::default_value()
+            }
+        );
+        let off: JevGates = serde_json::from_str(r#"{"g2": false}"#).expect("desserializa");
+        assert_eq!(off, JevGates::default_value());
+        assert!(
+            !serde_json::to_string(&off)
+                .expect("serializa")
+                .contains("\"g2\"")
+        );
     }
 
     #[test]
@@ -2644,7 +2696,6 @@ mod gates_tests {
             JevGates::default(),
             JevGates {
                 g1: false,
-                g2: false,
                 g3: false,
                 g4: false,
                 g5: false,

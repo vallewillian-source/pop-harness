@@ -7,9 +7,7 @@ use poph_agent::base_knowledge::{KnowledgeSearcher, SearchFuture, SearchParamete
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turn::{
-    FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
-};
+use poph_agent::turn::{NoopObserver, TurnEngine, TurnInput, TurnOptions, TurnSummary};
 use poph_core::llm::{FakeProvider, Script};
 use poph_jev::{
     FakeJev, G1_CONTINUE, G1_TRANSFER, G4, GateEvaluator, IdGate, JevEngine, JevError, JevMessage,
@@ -20,14 +18,6 @@ use poph_store::{
     Store, TurnState,
 };
 use poph_types::{AgentId, ConversationId, JevGates, MessageId, OrgId};
-
-struct NoWait;
-
-impl Pause for NoWait {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 struct Scenario {
     folder: PathBuf,
@@ -190,8 +180,7 @@ impl Scenario {
             provider,
             TurnOptions::default(),
             MetricsTurn::own(),
-        )
-        .with_pause(Arc::new(NoWait));
+        );
         if let Some(jev) = jev {
             engine = engine.with_jev(jev);
         }

@@ -154,7 +154,7 @@ Node/Port, Agents and WhatsApp, planned in the approved design, stay **out** for
 returning this data in the org listing. No task was opened.
 
 ### D-19 — Jev gates by default (20/11/2026, maintainer)
-On by default: G3, G5 and G8. Off: G1, G2, G4, G6 and G7. A health risk does **not** turn into an unconditional
+On by default: G3, G5 and G8. Off: G1, G4, G6 and G7. A health risk does **not** turn into an unconditional
 transfer: G1 depends on the policy configured by the company and stays off until the adjustment round and new
 measurement (HR-29c, suspended). There is no per-organization gate adjustment: the global one (`poph.toml`) or the
 per-agent one applies. Details in `JEV.md`.

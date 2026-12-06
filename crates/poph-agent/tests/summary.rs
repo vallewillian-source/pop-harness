@@ -10,9 +10,7 @@ use poph_agent::context::{COST_BY_MESSAGE, estimate_tokens};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::summary::{self, Summary, SummaryOptions};
-use poph_agent::turn::{
-    FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
-};
+use poph_agent::turn::{NoopObserver, TurnEngine, TurnInput, TurnOptions, TurnSummary};
 use poph_core::llm::{
     FakeProvider, FinishReason, LlmError, LlmEvent, LlmProvider, LlmStream, Message, Part, Request,
     Script, Usage,
@@ -21,14 +19,6 @@ use poph_store::{
     Direction, NewAgent, NewConversation, NewMessage, NewOrg, Page, Role, Store, TurnState,
 };
 use poph_types::{AgentId, ConversationId, MessageId, OrgId};
-
-struct NoWait;
-
-impl Pause for NoWait {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 const ENCHIMENTO: &str = "palavra palavra palavra palavra palavra palavra palavra palavra palavra \
 palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra \
@@ -271,7 +261,6 @@ impl Scenario {
             TurnOptions::default(),
             MetricsTurn::own(),
         )
-        .with_pause(Arc::new(NoWait))
         .with_summary(summary)
     }
 

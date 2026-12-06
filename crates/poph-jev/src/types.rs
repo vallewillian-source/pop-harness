@@ -7,7 +7,6 @@ use thiserror::Error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IdGate {
     G1,
-    G2,
     G3,
     G4,
     G5,
@@ -18,9 +17,8 @@ pub enum IdGate {
 }
 
 impl IdGate {
-    pub const ALL: [IdGate; 9] = [
+    pub const ALL: [IdGate; 8] = [
         IdGate::G1,
-        IdGate::G2,
         IdGate::G3,
         IdGate::G4,
         IdGate::G5,
@@ -33,7 +31,6 @@ impl IdGate {
     pub fn as_text(self) -> &'static str {
         match self {
             IdGate::G1 => "g1",
-            IdGate::G2 => "g2",
             IdGate::G3 => "g3",
             IdGate::G4 => "g4",
             IdGate::G5 => "g5",
@@ -47,7 +44,6 @@ impl IdGate {
     pub fn title(self) -> &'static str {
         match self {
             IdGate::G1 => "transfer to human",
-            IdGate::G2 => "wait more or process now",
             IdGate::G3 => "needs knowledge base, product or nothing",
             IdGate::G4 => "transfer department",
             IdGate::G5 => "which product the customer wants",
@@ -71,7 +67,6 @@ impl IdGate {
     pub fn question_id(self) -> &'static str {
         match self {
             IdGate::G1 => "g1_transferir",
-            IdGate::G2 => "g2_esperar",
             IdGate::G3 => "g3_precisa",
             IdGate::G4 => "g4_departamento",
             IdGate::G5 => "g5_produto",

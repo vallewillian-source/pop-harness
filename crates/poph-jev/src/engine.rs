@@ -321,7 +321,6 @@ impl JevEngine {
     pub fn is_enabled(gates: JevGates, gate: IdGate) -> bool {
         match gate {
             IdGate::G1 => gates.g1,
-            IdGate::G2 => gates.g2,
             IdGate::G3 => gates.g3,
             IdGate::G4 => gates.g4,
             IdGate::G5 => gates.g5,

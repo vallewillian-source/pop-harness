@@ -502,7 +502,6 @@ mod tests {
         assert!(cfg.jev.gates.g9, "G9 must come enabled by default");
         for (name, enabled) in [
             ("g1", cfg.jev.gates.g1),
-            ("g2", cfg.jev.gates.g2),
             ("g4", cfg.jev.gates.g4),
             ("g6", cfg.jev.gates.g6),
             ("g7", cfg.jev.gates.g7),
@@ -517,7 +516,7 @@ mod tests {
         let cfg = load(Some(&path), &Environment::new()).expect("carrega");
         assert!(cfg.jev.enabled);
         assert!(cfg.jev.gates.g3 && cfg.jev.gates.g5 && cfg.jev.gates.g8);
-        assert!(!cfg.jev.gates.g1 && !cfg.jev.gates.g2);
+        assert!(!cfg.jev.gates.g1 && !cfg.jev.gates.g4);
     }
 
     #[test]
@@ -529,7 +528,7 @@ mod tests {
             cfg.jev.gates.g3 && cfg.jev.gates.g5 && cfg.jev.gates.g8,
             "G3, G5 and G8 absent stay at the default"
         );
-        assert!(!cfg.jev.gates.g2);
+        assert!(!cfg.jev.gates.g4);
     }
 
     #[test]

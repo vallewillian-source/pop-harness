@@ -1,13 +1,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsG9, MetricsMemory, MetricsTurn};
-use poph_agent::turn::{
-    FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
-};
+use poph_agent::turn::{NoopObserver, TurnEngine, TurnInput, TurnOptions, TurnSummary};
 use poph_core::llm::{
     FakeProvider, FinishReason, LlmEvent, Message, Request, Script, ToolCall, Usage,
 };
@@ -22,14 +19,6 @@ use poph_types::{
     RecordEventKind, RecordStatus,
 };
 use serde_json::{Value, json};
-
-struct NoWait;
-
-impl Pause for NoWait {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 const SCRIPT: &str = r#"flow(
     id = "schedule_visit",
@@ -295,7 +284,6 @@ impl Scenario {
             TurnOptions::default(),
             MetricsTurn::own(),
         )
-        .with_pause(Arc::new(NoWait))
         .with_summary(poph_agent::summary::SummaryOptions {
             active: false,
             ..poph_agent::summary::SummaryOptions::default()

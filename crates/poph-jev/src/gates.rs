@@ -99,72 +99,6 @@ impl Gate for G1 {
     }
 }
 
-pub const G2_WAIT: &str = "esperar_mais";
-pub const G2_PROCESS: &str = "processar_agora";
-
-const G2_INSTRUCTIONS: &str = "Judge the customer's LAST message: is it complete and can it be \
-answered now, or is the customer clearly still typing (cut-off message, unfinished sentence, \
-'let me check here' followed by nothing)? Judge the text, not the time.";
-
-#[derive(Debug, Clone, Copy, Default)]
-pub struct G2;
-
-impl Gate for G2 {
-    fn id(&self) -> IdGate {
-        IdGate::G2
-    }
-
-    fn applies(&self, state: &JevState) -> bool {
-        state.last_from_customer().is_some()
-    }
-
-    fn question(&self, _state: &JevState) -> Question {
-        let mut options = BTreeMap::new();
-        options.insert(
-            G2_WAIT.to_owned(),
-            "The customer is in the middle of an idea: cut-off sentence, 'let me see', 'hold on', \
-             'I'll send the address' or a message that only makes sense together with the next \
-             one."
-                .to_owned(),
-        );
-        options.insert(
-            G2_PROCESS.to_owned(),
-            "The message has what the assistant needs to answer: greeting, complete question, \
-             complete data, farewell."
-                .to_owned(),
-        );
-        Question::choice(G2_INSTRUCTIONS, options)
-    }
-
-    fn interpret(
-        &self,
-        _state: &JevState,
-        response: Option<&JevResponse>,
-        thresholds: Thresholds,
-    ) -> Decision {
-        let mut reason = None;
-        let valid_options = [G2_WAIT.to_owned(), G2_PROCESS.to_owned()];
-        let choice = reliable_choice(response, &valid_options, thresholds, &mut reason);
-        match choice {
-            Some(choice) => Decision {
-                gate: IdGate::G2,
-                choice: Some(choice.to_owned()),
-                origin: crate::gate::DecisionOrigin::Jev,
-                confidence: response.map(|item| item.confidence).unwrap_or(0.0),
-                margin: response.map(JevResponse::margin).unwrap_or(0.0),
-                reason: None,
-                ms: 0,
-                tokens: 0,
-            },
-            None => Decision::fallback(
-                IdGate::G2,
-                Some(G2_PROCESS),
-                reason.unwrap_or_else(|| "no reliable decision".to_owned()),
-            ),
-        }
-    }
-}
-
 pub const G3_NOTHING: &str = "nada";
 pub const G3_BASE: &str = "base";
 pub const G3_PRODUCT: &str = "produto";
@@ -955,7 +889,6 @@ impl Gate for G9 {
 pub fn default_gates() -> Vec<Box<dyn Gate>> {
     vec![
         Box::new(G1),
-        Box::new(G2),
         Box::new(G3),
         Box::new(G4),
         Box::new(G5),

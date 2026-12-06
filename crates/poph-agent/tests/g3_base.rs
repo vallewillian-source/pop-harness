@@ -13,9 +13,7 @@ use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::products::{
     FoundProduct, FutureProducts, ProductParameters, ProductSearcher, SearchProduct,
 };
-use poph_agent::turn::{
-    FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
-};
+use poph_agent::turn::{NoopObserver, TurnEngine, TurnInput, TurnOptions, TurnSummary};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, ToolCall, Usage};
 use poph_jev::{
     BatchResponse, FakeJev, G3_BASE, G3_NOTHING, IdGate, JevEngine, JevError,
@@ -27,14 +25,6 @@ use poph_types::{
 };
 
 const TEXT_CHUNK: &str = "Delivery deadline: up to 8 business days after confirmation.";
-
-struct NoWait;
-
-impl Pause for NoWait {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 struct SearchCounted {
     searches: Arc<AtomicU64>,
@@ -279,7 +269,6 @@ impl Scenario {
             TurnOptions::default(),
             self.metrics.clone(),
         )
-        .with_pause(Arc::new(NoWait))
         .with_search(Arc::clone(&self.lookup));
         let registration =
             QueryKnowledge::registration(Arc::clone(engine.hot_config()), Arc::clone(&self.lookup))

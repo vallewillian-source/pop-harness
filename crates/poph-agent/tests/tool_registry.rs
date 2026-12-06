@@ -6,23 +6,14 @@ use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::{
-    CAP_SUMMARY_TOOL, DefaultRegistry, FuturePause, InternalTool, MARK_OF_CUTOFF, NoopObserver,
-    Pause, REASON_NOT_ENABLED, REASON_UNKNOWN, ToolContext, ToolFuture, TurnEngine, TurnOptions,
+    CAP_SUMMARY_TOOL, DefaultRegistry, InternalTool, MARK_OF_CUTOFF, NoopObserver,
+    REASON_NOT_ENABLED, REASON_UNKNOWN, ToolContext, ToolFuture, TurnEngine, TurnOptions,
 };
 use poph_core::llm::{
     FakeProvider, FinishReason, LlmEvent, LlmProvider, Message, Script, ToolCall,
 };
 use poph_store::{NewAgent, NewConversation, NewMessage, NewOrg, Page, Store, Turn};
 use poph_types::{AgentId, ConversationId, OrgId, StructuredInstructions, ToolConfig};
-
-#[derive(Default, Clone)]
-struct FakePause;
-
-impl Pause for FakePause {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 #[derive(Clone)]
 enum Behavior {
@@ -174,7 +165,6 @@ impl Scenario {
             TurnOptions::default(),
             MetricsTurn::own(),
         )
-        .with_pause(Arc::new(FakePause))
         .with_tools(Arc::new(registration));
         (engine, fake)
     }

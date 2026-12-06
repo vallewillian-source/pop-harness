@@ -435,7 +435,6 @@ longer or processing now. It is separate from the text model. The full details a
 | Gate | Question it answers | On by default |
 |---|---|---|
 | G1 | hand off to a human now? | no |
-| G2 | wait longer or process now? | no |
 | G3 | needs knowledge base, product or nothing? | **yes** |
 | G4 | which department receives the handoff? | no |
 | G5 | which product does the customer want? | **yes** |

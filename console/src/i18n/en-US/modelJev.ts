@@ -4,9 +4,6 @@ export const modelJev: Record<keyof typeof ptBR_modelJev, string> = {
     gateG1Title: "G1 · Hand off to human now?",
     gateG1Description:
         "Decides whether the conversation goes to a human agent. Includes health-risk guidance, which depends on company policy.",
-    gateG2Title: "G2 · Wait for more messages or reply now?",
-    gateG2Description:
-        "Adjusts the wait before replying when the customer sends messages in sequence.",
     gateG3Title: "G3 · Needs knowledge base, product, or neither?",
     gateG3Description:
         "For greetings and thanks, skips querying the knowledge base and the product catalog.",

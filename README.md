@@ -89,7 +89,7 @@ In practice you get:
 | **Products and quotes** | Catalog by category, product lookup by name, alias or tag, and a quote cart per conversation. The agent looks prices up instead of making them up. |
 | **Files** | Incoming images (seen by the model) and PDF/Office files (read as text, in an isolated process with memory and time limits). The agent only sends files from its own library, never an arbitrary path. |
 | **Conversation memory** | Context window sized by token budget, with a rolling summary. Idle conversations leave memory and come back from the database. |
-| **Grouping window** | A short wait (default 2 s, cap 8 s) to merge consecutive customer messages into a single reply. |
+| **Grouping** | The turn starts on arrival and answers every customer message still without a reply in one reply: no wait before the model. |
 | **Model failure** | The message is retried later, with a retry limit. The customer gets no error notice and the message is never left unanswered. |
 
 ### Jev: optional fast decisions
@@ -102,7 +102,6 @@ back to the behavior without it.**
 | Gate | Decides | Default |
 |---|---|---|
 | G1 | transfer to a person now | off |
-| G2 | wait for more messages or process now | off |
 | G3 | the message needs knowledge base, product lookup or nothing | on |
 | G4 | which department receives the transfer | off |
 | G5 | which product the customer wants | on |

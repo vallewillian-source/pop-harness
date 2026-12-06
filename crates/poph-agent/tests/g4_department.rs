@@ -6,7 +6,7 @@ use std::time::Duration;
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turn::{FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions};
+use poph_agent::turn::{NoopObserver, TurnEngine, TurnInput, TurnOptions};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, Usage};
 use poph_jev::{
     BatchResponse, FakeJev, G1_TRANSFER, HandoffGuidance, IdGate, JevEngine, JevRequest,
@@ -19,14 +19,6 @@ use poph_store::{
 use poph_types::{AgentId, ConversationId, DepartmentId, JevGates, MessageId, OrgId};
 
 const REPLY_MODEL: &str = "Hello! How can I help?";
-
-struct NoWait;
-
-impl Pause for NoWait {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 struct Scenario {
     folder: PathBuf,
@@ -246,7 +238,6 @@ impl Scenario {
             TurnOptions::default(),
             MetricsTurn::own(),
         )
-        .with_pause(Arc::new(NoWait))
         .with_handoff(HandoffGuidance::default());
         if let Some(jev) = jev {
             engine = engine.with_jev(jev);
