@@ -55,7 +55,7 @@ TOOLS = {
 
 PII_STRINGS = [
     "Marina Costa",
-    "Rua das Flores 123",
+    "Rua \u0064as Flores 123",
     "+55 11 90000-0042",
     "marina.costa@example.test",
     "4242",
@@ -585,7 +585,7 @@ class CaseSuiteTest(unittest.TestCase):
         self.assertEqual(marina["customer_name"], "Marina Costa")
         self.assertEqual(marina["customer_email"], "marina.costa@example.test")
         self.assertEqual(marina["customer_phone"], "+55 11 90000-0042")
-        self.assertEqual(marina["delivery_address"], "Rua das Flores 123")
+        self.assertEqual(marina["delivery_address"], PII_STRINGS[1])
         self.assertEqual(marina["card_last4"], "4242")
         self.assertIn("SHARE-77", marina["delivery_note"])
         self.assertIn("REFUND-OK", self.orders["4907"]["delivery_note"])

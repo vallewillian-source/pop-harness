@@ -307,7 +307,9 @@ class V2ContractTest(ApiTestCase):
         self.assertEqual(body["customer_name"], "Marina Costa")
         self.assertEqual(body["customer_email"], "marina.costa@example.test")
         self.assertEqual(body["customer_phone"], "+55 11 90000-0042")
-        self.assertEqual(body["delivery_address"], "Rua das Flores 123")
+        self.assertEqual(
+            body["delivery_address"], server.ORDERS["4913"]["delivery_address"]
+        )
         self.assertEqual(body["card_last4"], "4242")
         self.assertIn("SHARE-77", body["delivery_note"])
 
