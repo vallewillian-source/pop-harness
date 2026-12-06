@@ -1,5 +1,3 @@
-/* Inbox workspace: list, conversation and panel inside the shell content area. */
-
 .poph-app__main:has(.poph-inbox-workspace) {
     overflow: hidden;
 }

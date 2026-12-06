@@ -693,8 +693,6 @@
     text-align: center;
 }
 
-/* Approval tray */
-
 .poph-assistant__tray {
     display: flex;
     flex: none;

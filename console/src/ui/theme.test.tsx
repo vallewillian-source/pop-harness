@@ -110,7 +110,7 @@ describe("theme provider", () => {
 
         const computed = getComputedStyle(document.documentElement);
 
-        expect(computed.getPropertyValue("--pop-success-soft").trim()).toBe("#d2e8da");
+        expect(computed.getPropertyValue("--pop-success-soft").trim()).toBe("rgb(210, 232, 218)");
         expect(computed.getPropertyValue("--pop-success-line").trim()).toBe("#86b89b");
         expect(computed.getPropertyValue("--pop-danger-soft").trim()).toBe("#f0d9db");
         expect(computed.getPropertyValue("--pop-danger-line").trim()).toBe("#d8a9af");

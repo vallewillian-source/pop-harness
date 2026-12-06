@@ -62,11 +62,6 @@ export function useInboxPanel(): InboxPanelContextValue {
     return context;
 }
 
-/**
- * Renders the right panel into the panel column owned by InboxWorkspace. Outside
- * the workspace it falls back to the inline placement, so the conversation can
- * still be rendered on its own (and in its existing tests).
- */
 export function InboxPanelSlot({ children }: { children: ReactNode }) {
     const target = useContext(InboxPanelSlotContext);
     if (target === null) return <>{children}</>;
@@ -93,11 +88,6 @@ function IconPanelRight({ size = 16, ...rest }: SofaIconProps) {
     );
 }
 
-/**
- * Button slot for the panel toggle. The workspace renders it over the centre
- * column; the conversation header (CR-04) can render the same component in its
- * own actions without knowing how the state is persisted.
- */
 export function InboxPanelToggle({ className }: { className?: string }) {
     const { translate: t } = useI18n();
     const panel = useInboxPanelOptional();
@@ -163,7 +153,7 @@ export function InboxWorkspace() {
         setPanelTarget(node);
     }, []);
 
-    const classes = [
+    const classNames = [
         "poph-inbox-workspace",
         panelOpen ? "poph-inbox-workspace--panel-open" : "poph-inbox-workspace--panel-closed",
         drawer ? "poph-inbox-workspace--drawer" : "",
@@ -176,7 +166,7 @@ export function InboxWorkspace() {
         <InboxPanelContext.Provider value={context}>
             <InboxPanelSlotContext.Provider value={panelTarget}>
                 <div
-                    className={classes}
+                    className={classNames}
                     data-layout={stacked ? "stacked" : "columns"}
                     data-panel={panelOpen ? "open" : "closed"}
                     data-has-conversation={hasConversation ? "true" : "false"}

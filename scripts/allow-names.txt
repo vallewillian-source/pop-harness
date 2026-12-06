@@ -244,6 +244,7 @@ name	agents_list	published operation id: agents_list
 name	agents_show	published operation id: agents_show
 name	agents_update	published operation id: agents_update
 name	AgentUsageJson	published openapi schema: AgentUsageJson
+name	ai	published json field: ai
 name	alias	published column: alias
 name	aliases	published json field: aliases
 name	aliases_json	published column: aliases_json
@@ -365,6 +366,8 @@ name	conversation_participants	published table: conversation_participants
 name	conversation_reads	published table: conversation_reads
 name	conversation_to_case_rate	published json field: conversation_to_case_rate
 name	ConversationAssignmentBody	published openapi schema: ConversationAssignmentBody
+name	ConversationCountsJson	published openapi schema: ConversationCountsJson
+name	ConversationPage	published openapi schema: ConversationPage
 name	ConversationReadBody	published openapi schema: ConversationReadBody
 name	ConversationReportJson	published openapi schema: ConversationReportJson
 name	conversations	published table: conversations
@@ -373,6 +376,7 @@ name	conversations_attachment_content	published operation id: conversations_atta
 name	conversations_close	published operation id: conversations_close
 name	conversations_cursor_at	published column: conversations_cursor_at
 name	conversations_cursor_id	published column: conversations_cursor_id
+name	conversations_department_counts	published operation id: conversations_department_counts
 name	conversations_handback	published operation id: conversations_handback
 name	conversations_list	published operation id: conversations_list
 name	conversations_message_human	published operation id: conversations_message_human
@@ -385,6 +389,7 @@ name	conversations_transfer	published operation id: conversations_transfer
 name	conversations_turns_list	published operation id: conversations_turns_list
 name	cost_micros	published column: cost_micros
 name	count	published json field: count
+name	counts	published route: counts
 name	create	published operation id: create
 name	create_case	published column: create_case
 name	CreateBody	published openapi schema: CreateBody
@@ -414,11 +419,13 @@ name	definition_json	published column: definition_json
 name	DelayJson	published openapi schema: DelayJson
 name	delete	published cli command: delete
 name	deleted_at	published column: deleted_at
-name	department	published json field: department
+name	department	published route: department
 name	department_id	published column: department_id
 name	department_members_replace	published operation id: department_members_replace
 name	department_memberships	published table: department_memberships
 name	department_name	published json field: department_name
+name	DepartmentCountJson	published openapi schema: DepartmentCountJson
+name	DepartmentCountsJson	published openapi schema: DepartmentCountsJson
 name	DepartmentJson	published openapi schema: DepartmentJson
 name	DepartmentMembersBody	published openapi schema: DepartmentMembersBody
 name	departments	published table: departments
@@ -759,6 +766,7 @@ name	migrate	published cli command: migrate
 name	mime	published column: mime
 name	min	flow language word, frozen by P6
 name	min_minutes	published json field: min_minutes
+name	mine	published json field: mine
 name	model	published column: model
 name	model_failure_attempts	published toml key: model_failure_attempts
 name	model_failure_delay_ms	published toml key: model_failure_delay_ms
@@ -939,6 +947,7 @@ name	push_subscriptions	published table: push_subscriptions
 name	push_unsubscribe	published operation id: push_unsubscribe
 name	qrcode	published route: qrcode
 name	quantity	published column: quantity
+name	queue	published json field: queue
 name	queued_outbox	published json field: queued_outbox
 name	queued_turns	published json field: queued_turns
 name	rag	published json field: rag
@@ -1106,6 +1115,7 @@ name	UiLinkJson	published openapi schema: UiLinkJson
 name	unit	published column: unit
 name	unit_price_cents	published column: unit_price_cents
 name	unlink	published cli command: unlink
+name	unread	published json field: unread
 name	update	published cli command: update
 name	UpdateCategory	published openapi schema: UpdateCategory
 name	updated_at	published column: updated_at
