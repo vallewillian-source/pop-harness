@@ -14,6 +14,8 @@ import {
     type HomeStepId,
 } from "../components/shell/homeData";
 import { HeroStatus, type HeroTone } from "../components/home/HeroStatus";
+import { HomeOperation } from "../components/home/HomeOperation";
+import { useHeroDismissed } from "../components/home/useHeroDismissed";
 import { NextSteps, type HomeStep } from "../components/home/NextSteps";
 import { AssistantCard } from "../components/home/AssistantCard";
 import { AssistantEmpty } from "../components/home/AssistantEmpty";
@@ -50,6 +52,23 @@ function whatsappConnectedAt(data: HomeData): number | null {
         if (connected) return agent.updated_at;
     }
     return null;
+}
+
+function activeChannelNames(data: HomeData, translate: Translate): string[] {
+    const kinds = new Set<string>();
+    for (const list of Object.values(data.integrations)) {
+        for (const item of list) {
+            if (item.status === "active" && item.connection_state === "connected") {
+                kinds.add(item.kind);
+            }
+        }
+    }
+    const names: string[] = [];
+    if (kinds.has("whatsapp")) names.push(translate("home.channelWhatsapp"));
+    if (["site", "website", "web", "chat"].some((kind) => kinds.has(kind))) {
+        names.push(translate("home.channelSite"));
+    }
+    return names;
 }
 
 function stepLabel(step: HomeStepId, translate: Translate): string {
@@ -201,16 +220,25 @@ export function Home() {
     );
     const base = `/orgs/${encodeURIComponent(orgId)}`;
     const date = pageDate(new Date());
+    const { dismissed, dismiss } = useHeroDismissed(orgId);
 
     const empty = data === null || data.agents.length === 0;
     const success = !empty && readiness.pending.length === 0;
+    const heroVisible = !(success && dismissed);
     const tone: HeroTone = success ? "success" : empty ? "empty" : "attention";
 
+    const channelNames = data === null ? [] : activeChannelNames(data, translate);
+    const channelsFact =
+        channelNames.length === 0
+            ? translate("home.factWhatsappOff")
+            : channelNames.length === 1 && channelNames[0] === translate("home.channelWhatsapp")
+              ? translate("home.factWhatsappOn")
+              : translate("home.factChannelsActive", {
+                    channels: channelNames.join(translate("home.factConnector")),
+                });
     const facts = [
         readiness.aiConnected ? translate("home.factAiOn") : translate("home.factAiOff"),
-        readiness.channelConnected
-            ? translate("home.factWhatsappOn")
-            : translate("home.factWhatsappOff"),
+        channelsFact,
         readiness.activeAgents === 0
             ? translate("home.factAgentsNone")
             : readiness.activeAgents === 1
@@ -240,8 +268,16 @@ export function Home() {
         : empty
           ? translate("home.heroTagEmpty")
           : translate("home.heroTagAttention");
-    const heroAction = empty ? translate("home.heroEmptyAction") : translate("home.heroAction");
-    const heroTo = empty ? `${base}/empresa` : `${base}/diagnostico`;
+    const heroAction = success
+        ? translate("home.heroActionLive")
+        : empty
+          ? translate("home.heroEmptyAction")
+          : translate("home.heroAction");
+    const heroTo = success
+        ? `${base}/inbox`
+        : empty
+          ? `${base}/empresa`
+          : `${base}/diagnostico`;
 
     const steps = useMemo(() => {
         if (data === null) return [];
@@ -274,15 +310,19 @@ export function Home() {
                 <HomeSkeleton />
             ) : (
                 <div className="poph-hm__content">
-                    <HeroStatus
-                        tone={tone}
-                        title={heroTitle}
-                        body={heroBody}
-                        tag={heroTag}
-                        action={heroAction}
-                        onAction={() => navigate(heroTo)}
-                    />
-                    <NextSteps steps={steps} />
+                    {heroVisible && (
+                        <HeroStatus
+                            tone={tone}
+                            title={heroTitle}
+                            body={heroBody}
+                            tag={heroTag}
+                            action={heroAction}
+                            onAction={() => navigate(heroTo)}
+                            onDismiss={success ? dismiss : undefined}
+                            dismissLabel={translate("home.heroDismiss")}
+                        />
+                    )}
+                    {success ? <HomeOperation orgId={orgId} /> : <NextSteps steps={steps} />}
                     <div className="poph-hm__grid">
                         <section className="poph-hm-assistants" aria-labelledby="poph-hm-assistants-title">
                             <div className="poph-hm-section-head">
