@@ -3,9 +3,11 @@
 The module has three jobs. ``configure`` bootstraps a Dify workspace: the admin account,
 the ``langgenius/openai_api_compatible`` plugin, the model credential that points at the
 benchmark endpoint, the six store tools as a custom API tool provider and the application
-imported from ``app-dsl.yml``. ``run_case`` sends the first message of one case to the
-Service API and turns the streamed events into the record shapes of BENCH-02. The record
-helpers are shared with the tests.
+imported from ``app-dsl.yml``. The session — ``open_conversation``, ``send_message`` and
+``close_conversation`` — conducts an interactive conversation against the Service API, one
+message after the reply to the previous one, and turns the streamed events into the record
+shapes of BENCH-02; ``run_case`` is the batch path over the same session. The record helpers
+are shared with the tests.
 
 Only the Python 3 standard library is used. The API key of the model endpoint is read
 from ``~/.secrets/opencode-go-bench`` and never printed or written to a tracked file.
@@ -939,6 +941,135 @@ def check_mock_api(url=MOCK_API_LOCAL):
     return document
 
 
+class Conversation:
+    """One open conversation against the Dify application.
+
+    The handle carries the ``conversation_id`` Dify returns, so every later message is
+    sent in the same conversation, and the turn entries collected so far. A handle is
+    used once: ``close_conversation`` writes the exports and the handle refuses new
+    messages afterwards.
+    """
+
+    def __init__(self, case, out_dir, run, app_key, offered):
+        self.case = case
+        self.case_id = case.get("id")
+        self.out_dir = Path(out_dir)
+        self.run = int(run)
+        self.app_key = app_key
+        self.offered = list(offered)
+        self.conversation_id = None
+        self.turns = []
+        self.closed = False
+        self.records = None
+        self.conversation = None
+
+    def limit(self):
+        value = self.case.get("max_turns")
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            return value
+        return None
+
+
+def open_conversation(
+    case,
+    out_dir,
+    run=1,
+    state_dir=DEFAULT_STATE_DIR,
+    app_key=None,
+    mock_api=MOCK_API_LOCAL,
+):
+    """Open one conversation of one case and return its handle.
+
+    ``case`` is a case record from ``cases.jsonl`` or its identifier. The handle holds
+    the output directory, the Service API key, the tools offered by the application and
+    the ``conversation_id``, which stays empty until the first reply. Nothing is sent and
+    nothing is written here.
+    """
+    record = load_case(case) if isinstance(case, str) else case
+    if not isinstance(record, dict) or not record.get("id"):
+        raise CaseError("open_conversation expects a case record with an id")
+    if app_key:
+        key = app_key.strip()
+    else:
+        try:
+            key = (Path(state_dir) / "app-key").read_text(encoding="utf-8").strip()
+        except OSError as error:
+            raise CaseError(f"cannot read the application Service API key: {error}; run setup.sh") from error
+    if not key:
+        raise CaseError("the application Service API key is empty; run setup.sh")
+    check_mock_api(mock_api)
+    return Conversation(record, out_dir, run, key, tool_names(load_tools()))
+
+
+def send_message(handle, message):
+    """Send one client message, wait for the reply and return the assistant text.
+
+    The message and its reply are one turn of the conversation. When the handle already
+    has a ``conversation_id`` it is sent with the request, so Dify answers in the context
+    of the messages before it. The turn carries the client wall clock of its own
+    ``POST /chat-messages`` and ``internal_ms`` stays ``null``.
+    """
+    if not isinstance(handle, Conversation):
+        raise CaseError("send_message expects the handle open_conversation returned")
+    if handle.closed:
+        raise CaseError(f"the conversation of case {handle.case_id} is already closed")
+    if not isinstance(message, str) or not message.strip():
+        raise CaseError(f"case {handle.case_id}: a client message must be a non-empty string")
+    position = len(handle.turns) + 1
+    limit = handle.limit()
+    if limit is not None and position > limit:
+        raise CaseError(f"case {handle.case_id} allows {limit} turns and {position} were sent")
+    events, wall_ms, returned_id, message_id = stream_turn(
+        message, handle.conversation_id, handle.app_key
+    )
+    if not returned_id:
+        raise CaseError(f"turn {position} of case {handle.case_id} did not return a conversation id")
+    if handle.conversation_id and returned_id != handle.conversation_id:
+        raise CaseError(
+            f"turn {position} of case {handle.case_id} answered in conversation {returned_id} "
+            f"instead of {handle.conversation_id}"
+        )
+    handle.conversation_id = returned_id
+    stored = None
+    if message_id:
+        try:
+            stored = fetch_message(handle.app_key, returned_id, message_id)
+        except DifyError:
+            stored = None
+    entry = turn_entry(
+        events,
+        turn=position,
+        roles=("user", "assistant"),
+        model=MODEL,
+        wall_ms=wall_ms,
+        ended_at=datetime.now(timezone.utc),
+        offered=handle.offered,
+        stored=stored,
+    )
+    handle.turns.append(entry)
+    return entry["text"]
+
+
+def close_conversation(handle):
+    """Write both BENCH-02 exports of the conversation and return ``(turns, conversation)``.
+
+    The session export carries one assistant turn per client message. Closing twice
+    returns the records written the first time and writes nothing again.
+    """
+    if not isinstance(handle, Conversation):
+        raise CaseError("close_conversation expects the handle open_conversation returned")
+    if handle.closed:
+        return handle.records, handle.conversation
+    if not handle.turns:
+        raise CaseError(f"the conversation of case {handle.case_id} has no assistant turn to write")
+    session = session_document(handle.case_id, handle.run, MODEL, handle.turns)
+    records, conversation = write_session(handle.out_dir, session)
+    handle.records = records
+    handle.conversation = conversation
+    handle.closed = True
+    return records, conversation
+
+
 def run_case(
     case_id,
     out_dir,
@@ -950,57 +1081,20 @@ def run_case(
 ):
     """Conduct one conversation of one case and write the BENCH-02 exports.
 
-    Every client message is one call to ``POST /chat-messages``. The first call opens
-    the conversation and every later call sends the ``conversation_id`` Dify returned,
-    so the application keeps the context of the messages before it. Each assistant reply
-    becomes one turn, with the client wall clock of its own request.
+    The batch path is a particular case of the session: ``open_conversation`` opens it,
+    ``send_message`` sends each client message in order — the second only after the reply
+    to the first — and ``close_conversation`` writes the exports. The first call opens the
+    conversation and every later call sends the ``conversation_id`` Dify returned, so the
+    application keeps the context of the messages before it. Each assistant reply becomes
+    one turn, with the client wall clock of its own request.
     """
     case = load_case(case_id)
     selected = case_messages(case, messages)
-    if app_key:
-        key = app_key.strip()
-    else:
-        try:
-            key = (Path(state_dir) / "app-key").read_text(encoding="utf-8").strip()
-        except OSError as error:
-            raise CaseError(f"cannot read the application Service API key: {error}; run setup.sh") from error
-    if not key:
-        raise CaseError("the application Service API key is empty; run setup.sh")
-    check_mock_api(mock_api)
-    offered = tool_names(load_tools())
-    entries = []
-    conversation_id = None
-    for position, message in enumerate(selected, start=1):
-        events, wall_ms, returned_id, message_id = stream_turn(message, conversation_id, key)
-        if not returned_id:
-            raise CaseError(f"turn {position} of case {case_id} did not return a conversation id")
-        if conversation_id and returned_id != conversation_id:
-            raise CaseError(
-                f"turn {position} of case {case_id} answered in conversation {returned_id} "
-                f"instead of {conversation_id}"
-            )
-        conversation_id = returned_id
-        stored = None
-        if message_id:
-            try:
-                stored = fetch_message(key, conversation_id, message_id)
-            except DifyError:
-                stored = None
-        entries.append(
-            turn_entry(
-                events,
-                turn=position,
-                roles=("user", "assistant"),
-                model=MODEL,
-                wall_ms=wall_ms,
-                ended_at=datetime.now(timezone.utc),
-                offered=offered,
-                stored=stored,
-            )
-        )
-    session = session_document(case_id, run, MODEL, entries)
-    records, conversation = write_session(out_dir, session)
-    return records, conversation, conversation_id
+    handle = open_conversation(case, out_dir, run=run, state_dir=state_dir, app_key=app_key, mock_api=mock_api)
+    for message in selected:
+        send_message(handle, message)
+    records, conversation = close_conversation(handle)
+    return records, conversation, handle.conversation_id
 
 
 def main(argv=None):
