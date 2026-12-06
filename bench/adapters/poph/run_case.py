@@ -1,14 +1,23 @@
-"""Run one benchmark case against a private POP Harness instance.
+"""Run benchmark cases against one private POP Harness instance.
 
 The command provisions an instance of its own under a data directory outside
 the repository, on port 18790, with the six benchmark tools declared for its
 organization and the fixed provider endpoint in ``[llm]``. It starts the mock
 business API when it is not running, forwards the model calls through
 ``chat_relay.py`` so the provider receives the session header the harness
-cannot send, sends the first message of the case and waits for the turn.
+cannot send, and keeps one instance, one mock API and one relay for every case
+of the invocation.
 
-The answer is exported by ``export_turns.py`` into ``turns.jsonl`` and
-``conversations.jsonl`` in the BENCH-02 schema. The provider key is read from
+Each case is one conversation: the client sends its messages one after the
+other on the same adapter conversation, the harness answers each one and the
+client times the whole request and wait of every turn. The invocation can carry
+several cases (``--case`` repeated), so the embedding model of the Jev G3 gate
+is installed once, before the first conversation, and never inside a measured
+window.
+
+The answers are exported by ``export_turns.py`` into ``turns.jsonl``,
+``conversations.jsonl``, ``jev_calls.jsonl`` and the ``client_timings.json``
+sidecar, in the BENCH-02 schema. The provider key is read from
 ``BENCH_OPENCODE_KEY`` or from ``~/.secrets/opencode-go-bench`` and never enters
 a file, a log line or the printed output.
 """
@@ -56,6 +65,8 @@ TOOL_AUTH_VALUE = "Bearer bench-06"
 TYPESAFE_ENV = "TYPESAFE_API_KEY"
 MODEL_FILES = ("model_int8.onnx", "tokenizer.json")
 HARNESS = "pop-harness"
+TURN_TIMEOUT_SECONDS = 240
+CLIENT_TIMINGS = export_turns.CLIENT_TIMINGS
 
 
 class RunError(Exception):
@@ -65,12 +76,27 @@ class RunError(Exception):
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="run_case.py",
-        description="Run one benchmark case on a private POP Harness instance.",
+        description="Run benchmark cases on one private POP Harness instance.",
     )
-    parser.add_argument("--case", required=True, help="case id from bench/cases/cases.jsonl")
+    parser.add_argument(
+        "--case",
+        action="append",
+        required=True,
+        help=(
+            "case id from bench/cases/cases.jsonl; repeat it to run several "
+            "cases against the same instance"
+        ),
+    )
     parser.add_argument("--harness", default=HARNESS, help="harness name written to the records")
-    parser.add_argument("--out", required=True, help="directory for turns.jsonl and conversations.jsonl")
+    parser.add_argument("--out", required=True, help="directory for the exported records")
     parser.add_argument("--run", type=int, default=1, help="run number written to the records")
+    parser.add_argument(
+        "--messages",
+        help=(
+            "JSON file with the client messages of the case, one turn per "
+            "message; it replaces first_message and needs exactly one --case"
+        ),
+    )
     parser.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR), help="private data directory")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="harness port")
     parser.add_argument("--mock-port", type=int, default=DEFAULT_MOCK_PORT, help="mock API port")
@@ -90,29 +116,36 @@ def main(argv=None):
     except (RunError, export_turns.ExportError, OSError) as error:
         print(f"run_case: {error}", file=sys.stderr)
         return 1
-    print(
-        f"run_case: {result['case_id']} wrote {result['turns']} turn(s) "
-        f"to {result['out']}"
-    )
-    print(f"run_case: tools_offered={result['tools_offered']}")
-    print(f"run_case: tool_calls={result['tool_calls']}")
-    if result["jev_available"]:
-        print("run_case: jev=on")
-        if not result["jev_decisions"]:
+    for case in result["cases"]:
+        print(
+            f"run_case: {case['case_id']} wrote {case['turns']} turn(s) "
+            f"to {case['out']}"
+        )
+        print(f"run_case: tools_offered={case['tools_offered']}")
+        print(f"run_case: tool_calls={case['tool_calls']}")
+        print(
+            f"run_case: wall_ms={case['wall_ms']} "
+            f"internal_ms={case['internal_ms']} "
+            f"total_wall_ms={case['total_wall_ms']}"
+        )
+        if result["jev_available"] and not case["jev_decisions"]:
             print(
                 "run_case: WARNING: the Jev key is set but no gate decision was "
-                "recorded in this conversation"
+                f"recorded in {case['case_id']}"
             )
+        for call in case["jev_calls"]:
+            print(
+                f"run_case: jev_call case={case['case_id']} turn={call['turn']} "
+                f"calls={call['calls']} questions={call['questions']} "
+                f"ms={call['ms']} tokens={call['tokens']} "
+                f"decisions={call['decisions']}"
+            )
+    if result["jev_available"]:
+        print("run_case: jev=on")
     else:
         print(
             f"run_case: jev=off ({result['jev_reason']}); "
             f"turns.jsonl records jev={export_turns.JEV_UNAVAILABLE}"
-        )
-    for call in result["jev_calls"]:
-        print(
-            f"run_case: jev_call turn={call['turn']} calls={call['calls']} "
-            f"questions={call['questions']} ms={call['ms']} "
-            f"tokens={call['tokens']} decisions={call['decisions']}"
         )
     return 0
 
@@ -135,13 +168,21 @@ def run(arguments):
     else:
         jev_available = False
         jev_reason = f"{TYPESAFE_ENV} is not set and {TYPESAFE_KEY_FILE.name} is missing"
-    case = load_case(arguments.case)
-    instance = provision(
-        binary, data_dir, arguments.port, arguments.mock_port
-    )
+    cases = load_cases(arguments.case)
+    overrides = load_messages(arguments.messages) if arguments.messages else None
+    if overrides is not None and len(cases) != 1:
+        raise RunError("--messages needs exactly one --case")
+    plans = [
+        {
+            "case": case,
+            "messages": client_messages(case, overrides),
+            "out": case_output_dir(arguments.out, case["id"], len(cases)),
+        }
+        for case in cases
+    ]
+    instance = provision(binary, data_dir, arguments.port, arguments.mock_port)
     ensure_model(binary, instance["config"], data_dir, jev_available)
     nonce = int(time.time() * 1000)
-    external_ref = f"{case['id']}:{arguments.run}:{nonce}"
     call_log = data_dir / "mock-calls.jsonl"
     started = []
     relay = None
@@ -161,48 +202,65 @@ def run(arguments):
             arguments.relay_port,
         )
         token = create_token(binary, instance["config"])
-        conversation = create_conversation(
-            arguments.port, instance["org_id"], instance["agent_id"], external_ref, token
-        )
-        turn = send_turn(
-            arguments.port,
-            instance["org_id"],
-            conversation,
-            case["first_message"],
-            nonce,
-            token,
-        )
-        turns, _ = export_turns.export_conversation(
-            instance["db"],
-            arguments.out,
-            conversation_id=conversation,
-            jev_available=jev_available,
-            call_log=call_log,
-        )
-        tools_offered = sorted(
-            {name for record in turns for name in record["tools_offered"]}
-        )
-        tool_calls = [
-            call for record in turns for call in record["tool_calls"]
-        ]
-        jev_calls = read_jev_calls(Path(arguments.out) / "jev_calls.jsonl")
+        results = []
+        for index, plan in enumerate(plans, start=1):
+            case = plan["case"]
+            conversation = create_conversation(
+                arguments.port,
+                instance["org_id"],
+                instance["agent_id"],
+                f"{case['id']}:{arguments.run}:{nonce + index}",
+                token,
+            )
+            timings = converse(
+                arguments.port,
+                instance["org_id"],
+                conversation,
+                plan["messages"],
+                nonce + index,
+                token,
+            )
+            timing_path = write_client_timings(
+                plan["out"], case["id"], conversation, timings
+            )
+            turns, conversation_record = export_turns.export_conversation(
+                instance["db"],
+                plan["out"],
+                conversation_id=conversation,
+                jev_available=jev_available,
+                call_log=call_log,
+                client_timings=timing_path,
+            )
+            results.append(
+                case_result(case, plan["out"], turns, conversation_record)
+            )
         return {
-            "case_id": case["id"],
-            "out": Path(arguments.out),
-            "turns": len(turns),
-            "tools_offered": tools_offered,
-            "tool_calls": tool_calls,
-            "turn_id": turn,
+            "cases": results,
             "jev_available": jev_available,
             "jev_reason": jev_reason,
-            "jev_decisions": any(record["jev"] for record in turns),
-            "jev_calls": jev_calls,
         }
     finally:
         for process in reversed(started):
             stop_process(process)
         if relay is not None:
             chat_relay.stop(relay)
+
+
+def case_result(case, out_dir, turns, conversation):
+    return {
+        "case_id": case["id"],
+        "out": Path(out_dir),
+        "turns": len(turns),
+        "tools_offered": sorted(
+            {name for record in turns for name in record["tools_offered"]}
+        ),
+        "tool_calls": [call for record in turns for call in record["tool_calls"]],
+        "wall_ms": [record["wall_ms"] for record in turns],
+        "internal_ms": [record["internal_ms"] for record in turns],
+        "total_wall_ms": conversation["total_wall_ms"],
+        "jev_decisions": any(record["jev"] for record in turns),
+        "jev_calls": read_jev_calls(Path(out_dir) / "jev_calls.jsonl"),
+    }
 
 
 def read_key():
@@ -244,6 +302,18 @@ def read_jev_calls(path):
     return records
 
 
+def load_cases(case_ids):
+    """Load every case of the invocation, refusing a repeated id."""
+    cases = []
+    seen = set()
+    for case_id in case_ids:
+        if case_id in seen:
+            raise RunError(f"case repeated: {case_id}")
+        seen.add(case_id)
+        cases.append(load_case(case_id))
+    return cases
+
+
 def load_case(case_id):
     if not CASES.is_file():
         raise RunError(f"case file not found: {CASES}")
@@ -258,6 +328,56 @@ def load_case(case_id):
                     raise RunError(f"case {case_id} has no first_message")
                 return entry
     raise RunError(f"case not found: {case_id}")
+
+
+def load_messages(path):
+    """Read the client messages that replace ``first_message`` of the case."""
+    source = Path(path).expanduser()
+    try:
+        payload = json.loads(source.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise RunError(f"messages file not readable: {source}: {error}")
+    except json.JSONDecodeError as error:
+        raise RunError(f"messages file is not valid JSON: {source}: {error}")
+    if not isinstance(payload, list) or not payload:
+        raise RunError(f"messages file must hold a non-empty JSON list: {source}")
+    messages = []
+    for index, value in enumerate(payload, start=1):
+        if not isinstance(value, str) or not value.strip():
+            raise RunError(f"messages[{index}] must be a non-empty string: {source}")
+        messages.append(value)
+    return messages
+
+
+def client_messages(case, overrides=None):
+    """Return the client messages of one case, bounded by its ``max_turns``."""
+    messages = list(overrides) if overrides else [case["first_message"]]
+    limit = case.get("max_turns")
+    if isinstance(limit, int) and not isinstance(limit, bool) and 0 < limit < len(messages):
+        raise RunError(
+            f"case {case['id']} allows {limit} turn(s), got {len(messages)} message(s)"
+        )
+    return messages
+
+
+def case_output_dir(out_dir, case_id, cases):
+    """Return the export directory: the root for one case, one subdirectory each otherwise."""
+    base = Path(out_dir)
+    return base if cases == 1 else base / case_id
+
+
+def write_client_timings(out_dir, case_id, conversation_id, timings):
+    """Write the client clock of one conversation next to its exports."""
+    target = Path(out_dir)
+    target.mkdir(parents=True, exist_ok=True)
+    path = target / CLIENT_TIMINGS
+    payload = {
+        "case_id": case_id,
+        "conversation_id": conversation_id,
+        "turns": timings,
+    }
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return path
 
 
 def provision(binary, data_dir, port, mock_port):
@@ -409,12 +529,18 @@ def create_token(binary, config):
 
 
 def ensure_model(binary, config, data_dir, jev_available):
-    """Install the embedding model that makes the G3 gate applicable."""
+    """Install the embedding model that makes the G3 gate applicable.
+
+    The call happens once per invocation, before the first conversation, so a
+    download never falls inside a measured turn and the second conversation of
+    the invocation never installs the model again.
+    """
     if not jev_available:
-        return
+        return False
     models = data_dir / "models"
     if all((models / name).is_file() for name in MODEL_FILES):
-        return
+        print(f"run_case: embedding model already installed at {models}; not installing")
+        return False
     print("run_case: installing the embedding model required by the Jev G3 gate")
     try:
         result = subprocess.run(
@@ -432,6 +558,8 @@ def ensure_model(binary, config, data_dir, jev_available):
             "G3 is not applicable and the Jev may record no decision",
             file=sys.stderr,
         )
+        return False
+    return True
 
 
 def start_mock_api(port, data_dir):
@@ -515,28 +643,75 @@ def create_conversation(port, org_id, agent_id, external_ref, token):
     return body["id"]
 
 
-def send_turn(port, org_id, conversation, text, nonce, token):
-    base = f"http://127.0.0.1:{port}/admin/v1/orgs/{org_id}/adapter-conversations/{conversation}"
-    status, body = request_json(
+def converse(port, org_id, conversation, messages, nonce, token, send=None):
+    """Send every client message to the same conversation, one turn at a time.
+
+    The server accepts one turn at a time per conversation, so this waits for
+    each turn before it sends the next, which keeps the stored turn order equal
+    to the client order. It returns the client clock of every turn.
+    """
+    sender = send or send_turn
+    timings = []
+    for index, text in enumerate(messages, start=1):
+        turn_id, wall_ms = sender(
+            port,
+            org_id,
+            conversation,
+            text,
+            f"turn-{nonce}-{index}",
+            token,
+        )
+        timings.append({"turn": index, "turn_id": turn_id, "wall_ms": wall_ms})
+    return timings
+
+
+def send_turn(
+    port,
+    org_id,
+    conversation,
+    text,
+    idempotency_key,
+    token,
+    request=None,
+    sleep=None,
+    clock=None,
+    timeout=TURN_TIMEOUT_SECONDS,
+):
+    """Create one turn and wait for it, timing the request and the wait.
+
+    ``wall_ms`` is the client clock from the moment the request leaves to the
+    moment the server reports the turn as succeeded. The engine total is not
+    read here; ``export_turns.py`` takes it from ``timings_json.total_ms``.
+    """
+    call = request or request_json
+    pause = sleep or time.sleep
+    now = clock or time.monotonic
+    base = (
+        f"http://127.0.0.1:{port}/admin/v1/orgs/{org_id}"
+        f"/adapter-conversations/{conversation}"
+    )
+    started = now()
+    status, body = call(
         "POST",
         f"{base}/turns",
         token,
-        {"text": text, "idempotency_key": f"turn-{nonce}"},
+        {"text": text, "idempotency_key": idempotency_key},
     )
     if status not in (200, 202):
         raise RunError(f"turn creation failed: {status} {body}")
     turn_id = body["turn_id"]
-    deadline = time.time() + 240
-    while time.time() < deadline:
-        status, state = request_json("GET", f"{base}/turns/{turn_id}", token)
+    deadline = started + timeout
+    while True:
+        if deadline - now() <= 0:
+            raise RunError(f"turn {turn_id} did not finish in time")
+        status, state = call("GET", f"{base}/turns/{turn_id}", token)
         if status != 200:
             raise RunError(f"turn polling failed: {status} {state}")
         if state.get("status") == "succeeded":
-            return turn_id
+            return turn_id, round((now() - started) * 1000)
         if state.get("status") in ("failed", "cancelled"):
             raise RunError(f"turn ended as {state['status']}: {state.get('error_code')}")
-        time.sleep(1)
-    raise RunError(f"turn {turn_id} did not finish in time")
+        pause(1)
 
 
 def request_json(method, url, token, payload=None):
