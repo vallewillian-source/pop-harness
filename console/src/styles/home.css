@@ -877,11 +877,6 @@ a.poph-hm-metric--attention:hover {
     gap: 10px;
 }
 
-.poph-hm-assistant-add .sofa-state__icon {
-    width: 32px;
-    height: 32px;
-}
-
 .poph-hm-assistant-slot .sofa-state__icon {
     display: inline-grid;
     place-items: center;
@@ -889,9 +884,15 @@ a.poph-hm-metric--attention:hover {
     height: 36px;
     margin: 0;
     border-radius: var(--poph-radius-avatar);
-    background: var(--poph-surface-raised);
+    background: var(--poph-surface);
     color: var(--poph-text-muted);
     line-height: 0;
+}
+
+.poph-hm-assistant-add .sofa-state__icon {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--poph-radius-avatar-sm);
 }
 
 .poph-hm-assistant-slot .sofa-state__title {
@@ -913,6 +914,10 @@ a.poph-hm-metric--attention:hover {
     font-size: 12px;
     font-weight: var(--poph-weight-semibold);
     letter-spacing: 0;
+}
+
+.poph-hm-assistant-add .poph-hm-assistant-slot__action.sofa-button {
+    height: 30px;
 }
 
 .poph-hm-activity {
