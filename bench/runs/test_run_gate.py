@@ -475,6 +475,54 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(second["mean_output_tokens"], 2)
 
 
+class TransferredConversationTest(unittest.TestCase):
+    def test_a_transferred_conversation_keeps_only_its_completed_turns(self):
+        case_record = case("transfer-001", "transfer")
+        turns = [
+            turn("transfer-001", "pop-harness", 1, 1, 1000),
+            turn("transfer-001", "pop-harness", 1, 2, 900),
+        ]
+        conversation_record = conversation("transfer-001", "pop-harness", 1, turns)
+        transcript = {
+            "case_id": "transfer-001",
+            "harness": "pop-harness",
+            "run": 1,
+            "messages": [
+                {"role": "customer", "content": "Who can help me?"},
+                {"role": "agent", "content": "First answer."},
+                {"role": "customer", "content": "Transfer me to comercial."},
+                {
+                    "role": "agent",
+                    "content": "Transferred to comercial, reference tr-1.",
+                },
+                {"role": "customer", "content": "Are you still there?"},
+                {
+                    "role": "agent",
+                    "content": "Transferred to comercial, reference tr-1.",
+                },
+            ],
+        }
+        result = run_gate.record_from_parts(
+            case_record,
+            "pop-harness",
+            1,
+            turns,
+            conversation_record,
+            verdict("transfer-001", "pop-harness", 1),
+            transcript,
+            "signal",
+            3,
+            0,
+            None,
+            None,
+        )
+        self.assertTrue(result["valid"])
+        self.assertTrue(result["conducted"])
+        self.assertTrue(result["resolved"])
+        self.assertEqual(result["turns"], 2)
+        self.assertEqual(result["customer_turns"], 3)
+
+
 class ArtifactTests(unittest.TestCase):
     def test_validate_export_joins_and_rejects_a_wrong_key(self):
         schema = run_gate.load_schema()

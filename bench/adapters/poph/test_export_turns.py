@@ -56,7 +56,7 @@ INSTRUCTIONS = json.dumps(
 )
 
 
-def build_database(path):
+def build_database(path, conversation_id="c1"):
     connection = sqlite3.connect(path)
     connection.executescript(
         """
@@ -96,7 +96,8 @@ def build_database(path):
         """
     )
     connection.execute(
-        "INSERT INTO conversations VALUES ('c1', 'a1', 'faq-001:1:99', 1000)"
+        "INSERT INTO conversations VALUES (?, 'a1', 'faq-001:1:99', 1000)",
+        (conversation_id,),
     )
     connection.execute(
         "INSERT INTO agent_instructions VALUES ('a1', ?)", (INSTRUCTIONS,)
@@ -104,13 +105,13 @@ def build_database(path):
     connection.execute("INSERT INTO adapter_turns VALUES ('at1', 't1')")
     connection.execute(
         "INSERT INTO turns VALUES "
-        "('t1', 'c1', 'done', 318, 59, ?, ?, ?, 1000, 2234)",
-        (TOOLS, TIMINGS, JEV),
+        "('t1', ?, 'done', 318, 59, ?, ?, ?, 1000, 2234)",
+        (conversation_id, TOOLS, TIMINGS, JEV),
     )
     connection.execute(
         "INSERT INTO turns VALUES "
-        "('t2', 'c1', 'done', 200, 40, ?, ?, '{}', 3000, 4000)",
-        (TOOLS, TIMINGS),
+        "('t2', ?, 'done', 200, 40, ?, ?, '{}', 3000, 4000)",
+        (conversation_id, TOOLS, TIMINGS),
     )
     connection.execute(
         "INSERT INTO messages VALUES ('m1', 't1', 'assistant', 'First answer.', 2235)"
