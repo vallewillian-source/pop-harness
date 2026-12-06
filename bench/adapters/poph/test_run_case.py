@@ -268,6 +268,37 @@ class SendTurnTest(unittest.TestCase):
                 clock=lambda: next(ticks),
             )
 
+    def test_refuses_a_conversation_the_agent_left_without_polling(self):
+        request = FakeRequest(
+            [
+                (
+                    409,
+                    {
+                        "code": "conversation_closed",
+                        "message": "conversation is closed",
+                    },
+                )
+            ]
+        )
+        paused = []
+        with self.assertRaises(run_case.RunError) as caught:
+            run_case.send_turn(
+                18790,
+                "org-1",
+                "conversation-1",
+                "Are you still there?",
+                "turn-42-2",
+                "token-1",
+                request=request,
+                sleep=paused.append,
+                clock=lambda: 0.0,
+            )
+        message = str(caught.exception)
+        self.assertIn("409", message)
+        self.assertIn("conversation_closed", message)
+        self.assertEqual(len(request.calls), 1)
+        self.assertEqual(paused, [])
+
     def test_refuses_a_rejected_creation(self):
         request = FakeRequest([(500, {"message": "boom"})])
         with self.assertRaises(run_case.RunError):
