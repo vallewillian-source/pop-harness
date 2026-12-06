@@ -111,14 +111,13 @@ function IconExternal(props: SofaIconProps) {
     );
 }
 
-function BrandSeal({ logoUrl, name }: { logoUrl: string; name: string }) {
+function BrandSeal({ logoUrl }: { logoUrl: string }) {
     return (
         <span className="poph-navrail__brand" aria-hidden="true">
             <img
                 className="poph-navrail__brand-image"
                 src={logoUrl === "" ? DEFAULT_BRAND : logoUrl}
                 alt=""
-                data-name={name}
             />
         </span>
     );
@@ -204,7 +203,8 @@ function RailItem({
                 ? unreadCount
                 : counts[item.counter];
     const attention = item.counter === "inbox" && count > 0;
-    const LineIcon = (item.labelKey === undefined ? undefined : RAIL_ICONS[item.labelKey]) ?? item.icon;
+    const LineIcon =
+        (item.labelKey === undefined ? undefined : RAIL_ICONS[item.labelKey]) ?? item.icon;
     const department = item.departmentId !== undefined;
 
     const seal = (
@@ -393,7 +393,7 @@ export function AppSidebarRail({
 
     const identity = (
         <>
-            <BrandSeal logoUrl={ui.logo_url} name={ui.product_name} />
+            <BrandSeal logoUrl={ui.logo_url} />
             <span className="poph-navrail__company-text">
                 <span className="poph-navrail__company-name">{orgName}</span>
                 <span className="poph-navrail__company-product">{ui.product_name}</span>
@@ -422,7 +422,7 @@ export function AppSidebarRail({
 
     const head = collapsed ? (
         <div className="poph-navrail__head">
-            <BrandSeal logoUrl={ui.logo_url} name={ui.product_name} />
+            <BrandSeal logoUrl={ui.logo_url} />
             <button
                 type="button"
                 className="poph-navrail__expand"
