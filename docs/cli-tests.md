@@ -226,7 +226,7 @@ Here the real `poph serve` binary is started with a fake OpenAI-compatible provi
 
 Helpers: `test_dir` is a throwaway directory per test; `Server` is the `poph serve` child, killed at the end of the test even when an assertion fails; `fake_provider` is a fake OpenAI-compatible provider whose first request asks for `send_file` and whose following requests answer text, keeping each request body for the test; `read_request` reads a whole HTTP request (headers plus body by `content-length`); `event` writes an SSE event in chunked encoding; `multipart` builds a body with only the `text` field. `Scenario` seeds the database (organization, agent with the three tools enabled, file in the library), starts the fake provider and `poph serve` without the models folder.
 
-Notes: the fixture sets `grouping_window_ms: 1`; the turn has no grouping wait, because it starts on arrival. The second test is the control for the per-agent filter (D-04): with `send_file` disabled in the instructions the tool exists in the registry but does not go to the model.
+Notes: the turn has no grouping wait, because it starts on arrival. The second test is the control for the per-agent filter (D-04): with `send_file` disabled in the instructions the tool exists in the registry but does not go to the model.
 
 - `without_embedding_model_turn_offers_file_tool_and_file_is_sent`.
 - `without_embedding_model_disabled_tool_stays_out`.

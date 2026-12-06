@@ -89,7 +89,6 @@ impl Scenario {
                     name: format!("Bia {label}"),
                     slug: format!("bia-{label}"),
                     model: "gemini-3.8-flash-tiered".to_owned(),
-                    grouping_window_ms: 2_000,
                     ..NewAgent::default()
                 },
             )
@@ -160,7 +159,7 @@ impl Scenario {
                     author_name: None,
                 },
             )
-            .expect("grava a mensagem do cliente")
+            .expect("stores the customer message")
             .id
     }
 
@@ -344,7 +343,7 @@ async fn prefix_identical_three_turns() {
     assert_eq!(requests.len(), 3);
     let prefix = |request: &poph_core::llm::Request| match &request.messages[0] {
         poph_core::llm::Message::System(text) => text.clone(),
-        other => panic!("a primeira mensagem devia ser o prefixo: {other:?}"),
+        other => panic!("the first message should be the prefix: {other:?}"),
     };
     let first = prefix(&requests[0]);
     assert!(first.contains("FixProLar"), "{first}");
@@ -612,7 +611,7 @@ async fn message_stored_while_the_turn_runs_is_answered_by_the_next_turn() {
 
 #[tokio::test]
 async fn message_stored_before_the_turn_recorded_its_group_is_answered_by_the_next_turn() {
-    let scenario = Scenario::new("antes-do-registro");
+    let scenario = Scenario::new("before-the-record");
     let written: Arc<Mutex<Option<MessageId>>> = Arc::default();
     let (engine, fake) = note_tool_engine(
         &scenario,
@@ -673,7 +672,7 @@ async fn message_stored_before_the_turn_recorded_its_group_is_answered_by_the_ne
 
 #[tokio::test]
 async fn group_message_sharing_the_turn_millisecond_is_not_answered_again() {
-    let scenario = Scenario::new("mesmo-milissegundo");
+    let scenario = Scenario::new("same-millisecond");
     let (engine, fake) = scenario.engine(vec![response("juntas")]);
 
     let first = scenario.say("oi");

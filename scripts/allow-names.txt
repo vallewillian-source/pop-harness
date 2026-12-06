@@ -533,7 +533,6 @@ name	forward	flow language word, frozen by P6
 name	from	published cli flag: from
 name	function	flow language word, frozen by P6
 name	g1	published toml key: g1
-name	g2	published toml key: g2
 name	g3	published toml key: g3
 name	g4	published toml key: g4
 name	g5	published toml key: g5
@@ -547,8 +546,6 @@ name	global_tokens	published toml key: global_tokens
 name	greater	flow language word, frozen by P6
 name	group	published cli command: group
 name	group_id	published column: group_id
-name	grouping	published cli flag: grouping
-name	grouping_window_ms	published column: grouping_window_ms
 name	guidance_active	published toml key: guidance_active
 name	guidance_confidence	published toml key: guidance_confidence
 name	guidance_contact_product_ingestion	published toml key: guidance_contact_product_ingestion
@@ -759,6 +756,7 @@ name	MessageBody	published openapi schema: MessageBody
 name	messages	published table: messages
 name	messages_cursor	published column: messages_cursor
 name	messages_cursor_id	published column: messages_cursor_id
+name	messages_json	published column: messages_json
 name	metadata	published plugin protocol: metadata
 name	metrics	published route: metrics
 name	MetricsJson	published openapi schema: MetricsJson
@@ -771,7 +769,6 @@ name	model	published column: model
 name	model_failure_attempts	published toml key: model_failure_attempts
 name	model_failure_delay_ms	published toml key: model_failure_delay_ms
 name	model_turn_refusal	published toml key: model_turn_refusal
-name	ms	published cli flag: ms
 name	mxc	published column: mxc
 name	name	published column: name
 name	next_attempt_at	published column: next_attempt_at
@@ -1179,7 +1176,6 @@ name	whatsapp	published route: whatsapp
 name	whatsapp_disconnect	published operation id: whatsapp_disconnect
 name	whatsapp_qrcode	published operation id: whatsapp_qrcode
 name	whatsapp_state	published operation id: whatsapp_state
-name	window	published cli flag: window
 name	with	published cli flag: with
 name	with_conversations	published backup: with_conversations
 name	withdraw	published cli command: withdraw

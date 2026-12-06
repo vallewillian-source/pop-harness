@@ -193,7 +193,6 @@ impl Scenario {
                     name: "Atendente Loja".to_owned(),
                     slug: "atendente-loja".to_owned(),
                     model: "gemini-3.8-flash-tiered".to_owned(),
-                    grouping_window_ms: 0,
                     ..Default::default()
                 },
             )

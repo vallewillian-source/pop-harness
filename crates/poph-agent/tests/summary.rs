@@ -148,7 +148,6 @@ impl Scenario {
                     name: format!("Bia {label}"),
                     slug: format!("bia-{label}"),
                     model: "gemini-3.8-flash-tiered".to_owned(),
-                    grouping_window_ms: 2_000,
                     max_context_tokens: 1_000,
                     ..NewAgent::default()
                 },

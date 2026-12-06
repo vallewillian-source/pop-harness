@@ -200,7 +200,7 @@ ORG="$(python3 -c "import json;print(json.load(open('$DIR/org.json'))['org']['id
 SALES_DEPT="$(python3 -c "import json;print(json.load(open('$DIR/dep-sales.json'))['department']['id'])")"
 SUPPORT_DEPT="$(python3 -c "import json;print(json.load(open('$DIR/dep-support.json'))['department']['id'])")"
 "$POPH" --offline --org "acceptance-matrix" agent create --name "Alice Sales" --slug "alice" \
-    --department "$SALES_DEPT" --grouping-window-ms 0 --json > "$DIR/agent.json"
+    --department "$SALES_DEPT" --json > "$DIR/agent.json"
 AGENT_ID="$(python3 -c "import json;print(json.load(open('$DIR/agent.json'))['agent']['id'])")"
 "$POPH" --offline --org "acceptance-matrix" token create --label "acceptance" --json > "$DIR/token.json"
 TOKEN_ADMIN="$(python3 -c "import json;print(json.load(open('$DIR/token.json'))['token'])")"

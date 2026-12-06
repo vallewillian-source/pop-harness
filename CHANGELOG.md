@@ -40,6 +40,7 @@ change; it is always marked **Breaking** in the notes.
 
 ### Changed
 
+- Removed the `grouping_window_ms` agent setting; the turn no longer waits.
 - **The turn starts on arrival, without the grouping wait.** The engine no longer pauses before answering a customer
   message. It groups every inbound message that is already stored without a reply into a single reply, and a message
   that arrives while a turn is running is answered by the next turn. The Jev gate **G2** (wait more or process now) is

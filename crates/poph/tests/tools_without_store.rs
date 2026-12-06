@@ -197,7 +197,6 @@ impl Scenario {
                     NewAgent {
                         name: "Bia".to_owned(),
                         slug: "bia".to_owned(),
-                        grouping_window_ms: 1,
                         ..Default::default()
                     },
                 )
@@ -468,7 +467,6 @@ async fn without_embedding_model_disabled_tool_stays_out() {
                 NewAgent {
                     name: "Bia".to_owned(),
                     slug: "bia".to_owned(),
-                    grouping_window_ms: 1,
                     ..Default::default()
                 },
             )

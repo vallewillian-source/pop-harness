@@ -39,7 +39,6 @@ export const modelJev = {
         "a tela não volta ao padrão do servidor: digite um número de tokens",
     validationMaxOutputPositive: "use um número inteiro maior que zero",
     validationMaxContextMin: "use um número de {min} para cima",
-    validationGroupingWindowRange: "use um número de 0 a {max} ms",
     validationMaxToolRoundsRange: "use um número de 0 a {max}",
     validationMaxToolCallsRange: "use um número de 0 a {max}",
     validationRagTopKRange: "use um número de {min} a {max}",
@@ -85,10 +84,7 @@ export const modelJev = {
     placeholderInheritsDefault: "herda o padrão do servidor",
     sectionServiceTitle: "Atendimento e ferramentas",
     sectionServiceDescription:
-        "Como o turno junta as mensagens do cliente e quantas ferramentas pode usar.",
-    fieldGroupingWindowLabel: "Janela de agrupamento (ms)",
-    fieldGroupingWindowHint:
-        "De 0 a {max} ms. Mensagens que chegam dentro dessa janela viram uma resposta só.",
+        "Quantas ferramentas o turno pode usar e como ele as utiliza.",
     fieldMaxToolRoundsLabel: "Rodadas de ferramenta por turno",
     fieldMaxToolRoundsHint:
         "Quantas vezes o modelo pode chamar ferramentas numa mesma resposta. De 0 a {max}.",

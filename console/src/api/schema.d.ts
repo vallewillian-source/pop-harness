@@ -1929,8 +1929,6 @@ export interface components {
             category?: string | null;
             department?: string | null;
             description?: string | null;
-            /** Format: int32 */
-            grouping_window_ms?: number | null;
             handoff?: boolean | null;
             handoff_department?: string | null;
             jev_json?: string | null;

@@ -33,8 +33,6 @@ Options:
           Output token cap (without a value, uses the configuration default)
       --max-context-tokens <MAX_CONTEXT_TOKENS>
           Context budget in tokens [default: 64000]
-      --grouping-window-ms <GROUPING_WINDOW_MS>
-          Grouping window in ms (0 to 8000) [default: 2000]
       --max-tool-rounds <MAX_TOOL_ROUNDS>
           Maximum tool rounds per turn [default: 4]
       --max-tool-calls <MAX_TOOL_CALLS>

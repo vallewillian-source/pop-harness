@@ -113,7 +113,6 @@ export const PRESERVED_KEYS: ReadonlyArray<{ key: string; "explanation": string;
     },
 ];
 
-export const LIMIT_WINDOW_MS = 8000;
 export const LIMIT_TOP_K_MIN = 1;
 export const LIMIT_TOP_K_MAX = 50;
 export const LIMIT_CUT_MIN = 0;
@@ -130,7 +129,6 @@ export type TextModel = {
     temperature: string;
     max_output_tokens: string;
     max_context_tokens: string;
-    grouping_window_ms: string;
     max_tool_rounds: string;
     max_tool_calls: string;
     rag_top_k: string;
@@ -145,7 +143,6 @@ export type ModelChange = Partial<{
     temperature: number;
     max_output_tokens: number;
     max_context_tokens: number;
-    grouping_window_ms: number;
     max_tool_rounds: number;
     max_tool_calls: number;
     rag_top_k: number;
@@ -168,7 +165,6 @@ export function agentModel(agent: Agent): TextModel {
         temperature: numberOrEmpty(agent.temperature),
         max_output_tokens: numberOrEmpty(agent.max_output_tokens),
         max_context_tokens: numberOrEmpty(agent.max_context_tokens),
-        grouping_window_ms: numberOrEmpty(agent.grouping_window_ms),
         max_tool_rounds: numberOrEmpty(agent.max_tool_rounds),
         max_tool_calls: numberOrEmpty(agent.max_tool_calls_per_message),
         rag_top_k: numberOrEmpty(agent.rag_top_k),
@@ -289,7 +285,6 @@ export function validateModel(
 
     const integers: Array<[ModelField, string, (n: number) => boolean]> = [
         ["max_context_tokens", translate("modelJev.validationMaxContextMin", { min: LIMIT_CONTEXT_MIN }), (n) => n >= LIMIT_CONTEXT_MIN],
-        ["grouping_window_ms", translate("modelJev.validationGroupingWindowRange", { max: LIMIT_WINDOW_MS }), (n) => n >= 0 && n <= LIMIT_WINDOW_MS],
         ["max_tool_rounds", translate("modelJev.validationMaxToolRoundsRange", { max: LIMIT_ROUNDS_MAX }), (n) => n >= 0 && n <= LIMIT_ROUNDS_MAX],
         ["max_tool_calls", translate("modelJev.validationMaxToolCallsRange", { max: LIMIT_TOOLS_MAX }), (n) => n >= 0 && n <= LIMIT_TOOLS_MAX],
         ["rag_top_k", translate("modelJev.validationRagTopKRange", { min: LIMIT_TOP_K_MIN, max: LIMIT_TOP_K_MAX }), (n) => n >= LIMIT_TOP_K_MIN && n <= LIMIT_TOP_K_MAX],
@@ -325,10 +320,9 @@ export function modelChanges(base: TextModel, text: TextModel): ModelChange {
         if (n !== before) change[field] = n;
     }
 
-    const integers: Array<"max_output_tokens" | "max_context_tokens" | "grouping_window_ms" | "max_tool_rounds" | "max_tool_calls" | "rag_top_k"> = [
+    const integers: Array<"max_output_tokens" | "max_context_tokens" | "max_tool_rounds" | "max_tool_calls" | "rag_top_k"> = [
         "max_output_tokens",
         "max_context_tokens",
-        "grouping_window_ms",
         "max_tool_rounds",
         "max_tool_calls",
         "rag_top_k",

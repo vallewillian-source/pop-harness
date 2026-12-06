@@ -115,13 +115,6 @@ pub struct CreateAgent {
     #[arg(long, default_value_t = 64_000, help = "Context budget in tokens")]
     pub max_context_tokens: u32,
 
-    #[arg(
-        long,
-        default_value_t = 2_000,
-        help = "Grouping window in ms (0 to 8000)"
-    )]
-    pub grouping_window_ms: u32,
-
     #[arg(long, default_value_t = 4, help = "Maximum tool rounds per turn")]
     pub max_tool_rounds: u32,
 
@@ -208,9 +201,6 @@ pub struct UpdateAgent {
 
     #[arg(long, help = "New context budget in tokens")]
     pub max_context_tokens: Option<u32>,
-
-    #[arg(long, help = "New grouping window in ms")]
-    pub grouping_window_ms: Option<u32>,
 
     #[arg(long, help = "New maximum tool rounds")]
     pub max_tool_rounds: Option<u32>,
@@ -389,7 +379,6 @@ fn create(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Create
         temperature: args.temperature,
         max_output_tokens: args.max_output_tokens,
         max_context_tokens: args.max_context_tokens,
-        grouping_window_ms: args.grouping_window_ms,
         max_tool_rounds: args.max_tool_rounds,
         max_tools_per_message: args.max_tool_calls,
         rag_top_k: args.rag_top_k,
@@ -537,7 +526,6 @@ fn update(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Update
         || args.temperature.is_some()
         || args.max_output_tokens.is_some()
         || args.max_context_tokens.is_some()
-        || args.grouping_window_ms.is_some()
         || args.max_tool_rounds.is_some()
         || args.max_tool_calls.is_some()
         || args.rag_top_k.is_some()
@@ -555,7 +543,6 @@ fn update(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Update
         temperature: args.temperature,
         max_output_tokens: args.max_output_tokens,
         max_context_tokens: args.max_context_tokens,
-        grouping_window_ms: args.grouping_window_ms,
         max_tool_rounds: args.max_tool_rounds,
         max_tools_per_message: args.max_tool_calls,
         rag_top_k: args.rag_top_k,
@@ -895,7 +882,7 @@ fn agent_text(agent: &Agent, categories: &[ProductCategoryId]) -> String {
          \x20 model: {} · provider: {}\n\
          \x20 temperature: {} · max_output_tokens: {}\n\
          \x20 context: {} tokens ({} messages)\n\
-         \x20 grouping: {} ms · tool rounds: {} · calls/message: {}\n\
+         \x20 tool rounds: {} · calls/message: {}\n\
          \x20 rag: top_k {} · cutoff {}\n\
          \x20 product categories: {}\n\
          \x20 version: {}\n",
@@ -930,7 +917,6 @@ fn agent_text(agent: &Agent, categories: &[ProductCategoryId]) -> String {
             .unwrap_or_else(|| "default".to_owned()),
         agent.max_context_tokens,
         agent.max_context_messages,
-        agent.grouping_window_ms,
         agent.max_tool_rounds,
         agent.max_tools_per_message,
         agent.rag_top_k,
@@ -969,7 +955,6 @@ fn agent_json(agent: &Agent) -> Value {
         "max_output_tokens": agent.max_output_tokens,
         "max_context_messages": agent.max_context_messages,
         "max_context_tokens": agent.max_context_tokens,
-        "grouping_window_ms": agent.grouping_window_ms,
         "max_tool_rounds": agent.max_tool_rounds,
         "max_tool_calls_per_message": agent.max_tools_per_message,
         "rag_top_k": agent.rag_top_k,

@@ -480,7 +480,6 @@ impl Assistant<'_> {
                     kind: "assistant".to_owned(),
                     provider: provider.to_owned(),
                     model: model.to_owned(),
-                    grouping_window_ms: 1,
                     ..NewAgent::default()
                 },
             ) {

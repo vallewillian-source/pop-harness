@@ -58,7 +58,6 @@ impl Scenario {
                 NewAgent {
                     name: format!("Bia {label}"),
                     slug: format!("bia-{label}-{}", fastrand()),
-                    grouping_window_ms: 0,
                     ..NewAgent::default()
                 },
             )

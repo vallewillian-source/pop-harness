@@ -58,7 +58,7 @@ with `state` and `error` set. The processor has to close the entry in both cases
   orders the reply before those messages in the history it assembles, so the next turn sees them and answers
   them. Membership, not the clock: a message that shares the millisecond of the turn start and is in the list is
   answered, and one stored after the conversation was read but before the turn was recorded is not.
-- There is no grouping wait to configure or to measure: `Agent.grouping_window_ms` is stored and ignored.
+- There is no grouping wait to configure or to measure: the turn starts when the message arrives.
 
 ## 3. Stable prompt (PRD §6.1)
 

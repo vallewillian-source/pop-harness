@@ -19,7 +19,6 @@ export const agentAdvancedTab = {
     fieldMaxOutput: "Max output tokens",
     fieldMaxContext: "Max context",
     serviceTitle: "Tool rounds & RAG search",
-    fieldGrouping: "Debounce (ms)",
     fieldRounds: "Tool rounds",
     fieldCalls: "Tools / msg",
     fieldTopK: "Search top-K",

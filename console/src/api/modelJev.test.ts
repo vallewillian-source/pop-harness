@@ -144,7 +144,6 @@ describe("model and RAG: validation and PATCH body", () => {
         temperature: "",
         max_output_tokens: "",
         max_context_tokens: "64000",
-        grouping_window_ms: "2000",
         max_tool_rounds: "4",
         max_tool_calls: "10",
         rag_top_k: "3",
@@ -155,9 +154,8 @@ describe("model and RAG: validation and PATCH body", () => {
         expect(validateModel(base, base)).toEqual({});
     });
 
-    it("a window above 8000 ms and a top-k outside 1–50 are refused on the screen", () => {
-        const errors = validateModel({ ...base, grouping_window_ms: "9000", rag_top_k: "51" }, base);
-        expect(errors.grouping_window_ms).toContain("8000");
+    it("a top-k outside 1–50 is refused on the screen", () => {
+        const errors = validateModel({ ...base, rag_top_k: "51" }, base);
         expect(errors.rag_top_k).toContain("50");
     });
 
@@ -195,7 +193,6 @@ describe("model and RAG: validation and PATCH body", () => {
             temperature: null,
             max_output_tokens: null,
             max_context_tokens: 64000,
-            grouping_window_ms: 2000,
             max_tool_rounds: 4,
             max_tool_calls_per_message: 10,
             rag_top_k: 3,
@@ -207,8 +204,7 @@ describe("model and RAG: validation and PATCH body", () => {
     });
 
     it("emits the validation messages", () => {
-        const errors = validateModel({ ...base, provider: "", grouping_window_ms: "9000" }, base);
+        const errors = validateModel({ ...base, provider: "" }, base);
         expect(errors.provider).toBe("enter the provider");
-        expect(errors.grouping_window_ms).toBe("use a number from 0 to 8000 ms");
     });
 });

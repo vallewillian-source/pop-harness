@@ -31,7 +31,6 @@ function agentJson(partial: Record<string, unknown> = {}) {
         temperature: null,
         max_output_tokens: null,
         max_context_tokens: 64000,
-        grouping_window_ms: 2000,
         max_tool_rounds: 4,
         max_tool_calls_per_message: 10,
         rag_top_k: 3,
@@ -207,17 +206,17 @@ describe("Model and Jev tab", () => {
         });
     });
 
-    it("range validation refuses the 9000 ms window without calling the API", async () => {
+    it("range validation refuses 21 tool rounds without calling the API", async () => {
         const server = serverWith();
         build();
-        await screen.findByLabelText("Grouping window (ms)");
+        await screen.findByLabelText("Tool rounds per turn");
         const user = userEvent.setup();
 
-        await user.clear(screen.getByLabelText("Grouping window (ms)"));
-        await user.type(screen.getByLabelText("Grouping window (ms)"), "9000");
+        await user.clear(screen.getByLabelText("Tool rounds per turn"));
+        await user.type(screen.getByLabelText("Tool rounds per turn"), "21");
         await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
-        expect(await screen.findByText(/use a number from 0 to 8000 ms/)).toBeInTheDocument();
+        expect(await screen.findByText(/use a number from 0 to 20/)).toBeInTheDocument();
         expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(0);
     });
 

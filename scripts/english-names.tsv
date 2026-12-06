@@ -497,7 +497,6 @@ poph-plugin-eco	poph-plugin-eco	cli_command	binary
 --forcar	--force	cli_flag	cli flag
 --force	--force	cli_flag	cli flag; same English name as --forcar
 --group	--group	cli_flag	cli flag
---grouping-window-ms	--grouping-window-ms	cli_flag	cli flag
 --handoff	--handoff	cli_flag	cli flag
 --handoff-department	--handoff-department	cli_flag	cli flag
 --help	--help	cli_flag	cli flag
@@ -1028,7 +1027,6 @@ flow_id	flow_id	column	published coluna
 fluxo_id	flow_id	column	column, json field
 fonte_sha256	source_sha256	column	column
 group_id	group_id	column	column, json field
-grouping_window_ms	grouping_window_ms	column	column, json field
 human_handoff_department_id	human_handoff_department_id	column	column
 human_handoff_enabled	human_handoff_enabled	column	column
 idempotency_key	idempotency_key	column	column, json field; same English name as chave_idempotencia
