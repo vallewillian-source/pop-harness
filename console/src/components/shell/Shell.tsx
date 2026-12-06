@@ -7,8 +7,14 @@ import { ConsoleModeProvider } from "./mode";
 import { homeCounts, useHomeData } from "./homeData";
 import { AppSidebarRail } from "./AppSidebarRail";
 import { ORG_EVENT_ASSIGNMENT_CHANGED, ORG_EVENT_MESSAGE_CREATED } from "../../api/events";
-import { loadDepartmentCounts } from "../../api/inbox";
+import { loadDepartmentCounts, type DepartmentCount } from "../../api/inbox";
+import {
+    listMyDepartmentInvites,
+    type DepartmentInvite,
+} from "../../api/departmentInvites";
 import { listStructure, type Department } from "../../api/structure";
+import { ModalStructure } from "../ModalStructure";
+import { DepartmentInviteModal } from "./DepartmentInviteModal";
 import type { ShellNavDepartment } from "./nav";
 import { AppFooter } from "./AppFooter";
 import { AccountMenu } from "./AccountMenu";
@@ -96,9 +102,28 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const { translate } = useI18n();
     const { pathname } = useLocation();
     const [departments, setDepartments] = useState<Department[]>([]);
-    const [departmentCounts, setDepartmentCounts] = useState<Record<string, number>>({});
+    const [departmentCounts, setDepartmentCounts] = useState<
+        Record<string, DepartmentCount>
+    >({});
+    const [invites, setInvites] = useState<DepartmentInvite[]>([]);
+    const [activeInvite, setActiveInvite] = useState<DepartmentInvite | null>(null);
+    const [creatingDepartment, setCreatingDepartment] = useState(false);
     const previousPath = useRef<string | null>(null);
     const countsRequest = useRef(0);
+
+    const loadDepartments = useCallback(() => {
+        listStructure("department", orgId)
+            .then((items) => {
+                setDepartments(items.filter((item) => item.status !== "archived"));
+            })
+            .catch(() => setDepartments([]));
+    }, [orgId]);
+
+    const refreshInvites = useCallback(() => {
+        listMyDepartmentInvites(orgId)
+            .then((items) => setInvites(items))
+            .catch(() => setInvites([]));
+    }, [orgId]);
 
     const refreshDepartmentCounts = useCallback(() => {
         const request = countsRequest.current + 1;
@@ -106,35 +131,36 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         loadDepartmentCounts(orgId)
             .then((counts) => {
                 if (countsRequest.current !== request) return;
-                const next: Record<string, number> = {};
+                const next: Record<string, DepartmentCount> = {};
                 for (const count of counts) {
-                    next[count.department_id] = count.open;
+                    next[count.department_id] = count;
                 }
                 setDepartmentCounts(next);
             })
             .catch(() => undefined);
     }, [orgId]);
 
+    const refreshDepartments = useCallback(() => {
+        loadDepartments();
+        refreshDepartmentCounts();
+        refreshInvites();
+    }, [loadDepartments, refreshDepartmentCounts, refreshInvites]);
+
     useEffect(() => {
         setDepartments([]);
         setDepartmentCounts({});
+        setInvites([]);
+        setActiveInvite(null);
+        setCreatingDepartment(false);
     }, [orgId]);
 
     useEffect(() => {
-        let active = true;
-        listStructure("department", orgId)
-            .then((items) => {
-                if (!active) return;
-                setDepartments(items.filter((item) => item.status !== "archived"));
-            })
-            .catch(() => {
-                if (!active) return;
-                setDepartments([]);
-            });
-        return () => {
-            active = false;
-        };
-    }, [orgId]);
+        loadDepartments();
+    }, [loadDepartments]);
+
+    useEffect(() => {
+        refreshInvites();
+    }, [refreshInvites]);
 
     useEffect(() => {
         refreshDepartmentCounts();
@@ -161,15 +187,33 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         }
     }, [events.lastEventId, lastEventKind, refreshDepartmentCounts]);
 
-    const sidebarDepartments = useMemo<ShellNavDepartment[]>(
-        () =>
-            departments.map((department) => ({
-                id: department.id,
-                name: department.name,
-                open: departmentCounts[department.id] ?? 0,
-            })),
-        [departments, departmentCounts],
-    );
+    const sidebarDepartments = useMemo<ShellNavDepartment[]>(() => {
+        const names = new Map(
+            departments.map((department) => [department.id, department.name]),
+        );
+        const invitesByDepartment = new Map(
+            invites.map((invite) => [invite.department_id, invite]),
+        );
+        const ids = new Set<string>([
+            ...Object.keys(departmentCounts),
+            ...invitesByDepartment.keys(),
+        ]);
+        const rows: ShellNavDepartment[] = [];
+        for (const id of ids) {
+            const counters = departmentCounts[id];
+            const invite = invitesByDepartment.get(id);
+            rows.push({
+                id,
+                name: names.get(id) ?? invite?.department_name ?? "",
+                open: counters?.open ?? 0,
+                unread: counters?.unread ?? 0,
+                waiting: counters?.waiting ?? 0,
+                activity: counters?.activity ?? false,
+                inviteId: invite?.id,
+            });
+        }
+        return rows.sort((left, right) => left.name.localeCompare(right.name));
+    }, [departments, departmentCounts, invites]);
 
     useEffect(() => {
         setNavOpen(false);
@@ -225,6 +269,12 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                         onOpenShortcuts={openShortcuts}
                         assistantOpen={assistantOpen}
                         onToggleAssistant={() => setAssistantOpen((value) => !value)}
+                        onOpenInvite={(inviteId) =>
+                            setActiveInvite(
+                                invites.find((invite) => invite.id === inviteId) ?? null,
+                            )
+                        }
+                        onCreateDepartment={() => setCreatingDepartment(true)}
                         search={
                             <GlobalSearch
                                 orgs={session?.orgs ?? []}
@@ -262,6 +312,29 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                 </div>
             </div>
             <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} />
+            <DepartmentInviteModal
+                org={orgId}
+                invite={activeInvite}
+                open={activeInvite !== null}
+                onOpenChange={(open) => {
+                    if (!open) setActiveInvite(null);
+                }}
+                onResolved={() => {
+                    setActiveInvite(null);
+                    refreshDepartments();
+                }}
+            />
+            <ModalStructure
+                kind="department"
+                org={orgId}
+                opened={creatingDepartment}
+                registration={null}
+                onClose={() => setCreatingDepartment(false)}
+                onSave={() => {
+                    setCreatingDepartment(false);
+                    refreshDepartments();
+                }}
+            />
         </AffordanceProvider>
     );
 }

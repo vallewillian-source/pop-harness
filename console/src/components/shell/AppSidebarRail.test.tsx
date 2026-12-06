@@ -68,6 +68,8 @@ function build(
     departments: readonly ShellNavDepartment[] = [],
     path = "/orgs/org_1/inicio",
     assistantOpen = false,
+    onOpenInvite?: (inviteId: string) => void,
+    onCreateDepartment?: () => void,
 ) {
     vi.stubGlobal(
         "fetch",
@@ -93,6 +95,8 @@ function build(
                                 onOpenShortcuts={() => undefined}
                                 assistantOpen={assistantOpen}
                                 onToggleAssistant={onToggleAssistant}
+                                onOpenInvite={onOpenInvite}
+                                onCreateDepartment={onCreateDepartment}
                             />
                         </UiConfigProvider>
                     </GuardChangesProvider>
@@ -429,5 +433,179 @@ describe("AppSidebarRail panel", () => {
         expect(
             screen.getByRole("link", { name: "Inbox" }).querySelector(".poph-navrail__count"),
         ).toBeNull();
+    });
+
+    it("renders a pending invite as a highlighted row that opens the modal without navigating", async () => {
+        const onOpenInvite = vi.fn();
+        build(
+            DEFAULT_UI_CONFIG,
+            0,
+            () => undefined,
+            [{ id: "dep_reception", name: "Reception", open: 0, inviteId: "inv_1" }],
+            "/orgs/org_1/inicio",
+            false,
+            onOpenInvite,
+        );
+
+        const invite = screen.getByRole("button", { name: "Reception" });
+        expect(invite).toHaveClass("poph-navrail__item--invite");
+        expect(invite).toHaveTextContent("Invite");
+        expect(screen.queryByRole("link", { name: /^Reception/ })).not.toBeInTheDocument();
+
+        await userEvent.click(invite);
+        expect(onOpenInvite).toHaveBeenCalledWith("inv_1");
+    });
+
+    it("prioritises the amber waiting chip over the unread and open chips", () => {
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_reception", name: "Reception", open: 9, unread: 4, waiting: 2 },
+        ]);
+
+        const reception = screen.getByRole("link", { name: /^Reception/ });
+        expect(reception).toHaveTextContent("2");
+        expect(reception.querySelector(".poph-navrail__count--attention")).not.toBeNull();
+    });
+
+    it("falls back to the unread chip and then to the open chip", () => {
+        const unread = build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_reception", name: "Reception", open: 9, unread: 4 },
+        ]);
+        const reception = screen.getByRole("link", { name: /^Reception/ });
+        expect(reception).toHaveTextContent("4");
+        expect(reception.querySelector(".poph-navrail__count--attention")).toBeNull();
+        unread.unmount();
+
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_reception", name: "Reception", open: 9, unread: 0 },
+        ]);
+        const open = screen.getByRole("link", { name: /^Reception/ });
+        expect(open).toHaveTextContent("9");
+    });
+
+    it("shows the activity dot when there is no chip, and no row when there is nothing", () => {
+        const activity = build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_reception", name: "Reception", open: 0, activity: true },
+        ]);
+        const reception = screen.getByRole("link", { name: /^Reception/ });
+        expect(reception.querySelector(".poph-navrail__activity")).not.toBeNull();
+        expect(reception.querySelector(".poph-navrail__count")).toBeNull();
+        activity.unmount();
+
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_sales", name: "Sales", open: 0 },
+        ]);
+        expect(screen.queryByRole("link", { name: /^Sales/ })).not.toBeInTheDocument();
+    });
+
+    it("keeps the signals in the collapsed rail", () => {
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_reception", name: "Reception", open: 0, waiting: 3 },
+        ]);
+
+        const reception = screen.getByRole("link", { name: /^Reception/ });
+        const chip = reception.querySelector(".poph-navrail__count");
+        expect(chip).not.toBeNull();
+        expect(chip).toHaveClass("poph-navrail__count--attention");
+        expect(reception.closest(".poph-navrail--collapsed")).not.toBeNull();
+    });
+
+    it("marks a collapsed invite with the compact info chip", () => {
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_reception", name: "Reception", open: 0, inviteId: "inv_1" },
+        ]);
+
+        const invite = screen.getByRole("button", { name: "Reception" });
+        expect(invite.querySelector(".poph-navrail__invite-mark")).not.toBeNull();
+    });
+
+    it("shows the new department button only with the admin permission", async () => {
+        const onCreate = vi.fn();
+        const manager = build(
+            DEFAULT_UI_CONFIG,
+            0,
+            () => undefined,
+            [{ id: "dep_reception", name: "Reception", open: 2 }],
+            "/orgs/org_1/inicio",
+            false,
+            undefined,
+            onCreate,
+        );
+        expect(
+            screen.queryByRole("button", { name: "New department" }),
+        ).not.toBeInTheDocument();
+        manager.unmount();
+
+        state.canAdmin = true;
+        build(
+            DEFAULT_UI_CONFIG,
+            0,
+            () => undefined,
+            [{ id: "dep_reception", name: "Reception", open: 2 }],
+            "/orgs/org_1/inicio",
+            false,
+            undefined,
+            onCreate,
+        );
+        await userEvent.click(screen.getByRole("button", { name: "New department" }));
+        expect(onCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the departments header and its button for an admin without departments", () => {
+        state.canAdmin = true;
+        build(
+            DEFAULT_UI_CONFIG,
+            0,
+            () => undefined,
+            [],
+            "/orgs/org_1/inicio",
+            false,
+            undefined,
+            vi.fn(),
+        );
+
+        expect(screen.getByText("DEPARTMENTS")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "New department" })).toBeInTheDocument();
+    });
+
+    it("hides the management group from an operator and keeps their departments", () => {
+        state.session = { ...state.session, role: "operator" };
+        state.canAdmin = false;
+        build(
+            DEFAULT_UI_CONFIG,
+            0,
+            () => undefined,
+            [{ id: "dep_reception", name: "Reception", open: 2 }],
+            "/orgs/org_1/inicio",
+            false,
+            undefined,
+            vi.fn(),
+        );
+
+        expect(screen.getByRole("link", { name: /^Reception/ })).toBeInTheDocument();
+        expect(screen.queryByText("MANAGEMENT")).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole("button", { name: "New department" }),
+        ).not.toBeInTheDocument();
+    });
+
+    it("does not offer the new department button to a viewer", () => {
+        state.session = { ...state.session, role: "viewer" };
+        state.canAdmin = false;
+        build(
+            DEFAULT_UI_CONFIG,
+            0,
+            () => undefined,
+            [{ id: "dep_reception", name: "Reception", open: 2 }],
+            "/orgs/org_1/inicio",
+            false,
+            undefined,
+            vi.fn(),
+        );
+
+        expect(
+            screen.queryByRole("button", { name: "New department" }),
+        ).not.toBeInTheDocument();
     });
 });

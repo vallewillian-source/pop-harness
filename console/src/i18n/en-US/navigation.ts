@@ -50,4 +50,13 @@ export const navigation: Record<keyof typeof ptBR_navigation, string> = {
     orgsEmptyFor: "No organization found for “{term}”",
     orgStatusActive: "Active",
     orgStatusInactive: "Inactive",
+    newDepartment: "New department",
+    departmentInviteTag: "Invite",
+    departmentInviteTitle: "Invitation to {name}",
+    departmentInviteDescription: "You were invited to join the {name} department.",
+    departmentInviteAccept: "Accept",
+    departmentInviteDecline: "Decline",
+    departmentInviteClose: "Close invitation",
+    departmentInviteErrorTitle: "Could not answer",
+    departmentInviteError: "Could not answer the invitation.",
 };
