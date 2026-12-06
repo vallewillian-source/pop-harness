@@ -850,7 +850,7 @@ async fn key_repeated_not_duplicates_event_nor_effect() {
     scenario.turn(&engine, conversation, trigger).await;
     let result = results(&provider.received()[1])
         .into_iter()
-        .next()
+        .next_back()
         .expect("the model received the repetition answer");
     assert!(result.contains("was already recorded"), "{result}");
 

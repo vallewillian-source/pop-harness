@@ -65,7 +65,8 @@ Message order:
 3. history: the last messages, within the agent's token budget (HR-11).
 
 When RAG (HR-17), files (HR-23), and the Jev (HR-28) come in, they go **after** the prefix, in the volatile
-block (or as a following message), never inside it.
+block (or as a following message), never inside it. The history itself also replays the tool exchange of
+the earlier turns of the conversation as real messages (§6, XFER-01).
 
 The **Jev** came in with HR-28 and **does not** touch the prompt: it runs in parallel with the search, decides the
 gates, and writes the result to `turns.jev_json` ([`JEV.md`](JEV.md)). G1 has had effect since HR-29
@@ -143,9 +144,42 @@ Each call the model makes goes into `calls`, in the order it happened:
 - `arguments` and `result`: **text summaries**, cut at 1024 characters with the mark `…[truncated]`
   (cut). In the arguments, a field whose name indicates a secret (`token`, `senha`, `secret`, `key`,
   `api_key`, `password`, `authorization`, `credencial`) has its value replaced with `[redigido]` (redacted).
-  The result is the text the model received, without redaction (it is output from our tools).
+  The result is the text the model received, without redaction (it is output from our tools) — except for
+  a call whose output the Stage 2 guard quarantined: then it is the quarantined text, never the raw payload,
+  so the exchange that a later turn rebuilds from this record cannot reopen the injection path.
 - A turn that failed at the provider after already calling a tool records the calls made; a turn without
   calls records `"calls": []`.
+
+### Tool exchange of the previous turns in the history (XFER-01)
+
+`turns.tools_json` is the only place where a tool result survives the turn: the history rebuilt for the next
+turn kept the customer and agent text, dropped `Role::Tool` and replayed the assistant message with no calls.
+The model did not know that it had already called `transfer_to_department`, `list_slots` or `consultar_base`
+and called them again — in the benchmark, two transfers in the same conversation with two different
+references.
+
+Every turn preparation now reads the turns of the same conversation once (`Turns::list`, the last 40 turns)
+and, for each stored assistant message that carries a `turn_id`, inserts the exchange recorded in that turn
+right before the assistant text
+(`crates/poph-agent/src/turn/tool_history.rs`). The messaging path (`turn/mod.rs`) and the site chat path
+(`turn/site_chat.rs`) build the same history:
+
+- the exchange is the real exchange, not a summary: one `Message::Assistant { text: "", calls }` per round, in
+  round order, followed by one `Message::TransitionOutcome { id, content }` per call of that round;
+- the call id is `h<turn short id>_<order>`, deterministic and unique in the request; the result carries the
+  same id as its call;
+- the arguments are the recorded summary parsed as JSON; a value that is empty, `null` or not an object is
+  sent as `{}`, which every provider accepts;
+- the content is the recorded result; a refused call becomes `error: <reason>`; each content is cut at 1,024
+  characters with `…[truncated]`;
+- the reconstructed messages count against `max_context_tokens` with the same estimate the history uses
+  (characters divided by four, plus four per message). When they do not fit, whole exchanges are dropped
+  starting from the oldest turn — a call is never emitted without all of its results, and a result never
+  without its call. They do not count against `max_context_messages`, which selects stored messages;
+- turns with no recorded call add nothing, and the first turn of a conversation has nothing to rebuild.
+
+The site chat turn also writes `tools_json` when the loop ends; before XFER-01 that path finished the turn row
+without it, so a site conversation had nothing to replay.
 
 ## 7. Temperature and token limit per agent
 

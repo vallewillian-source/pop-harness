@@ -8,6 +8,7 @@ mod http_tools;
 mod pause;
 mod prompt;
 mod site_chat;
+mod tool_history;
 mod tools;
 
 use std::sync::Arc;
@@ -997,7 +998,14 @@ impl TurnEngine {
         );
         let mut history: Vec<Message> = Vec::new();
         let mut images = ImageBudget::default();
+        let turns = tool_history::conversation_turns(&self.store, org, conversation_id);
+        let available = u64::from(hot_agent.agent.max_context_tokens)
+            .saturating_sub(history_assembly.tokens_estimate);
+        let mut rebuilt = tool_history::plan(&turns, &history_assembly.messages, available);
         for message in &history_assembly.messages {
+            if let Some(exchange) = rebuilt.before(message) {
+                history.extend(exchange);
+            }
             let parts = if message.role == Role::User {
                 self.attachment_parts(org, message, &mut images)
             } else {
@@ -1701,11 +1709,13 @@ impl TurnEngine {
                 let record = outcome.for_record();
                 let raw = outcome.text().to_owned();
                 let mut content = outcome.into_text();
+                let mut quarantined = false;
                 if executed
                     && !raw.trim().is_empty()
                     && self.check_tool_guards(guard, &call.name, &raw, trace).await
                 {
                     content = quarantine_tool_output(&raw);
+                    quarantined = true;
                     credit_blocked = true;
                     self.metrics.guard_quarantines.increment(1);
                     tracing::warn!(
@@ -1714,13 +1724,18 @@ impl TurnEngine {
                     );
                 }
                 let http_result = http_tool.map(|tool| tool.audit_result(&call.name, &raw));
+                let recorded = if quarantined {
+                    content.as_str()
+                } else {
+                    http_result.as_deref().unwrap_or(raw.as_str())
+                };
                 turn_calls.register(
                     &call.name,
                     round,
                     record,
                     duration,
                     audit_arguments,
-                    http_result.as_deref().unwrap_or(&raw),
+                    recorded,
                 );
                 conversation.push(Message::TransitionOutcome {
                     id: call.id.clone(),

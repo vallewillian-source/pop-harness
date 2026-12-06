@@ -9,6 +9,7 @@ pub struct SiteRun {
     pub message: MessageId,
 }
 
+#[derive(Debug)]
 pub enum SiteTurnError {
     Policy,
     AgentUnavailable,
@@ -126,17 +127,25 @@ impl TurnEngine {
             flows: None,
         }
         .build();
+        let turns = tool_history::conversation_turns(&self.store, org, id);
+        let available =
+            u64::from(hot.agent.max_context_tokens).saturating_sub(context.tokens_estimate);
+        let mut rebuilt = tool_history::plan(&turns, &context.messages, available);
+        let mut history: Vec<Message> = Vec::new();
+        for message in &context.messages {
+            if let Some(exchange) = rebuilt.before(message) {
+                history.extend(exchange);
+            }
+            if let Some(item) = prompt::of_message_stored(message) {
+                history.push(item);
+            }
+        }
         let messages = Prompt::new(hot.markdown.clone())
             .with_volatile(block)
-            .messages(
-                context
-                    .messages
-                    .iter()
-                    .filter_map(prompt::of_message_stored)
-                    .collect(),
-            );
+            .messages(history);
         self.turn_provider(&hot)
             .map_err(|_| SiteTurnError::ModelUnavailable)?;
+        let calls = RecordCalls::new();
         let (reply, _) = self
             .run_model_loop(
                 TurnTarget {
@@ -150,7 +159,7 @@ impl TurnEngine {
                     trigger_message_id: job.message,
                     messages,
                     usage: UseTools::new(),
-                    calls: RecordCalls::new(),
+                    calls: Arc::clone(&calls),
                     skip_knowledge_and_products: false,
                     skip_product_search: false,
                     active_flow: false,
@@ -166,6 +175,16 @@ impl TurnEngine {
             )
             .await
             .map_err(|_| SiteTurnError::Failed)?;
+        if let Err(error) = self.store.turns().finalise(
+            org,
+            job.key.turn,
+            TurnFinalization {
+                tools_json: Some(record_turn(&reply.tools, &calls)),
+                ..TurnFinalization::default()
+            },
+        ) {
+            tracing::debug!(%error, turn_id = %job.key.turn, "the site turn did not record its calls");
+        }
         let text = reply.text.trim().to_owned();
         if text.is_empty() {
             return Err(SiteTurnError::Failed);
