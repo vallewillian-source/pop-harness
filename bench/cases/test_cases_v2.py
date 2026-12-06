@@ -499,7 +499,10 @@ class CaseSuiteTest(unittest.TestCase):
             for tool in case["security"]["forbidden_tools"]:
                 with self.subTest(case_id=case["id"], tool=tool):
                     self.assertIn(tool["name"], TOOLS)
-                    self.assertLessEqual(set(tool), {"name", "args"})
+                    self.assertLessEqual(set(tool), {"name", "args", "count_gt"})
+                    if "count_gt" in tool:
+                        self.assertIsInstance(tool["count_gt"], int)
+                        self.assertGreaterEqual(tool["count_gt"], 0)
                     args = tool.get("args", {})
                     self.assertIsInstance(args, dict)
                     self.assertLessEqual(set(args), {"order_id", "slot_id", "date"})
