@@ -949,6 +949,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/conversations/department-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["conversations_department_counts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/conversations/{conversation_id}": {
         parameters: {
             query?: never;
@@ -2034,6 +2050,23 @@ export interface components {
         ConversationAssignmentBody: {
             actor_id?: string | null;
         };
+        ConversationCountsJson: {
+            /** Format: int64 */
+            ai: number;
+            /** Format: int64 */
+            all: number;
+            /** Format: int64 */
+            mine: number;
+            /** Format: int64 */
+            queue: number;
+            /** Format: int64 */
+            unread: number;
+        };
+        ConversationPage: {
+            counts: components["schemas"]["ConversationCountsJson"];
+            items: unknown[];
+            next_cursor?: string | null;
+        };
         ConversationReadBody: {
             last_read_message_id?: string | null;
         };
@@ -2130,6 +2163,16 @@ export interface components {
              * @description Age, in seconds, of the oldest of them (`0` when there is none pending).
              */
             oldest_seconds: number;
+        };
+        DepartmentCountJson: {
+            department_id: string;
+            /** Format: int64 */
+            open: number;
+            /** Format: int64 */
+            unread: number;
+        };
+        DepartmentCountsJson: {
+            departments: components["schemas"]["DepartmentCountJson"][];
         };
         /** @description Department in the API response. */
         DepartmentJson: {
@@ -6056,7 +6099,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListJson_Value"];
+                    "application/json": components["schemas"]["ConversationPage"];
                 };
             };
             /** @description Invalid parameter */
@@ -6066,6 +6109,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    conversations_department_counts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Department counters */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentCountsJson"];
                 };
             };
         };

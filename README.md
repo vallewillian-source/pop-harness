@@ -576,8 +576,9 @@ Contributions are welcome: bug fixes, tests, documentation, channel plugins, new
 opening a large pull request, open an issue so we can agree on the design.
 
 - Read [`CONTRIBUTING.md`](CONTRIBUTING.md): how to set up, run the tests, the style and what we expect in a PR.
-- The single verification command is `bash scripts/ci.sh` (formatting, clippy with `-D warnings`, tests, ARM
-  check, licenses and dependency audit).
+- The verification command for a pull request is `bash scripts/ci-fast.sh` (formatting, clippy with `-D
+  warnings`, tests and the public-name guard); `bash scripts/ci.sh` adds the repository gates, the ARM check,
+  licenses and the dependency audit for the weekly run and for a release.
 - Look for issues labeled `good first issue` and `help wanted`.
 - Taking part means accepting the [Code of Conduct](CODE_OF_CONDUCT.md).
 - Usage questions go to [Discussions](https://github.com/vallewillian-source/pop-harness/discussions). See
