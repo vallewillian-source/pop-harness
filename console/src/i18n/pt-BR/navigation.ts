@@ -30,7 +30,7 @@ export const navigation = {
     expandPanel: "Expandir painel",
     organizationSwitcher: "Trocar empresa: {name}",
     organizationMenu: "Empresas",
-    panelSearchPlaceholder: "Buscar no Console…",
+    panelSearchPlaceholder: "Busca rápida",
     collapseMenu: "Recolher menu lateral",
     expandMenu: "Expandir menu lateral",
     shortcutsLabel: "? atalhos",

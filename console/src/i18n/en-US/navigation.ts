@@ -32,7 +32,7 @@ export const navigation: Record<keyof typeof ptBR_navigation, string> = {
     expandPanel: "Expand panel",
     organizationSwitcher: "Switch company: {name}",
     organizationMenu: "Companies",
-    panelSearchPlaceholder: "Search the Console…",
+    panelSearchPlaceholder: "Quick search",
     collapseMenu: "Collapse sidebar",
     expandMenu: "Expand sidebar",
     shortcutsLabel: "? shortcuts",

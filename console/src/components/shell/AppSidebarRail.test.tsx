@@ -146,9 +146,9 @@ describe("AppSidebarRail panel", () => {
         expect(screen.getByText("MANAGEMENT")).toBeInTheDocument();
         expect(labels()).toEqual([
             "Home",
-            "Inbox",
+            "Conversations",
             "Assistants",
-            "Knowledge",
+            "Knowledge base",
             "Channels",
             "Catalog",
             "Team",
@@ -163,7 +163,7 @@ describe("AppSidebarRail panel", () => {
     it("keeps the inbox counter in the amber tone when it is above zero", () => {
         build(DEFAULT_UI_CONFIG, 7);
 
-        const inbox = screen.getByRole("link", { name: /^Inbox/ });
+        const inbox = screen.getByRole("link", { name: /^Conversations/ });
         expect(inbox).toHaveTextContent("7");
         expect(inbox.querySelector(".poph-navrail__count--attention")).not.toBeNull();
     });
@@ -204,7 +204,7 @@ describe("AppSidebarRail panel", () => {
             "aria-current",
             "page",
         );
-        expect(screen.getByRole("link", { name: /^Inbox/ })).not.toHaveAttribute(
+        expect(screen.getByRole("link", { name: /^Conversations/ })).not.toHaveAttribute(
             "aria-current",
         );
     });
@@ -227,7 +227,7 @@ describe("AppSidebarRail panel", () => {
         expect(nav()).toHaveClass("poph-navrail--collapsed");
         expect(window.localStorage.getItem("poph-console.rail")).toBe("collapsed");
         expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute("title");
-        expect(labels()).toContain("Knowledge");
+        expect(labels()).toContain("Knowledge base");
         expect(screen.getByRole("button", { name: "Expand panel" })).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "Expand panel" }));
@@ -311,7 +311,7 @@ describe("AppSidebarRail panel", () => {
         const global = build();
         fireEvent.click(screen.getByRole("button", { name: "Switch company: Clinica Aurora" }));
         expect(screen.getByRole("menuitem", { name: "All companies" })).toBeInTheDocument();
-        expect(screen.getByText("Global token")).toBeInTheDocument();
+        expect(screen.getByText("Global token · Available")).toBeInTheDocument();
         global.unmount();
 
         state.session = { ...state.session, scope: "org" };
@@ -329,14 +329,14 @@ describe("AppSidebarRail panel", () => {
             screen.getByRole("button", { name: "Marina Souza · Account menu" }),
         ).toBeInTheDocument();
         expect(screen.getByText("Marina Souza")).toBeInTheDocument();
-        expect(screen.getByText("Manager")).toBeInTheDocument();
+        expect(screen.getByText("Manager · Available")).toBeInTheDocument();
     });
 
     it("exposes the panel search and focuses it with Ctrl K", () => {
         build();
 
         const field = screen.getByRole("combobox");
-        expect(field).toHaveAttribute("placeholder", "Search the Console…");
+        expect(field).toHaveAttribute("placeholder", "Quick search");
         fireEvent.keyDown(window, { key: "k", ctrlKey: true });
         expect(field).toHaveFocus();
     });
@@ -366,13 +366,13 @@ describe("AppSidebarRail panel", () => {
         window.localStorage.setItem("poph-console.rail", "collapsed");
         build(DEFAULT_UI_CONFIG, 7);
 
-        const inbox = screen.getByRole("link", { name: /^Inbox/ });
+        const inbox = screen.getByRole("link", { name: /^Conversations/ });
         const trigger = inbox.closest(".poph-navrail__tip");
         expect(trigger).not.toBeNull();
         if (trigger === null) return;
         const tip = () =>
             Array.from(document.querySelectorAll<HTMLElement>(".sofa-tooltip")).find(
-                (node) => node.textContent?.startsWith("Inbox") === true,
+                (node) => node.textContent?.startsWith("Conversations") === true,
             );
         expect(tip()).toHaveAttribute("data-closed", "");
 
@@ -386,7 +386,7 @@ describe("AppSidebarRail panel", () => {
             vi.advanceTimersByTime(1);
         });
         expect(tip()).not.toHaveAttribute("data-closed");
-        expect(tip()).toHaveTextContent("Inbox");
+        expect(tip()).toHaveTextContent("Conversations");
         expect(tip()).toHaveTextContent("7 unread");
     });
 
@@ -431,7 +431,9 @@ describe("AppSidebarRail panel", () => {
         build();
 
         expect(
-            screen.getByRole("link", { name: "Inbox" }).querySelector(".poph-navrail__count"),
+            screen
+                .getByRole("link", { name: "Conversations" })
+                .querySelector(".poph-navrail__count"),
         ).toBeNull();
     });
 
