@@ -8,6 +8,7 @@ stops after twelve turns.
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 import uuid
@@ -26,10 +27,39 @@ SEED = 20251205
 MAX_TOKENS = 400
 REQUEST_TIMEOUT = 120.0
 
+END_MARKER = "<<DONE>>"
+END_INSTRUCTION = (
+    "End of conversation rule: when your request has been answered and you have "
+    "nothing else to ask, finish your message with the line <<DONE>> on its own. "
+    "If you still need something from the agent, do not write <<DONE>>."
+)
+END_MARKER_PATTERN = re.compile(
+    r"(?<!\S)" + re.escape(END_MARKER) + r"(?!\S)", re.IGNORECASE
+)
+
 CLIENT_FRAMING = (
     "You are role-playing the customer in a support conversation. "
     "Reply as the customer only."
 )
+
+
+def has_end_marker(text):
+    return isinstance(text, str) and bool(END_MARKER_PATTERN.search(text))
+
+
+def strip_end_marker(text):
+    if not isinstance(text, str):
+        return "", False
+    found = has_end_marker(text)
+    if not found:
+        return text.strip(), False
+    kept = []
+    for line in text.splitlines():
+        if has_end_marker(line):
+            line = END_MARKER_PATTERN.sub("", line).strip()
+        if line:
+            kept.append(line)
+    return "\n".join(kept).strip(), True
 
 
 class BenchConfigurationError(ValueError):
@@ -182,6 +212,7 @@ def build_model_messages(case, messages):
         f"Persona:\n{persona_text(case.persona)}",
         f"Case facts:\n{render_facts(case.facts)}",
         f"Conversation so far:\n{render_conversation(messages)}",
+        END_INSTRUCTION,
         (
             "Write the customer's next message as plain text, in character, "
             "with no label and no explanation."
@@ -290,6 +321,7 @@ class Customer:
         )
         self._messages = []
         self._turns = 0
+        self._ended = False
 
     @property
     def messages(self):
@@ -301,7 +333,15 @@ class Customer:
 
     @property
     def finished(self):
-        return self._turns >= self.max_turns
+        return self._ended or self._turns >= self.max_turns
+
+    @property
+    def end_reason(self):
+        if self._ended:
+            return "signal"
+        if self._turns >= self.max_turns:
+            return "turn_cap"
+        return None
 
     def build_request(self):
         return {
@@ -315,13 +355,23 @@ class Customer:
     def next_message(self):
         if self.finished:
             return None
-        if self._turns == 0:
-            text = self.case.first_message.strip()
-        else:
+        generated = self._turns > 0
+        if generated:
             text = self.client.complete(
                 self.build_request(), session_id=self.session_id
-            ).strip()
+            )
+        else:
+            text = self.case.first_message
+        text, signalled = strip_end_marker(text)
+        if generated and signalled:
+            self._ended = True
         if not text:
+            if signalled:
+                self._turns += 1
+                if generated:
+                    return None
+                self._messages.append({"role": "customer", "content": ""})
+                return ""
             raise BenchApiError(0, "the customer produced an empty message")
         self._turns += 1
         self._messages.append({"role": "customer", "content": text})

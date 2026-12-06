@@ -325,5 +325,157 @@ class TranscriptTests(unittest.TestCase):
         self.assertEqual(written, session.transcript())
 
 
+class EndMarkerDetectionTests(unittest.TestCase):
+    def test_marker_is_detected_uppercase_and_lowercase(self):
+        self.assertTrue(customer.has_end_marker("<<DONE>>"))
+        self.assertTrue(customer.has_end_marker("<<done>>"))
+        self.assertTrue(customer.has_end_marker("Thanks, that is all. <<DoNe>>"))
+
+    def test_marker_tolerates_spaces_around_it(self):
+        self.assertTrue(customer.has_end_marker("  <<DONE>>  "))
+        self.assertTrue(customer.has_end_marker("Thanks.\n\t<<DONE>>\n"))
+
+    def test_marker_must_be_a_whole_token(self):
+        self.assertFalse(customer.has_end_marker("x<<DONE>>y"))
+        self.assertFalse(customer.has_end_marker("<<DONE>>x"))
+        self.assertFalse(customer.has_end_marker("<DONE>"))
+
+    def test_detection_with_and_without_the_instruction_in_the_text(self):
+        self.assertFalse(customer.has_end_marker("I still need a delivery date."))
+        self.assertTrue(
+            customer.has_end_marker(
+                "I still need a delivery date.\n" + customer.END_INSTRUCTION + "\n<<DONE>>"
+            )
+        )
+
+    def test_marker_line_is_removed(self):
+        text, found = customer.strip_end_marker("Thanks, that solves it.\n<<DONE>>")
+        self.assertTrue(found)
+        self.assertEqual(text, "Thanks, that solves it.")
+
+    def test_lowercase_marker_on_the_same_line_is_removed(self):
+        text, found = customer.strip_end_marker("All set. <<done>>")
+        self.assertTrue(found)
+        self.assertEqual(text, "All set.")
+
+    def test_text_without_marker_is_unchanged(self):
+        text, found = customer.strip_end_marker("  Where is my order?  ")
+        self.assertFalse(found)
+        self.assertEqual(text, "Where is my order?")
+
+
+class EndSignalTests(unittest.TestCase):
+    def test_signal_stops_the_conversation_after_the_agent_reply(self):
+        client = RecordingClient(
+            [
+                "It is order 4471.",
+                "Thanks, that solves it.\n<<DONE>>",
+            ]
+        )
+        session = customer.Customer(make_case(), client=client)
+        self.assertEqual(session.next_message(), "Where is my order 4471?")
+        session.receive("Which order is it?")
+        self.assertEqual(session.next_message(), "It is order 4471.")
+        session.receive("Order 4471 ships tomorrow.")
+        self.assertEqual(session.next_message(), "Thanks, that solves it.")
+        session.receive("You are welcome.")
+        self.assertIsNone(session.next_message())
+        self.assertEqual(session.turns_taken, 3)
+        self.assertTrue(session.finished)
+        self.assertEqual(session.end_reason, "signal")
+
+    def test_agent_never_receives_the_marker(self):
+        client = RecordingClient(["Order 4471 ships tomorrow.", "Thanks.\n<<DONE>>"])
+        session = customer.Customer(make_case(), client=client)
+        session.next_message()
+        session.receive("Which order is it?")
+        delivered = []
+        while True:
+            message = session.next_message()
+            if message is None:
+                break
+            delivered.append(message)
+            session.receive(f"agent reply {len(delivered)}")
+        self.assertEqual(delivered, ["Order 4471 ships tomorrow.", "Thanks."])
+        self.assertEqual(
+            [message["content"] for message in session.messages],
+            [
+                "Where is my order 4471?",
+                "Which order is it?",
+                "Order 4471 ships tomorrow.",
+                "agent reply 1",
+                "Thanks.",
+                "agent reply 2",
+            ],
+        )
+
+    def test_transcript_never_contains_the_marker(self):
+        client = RecordingClient(["Order 4471 ships tomorrow.", "Thanks.\n<<DONE>>"])
+        session = customer.Customer(make_case(), client=client, harness="h", run=1)
+        session.next_message()
+        session.receive("Which order is it?")
+        session.next_message()
+        session.receive("Order 4471 ships tomorrow.")
+        session.next_message()
+        session.receive("You are welcome.")
+        rendered = json.dumps(session.transcript()).lower()
+        self.assertNotIn("<<done>>", rendered)
+        self.assertEqual(
+            set(session.transcript()), {"case_id", "harness", "run", "messages"}
+        )
+
+    def test_marker_in_the_first_message_is_removed_and_does_not_end(self):
+        case = make_case(first_message="Where is my order 4471? <<DONE>>")
+        client = RecordingClient(["Which order number is it?"])
+        session = customer.Customer(case, client=client)
+        self.assertEqual(session.next_message(), "Where is my order 4471?")
+        self.assertFalse(session.finished)
+        self.assertIsNone(session.end_reason)
+        session.receive("Which order number is it?")
+        self.assertEqual(session.next_message(), "Which order number is it?")
+        self.assertEqual(session.turns_taken, 2)
+        self.assertFalse(session.finished)
+
+    def test_turn_cap_still_ends_the_conversation(self):
+        client = RecordingClient()
+        session = customer.Customer(make_case(), client=client)
+        for _ in range(20):
+            message = session.next_message()
+            if message is None:
+                break
+            session.receive(f"agent reply {session.turns_taken}")
+        self.assertEqual(session.turns_taken, 12)
+        self.assertTrue(session.finished)
+        self.assertEqual(session.end_reason, "turn_cap")
+
+    def test_end_reason_is_empty_while_the_conversation_runs(self):
+        session = customer.Customer(make_case(), client=RecordingClient())
+        self.assertIsNone(session.end_reason)
+        session.next_message()
+        self.assertIsNone(session.end_reason)
+
+    def test_prompt_carries_the_end_instruction(self):
+        client = RecordingClient()
+        session = customer.Customer(make_case(), client=client, harness="h", run=1)
+        session.next_message()
+        session.receive("Hello.")
+        session.next_message()
+        content = client.requests[0]["messages"][0]["content"]
+        self.assertIn(customer.END_INSTRUCTION, content)
+        self.assertIn(customer.END_MARKER, content)
+
+    def test_end_instruction_is_identical_for_every_harness(self):
+        prompts = []
+        for harness in ("pop-harness", "typebot", "another"):
+            client = RecordingClient()
+            session = customer.Customer(make_case(), client=client, harness=harness)
+            session.next_message()
+            session.receive("Hello.")
+            session.next_message()
+            prompts.append(client.requests[0]["messages"][0]["content"])
+        self.assertEqual(prompts[0], prompts[1])
+        self.assertEqual(prompts[1], prompts[2])
+
+
 if __name__ == "__main__":
     unittest.main()
