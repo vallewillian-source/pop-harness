@@ -154,10 +154,10 @@ describe("Model and Jev tab", () => {
             }),
         });
         build();
-        await screen.findByLabelText("G2 · Wait for more messages or reply now?");
+        await screen.findByLabelText("G4 · Which department receives the handoff?");
         const user = userEvent.setup();
 
-        await user.selectOptions(screen.getByLabelText("G2 · Wait for more messages or reply now?"), "enabled");
+        await user.selectOptions(screen.getByLabelText("G4 · Which department receives the handoff?"), "enabled");
         await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
         await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
@@ -169,7 +169,7 @@ describe("Model and Jev tab", () => {
             response_safe: "I will confirm and get back to you.",
             g7_action: "registrar",
             unknown_key: 7,
-            gates: { g8: false, g2: true },
+            gates: { g8: false, g4: true },
         });
     });
 

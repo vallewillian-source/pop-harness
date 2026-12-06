@@ -9,8 +9,8 @@ use poph_agent::library::{self, NAME_TOOL};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::turn::{
-    DefaultRegistry, FuturePause, InternalTool, NoopObserver, Pause, ToolContext, ToolRegistry,
-    TurnEngine, TurnOptions, TurnProcessor, UseTools,
+    DefaultRegistry, InternalTool, NoopObserver, ToolContext, ToolRegistry, TurnEngine,
+    TurnOptions, TurnProcessor, UseTools,
 };
 use poph_core::llm::{
     FakeProvider, FinishReason, LlmError, LlmEvent, LlmProvider, Script, ToolCall,
@@ -22,15 +22,6 @@ use poph_types::{
     AgentId, ConversationId, FileId, OrgId, StructuredInstructions, ToolConfig, TurnId,
 };
 use serde_json::{Value, json};
-
-#[derive(Default, Clone)]
-struct FakePause;
-
-impl Pause for FakePause {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 struct Scenario {
     folder: PathBuf,
@@ -208,8 +199,7 @@ impl Scenario {
             provider,
             TurnOptions::default(),
             MetricsTurn::own(),
-        )
-        .with_pause(Arc::new(FakePause));
+        );
         let engine = engine.with_tools(Arc::new(self.registration()) as Arc<dyn ToolRegistry>);
         (engine, fake)
     }

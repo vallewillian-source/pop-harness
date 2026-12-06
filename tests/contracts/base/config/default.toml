@@ -38,7 +38,6 @@ retries = 1
 
 [jev.gates]
 g1 = false
-g2 = false
 g3 = true
 g4 = false
 g5 = true

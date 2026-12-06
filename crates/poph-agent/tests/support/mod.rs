@@ -1,26 +1,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turn::{
-    FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
-};
+use poph_agent::turn::{NoopObserver, TurnEngine, TurnInput, TurnOptions, TurnSummary};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, Usage};
 use poph_store::{
     Direction, NewAgent, NewChannelAttachment, NewConversation, NewMessage, Role, Store,
 };
 use poph_types::{ConversationId, MessageId, OrgId, StructuredInstructions};
-
-pub struct NoWait;
-
-impl Pause for NoWait {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 pub struct Scenario {
     pub folder: PathBuf,
@@ -201,7 +190,6 @@ impl Scenario {
             TurnOptions::default(),
             self.metrics.clone(),
         )
-        .with_pause(Arc::new(NoWait))
         .with_summary(poph_agent::summary::SummaryOptions {
             active: false,
             ..poph_agent::summary::SummaryOptions::default()

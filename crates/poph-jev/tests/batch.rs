@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use poph_jev::{
-    DecisionOrigin, FakeJev, G1_CONTINUE, G1_TRANSFER, G2_PROCESS, G3_BASE, G3_NOTHING,
-    GateEvaluator, GateOverrides, IdGate, JevEngine, JevError, JevMessage, JevOptions, JevState,
+    DecisionOrigin, FakeJev, G1_CONTINUE, G1_TRANSFER, G3_BASE, G3_NOTHING, GateEvaluator,
+    GateOverrides, IdGate, JevEngine, JevError, JevMessage, JevOptions, JevState,
 };
 use poph_types::JevGates;
 
@@ -20,12 +20,12 @@ fn state() -> JevState {
         .with_departments(vec!["Sales".to_owned(), "Support".to_owned()])
 }
 
-fn gates(g1: bool, g2: bool, g3: bool, g4: bool) -> JevGates {
+fn gates(g1: bool, g3: bool, g4: bool, g5: bool) -> JevGates {
     JevGates {
         g1,
-        g2,
         g3,
         g4,
+        g5,
         ..JevGates::default()
     }
 }
@@ -45,7 +45,7 @@ fn build_engine(jev: Arc<FakeJev>, global_gates: JevGates) -> Arc<JevEngine> {
 async fn three_gates_on_make_one_request_and_distribute_answers() {
     let jev = Arc::new(FakeJev::with_choices(choices(&[
         ("g1_transferir", G1_CONTINUE),
-        ("g2_esperar", G2_PROCESS),
+        ("g4_departamento", "Sales"),
         ("g3_precisa", G3_BASE),
     ])));
     let evaluator = build_engine(Arc::clone(&jev), gates(true, true, true, false));
@@ -65,11 +65,11 @@ async fn three_gates_on_make_one_request_and_distribute_answers() {
     assert!(!result.failed());
 
     assert_eq!(result.choice(IdGate::G1), Some(G1_CONTINUE));
-    assert_eq!(result.choice(IdGate::G2), Some(G2_PROCESS));
+    assert_eq!(result.choice(IdGate::G4), Some("Sales"));
     assert_eq!(result.choice(IdGate::G3), Some(G3_BASE));
     assert!(
-        result.decision(IdGate::G4).is_none(),
-        "G4 disabled does not ask"
+        result.decision(IdGate::G5).is_none(),
+        "G5 disabled does not ask"
     );
     assert!(
         result
@@ -309,8 +309,8 @@ async fn agent_override_changes_only_what_it_declares() {
     let effective = evaluator.effective_gates(Some(overrides));
 
     assert!(!effective.g1, "the agent turned G1 off");
-    assert!(effective.g2, "what it did not declare inherits the global");
-    assert!(!effective.g3);
+    assert!(effective.g3, "what it did not declare inherits the global");
+    assert!(!effective.g4);
 
     let disabled = GateOverrides::from_json(r#"{"active": false}"#).unwrap();
     assert_eq!(
@@ -325,7 +325,7 @@ async fn two_gates_in_same_request_is_one_call() {
         ("g1_transferir", G1_CONTINUE),
         ("g3_precisa", G3_NOTHING),
     ])));
-    let evaluator = build_engine(Arc::clone(&jev), gates(true, false, true, false));
+    let evaluator = build_engine(Arc::clone(&jev), gates(true, true, false, false));
 
     let result = evaluator.evaluate(state(), None).await;
 

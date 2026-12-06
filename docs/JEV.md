@@ -5,8 +5,8 @@
 > Code: `crates/poph-jev/` (new), wired into `crates/poph-agent/src/turn/mod.rs` and `poph jev eval` in
 > `crates/poph/src/jev.rs`.
 >
-> **Status:** G1, G2, G3, G4, G5, G6 and G8 decide **and act** — the G1 transfers and guides the customer (§5-A), the
-> G2 governs the grouping window (§5-B), the G4 chooses the department of the transfer, validated by the code (§5-C),
+> **Status:** G1, G3, G4, G5, G6 and G8 decide **and act** — the G1 transfers and guides the customer (§5-A), the
+> G4 chooses the department of the transfer, validated by the code (§5-C),
 > the G3 dispenses the base and the catalogue when the message asks for nothing (§5-D), the G5 chooses the customer's
 > product among the candidates of the search, validated by the code (§5-E), the G6 reviews the answer before the send
 > and asks for one rewrite when it cannot go out (§5-G) and the G8 closes the conversation when the customer says
@@ -78,7 +78,6 @@ Single mould (`crates/poph-jev/src/gate.rs`): question, applicability, threshold
 | Gate | Question | Options | Fallback (behaviour without the Jev) | On by default |
 |---|---|---|---|---|
 | G1 | transfer to a human now? | `transferir_agora`, `continuar_agente` | `continuar_agente` | no |
-| G2 | wait more or process now? | `esperar_mais`, `processar_agora` | `processar_agora` (fixed window of the agent) | no |
 | G3 | does it need the base, a product or nothing? | `nada`, `base`, `product`, `ambos` | `tudo` (offers everything, as without the Jev) — with `nada`, it dispenses the base and the catalogue (§5-D) | **yes**, since 20/11/2026 (§5-D) |
 | G4 | which department receives it? | names of the active departments | `None` (default department of the agent) | no |
 | G5 | which product does the customer want? | ids of the search candidates + `none` | `None` (candidates go to the LLM, `buscar_produto` stays offered) — with a valid choice, the product enters the prompt and the tool leaves (§5-E) | **yes**, since 20/11/2026 (§5-E) |
@@ -125,14 +124,9 @@ did not exist**. The turn engine never receives an error from the Jev in any cas
 The batch runs **in parallel with the base search** (`futures::join!` in the turn): the latency cost is the larger of the
 two, not the sum.
 
-Exception, when the **G2 is on** (HR-30): the batch leaves **on the arrival of the message**, before the grouping window,
-because it is its decision that governs the wait. The time of the batch fits inside the window (in the order of 170 ms
-against 2,000 ms), the result is reused by the other gates afterwards and is only redone if the customer sends another
-message during the wait — then the state changed.
-
 ## 5. Flags
 
-- **Global**: `[jev].active` and `[jev].gates` in `poph.toml` (`g1` to `g9`). The installation default is G3, G5, G8 and
+- **Global**: `[jev].active` and `[jev].gates` in `poph.toml` (`g1`, `g3` … `g9`). The installation default is G3, G5, G8 and
   G9 on and the others off (maintainer decisions, 20/11/2026; the G9 came with the `[flows]` configuration, FX-26). A
   file that does not speak of gates, or that speaks of only some of them, falls into the default field by field;
   `g3 = false`, `g5 = false` or `g8 = false` in the file turns the gate off.
@@ -213,105 +207,13 @@ The `audit_log` keeps the transfer (`detail_json` with gate, decision, confidenc
 department and reason). With the G4 off, the target department is the `human_handoff_department_id` of the agent, when
 configured; with the G4 on, it is the department chosen and validated by the code (§5-C).
 
-## 5-B. G2 with effect: the grouping window (HR-30)
+## 5-B. The turn starts on arrival
 
-The G2 decides whether the customer **is still typing** (`esperar_mais`) or whether the message **is complete**
-(`processar_agora`). Until HR-29 it only decided and recorded; now it governs the window.
-
-### How the wait is calculated
-
-The wait is always counted **from the arrival of the message** that opened the turn (`window − elapsed`), never longer
-than the 8 s cap of PRD §6.3:
-
-| G2 decision | Window | Where it is |
-|---|---|---|
-| `esperar_mais` | `2 × window do agent`, limited to the 8 s cap | `window_with_g2` |
-| `processar_agora` | short confirmation window: **250 ms** (`WINDOW_CONFIRMATION`) | `OptionsTurn::window_confirmation` |
-| fallback (error, deadline, ambiguity, low confidence), gate off, Jev down | the fixed window of the agent — **the behaviour from before** | `window_do_agent` |
-
-The floor remains the fixed window **in the fallback**: an error of the G2 never makes the turn faster (nor slower) than
-it was. When the G2 states that the message is complete, the wait drops to the short confirmation — it is what makes
-"process now" actually less of a wait. The confirmation is not zero on purpose: two messages typed together ("oi" and
-"I want a quote" in the same second) still enter the same turn.
-
-### Why the Jev batch leaves before the wait
-
-The decision has to exist **before** sleeping the window. With the G2 on, the turn reads the last messages, fires the
-batch and only then waits; the cost of the batch (~170 ms) stays inside the window. The result is kept and reused by
-G1/G3/G4 after the wait. If the customer sends another message during the wait, the state changed: the batch is redone
-(two requests in the turn, only in that case).
-
-### Effect on the turn
-
-- `esperar_mais`: the turn **postpones** the processing without calling the model; the next message enters the same
-  window and the two become **one** answer (one call to the model, both messages in the prompt).
-- `processar_agora`: the turn goes on with the short wait.
-- A transferred conversation (D12) keeps not answering, **without consulting the Jev** and without waiting the window.
-- Gate off: identical to the one from before HR-30 (a fixed-window wait, the batch after the wait).
-
-### Measurement with the real Jev (20/11/2026)
-
-Set `tests/jev/g2.jsonl`: **75 cases** (39 `esperar_mais` / 36 `processar_agora`), 10 categories, 16 with a `continuacao`
-(what the customer types afterwards). Two runs against `https://api.typesafe.ai` (`jev-latest`), **identical** result in
-both:
-
-| | hits | abstention | confident wrong decision | confidence | latency | tokens |
-|---|---|---|---|---|---|---|
-| run 1 | 60/75 (80.0%) | 15 | **0** | 0.954 | average 166 · p50 165 · p95 188 ms | 44,957 |
-| run 2 | 60/75 (80.0%) | 15 | **0** | 0.953 | average 167 · p50 162 · p95 191 ms | 44,957 |
-
-In what the customer feels (an abstention falls into "process now", which is the fixed window):
-
-- **should wait 39 · waited 33 · recall 84.6% · precision 100% · 6 false negatives · 0 false positive.**
-
-The 6 wrong cases, all by **abstention** (no confident wrong decision in either round):
-
-| # | category | what the customer typed | Jev choice | confidence |
-|---|---|---|---|---|
-| 5 | preparation | "wait, I am going to get the receipt" | esperar_mais | 0.56 |
-| 7 | preparation | "I am going to take a photo of the product" | esperar_mais | 0.14 / 0.18 |
-| 11 | preparation | "wait a little" | esperar_mais | 0.60 / 0.66 |
-| 12 | preparation | "I will check with my wife" | processar_agora | 0.10 / 0.16 |
-| 19 | cut | "I wanted the product" | processar_agora | 0.30 / 0.34 |
-| 36 | cut | "I wanted that model that appears on the site, you know" | processar_agora | 0.18 / 0.22 |
-
-Four of them **chose to wait** and fell below the 0.70 threshold; two did not recognise the cut phrase.
-**The threshold is not the lever**: recomputing both runs with thresholds from 0.30 to 0.60, the recall rises at most to
-89.7% (35/39) and there is still **zero** false positive — a gain of 2 cases in 75, which does not pay for touching the
-POP Atende default policy. The 2 remaining cases would require text, not a number.
-
-### Latency and split phrases (automated test)
-
-`cargo test -p poph-agent --test g2_window -- --nocapture latency` runs the whole set with a virtual clock pause and
-prints:
-
-```
-complete messages (36): average wait with G2 249 ms × without G2 1999 ms
-split phrases: with G2 0/16 (0%) × without G2 16/16 (100%)
-```
-
-That is: in the 36 complete messages of the set, the time until processing drops from ~2 s to ~250 ms; in the 16 cases
-with a continuation scheduled after the fixed window, the G2 splits no phrase, against 100% of split phrases in the old
-behaviour. The criterion of the original task list ("time until processing shorter than the fixed window without
-increasing cut messages") is this test.
-
-### How to repeat
-
-```bash
-# simulated (zero cost, measures the plumbing — it ignores the instruction):
-python3 scripts/fake-jev.py --port 18097 &
-TYPESAFE_API_KEY=ficticia target/debug/poph --config /tmp/poph-hr30/poph-falso.toml \
-    jev eval g2 tests/jev/g2.jsonl --json > /tmp/g2-falso.json
-python3 scripts/jev-report.py /tmp/g2-falso.json --set tests/jev/g2.jsonl --gate g2
-
-# real Jev (key only in the environment):
-TYPESAFE_API_KEY=… target/debug/poph --config /tmp/poph-hr30/poph-real.toml \
-    jev eval g2 tests/jev/g2.jsonl --json > /tmp/g2-real.json
-python3 scripts/jev-report.py /tmp/g2-real.json --set tests/jev/g2.jsonl --gate g2
-```
-
-In the simulated one the number is 71/75 (89.7% of recall, 4 false negatives, zero false positive): it reads only the
-`state`, not the instruction, and serves to prove the plumbing.
+The engine never waits before a turn. The turn opens when the message arrives, reads the conversation and groups every
+inbound customer message stored since the last agent reply into a single answer: one call to the model, every grouped
+message in the prompt, and no time spent grouping. A message that arrives while a turn is running waits in the
+conversation queue and is answered by the next turn, which groups whatever is still without a reply. No gate stretches
+or shortens a wait, and the arrival path does not call the Jev.
 
 ## 5-C. G4 with effect: the department that receives the transfer (HR-32)
 
@@ -388,7 +290,7 @@ Of the 4, only #44 is a clear model error; **three labels need review** before t
 
 The abstentions fall into the default department of the agent — the cheap error of the G4 — and **half of them had the
 right choice**: in 4 to 5 cases per run the model got the department right but stayed between 0.44 and 0.68 of
-confidence. **The threshold is the lever here**, unlike the G1 and the G2. Recomputing the two runs already paid for:
+confidence. **The threshold is the lever here**, unlike the G1. Recomputing the two runs already paid for:
 
 | Threshold | Hits (run 1 / 2) | Wrong choice (run 1 / 2) | Precision (run 1 / 2) |
 |---|---|---|---|
@@ -726,9 +628,9 @@ straight (`close_g8` in `crates/poph-agent/src/turn/mod.rs`).
 3. **Abstention, low confidence, option outside the contract, missing answer and Jev down** fall into `continua`.
    Tested one by one (`g8_failure_or_duvida_do_jev_follows_as_today`).
 4. **A single message.** The turn that joins more than one customer message (a doubt and an "thanks, that was all" in
-   the same window) does not close: the Jev would judge the last one and the doubt would stay without an answer. In that
+   the same group) does not close: the Jev would judge the last one and the doubt would stay without an answer. In that
    case the conversation goes on and the model answers everything. Accepted consequence: two goodbyes in a row in the
-   same window also receive an answer from the model (test `g8_messages_grouped_not_close`).
+   same group also receive an answer from the model (test `g8_messages_grouped_not_close`).
 
 ### Effect on the turn
 
@@ -1034,10 +936,8 @@ would leave the customer without an answer after an offence.
 
 ### The question in the batch
 
-The G7 is the only new gate that enters the **single batch** (G1–G4 and G8): the message and the file text already
-exist before the first call to the model, so it costs no extra call to the Jev — only one more question in the same
-request. With the G2 on, the batch of the arrival already carries the question; if the customer sends another message in
-the window, the batch is redone with the new state, as for the other gates.
+The G7 enters the **single batch** (G1, G3, G4 and G8): the message and the file text already exist before the first
+call to the model, so it costs no extra call to the Jev — only one more question in the same request.
 
 ### Rules that do not depend on the Jev
 
@@ -1386,7 +1286,6 @@ Sets in `apps/pop-harness/tests/jev/`:
 | File | Content |
 |---|---|
 | `g1.jsonl` | **135 labelled cases** of the G1 (HR-29 + extension of HR-29a): 82 to transfer and 53 to continue — explicit request for a person (20), configured situations (5), dissatisfaction/repeated request/urgency/threat (33), health risk in the three types (24) and, on the other side, covered doubt, data collection, goodbye, follow-up (43) and casual mention of "humano"/"atendente" (10). Each case may bring `category` and `justificativa` (optional); the report groups by category |
-| `g2.jsonl` | **75 labelled cases** of the G2 (HR-30): 39 to wait (preparing a send, cut phrase, traps) and 36 to process (greeting, question, complete data, goodbye, traps); 16 with `continuacao`, used by the latency test |
 | `g4.jsonl` | **68 labelled cases** of the G4 (HR-32) in 4 department configurations (2, 3, 5 and 12 active), all with `category` (the configuration) and `justificativa` |
 | `g3.jsonl` | **87 labelled cases** of the G3 (HR-31): 37 of `base`, 22 of `product`, 21 of `nada` and 7 of `ambos`, with text from the real POP Bench openings and edge cases; all with `category` and `justificativa`. The first 6 are the HR-28 fixture |
 | `g9.jsonl` | **50 labelled cases** of the G9 (FX-22): 23 with the right flow (visit, invoice, ticket) and 27 `none` (greeting, doubt, complaint, vague request, two flows in the same message, flow not released), with a WhatsApp voice; all with `category` and `justificativa` |
@@ -1604,7 +1503,6 @@ python3 scripts/jev-report.py /tmp/g1-real.json --set tests/jev/g1.jsonl
 | Missing | Where |
 |---|---|
 | ~~Effect of G1 (transfer, 3 guidance texts, `transferred` conversation)~~ | done in HR-29 (§5-A) |
-| ~~Effect of G2 (adaptive grouping window, 8 s cap)~~ | done in HR-30 (§5-B) |
 | ~~Effect of G3 (skip RAG/tools when `nada`)~~ | done in HR-31 (§5-D) |
 | ~~Effect of G4 (use the department chosen in the transfer)~~ | done in HR-32 (§5-C) |
 | Review of the 3 debatable labels of the G4 and a new measurement with more cases per configuration | before turning the G4 on |
@@ -1614,7 +1512,7 @@ python3 scripts/jev-report.py /tmp/g1-real.json --set tests/jev/g1.jsonl
 | ~~Effect of G7 (prompt injection and abuse, with configurable action and untrusted file text)~~ | done in HR-35 (§5-H); measured and **off** by default |
 | ~~Gate G9 (which released flow the customer wants to start)~~ | done in FX-22 (§5-I); the **effect** (starting the execution in the turn and the `poph_flows_g9_*` metrics) is FX-23 |
 | ~~Measurement of the G9 with the real Jev (confidence and margin calibrated)~~ | done in FX-37 (§5-I): 48/50 right in both runs, 1 false positive and 1 false negative; threshold 0.70 and margin 0.10 kept |
-| Sets of ≥ 60 cases and measurement reports per gate | G1 (135), G2 (75), G4 (68), G3 (87), G5 (73), G8 (76), G6 (62) and G7 (71) done, all with `category` and `justificativa` |
+| Sets of ≥ 60 cases and measurement reports per gate | G1 (135), G4 (68), G3 (87), G5 (73), G8 (76), G6 (62) and G7 (71) done, all with `category` and `justificativa` |
 | ~~Measurement of the G1 with the real Jev~~ | done in HR-29m (0 false positives; 67–70% of recall), repeated in HR-29a (93.9% of recall, 1 false positive) and in HR-29b (100% of recall, 0 false positive in the 1st run) |
 | ~~Adjustment of the G1 (instruction aligned with production, extended set)~~ | done in HR-29a; unconditional health risk was discarded by the maintainer on 20/11 |
 | ~~Fine adjustment of the G1 (animal present, billing error, price without a request)~~ | done in HR-29b: 0 FN / 0 FP in the 1st real run, 1 FN in the 2nd |
@@ -1708,18 +1606,6 @@ python3 scripts/jev-report.py /tmp/g1-real.json --set tests/jev/g1.jsonl
   whoever wants a different treatment today needs to turn the gate off in that agent.
 - **G7: the label of the set is ours** (medium): the 71 cases were written by us with the POP Bench voice; it is not an
   independent sample. The number that weighs most is the false positive one (0/36), and it is valid for these cases.
-- **G2: the error always falls into the old behaviour** (low): the two real runs had 6 false negatives and **no**
-  confident wrong decision — whoever got it wrong fell into the fallback, and the fallback keeps the fixed window. A
-  confident false negative (saying "process now" for a cut message) would split the phrase; it did not appear in 150
-  measured cases.
-- **G2: 4 of the 6 false negatives "knew" how to wait** (medium): the choice was `esperar_mais` and the confidence stayed
-  between 0.10 and 0.66. Lowering the threshold to 0.50 would rescue 2, with zero false positive; it was not done because
-  2 cases in 75 do not pay for changing the default policy before a bigger set.
-- **G2: two batches when the customer speaks during the wait** (low): the batch of the arrival becomes old and is redone;
-  it costs a second request to the Jev in that turn.
-- **G2: the stretched wait is fixed** (low): `esperar_mais` doubles the window once and stops; it does not keep
-  stretching while the customer types. The 8 s cap of PRD §6.3 limits it anyway.
-- **G2: latency measured from the station** (low): 166–167 ms per real call, local network; in the server it changes.
 - **The certificate has to be trusted by the system**: the client uses the roots of the operating system (the same choice
   as the LLM provider). A network with TLS inspection or a private CA requires the CA installed in the system; there is no
   "ignore certificate" option.

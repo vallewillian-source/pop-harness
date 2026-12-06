@@ -78,8 +78,8 @@ Details in [`TURN.md`](TURN.md) and [`INPUT_AND_OUTPUT.md`](INPUT_AND_OUTPUT.md)
    `inbox` with a unique key per channel and external id (duplicates are discarded), and only then does the webhook
    receive OK. If the org belongs to another instance, the request is forwarded to its owner.
 2. **Queue per conversation.** One actor per conversation, one turn at a time. An idle conversation leaves memory.
-3. **Grouping window.** A short wait (default 2 s, cap 8 s) to group messages sent in sequence; Jev's G2 can shorten or
-   lengthen it.
+3. **Grouping.** The turn starts on arrival and groups every customer message still without a reply into one answer; the
+   engine never waits before the model.
 4. **In parallel:** one call to Jev with the questions of all enabled gates, and the search in the knowledge base and
    in the products. If G1 says transfer, the turn ends without calling the LLM.
 5. **Agent loop.** Prompt with a stable prefix (for the provider's cache) and a volatile block after it; LLM with

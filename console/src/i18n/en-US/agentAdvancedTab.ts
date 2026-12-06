@@ -37,7 +37,6 @@ export const agentAdvancedTab = {
     gateTagOff: "Off",
     gateMenuLabel: "Change {gate}",
     gateG1: "Greeting and triage",
-    gateG2: "Buying intent",
     gateG3: "Automatic handoff",
     gateG4: "Safety / out of scope",
     gateG5: "Quote confirmation",

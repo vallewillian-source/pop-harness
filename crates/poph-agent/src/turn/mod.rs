@@ -5,7 +5,6 @@ mod department;
 mod flow;
 mod flow_tools;
 mod http_tools;
-mod pause;
 mod prompt;
 mod site_chat;
 mod tool_history;
@@ -65,7 +64,6 @@ pub use flow_tools::{
 };
 pub use http_tools::HttpToolRegistry;
 use http_tools::{HttpToolCalls, HttpToolContext};
-pub use pause::{FuturePause, Pause, PauseReal};
 pub use prompt::{
     CLOSE_BASE, CLOSE_CONTEXT, NOTICE_BASE, OPEN_BASE, OPEN_CONTEXT, Prompt, block_base,
     block_volatile, block_volatile_with_base, data_utc,
@@ -109,26 +107,8 @@ impl ImageBudget {
     }
 }
 
-pub const CONFIRMATION_WINDOW: Duration = Duration::from_millis(250);
-
-pub fn window_with_g2(
-    base: Duration,
-    cap: Duration,
-    confirmation: Duration,
-    decision: Option<&str>,
-) -> Duration {
-    match decision {
-        Some(poph_jev::G2_WAIT) => base.saturating_mul(2).min(cap),
-        Some(poph_jev::G2_PROCESS) => base.min(confirmation),
-        _ => base,
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct TurnOptions {
-    pub default_window: Duration,
-    pub max_window: Duration,
-    pub confirmation_window: Duration,
     pub slot_wait: Duration,
     pub turn_timeout: Duration,
     pub message_read_limit: u32,
@@ -139,9 +119,6 @@ pub struct TurnOptions {
 impl Default for TurnOptions {
     fn default() -> Self {
         Self {
-            default_window: Duration::from_secs(2),
-            max_window: Duration::from_secs(8),
-            confirmation_window: CONFIRMATION_WINDOW,
             slot_wait: Duration::from_secs(5),
             turn_timeout: Duration::from_secs(180),
             message_read_limit: MESSAGE_READ_LIMIT,
@@ -561,7 +538,6 @@ pub struct TurnEngine {
     products: Option<Arc<dyn ProductSearcher>>,
     options: TurnOptions,
     metrics: MetricsTurn,
-    pause: Arc<dyn Pause>,
     default_model: String,
     cancellation: Option<Cancellation>,
     summarizer: Arc<Resumidor>,
@@ -604,7 +580,6 @@ impl TurnEngine {
             products: None,
             options,
             metrics,
-            pause: Arc::new(PauseReal),
             default_model: LlmConfig::default().model,
             cancellation: None,
             summarizer,
@@ -693,11 +668,6 @@ impl TurnEngine {
 
     pub fn with_g9_metrics(mut self, metrics: MetricsG9) -> Self {
         self.g9_metrics = metrics;
-        self
-    }
-
-    pub fn with_pause(mut self, pause: Arc<dyn Pause>) -> Self {
-        self.pause = pause;
         self
     }
 
@@ -842,13 +812,6 @@ impl TurnEngine {
             Err(error) => return Err(error.into()),
         };
 
-        let window = self.agent_window(&hot_agent.agent);
-        let elapsed = || {
-            Duration::from_millis(
-                u64::try_from(self.store.now().saturating_sub(trigger.created_at)).unwrap_or(0),
-            )
-        };
-
         let flow_preparation = self.flows.as_ref().and_then(|settings| {
             flow::prepare(settings, &self.store, org, conversation_id, agent_id)
         });
@@ -860,43 +823,8 @@ impl TurnEngine {
         let g9_flows = (!g9_flows.is_empty()).then_some(g9_flows);
         let g9_flows = g9_flows.as_deref();
 
-        let mut arrival_jev: Option<JevResult> = None;
-        let mut batch_started_at: Option<MessageId> = None;
-        let mut wait = window.saturating_sub(elapsed());
-        if self.g2_enabled(&hot_agent.agent) {
-            let on_arrival = self.read_recent_messages(org, conversation_id)?;
-            batch_started_at = last_customer_input(&on_arrival);
-            if let Some(future) =
-                self.start_jev(org, &hot_agent, &on_arrival, &conversation, g9_flows)
-            {
-                arrival_jev = Some(future.await);
-            }
-            let decision = arrival_jev
-                .as_ref()
-                .and_then(|result| result.reliable_choice(IdGate::G2));
-            let adjusted_window = window_with_g2(
-                window,
-                self.options.max_window,
-                self.options.confirmation_window,
-                decision,
-            );
-            match decision {
-                Some(poph_jev::G2_WAIT) if adjusted_window > window => {
-                    self.metrics.window_esticadas.increment(1);
-                }
-                Some(poph_jev::G2_PROCESS) if adjusted_window < window => {
-                    self.metrics.window_direct.increment(1);
-                }
-                _ => {}
-            }
-            wait = adjusted_window.saturating_sub(elapsed());
-        }
-        self.pause.wait(wait).await;
-        self.metrics
-            .wait_grouping_ms
-            .observe(wait.as_secs_f64() * 1000.0);
-
-        let recent_messages = self.read_recent_messages(org, conversation_id)?;
+        let mut recent_messages = self.read_recent_messages(org, conversation_id)?;
+        Self::order_late_arrivals(&self.store, org, &mut recent_messages)?;
         let (situation, group) = analyze_group(&recent_messages, input.message);
         let can_end = group.len() == 1;
         let queue_ms = queue_delay(self.store.now(), trigger.created_at);
@@ -926,13 +854,13 @@ impl TurnEngine {
             Situation::Process => {}
         }
         let group_ids: Vec<MessageId> = group.iter().map(|message| message.id).collect();
-        let ready_jev =
-            arrival_jev.filter(|_| last_customer_input(&recent_messages) == batch_started_at);
 
-        let turn = self
-            .store
-            .turns()
-            .start(org, conversation_id, Some(agent_id))?;
+        let turn = self.store.turns().start_with_messages(
+            org,
+            conversation_id,
+            Some(agent_id),
+            &group_ids,
+        )?;
         self.metrics.turns_started.increment(1);
         observer.event(TurnEvent::Started {
             turn: turn.id,
@@ -981,11 +909,7 @@ impl TurnEngine {
 
         let assembly_started_at = Instant::now();
         let search_future = self.start_search(org, agent_id, &group, &hot_agent);
-        let jev_future = if ready_jev.is_some() {
-            None
-        } else {
-            self.start_jev(org, &hot_agent, &recent_messages, &conversation, g9_flows)
-        };
+        let jev_future = self.start_jev(org, &hot_agent, &recent_messages, &conversation, g9_flows);
         let limit = hot_agent
             .agent
             .max_context_messages
@@ -1053,7 +977,7 @@ impl TurnEngine {
         if let Some(result) = pre_guard {
             guard_trace.pre = Some(result);
         }
-        let mut jev = ready_jev.or(post_window_jev);
+        let mut jev = post_window_jev;
         let blocked = guard_trace.pre.as_ref().and_then(blocked_guard);
         if let Some((id, attack)) = blocked {
             let reply_text = guard_trace.safe_reply(&guard_run);
@@ -2771,14 +2695,45 @@ impl TurnEngine {
         }
     }
 
-    pub fn agent_window(&self, agent: &poph_store::Agent) -> Duration {
-        let agent = Duration::from_millis(u64::from(agent.grouping_window_ms));
-        let window = if agent.is_zero() {
-            self.options.default_window
-        } else {
-            agent
+    fn order_late_arrivals(
+        store: &Store,
+        org: OrgId,
+        messages: &mut Vec<StoredMessage>,
+    ) -> TransitionOutcome<()> {
+        let mut start = messages.len();
+        while start > 0 && messages[start - 1].role == Role::Assistant {
+            start -= 1;
+        }
+        if start == messages.len() {
+            return Ok(());
+        }
+        let turn_id = messages[start..]
+            .iter()
+            .rev()
+            .find_map(|message| message.turn_id);
+        let Some(turn_id) = turn_id else {
+            return Ok(());
         };
-        window.min(self.options.max_window)
+        let answered = store.turns().answered(org, turn_id)?;
+        if answered.is_empty() {
+            return Ok(());
+        }
+        let mut late = start;
+        while late > 0 {
+            let message = &messages[late - 1];
+            let unanswered = message.role == Role::User
+                && message.direction == Direction::Inbound
+                && !answered.contains(&message.id);
+            if !unanswered {
+                break;
+            }
+            late -= 1;
+        }
+        if late < start {
+            let replies: Vec<StoredMessage> = messages.drain(start..).collect();
+            messages.splice(late..late, replies);
+        }
+        Ok(())
     }
 
     fn read_recent_messages(
@@ -2811,10 +2766,6 @@ impl TurnEngine {
             return JevGates::default();
         };
         evaluator.effective_gates(poph_jev::agent_overrides(&agent.jev_json))
-    }
-
-    fn g2_enabled(&self, agent: &poph_store::Agent) -> bool {
-        self.jev.is_some() && self.agent_gates(agent).g2
     }
 
     fn selected_model(&self, hot_agent: &HotAgent) -> String {
@@ -4056,14 +4007,6 @@ fn add_usage(total: Usage, other: Usage) -> Usage {
 
 fn queue_delay(now: i64, arrival: i64) -> u64 {
     u64::try_from(now.saturating_sub(arrival)).unwrap_or(0)
-}
-
-fn last_customer_input(recent_messages: &[StoredMessage]) -> Option<MessageId> {
-    recent_messages
-        .iter()
-        .rev()
-        .find(|message| message.role == Role::User && message.direction == Direction::Inbound)
-        .map(|message| message.id)
 }
 
 fn conversation_status(status: poph_store::ConversationStatus) -> &'static str {

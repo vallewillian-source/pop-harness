@@ -148,7 +148,7 @@ Gaps:
 
 Notes from the removed comments:
 
-- The "no batching window" line means the test does not wait 2 seconds per turn for the grouping window.
+- The "no batching window" line means the fixture sets `grouping_window_ms`; the engine ignores the field, because the turn starts on arrival.
 - Each boot-recovery test checks four things in order: the turn becomes failed with a reason; the client message is still stored; the conversation accepts a new message without a 409 left over from the crash; the new question is answered once, with no duplicated answer.
 
 ## `cluster_reload.rs`
@@ -282,7 +282,7 @@ What it checks:
 Gaps:
 
 - The header said a new conversation starts with empty memory. No assertion in the file checks that.
-- The grouping window of the turn is disabled in this scenario, so the test does not cover grouping.
+- The turn never waits before the model, so this scenario does not time a grouping window.
 
 Notes from the removed comments:
 
@@ -290,7 +290,7 @@ Notes from the removed comments:
 - The multipart body is built by hand, because the test client does not have the multipart feature.
 - The helper that waits for the last turn to leave the running state is `wait_turn_finish`.
 - The scenario can put a file in the agent's library with the `send_file` tool enabled. The scripts receive the id of that file, so the model can ask for it. The tool list comes from the agent's instructions, which is how the turn knows which tools to offer the model.
-- The scenario disables the grouping window ("the test does not wait 2 s per turn").
+- The scenario sets `grouping_window_ms` to 1; the field no longer changes anything, because the turn starts on arrival.
 - The read limit of the outbound queue in the checks is 200 (constant `BATCH_LIMIT`).
 - The outbound state is the real state of the queue: the console transport confirms the output before the end event.
 - The default script is a turn that asks the model to send a file and then answers in text.

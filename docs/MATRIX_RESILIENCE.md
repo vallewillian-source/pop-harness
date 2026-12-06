@@ -60,10 +60,8 @@ Scenarios: without the module (default state), module on with Synapse **down** (
 on with Synapse **slow** (5 s on each call) and module on with Synapse **up**. Each scenario had 3 rounds of 40 messages,
 in two independent runs.
 
-Two deviations from the production configuration, applied equally to the four scenarios:
+One deviation from the production configuration, applied equally to the four scenarios:
 
-- The turn's grouping window was 1 ms instead of the default 2 s. With the 2 s, recording the reply was always around
-  2 s and the effect of the module did not show above that floor.
 - Synapse down lasted the whole round, about 40 s, not 10 minutes. The 10 minutes were not reproduced; see "Limits".
 
 ### Numbers (ms)
@@ -156,9 +154,9 @@ summary shows the median and p95 of each scenario.
   attempts doubles on each failure, up to 60 s. With the default `interval_ms = 500`, the 60 s cap is reached from the
   seventh consecutive failure. Therefore, after a long outage, the queue may take up to 60 s to start moving again after
   Synapse returns. This was not measured.
-- **Production has more delay than the measurement.** The measurement removed the 2 s grouping window and used a fake
-  Evolution with an immediate reply. Production sending adds the window, the real latency of Evolution and the 1 s
-  interval of the send loop. Only the path up to recording and the module's effect were compared.
+- **Production has more delay than the measurement.** The measurement used a fake Evolution with an immediate reply.
+  Production sending adds the real latency of Evolution and the 1 s interval of the send loop. Only the path up to
+  recording and the module's effect were compared.
 - **Duplicate WhatsApp send after a crash was not tested here.** If Evolution already delivered the message before the
   crash, the reply may go out again on restart. The existing test `reply_stuck_in_sending_after_crash_goes_out_on_start`
   (in `turn_whatsapp.rs`) shows that the reply is resent; I did not check what happens in the real Evolution.

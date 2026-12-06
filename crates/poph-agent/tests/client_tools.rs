@@ -8,9 +8,7 @@ use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::turn::client_tools::{
     Action, ClientError, Outcome, UiResult, apply_ui_result, begin_turn, parse_act, parse_read,
 };
-use poph_agent::turn::{
-    FuturePause, Pause, TurnEngine, TurnEvent, TurnInput, TurnObserver, TurnOptions,
-};
+use poph_agent::turn::{TurnEngine, TurnEvent, TurnInput, TurnObserver, TurnOptions};
 use poph_core::llm::{
     Cancellation, FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, ToolCall,
 };
@@ -19,15 +17,6 @@ use poph_store::{
 };
 use poph_types::{AgentId, ConversationId, MessageId, OrgId, TurnId};
 use serde_json::json;
-
-#[derive(Default, Clone)]
-struct NoWait;
-
-impl Pause for NoWait {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 #[derive(Clone)]
 enum Reply {
@@ -227,8 +216,7 @@ impl Scenario {
             provider,
             options,
             MetricsTurn::own(),
-        )
-        .with_pause(Arc::new(NoWait));
+        );
         (engine, fake)
     }
 

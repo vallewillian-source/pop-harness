@@ -1030,10 +1030,7 @@ async fn boot_server(
         hot_config,
         limiter,
         provider,
-        TurnOptions {
-            default_window: Duration::from_millis(1),
-            ..TurnOptions::default()
-        },
+        TurnOptions::default(),
         MetricsTurn::register(registration).expect("turn metrics"),
     );
     let processor = Arc::new(TurnProcessor::new(Arc::new(engine)));

@@ -45,8 +45,7 @@ pub use queue_integration::{
 pub use summary::{Summary, SummaryOptions};
 pub use turn::{AssistantCaller, AssistantQueryError, assistant_query};
 pub use turn::{
-    ClientAction, ClientError, InternalTool, NoTools, NoopObserver, Pause, PauseReal, ToolContext,
-    ToolRegistry, TransportConsole, TurnEngine, TurnEvent, TurnInput, TurnObserver, TurnOptions,
-    TurnProcessor, TurnSummary, TurnTimings, UiOutcome, UiResult, apply_ui_result,
-    client_tools as ui_tools,
+    ClientAction, ClientError, InternalTool, NoTools, NoopObserver, ToolContext, ToolRegistry,
+    TransportConsole, TurnEngine, TurnEvent, TurnInput, TurnObserver, TurnOptions, TurnProcessor,
+    TurnSummary, TurnTimings, UiOutcome, UiResult, apply_ui_result, client_tools as ui_tools,
 };

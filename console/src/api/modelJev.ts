@@ -3,14 +3,13 @@ import { request } from "./client";
 import type { Agent } from "./agents";
 import { translate } from "../i18n";
 
-export const GATES = ["g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8"] as const;
+export const GATES = ["g1", "g3", "g4", "g5", "g6", "g7", "g8"] as const;
 export type IdGate = (typeof GATES)[number];
 
 export type GateState = "inherit" | "enabled" | "disabled";
 
 export const FACTORY_DEFAULTS: Record<IdGate, boolean> = {
     g1: false,
-    g2: false,
     g3: true,
     g4: false,
     g5: true,
@@ -26,14 +25,6 @@ export const GATE_DESCRIPTION: Record<IdGate, { "title": string; "explanation": 
         },
         get "explanation"() {
             return translate("modelJev.gateG1Description");
-        },
-    },
-    g2: {
-        get "title"() {
-            return translate("modelJev.gateG2Title");
-        },
-        get "explanation"() {
-            return translate("modelJev.gateG2Description");
         },
     },
     g3: {

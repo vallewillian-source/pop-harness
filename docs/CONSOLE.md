@@ -866,13 +866,13 @@ before each message (`load_verify`); when the version changed, it rereads the ag
 Proven: test `change_of_version_invalid_o_cache` (`poph-agent`) and the version changing on every write in the
 end-to-end proof. **Not proven:** a real turn with the text model.
 
-**Factory default.** The text "inherits the factory default" uses the default of the code: G3, G5 and G8 on; G1, G2, G4,
+**Factory default.** The text "inherits the factory default" uses the default of the code: G3, G5 and G8 on; G1, G4,
 G6 and G7 off (`GatesJev::default()`). The server configuration (`poph.toml`) may have changed that, and the screen
 cannot read that configuration.
 
 **Parity with the CLI (proven in both directions).**
 
-- Screen → CLI: after writing model `gemini-412-test`, temperature 0.4, top-k 5 and the gates G2 and G8, the CLI
+- Screen → CLI: after writing model `gemini-412-test`, temperature 0.4, top-k 5 and the gates G4 and G8, the CLI
   `poph agent show <agent> --json` showed the same values, version 8, and the `jev_json` with the preserved keys.
 - CLI → screen: `poph agent update <agent> --if-match 8 --rag-top-k 4 --max-tool-calls 6 --jev-json '…'` (version 9).
   The API and the reloaded screen showed top-k 4, tools 6, temperature 0.4, G6 on and the switch off. With an old

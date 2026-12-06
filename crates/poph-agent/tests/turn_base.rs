@@ -1,12 +1,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::Duration;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turn::{FuturePause, NoopObserver, Pause, TurnEngine, TurnObserver, TurnOptions};
+use poph_agent::turn::{NoopObserver, TurnEngine, TurnObserver, TurnOptions};
 use poph_agent::{KnowledgeBase, KnowledgeSearcher, QueryKnowledge};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, Usage};
 use poph_rag::{Embedder, FakeEmbedder, Index, IndexConfig};
@@ -15,15 +14,6 @@ use poph_store::{
     Page, Role, Store,
 };
 use poph_types::{AgentId, ConversationId, KnowledgeGroupId, MessageId, OrgId};
-
-#[derive(Default, Clone)]
-struct FakePause;
-
-impl Pause for FakePause {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 struct Scenario {
     folder: PathBuf,
@@ -213,7 +203,6 @@ impl Scenario {
             TurnOptions::default(),
             MetricsTurn::own(),
         )
-        .with_pause(Arc::new(FakePause))
         .with_tools(Arc::new(registration))
         .with_search(lookup);
         (engine, fake)

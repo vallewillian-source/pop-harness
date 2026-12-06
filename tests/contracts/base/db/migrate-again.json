@@ -3,8 +3,8 @@
     "aplicadas": [],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 29,
-    "version_before": 29
+    "version_after": 30,
+    "version_before": 30
   },
   "ja_estava_em_dia": true,
   "rag": {

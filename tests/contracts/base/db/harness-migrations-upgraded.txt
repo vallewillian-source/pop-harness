@@ -26,3 +26,4 @@
 27|0027_inbox
 28|0028_assistant
 29|0029_assistant_tray
+30|0030_turn_messages

@@ -14,7 +14,7 @@ use poph_agent::turn::{TurnEngine, TurnOptions};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, Usage};
 use poph_store::{AgentChange, Page};
 use poph_types::AgentId;
-use support::{NoWait, Scenario};
+use support::Scenario;
 
 fn script(text: &str) -> Script {
     Script::Events(vec![
@@ -107,7 +107,6 @@ impl Palco {
             TurnOptions::default(),
             MetricsTurn::own(),
         )
-        .with_pause(Arc::new(NoWait))
         .with_summary(SummaryOptions {
             active: false,
             ..SummaryOptions::default()

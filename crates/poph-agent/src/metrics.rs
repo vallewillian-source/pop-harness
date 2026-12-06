@@ -200,9 +200,6 @@ pub struct MetricsTurn {
     pub tokens_output: Counter,
     pub first_text_ms: Histogram,
     pub duration_turn_ms: Histogram,
-    pub wait_grouping_ms: Histogram,
-    pub window_esticadas: Counter,
-    pub window_direct: Counter,
     pub passages_recovered: Counter,
     pub search_failures: Counter,
     pub failures_model_deferred: Counter,
@@ -263,19 +260,6 @@ impl MetricsTurn {
                 "poph_turns_duration_ms",
                 "Total turn duration, in milliseconds.",
                 &[50.0, 200.0, 500.0, 1_000.0, 3_000.0, 8_000.0, 20_000.0, 60_000.0],
-            )?,
-            wait_grouping_ms: registration.histogram(
-                "poph_turns_wait_grouping_ms",
-                "Wait of the grouping window before assembling the turn, in milliseconds.",
-                &[0.0, 100.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0],
-            )?,
-            window_esticadas: registration.counter(
-                "poph_turns_windows_stretched_total",
-                "Grouping windows stretched by G2 (wait more, HR-30).",
-            )?,
-            window_direct: registration.counter(
-                "poph_turns_windows_direct_total",
-                "Grouping windows shortened by G2 (process now, HR-30).",
             )?,
             passages_recovered: registration.counter(
                 "poph_turns_passages_recovered_total",

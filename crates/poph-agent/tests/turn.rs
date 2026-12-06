@@ -9,8 +9,8 @@ use poph_agent::entry_output::{Flow, FlowOptions, OutputTransport, ReceivedMessa
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::turn::{
-    FuturePause, NoopObserver, Pause, ToolRegistry, TurnEngine, TurnEvent, TurnInput, TurnObserver,
-    TurnOptions, TurnProcessor,
+    NoopObserver, ToolRegistry, TurnEngine, TurnEvent, TurnInput, TurnObserver, TurnOptions,
+    TurnProcessor,
 };
 use poph_core::llm::{
     Cancellation, FakeProvider, FinishReason, LlmError, LlmEvent, LlmProvider, Script, ToolCall,
@@ -21,45 +21,6 @@ use poph_store::{
     Store, TurnState,
 };
 use poph_types::{AgentId, ConversationId, IntegrationId, MessageId, OrgId, ToolConfig};
-
-type OnWait = Arc<dyn Fn() + Send + Sync>;
-
-#[derive(Default, Clone)]
-struct FakePause {
-    requests: Arc<Mutex<Vec<Duration>>>,
-    on_wait: Option<OnWait>,
-}
-
-impl FakePause {
-    fn with_action(action: impl Fn() + Send + Sync + 'static) -> Self {
-        Self {
-            requests: Arc::default(),
-            on_wait: Some(Arc::new(action)),
-        }
-    }
-
-    fn requests(&self) -> Vec<Duration> {
-        self.requests
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .clone()
-    }
-}
-
-impl Pause for FakePause {
-    fn wait(&self, duration: Duration) -> FuturePause {
-        self.requests
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .push(duration);
-        if let Some(action) = &self.on_wait
-            && !duration.is_zero()
-        {
-            action();
-        }
-        Box::pin(async {})
-    }
-}
 
 #[derive(Default)]
 struct Collector {
@@ -203,22 +164,13 @@ impl Scenario {
             .id
     }
 
-    fn pause(&self) -> Arc<FakePause> {
-        Arc::new(FakePause::default())
-    }
-
-    fn engine(
-        &self,
-        scripts: Vec<Script>,
-        pause: Arc<FakePause>,
-    ) -> (TurnEngine, Arc<FakeProvider>) {
-        self.engine_with(scripts, pause, TurnOptions::default())
+    fn engine(&self, scripts: Vec<Script>) -> (TurnEngine, Arc<FakeProvider>) {
+        self.engine_with(scripts, TurnOptions::default())
     }
 
     fn engine_with(
         &self,
         scripts: Vec<Script>,
-        pause: Arc<FakePause>,
         options: TurnOptions,
     ) -> (TurnEngine, Arc<FakeProvider>) {
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
@@ -236,8 +188,7 @@ impl Scenario {
             provider,
             options,
             MetricsTurn::own(),
-        )
-        .with_pause(pause);
+        );
         (engine, fake)
     }
 
@@ -295,8 +246,7 @@ async fn five_messages_record_stream_messages_turn() {
     let scripts: Vec<Script> = (1..=5)
         .map(|n| response(&format!("resposta {n}")))
         .collect();
-    let pause = scenario.pause();
-    let (engine, fake) = scenario.engine(scripts, Arc::clone(&pause));
+    let (engine, fake) = scenario.engine(scripts);
 
     let mut texts = Vec::new();
     for n in 1..=5 {
@@ -376,11 +326,7 @@ async fn five_messages_record_stream_messages_turn() {
 #[tokio::test]
 async fn prefix_identical_three_turns() {
     let scenario = Scenario::new("prefixo");
-    let pause = scenario.pause();
-    let (engine, fake) = scenario.engine(
-        vec![response("um"), response("dois"), response("three")],
-        pause,
-    );
+    let (engine, fake) = scenario.engine(vec![response("um"), response("dois"), response("three")]);
 
     for n in 1..=3 {
         let trigger = scenario.say(&format!("mensagem {n}"));
@@ -418,8 +364,8 @@ async fn prefix_identical_three_turns() {
 async fn two_orgs_not_mix() {
     let alpha = Scenario::new("org-alfa");
     let beta = Scenario::new("org-beta");
-    let (engine_alpha, fake_alpha) = alpha.engine(vec![response("sou a alfa")], alpha.pause());
-    let (engine_beta, fake_beta) = beta.engine(vec![response("sou a beta")], beta.pause());
+    let (engine_alpha, fake_alpha) = alpha.engine(vec![response("sou a alfa")]);
+    let (engine_beta, fake_beta) = beta.engine(vec![response("sou a beta")]);
 
     let trigger_alpha = alpha.say("who are you?");
     let trigger_beta = beta.say("and you?");
@@ -455,49 +401,170 @@ async fn two_orgs_not_mix() {
     assert_eq!(messages_beta[1].conversation_id, beta.conversation);
 }
 
+struct NoteWriter {
+    store: Arc<Store>,
+    org: OrgId,
+    conversation: ConversationId,
+    text: &'static str,
+    written: Arc<Mutex<Option<MessageId>>>,
+    clock: Arc<AtomicI64>,
+    shift: i64,
+}
+
+impl poph_agent::turn::InternalTool for NoteWriter {
+    fn name(&self) -> &'static str {
+        "anotar"
+    }
+
+    fn description(&self) -> &'static str {
+        "records a message in the conversation"
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        serde_json::json!({"type": "object", "properties": {}})
+    }
+
+    fn run(
+        &self,
+        _context: poph_agent::turn::ToolContext,
+        _arguments: serde_json::Value,
+    ) -> poph_agent::turn::ToolFuture {
+        self.clock.fetch_add(self.shift, Ordering::SeqCst);
+        let message = self
+            .store
+            .messages()
+            .write(
+                self.org,
+                NewMessage {
+                    conversation_id: self.conversation,
+                    direction: Direction::Inbound,
+                    role: Role::User,
+                    text: self.text.to_owned(),
+                    attachments_json: "[]".to_owned(),
+                    external_id: None,
+                    turn_id: None,
+                    origin: poph_store::Origin::Agent,
+                    author_name: None,
+                },
+            )
+            .expect("records the message that arrives during the turn");
+        *self
+            .written
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = Some(message.id);
+        Box::pin(async { Ok("recorded".to_owned()) })
+    }
+}
+
+struct NoteRegistry(Arc<NoteWriter>);
+
+impl ToolRegistry for NoteRegistry {
+    fn tool(&self, name: &str) -> Option<Arc<dyn poph_agent::turn::InternalTool>> {
+        (name == "anotar").then(|| Arc::clone(&self.0) as Arc<dyn poph_agent::turn::InternalTool>)
+    }
+}
+
 #[tokio::test]
-async fn window_grouping_joins_two_separates_after_cap() {
-    let scenario = Scenario::new("janela");
-    let second_one: Arc<Mutex<Option<String>>> = Arc::default();
-    let second_text = "I wanted a quote";
-    let write = {
-        let second_one = Arc::clone(&second_one);
-        let scenario_folder = scenario.folder.clone();
-        let store = Arc::clone(&scenario.store);
-        let org = scenario.org;
-        let conversation = scenario.conversation;
-        move || {
-            let mut guard = second_one.lock().unwrap_or_else(|v| v.into_inner());
-            if guard.is_none() {
-                let message = store
-                    .messages()
-                    .write(
-                        org,
-                        NewMessage {
-                            conversation_id: conversation,
-                            direction: Direction::Inbound,
-                            role: Role::User,
-                            text: second_text.to_owned(),
-                            attachments_json: "[]".to_owned(),
-                            external_id: None,
-                            turn_id: None,
-                            origin: poph_store::Origin::Agent,
-                            author_name: None,
-                        },
-                    )
-                    .expect("records the message that arrives in the window");
-                *guard = Some(message.id.to_string());
-                let _ = scenario_folder;
-            }
-        }
+async fn grouping_answers_two_messages_stored_before_the_turn() {
+    let scenario = Scenario::new("agrupa");
+    let (engine, fake) = scenario.engine(vec![response("juntas")]);
+
+    let first = scenario.say("oi");
+    let second = scenario.say("I wanted a quote");
+
+    let summary = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, first),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("turn runs");
+
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(
+        summary.messages,
+        vec![first, second],
+        "both messages stored before the turn enter the same reply"
+    );
+    assert_eq!(fake.received().len(), 1, "one turn, one call to the model");
+    assert_eq!(scenario.turns().len(), 1, "one turn");
+    let output = scenario
+        .store
+        .outbox()
+        .list_pending(scenario.org, 10)
+        .expect("lists the output");
+    assert_eq!(output.len(), 1, "one reply answers both messages");
+}
+
+fn note_tool_engine(
+    scenario: &Scenario,
+    text: &'static str,
+    shift: i64,
+    written: Arc<Mutex<Option<MessageId>>>,
+    replies: Vec<Script>,
+) -> (TurnEngine, Arc<FakeProvider>) {
+    let instructions = scenario
+        .store
+        .instructions()
+        .get(scenario.org, scenario.agent)
+        .expect("reads the instructions");
+    let structured = poph_types::StructuredInstructions {
+        tools: vec![ToolConfig {
+            name: "anotar".to_owned(),
+            enabled: true,
+            when_to_use: String::new(),
+        }],
+        ..poph_types::StructuredInstructions::default()
     };
-    let pause = Arc::new(FakePause::with_action(write));
-    let (engine, fake) = scenario.engine(
-        vec![response("juntas"), response("sozinha")],
-        Arc::clone(&pause),
+    scenario
+        .store
+        .instructions()
+        .save(
+            scenario.org,
+            scenario.agent,
+            instructions.version,
+            &structured.to_json(),
+            &instructions.markdown,
+            false,
+        )
+        .expect("writes the tool");
+
+    let writer = Arc::new(NoteWriter {
+        store: Arc::clone(&scenario.store),
+        org: scenario.org,
+        conversation: scenario.conversation,
+        text,
+        written,
+        clock: Arc::clone(&scenario.clock),
+        shift,
+    });
+    let mut scripts = vec![Script::Events(vec![
+        LlmEvent::Tool(ToolCall {
+            id: "c1".to_owned(),
+            name: "anotar".to_owned(),
+            arguments: serde_json::json!({}),
+        }),
+        LlmEvent::End(FinishReason::ToolCalls),
+    ])];
+    scripts.extend(replies);
+    let (engine, fake) = scenario.engine(scripts);
+    (engine.with_tools(Arc::new(NoteRegistry(writer))), fake)
+}
+
+#[tokio::test]
+async fn message_stored_while_the_turn_runs_is_answered_by_the_next_turn() {
+    let scenario = Scenario::new("durante");
+    let written: Arc<Mutex<Option<MessageId>>> = Arc::default();
+    let (engine, fake) = note_tool_engine(
+        &scenario,
+        "and the deadline?",
+        1_000,
+        Arc::clone(&written),
+        vec![response("primeira"), response("segunda")],
     );
 
     let first = scenario.say("oi");
+    scenario.advance(1_000);
     let summary = engine
         .run(
             TurnInput::new(scenario.org, scenario.conversation, first),
@@ -506,39 +573,184 @@ async fn window_grouping_joins_two_separates_after_cap() {
         .await
         .expect("turn runs");
     assert_eq!(summary.state, TurnState::Completed);
-    let second_id: MessageId = second_one
-        .lock()
-        .unwrap_or_else(|v| v.into_inner())
-        .as_ref()
-        .expect("a segunda mensagem chegou")
-        .parse()
-        .expect("id da segunda mensagem");
     assert_eq!(
         summary.messages,
-        vec![first, second_id],
-        "both window messages entered the same turn"
+        vec![first],
+        "the turn answers only what had arrived when it opened"
     );
-    assert_eq!(fake.received().len(), 1, "one turn, one call to the model");
 
-    let requests = pause.requests();
-    assert_eq!(requests, vec![Duration::from_millis(2_000)]);
+    let late: MessageId = written
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .expect("the message arrived while the turn was running");
 
-    scenario.advance(9_000);
-    let third = scenario.say("e o prazo?");
     let summary = engine
         .run(
-            TurnInput::new(scenario.org, scenario.conversation, third),
+            TurnInput::new(scenario.org, scenario.conversation, late),
             &mut NoopObserver,
         )
         .await
-        .expect("segundo turno roda");
-    assert_eq!(summary.state, TurnState::Completed);
-    assert_eq!(summary.messages, vec![third], "new turn, one message");
-    assert_eq!(fake.received().len(), 2);
+        .expect("the next turn runs");
+    assert_eq!(summary.state, TurnState::Completed, "{:?}", summary.error);
+    assert_eq!(
+        summary.messages,
+        vec![late],
+        "the next turn answers the message that arrived while the first one was running"
+    );
+    assert_eq!(
+        fake.received().len(),
+        3,
+        "two calls in the first turn (one tool round) and one in the second"
+    );
+    let output = scenario
+        .store
+        .outbox()
+        .list_pending(scenario.org, 10)
+        .expect("lists the output");
+    assert_eq!(output.len(), 2, "nothing is left unanswered");
+}
 
-    let messages = scenario.messages();
-    assert_eq!(messages.len(), 5);
-    assert_eq!(scenario.turns().len(), 2);
+#[tokio::test]
+async fn message_stored_before_the_turn_recorded_its_group_is_answered_by_the_next_turn() {
+    let scenario = Scenario::new("antes-do-registro");
+    let written: Arc<Mutex<Option<MessageId>>> = Arc::default();
+    let (engine, fake) = note_tool_engine(
+        &scenario,
+        "and the deadline?",
+        -1,
+        Arc::clone(&written),
+        vec![response("primeira"), response("segunda")],
+    );
+
+    let first = scenario.say("oi");
+    scenario.advance(5_000);
+    let summary = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, first),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("turn runs");
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.messages, vec![first]);
+
+    let late: MessageId = written
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .expect("the message was stored while the turn ran");
+    let turn = scenario.turns().remove(0);
+    let stored = scenario.messages();
+    let arrived = stored
+        .iter()
+        .find(|message| message.id == late)
+        .expect("the late message is stored");
+    assert!(
+        arrived.created_at < turn.started_at,
+        "the clock says the message arrived before the turn started"
+    );
+
+    let summary = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, late),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("the next turn runs");
+    assert_eq!(summary.state, TurnState::Completed, "{:?}", summary.error);
+    assert_eq!(
+        summary.messages,
+        vec![late],
+        "the turn that did not answer the message does not hide it"
+    );
+    assert_eq!(fake.received().len(), 3);
+    let output = scenario
+        .store
+        .outbox()
+        .list_pending(scenario.org, 10)
+        .expect("lists the output");
+    assert_eq!(output.len(), 2, "nothing is left unanswered");
+}
+
+#[tokio::test]
+async fn group_message_sharing_the_turn_millisecond_is_not_answered_again() {
+    let scenario = Scenario::new("mesmo-milissegundo");
+    let (engine, fake) = scenario.engine(vec![response("juntas")]);
+
+    let first = scenario.say("oi");
+    let second = scenario.say("I wanted a quote");
+    let summary = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, first),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("turn runs");
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.messages, vec![first, second]);
+
+    let turn = scenario.turns().remove(0);
+    let stored = scenario.messages();
+    assert_eq!(stored[0].created_at, turn.started_at);
+    assert_eq!(stored[1].created_at, turn.started_at);
+
+    let again = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, second),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("the redelivered turn runs");
+    assert_eq!(again.state, TurnState::Skipped);
+    assert!(
+        again.error.unwrap_or_default().contains("already answered"),
+        "the grouped message was answered by the reply of the turn"
+    );
+    assert_eq!(fake.received().len(), 1, "the model is not called again");
+    let output = scenario
+        .store
+        .outbox()
+        .list_pending(scenario.org, 10)
+        .expect("lists the output");
+    assert_eq!(output.len(), 1, "one reply, no duplicate");
+}
+
+#[tokio::test]
+async fn redelivered_trigger_after_the_reply_is_skipped() {
+    let scenario = Scenario::new("reentrega");
+    let (engine, fake) = scenario.engine(vec![response("oi")]);
+
+    let trigger = scenario.say("oi");
+    let summary = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, trigger),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("turn runs");
+    assert_eq!(summary.state, TurnState::Completed);
+    let turn = scenario.turns().remove(0);
+    let stored = scenario.messages();
+    assert_eq!(stored[0].created_at, turn.started_at);
+
+    let again = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, trigger),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("the redelivered turn runs");
+    assert_eq!(again.state, TurnState::Skipped);
+    assert!(
+        again.error.unwrap_or_default().contains("already answered"),
+        "the trigger is still answered by the reply"
+    );
+    assert_eq!(fake.received().len(), 1, "the model is not called again");
+    let output = scenario
+        .store
+        .outbox()
+        .list_pending(scenario.org, 10)
+        .expect("lists the output");
+    assert_eq!(output.len(), 1, "one reply, no duplicate");
 }
 
 struct ToolTest {
@@ -646,7 +858,7 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
         }),
         LlmEvent::End(FinishReason::ToolCalls),
     ]);
-    let (engine, fake) = scenario.engine(vec![two_calls, response("pronto")], scenario.pause());
+    let (engine, fake) = scenario.engine(vec![two_calls, response("pronto")]);
     let engine = engine.with_tools(Arc::new(TwoRecords));
 
     let trigger = scenario.say("how much does the disinfestation cost?");
@@ -696,14 +908,11 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
 #[tokio::test]
 async fn cancellation_ends_turn_concludes_entry() {
     let scenario = Scenario::new("cancelamento");
-    let (engine, _fake) = scenario.engine(
-        vec![Script::Pending {
-            events: vec![LlmEvent::Text("parcial ".to_owned())],
-            after: Duration::from_secs(30),
-            error: LlmError::TimedOut { seconds: 30 },
-        }],
-        scenario.pause(),
-    );
+    let (engine, _fake) = scenario.engine(vec![Script::Pending {
+        events: vec![LlmEvent::Text("parcial ".to_owned())],
+        after: Duration::from_secs(30),
+        error: LlmError::TimedOut { seconds: 30 },
+    }]);
     let shared = Cancellation::new();
     let flow = scenario.flow(Arc::new(engine.with_cancellation(shared.clone())));
 
@@ -759,13 +968,10 @@ async fn cancellation_ends_turn_concludes_entry() {
 #[tokio::test]
 async fn error_provider_records_turn_not_leaves_item_stuck() {
     let scenario = Scenario::new("erro-provedor");
-    let (engine, _fake) = scenario.engine(
-        vec![Script::Failure(LlmError::Unavailable {
-            attempts: 3,
-            last_error: "503".to_owned(),
-        })],
-        scenario.pause(),
-    );
+    let (engine, _fake) = scenario.engine(vec![Script::Failure(LlmError::Unavailable {
+        attempts: 3,
+        last_error: "503".to_owned(),
+    })]);
     let flow = scenario.flow(Arc::new(engine));
 
     let incoming = flow
@@ -828,7 +1034,7 @@ async fn error_provider_records_turn_not_leaves_item_stuck() {
 #[tokio::test]
 async fn without_slot_leaves_entry_pending_for_new_attempt() {
     let scenario = Scenario::new("without-slot");
-    let (engine, fake) = scenario.engine(vec![response("should not be called")], scenario.pause());
+    let (engine, fake) = scenario.engine(vec![response("should not be called")]);
     let _ = &engine;
     let provider: Arc<dyn LlmProvider> = fake.clone();
     let limiter = Arc::new(Limiter::new(
@@ -861,8 +1067,7 @@ async fn without_slot_leaves_entry_pending_for_new_attempt() {
             ..TurnOptions::default()
         },
         MetricsTurn::own(),
-    )
-    .with_pause(scenario.pause());
+    );
     let flow = scenario.flow(Arc::new(engine));
 
     flow.receive_message(
@@ -939,8 +1144,7 @@ fn engine_with_limiter(
             ..TurnOptions::default()
         },
         MetricsTurn::own(),
-    )
-    .with_pause(scenario.pause());
+    );
     (engine, fake)
 }
 
@@ -1116,13 +1320,10 @@ async fn missing_slot_provider_enters_ladder_not_calls_model() {
 #[tokio::test]
 async fn provider_refusal_key_not_spends_ladder() {
     let scenario = Scenario::new("recusa-401");
-    let (engine, fake) = scenario.engine(
-        vec![Script::Failure(LlmError::Rejected {
-            status: 401,
-            message: "chave recusada".to_owned(),
-        })],
-        scenario.pause(),
-    );
+    let (engine, fake) = scenario.engine(vec![Script::Failure(LlmError::Rejected {
+        status: 401,
+        message: "chave recusada".to_owned(),
+    })]);
     let engine = Arc::new(engine);
     let flow = scenario.flow_with(
         Arc::clone(&engine),
@@ -1202,7 +1403,7 @@ impl OutputTransport for TransportTest {
 #[tokio::test]
 async fn flow_complete_inbox_until_outbox_delivers_reply() {
     let scenario = Scenario::new("fluxo-completo");
-    let (engine, fake) = scenario.engine(vec![response("claro, posso ajudar")], scenario.pause());
+    let (engine, fake) = scenario.engine(vec![response("claro, posso ajudar")]);
     let flow = scenario.flow(Arc::new(engine));
 
     let delivers = || ReceivedMessage {
@@ -1336,14 +1537,11 @@ async fn leave_pass(ms: u64) {
 #[tokio::test]
 async fn failure_model_repeats_with_wait_growing_answers_third() {
     let scenario = Scenario::new("falha-repete");
-    let (engine, fake) = scenario.engine(
-        vec![
-            failure_provider(),
-            failure_provider(),
-            response("good morning, how can I help"),
-        ],
-        scenario.pause(),
-    );
+    let (engine, fake) = scenario.engine(vec![
+        failure_provider(),
+        failure_provider(),
+        response("good morning, how can I help"),
+    ]);
     let engine = Arc::new(engine);
     let flow = scenario.flow_with(
         Arc::clone(&engine),
@@ -1436,10 +1634,11 @@ async fn failure_model_repeats_with_wait_growing_answers_third() {
 #[tokio::test]
 async fn failure_model_always_exhausts_three_attempts_concludes_without_reply() {
     let scenario = Scenario::new("falha-esgota");
-    let (engine, fake) = scenario.engine(
-        vec![failure_provider(), failure_provider(), failure_provider()],
-        scenario.pause(),
-    );
+    let (engine, fake) = scenario.engine(vec![
+        failure_provider(),
+        failure_provider(),
+        failure_provider(),
+    ]);
     let engine = Arc::new(engine);
     let flow = scenario.flow_with(
         Arc::clone(&engine),
@@ -1500,7 +1699,7 @@ async fn failure_model_always_exhausts_three_attempts_concludes_without_reply() 
 #[tokio::test]
 async fn with_limit_attempt_first_failure_definitive() {
     let scenario = Scenario::new("fail-one");
-    let (engine, fake) = scenario.engine(vec![failure_provider()], scenario.pause());
+    let (engine, fake) = scenario.engine(vec![failure_provider()]);
     let engine = Arc::new(engine);
     let flow = scenario.flow_with(
         Arc::clone(&engine),
@@ -1528,7 +1727,6 @@ async fn time_maximum_turn_counts_as_failure_model_enters_ladder() {
     };
     let (engine, fake) = scenario.engine_with(
         vec![pendurado, response("consegui responder")],
-        scenario.pause(),
         options_turn,
     );
     let engine = Arc::new(engine);
@@ -1569,10 +1767,7 @@ async fn time_maximum_turn_counts_as_failure_model_enters_ladder() {
 #[tokio::test]
 async fn repeat_after_reply_recorded_not_calls_model() {
     let scenario = Scenario::new("ja-respondida");
-    let (engine, fake) = scenario.engine(
-        vec![failure_provider(), response("should not be used")],
-        scenario.pause(),
-    );
+    let (engine, fake) = scenario.engine(vec![failure_provider(), response("should not be used")]);
     let engine = Arc::new(engine);
     let flow = scenario.flow_with(
         Arc::clone(&engine),
@@ -1629,10 +1824,7 @@ async fn repeat_after_reply_recorded_not_calls_model() {
 #[tokio::test]
 async fn item_deferred_return_together_with_message_new_not_before_instant() {
     let scenario = Scenario::new("deferred-with-new");
-    let (engine, fake) = scenario.engine(
-        vec![failure_provider(), response("respondi as duas")],
-        scenario.pause(),
-    );
+    let (engine, fake) = scenario.engine(vec![failure_provider(), response("respondi as duas")]);
     let flow = scenario.flow_with(
         Arc::new(engine),
         FlowOptions::default().with_failure_model(3, Duration::from_millis(5_000)),

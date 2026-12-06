@@ -38,6 +38,18 @@ change; it is always marked **Breaking** in the notes.
   (`data/models`) are English; and the agent prompt delimiters are `<turn_context>`, `<knowledge_base>`
   and `<found_products>`.
 
+### Changed
+
+- **The turn starts on arrival, without the grouping wait.** The engine no longer pauses before answering a customer
+  message. It groups every inbound message that is already stored without a reply into a single reply, and a message
+  that arrives while a turn is running is answered by the next turn. The Jev gate **G2** (wait more or process now) is
+  removed end to end: the gate and its options, the per-agent and global toggle, the Console card, the labelled set
+  `tests/jev/g2.jsonl` and the metrics `poph_turns_wait_grouping_ms`, `poph_turns_windows_stretched_total` and
+  `poph_turns_windows_direct_total`. A `g2` key left in a stored gate configuration is ignored without error.
+  Migration `0030_turn_messages` adds `turns.messages_json`, the ids of the customer messages each turn answered,
+  so the next turn answers a message that arrived while the previous one was running and never answers a grouped
+  message twice.
+
 ### Added
 
 - Per-organization HTTP tools declared in the server configuration and enabled in structured agent instructions.

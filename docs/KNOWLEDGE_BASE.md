@@ -116,7 +116,7 @@ tests.
 
 ## 2. The turn path
 
-1. The message comes in, the grouping window closes and the turn opens (HR-13).
+1. The message comes in and the turn opens (HR-13); the grouped messages are the customer messages still without a reply.
 2. **The search starts before the first model call**, in parallel with assembling the rest of the prompt. The
    join point is the same where Jev (HR-28) comes in: both results are awaited together before the LLM call.
 3. The result goes into the **volatile block**, after `<turn_context>` and **never** inside the stable

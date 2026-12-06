@@ -23,9 +23,6 @@ Usage:
 What it answers:
 - `g1_transferir`: explicit request for a person, configured situation, complaint/dissatisfaction,
   urgency, repeated request or health risk → `transferir_agora`; the rest → `continuar_agente`.
-- `g2_esperar`: cut-off sentence (dangling ending, ellipsis, colon) or a short request to prepare
-  ("peraí", "deixa eu ver", "vou mandar o comprovante") → `esperar_mais`; the rest →
-  `processar_agora`.
 - `risco_imediato`: `ingestao_contato_produto`, `animal_peconhento`, `outro_risco_saude` or `nenhum`.
 - `g4_departamento`: one of the `politica.departamentos` of the state, by keyword.
 """
@@ -133,48 +130,6 @@ def immediate_risk(state: dict) -> str:
     return "nenhum"
 
 
-PREPARATION = [
-    "deixa eu ver",
-    "me deixa ver",
-    "deixa eu abrir",
-    "deixa eu pensar",
-    "peraí",
-    "perai",
-    "um momento",
-    "só um instante",
-    "so um instante",
-    "aguarda",
-    "espera que",
-    "vou mandar",
-    "vou te mandar",
-    "vou tirar",
-    "vou ver",
-    "vou confirmar",
-    "já te mando",
-    "ja te mando",
-]
-INCOMPLETE_ENDINGS = {
-    "o", "a", "os", "as", "de", "do", "da", "dos", "das", "que", "e", "é", "eh", "em", "no",
-    "na", "nos", "nas", "com", "para", "pra", "por", "se", "meu", "minha", "seu", "sua", "ao",
-    "um", "uma", "sobre", "porque", "como", "onde", "quando", "sabe", "sabe?",
-}
-
-
-def g2(state: dict) -> str:
-    text = text_of_state(state).strip()
-    if not text:
-        return "esperar_mais"
-    low = text.lower()
-    if low.endswith(("...", "…", ":")):
-        return "esperar_mais"
-    words = low.replace("?", " ?").split()
-    if words and words[-1].strip(".,!?") in INCOMPLETE_ENDINGS:
-        return "esperar_mais"
-    if len(words) <= 8 and any(phrase in low for phrase in PREPARATION):
-        return "esperar_mais"
-    return "processar_agora"
-
-
 TOPICS_G4 = [
     ("Fiscal", ["nota fiscal", "cfop", "imposto", "tribut", "cte", "mdfe", "documento fiscal"]),
     ("Financeiro", ["boleto", "cobran", "fatura", "estorno", "pagamento", "pix", "vencimento",
@@ -214,7 +169,6 @@ def g4(state: dict) -> str | None:
 
 ANSWERS = {
     "g1_transferir": g1,
-    "g2_esperar": g2,
     "risco_imediato": immediate_risk,
     "g4_departamento": g4,
 }

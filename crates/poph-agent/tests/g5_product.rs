@@ -13,9 +13,7 @@ use poph_agent::metrics::{MetricsMemory, MetricsTurn};
 use poph_agent::products::{
     FoundProduct, FutureProducts, ProductParameters, ProductSearcher, SearchProduct,
 };
-use poph_agent::turn::{
-    FuturePause, NoopObserver, Pause, TurnEngine, TurnInput, TurnOptions, TurnSummary,
-};
+use poph_agent::turn::{NoopObserver, TurnEngine, TurnInput, TurnOptions, TurnSummary};
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, Script, ToolCall, Usage};
 use poph_jev::{
     BatchResponse, Decision, DecisionOrigin, FakeJev, G3_NOTHING, G5_NONE, GateEvaluator,
@@ -32,14 +30,6 @@ const NAME_CHEAP: &str = "Cockroach disinfestation";
 const PRICE_CHEAP: &str = "R$ 180,00";
 const NAME_TERMITES: &str = "Termite treatment";
 const PRICE_TERMITES: &str = "R$ 350,00";
-
-struct NoWait;
-
-impl Pause for NoWait {
-    fn wait(&self, _duration: Duration) -> FuturePause {
-        Box::pin(async {})
-    }
-}
 
 struct SearchSimple {
     passages: Vec<RecoveredPassage>,
@@ -276,7 +266,6 @@ impl Scenario {
             TurnOptions::default(),
             self.metrics.clone(),
         )
-        .with_pause(Arc::new(NoWait))
         .with_search(Arc::clone(&self.lookup))
         .with_products(Arc::clone(&self.catalog));
         let registration =
@@ -771,7 +760,7 @@ fn adjustment_only_enables_gate_request() {
         ..JevGates::default()
     });
     assert!(effective.g5);
-    assert!(!effective.g1 && !effective.g2 && !effective.g3 && !effective.g4);
+    assert!(!effective.g1 && !effective.g3 && !effective.g4);
 }
 
 #[tokio::test]

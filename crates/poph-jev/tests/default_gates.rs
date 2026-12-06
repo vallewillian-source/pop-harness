@@ -51,7 +51,17 @@ fn other_gate_override_keeps_defaults() {
         only_g1.g3 && only_g1.g5 && only_g1.g8,
         "G3, G5 and G8 stay at the default"
     );
-    assert!(!only_g1.g2 && !only_g1.g4 && !only_g1.g6 && !only_g1.g7);
+    assert!(!only_g1.g4 && !only_g1.g6 && !only_g1.g7);
+}
+
+#[test]
+fn stored_g2_override_is_ignored_without_error() {
+    assert!(GateOverrides::from_json(r#"{"g2": true}"#).is_none());
+    assert!(GateOverrides::from_json(r#"{"gates": {"g2": false}}"#).is_none());
+    assert_eq!(
+        effective_gates(r#"{"g1": true, "gates": {"g2": true}}"#),
+        effective_gates(r#"{"g1": true}"#)
+    );
 }
 
 #[test]

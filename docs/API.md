@@ -888,7 +888,7 @@ order is that of the turn:
 - **Isolation:** a token from another org receives `403` on every route; a conversation of another agent receives
   `404`.
 - The server does not hold the stream behind a proxy: the response carries `x-accel-buffering: no` and
-  `cache-control: no-cache`, and a `ping` every 10 s keeps the connection alive in the grouping window.
+  `cache-control: no-cache`, and a `ping` every 10 s keeps the connection alive before the first turn event.
 
 ## State of the proof (what each test guarantees)
 

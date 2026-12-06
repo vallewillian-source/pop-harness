@@ -2,9 +2,6 @@ export const modelJev = {
     gateG1Title: "G1 · Transferir para humano agora?",
     gateG1Description:
         "Decide se a conversa vai para atendente humano. Inclui a orientação de risco à saúde, que depende da política da empresa.",
-    gateG2Title: "G2 · Esperar mais mensagens ou responder agora?",
-    gateG2Description:
-        "Ajusta a espera antes de responder quando o cliente manda mensagens em sequência.",
     gateG3Title: "G3 · Precisa de base, de produto ou de nada?",
     gateG3Description:
         "Em saudação e agradecimento, dispensa a consulta à base e ao catálogo.",

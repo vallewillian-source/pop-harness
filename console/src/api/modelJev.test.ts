@@ -33,7 +33,7 @@ describe("gate reading (same precedence as the engine)", () => {
     it("a value nested in gates beats the root one; absent = inherit", () => {
         const values = agentJev({ g1: false, gates: { g1: true } });
         expect(values.gates.g1).toBe("enabled");
-        expect(values.gates.g2).toBe("inherit");
+        expect(values.gates.g3).toBe("inherit");
     });
 
     it("a value only in the root counts, and a non-boolean is ignored", () => {
@@ -59,7 +59,7 @@ describe("jevChange: preserves what the screen does not edit", () => {
     it("turning a gate on touches no other key", () => {
         const base = valuesOf(FULL_JEV);
         const draft = structuredClone(base);
-        draft.gates.g2 = "enabled";
+        draft.gates.g4 = "enabled";
 
         const text = jevChange(FULL_JEV, base, draft)!;
         const updated = JSON.parse(text);
@@ -70,7 +70,7 @@ describe("jevChange: preserves what the screen does not edit", () => {
         expect(updated["g7_action"]).toBe("responder_padrao");
         expect(updated["g7_response"]).toBe("I cannot help with that.");
         expect(updated["unknown_key"]).toEqual({ nested: [1, 2, 3] });
-        expect(updated.gates).toEqual({ g6: true, "gates_key": "stays", g2: true });
+        expect(updated.gates).toEqual({ g6: true, "gates_key": "stays", g4: true });
         expect(updated.active).toBe(true);
     });
 
@@ -118,13 +118,13 @@ describe("jevChange: preserves what the screen does not edit", () => {
     it("uses the current (re-read) jev, not what the screen had: another change from whoever saved first stays", () => {
         const base = valuesOf({ gates: { g6: true } });
         const draft = structuredClone(base);
-        draft.gates.g2 = "enabled";
+        draft.gates.g4 = "enabled";
         const current = { gates: { g6: true }, "farewell": "New goodbye", g7: true };
 
         const updated = JSON.parse(jevChange(current, base, draft)!);
         expect(updated["farewell"]).toBe("New goodbye");
         expect(updated.g7).toBe(true);
-        expect(updated.gates).toEqual({ g6: true, g2: true });
+        expect(updated.gates).toEqual({ g6: true, g4: true });
     });
 
     it("does not break when gates in the current jev is not an object", () => {

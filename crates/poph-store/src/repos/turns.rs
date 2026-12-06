@@ -1,4 +1,4 @@
-use poph_types::{AgentId, AuditId, ConversationId, OrgId, TurnId};
+use poph_types::{AgentId, AuditId, ConversationId, MessageId, OrgId, TurnId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
@@ -22,9 +22,25 @@ impl Turns<'_> {
         conversation: ConversationId,
         agent: Option<AgentId>,
     ) -> TransitionOutcome<Turn> {
+        self.start_with_messages(org, conversation, agent, &[])
+    }
+
+    pub fn start_with_messages(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+        agent: Option<AgentId>,
+        messages: &[MessageId],
+    ) -> TransitionOutcome<Turn> {
         let id = TurnId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
+        let messages_json = serde_json::to_string(messages).map_err(|error| {
+            StoreError::Domain(poph_types::DomainError::Validation {
+                field: "messages_json",
+                reason: error.to_string(),
+            })
+        })?;
         self.0.write(move |conn| {
             if let Some(agent) = agent {
                 belongs(conn, "agents", "agent", &text_org, &agent.to_string())?;
@@ -32,14 +48,15 @@ impl Turns<'_> {
             conn.execute(
                 "INSERT INTO turns
                     (id, org_id, conversation_id, agent_id, state, jev_json, retrieved_json,
-                     tools_json, timings_json, input_tokens, output_tokens, cost_micros, error,
-                     started_at, finished_at)
-                 VALUES (?1, ?2, ?3, ?4, 'running', '{}', '[]', '[]', '{}', 0, 0, 0, NULL, ?5, NULL)",
+                     tools_json, timings_json, messages_json, input_tokens, output_tokens,
+                     cost_micros, error, started_at, finished_at)
+                 VALUES (?1, ?2, ?3, ?4, 'running', '{}', '[]', '[]', '{}', ?5, 0, 0, 0, NULL, ?6, NULL)",
                 params![
                     id.to_string(),
                     text_org,
                     conversation.to_string(),
                     agent.map(|agent| agent.to_string()),
+                    messages_json,
                     now
                 ],
             )
@@ -47,6 +64,23 @@ impl Turns<'_> {
             Ok(())
         })?;
         self.get(org, id)
+    }
+
+    pub fn answered(&self, org: OrgId, id: TurnId) -> TransitionOutcome<Vec<MessageId>> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let stored = self.0.read(move |conn| {
+            conn.query_row(
+                "SELECT messages_json FROM turns WHERE org_id = ?1 AND id = ?2",
+                params![text_org, text_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })?;
+        Ok(stored
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default())
     }
 
     pub fn finalise(
