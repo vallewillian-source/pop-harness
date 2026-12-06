@@ -11,6 +11,7 @@ read [`AGENTS.md`](AGENTS.md). To contribute, read [`CONTRIBUTING.md`](CONTRIBUT
 | Rust | `1.100.0` | pinned in `rust-toolchain.toml`; `rustup` installs it on its own. Targets `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`, plus `clippy` and `rustfmt` |
 | C compiler | `gcc` or `clang` | the bundled SQLite (`rusqlite`, `bundled`) and TLS (`aws-lc-sys`) compile C code |
 | `cargo-deny`, `cargo-audit`, `cargo-nextest` | recent | `cargo install cargo-deny cargo-audit cargo-nextest --locked`; the first two are used by `scripts/ci.sh`, the last one by `scripts/ci-fast.sh` |
+| Python | 3.13 or newer | the gate scripts and their tests; they use `Path.read_text(newline=)`, which arrived in 3.13, and the weekly `CI Full` workflow installs that version |
 | Node and pnpm | Node 22.18 or newer | only for the Console |
 
 ## Local files
@@ -101,7 +102,7 @@ cargo nextest run --workspace --locked    # the Rust suite, the way CI runs it
 scope, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo nextest run` (no separate build), the doc
 tests, the public-name guard on the lines the change adds, and the Console type check, tests and API client
 check only when `console/**` or the API routes changed. It ends with `CI-FAST: OK` or the failed steps. CI
-splits the test run into four shards plus one job for the slowest test, and runs the Console in its own job;
+splits the test run into six shards plus one job for the slowest test, and runs the Console in its own job;
 the local mirror runs everything in one pass.
 
 `scripts/ci.sh` runs the full suite: cache pruning, the Console bundle, the API client check, Console tests,
@@ -189,8 +190,9 @@ that fails is undone, so a refused rename leaves the tree as it was. Exit code 4
 name, 5 means a language tool is missing. After the renames of a module, `bash scripts/check-names.sh <paths>` has
 to print nothing; `--update-pending` runs in the commit that closes the wave, not in the module pull request.
 
-The language tools are not part of the CI: `scripts/tests/test-rename.py` (about a second, `python3` only)
-stubs the tool and proves the map parsing, the refusals, the edit applier and the leftover decision.
+The renamer test is `scripts/tests/test-rename.py` (about a second, `python3` only): it stubs the tool
+and proves the map parsing, the refusals, the edit applier and the leftover decision. It runs in the
+weekly `CI Full` workflow with the other gate tests, and in `scripts/ci.sh`.
 
 ### Measurement and acceptance scripts
 

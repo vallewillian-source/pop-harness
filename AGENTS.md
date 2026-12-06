@@ -202,7 +202,7 @@ component tests and the API client check. It ends with one line: `CI-FAST: OK` o
 `cargo nextest` is what makes the suite fit the budget: the test bodies are the expensive part and nextest
 runs the test binaries side by side instead of one binary at a time. `.config/nextest.toml` pins four test
 threads, the same parallelism a four-core runner gives, so a workstation sees the same timing as CI; CI
-splits the same run into four shards (`--partition count:N/4`), with the org-isolation sweep over every
+splits the same run into six shards (`--partition count:N/6`), with the org-isolation sweep over every
 published operation in a job of its own because it alone takes more than two minutes; every job must pass.
 
 Before a release and once a week, the full suite:

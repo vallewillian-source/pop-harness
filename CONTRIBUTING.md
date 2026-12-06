@@ -58,7 +58,7 @@ It is the same job GitHub runs on the pull request, in the same order: `cargo fm
 with `-D warnings`, the Rust tests through `cargo nextest` (with no separate build step), the doc tests, a
 guard that fails when the change adds a private product name, and, only when `console/**` or the API routes
 changed, the Console type check, component tests and API client check. It ends with one line, `CI-FAST: OK`
-or the steps that failed. CI splits the same test run into four shards plus one job for the slowest test;
+or the steps that failed. CI splits the same test run into six shards plus one job for the slowest test;
 the local mirror runs it in one pass.
 
 Before a release, and in the weekly workflow, run the full suite instead; it adds the Console bundle, the
