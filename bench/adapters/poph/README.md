@@ -103,6 +103,29 @@ Run the adapter tests:
 python3 -m unittest discover -s bench/adapters/poph -v
 ```
 
+## Interactive session
+
+The simulated customer of the benchmark is interactive: `bench/customer/customer.py` writes its next message only after it received the agent's answer, so the list of client messages cannot be written before the run. The module exposes the conversation turn by turn for that driver:
+
+```python
+import run_case
+
+handle = run_case.open_conversation(case, out_dir, run=1)
+message = case.first_message
+while message is not None:
+    reply = run_case.send_message(handle, message)
+    message = customer.next_message()
+turns, conversation = run_case.close_conversation(handle)
+run_case.shutdown()
+```
+
+- `open_conversation(case, out_dir, run)` starts the instance when it is not running (provision, the G3 model once, mock API, relay, server and token), opens one adapter conversation and returns a handle. It stops nothing.
+- `send_message(handle, message)` sends **one** client message on that conversation, waits for the turn, records the client `wall_ms` of that turn and returns the reply text the turn state carries.
+- `close_conversation(handle)` writes `client_timings.json` and the BENCH-02 exports and returns `(turns, conversation)`, so the driver can hand the transcript to the judge without reading the files again.
+- The instance and its services stay up after `close_conversation`, for the next conversation; `shutdown()` stops them, and so does process exit.
+
+`case` may be the case id, the object of `bench/cases/cases.jsonl` or the `Case` of `bench/customer/customer.py`. The case `max_turns` bounds the session, and a message after the ceiling is refused. The command line `--messages` is the batch form of the same path: it opens the session, sends every message and closes it.
+
 ## What the command does
 
 1. Writes `bootstrap.toml` and `runtime.toml` under the data directory from
@@ -124,14 +147,15 @@ python3 -m unittest discover -s bench/adapters/poph -v
    `POPH_HTTP_TOOL_BENCH`, `POPH_LLM_URL_BASE` and, when present,
    `TYPESAFE_API_KEY` in its environment. Without `TYPESAFE_API_KEY` the
    command prints a warning and the records carry the missing-key marker.
-7. For every case, calls
+7. For every case, opens one session: calls
    `POST /admin/v1/orgs/{org}/agents/{agent}/adapter-conversations` with the
    channel `email` and a unique external reference `<case_id>:<run>:<nonce>`.
 8. Sends the client messages one at a time to
    `POST /admin/v1/orgs/{org}/adapter-conversations/{id}/turns` on that same
    conversation, polling `GET .../turns/{turn_id}` until each turn succeeds or
    fails. The next message leaves only after the previous turn finished,
-   because the conversation accepts one turn at a time.
+   because the conversation accepts one turn at a time; on the interactive path
+   the customer writes the next message after it read the answer.
 9. Writes `client_timings.json` with the clock of every turn, stops the
    services it started and exports the conversation.
 
@@ -342,7 +366,7 @@ so a broken run fails at export time instead of entering the comparison.
 | `poph-bench.toml` | instance template, fixed endpoint, no key value |
 | `tools.toml` | the six HTTP tools and their contract schemas |
 | `agent-instructions.json` | agent prompt with the six tools enabled |
-| `run_case.py` | provisions the instance, runs the cases, exports the records |
+| `run_case.py` | provisions the instance, opens the session, exports the records |
 | `export_turns.py` | reads one conversation from `harness.db`, writes the JSONL |
 | `chat_relay.py` | adds the provider session header during a run |
 | `test_*.py` | standard-library `unittest` coverage for the adapter |

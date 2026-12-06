@@ -194,54 +194,6 @@ class CaseOutputDirTest(unittest.TestCase):
         )
 
 
-class RecordingSend:
-    def __init__(self):
-        self.calls = []
-
-    def __call__(self, port, org_id, conversation, text, idempotency_key, token):
-        self.calls.append(
-            {
-                "port": port,
-                "org": org_id,
-                "conversation": conversation,
-                "text": text,
-                "key": idempotency_key,
-                "token": token,
-            }
-        )
-        return f"turn-{len(self.calls)}", 100 * len(self.calls)
-
-
-class ConverseTest(unittest.TestCase):
-    def test_sends_every_message_to_the_same_conversation(self):
-        send = RecordingSend()
-        timings = run_case.converse(
-            18790,
-            "org-1",
-            "conversation-1",
-            ["First question?", "Second question?"],
-            42,
-            "token-1",
-            send=send,
-        )
-        self.assertEqual(
-            [call["text"] for call in send.calls],
-            ["First question?", "Second question?"],
-        )
-        self.assertEqual(
-            {call["conversation"] for call in send.calls}, {"conversation-1"}
-        )
-        self.assertEqual({call["port"] for call in send.calls}, {18790})
-        self.assertNotEqual(send.calls[0]["key"], send.calls[1]["key"])
-        self.assertEqual(
-            timings,
-            [
-                {"turn": 1, "turn_id": "turn-1", "wall_ms": 100},
-                {"turn": 2, "turn_id": "turn-2", "wall_ms": 200},
-            ],
-        )
-
-
 class FakeRequest:
     def __init__(self, responses):
         self.responses = list(responses)
@@ -253,17 +205,17 @@ class FakeRequest:
 
 
 class SendTurnTest(unittest.TestCase):
-    def test_times_the_turn_on_the_client_clock(self):
+    def test_times_the_turn_on_the_client_clock_and_returns_the_reply(self):
         request = FakeRequest(
             [
                 (202, {"turn_id": "t1"}),
                 (200, {"status": "queued"}),
-                (200, {"status": "succeeded"}),
+                (200, {"status": "succeeded", "reply_text": "First answer."}),
             ]
         )
         ticks = iter([0.0, 0.8, 1.9, 2.5])
         paused = []
-        turn_id, wall_ms = run_case.send_turn(
+        turn_id, wall_ms, reply = run_case.send_turn(
             18790,
             "org-1",
             "conversation-1",
@@ -276,6 +228,7 @@ class SendTurnTest(unittest.TestCase):
         )
         self.assertEqual(turn_id, "t1")
         self.assertEqual(wall_ms, 2500)
+        self.assertEqual(reply, "First answer.")
         self.assertEqual(paused, [1])
         self.assertEqual(request.calls[0]["method"], "POST")
         self.assertTrue(request.calls[0]["url"].endswith("/conversation-1/turns"))
@@ -321,6 +274,265 @@ class SendTurnTest(unittest.TestCase):
                 sleep=lambda seconds: None,
                 clock=lambda: 0.0,
             )
+
+
+class Writer:
+    def __init__(self, replies=None):
+        self.replies = list(replies or ["First answer.", "Second answer."])
+        self.calls = []
+
+    def __call__(self, port, org_id, conversation, text, idempotency_key, token):
+        self.calls.append(
+            {
+                "port": port,
+                "org": org_id,
+                "conversation": conversation,
+                "text": text,
+                "key": idempotency_key,
+                "token": token,
+            }
+        )
+        return f"t{len(self.calls)}", 100 * len(self.calls), self.replies.pop(0)
+
+
+def fake_runtime():
+    return {
+        "options": run_case.resolve_options({}),
+        "instance": {
+            "org_id": "org-1",
+            "agent_id": "agent-1",
+            "db": Path("/tmp/does-not-matter/harness.db"),
+        },
+        "port": 18790,
+        "token": "token-1",
+        "started": [],
+        "relay": None,
+        "jev_available": True,
+        "jev_reason": "",
+        "model_installed": False,
+        "call_log": Path("/tmp/does-not-matter/mock-calls.jsonl"),
+        "stopped": False,
+    }
+
+
+class SessionTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.out = Path(self.directory.name) / "out"
+        self.runtime = fake_runtime()
+        run_case._RUNTIME = self.runtime
+        self.send = Writer()
+        patcher = mock.patch.object(run_case, "send_turn", self.send)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.created = []
+        creator = mock.patch.object(
+            run_case, "create_conversation", self.record_conversation
+        )
+        creator.start()
+        self.addCleanup(creator.stop)
+        self.exported = []
+
+    def tearDown(self):
+        run_case._RUNTIME = None
+        self.directory.cleanup()
+
+    def record_conversation(self, port, org_id, agent_id, external_ref, token):
+        self.created.append(
+            {
+                "port": port,
+                "org": org_id,
+                "agent": agent_id,
+                "ref": external_ref,
+                "token": token,
+            }
+        )
+        return "conversation-1"
+
+    def open(self, case=None, run=1):
+        return run_case.open_conversation(
+            case or {"id": "faq-001", "first_message": "How long?", "max_turns": 12},
+            self.out,
+            run=run,
+        )
+
+    def test_opens_one_conversation_on_the_running_instance(self):
+        handle = self.open()
+        self.assertEqual(handle["case_id"], "faq-001")
+        self.assertEqual(handle["conversation_id"], "conversation-1")
+        self.assertEqual(handle["out_dir"], self.out)
+        self.assertFalse(handle["closed"])
+        self.assertEqual(handle["timings"], [])
+        self.assertEqual(len(self.created), 1)
+        self.assertEqual(self.created[0]["org"], "org-1")
+        self.assertEqual(self.created[0]["agent"], "agent-1")
+        self.assertTrue(self.created[0]["ref"].startswith("faq-001:1:"))
+
+    def test_sends_one_message_per_call_and_returns_the_reply(self):
+        handle = self.open()
+        first = run_case.send_message(handle, "First question?")
+        second = run_case.send_message(handle, "Second question?")
+        self.assertEqual(first, "First answer.")
+        self.assertEqual(second, "Second answer.")
+        self.assertEqual(
+            [call["text"] for call in self.send.calls],
+            ["First question?", "Second question?"],
+        )
+        self.assertEqual(
+            {call["conversation"] for call in self.send.calls}, {"conversation-1"}
+        )
+        self.assertNotEqual(self.send.calls[0]["key"], self.send.calls[1]["key"])
+        self.assertEqual(
+            handle["timings"],
+            [
+                {"turn": 1, "turn_id": "t1", "wall_ms": 100},
+                {"turn": 2, "turn_id": "t2", "wall_ms": 200},
+            ],
+        )
+
+    def test_refuses_a_message_after_the_case_ceiling(self):
+        handle = self.open(
+            {"id": "faq-001", "first_message": "How long?", "max_turns": 1}
+        )
+        run_case.send_message(handle, "First question?")
+        with self.assertRaises(run_case.RunError):
+            run_case.send_message(handle, "Second question?")
+
+    def test_refuses_a_blank_message(self):
+        handle = self.open()
+        with self.assertRaises(run_case.RunError):
+            run_case.send_message(handle, "   ")
+
+    def test_close_writes_the_client_clock_and_returns_the_records(self):
+        captured = {}
+
+        def exporter(db_path, out_dir, **options):
+            captured["db"] = Path(db_path)
+            captured["out"] = Path(out_dir)
+            captured["options"] = options
+            payload = json.loads(
+                Path(options["client_timings"]).read_text(encoding="utf-8")
+            )
+            captured["payload"] = payload
+            return ([{"turn": 1}], {"turns": 1})
+
+        with mock.patch.object(
+            run_case.export_turns, "export_conversation", exporter
+        ):
+            handle = self.open()
+            run_case.send_message(handle, "First question?")
+            turns, conversation = run_case.close_conversation(handle)
+        self.assertEqual(turns, [{"turn": 1}])
+        self.assertEqual(conversation, {"turns": 1})
+        self.assertTrue(handle["closed"])
+        self.assertEqual(captured["out"], self.out)
+        self.assertEqual(captured["options"]["conversation_id"], "conversation-1")
+        self.assertEqual(captured["options"]["jev_available"], True)
+        self.assertEqual(captured["payload"]["conversation_id"], "conversation-1")
+        self.assertEqual(
+            captured["payload"]["turns"],
+            [{"turn": 1, "turn_id": "t1", "wall_ms": 100}],
+        )
+
+    def test_close_leaves_the_instance_running(self):
+        with mock.patch.object(
+            run_case.export_turns, "export_conversation",
+            lambda *args, **options: ([], {}),
+        ):
+            handle = self.open()
+            run_case.send_message(handle, "First question?")
+            run_case.close_conversation(handle)
+        self.assertFalse(self.runtime["stopped"])
+        self.assertIs(run_case._RUNTIME, self.runtime)
+
+    def test_refuses_a_second_close(self):
+        with mock.patch.object(
+            run_case.export_turns, "export_conversation",
+            lambda *args, **options: ([], {}),
+        ):
+            handle = self.open()
+            run_case.send_message(handle, "First question?")
+            run_case.close_conversation(handle)
+        with self.assertRaises(run_case.RunError):
+            run_case.close_conversation(handle)
+
+    def test_refuses_a_message_after_close(self):
+        with mock.patch.object(
+            run_case.export_turns, "export_conversation",
+            lambda *args, **options: ([], {}),
+        ):
+            handle = self.open()
+            run_case.send_message(handle, "First question?")
+            run_case.close_conversation(handle)
+        with self.assertRaises(run_case.RunError):
+            run_case.send_message(handle, "Second question?")
+
+    def test_reuses_the_running_instance_for_a_second_conversation(self):
+        first = self.open()
+        with mock.patch.object(
+            run_case.export_turns, "export_conversation",
+            lambda *args, **options: ([], {}),
+        ):
+            run_case.close_conversation(first)
+        second = self.open(
+            {"id": "faq-002", "first_message": "Can I open it?", "max_turns": 12}, run=2
+        )
+        self.assertEqual(len(self.created), 2)
+        self.assertEqual(first["runtime"], second["runtime"])
+
+
+class CaseDataTest(unittest.TestCase):
+    def test_reads_the_case_file_entry(self):
+        data = run_case.case_data({"id": "faq-001", "first_message": "How long?", "max_turns": 12})
+        self.assertEqual(data["id"], "faq-001")
+        self.assertEqual(data["max_turns"], 12)
+
+    def test_reads_a_case_object_of_the_simulated_customer(self):
+        class Case:
+            case_id = "faq-001"
+            first_message = "How long?"
+            max_turns = None
+
+        data = run_case.case_data(Case())
+        self.assertEqual(data, {"id": "faq-001", "first_message": "How long?", "max_turns": None})
+
+    def test_reads_a_case_id(self):
+        data = run_case.case_data("faq-001")
+        self.assertEqual(data["id"], "faq-001")
+        self.assertTrue(data["first_message"])
+
+    def test_refuses_a_case_without_id(self):
+        with self.assertRaises(run_case.RunError):
+            run_case.case_data({"first_message": "How long?"})
+
+
+class RuntimeTest(unittest.TestCase):
+    def tearDown(self):
+        run_case._RUNTIME = None
+
+    def test_refuses_a_second_instance_with_other_options(self):
+        run_case._RUNTIME = fake_runtime()
+        with self.assertRaises(run_case.RunError):
+            run_case.runtime_for(run_case.resolve_options({"port": 19999}))
+
+    def test_unknown_option_is_refused(self):
+        with self.assertRaises(run_case.RunError):
+            run_case.resolve_options({"ports": 18790})
+
+    def test_shutdown_stops_the_services(self):
+        runtime = fake_runtime()
+        runtime["started"] = [object()]
+        runtime["relay"] = object()
+        run_case._RUNTIME = runtime
+        with mock.patch.object(run_case, "stop_process") as stop, mock.patch.object(
+            run_case.chat_relay, "stop"
+        ) as relay_stop:
+            run_case.shutdown()
+            run_case.shutdown()
+        self.assertTrue(runtime["stopped"])
+        stop.assert_called_once()
+        relay_stop.assert_called_once()
+        self.assertIsNone(run_case._RUNTIME)
 
 
 class WriteClientTimingsTest(unittest.TestCase):
