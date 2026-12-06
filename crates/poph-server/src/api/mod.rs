@@ -14,6 +14,7 @@ mod cluster;
 mod content;
 mod conversation_analytics;
 mod conversations;
+mod department_invites;
 mod departments;
 mod flows;
 mod health;
@@ -374,6 +375,7 @@ pub fn router(state: ServerState) -> Router {
         .merge(attachments::routes())
         .merge(internal_chat::routes())
         .merge(members::routes())
+        .merge(department_invites::routes())
         .merge(org_events::routes())
         .merge(push::routes())
         .with_state(state.clone())
@@ -531,6 +533,12 @@ pub fn document() -> utoipa::openapi::OpenApi {
         conversations::assign,
         members::list_members,
         members::replace_members,
+        department_invites::list_mine,
+        department_invites::list_department,
+        department_invites::create,
+        department_invites::accept,
+        department_invites::decline,
+        department_invites::revoke,
         internal_chat::create,
         internal_chat::list,
         internal_chat::messages,
@@ -638,6 +646,9 @@ pub fn document() -> utoipa::openapi::OpenApi {
         adapter_chat::MessageBody,
         adapter_chat::TurnBody,
         conversations::BodyHumanMessage,
+        department_invites::BodyCreateInvite,
+        department_invites::InviteJson,
+        department_invites::InviteListJson,
         conversations::BodyConversationRead,
         internal_chat::BodyNewInternalConversation,
         internal_chat::BodyInternalMessage,
@@ -666,6 +677,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         (name = "tokens", description = "API access tokens"),
         (name = "categories", description = "Product categories"),
         (name = "departments", description = "Departments"),
+        (name = "department-invites", description = "Pending invites to a department, accepted or declined by the invited actor"),
         (name = "test-chat", description = "Console test chat (SSE and attachments)"),
         (name = "assistant", description = "Private console assistant threads, message stream and cancellation"),
         (name = "operation", description = "Health, metrics and contract"),

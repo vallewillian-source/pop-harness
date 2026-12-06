@@ -1826,6 +1826,22 @@ async fn all_openapi_writes_require_audit_coverage() {
             "put",
             "/admin/v1/orgs/{org_id}/departments/{department_id}/members",
         ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/departments/{department_id}/invites",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/department-invites/{invite_id}/accept",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/department-invites/{invite_id}/decline",
+        ),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/departments/{department_id}/invites/{invite_id}",
+        ),
         ("post", "/admin/v1/orgs/{org_id}/backup/import"),
         ("put", "/admin/v1/orgs/{org_id}/matrix"),
         ("put", "/admin/v1/orgs/{org_id}/matrix/spaces"),
@@ -3725,6 +3741,27 @@ async fn org_isolation_covers_all_published_operations() {
             "/admin/v1/orgs/{org_id}/departments/{department_id}",
         ),
         ("get", "/admin/v1/orgs/{org_id}/members"),
+        ("get", "/admin/v1/orgs/{org_id}/department-invites"),
+        (
+            "get",
+            "/admin/v1/orgs/{org_id}/departments/{department_id}/invites",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/departments/{department_id}/invites",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/department-invites/{invite_id}/accept",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/department-invites/{invite_id}/decline",
+        ),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/departments/{department_id}/invites/{invite_id}",
+        ),
         ("get", "/admin/v1/orgs/{org_id}/events"),
         ("get", "/admin/v1/orgs/{org_id}/knowledge"),
         ("post", "/admin/v1/orgs/{org_id}/knowledge"),

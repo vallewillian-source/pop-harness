@@ -208,6 +208,7 @@ named_id!(poph_types::OrgId, "org");
 named_id!(poph_types::AdminTokenId, "token");
 named_id!(poph_types::ProductCategoryId, "product category");
 named_id!(poph_types::DepartmentId, "department");
+named_id!(poph_types::DepartmentInviteId, "department invite");
 named_id!(poph_types::AgentId, "agent");
 named_id!(poph_types::FlowId, "flow");
 named_id!(poph_types::FileId, "file");

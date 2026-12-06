@@ -76,6 +76,7 @@ define_id!(OrgId, "org");
 define_id!(AgentId, "agent");
 define_id!(AdminTokenId, "admin token");
 define_id!(DepartmentId, "department");
+define_id!(DepartmentInviteId, "department invite");
 define_id!(ProductCategoryId, "product category");
 define_id!(ProductId, "product");
 define_id!(CartId, "cart");
