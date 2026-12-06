@@ -109,9 +109,19 @@ blocks and adds the queue age, the busiest department, the AI split by agent and
 `oldest_waiting_at` is the smallest `COALESCE(last_message_at, created_at)` among those conversations; the
 department is the one with the most conversations waiting. `ai` is `counts.ai` (`open` without assignee),
 split by agent with at most three items. `team.count` is every open conversation with a human assignee and
-`team.mine` is its subset assigned to the caller (`status <> 'closed' AND assignee_id = actor`). A channel is
-connected when its integration is active; with a health signal (today the WhatsApp `connection_state`)
-`online` follows it, and without one it follows `connected`. Every instant is in milliseconds since 1970.
+`team.mine` is its subset assigned to the caller (`status <> 'closed' AND assignee_id = actor`). Every instant
+is in milliseconds since 1970, `oldest_waiting_at` and `generated_at` included.
+
+**What feeds the `Online` of the channels slot.** The `channels` block carries one item per integration kind
+of the organization (archived integrations are out); `connected` is true when at least one integration of the
+kind is `active`. `online` is the health of that channel, and the rule depends on the kind: `whatsapp` has a
+stored health signal in `integrations.connection_state`, written by the EvolutionAPI state events, and it is
+online only when the state is `connected` (an integration that is `active` but still `awaiting_scan` shows
+`connected: true` and `online: false`). Every other kind has no health signal, so its `online` falls back to
+the `connected` flag: an active channel with no signal is reported online. The block-level `online` is true
+only when at least one channel is connected and all the connected ones are online. The active-channels slot
+of the Home block shows Online/Offline from exactly this field, and plugin health (`manifests.situation`)
+does not feed it.
 
 Two definitions of this block differ on purpose from the ones of the Inbox, and the difference is a product
 decision, not a defect:

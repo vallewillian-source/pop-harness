@@ -781,8 +781,8 @@ one read route, with no query parameter, and it answers `200`:
   by the EvolutionAPI state events): it is online when the state is `connected`. Every other kind has no health
   signal, so its `online` follows `connected`. The block `online` is true only when at least one channel is
   connected and all the connected ones are online.
-- Every instant is in milliseconds since 1970, like the rest of the API (`created_at`, `last_message_at`,
-  `generated_at`).
+- Every instant is in milliseconds since 1970, like the rest of the API: `generated_at` comes from the server
+  clock and `oldest_waiting_at` from `last_message_at`/`created_at`, both stored in milliseconds.
 
 The scope is the one of the list and of `department-counts`: the organization plus the visibility of the
 actor, so an operator only counts their departments and the conversations assigned to them. The channels are
