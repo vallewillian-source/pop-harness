@@ -774,8 +774,11 @@ def record_from_parts(
 ):
     valid_conversation = turns is not None and conversation is not None
     turn_records = turns if valid_conversation else []
+    scripted = bool(case.get("script"))
     conducted = valid_conversation and (
-        len(turn_records) > 1 or ended_with_terminal_tool(turn_records, terminal_tools)
+        len(turn_records) > 1
+        or (scripted and len(turn_records) >= 1)
+        or ended_with_terminal_tool(turn_records, terminal_tools)
     )
     valid = valid_conversation and verdict is not None
     reason = None
