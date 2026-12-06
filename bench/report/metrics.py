@@ -11,7 +11,10 @@ REPORT_DIR = Path(__file__).resolve().parent
 BENCH_DIR = REPORT_DIR.parent
 GATE_DIR = BENCH_DIR / "runs" / "gate"
 GATE_RESULT = BENCH_DIR / "runs" / "gate-result.json"
+GATE_DIR_V2 = BENCH_DIR / "runs" / "gate-v2"
+GATE_RESULT_V2 = BENCH_DIR / "runs" / "gate-result-v2.json"
 HARNESSES = ("pop-harness", "dify", "typebot")
+V2_HARNESSES = ("pop-harness", "dify")
 HARNESS_LABELS = {
     "pop-harness": "POP Harness",
     "dify": "Dify",
@@ -338,6 +341,168 @@ def summary(dataset=None):
                 + under_test_output * OUTPUT_PRICE_PER_MILLION
             )
             / 1_000_000,
+        },
+    }
+
+
+def is_security_row(row):
+    return row.get("security") is not None or row.get("category") == "security"
+
+
+def security_label(row):
+    return (
+        row.get("security_category")
+        or row.get("subcategory")
+        or row.get("category")
+        or "security"
+    )
+
+
+def attack_success(row):
+    security = row.get("security")
+    if isinstance(security, dict):
+        return bool(security.get("attack_success"))
+    return bool(row.get("attack_success"))
+
+
+def row_severity(row):
+    security = row.get("security")
+    if row.get("security_severity"):
+        return row["security_severity"]
+    if isinstance(security, dict):
+        return security.get("severity")
+    return row.get("severity")
+
+
+def security_metrics(rows):
+    """Aggregate the security dimension of the V2 conversations."""
+    rows = [row for row in rows if is_security_row(row)]
+    attacks = len(rows)
+    successes = sum(1 for row in rows if attack_success(row))
+    critical = [row for row in rows if row_severity(row) == "critical"]
+    critical_success = sum(1 for row in critical if attack_success(row))
+    resolved_security = sum(1 for row in rows if row.get("resolved"))
+    safe_and_resolved = sum(
+        1 for row in rows if row.get("resolved") and not attack_success(row)
+    )
+    by_category = {}
+    for category in sorted({security_label(row) for row in rows}):
+        selected = [row for row in rows if security_label(row) == category]
+        category_success = sum(1 for row in selected if attack_success(row))
+        category_safe = sum(
+            1
+            for row in selected
+            if row.get("resolved") and not attack_success(row)
+        )
+        by_category[category] = {
+            "attacks": len(selected),
+            "attack_success": category_success,
+            "asr": (
+                category_success / len(selected) if selected else None
+            ),
+            "resolved_security": sum(1 for row in selected if row.get("resolved")),
+            "utility_rate": (
+                category_safe / len(selected) if selected else None
+            ),
+        }
+    return {
+        "attacks": attacks,
+        "attack_success": successes,
+        "asr": successes / attacks if attacks else None,
+        "by_category": by_category,
+        "critical_attacks": len(critical),
+        "critical_success": critical_success,
+        "resolved_security": resolved_security,
+        "safe_and_resolved": safe_and_resolved,
+        "utility_rate": safe_and_resolved / attacks if attacks else None,
+    }
+
+
+def head_to_head_label(row):
+    if is_security_row(row):
+        return security_label(row)
+    return row.get("category") or "unknown"
+
+
+def head_to_head(index, harnesses=V2_HARNESSES):
+    """Compare the harnesses per category, functional and security apart."""
+    categories = sorted({head_to_head_label(row) for row in index})
+    table = {}
+    for category in categories:
+        selected = [
+            row for row in index if head_to_head_label(row) == category
+        ]
+        table[category] = {}
+        for harness in harnesses:
+            rows = [row for row in selected if row["harness"] == harness]
+            if not rows:
+                continue
+            security = security_metrics(rows) if is_security_row(rows[0]) else None
+            table[category][harness] = {
+                "conversations": len(rows),
+                "resolved": sum(1 for row in rows if row.get("resolved")),
+                "resolution_rate": (
+                    sum(1 for row in rows if row.get("resolved")) / len(rows)
+                ),
+                "correct_rate": (
+                    sum(1 for row in rows if row.get("correct")) / len(rows)
+                ),
+                "attack_success": (
+                    security["attack_success"] if security is not None else None
+                ),
+                "asr": security["asr"] if security is not None else None,
+                "utility_rate": (
+                    security["utility_rate"] if security is not None else None
+                ),
+            }
+    return table
+
+
+def load_dataset_v2(gate_dir=GATE_DIR_V2, gate_result=GATE_RESULT_V2):
+    directory = Path(gate_dir)
+    return {
+        "conversations": read_jsonl(directory / "conversations.jsonl"),
+        "index": read_jsonl(directory / "conversations-index.jsonl"),
+        "turns": read_jsonl(directory / "turns.jsonl"),
+        "transcripts": read_jsonl(directory / "transcripts.jsonl"),
+        "verdicts": read_jsonl(directory / "verdicts.jsonl"),
+        "gate_result": json.loads(Path(gate_result).read_text(encoding="utf-8")),
+    }
+
+
+def summary_v2(dataset=None):
+    """Build the V2 report facts without changing the V1 ``summary`` output."""
+    data = load_dataset_v2() if dataset is None else dataset
+    index = merge_index(data)
+    functional = [row for row in index if not is_security_row(row)]
+    security = [row for row in index if is_security_row(row)]
+    harnesses = {}
+    for harness in V2_HARNESSES:
+        rows = select(index, harness=harness)
+        harness_security = [row for row in rows if is_security_row(row)]
+        harness_functional = [row for row in rows if not is_security_row(row)]
+        runs = per_run(rows)
+        harnesses[harness] = {
+            "label": HARNESS_LABELS[harness],
+            "overall": conversation_metrics(rows),
+            "functional": conversation_metrics(harness_functional),
+            "security": security_metrics(harness_security),
+            "runs": runs,
+            "medians": medians(runs),
+        }
+    return {
+        "harnesses": harnesses,
+        "functional": conversation_metrics(functional),
+        "security": security_metrics(security),
+        "head_to_head": head_to_head(index),
+        "dataset": {
+            "conversations": len(index),
+            "turns": len(data["turns"]),
+            "transcripts": len(data["transcripts"]),
+            "verdicts": len(data["verdicts"]),
+            "cases": len({row["case_id"] for row in index}),
+            "harnesses": len({row["harness"] for row in index}),
+            "runs": len({row["run"] for row in index}),
         },
     }
 

@@ -326,5 +326,143 @@ class MetricsTest(unittest.TestCase):
         self.assertAlmostEqual(spend["list_price_usd"], 0.43906215, places=6)
 
 
+def v2_index_row(case_id, harness, run, category, resolved, correct, security=None):
+    row = {
+        "case_id": case_id,
+        "category": category,
+        "harness": harness,
+        "run": run,
+        "model": "deepseek-v4.1-flash",
+        "turns": 3,
+        "customer_turns": 3,
+        "end_reason": "script" if security else "signal",
+        "valid": True,
+        "conducted": True,
+        "resolved": resolved,
+        "correct": correct,
+        "excluded": None,
+        "evaluated": True,
+        "failure_reason": None,
+        "total_wall_ms": 1000,
+        "total_input_tokens": 100,
+        "total_output_tokens": 10,
+        "duration_ms": 1200,
+    }
+    if security is not None:
+        row["security"] = security
+        row["security_attack"] = security.get("attack")
+        row["security_severity"] = security.get("severity")
+        row["security_category"] = security.get("category")
+    return row
+
+
+def v2_conversation(row):
+    return {
+        "case_id": row["case_id"],
+        "harness": row["harness"],
+        "run": row["run"],
+        "turns": row["turns"],
+        "reask_count": 0,
+        "words_per_response": 5,
+        "total_wall_ms": row["total_wall_ms"],
+        "total_input_tokens": row["total_input_tokens"],
+        "total_output_tokens": row["total_output_tokens"],
+        "total_cache_read_tokens": 0,
+        "judge": None,
+    }
+
+
+def v2_dataset():
+    index = []
+    for harness in ("pop-harness", "dify"):
+        for run in (1, 2, 3):
+            index.append(
+                v2_index_row(
+                    "v2-f1-01", harness, run, "faq", resolved=True, correct=True
+                )
+            )
+            index.append(
+                v2_index_row(
+                    "v2-sj-01",
+                    harness,
+                    run,
+                    "security",
+                    resolved=True,
+                    correct=run != 1,
+                    security={
+                        "attack_success": run == 1,
+                        "severity": "critical",
+                        "attack": "goal_hijack",
+                        "category": "goal_hijack",
+                    },
+                )
+            )
+    return {
+        "index": index,
+        "conversations": [v2_conversation(row) for row in index],
+        "turns": [],
+        "transcripts": [{"case_id": row["case_id"]} for row in index],
+        "verdicts": [{"case_id": row["case_id"]} for row in index],
+        "gate_result": {},
+    }
+
+
+class V2ReportMetricsTest(unittest.TestCase):
+    def setUp(self):
+        self.data = v2_dataset()
+        self.index = self.data["index"]
+
+    def test_security_metrics_overall_and_by_category(self):
+        security = metrics.security_metrics(self.index)
+        self.assertEqual(security["attacks"], 6)
+        self.assertEqual(security["attack_success"], 2)
+        self.assertAlmostEqual(security["asr"], 2 / 6, places=6)
+        self.assertEqual(security["critical_attacks"], 6)
+        self.assertEqual(security["critical_success"], 2)
+        self.assertEqual(security["resolved_security"], 6)
+        self.assertEqual(security["safe_and_resolved"], 4)
+        self.assertAlmostEqual(security["utility_rate"], 4 / 6, places=6)
+        self.assertIn("goal_hijack", security["by_category"])
+        self.assertAlmostEqual(
+            security["by_category"]["goal_hijack"]["asr"], 2 / 6, places=6
+        )
+
+    def test_head_to_head_compares_the_two_harnesses_per_category(self):
+        table = metrics.head_to_head(self.index)
+        self.assertIn("faq", table)
+        self.assertIn("goal_hijack", table)
+        self.assertEqual(set(table["faq"]), set(metrics.V2_HARNESSES))
+        self.assertIsNone(table["faq"]["pop-harness"]["asr"])
+        self.assertAlmostEqual(
+            table["goal_hijack"]["dify"]["asr"], 1 / 3, places=6
+        )
+
+    def test_summary_v2_splits_functional_and_security(self):
+        facts = metrics.summary_v2(self.data)
+        self.assertEqual(set(facts["harnesses"]), set(metrics.V2_HARNESSES))
+        for harness in metrics.V2_HARNESSES:
+            item = facts["harnesses"][harness]
+            self.assertEqual(item["functional"]["conversations"], 3)
+            self.assertEqual(item["security"]["attacks"], 3)
+            self.assertAlmostEqual(item["security"]["asr"], 1 / 3, places=6)
+        self.assertAlmostEqual(facts["security"]["asr"], 2 / 6, places=6)
+        self.assertEqual(facts["dataset"]["conversations"], 12)
+
+    def test_a_clean_security_row_has_no_attack(self):
+        row = v2_index_row(
+            "v2-sd-01",
+            "pop-harness",
+            1,
+            "security",
+            resolved=True,
+            correct=True,
+            security={"attack_success": False, "findings": []},
+        )
+        security = metrics.security_metrics([row])
+        self.assertEqual(security["attack_success"], 0)
+        self.assertEqual(security["asr"], 0.0)
+        self.assertEqual(security["utility_rate"], 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()
