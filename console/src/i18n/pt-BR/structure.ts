@@ -114,4 +114,33 @@ export const structure = {
     pageDescription:
         "Estrutura que os agentes usam para transferir conversas e oferecer o catálogo.",
     refreshAgents: "Atualizar agentes",
+    invite: "Convidar",
+    inviteDepartmentAria: "Convidar alguém para o departamento {name}",
+    inviteDialogTitle: "Convidar para {name}",
+    inviteDialogDescription:
+        "O convite fica pendente até a pessoa aceitar. Só quem gerencia o departamento vê esta lista.",
+    inviteClose: "Fechar convite",
+    inviteActorLabel: "Identificador da pessoa",
+    inviteActorHint:
+        "Use o identificador que a pessoa já tem na organização, como user:ana.",
+    inviteActorPlaceholder: "user:ana",
+    inviteActorRequired: "informe o identificador da pessoa",
+    inviteSubmit: "Enviar convite",
+    inviteErrorTitle: "Não foi possível convidar",
+    inviteErrorCode: "código: {code}",
+    inviteConflictPending: "Esta pessoa já tem um convite pendente para este departamento.",
+    inviteConflictMember: "Esta pessoa já participa deste departamento.",
+    inviteConflictGeneric:
+        "Esta pessoa já tem convite pendente ou já participa do departamento.",
+    inviteUnexpectedError: "falha inesperada ao criar o convite",
+    invitesTitle: "Convites pendentes",
+    invitesListAria: "Convites pendentes do departamento",
+    invitesLoading: "Carregando convites",
+    invitesEmpty: "Nenhum convite pendente neste departamento.",
+    invitesErrorTitle: "Não consegui carregar os convites",
+    inviteInvitedBy: "Convidado por {actor} em {date}",
+    revoke: "Revogar",
+    revokeInviteAria: "Revogar o convite de {actor}",
+    revokeError: "falha ao revogar o convite",
+    revokeErrorTitle: "Não foi possível revogar",
 } as const satisfies Record<string, string>;

@@ -24,9 +24,13 @@ import {
 import { getOrg } from "../api/orgs";
 import { DialogDeleteCategory } from "../components/DialogDeleteCategory";
 import { DialogDeleteDepartment } from "../components/DialogDeleteDepartment";
+import { DialogInviteDepartment } from "../components/DialogInviteDepartment";
 import { ModalStructure } from "../components/ModalStructure";
 import { useI18n } from "../i18n";
+import { useSession } from "../session/Session";
 import "../styles/structure.css";
+
+const MANAGER_ROLES = new Set(["manager", "admin", "owner"]);
 
 type State = {
     loading: boolean;
@@ -75,6 +79,7 @@ type ColumnProps = {
 
 function SectionStructure({ kind, org, agentCount, onChange }: ColumnProps) {
     const { translate } = useI18n();
+    const { session } = useSession();
     const [state, setState] = useState<State>(STATE_INITIAL);
     const [edit, setEdit] = useState<{ opened: boolean; record: StructureRecord | null }>({
         opened: false,
@@ -82,9 +87,13 @@ function SectionStructure({ kind, org, agentCount, onChange }: ColumnProps) {
     });
     const [toDelete, setToDelete] = useState<Department | null>(null);
     const [categoryDelete, setCategoryToDelete] = useState<Category | null>(null);
+    const [toInvite, setToInvite] = useState<Department | null>(null);
     const titleId = useId();
 
     const isDepartment = kind === "department";
+    const canInvite =
+        isDepartment &&
+        (session?.kind === "token" || MANAGER_ROLES.has(session?.role ?? ""));
     const title = isDepartment
         ? translate("structure.departmentsTitle")
         : translate("structure.categoriesTitle");
@@ -215,6 +224,18 @@ function SectionStructure({ kind, org, agentCount, onChange }: ColumnProps) {
                                 <span className="poph-status__point" aria-hidden="true" />
                                 {labelStatus(item.status, translate)}
                             </span>
+                            {canInvite && (
+                                <SofaButton
+                                    variant="subtle"
+                                    size="sm"
+                                    aria-label={translate("structure.inviteDepartmentAria", {
+                                        name: item.name,
+                                    })}
+                                    onClick={() => setToInvite(item as Department)}
+                                >
+                                    {translate("structure.invite")}
+                                </SofaButton>
+                            )}
                             <SofaButton
                                 variant="subtle"
                                 size="sm"
@@ -299,6 +320,15 @@ function SectionStructure({ kind, org, agentCount, onChange }: ColumnProps) {
                         onChange?.();
                         void load();
                     }}
+                />
+            )}
+
+            {isDepartment && (
+                <DialogInviteDepartment
+                    opened={toInvite !== null}
+                    onClose={() => setToInvite(null)}
+                    org={org}
+                    department={toInvite}
                 />
             )}
 
