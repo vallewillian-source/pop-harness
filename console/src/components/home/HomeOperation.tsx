@@ -37,18 +37,22 @@ function queueMinutes(data: HomeOperationData): number | null {
     return Math.max(0, Math.floor((data.generated_at - oldest) / 60_000));
 }
 
+// Mirrors SITE_KINDS from console/src/components/channels/channelData.ts; keep the list in sync.
+const SITE_KINDS: readonly string[] = [
+    "webchat",
+    "web-chat",
+    "site",
+    "site-chat",
+    "website",
+    "chat",
+];
+
 function channelLabel(channel: string, translate: Translate): string {
-    switch (channel) {
-        case "whatsapp":
-            return translate("home.channelWhatsapp");
-        case "site":
-        case "website":
-        case "web":
-        case "chat":
-            return translate("home.channelSite");
-        default:
-            return translate("home.channelUnknown");
-    }
+    const kind = channel.trim().toLowerCase();
+    if (kind === "whatsapp") return translate("home.channelWhatsapp");
+    if (SITE_KINDS.includes(kind)) return translate("home.channelSite");
+    if (kind === "element") return translate("home.channelElement");
+    return translate("home.channelUnknown");
 }
 
 export type UseHomeOperation = {

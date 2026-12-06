@@ -94,6 +94,34 @@ describe("HomeOperation", () => {
         expect(within(channels as HTMLElement).getByText("Online")).toBeVisible();
     });
 
+    it("maps the site aliases, element and uppercase kinds and keeps unknown kinds as the fallback", async () => {
+        loader.load.mockResolvedValue(
+            snapshot({
+                channels: {
+                    connected: 4,
+                    total: 4,
+                    online: true,
+                    items: [
+                        { channel: "webchat", connected: true, online: true },
+                        { channel: "element", connected: true, online: true },
+                        { channel: "WHATSAPP", connected: true, online: true },
+                        { channel: "api", connected: true, online: true },
+                    ],
+                },
+            }),
+        );
+        const { container } = renderBlock();
+
+        await screen.findByText("Running now");
+        const channels = container.querySelector<HTMLAnchorElement>(
+            'a[href="/orgs/org_1/channels"]',
+        );
+        expect(within(channels as HTMLElement).getByText("4 of 4 connected")).toBeVisible();
+        expect(
+            within(channels as HTMLElement).getByText("Site · Element · WhatsApp · Channel"),
+        ).toBeVisible();
+    });
+
     it("keeps the queue slot neutral and hides the age chip when the queue is empty", async () => {
         loader.load.mockResolvedValue(
             snapshot({
