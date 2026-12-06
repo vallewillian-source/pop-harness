@@ -75,7 +75,7 @@ TYPEBOT_HEALTH = "http://127.0.0.1:18779/health"
 POPH_PORTS = (18777, 18790, 18791)
 USER_AGENT = "pop-harness-bench/0.1"
 HARNESS_ORDER = {name: index for index, name in enumerate(HARNESSES)}
-END_REASONS = ("signal", "turn_cap")
+END_REASONS = ("signal", "turn_cap", "transferred")
 
 
 class GateError(Exception):
@@ -461,13 +461,19 @@ def typebot_state():
     return path
 
 
-def preflight(dify_state_dir=None, quota_transport=None, moment=None):
+def preflight(
+    dify_state_dir=None, quota_transport=None, moment=None, harnesses=HARNESSES
+):
+    selected = set(harnesses)
     secret = read_secret()
     install_secret_environment(secret)
-    state = resolve_dify_state(dify_state_dir)
-    typebot_state()
-    health(DIFY_HEALTH)
-    health(TYPEBOT_HEALTH)
+    state = None
+    if "dify" in selected:
+        state = resolve_dify_state(dify_state_dir)
+        health(DIFY_HEALTH)
+    if "typebot" in selected:
+        typebot_state()
+        health(TYPEBOT_HEALTH)
     occupied = [port for port in POPH_PORTS if port_is_open(port)]
     if occupied:
         raise GateError(
@@ -492,8 +498,10 @@ def preflight(dify_state_dir=None, quota_transport=None, moment=None):
         )
     return {
         "secret": secret,
-        "dify_state": str(state),
-        "typebot_state": str(ADAPTERS["typebot"] / ".state"),
+        "dify_state": str(state) if state is not None else None,
+        "typebot_state": (
+            str(ADAPTERS["typebot"] / ".state") if "typebot" in selected else None
+        ),
         "quota_before": before,
         "started_at": started,
     }
@@ -628,6 +636,21 @@ def case_models(turns):
     return sorted({turn["model"] for turn in turns})
 
 
+def ended_with_terminal_tool(turns, terminal_tools):
+    if not terminal_tools:
+        return False
+    return any(
+        call["ok"] and call["name"] in terminal_tools
+        for turn in turns
+        for call in turn["tool_calls"]
+    )
+
+
+def conversation_left_agent(adapter, handle):
+    ended = getattr(adapter, "conversation_ended", None)
+    return bool(ended is not None and ended(handle))
+
+
 def record_from_parts(
     case,
     harness,
@@ -641,10 +664,13 @@ def record_from_parts(
     customer_retries,
     failure,
     secret,
+    terminal_tools=(),
 ):
     valid_conversation = turns is not None and conversation is not None
     turn_records = turns if valid_conversation else []
-    conducted = valid_conversation and len(turn_records) > 1
+    conducted = valid_conversation and (
+        len(turn_records) > 1 or ended_with_terminal_tool(turn_records, terminal_tools)
+    )
     valid = valid_conversation and verdict is not None
     reason = None
     if failure is not None:
@@ -732,13 +758,17 @@ def run_conversation(
                     f"the simulated customer produced an empty message for {case['id']}"
                 )
             reply = adapter.send_message(handle, message)
+            if conversation_left_agent(adapter, handle):
+                end_reason = "transferred"
+                break
             if not isinstance(reply, str) or not reply.strip():
                 raise GateError(
                     f"{case['id']}/{harness}/{run} returned an empty reply"
                 )
             customer.receive(reply)
         customer_turns = customer.turns_taken
-        end_reason = customer.end_reason
+        if end_reason is None:
+            end_reason = customer.end_reason
         turns, conversation = adapter.close_conversation(handle)
         customer.save_transcript(out_dir / "transcript.json")
         transcript = customer.transcript()
@@ -784,6 +814,7 @@ def run_conversation(
         retries,
         failure,
         secret,
+        terminal_tools=getattr(adapter, "TERMINAL_TOOLS", ()),
     )
     record["duration_ms"] = round((time.monotonic() - started) * 1000)
     if record["conversation"] is None:
@@ -882,6 +913,7 @@ def resume_conversation(modules, schema, case, harness, out_dir, run, secret):
         meta.get("customer_retries", 0),
         None,
         secret,
+        terminal_tools=getattr(modules[harness], "TERMINAL_TOOLS", ()),
     )
     record["duration_ms"] = meta.get("duration_ms", 0)
     record["resumed"] = True
@@ -1551,7 +1583,11 @@ def run_gate(
         if limit < 1:
             raise GateError("--limit must be at least 1")
         cases = cases[:limit]
-    prepared = preflight(dify_state_dir=dify_state_dir, quota_transport=quota_transport)
+    prepared = preflight(
+        dify_state_dir=dify_state_dir,
+        quota_transport=quota_transport,
+        harnesses=selected_harnesses,
+    )
     secret = prepared["secret"]
     modules = load_benchmark_modules()
     schema = load_schema()

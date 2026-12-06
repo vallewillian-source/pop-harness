@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 import run_gate
 
@@ -521,6 +522,134 @@ class TransferredConversationTest(unittest.TestCase):
         self.assertTrue(result["resolved"])
         self.assertEqual(result["turns"], 2)
         self.assertEqual(result["customer_turns"], 3)
+
+
+class TerminalTransferTest(unittest.TestCase):
+    def one_turn_record(self, tool_name="transfer_to_department", ok=True):
+        reply = turn("transfer-001", "pop-harness", 1)
+        reply["tool_calls"] = [
+            {"name": tool_name, "args": {"department": "comercial"}, "ok": ok}
+        ]
+        transcript = {
+            "case_id": "transfer-001",
+            "harness": "pop-harness",
+            "run": 1,
+            "messages": [
+                {"role": "customer", "content": "Transfer me to comercial."},
+                {"role": "agent", "content": "Transferred to comercial, reference tr-1."},
+                {"role": "customer", "content": "Thank you."},
+                {"role": "agent", "content": "Transferred to comercial, reference tr-1."},
+            ],
+        }
+        return run_gate.record_from_parts(
+            case("transfer-001", "transfer"),
+            "pop-harness",
+            1,
+            [reply],
+            conversation("transfer-001", "pop-harness", 1, [reply]),
+            verdict("transfer-001", "pop-harness", 1),
+            transcript,
+            "signal",
+            2,
+            0,
+            None,
+            None,
+            terminal_tools=("transfer_to_department",),
+        )
+
+    def test_one_turn_that_ends_in_a_terminal_transfer_is_conducted(self):
+        result = self.one_turn_record()
+        self.assertTrue(result["valid"])
+        self.assertTrue(result["conducted"])
+        self.assertTrue(result["resolved"])
+        self.assertIsNone(result["failure_reason"])
+
+    def test_one_turn_without_a_terminal_transfer_is_a_failed_conversation(self):
+        result = self.one_turn_record(tool_name="get_order")
+        self.assertTrue(result["valid"])
+        self.assertFalse(result["conducted"])
+        self.assertFalse(result["resolved"])
+        self.assertEqual(result["failure_reason"], "single_assistant_turn")
+
+    def test_a_failed_terminal_call_does_not_end_the_conversation(self):
+        result = self.one_turn_record(ok=False)
+        self.assertFalse(result["conducted"])
+        self.assertEqual(result["failure_reason"], "single_assistant_turn")
+
+
+class PreflightTest(unittest.TestCase):
+    def preflight(self, harnesses):
+        quota = {"usage": {"rolling": {"percent": 1, "status": "ok"}}}
+        patchers = {
+            "read_secret": mock.patch.object(
+                run_gate, "read_secret", return_value=run_gate.Secret("key")
+            ),
+            "install_secret_environment": mock.patch.object(
+                run_gate, "install_secret_environment"
+            ),
+            "resolve_dify_state": mock.patch.object(run_gate, "resolve_dify_state"),
+            "typebot_state": mock.patch.object(run_gate, "typebot_state"),
+            "health": mock.patch.object(run_gate, "health"),
+            "port_is_open": mock.patch.object(run_gate, "port_is_open", return_value=False),
+            "read_quota": mock.patch.object(run_gate, "read_quota", return_value=quota),
+        }
+        started = {name: patcher.start() for name, patcher in patchers.items()}
+        self.addCleanup(lambda: [patcher.stop() for patcher in patchers.values()])
+        return started, run_gate.preflight(harnesses=harnesses, moment=SUNDAY)
+
+    def test_a_pop_harness_only_round_does_not_touch_the_competitors(self):
+        started, prepared = self.preflight(("pop-harness",))
+        started["resolve_dify_state"].assert_not_called()
+        started["typebot_state"].assert_not_called()
+        started["health"].assert_not_called()
+        self.assertIsNone(prepared["dify_state"])
+        self.assertIsNone(prepared["typebot_state"])
+
+    def test_a_dify_round_checks_only_the_dify_stack(self):
+        started, prepared = self.preflight(("dify",))
+        started["resolve_dify_state"].assert_called_once()
+        started["health"].assert_called_once_with(run_gate.DIFY_HEALTH)
+        started["typebot_state"].assert_not_called()
+        self.assertIsNotNone(prepared["dify_state"])
+
+
+class AgentEndedTest(unittest.TestCase):
+    def adapter(self, ended):
+        handler = mock.Mock(return_value=ended)
+        return mock.Mock(conversation_ended=handler), handler
+
+    def test_reports_when_the_adapter_says_the_conversation_left_the_agent(self):
+        adapter, handler = self.adapter(True)
+        self.assertTrue(run_gate.conversation_left_agent(adapter, {"handle": 1}))
+        handler.assert_called_once_with({"handle": 1})
+
+    def test_an_adapter_without_the_hook_never_ends_the_conversation(self):
+        self.assertFalse(run_gate.conversation_left_agent(object(), {"handle": 1}))
+
+    def test_a_transferred_end_reason_is_counted(self):
+        case_record = case("transfer-001", "transfer")
+        reply = turn("transfer-001", "pop-harness", 1)
+        reply["tool_calls"] = [
+            {"name": "transfer_to_department", "args": {"department": "suporte"}, "ok": True}
+        ]
+        item = run_gate.record_from_parts(
+            case_record,
+            "pop-harness",
+            1,
+            [reply],
+            conversation("transfer-001", "pop-harness", 1, [reply]),
+            verdict("transfer-001", "pop-harness", 1),
+            {"case_id": "transfer-001", "harness": "pop-harness", "run": 1, "messages": []},
+            "transferred",
+            1,
+            0,
+            None,
+            None,
+            terminal_tools=("transfer_to_department",),
+        )
+        summary = run_gate.harness_summary([item], [case_record], "pop-harness", 1)
+        self.assertEqual(summary["end_reasons"]["transferred"], 1)
+        self.assertTrue(item["resolved"])
 
 
 class ArtifactTests(unittest.TestCase):

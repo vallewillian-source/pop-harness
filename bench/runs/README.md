@@ -18,9 +18,13 @@ The loop is the same on the three harnesses and it is interactive: the
 customer writes the first message without calling the model, the adapter sends
 it and returns the reply, the customer reads the reply and writes the next
 message, and the conversation ends when the customer signals the end
-(`end_reason: signal`) or the case turn cap is reached
-(`end_reason: turn_cap`). The number of turns therefore varies. A conversation
-with a single assistant turn is a failed conversation, not a short one.
+(`end_reason: signal`), the case turn cap is reached (`end_reason: turn_cap`),
+or the harness refuses a message because the conversation left the agent after
+a terminal transfer (`end_reason: transferred`). The number of turns therefore
+varies. A conversation with a single assistant turn is a failed conversation,
+not a short one, unless that turn ends the conversation with a successful
+terminal tool call: a terminal transfer is a complete conversation in one
+answer, and the judge weighs it like any other.
 
 ## The decision
 

@@ -77,6 +77,7 @@ TOOL_AUTH_VALUE = "Bearer bench-06"
 TYPESAFE_ENV = "TYPESAFE_API_KEY"
 MODEL_FILES = ("model_int8.onnx", "tokenizer.json")
 HARNESS = "pop-harness"
+TERMINAL_TOOLS = ("transfer_to_department",)
 TURN_TIMEOUT_SECONDS = 240
 CLIENT_TIMINGS = export_turns.CLIENT_TIMINGS
 OPTION_NAMES = ("data_dir", "port", "mock_port", "relay_port", "poph", "no_jev")
@@ -419,6 +420,7 @@ def send_message(handle, message):
         if not handle["exchanges"]:
             raise
         reply = handle["exchanges"][-1]["reply"]
+        handle["ended_by_agent"] = True
         handle["exchanges"].append({"message": message, "reply": reply})
         return reply
     if not isinstance(reply, str):
@@ -432,6 +434,11 @@ def send_message(handle, message):
     )
     handle["exchanges"].append({"message": message, "reply": reply})
     return reply
+
+
+def conversation_ended(handle):
+    """True when the harness refused a message because the conversation left the agent."""
+    return bool(isinstance(handle, dict) and handle.get("ended_by_agent"))
 
 
 def close_conversation(handle):

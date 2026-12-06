@@ -116,6 +116,14 @@ class RenderConfigTest(unittest.TestCase):
         ]
         self.assertEqual(terminal, ["transfer_to_department"])
 
+    def test_the_terminal_tool_constant_matches_the_declaration(self):
+        config = self.parse()
+        tools = config["http_tools"]["01a24843-bb38-7160-a076-ce73cce3f8fe"]
+        declared = [
+            name for name, definition in tools.items() if definition.get("terminal")
+        ]
+        self.assertEqual(list(run_case.TERMINAL_TOOLS), declared)
+
 
 class CaseTest(unittest.TestCase):
     def test_reads_the_first_message_of_a_case(self):
@@ -459,10 +467,12 @@ class SessionTest(unittest.TestCase):
         with mock.patch.object(run_case, "send_turn", writer):
             first = run_case.send_message(handle, "Who can help?")
             second = run_case.send_message(handle, "Transfer me to comercial.")
+            self.assertFalse(run_case.conversation_ended(handle))
             third = run_case.send_message(handle, "Are you still there?")
         self.assertEqual(first, "First answer.")
         self.assertEqual(second, "Transferring you.")
         self.assertEqual(third, "Transferring you.")
+        self.assertTrue(run_case.conversation_ended(handle))
         self.assertEqual(len(handle["timings"]), 2)
         self.assertEqual(
             [entry["message"] for entry in handle["exchanges"]],
