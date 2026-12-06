@@ -1,4 +1,11 @@
-import { IconCheck, SofaButton, SofaCard, SofaTag } from "@sofacoding/sofa-ui";
+import {
+    IconCheck,
+    IconClose,
+    SofaButton,
+    SofaCard,
+    SofaIconButton,
+    SofaTag,
+} from "@sofacoding/sofa-ui";
 import { IconSparkles } from "../shell/icons";
 
 export type HeroTone = "success" | "attention" | "empty";
@@ -10,9 +17,20 @@ export type HeroStatusProps = {
     tag: string;
     action: string;
     onAction: () => void;
+    onDismiss?: () => void;
+    dismissLabel?: string;
 };
 
-export function HeroStatus({ tone, title, body, tag, action, onAction }: HeroStatusProps) {
+export function HeroStatus({
+    tone,
+    title,
+    body,
+    tag,
+    action,
+    onAction,
+    onDismiss,
+    dismissLabel,
+}: HeroStatusProps) {
     const success = tone === "success";
     return (
         <SofaCard padding="none" className={`poph-hm-hero poph-hm-hero--${tone}`}>
@@ -37,6 +55,16 @@ export function HeroStatus({ tone, title, body, tag, action, onAction }: HeroSta
                 >
                     {action}
                 </SofaButton>
+                {success && onDismiss !== undefined && (
+                    <SofaIconButton
+                        size={28}
+                        className="poph-hm-hero__dismiss"
+                        label={dismissLabel ?? ""}
+                        onClick={onDismiss}
+                    >
+                        <IconClose size={15} aria-hidden="true" />
+                    </SofaIconButton>
+                )}
             </div>
         </SofaCard>
     );

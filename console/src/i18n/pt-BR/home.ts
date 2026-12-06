@@ -81,6 +81,7 @@ export const home = {
     test: "Testar",
     channelWhatsapp: "WhatsApp",
     channelSite: "Site",
+    channelElement: "Element",
     channelUnknown: "Canal",
     activityTitle: "Atividade recente",
     activityToday: "Hoje",
