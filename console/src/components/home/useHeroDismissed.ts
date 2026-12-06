@@ -32,15 +32,19 @@ export function useHeroDismissed(orgId: string): HeroDismissed {
     const { session } = useSession();
     const userId = session?.user?.id ?? "token";
     const key = heroDismissedKey(userId, orgId);
-    const [dismissed, setDismissed] = useState<boolean>(() => readFlag(key));
+    const [stored, setStored] = useState<{ key: string; dismissed: boolean }>(() => ({
+        key,
+        dismissed: readFlag(key),
+    }));
 
     useEffect(() => {
-        setDismissed(readFlag(key));
+        setStored({ key, dismissed: readFlag(key) });
     }, [key]);
 
+    const dismissed = stored.key === key ? stored.dismissed : readFlag(key);
     const dismiss = useCallback(() => {
         writeFlag(key);
-        setDismissed(true);
+        setStored({ key, dismissed: true });
     }, [key]);
 
     return { dismissed, dismiss };

@@ -59,9 +59,12 @@ export type UseHomeOperation = {
 export function useHomeOperation(orgId: string): UseHomeOperation {
     const [data, setData] = useState<HomeOperationData | null>(null);
     const [loading, setLoading] = useState(true);
+    const [loadedOrg, setLoadedOrg] = useState(orgId);
 
     useEffect(() => {
         let alive = true;
+        setLoadedOrg(orgId);
+        setData(null);
         setLoading(true);
         loadHomeOperation(orgId)
             .then((result) => {
@@ -80,7 +83,7 @@ export function useHomeOperation(orgId: string): UseHomeOperation {
         };
     }, [orgId]);
 
-    return { data, loading };
+    return { data, loading: loading || loadedOrg !== orgId };
 }
 
 function MetricSkeleton() {
