@@ -207,6 +207,8 @@ describe("Home live stages", () => {
         expect(screen.getByRole("button", { name: "Close for good" })).toBeVisible();
         expect(await screen.findByText("Running now")).toBeVisible();
         expect(screen.queryByText("Next steps")).toBeNull();
+        expect(screen.getByText("Today")).toBeVisible();
+        expect(screen.getByText("Glossary and shortcuts")).toBeVisible();
 
         await user.click(screen.getByRole("button", { name: "Close for good" }));
 
@@ -260,6 +262,9 @@ describe("Home setup stages", () => {
         expect(screen.queryByText("Create the first one to start answering")).toBeNull();
         expect(screen.queryByText("Clinic")).toBeNull();
         expect(screen.getByText("Nothing here yet")).toBeVisible();
+        expect(screen.getByText("Conversation tests, knowledge base changes and channel events show up here.")).toBeVisible();
+        expect(screen.queryByText("Today")).toBeNull();
+        expect(screen.queryByText("Recent")).toBeNull();
         expect(screen.getAllByText("Connect WhatsApp")).toHaveLength(1);
     });
 
@@ -286,6 +291,8 @@ describe("Home setup stages", () => {
         expect(screen.getByText("2 of 4 completed")).toBeVisible();
         expect(screen.getByText("No channel")).toBeVisible();
         expect(screen.getByText("Not tested yet")).toBeVisible();
+        expect(screen.getByText("Recent")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Configure" })).toBeVisible();
         expect(screen.getByText("Add assistant")).toBeVisible();
         expect(screen.getByRole("button", { name: "Create assistant" })).toBeVisible();
 
@@ -302,8 +309,30 @@ describe("Home setup stages", () => {
         expect(await screen.findByText("Missing 1 step")).toBeVisible();
         expect(screen.getByText("Next up: Test.")).toBeVisible();
         expect(screen.getByText("3 of 4 completed")).toBeVisible();
+        expect(screen.getByText("Connect WhatsApp")).toBeVisible();
+        expect(screen.getByText("Recent")).toBeVisible();
 
         await user.click(screen.getByRole("button", { name: "Test now" }));
+        expect(await screen.findByText("Test chat page")).toBeVisible();
+    });
+
+    it("caps the assistant cards at two and opens the activity resource", async () => {
+        const user = userEvent.setup();
+        const data = dataWith(1);
+        data.agents = [
+            agent({ id: "ag_1", name: "Bia" }),
+            agent({ id: "ag_2", name: "Léo" }),
+            agent({ id: "ag_3", name: "Ana" }),
+        ];
+        store.data = data;
+
+        renderHome();
+
+        expect(await screen.findByRole("heading", { name: "Bia" })).toBeVisible();
+        expect(screen.getByRole("heading", { name: "Léo" })).toBeVisible();
+        expect(screen.queryByRole("heading", { name: "Ana" })).toBeNull();
+
+        await user.click(screen.getByRole("button", { name: /^Test on / }));
         expect(await screen.findByText("Test chat page")).toBeVisible();
     });
 });

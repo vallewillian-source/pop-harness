@@ -101,6 +101,9 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const menuButton = useRef<HTMLButtonElement>(null);
     const { translate } = useI18n();
     const { pathname } = useLocation();
+    const encodedOrgId = encodeURIComponent(orgId);
+    const homeRoute =
+        pathname === `/orgs/${encodedOrgId}` || pathname === `/orgs/${encodedOrgId}/inicio`;
     const [departments, setDepartments] = useState<Department[]>([]);
     const [departmentCounts, setDepartmentCounts] = useState<
         Record<string, DepartmentCount>
@@ -294,7 +297,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                     <main className="poph-app__main">
                         <div className="poph-app__content">
                             {children}
-                            <AppFooter updatedAt={updatedAt} />
+                            {!homeRoute && <AppFooter updatedAt={updatedAt} />}
                         </div>
                     </main>
                     {assistantOpen && (

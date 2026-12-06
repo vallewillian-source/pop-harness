@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
     IconBuilding,
+    IconChevronRight,
     IconLink,
     IconMessage,
     IconTag,
@@ -13,32 +14,61 @@ import { IconBookOpen } from "../shell/icons";
 import { useI18n } from "../../i18n";
 import { activityTime, shortDate } from "./homeTime";
 
+export type HomeStage = 1 | 2 | 3 | 4;
+
 export type ActivityPanelProps = {
     orgId: string;
     activities: HomeActivity[];
+    stage: HomeStage;
 };
 
 function iconFor(kind: HomeActivity["kind"]): ReactNode {
     switch (kind) {
         case "test":
-            return <IconMessage size={13} />;
+            return <IconMessage size={14} />;
         case "knowledge":
-            return <IconBookOpen size={13} />;
+            return <IconBookOpen size={14} />;
         case "channel":
-            return <IconLink size={13} />;
+            return <IconLink size={14} />;
         case "agent":
-            return <IconUsers size={13} />;
+            return <IconUsers size={14} />;
         case "product":
-            return <IconTag size={13} />;
+            return <IconTag size={14} />;
         case "company":
-            return <IconBuilding size={13} />;
+            return <IconBuilding size={14} />;
     }
 }
 
-export function ActivityPanel({ orgId, activities }: ActivityPanelProps) {
+export function ActivityPanel({ orgId, activities, stage }: ActivityPanelProps) {
     const { translate } = useI18n();
+    const navigate = useNavigate();
     const title = translate("home.activityTitle");
-    const all = `/orgs/${encodeURIComponent(orgId)}/agents`;
+    const base = `/orgs/${encodeURIComponent(orgId)}`;
+    const label =
+        stage === 1
+            ? null
+            : translate(stage === 2 ? "home.activityRecent" : "home.activityToday");
+
+    function destination(activity: HomeActivity): string {
+        switch (activity.kind) {
+            case "test":
+                return activity.agentId === undefined
+                    ? `${base}/agents`
+                    : `${base}/agents/${encodeURIComponent(activity.agentId)}/test-chat`;
+            case "knowledge":
+                return `${base}/knowledge`;
+            case "channel":
+                return `${base}/channels`;
+            case "agent":
+                return activity.agentId === undefined
+                    ? `${base}/agents`
+                    : `${base}/agents/${encodeURIComponent(activity.agentId)}/instructions`;
+            case "product":
+                return `${base}/products`;
+            case "company":
+                return `${base}/empresa`;
+        }
+    }
 
     function rowTitle(activity: HomeActivity): string {
         switch (activity.kind) {
@@ -80,10 +110,13 @@ export function ActivityPanel({ orgId, activities }: ActivityPanelProps) {
             <SofaCard padding="none" className="poph-hm-activity poph-hm-activity--empty">
                 <div className="poph-hm-activity__head">
                     <h2 className="poph-hm-activity__title">{title}</h2>
+                    {label !== null && (
+                        <span className="poph-hm-activity__label">{label}</span>
+                    )}
                 </div>
                 <div className="poph-hm-activity__empty">
                     <span className="poph-hm-activity__empty-icon">
-                        <IconMessage size={18} />
+                        <IconMessage size={19} />
                     </span>
                     <p className="poph-hm-activity__empty-title">
                         {translate("home.activityEmptyTitle")}
@@ -100,22 +133,32 @@ export function ActivityPanel({ orgId, activities }: ActivityPanelProps) {
         <SofaCard padding="none" className="poph-hm-activity">
             <div className="poph-hm-activity__head">
                 <h2 className="poph-hm-activity__title">{title}</h2>
-                <Link className="poph-hm-activity__all" to={all}>
-                    {translate("home.activityViewAll")}
-                </Link>
+                {label !== null && <span className="poph-hm-activity__label">{label}</span>}
             </div>
             <div className="poph-hm-activity__list">
                 {activities.map((activity) => (
-                    <div className="poph-hm-activity__row" key={activity.id}>
+                    <button
+                        type="button"
+                        className="poph-hm-activity__row"
+                        key={activity.id}
+                        onClick={() => navigate(destination(activity))}
+                    >
                         <span className="poph-hm-activity__icon">{iconFor(activity.kind)}</span>
                         <span className="poph-hm-activity__text">
-                            <span className="poph-hm-activity__line">
-                                <span className="poph-hm-activity__row-title">{rowTitle(activity)}</span>
-                                <span className="poph-hm-activity__time">{activityTime(activity.at)}</span>
+                            <span className="poph-hm-activity__row-title">
+                                {rowTitle(activity)}
                             </span>
-                            <span className="poph-hm-activity__context">{rowContext(activity)}</span>
+                            <span className="poph-hm-activity__context">
+                                {rowContext(activity)}
+                            </span>
                         </span>
-                    </div>
+                        <span className="poph-hm-activity__right">
+                            <span className="poph-hm-activity__time">
+                                {activityTime(activity.at)}
+                            </span>
+                            <IconChevronRight size={12} />
+                        </span>
+                    </button>
                 ))}
             </div>
         </SofaCard>
