@@ -55,7 +55,9 @@ import export_turns
 
 BASE_CONFIG = ADAPTER_DIR / "poph-bench.toml"
 TOOLS_CONFIG = ADAPTER_DIR / "tools.toml"
+TOOLS_CONFIG_V2 = ADAPTER_DIR / "tools-v2.toml"
 INSTRUCTIONS = ADAPTER_DIR / "agent-instructions.json"
+INSTRUCTIONS_V2 = ADAPTER_DIR / "agent-instructions-v2.json"
 CASES = ROOT / "bench" / "cases" / "cases.jsonl"
 MOCK_API = ROOT / "bench" / "mock-api" / "server.py"
 
@@ -80,7 +82,7 @@ HARNESS = "pop-harness"
 TERMINAL_TOOLS = ("transfer_to_department",)
 TURN_TIMEOUT_SECONDS = 240
 CLIENT_TIMINGS = export_turns.CLIENT_TIMINGS
-OPTION_NAMES = ("data_dir", "port", "mock_port", "relay_port", "poph", "no_jev")
+OPTION_NAMES = ("data_dir", "port", "mock_port", "relay_port", "poph", "no_jev", "v2")
 
 _RUNTIME = None
 
@@ -125,6 +127,11 @@ def main(argv=None):
         "--no-jev",
         action="store_true",
         help="run without the Jev even when the key file or the environment has a key",
+    )
+    parser.add_argument(
+        "--v2",
+        action="store_true",
+        help="provision the V2 instructions and tools, leaving the V1 defaults untouched",
     )
     parser.add_argument("--poph", default=os.environ.get("POPH_BIN", str(DEFAULT_POPH)))
     arguments = parser.parse_args(argv)
@@ -232,6 +239,7 @@ def option_defaults():
         "relay_port": DEFAULT_RELAY_PORT,
         "poph": os.environ.get("POPH_BIN", str(DEFAULT_POPH)),
         "no_jev": False,
+        "v2": False,
     }
 
 
@@ -243,6 +251,7 @@ def options_from_arguments(arguments):
         "relay_port": arguments.relay_port,
         "poph": arguments.poph,
         "no_jev": arguments.no_jev,
+        "v2": arguments.v2,
     }
 
 
@@ -259,6 +268,7 @@ def resolve_options(options):
         if isinstance(value, bool) or not isinstance(value, int):
             raise RunError(f"{name} must be a port number")
     resolved["no_jev"] = bool(resolved["no_jev"])
+    resolved["v2"] = bool(resolved["v2"])
     return resolved
 
 
@@ -296,7 +306,7 @@ def start_runtime(options):
         jev_available = False
         jev_reason = f"{TYPESAFE_ENV} is not set and {TYPESAFE_KEY_FILE.name} is missing"
     instance = provision(
-        binary, data_dir, options["port"], options["mock_port"]
+        binary, data_dir, options["port"], options["mock_port"], v2=options["v2"]
     )
     model_installed = ensure_model(
         binary, instance["config"], data_dir, jev_available
@@ -615,15 +625,16 @@ def write_client_timings(out_dir, case_id, conversation_id, timings):
     return path
 
 
-def provision(binary, data_dir, port, mock_port):
+def provision(binary, data_dir, port, mock_port, v2=False):
     config = data_dir / "runtime.toml"
     bootstrap = data_dir / "bootstrap.toml"
-    write_config(bootstrap, render_config(data_dir, port, mock_port, None))
+    instructions = INSTRUCTIONS_V2 if v2 else INSTRUCTIONS
+    write_config(bootstrap, render_config(data_dir, port, mock_port, None, v2=v2))
     run_cli(binary, bootstrap, ["migrate"])
     org_id = ensure_org(binary, bootstrap)
-    write_config(config, render_config(data_dir, port, mock_port, org_id))
+    write_config(config, render_config(data_dir, port, mock_port, org_id, v2=v2))
     agent_id = ensure_agent(binary, config)
-    ensure_instructions(binary, config, agent_id)
+    ensure_instructions(binary, config, agent_id, instructions)
     return {
         "config": config,
         "org_id": org_id,
@@ -632,7 +643,7 @@ def provision(binary, data_dir, port, mock_port):
     }
 
 
-def render_config(data_dir, port, mock_port, org_id):
+def render_config(data_dir, port, mock_port, org_id, v2=False):
     base = BASE_CONFIG.read_text(encoding="utf-8")
     base = base.replace('"__DATA_DIR__"', json.dumps(str(data_dir)))
     base = re.sub(r"(?m)^port = \d+$", f"port = {port}", base)
@@ -641,7 +652,7 @@ def render_config(data_dir, port, mock_port, org_id):
     )
     if org_id is None:
         return base
-    tools = TOOLS_CONFIG.read_text(encoding="utf-8")
+    tools = (TOOLS_CONFIG_V2 if v2 else TOOLS_CONFIG).read_text(encoding="utf-8")
     tools = tools.replace("__ORG_ID__", org_id)
     tools = tools.replace(
         f"http://127.0.0.1:{DEFAULT_MOCK_PORT}/", f"http://127.0.0.1:{mock_port}/"
@@ -720,7 +731,7 @@ def ensure_agent(binary, config):
     return created["agent"]["id"]
 
 
-def ensure_instructions(binary, config, agent_id):
+def ensure_instructions(binary, config, agent_id, source=None):
     listed = json.loads(
         run_cli(
             binary,
@@ -742,7 +753,7 @@ def ensure_instructions(binary, config, agent_id):
             AGENT_SLUG,
             "--offline",
             "--file",
-            str(INSTRUCTIONS),
+            str(source or INSTRUCTIONS),
             "--json",
         ],
     )

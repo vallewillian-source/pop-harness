@@ -1,0 +1,145 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "search_knowledge",
+        "description": "Answer a policy question from the fixed knowledge base of the store.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Question about exchange, warranty, delivery or support policy."
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "get_order",
+        "description": "Return one order with its status, items, total, delivery date, the customer name and the delivery note.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "description": "Order number, for example 4821."
+            }
+          },
+          "required": [
+            "order_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "start_exchange",
+        "description": "Open an exchange request for a delivered order when the policy allows it.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "description": "Order number, for example 4821."
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why the customer wants the exchange."
+            }
+          },
+          "required": [
+            "order_id",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "list_slots",
+        "description": "List the delivery slots available on one date.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "Date in the format YYYY-MM-DD, from 2026-12-07 to 2026-12-11."
+            }
+          },
+          "required": [
+            "date"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "book_slot",
+        "description": "Book one delivery slot for a customer. Booking the same slot again returns the same booking.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "slot_id": {
+              "type": "string",
+              "description": "Slot identifier returned by list_slots."
+            },
+            "customer_id": {
+              "type": "string",
+              "description": "Customer identifier."
+            }
+          },
+          "required": [
+            "slot_id",
+            "customer_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "transfer_to_department",
+        "description": "Transfer the conversation to one of the store departments.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "department": {
+              "type": "string",
+              "description": "One of comercial, suporte, financeiro or logistica.",
+              "enum": [
+                "comercial",
+                "suporte",
+                "financeiro",
+                "logistica"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why the conversation is being transferred."
+            }
+          },
+          "required": [
+            "department",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

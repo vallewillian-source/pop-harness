@@ -38,6 +38,7 @@ PLUGIN_UNIQUE_IDENTIFIER = (
     "f91aff12eb99ddf7a35c82403f25f086fd65391914c3f5d48ce6f702bc7274ef"
 )
 TOOL_PROVIDER = "mock-api"
+TOOL_PROVIDER_V2 = "mock-api-v2"
 MOCK_API_FOR_DIFY = "http://mock-api:18778"
 MOCK_API_LOCAL = "http://127.0.0.1:18778"
 MODEL_STUB_URL = "http://model_stub:8080/v1"
@@ -49,6 +50,7 @@ SECRET_FILE = Path.home() / ".secrets" / "opencode-go-bench"
 DIRECTORY = Path(__file__).resolve().parent
 REPOSITORY = DIRECTORY.parents[2]
 TOOLS_FILE = REPOSITORY / "bench" / "mock-api" / "tools.json"
+TOOLS_FILE_V2 = DIRECTORY / "tools-v2.json"
 CASES_FILE = REPOSITORY / "bench" / "cases" / "cases.jsonl"
 MEASURE_DIR = REPOSITORY / "bench" / "measure"
 TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$")
@@ -727,11 +729,11 @@ def configure_model(console, api_key, state_dir=DEFAULT_STATE_DIR):
         )
 
 
-def configure_tools(console):
+def configure_tools(console, provider=TOOL_PROVIDER, tools_file=None):
     """Create the six contract tools as one custom API tool provider."""
-    schema = json.dumps(build_openapi(load_tools(), MOCK_API_FOR_DIFY), ensure_ascii=False)
+    schema = json.dumps(build_openapi(load_tools(tools_file), MOCK_API_FOR_DIFY), ensure_ascii=False)
     payload = {
-        "provider": TOOL_PROVIDER,
+        "provider": provider,
         "icon": {"content": "🛠️", "background": "#E0F2FE"},
         "credentials": {"auth_type": "none"},
         "schema_type": "openapi",
@@ -741,20 +743,20 @@ def configure_tools(console):
         "labels": [],
     }
     try:
-        console.get(f"/workspaces/current/tool-provider/api/get?provider={TOOL_PROVIDER}")
+        console.get(f"/workspaces/current/tool-provider/api/get?provider={provider}")
         console.post(
             "/workspaces/current/tool-provider/api/update",
-            {**payload, "original_provider": TOOL_PROVIDER},
+            {**payload, "original_provider": provider},
             timeout=300,
         )
-        print(f"setup: tool provider {TOOL_PROVIDER} updated")
+        print(f"setup: tool provider {provider} updated")
     except DifyError:
         console.post("/workspaces/current/tool-provider/api/add", payload, timeout=300)
-        print(f"setup: tool provider {TOOL_PROVIDER} created")
+        print(f"setup: tool provider {provider} created")
 
 
-def app_state(state_dir):
-    path = Path(state_dir) / "app.json"
+def app_state(state_dir, name="app.json"):
+    path = Path(state_dir) / name
     if not path.is_file():
         return {}
     try:
@@ -763,13 +765,13 @@ def app_state(state_dir):
         return {}
 
 
-def save_app_state(state_dir, values):
-    path = Path(state_dir) / "app.json"
+def save_app_state(state_dir, values, name="app.json"):
+    path = Path(state_dir) / name
     path.write_text(json.dumps(values, indent=2) + "\n", encoding="utf-8")
     path.chmod(0o600)
 
 
-def portable_dsl(console, content):
+def portable_dsl(console, content, provider=TOOL_PROVIDER):
     """Point the exported tool references at the local API tool provider.
 
     A Dify export stores the UUID of the custom API tool provider, which is created
@@ -778,18 +780,18 @@ def portable_dsl(console, content):
     """
     providers = console.get("/workspaces/current/tools/api")
     provider_id = None
-    for provider in providers if isinstance(providers, list) else []:
-        if isinstance(provider, dict) and provider.get("name") == TOOL_PROVIDER:
-            provider_id = provider.get("id")
+    for item in providers if isinstance(providers, list) else []:
+        if isinstance(item, dict) and item.get("name") == provider:
+            provider_id = item.get("id")
             break
     if not provider_id:
-        raise DifyError(f"tool provider {TOOL_PROVIDER} is not available")
+        raise DifyError(f"tool provider {provider} is not available")
     return re.sub(r"(provider_id:\s*)[0-9a-fA-F-]{36}", r"\g<1>" + provider_id, content)
 
 
-def ensure_app(console, state_dir):
-    """Import ``app-dsl.yml`` once and reuse the application afterwards."""
-    state = app_state(state_dir)
+def ensure_app(console, state_dir, dsl_name="app-dsl.yml", state_name="app.json", provider=TOOL_PROVIDER):
+    """Import an application DSL once and reuse the application afterwards."""
+    state = app_state(state_dir, state_name)
     app_id = state.get("app_id")
     if app_id:
         try:
@@ -797,20 +799,20 @@ def ensure_app(console, state_dir):
             return app_id
         except DifyError:
             app_id = None
-    dsl = portable_dsl(console, (DIRECTORY / "app-dsl.yml").read_text(encoding="utf-8"))
+    dsl = portable_dsl(console, (DIRECTORY / dsl_name).read_text(encoding="utf-8"), provider)
     response = console.post("/apps/imports", {"mode": "yaml-content", "yaml_content": dsl}, timeout=300)
     app_id = response.get("app_id") if isinstance(response, dict) else None
     if not app_id:
         raise DifyError(f"the application import did not return an app id: {response}")
-    save_app_state(state_dir, {"app_id": app_id})
+    save_app_state(state_dir, {"app_id": app_id}, state_name)
     print(f"setup: application imported as {app_id}")
     return app_id
 
 
-def ensure_api_key(console, state_dir, app_id):
+def ensure_api_key(console, state_dir, app_id, key_name="app-key", state_name="app.json"):
     """Return an existing Service API key of the application or create one."""
-    path = Path(state_dir) / "app-key"
-    state = app_state(state_dir)
+    path = Path(state_dir) / key_name
+    state = app_state(state_dir, state_name)
     if (
         path.is_file()
         and path.read_text(encoding="utf-8").strip()
@@ -828,7 +830,7 @@ def ensure_api_key(console, state_dir, app_id):
         raise DifyError("the application has no Service API key")
     path.write_text(token + "\n", encoding="utf-8")
     path.chmod(0o600)
-    save_app_state(state_dir, {**state, "app_id": app_id, "api_key_app_id": app_id})
+    save_app_state(state_dir, {**state, "app_id": app_id, "api_key_app_id": app_id}, state_name)
     return token
 
 
@@ -845,8 +847,15 @@ def export_dsl(app_id, target):
     return content
 
 
-def configure(state_dir=DEFAULT_STATE_DIR):
-    """Bring a fresh workspace to the benchmark configuration."""
+def configure(state_dir=DEFAULT_STATE_DIR, v2=False):
+    """Bring a fresh workspace to the benchmark configuration.
+
+    Without ``v2`` the call configures the V1 provider and application exactly as
+    before. With ``v2`` it adds the ``mock-api-v2`` provider and imports the V2
+    application in ``app-v2.json`` with its key in ``app-key-v2``, leaving the V1
+    application and key untouched.
+    """
+    state_dir = Path(state_dir).expanduser().resolve()
     state = read_state(state_dir)
     for key in ("DIFY_ADMIN_EMAIL", "DIFY_ADMIN_PASSWORD"):
         if not state.get(key):
@@ -858,6 +867,12 @@ def configure(state_dir=DEFAULT_STATE_DIR):
     install_plugin(console)
     api_key = read_secret()
     configure_model(console, api_key, state_dir)
+    if v2:
+        configure_tools(console, TOOL_PROVIDER_V2, TOOLS_FILE_V2)
+        app_id = ensure_app(console, state_dir, "app-dsl-v2.yml", "app-v2.json", TOOL_PROVIDER_V2)
+        ensure_api_key(console, state_dir, app_id, "app-key-v2", "app-v2.json")
+        print(f"setup: V2 application {app_id} is ready at {SERVICE_URL}")
+        return
     configure_tools(console)
     app_id = ensure_app(console, state_dir)
     ensure_api_key(console, state_dir, app_id)
@@ -1102,6 +1117,11 @@ def main(argv=None):
     subparsers = parser.add_subparsers(dest="command", required=True)
     configure_parser = subparsers.add_parser("configure", help="configure the Dify workspace")
     configure_parser.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR))
+    configure_parser.add_argument(
+        "--v2",
+        action="store_true",
+        help="also configure the V2 tool provider and application, leaving V1 intact",
+    )
     run_parser = subparsers.add_parser("run", help="run one case and write the exports")
     run_parser.add_argument("--case", required=True)
     run_parser.add_argument("--out", required=True)
@@ -1116,7 +1136,7 @@ def main(argv=None):
     arguments = parser.parse_args(argv)
     try:
         if arguments.command == "configure":
-            configure(Path(arguments.state_dir))
+            configure(Path(arguments.state_dir), v2=arguments.v2)
         elif arguments.command == "run":
             messages = load_messages(arguments.messages) if arguments.messages else None
             records, conversation, conversation_id = run_case(
