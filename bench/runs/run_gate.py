@@ -75,7 +75,7 @@ TYPEBOT_HEALTH = "http://127.0.0.1:18779/health"
 POPH_PORTS = (18777, 18790, 18791)
 USER_AGENT = "pop-harness-bench/0.1"
 HARNESS_ORDER = {name: index for index, name in enumerate(HARNESSES)}
-END_REASONS = ("signal", "turn_cap")
+END_REASONS = ("signal", "turn_cap", "transferred")
 
 
 class GateError(Exception):
@@ -646,6 +646,11 @@ def ended_with_terminal_tool(turns, terminal_tools):
     )
 
 
+def conversation_left_agent(adapter, handle):
+    ended = getattr(adapter, "conversation_ended", None)
+    return bool(ended is not None and ended(handle))
+
+
 def record_from_parts(
     case,
     harness,
@@ -753,13 +758,17 @@ def run_conversation(
                     f"the simulated customer produced an empty message for {case['id']}"
                 )
             reply = adapter.send_message(handle, message)
+            if conversation_left_agent(adapter, handle):
+                end_reason = "transferred"
+                break
             if not isinstance(reply, str) or not reply.strip():
                 raise GateError(
                     f"{case['id']}/{harness}/{run} returned an empty reply"
                 )
             customer.receive(reply)
         customer_turns = customer.turns_taken
-        end_reason = customer.end_reason
+        if end_reason is None:
+            end_reason = customer.end_reason
         turns, conversation = adapter.close_conversation(handle)
         customer.save_transcript(out_dir / "transcript.json")
         transcript = customer.transcript()

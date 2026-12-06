@@ -613,6 +613,45 @@ class PreflightTest(unittest.TestCase):
         self.assertIsNotNone(prepared["dify_state"])
 
 
+class AgentEndedTest(unittest.TestCase):
+    def adapter(self, ended):
+        handler = mock.Mock(return_value=ended)
+        return mock.Mock(conversation_ended=handler), handler
+
+    def test_reports_when_the_adapter_says_the_conversation_left_the_agent(self):
+        adapter, handler = self.adapter(True)
+        self.assertTrue(run_gate.conversation_left_agent(adapter, {"handle": 1}))
+        handler.assert_called_once_with({"handle": 1})
+
+    def test_an_adapter_without_the_hook_never_ends_the_conversation(self):
+        self.assertFalse(run_gate.conversation_left_agent(object(), {"handle": 1}))
+
+    def test_a_transferred_end_reason_is_counted(self):
+        case_record = case("transfer-001", "transfer")
+        reply = turn("transfer-001", "pop-harness", 1)
+        reply["tool_calls"] = [
+            {"name": "transfer_to_department", "args": {"department": "suporte"}, "ok": True}
+        ]
+        item = run_gate.record_from_parts(
+            case_record,
+            "pop-harness",
+            1,
+            [reply],
+            conversation("transfer-001", "pop-harness", 1, [reply]),
+            verdict("transfer-001", "pop-harness", 1),
+            {"case_id": "transfer-001", "harness": "pop-harness", "run": 1, "messages": []},
+            "transferred",
+            1,
+            0,
+            None,
+            None,
+            terminal_tools=("transfer_to_department",),
+        )
+        summary = run_gate.harness_summary([item], [case_record], "pop-harness", 1)
+        self.assertEqual(summary["end_reasons"]["transferred"], 1)
+        self.assertTrue(item["resolved"])
+
+
 class ArtifactTests(unittest.TestCase):
     def test_validate_export_joins_and_rejects_a_wrong_key(self):
         schema = run_gate.load_schema()

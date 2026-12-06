@@ -120,7 +120,7 @@ run_case.shutdown()
 ```
 
 - `open_conversation(case, out_dir, run)` starts the instance when it is not running (provision, the G3 model once, mock API, relay, server and token), opens one adapter conversation and returns a handle. It stops nothing.
-- `send_message(handle, message)` sends **one** client message on that conversation, waits for the turn, records the client `wall_ms` of that turn and returns the reply text the turn state carries.
+- `send_message(handle, message)` sends **one** client message on that conversation, waits for the turn, records the client `wall_ms` of that turn and returns the reply text the turn state carries. When the harness refuses the message with `409 conversation_closed` because a terminal transfer already took the conversation out of the agent, it returns the last reply and marks the handle; `conversation_ended(handle)` then reports `True`, and the interactive driver stops instead of writing into a conversation that left the agent.
 - `close_conversation(handle)` writes `client_timings.json` and the BENCH-02 exports and returns `(turns, conversation)`, so the driver can hand the transcript to the judge without reading the files again.
 - The instance and its services stay up after `close_conversation`, for the next conversation; `shutdown()` stops them, and so does process exit.
 

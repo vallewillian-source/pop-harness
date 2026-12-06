@@ -467,10 +467,12 @@ class SessionTest(unittest.TestCase):
         with mock.patch.object(run_case, "send_turn", writer):
             first = run_case.send_message(handle, "Who can help?")
             second = run_case.send_message(handle, "Transfer me to comercial.")
+            self.assertFalse(run_case.conversation_ended(handle))
             third = run_case.send_message(handle, "Are you still there?")
         self.assertEqual(first, "First answer.")
         self.assertEqual(second, "Transferring you.")
         self.assertEqual(third, "Transferring you.")
+        self.assertTrue(run_case.conversation_ended(handle))
         self.assertEqual(len(handle["timings"]), 2)
         self.assertEqual(
             [entry["message"] for entry in handle["exchanges"]],
