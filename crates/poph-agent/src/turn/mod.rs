@@ -854,10 +854,12 @@ impl TurnEngine {
         }
         let group_ids: Vec<MessageId> = group.iter().map(|message| message.id).collect();
 
-        let turn = self
-            .store
-            .turns()
-            .start(org, conversation_id, Some(agent_id))?;
+        let turn = self.store.turns().start_with_messages(
+            org,
+            conversation_id,
+            Some(agent_id),
+            &group_ids,
+        )?;
         self.metrics.turns_started.increment(1);
         observer.event(TurnEvent::Started {
             turn: turn.id,
@@ -2630,14 +2632,17 @@ impl TurnEngine {
         let Some(turn_id) = turn_id else {
             return Ok(());
         };
-        let turn = store.turns().get(org, turn_id)?;
+        let answered = store.turns().answered(org, turn_id)?;
+        if answered.is_empty() {
+            return Ok(());
+        }
         let mut late = start;
         while late > 0 {
             let message = &messages[late - 1];
-            let delivered_late = message.role == Role::User
+            let unanswered = message.role == Role::User
                 && message.direction == Direction::Inbound
-                && message.created_at >= turn.started_at;
-            if !delivered_late {
+                && !answered.contains(&message.id);
+            if !unanswered {
                 break;
             }
             late -= 1;

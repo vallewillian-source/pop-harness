@@ -408,6 +408,7 @@ struct NoteWriter {
     text: &'static str,
     written: Arc<Mutex<Option<MessageId>>>,
     clock: Arc<AtomicI64>,
+    shift: i64,
 }
 
 impl poph_agent::turn::InternalTool for NoteWriter {
@@ -428,7 +429,7 @@ impl poph_agent::turn::InternalTool for NoteWriter {
         _context: poph_agent::turn::ToolContext,
         _arguments: serde_json::Value,
     ) -> poph_agent::turn::ToolFuture {
-        self.clock.fetch_add(1_000, Ordering::SeqCst);
+        self.clock.fetch_add(self.shift, Ordering::SeqCst);
         let message = self
             .store
             .messages()
@@ -495,9 +496,13 @@ async fn grouping_answers_two_messages_stored_before_the_turn() {
     assert_eq!(output.len(), 1, "one reply answers both messages");
 }
 
-#[tokio::test]
-async fn message_stored_while_the_turn_runs_is_answered_by_the_next_turn() {
-    let scenario = Scenario::new("durante");
+fn note_tool_engine(
+    scenario: &Scenario,
+    text: &'static str,
+    shift: i64,
+    written: Arc<Mutex<Option<MessageId>>>,
+    replies: Vec<Script>,
+) -> (TurnEngine, Arc<FakeProvider>) {
     let instructions = scenario
         .store
         .instructions()
@@ -524,26 +529,39 @@ async fn message_stored_while_the_turn_runs_is_answered_by_the_next_turn() {
         )
         .expect("writes the tool");
 
-    let written: Arc<Mutex<Option<MessageId>>> = Arc::default();
     let writer = Arc::new(NoteWriter {
         store: Arc::clone(&scenario.store),
         org: scenario.org,
         conversation: scenario.conversation,
-        text: "and the deadline?",
-        written: Arc::clone(&written),
+        text,
+        written,
         clock: Arc::clone(&scenario.clock),
+        shift,
     });
-    let tool_round = Script::Events(vec![
+    let mut scripts = vec![Script::Events(vec![
         LlmEvent::Tool(ToolCall {
             id: "c1".to_owned(),
             name: "anotar".to_owned(),
             arguments: serde_json::json!({}),
         }),
         LlmEvent::End(FinishReason::ToolCalls),
-    ]);
-    let (engine, fake) =
-        scenario.engine(vec![tool_round, response("primeira"), response("segunda")]);
-    let engine = engine.with_tools(Arc::new(NoteRegistry(writer)));
+    ])];
+    scripts.extend(replies);
+    let (engine, fake) = scenario.engine(scripts);
+    (engine.with_tools(Arc::new(NoteRegistry(writer))), fake)
+}
+
+#[tokio::test]
+async fn message_stored_while_the_turn_runs_is_answered_by_the_next_turn() {
+    let scenario = Scenario::new("durante");
+    let written: Arc<Mutex<Option<MessageId>>> = Arc::default();
+    let (engine, fake) = note_tool_engine(
+        &scenario,
+        "and the deadline?",
+        1_000,
+        Arc::clone(&written),
+        vec![response("primeira"), response("segunda")],
+    );
 
     let first = scenario.say("oi");
     scenario.advance(1_000);
@@ -590,6 +608,149 @@ async fn message_stored_while_the_turn_runs_is_answered_by_the_next_turn() {
         .list_pending(scenario.org, 10)
         .expect("lists the output");
     assert_eq!(output.len(), 2, "nothing is left unanswered");
+}
+
+#[tokio::test]
+async fn message_stored_before_the_turn_recorded_its_group_is_answered_by_the_next_turn() {
+    let scenario = Scenario::new("antes-do-registro");
+    let written: Arc<Mutex<Option<MessageId>>> = Arc::default();
+    let (engine, fake) = note_tool_engine(
+        &scenario,
+        "and the deadline?",
+        -1,
+        Arc::clone(&written),
+        vec![response("primeira"), response("segunda")],
+    );
+
+    let first = scenario.say("oi");
+    scenario.advance(5_000);
+    let summary = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, first),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("turn runs");
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.messages, vec![first]);
+
+    let late: MessageId = written
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .expect("the message was stored while the turn ran");
+    let turn = scenario.turns().remove(0);
+    let stored = scenario.messages();
+    let arrived = stored
+        .iter()
+        .find(|message| message.id == late)
+        .expect("the late message is stored");
+    assert!(
+        arrived.created_at < turn.started_at,
+        "the clock says the message arrived before the turn started"
+    );
+
+    let summary = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, late),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("the next turn runs");
+    assert_eq!(summary.state, TurnState::Completed, "{:?}", summary.error);
+    assert_eq!(
+        summary.messages,
+        vec![late],
+        "the turn that did not answer the message does not hide it"
+    );
+    assert_eq!(fake.received().len(), 3);
+    let output = scenario
+        .store
+        .outbox()
+        .list_pending(scenario.org, 10)
+        .expect("lists the output");
+    assert_eq!(output.len(), 2, "nothing is left unanswered");
+}
+
+#[tokio::test]
+async fn group_message_sharing_the_turn_millisecond_is_not_answered_again() {
+    let scenario = Scenario::new("mesmo-milissegundo");
+    let (engine, fake) = scenario.engine(vec![response("juntas")]);
+
+    let first = scenario.say("oi");
+    let second = scenario.say("I wanted a quote");
+    let summary = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, first),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("turn runs");
+    assert_eq!(summary.state, TurnState::Completed);
+    assert_eq!(summary.messages, vec![first, second]);
+
+    let turn = scenario.turns().remove(0);
+    let stored = scenario.messages();
+    assert_eq!(stored[0].created_at, turn.started_at);
+    assert_eq!(stored[1].created_at, turn.started_at);
+
+    let again = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, second),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("the redelivered turn runs");
+    assert_eq!(again.state, TurnState::Skipped);
+    assert!(
+        again.error.unwrap_or_default().contains("already answered"),
+        "the grouped message was answered by the reply of the turn"
+    );
+    assert_eq!(fake.received().len(), 1, "the model is not called again");
+    let output = scenario
+        .store
+        .outbox()
+        .list_pending(scenario.org, 10)
+        .expect("lists the output");
+    assert_eq!(output.len(), 1, "one reply, no duplicate");
+}
+
+#[tokio::test]
+async fn redelivered_trigger_after_the_reply_is_skipped() {
+    let scenario = Scenario::new("reentrega");
+    let (engine, fake) = scenario.engine(vec![response("oi")]);
+
+    let trigger = scenario.say("oi");
+    let summary = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, trigger),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("turn runs");
+    assert_eq!(summary.state, TurnState::Completed);
+    let turn = scenario.turns().remove(0);
+    let stored = scenario.messages();
+    assert_eq!(stored[0].created_at, turn.started_at);
+
+    let again = engine
+        .run(
+            TurnInput::new(scenario.org, scenario.conversation, trigger),
+            &mut NoopObserver,
+        )
+        .await
+        .expect("the redelivered turn runs");
+    assert_eq!(again.state, TurnState::Skipped);
+    assert!(
+        again.error.unwrap_or_default().contains("already answered"),
+        "the trigger is still answered by the reply"
+    );
+    assert_eq!(fake.received().len(), 1, "the model is not called again");
+    let output = scenario
+        .store
+        .outbox()
+        .list_pending(scenario.org, 10)
+        .expect("lists the output");
+    assert_eq!(output.len(), 1, "one reply, no duplicate");
 }
 
 struct ToolTest {

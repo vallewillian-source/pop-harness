@@ -46,6 +46,9 @@ change; it is always marked **Breaking** in the notes.
   removed end to end: the gate and its options, the per-agent and global toggle, the Console card, the labelled set
   `tests/jev/g2.jsonl` and the metrics `poph_turns_wait_grouping_ms`, `poph_turns_windows_stretched_total` and
   `poph_turns_windows_direct_total`. A `g2` key left in a stored gate configuration is ignored without error.
+  Migration `0030_turn_messages` adds `turns.messages_json`, the ids of the customer messages each turn answered,
+  so the next turn answers a message that arrived while the previous one was running and never answers a grouped
+  message twice.
 
 ### Added
 

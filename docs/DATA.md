@@ -520,7 +520,7 @@ org) was **not** implemented in this delivery.
 |---|---|
 | `inbox` | `integration_id`, `external_message_id`, `payload_json`, `received_at`, `processed_at`, `attempts`, `last_error` |
 | `outbox` | `conversation_id`, `turn_id`, `seq`, `kind` (`text`/`file`/`presence`), `payload_json`, `state` (`pending`/`sending`/`sent`/`failed`), `attempts`, `last_error`, `sent_at`, `external_message_id` |
-| `turns` | `conversation_id`, `agent_id`, `state` (`running`/`done`/`failed`/`skipped`), `jev_json`, `retrieved_json`, `tools_json`, `timings_json`, `input_tokens`, `output_tokens`, `cost_micros`, `error`, `started_at`, `finished_at` |
+| `turns` | `conversation_id`, `agent_id`, `state` (`running`/`done`/`failed`/`skipped`), `jev_json`, `retrieved_json`, `tools_json`, `timings_json`, `messages_json` (ids of the customer messages the turn answered, migration `0030`), `input_tokens`, `output_tokens`, `cost_micros`, `error`, `started_at`, `finished_at` |
 | `audit_log` | `org_id` null = global action, `actor_kind` (`admin_token`/`system`/`plugin`/`cli`/`matrix_user`/`human`), `actor_id`, `action`, `entity`, `entity_id`, `detail_json` |
 | `schema_migrations` | `version` (primary key), `name`, `applied_at` |
 
@@ -606,7 +606,7 @@ ones:
 | `push_subscriptions()` | `register` (upsert by endpoint), `remove`, `targets` |
 | `inbox()` | `receive` (New/Duplicated), `mark_processed`, `receive_with_message`, `count_pending`, `list_pending`, `list_open`, `defer`, `attempts`, `get` |
 | `outbox()` | `enqueue` (idempotent by turn+seq), `change_state`, `start_send`, `confirm_send`, `confirm_send_with_id`, `fail_send`, `count_by_state`, `list_pending`, `external_id`, `sent_with_external_id`, `list_files_of_conversation`, `get`, `delivery_received`, `receive_from_channel`, `receive_from_device`, `attachments` |
-| `turns()` | `start`, `finalise`, `fail_orphans`, `get`, `in_progress`, `list` |
+| `turns()` | `start`, `start_with_messages`, `answered`, `finalise`, `fail_orphans`, `get`, `in_progress`, `list` |
 | `audit()` | `register`, `list` |
 | `products()` | `create`, `get`, `by_slug`, `list`, `list_active`, `update`, `delete`, `references`, `categories_visible`, `agent_visible`, `for_index`, `active_by_ids`, `active_of_category`, `category_name`, `index_text` |
 | `knowledge()` | `create_group`, `get_group`, `list_groups`, `update_group`, `delete_group`, `list_items_by_id`, `create_item`, `get_item`, `list_items`, `update_item`, `delete_item`, `link_agent`, `unlink_agent`, `agent_groups`, `agents_from_group`, `agent_items`, `group_name_of_item` |

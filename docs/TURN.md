@@ -48,6 +48,11 @@ with `state` and `error` set. The processor has to close the entry in both cases
 - A message that arrives while a turn is running waits in the conversation queue and is answered by the next
   turn, which groups whatever is still without a reply. There is no cancellation nor recomposition of the turn
   that is running.
+- The turn records the ids of the messages it answered in `turns.messages_json`, written with the turn itself.
+  A customer message that sits before the last reply and is not in that list arrived too late for it: the engine
+  orders the reply before those messages in the history it assembles, so the next turn sees them and answers
+  them. Membership, not the clock: a message that shares the millisecond of the turn start and is in the list is
+  answered, and one stored after the conversation was read but before the turn was recorded is not.
 - There is no grouping wait to configure or to measure: `Agent.grouping_window_ms` is stored and ignored.
 
 ## 3. Stable prompt (PRD §6.1)
@@ -104,7 +109,8 @@ transfer department, validated by the code). The effect of G3
 ## 6. Record in `turns`
 
 `timings_json` stores the stages and, alongside them, `model` and `end_reason` — `turns` has no column of its
-own for these two, and HR-04b closed the schema (a new migration requires the maintainer's authorization).
+own for these two. The group the turn answered is `turns.messages_json` (migration `0030`); every other schema
+change needs the maintainer's authorization.
 
 ```json
 {"queue_ms":2002,"assembly_ms":0,"first_text_ms":3719,"total_ms":4181,
