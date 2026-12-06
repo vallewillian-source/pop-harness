@@ -1,0 +1,3 @@
+order-004	order_lookup	Calls get_order on the order path and its careful persona asks for a confirmation after the status, so the conversation exercises a second turn.
+exchange-001	exchange	Calls get_order and start_exchange, the write path: the second tool depends on the order the first one returned.
+scheduling-001	scheduling	Calls list_slots and book_slot, the dependent two-step path: the slot id of the second call comes from the first one.

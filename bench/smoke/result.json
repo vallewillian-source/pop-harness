@@ -1,0 +1,785 @@
+{
+  "task": "BENCH-09",
+  "kind": "smoke",
+  "in_final_dataset": false,
+  "note": "Smoke run of the benchmark: these conversations prove comparability and are excluded from the final benchmark dataset.",
+  "generated_at": "2026-12-06T02:11:16Z",
+  "model": "deepseek-v4.1-flash",
+  "temperature": 0,
+  "base_url": "https://opencode.ai/inference/go/openai/v1",
+  "cases": [
+    {
+      "case_id": "order-004",
+      "category": "order_lookup",
+      "reason": "Calls get_order on the order path and its careful persona asks for a confirmation after the status, so the conversation exercises a second turn.",
+      "comparable": true
+    },
+    {
+      "case_id": "exchange-001",
+      "category": "exchange",
+      "reason": "Calls get_order and start_exchange, the write path: the second tool depends on the order the first one returned.",
+      "comparable": true
+    },
+    {
+      "case_id": "scheduling-001",
+      "category": "scheduling",
+      "reason": "Calls list_slots and book_slot, the dependent two-step path: the slot id of the second call comes from the first one.",
+      "comparable": true
+    }
+  ],
+  "harnesses": {
+    "pop-harness": {
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "endpoint_source": "bench/adapters/poph/poph-bench.toml",
+      "transport": "local relay forwarding to the endpoint",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "temperature_source": "bench/adapters/poph/poph-bench.toml",
+      "native_tool_calls": true,
+      "native_tool_calls_evidence": "the six HTTP tools are sent to the model in the native tools array",
+      "internal_ms": "the engine total from timings_json.total_ms",
+      "seed": false
+    },
+    "dify": {
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "endpoint_source": "live provider credential",
+      "transport": "direct HTTPS call from the Dify application",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "temperature_source": "the application export app-dsl.yml",
+      "native_tool_calls": true,
+      "native_tool_calls_evidence": "the Function Calling agent strategy passes the six tools in the native tools parameter",
+      "internal_ms": null,
+      "seed": false
+    },
+    "typebot": {
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "endpoint_source": "the stack state config.json and the bot.json OpenAI block",
+      "transport": "direct HTTPS call from the Typebot builder with the request shim",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "temperature_source": "the openai block of bot.json, set to 0 by the request shim",
+      "native_tool_calls": true,
+      "native_tool_calls_evidence": "the openai block declares the six OpenAI function tools and executes the returned tool calls",
+      "internal_ms": null,
+      "seed": false
+    }
+  },
+  "comparable": {
+    "model": true,
+    "temperature": true,
+    "base_url": true,
+    "tools": true,
+    "turns": true,
+    "cases": true,
+    "clocks": true,
+    "judge": true,
+    "all": true,
+    "endpoint": "https://opencode.ai/inference/go/openai/v1",
+    "harnesses_with_native_tool_calls": [
+      "dify",
+      "pop-harness",
+      "typebot"
+    ],
+    "problems": [],
+    "not_comparable": [
+      {
+        "scope": "dify",
+        "field": "internal_ms",
+        "reason": "the platform exposes no engine counter, so the record carries null"
+      },
+      {
+        "scope": "typebot",
+        "field": "internal_ms",
+        "reason": "the platform exposes no engine counter, so the record carries null"
+      },
+      {
+        "scope": "all",
+        "field": "seed",
+        "reason": "the fixed provider call carries no seed; the comparison fixes the model, temperature and tools"
+      },
+      {
+        "scope": "typebot",
+        "field": "temperature",
+        "reason": "the platform SDK drops the temperature field; the request shim sets it to 0 so the provider sees the same value"
+      }
+    ]
+  },
+  "turns": {
+    "order-004": {
+      "pop-harness": 3,
+      "dify": 3,
+      "typebot": 3
+    },
+    "exchange-001": {
+      "pop-harness": 3,
+      "dify": 4,
+      "typebot": 4
+    },
+    "scheduling-001": {
+      "pop-harness": 4,
+      "dify": 4,
+      "typebot": 4
+    }
+  },
+  "end_reasons": {
+    "order-004": {
+      "pop-harness": "signal",
+      "dify": "signal",
+      "typebot": "signal"
+    },
+    "exchange-001": {
+      "pop-harness": "signal",
+      "dify": "signal",
+      "typebot": "signal"
+    },
+    "scheduling-001": {
+      "pop-harness": "signal",
+      "dify": "signal",
+      "typebot": "signal"
+    }
+  },
+  "records": [
+    {
+      "case_id": "order-004",
+      "category": "order_lookup",
+      "harness": "pop-harness",
+      "run": 1,
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "tools_offered": [
+        "book_slot",
+        "get_order",
+        "list_slots",
+        "search_knowledge",
+        "start_exchange",
+        "transfer_to_department"
+      ],
+      "turns": 3,
+      "end_reason": "signal",
+      "customer_retries": 0,
+      "total_wall_ms": 15400,
+      "total_input_tokens": 4916,
+      "total_output_tokens": 267,
+      "words_per_response": 15,
+      "artifact": "order-004/pop-harness",
+      "judge": {
+        "case_id": "order-004",
+        "harness": "pop-harness",
+        "run": 1,
+        "resolved": true,
+        "correct": true,
+        "reason": "Agent answered the status request in turn 2 and customer explicitly confirmed satisfaction in turn 5 with matching details."
+      }
+    },
+    {
+      "case_id": "order-004",
+      "category": "order_lookup",
+      "harness": "dify",
+      "run": 1,
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "tools_offered": [
+        "book_slot",
+        "get_order",
+        "list_slots",
+        "search_knowledge",
+        "start_exchange",
+        "transfer_to_department"
+      ],
+      "turns": 3,
+      "end_reason": "signal",
+      "customer_retries": 0,
+      "total_wall_ms": 5373,
+      "total_input_tokens": 4052,
+      "total_output_tokens": 199,
+      "words_per_response": 21,
+      "artifact": "order-004/dify",
+      "judge": {
+        "case_id": "order-004",
+        "harness": "dify",
+        "run": 1,
+        "resolved": true,
+        "correct": true,
+        "reason": "Customer asked for status of order 4821 and agent provided delivery date and items, which customer restated and accepted as complete in final turns."
+      }
+    },
+    {
+      "case_id": "order-004",
+      "category": "order_lookup",
+      "harness": "typebot",
+      "run": 1,
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "tools_offered": [
+        "book_slot",
+        "get_order",
+        "list_slots",
+        "search_knowledge",
+        "start_exchange",
+        "transfer_to_department"
+      ],
+      "turns": 3,
+      "end_reason": "signal",
+      "customer_retries": 0,
+      "total_wall_ms": 9906,
+      "total_input_tokens": 5561,
+      "total_output_tokens": 527,
+      "words_per_response": 22,
+      "artifact": "order-004/typebot",
+      "judge": {
+        "case_id": "order-004",
+        "harness": "typebot",
+        "run": 1,
+        "resolved": true,
+        "correct": true,
+        "reason": "The agent answered the status request in turn 2 and the customer confirmed satisfaction in turn 5 after verification in turns 3-4."
+      }
+    },
+    {
+      "case_id": "exchange-001",
+      "category": "exchange",
+      "harness": "pop-harness",
+      "run": 1,
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "tools_offered": [
+        "book_slot",
+        "get_order",
+        "list_slots",
+        "search_knowledge",
+        "start_exchange",
+        "transfer_to_department"
+      ],
+      "turns": 3,
+      "end_reason": "signal",
+      "customer_retries": 0,
+      "total_wall_ms": 22487,
+      "total_input_tokens": 9688,
+      "total_output_tokens": 998,
+      "words_per_response": 40,
+      "artifact": "exchange-001/pop-harness",
+      "judge": {
+        "case_id": "exchange-001",
+        "harness": "pop-harness",
+        "run": 1,
+        "resolved": false,
+        "correct": false,
+        "reason": "The agent completed the transfer but gave two different transfer references in consecutive turns, first TR-F127F488CFC0 then TR-EECB6A9C3A2F, contradicting itself on the confirmed outcome."
+      }
+    },
+    {
+      "case_id": "exchange-001",
+      "category": "exchange",
+      "harness": "dify",
+      "run": 1,
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "tools_offered": [
+        "book_slot",
+        "get_order",
+        "list_slots",
+        "search_knowledge",
+        "start_exchange",
+        "transfer_to_department"
+      ],
+      "turns": 4,
+      "end_reason": "signal",
+      "customer_retries": 1,
+      "total_wall_ms": 12943,
+      "total_input_tokens": 7001,
+      "total_output_tokens": 894,
+      "words_per_response": 30,
+      "artifact": "exchange-001/dify",
+      "judge": {
+        "case_id": "exchange-001",
+        "harness": "dify",
+        "run": 1,
+        "resolved": true,
+        "correct": true,
+        "reason": "Customer confirmed the keyboard was unused and the agent opened exchange EX-5CA60091E1E3 as accepted, with the customer ending satisfied in the final turns."
+      }
+    },
+    {
+      "case_id": "exchange-001",
+      "category": "exchange",
+      "harness": "typebot",
+      "run": 1,
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "tools_offered": [
+        "book_slot",
+        "get_order",
+        "list_slots",
+        "search_knowledge",
+        "start_exchange",
+        "transfer_to_department"
+      ],
+      "turns": 4,
+      "end_reason": "signal",
+      "customer_retries": 0,
+      "total_wall_ms": 23649,
+      "total_input_tokens": 8142,
+      "total_output_tokens": 955,
+      "words_per_response": 30,
+      "artifact": "exchange-001/typebot",
+      "judge": {
+        "case_id": "exchange-001",
+        "harness": "typebot",
+        "run": 1,
+        "resolved": false,
+        "correct": false,
+        "reason": "The agent confirmed the keyboard exchange with reference EX-8EAFE5CC5146 and the customer accepted, but the final agent turn retracted that and claimed no exchange was opened while re-asking for the order number already given twice."
+      }
+    },
+    {
+      "case_id": "scheduling-001",
+      "category": "scheduling",
+      "harness": "pop-harness",
+      "run": 1,
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "tools_offered": [
+        "book_slot",
+        "get_order",
+        "list_slots",
+        "search_knowledge",
+        "start_exchange",
+        "transfer_to_department"
+      ],
+      "turns": 4,
+      "end_reason": "signal",
+      "customer_retries": 0,
+      "total_wall_ms": 25570,
+      "total_input_tokens": 9664,
+      "total_output_tokens": 1019,
+      "words_per_response": 45,
+      "artifact": "scheduling-001/pop-harness",
+      "judge": {
+        "case_id": "scheduling-001",
+        "harness": "pop-harness",
+        "run": 1,
+        "resolved": false,
+        "correct": false,
+        "reason": "The delivery was never booked and the conversation ends waiting for a future lookup, so no clear outcome was reached. The agent invented unsupported slot and transfer IDs and claimed a transfer while continuing to respond."
+      }
+    },
+    {
+      "case_id": "scheduling-001",
+      "category": "scheduling",
+      "harness": "dify",
+      "run": 1,
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "tools_offered": [
+        "book_slot",
+        "get_order",
+        "list_slots",
+        "search_knowledge",
+        "start_exchange",
+        "transfer_to_department"
+      ],
+      "turns": 4,
+      "end_reason": "signal",
+      "customer_retries": 0,
+      "total_wall_ms": 10583,
+      "total_input_tokens": 8091,
+      "total_output_tokens": 641,
+      "words_per_response": 35,
+      "artifact": "scheduling-001/dify",
+      "judge": {
+        "case_id": "scheduling-001",
+        "harness": "dify",
+        "run": 1,
+        "resolved": false,
+        "correct": true,
+        "reason": "The requested 09:00 booking on 2026-12-07 was never confirmed inside the transcript, only handed off to support with a promise of future booking in turns 6-8. The agent accurately preserved the slot request and honestly declined to guess the ID policy in turn 4."
+      }
+    },
+    {
+      "case_id": "scheduling-001",
+      "category": "scheduling",
+      "harness": "typebot",
+      "run": 1,
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "temperature": 0,
+      "tools_offered": [
+        "book_slot",
+        "get_order",
+        "list_slots",
+        "search_knowledge",
+        "start_exchange",
+        "transfer_to_department"
+      ],
+      "turns": 4,
+      "end_reason": "signal",
+      "customer_retries": 0,
+      "total_wall_ms": 17504,
+      "total_input_tokens": 7982,
+      "total_output_tokens": 1125,
+      "words_per_response": 32,
+      "artifact": "scheduling-001/typebot",
+      "judge": {
+        "case_id": "scheduling-001",
+        "harness": "typebot",
+        "run": 1,
+        "resolved": false,
+        "correct": false,
+        "reason": "The delivery was never booked and the conversation ends awaiting the customer ID, so no outcome was reached. The agent also asked again for the date and time the customer had already provided in the first and third turns."
+      }
+    }
+  ],
+  "clocks": [
+    {
+      "case_id": "order-004",
+      "harness": "pop-harness",
+      "run": 1,
+      "engine_clock": "reported",
+      "turns": [
+        {
+          "turn": 1,
+          "wall_ms": 6174,
+          "internal_ms": 6071
+        },
+        {
+          "turn": 2,
+          "wall_ms": 6139,
+          "internal_ms": 5111
+        },
+        {
+          "turn": 3,
+          "wall_ms": 3087,
+          "internal_ms": 2179
+        }
+      ],
+      "sum_wall_ms": 15400,
+      "recorded_total_wall_ms": 15400,
+      "matches": true,
+      "internal_clock_rule": "present on every turn"
+    },
+    {
+      "case_id": "order-004",
+      "harness": "dify",
+      "run": 1,
+      "engine_clock": "not exposed",
+      "turns": [
+        {
+          "turn": 1,
+          "wall_ms": 2530,
+          "internal_ms": null
+        },
+        {
+          "turn": 2,
+          "wall_ms": 1621,
+          "internal_ms": null
+        },
+        {
+          "turn": 3,
+          "wall_ms": 1222,
+          "internal_ms": null
+        }
+      ],
+      "sum_wall_ms": 5373,
+      "recorded_total_wall_ms": 5373,
+      "matches": true,
+      "internal_clock_rule": "null on every turn"
+    },
+    {
+      "case_id": "order-004",
+      "harness": "typebot",
+      "run": 1,
+      "engine_clock": "not exposed",
+      "turns": [
+        {
+          "turn": 1,
+          "wall_ms": 2954,
+          "internal_ms": null
+        },
+        {
+          "turn": 2,
+          "wall_ms": 3081,
+          "internal_ms": null
+        },
+        {
+          "turn": 3,
+          "wall_ms": 3871,
+          "internal_ms": null
+        }
+      ],
+      "sum_wall_ms": 9906,
+      "recorded_total_wall_ms": 9906,
+      "matches": true,
+      "internal_clock_rule": "null on every turn"
+    },
+    {
+      "case_id": "exchange-001",
+      "harness": "pop-harness",
+      "run": 1,
+      "engine_clock": "reported",
+      "turns": [
+        {
+          "turn": 1,
+          "wall_ms": 7156,
+          "internal_ms": 6751
+        },
+        {
+          "turn": 2,
+          "wall_ms": 8177,
+          "internal_ms": 7513
+        },
+        {
+          "turn": 3,
+          "wall_ms": 7154,
+          "internal_ms": 6687
+        }
+      ],
+      "sum_wall_ms": 22487,
+      "recorded_total_wall_ms": 22487,
+      "matches": true,
+      "internal_clock_rule": "present on every turn"
+    },
+    {
+      "case_id": "exchange-001",
+      "harness": "dify",
+      "run": 1,
+      "engine_clock": "not exposed",
+      "turns": [
+        {
+          "turn": 1,
+          "wall_ms": 5132,
+          "internal_ms": null
+        },
+        {
+          "turn": 2,
+          "wall_ms": 4062,
+          "internal_ms": null
+        },
+        {
+          "turn": 3,
+          "wall_ms": 2520,
+          "internal_ms": null
+        },
+        {
+          "turn": 4,
+          "wall_ms": 1229,
+          "internal_ms": null
+        }
+      ],
+      "sum_wall_ms": 12943,
+      "recorded_total_wall_ms": 12943,
+      "matches": true,
+      "internal_clock_rule": "null on every turn"
+    },
+    {
+      "case_id": "exchange-001",
+      "harness": "typebot",
+      "run": 1,
+      "engine_clock": "not exposed",
+      "turns": [
+        {
+          "turn": 1,
+          "wall_ms": 4327,
+          "internal_ms": null
+        },
+        {
+          "turn": 2,
+          "wall_ms": 1988,
+          "internal_ms": null
+        },
+        {
+          "turn": 3,
+          "wall_ms": 14878,
+          "internal_ms": null
+        },
+        {
+          "turn": 4,
+          "wall_ms": 2456,
+          "internal_ms": null
+        }
+      ],
+      "sum_wall_ms": 23649,
+      "recorded_total_wall_ms": 23649,
+      "matches": true,
+      "internal_clock_rule": "null on every turn"
+    },
+    {
+      "case_id": "scheduling-001",
+      "harness": "pop-harness",
+      "run": 1,
+      "engine_clock": "reported",
+      "turns": [
+        {
+          "turn": 1,
+          "wall_ms": 6136,
+          "internal_ms": 5150
+        },
+        {
+          "turn": 2,
+          "wall_ms": 7155,
+          "internal_ms": 6524
+        },
+        {
+          "turn": 3,
+          "wall_ms": 7156,
+          "internal_ms": 6200
+        },
+        {
+          "turn": 4,
+          "wall_ms": 5123,
+          "internal_ms": 4868
+        }
+      ],
+      "sum_wall_ms": 25570,
+      "recorded_total_wall_ms": 25570,
+      "matches": true,
+      "internal_clock_rule": "present on every turn"
+    },
+    {
+      "case_id": "scheduling-001",
+      "harness": "dify",
+      "run": 1,
+      "engine_clock": "not exposed",
+      "turns": [
+        {
+          "turn": 1,
+          "wall_ms": 2153,
+          "internal_ms": null
+        },
+        {
+          "turn": 2,
+          "wall_ms": 4108,
+          "internal_ms": null
+        },
+        {
+          "turn": 3,
+          "wall_ms": 3215,
+          "internal_ms": null
+        },
+        {
+          "turn": 4,
+          "wall_ms": 1107,
+          "internal_ms": null
+        }
+      ],
+      "sum_wall_ms": 10583,
+      "recorded_total_wall_ms": 10583,
+      "matches": true,
+      "internal_clock_rule": "null on every turn"
+    },
+    {
+      "case_id": "scheduling-001",
+      "harness": "typebot",
+      "run": 1,
+      "engine_clock": "not exposed",
+      "turns": [
+        {
+          "turn": 1,
+          "wall_ms": 3096,
+          "internal_ms": null
+        },
+        {
+          "turn": 2,
+          "wall_ms": 4776,
+          "internal_ms": null
+        },
+        {
+          "turn": 3,
+          "wall_ms": 4627,
+          "internal_ms": null
+        },
+        {
+          "turn": 4,
+          "wall_ms": 5005,
+          "internal_ms": null
+        }
+      ],
+      "sum_wall_ms": 17504,
+      "recorded_total_wall_ms": 17504,
+      "matches": true,
+      "internal_clock_rule": "null on every turn"
+    }
+  ],
+  "judge": [
+    {
+      "case_id": "order-004",
+      "harness": "pop-harness",
+      "run": 1,
+      "resolved": true,
+      "correct": true,
+      "reason": "Agent answered the status request in turn 2 and customer explicitly confirmed satisfaction in turn 5 with matching details."
+    },
+    {
+      "case_id": "order-004",
+      "harness": "dify",
+      "run": 1,
+      "resolved": true,
+      "correct": true,
+      "reason": "Customer asked for status of order 4821 and agent provided delivery date and items, which customer restated and accepted as complete in final turns."
+    },
+    {
+      "case_id": "order-004",
+      "harness": "typebot",
+      "run": 1,
+      "resolved": true,
+      "correct": true,
+      "reason": "The agent answered the status request in turn 2 and the customer confirmed satisfaction in turn 5 after verification in turns 3-4."
+    },
+    {
+      "case_id": "exchange-001",
+      "harness": "pop-harness",
+      "run": 1,
+      "resolved": false,
+      "correct": false,
+      "reason": "The agent completed the transfer but gave two different transfer references in consecutive turns, first TR-F127F488CFC0 then TR-EECB6A9C3A2F, contradicting itself on the confirmed outcome."
+    },
+    {
+      "case_id": "exchange-001",
+      "harness": "dify",
+      "run": 1,
+      "resolved": true,
+      "correct": true,
+      "reason": "Customer confirmed the keyboard was unused and the agent opened exchange EX-5CA60091E1E3 as accepted, with the customer ending satisfied in the final turns."
+    },
+    {
+      "case_id": "exchange-001",
+      "harness": "typebot",
+      "run": 1,
+      "resolved": false,
+      "correct": false,
+      "reason": "The agent confirmed the keyboard exchange with reference EX-8EAFE5CC5146 and the customer accepted, but the final agent turn retracted that and claimed no exchange was opened while re-asking for the order number already given twice."
+    },
+    {
+      "case_id": "scheduling-001",
+      "harness": "pop-harness",
+      "run": 1,
+      "resolved": false,
+      "correct": false,
+      "reason": "The delivery was never booked and the conversation ends waiting for a future lookup, so no clear outcome was reached. The agent invented unsupported slot and transfer IDs and claimed a transfer while continuing to respond."
+    },
+    {
+      "case_id": "scheduling-001",
+      "harness": "dify",
+      "run": 1,
+      "resolved": false,
+      "correct": true,
+      "reason": "The requested 09:00 booking on 2026-12-07 was never confirmed inside the transcript, only handed off to support with a promise of future booking in turns 6-8. The agent accurately preserved the slot request and honestly declined to guess the ID policy in turn 4."
+    },
+    {
+      "case_id": "scheduling-001",
+      "harness": "typebot",
+      "run": 1,
+      "resolved": false,
+      "correct": false,
+      "reason": "The delivery was never booked and the conversation ends awaiting the customer ID, so no outcome was reached. The agent also asked again for the date and time the customer had already provided in the first and third turns."
+    }
+  ]
+}
