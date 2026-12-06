@@ -337,6 +337,44 @@ def load_case(case_id, path=None):
     raise CaseError(f"{source}: case {case_id!r} not found")
 
 
+def validate_messages(messages, source="messages"):
+    """Return a non-empty list of non-empty client messages from ``source``."""
+    if not isinstance(messages, list) or not messages:
+        raise CaseError(f"{source}: expected a non-empty list of client messages")
+    for position, message in enumerate(messages, start=1):
+        if not isinstance(message, str) or not message.strip():
+            raise CaseError(f"{source}: message {position} is not a non-empty string")
+    return list(messages)
+
+
+def load_messages(path):
+    """Read the client messages of one conversation from a JSON file."""
+    source = Path(path)
+    try:
+        document = json.loads(source.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise CaseError(f"{source}: {error}") from error
+    except json.JSONDecodeError as error:
+        raise CaseError(f"{source}: {error}") from error
+    return validate_messages(document, source=str(source))
+
+
+def case_messages(case, messages=None):
+    """Return the client messages of one run: the explicit list or the case first message."""
+    case_id = case.get("id") if isinstance(case, dict) else None
+    if messages is None:
+        first = case.get("first_message") if isinstance(case, dict) else None
+        if not isinstance(first, str) or not first.strip():
+            raise CaseError(f"case {case_id} has no first_message")
+        selected = [first]
+    else:
+        selected = validate_messages(messages, source=f"case {case_id} messages")
+    limit = case.get("max_turns") if isinstance(case, dict) else None
+    if isinstance(limit, int) and not isinstance(limit, bool) and limit > 0 and len(selected) > limit:
+        raise CaseError(f"case {case_id} allows {limit} turns and {len(selected)} messages were given")
+    return selected
+
+
 def write_session(out_dir, session):
     """Write the session export and collect it into both BENCH-02 JSONL files."""
     schema, collect = load_measure()
@@ -901,12 +939,24 @@ def check_mock_api(url=MOCK_API_LOCAL):
     return document
 
 
-def run_case(case_id, out_dir, run=1, state_dir=DEFAULT_STATE_DIR, app_key=None, mock_api=MOCK_API_LOCAL):
-    """Run the first message of one case and write the BENCH-02 exports."""
+def run_case(
+    case_id,
+    out_dir,
+    run=1,
+    state_dir=DEFAULT_STATE_DIR,
+    app_key=None,
+    mock_api=MOCK_API_LOCAL,
+    messages=None,
+):
+    """Conduct one conversation of one case and write the BENCH-02 exports.
+
+    Every client message is one call to ``POST /chat-messages``. The first call opens
+    the conversation and every later call sends the ``conversation_id`` Dify returned,
+    so the application keeps the context of the messages before it. Each assistant reply
+    becomes one turn, with the client wall clock of its own request.
+    """
     case = load_case(case_id)
-    message = case.get("first_message")
-    if not isinstance(message, str) or not message.strip():
-        raise CaseError(f"case {case_id} has no first_message")
+    selected = case_messages(case, messages)
     if app_key:
         key = app_key.strip()
     else:
@@ -917,25 +967,38 @@ def run_case(case_id, out_dir, run=1, state_dir=DEFAULT_STATE_DIR, app_key=None,
     if not key:
         raise CaseError("the application Service API key is empty; run setup.sh")
     check_mock_api(mock_api)
-    tools = load_tools()
-    events, wall_ms, conversation_id, message_id = stream_turn(message, None, key)
-    stored = None
-    if conversation_id and message_id:
-        try:
-            stored = fetch_message(key, conversation_id, message_id)
-        except DifyError:
-            stored = None
-    entry = turn_entry(
-        events,
-        turn=1,
-        roles=("user", "assistant"),
-        model=MODEL,
-        wall_ms=wall_ms,
-        ended_at=datetime.now(timezone.utc),
-        offered=tool_names(tools),
-        stored=stored,
-    )
-    session = session_document(case_id, run, MODEL, [entry])
+    offered = tool_names(load_tools())
+    entries = []
+    conversation_id = None
+    for position, message in enumerate(selected, start=1):
+        events, wall_ms, returned_id, message_id = stream_turn(message, conversation_id, key)
+        if not returned_id:
+            raise CaseError(f"turn {position} of case {case_id} did not return a conversation id")
+        if conversation_id and returned_id != conversation_id:
+            raise CaseError(
+                f"turn {position} of case {case_id} answered in conversation {returned_id} "
+                f"instead of {conversation_id}"
+            )
+        conversation_id = returned_id
+        stored = None
+        if message_id:
+            try:
+                stored = fetch_message(key, conversation_id, message_id)
+            except DifyError:
+                stored = None
+        entries.append(
+            turn_entry(
+                events,
+                turn=position,
+                roles=("user", "assistant"),
+                model=MODEL,
+                wall_ms=wall_ms,
+                ended_at=datetime.now(timezone.utc),
+                offered=offered,
+                stored=stored,
+            )
+        )
+    session = session_document(case_id, run, MODEL, entries)
     records, conversation = write_session(out_dir, session)
     return records, conversation, conversation_id
 
@@ -952,6 +1015,7 @@ def main(argv=None):
     run_parser.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR))
     run_parser.add_argument("--app-key")
     run_parser.add_argument("--mock-api", default=MOCK_API_LOCAL)
+    run_parser.add_argument("--messages", help="JSON file with the client messages of the conversation")
     export_parser = subparsers.add_parser("export", help="export the application DSL")
     export_parser.add_argument("--app-id", required=True)
     export_parser.add_argument("--target", required=True)
@@ -960,6 +1024,7 @@ def main(argv=None):
         if arguments.command == "configure":
             configure(Path(arguments.state_dir))
         elif arguments.command == "run":
+            messages = load_messages(arguments.messages) if arguments.messages else None
             records, conversation, conversation_id = run_case(
                 arguments.case,
                 arguments.out,
@@ -967,6 +1032,7 @@ def main(argv=None):
                 state_dir=Path(arguments.state_dir),
                 app_key=arguments.app_key,
                 mock_api=arguments.mock_api,
+                messages=messages,
             )
             print(
                 json.dumps(

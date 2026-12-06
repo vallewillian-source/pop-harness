@@ -3,6 +3,7 @@
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import bench_dify
@@ -243,6 +244,95 @@ class RecordTest(unittest.TestCase):
         self.assertTrue(case["first_message"])
         with self.assertRaises(bench_dify.CaseError):
             bench_dify.load_case("no-such-case")
+
+
+class MultiTurnTest(unittest.TestCase):
+    def stream(self, calls):
+        def fake_stream(query, conversation_id, app_key, user="bench-07", timeout=300):
+            calls.append((query, conversation_id))
+            number = len(calls)
+            events = [
+                {
+                    "event": "message_end",
+                    "id": f"m-{number}",
+                    "metadata": {"usage": {"prompt_tokens": 10 * number, "completion_tokens": number}},
+                }
+            ]
+            return events, 100 + number, "conv-1", f"m-{number}"
+
+        return fake_stream
+
+    def switching(self, calls):
+        def fake_stream(query, conversation_id, app_key, user="bench-07", timeout=300):
+            calls.append((query, conversation_id))
+            number = len(calls)
+            events = [{"event": "message_end", "id": f"m-{number}"}]
+            return events, 10, f"conv-{number}", f"m-{number}"
+
+        return fake_stream
+
+    def test_one_invocation_conducts_the_whole_conversation(self):
+        messages = [
+            "How many days do I have to exchange a product after it arrives?",
+            "And what about the shipping cost?",
+        ]
+        calls = []
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
+            bench_dify, "stream_turn", side_effect=self.stream(calls)
+        ), mock.patch.object(bench_dify, "check_mock_api"), mock.patch.object(
+            bench_dify, "fetch_message", return_value=None
+        ):
+            records, conversation, conversation_id = bench_dify.run_case(
+                "faq-001", directory, app_key="test-key", messages=messages
+            )
+            turns = [json.loads(line) for line in Path(directory, "turns.jsonl").read_text().splitlines()]
+            exported = [
+                json.loads(line) for line in Path(directory, "conversations.jsonl").read_text().splitlines()
+            ]
+        self.assertEqual(calls, [(messages[0], None), (messages[1], "conv-1")])
+        self.assertEqual(conversation_id, "conv-1")
+        self.assertEqual(len(records), 2)
+        self.assertEqual(len(turns), 2)
+        self.assertEqual([turn["turn"] for turn in turns], [1, 2])
+        self.assertEqual([turn["role"] for turn in turns], ["assistant", "assistant"])
+        self.assertEqual([turn["wall_ms"] for turn in turns], [101, 102])
+        self.assertEqual([turn["internal_ms"] for turn in turns], [None, None])
+        self.assertEqual([turn["input_tokens"] for turn in turns], [10, 20])
+        self.assertEqual(turns[0]["tools_offered"], bench_dify.tool_names(load_tools()))
+        self.assertEqual(conversation["turns"], 2)
+        self.assertEqual(conversation["total_wall_ms"], 203)
+        self.assertEqual(exported, [conversation])
+
+    def test_a_new_conversation_id_is_an_error(self):
+        messages = ["first", "second"]
+        calls = []
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
+            bench_dify, "stream_turn", side_effect=self.switching(calls)
+        ), mock.patch.object(bench_dify, "check_mock_api"), mock.patch.object(
+            bench_dify, "fetch_message", return_value=None
+        ):
+            with self.assertRaises(bench_dify.CaseError):
+                bench_dify.run_case("faq-001", directory, app_key="test-key", messages=messages)
+
+    def test_more_messages_than_the_case_limit_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(bench_dify.CaseError):
+                bench_dify.run_case("faq-001", directory, app_key="test-key", messages=["message"] * 13)
+
+    def test_message_file_is_read_and_validated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "messages.json")
+            path.write_text(json.dumps(["one", "two"]), encoding="utf-8")
+            self.assertEqual(bench_dify.load_messages(path), ["one", "two"])
+            for invalid in ([], "", ["one", 2], ["one", "  "], "one"):
+                path.write_text(json.dumps(invalid), encoding="utf-8")
+                with self.assertRaises(bench_dify.CaseError):
+                    bench_dify.load_messages(path)
+            path.write_text("not json", encoding="utf-8")
+            with self.assertRaises(bench_dify.CaseError):
+                bench_dify.load_messages(path)
+        with self.assertRaises(bench_dify.CaseError):
+            bench_dify.load_messages(Path(directory, "no-such-file.json"))
 
 
 class PortableDslTest(unittest.TestCase):

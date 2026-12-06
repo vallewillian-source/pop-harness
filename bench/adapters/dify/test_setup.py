@@ -48,6 +48,20 @@ class RunCaseCliTest(unittest.TestCase):
     def test_harness_default_is_dify(self):
         self.assertEqual(bench_dify.HARNESS, "dify")
 
+    def test_unreadable_messages_file_is_refused_before_any_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            code = run_case.main(
+                [
+                    "--case",
+                    "faq-001",
+                    "--out",
+                    directory,
+                    "--messages",
+                    str(Path(directory, "no-such-messages.json")),
+                ]
+            )
+        self.assertEqual(code, 1)
+
 
 class CredentialTest(unittest.TestCase):
     def test_endpoint_and_function_calling(self):

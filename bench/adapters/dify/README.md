@@ -6,6 +6,12 @@ in Docker rootless. The six store tools are created as one custom API tool provi
 `bench/mock-api/tools.json`, and the application uses Dify's Function Calling agent strategy,
 which passes the tool definitions to the model in the native `tools` parameter.
 
+One invocation of the adapter conducts one whole conversation. It sends every client message
+in order, keeps the `conversation_id` Dify returns from the first call and sends it on all
+later calls, so each reply is produced in the context of the messages before it. Each client
+message produces one assistant turn in `turns.jsonl`, and each turn carries the client wall
+clock of its own `POST /chat-messages`.
+
 The whole adapter lives in this directory. It reads `bench/mock-api/` and `bench/cases/` and
 the BENCH-02 schema in `bench/measure/`, and it writes nothing outside `.state/` and the
 requested output directory.
@@ -105,6 +111,21 @@ The command writes `turns.jsonl`, `conversations.jsonl` and `sessions/faq-001.js
 output directory. The session file is the BENCH-02 session shape; the two JSONL files are
 produced by the collector in `bench/measure/`, which is imported and not modified.
 
+Without `--messages` the adapter sends only the case's `first_message`, one turn. To conduct
+a multi-turn conversation, pass a JSON file with the client messages in order:
+
+```bash
+cat > /tmp/bench-07-messages.json <<'JSON'
+["How many days do I have to exchange a product after it arrives?", "And what about the shipping cost?"]
+JSON
+python3 bench/adapters/dify/run_case.py --case faq-001 --harness dify \
+  --messages /tmp/bench-07-messages.json --out /tmp/bench-07
+```
+
+The file must hold a non-empty list of non-empty strings, and its length cannot exceed the
+case's `max_turns`. The adapter refuses a different `conversation_id` in the middle of the
+conversation instead of silently starting another one.
+
 Useful checks:
 
 ```bash
@@ -189,19 +210,19 @@ the parameter description and the six tools in the native `tools` array.
 
 ## BENCH-02 records
 
-`run_case.py` sends the first message of a case to `POST /v1/chat-messages` with
-`response_mode: streaming`, follows the conversation id from the events, and reads the stored
-assistant message afterwards (`GET /v1/messages`) for the final text and the resolved agent
-thoughts. One assistant reply is one record in `turns.jsonl`; user messages are not records,
-matching the BENCH-02 fixtures.
+`run_case.py` sends every client message of the case to `POST /v1/chat-messages` with
+`response_mode: streaming`, reuses the first `conversation_id` the events return for all later
+messages, and reads each stored assistant message afterwards (`GET /v1/messages`) for the final
+text and the resolved agent thoughts. One assistant reply is one record in `turns.jsonl`; user
+messages are not records, matching the BENCH-02 fixtures.
 
 | Field | Source |
 |---|---|
 | `case_id`, `harness`, `run` | command line and the case |
-| `turn` | 1 for this adapter; one record per assistant reply |
+| `turn` | 1, 2, ... ; one record per assistant reply, in conversation order |
 | `role` | `assistant` |
 | `text` | `answer` of the stored message |
-| `wall_ms` | client wall clock from request start to `message_end` |
+| `wall_ms` | client wall clock of this turn: request start to `message_end` of its own `POST /chat-messages` |
 | `internal_ms` | `null`; Dify reports only one latency and no phase split |
 | `input_tokens`, `output_tokens` | `metadata.usage` of the closing `message_end` |
 | `reasoning_tokens` | `0`; Dify exposes no reasoning counter |
@@ -215,7 +236,8 @@ matching the BENCH-02 fixtures.
 `ok` is false when the observation is missing, starts with `Tool invoke error`, or is a JSON
 object with an `error` key. `conversations.jsonl` is produced by the BENCH-02 collector from
 the turn records: totals, assistant word count, `reask_count` 0 (Dify does not expose re-asks)
-and `judge` null.
+and `judge` null. `total_wall_ms` of the conversation is the sum of the client `wall_ms` of its
+turns.
 
 What Dify does not expose, and what the schema therefore records as `null` or `0`, is not
 invented: `internal_ms` and `jev` are `null`, and the reasoning and cache counters are `0`.
@@ -260,8 +282,10 @@ python3 -m unittest discover -s bench/adapters/dify -v
 
 The tests are standard-library `unittest` and run without Docker or network. They cover the
 OpenAPI generation from the contract, SSE parsing, thought merging, tool-call and error
-handling, BENCH-02 record validation and totals, the published DSL (six tools, Function
-Calling, temperature, no credential), the Compose port and image pins, and the CLI contract.
+handling, BENCH-02 record validation and totals, the multi-turn conversation (one turn per
+client message, `conversation_id` reuse, per-turn `wall_ms`, the conversation total and the
+message-list contract), the published DSL (six tools, Function Calling, temperature, no
+credential), the Compose port and image pins, and the CLI contract.
 
 ## Findings for the benchmark report
 
@@ -289,9 +313,12 @@ Calling, temperature, no credential), the Compose port and image pins, and the C
   sum Dify records for the turn. The Dify agent system prompt is part of the input tokens.
 - **No UI for evidence.** The stack does not run the web container; the app export is the
   published configuration and is what the evidence cites.
-- **One message per run.** `run_case.py` sends the case's `first_message`. Driving a whole
-  multi-turn conversation needs the customer simulator from BENCH-09; the adapter exports
-  one assistant turn per invocation and can be called once per customer message.
+- **Multi-turn is native.** The Service API keeps the conversation with
+  `conversation_id`: the first call opens it and every later call sends the identifier the
+  application returned. The adapter drives the whole list of client messages in one
+  invocation, and each assistant reply is one turn. Dify's stored messages for a conversation
+  show every user message and every reply, which is the evidence that the second answer was
+  produced in the context of the first.
 
 ## Files
 
