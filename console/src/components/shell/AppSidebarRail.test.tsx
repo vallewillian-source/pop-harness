@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { GuardChangesProvider } from "../GuardChanges";
@@ -66,6 +66,7 @@ function build(
     onToggleAssistant = () => undefined,
     departments: readonly ShellNavDepartment[] = [],
     path = "/orgs/org_1/inicio",
+    assistantOpen = false,
 ) {
     vi.stubGlobal(
         "fetch",
@@ -89,6 +90,7 @@ function build(
                                 unreadCount={unreadCount}
                                 departments={departments}
                                 onOpenShortcuts={() => undefined}
+                                assistantOpen={assistantOpen}
                                 onToggleAssistant={onToggleAssistant}
                             />
                         </UiConfigProvider>
@@ -125,6 +127,7 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
     window.localStorage.clear();
 });
 
@@ -146,8 +149,10 @@ describe("AppSidebarRail panel", () => {
             "Team",
             "Company",
             "Help",
-            "POP Bot",
         ]);
+        expect(screen.getByRole("button", { name: "POP Bot" })).toHaveClass(
+            "poph-navrail__bot",
+        );
     });
 
     it("keeps the inbox counter in the amber tone when it is above zero", () => {
@@ -216,11 +221,23 @@ describe("AppSidebarRail panel", () => {
         await user.click(screen.getByRole("button", { name: "Collapse panel" }));
         expect(nav()).toHaveClass("poph-navrail--collapsed");
         expect(window.localStorage.getItem("poph-console.rail")).toBe("collapsed");
-        expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("title", "Home");
-        expect(screen.getByText("Knowledge")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute("title");
+        expect(labels()).toContain("Knowledge");
         expect(screen.getByRole("button", { name: "Expand panel" })).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "Expand panel" }));
+        expect(nav()).not.toHaveClass("poph-navrail--collapsed");
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("expanded");
+    });
+
+    it("toggles the panel with Ctrl Shift D", () => {
+        build();
+
+        fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("collapsed");
+
+        fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
         expect(nav()).not.toHaveClass("poph-navrail--collapsed");
         expect(window.localStorage.getItem("poph-console.rail")).toBe("expanded");
     });
@@ -337,5 +354,79 @@ describe("AppSidebarRail panel", () => {
 
         await userEvent.click(screen.getByRole("button", { name: "POP Bot" }));
         expect(onToggle).toHaveBeenCalledTimes(1);
+    });
+
+    it("names a collapsed row through the tooltip after 400 ms", () => {
+        vi.useFakeTimers();
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        build(DEFAULT_UI_CONFIG, 7);
+
+        const inbox = screen.getByRole("link", { name: /^Inbox/ });
+        const trigger = inbox.closest(".poph-navrail__tip");
+        expect(trigger).not.toBeNull();
+        if (trigger === null) return;
+        const tip = () =>
+            Array.from(document.querySelectorAll<HTMLElement>(".sofa-tooltip")).find(
+                (node) => node.textContent?.startsWith("Inbox") === true,
+            );
+        expect(tip()).toHaveAttribute("data-closed", "");
+
+        fireEvent.mouseEnter(trigger);
+        act(() => {
+            vi.advanceTimersByTime(399);
+        });
+        expect(tip()).toHaveAttribute("data-closed", "");
+
+        act(() => {
+            vi.advanceTimersByTime(1);
+        });
+        expect(tip()).not.toHaveAttribute("data-closed");
+        expect(tip()).toHaveTextContent("Inbox");
+        expect(tip()).toHaveTextContent("7 unread");
+    });
+
+    it("draws the brand avatar from the configured logo with the bundled seal as default", () => {
+        const custom = build({
+            ...DEFAULT_UI_CONFIG,
+            logo_url: "https://cdn.example.com/brand.png",
+        });
+        expect(document.querySelector(".poph-navrail__brand-image")).toHaveAttribute(
+            "src",
+            "https://cdn.example.com/brand.png",
+        );
+        custom.unmount();
+
+        build();
+        expect(document.querySelector(".poph-navrail__brand-image")).toHaveAttribute(
+            "src",
+            "/brand/pop-atende-seal.png",
+        );
+    });
+
+    it("keeps the footer to the assistant toggle and the account card", () => {
+        build();
+
+        const foot = document.querySelector(".poph-navrail__foot");
+        expect(foot?.querySelector(".poph-navrail__bot")).not.toBeNull();
+        expect(foot?.querySelector(".poph-rail-account")).not.toBeNull();
+        expect(foot?.querySelector(".poph-navrail__status")).toBeNull();
+        expect(foot?.querySelector(".poph-mode-chip")).toBeNull();
+    });
+
+    it("paints the assistant toggle as open without the page active fill", () => {
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [], "/orgs/org_1/inicio", true);
+
+        const bot = screen.getByRole("button", { name: "POP Bot" });
+        expect(bot).toHaveClass("poph-navrail__bot--open");
+        expect(bot).not.toHaveClass("poph-navrail__item--active");
+        expect(bot).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("never paints a chip when the count is zero", () => {
+        build();
+
+        expect(
+            screen.getByRole("link", { name: "Inbox" }).querySelector(".poph-navrail__count"),
+        ).toBeNull();
     });
 });

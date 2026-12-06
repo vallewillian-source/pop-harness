@@ -22,6 +22,8 @@
     --poph-surface: #1c1f22;
     --poph-surface-raised: #212529;
     --poph-surface-hover: #2a2f34;
+    --poph-rail-hover: #1a1d20;
+    --pop-on-identity: #101213;
     --poph-line: #2c3236;
     --poph-line-strong: #3a4148;
     --poph-line-reader: #7c848c;
@@ -71,6 +73,7 @@
     --poph-surface: #eceff2;
     --poph-surface-raised: #c6cdd5;
     --poph-surface-hover: #bbc3cc;
+    --poph-rail-hover: #d1d7dd;
     --poph-line: #a9b3be;
     --poph-line-strong: rgb(146, 157, 168);
     --poph-line-reader: #58616a;

@@ -27,6 +27,7 @@ export const navigation: Record<keyof typeof ptBR_navigation, string> = {
     railLabel: "Console navigation",
     departmentsGroup: "DEPARTMENTS",
     managementGroup: "MANAGEMENT",
+    unreadCount: "{count} unread",
     collapsePanel: "Collapse panel",
     expandPanel: "Expand panel",
     organizationSwitcher: "Switch company: {name}",

@@ -1,31 +1,31 @@
 import {
     Fragment,
+    useCallback,
     useEffect,
     useRef,
     useState,
     type ComponentType,
+    type ReactElement,
     type ReactNode,
 } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
     IconBuilding,
+    IconSearch,
     SofaCountChip,
     SofaIcon,
     SofaIconButton,
     SofaMenu,
     SofaSidebarRail,
-    SofaStatusIndicator,
+    SofaTooltip,
     type SofaIconProps,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
 import { useSession } from "../../session/Session";
-import { useHealth } from "../health";
 import { useUiConfig } from "../../ui/UiConfigProvider";
-import { homeReadiness, useHomeData } from "./homeData";
 import { GlobalSearch } from "./GlobalSearch";
 import { IconBotOutline } from "./icons";
-import { ModeChip } from "./ModeChip";
 import { SidebarAccount } from "./SidebarAccount";
 import { useConsoleMode } from "./mode";
 import type { HomeCounts } from "./homeData";
@@ -41,6 +41,8 @@ import {
 import "../../styles/app-rail.css";
 
 const RAIL_KEY = "poph-console.rail";
+const DEFAULT_BRAND = "/brand/pop-atende-seal.png";
+const TOOLTIP_DELAY_MS = 400;
 
 type RailState = "expanded" | "collapsed";
 
@@ -80,6 +82,25 @@ function IconPanelLeft(props: SofaIconProps) {
     );
 }
 
+function IconPanelRight(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props}>
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M15 4v16" />
+            <path d="m9 9 3 3-3 3" />
+        </SofaIcon>
+    );
+}
+
+function IconChevronsUpDown(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props}>
+            <path d="m7 15 5 5 5-5" />
+            <path d="m7 9 5-5 5 5" />
+        </SofaIcon>
+    );
+}
+
 function IconExternal(props: SofaIconProps) {
     return (
         <SofaIcon {...props}>
@@ -91,31 +112,62 @@ function IconExternal(props: SofaIconProps) {
 }
 
 function BrandSeal({ logoUrl, name }: { logoUrl: string; name: string }) {
-    if (logoUrl !== "") {
-        return (
-            <span className="poph-navrail__brand" aria-hidden="true">
-                <img className="poph-navrail__brand-image" src={logoUrl} alt="" />
-            </span>
-        );
-    }
     return (
         <span className="poph-navrail__brand" aria-hidden="true">
-            <svg
-                className="poph-navrail__brand-glyph"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                focusable="false"
-                aria-label={name}
-            >
-                <path d="M4 6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-5l-5 4v-4a3 3 0 0 1-3-3z" />
-                <path d="M8 8.5h8" />
-                <path d="M8 11.5h5" />
-            </svg>
+            <img
+                className="poph-navrail__brand-image"
+                src={logoUrl === "" ? DEFAULT_BRAND : logoUrl}
+                alt=""
+                data-name={name}
+            />
         </span>
+    );
+}
+
+function useRailTooltip() {
+    const [open, setOpen] = useState(false);
+    const timer = useRef<number | undefined>(undefined);
+
+    useEffect(() => () => window.clearTimeout(timer.current), []);
+
+    const schedule = useCallback((next: boolean) => {
+        window.clearTimeout(timer.current);
+        if (!next) {
+            setOpen(false);
+            return;
+        }
+        timer.current = window.setTimeout(() => setOpen(true), TOOLTIP_DELAY_MS);
+    }, []);
+
+    return {
+        open,
+        onOpenChange: schedule,
+        onFocus: () => schedule(true),
+        onBlur: () => schedule(false),
+    };
+}
+
+type RailTipProps = {
+    label: string;
+    count: number;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    children: ReactElement;
+};
+
+function RailTip({ label, count, open, onOpenChange, children }: RailTipProps) {
+    const { translate } = useI18n();
+    return (
+        <SofaTooltip
+            placement="right"
+            label={label}
+            caption={count > 0 ? translate("navigation.unreadCount", { count }) : undefined}
+            open={open}
+            onOpenChange={onOpenChange}
+            isTriggerInteractive={false}
+        >
+            {children}
+        </SofaTooltip>
     );
 }
 
@@ -127,8 +179,6 @@ function RailItem({
     counts,
     unreadCount,
     departmentCounts,
-    assistantOpen,
-    onToggleAssistant,
     collapsed,
 }: {
     item: ShellNavItem;
@@ -138,11 +188,10 @@ function RailItem({
     counts: HomeCounts;
     unreadCount: number;
     departmentCounts: Record<string, number>;
-    assistantOpen: boolean;
-    onToggleAssistant?: () => void;
     collapsed: boolean;
 }) {
     const { translate } = useI18n();
+    const tip = useRailTooltip();
     const label =
         item.label ?? (item.labelKey === undefined ? "" : translate(item.labelKey));
     const active = isShellNavActive(item, pathname, orgId, search);
@@ -155,39 +204,21 @@ function RailItem({
                 ? unreadCount
                 : counts[item.counter];
     const attention = item.counter === "inbox" && count > 0;
-    const title = count > 0 ? `${label} · ${count}` : label;
     const LineIcon = (item.labelKey === undefined ? undefined : RAIL_ICONS[item.labelKey]) ?? item.icon;
-    const isAssistant = item.toggle === "assistant";
-    const seal = item.seal;
-    const sealSource =
-        seal === undefined
-            ? null
-            : `/menu/${seal}${active ? "-ativo" : ""}.png`;
+    const department = item.departmentId !== undefined;
 
-    const sealNode =
-        item.departmentId !== undefined ? (
-            <span
-                className={`poph-navrail__seal poph-navrail__seal--department poph-navrail__seal--tone-${item.tone ?? 0}`}
-                aria-hidden="true"
-            >
-                {item.seal ?? ""}
-            </span>
-        ) : sealSource !== null ? (
-            <span className="poph-navrail__seal" aria-hidden="true">
-                <img className="poph-navrail__seal-image" src={sealSource} alt="" />
-            </span>
-        ) : (
-            <span
-                className={
-                    isAssistant && assistantOpen
-                        ? "poph-navrail__seal poph-navrail__seal--assistant"
-                        : "poph-navrail__seal poph-navrail__seal--line"
-                }
-                aria-hidden="true"
-            >
-                <LineIcon size={16} />
-            </span>
-        );
+    const seal = (
+        <span
+            className={
+                department
+                    ? `poph-navrail__seal poph-navrail__seal--department poph-navrail__seal--tone-${item.tone ?? 0}`
+                    : "poph-navrail__seal"
+            }
+            aria-hidden="true"
+        >
+            {department ? (item.seal ?? "") : <LineIcon size={13} />}
+        </span>
+    );
 
     const counter =
         count > 0 ? (
@@ -202,26 +233,7 @@ function RailItem({
             </SofaCountChip>
         ) : null;
 
-    if (isAssistant) {
-        return (
-            <button
-                type="button"
-                className={
-                    assistantOpen
-                        ? "poph-navrail__item poph-navrail__item--toggle poph-navrail__item--assistant-open"
-                        : "poph-navrail__item poph-navrail__item--toggle"
-                }
-                aria-pressed={assistantOpen}
-                title={title}
-                onClick={onToggleAssistant}
-            >
-                {sealNode}
-                <span className="poph-navrail__text">{label}</span>
-            </button>
-        );
-    }
-
-    return (
+    const row = (
         <Link
             to={item.route(orgId)}
             className={
@@ -230,12 +242,61 @@ function RailItem({
                     : "poph-navrail__item"
             }
             aria-current={active ? "page" : undefined}
-            title={collapsed ? title : undefined}
+            onFocus={collapsed ? tip.onFocus : undefined}
+            onBlur={collapsed ? tip.onBlur : undefined}
         >
-            {sealNode}
+            {seal}
             <span className="poph-navrail__text">{label}</span>
-            {counter}
+            <span className="poph-navrail__aside">{counter}</span>
         </Link>
+    );
+
+    if (!collapsed) return row;
+
+    return (
+        <RailTip
+            label={label}
+            count={count}
+            open={tip.open}
+            onOpenChange={tip.onOpenChange}
+        >
+            <span className="poph-navrail__tip">{row}</span>
+        </RailTip>
+    );
+}
+
+function RailLink({
+    label,
+    url,
+    collapsed,
+}: {
+    label: string;
+    url: string;
+    collapsed: boolean;
+}) {
+    const tip = useRailTooltip();
+    const row = (
+        <a
+            className="poph-navrail__item poph-navrail__link"
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onFocus={collapsed ? tip.onFocus : undefined}
+            onBlur={collapsed ? tip.onBlur : undefined}
+        >
+            <span className="poph-navrail__seal" aria-hidden="true">
+                <IconExternal size={13} />
+            </span>
+            <span className="poph-navrail__text">{label}</span>
+        </a>
+    );
+
+    if (!collapsed) return row;
+
+    return (
+        <RailTip label={label} count={0} open={tip.open} onOpenChange={tip.onOpenChange}>
+            <span className="poph-navrail__tip">{row}</span>
+        </RailTip>
     );
 }
 
@@ -261,39 +322,33 @@ export function AppSidebarRail({
     search,
 }: AppSidebarRailProps) {
     const { translate } = useI18n();
-    const { health, disconnected, degraded } = useHealth();
     const { advanced } = useConsoleMode();
     const { session, canAdmin } = useSession();
     const { pathname, search: locationSearch } = useLocation();
     const navigate = useNavigate();
     const ui = useUiConfig();
-    const { data } = useHomeData(orgId);
     const [rail, setRail] = useState<RailState>(initialRailState);
     const [focusSearch, setFocusSearch] = useState(false);
     const searchHost = useRef<HTMLDivElement>(null);
     const collapsed = rail === "collapsed";
-    const healthy = health?.status === "ok" && !disconnected && !degraded;
-    const readiness = homeReadiness(data);
-    const configured =
-        data === null ? healthy : readiness.activeAgents > 0 && readiness.channelConnected;
-    const statusLabel = disconnected
-        ? translate("shell.statusOffline")
-        : healthy && configured
-          ? translate("shell.statusOk")
-          : translate("shell.statusNotConfigured");
-    const statusTone = disconnected ? "danger" : healthy && configured ? "success" : "attention";
     const navigation = allowedShellNav(
         advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : SHELL_NAV,
         canAdmin,
     );
+    const assistant = navigation.find((item) => item.toggle === "assistant");
+    const assistantLabel =
+        assistant?.label ??
+        (assistant?.labelKey === undefined
+            ? translate("shell.navAssistant")
+            : translate(assistant.labelKey));
     const departmentItems = departmentNavItems(departments);
     const departmentCounts: Record<string, number> = {};
     for (const department of departments) {
         departmentCounts[department.id] = department.open;
     }
-    const items = [...navigation, ...departmentItems].sort(
-        (left, right) => left.section - right.section,
-    );
+    const items = [...navigation, ...departmentItems]
+        .filter((item) => item.toggle !== "assistant")
+        .sort((left, right) => left.section - right.section);
     const org = session?.orgs.find((item) => item.id === orgId);
     const orgName = org?.name ?? "";
     const canSwitchOrg = (session?.orgs.length ?? 0) > 1 || session?.scope === "global";
@@ -304,6 +359,21 @@ export function AppSidebarRail({
         input?.focus();
         setFocusSearch(false);
     }, [focusSearch, collapsed]);
+
+    useEffect(() => {
+        const onPress = (event: KeyboardEvent) => {
+            if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return;
+            if (event.key.toLowerCase() !== "d") return;
+            event.preventDefault();
+            setRail((current) => {
+                const next: RailState = current === "expanded" ? "collapsed" : "expanded";
+                persistRailState(next);
+                return next;
+            });
+        };
+        window.addEventListener("keydown", onPress);
+        return () => window.removeEventListener("keydown", onPress);
+    }, []);
 
     function toggleRail() {
         setRail((current) => {
@@ -328,6 +398,9 @@ export function AppSidebarRail({
                 <span className="poph-navrail__company-name">{orgName}</span>
                 <span className="poph-navrail__company-product">{ui.product_name}</span>
             </span>
+            <span className="poph-navrail__updown" aria-hidden="true">
+                <IconChevronsUpDown size={14} />
+            </span>
         </>
     );
 
@@ -347,110 +420,99 @@ export function AppSidebarRail({
         });
     }
 
+    const head = collapsed ? (
+        <div className="poph-navrail__head">
+            <BrandSeal logoUrl={ui.logo_url} name={ui.product_name} />
+            <button
+                type="button"
+                className="poph-navrail__expand"
+                aria-label={translate("navigation.expandPanel")}
+                aria-expanded={false}
+                onClick={toggleRail}
+            >
+                <IconPanelLeft size={16} />
+            </button>
+            <button
+                type="button"
+                className="poph-navrail__search-button"
+                aria-label={translate("shell.searchLabel")}
+                onClick={openSearch}
+            >
+                <IconSearch size={16} />
+            </button>
+            <div className="poph-navrail__head-divider" aria-hidden="true" />
+        </div>
+    ) : (
+        <div className="poph-navrail__head">
+            {canSwitchOrg && orgItems.length > 0 ? (
+                <SofaMenu
+                    label={translate("navigation.organizationMenu")}
+                    align="start"
+                    items={orgItems}
+                    trigger={
+                        <button
+                            type="button"
+                            className="poph-navrail__company"
+                            aria-label={translate("navigation.organizationSwitcher", {
+                                name: orgName,
+                            })}
+                        >
+                            {identity}
+                        </button>
+                    }
+                />
+            ) : (
+                <div className="poph-navrail__company poph-navrail__company--static">
+                    {identity}
+                </div>
+            )}
+            <SofaIconButton
+                size={28}
+                className="poph-navrail__collapse"
+                label={translate("navigation.collapsePanel")}
+                aria-expanded
+                onClick={toggleRail}
+            >
+                <IconPanelLeft size={16} />
+            </SofaIconButton>
+            <div className="poph-navrail__search" ref={searchHost}>
+                {search ?? (
+                    <GlobalSearch
+                        orgs={session?.orgs ?? []}
+                        orgId={orgId}
+                        variant="panel"
+                    />
+                )}
+            </div>
+        </div>
+    );
+
     return (
         <SofaSidebarRail
             className={`poph-navrail${collapsed ? " poph-navrail--collapsed" : ""}`}
             label={translate("navigation.railLabel")}
-            header={
-                <div className="poph-navrail__head">
-                    {collapsed ? (
-                        <button
-                            type="button"
-                            className="poph-navrail__brand-button"
-                            aria-label={translate("navigation.expandPanel")}
-                            aria-expanded={false}
-                            title={translate("navigation.expandPanel")}
-                            onClick={toggleRail}
-                        >
-                            <BrandSeal logoUrl={ui.logo_url} name={ui.product_name} />
-                        </button>
-                    ) : (
-                        <>
-                            {canSwitchOrg && orgItems.length > 0 ? (
-                                <SofaMenu
-                                    label={translate("navigation.organizationMenu")}
-                                    align="start"
-                                    items={orgItems}
-                                    trigger={
-                                        <button
-                                            type="button"
-                                            className="poph-navrail__company"
-                                            aria-label={translate(
-                                                "navigation.organizationSwitcher",
-                                                { name: orgName },
-                                            )}
-                                        >
-                                            {identity}
-                                        </button>
-                                    }
-                                />
-                            ) : (
-                                <div className="poph-navrail__company poph-navrail__company--static">
-                                    {identity}
-                                </div>
-                            )}
-                            <SofaIconButton
-                                size={28}
-                                className="poph-navrail__collapse"
-                                label={translate("navigation.collapsePanel")}
-                                aria-expanded
-                                onClick={toggleRail}
-                            >
-                                <IconPanelLeft size={16} />
-                            </SofaIconButton>
-                        </>
-                    )}
-                    {collapsed ? (
-                        <button
-                            type="button"
-                            className="poph-navrail__search-button"
-                            aria-label={translate("shell.searchLabel")}
-                            title={translate("shell.searchLabel")}
-                            onClick={openSearch}
-                        >
-                            <SofaIcon size={17}>
-                                <circle cx="11" cy="11" r="7" />
-                                <path d="m20 20-3.5-3.5" />
-                            </SofaIcon>
-                        </button>
-                    ) : (
-                        <div className="poph-navrail__search" ref={searchHost}>
-                            {search ?? (
-                                <GlobalSearch
-                                    orgs={session?.orgs ?? []}
-                                    orgId={orgId}
-                                    variant="panel"
-                                />
-                            )}
-                        </div>
-                    )}
-                </div>
-            }
+            header={head}
             footer={
                 <div className="poph-navrail__foot">
-                    <div className="poph-navrail__foot-row">
-                        {collapsed ? (
-                            <span className="poph-navrail__status-dot" title={statusLabel}>
-                                <span
-                                    className={`poph-navrail__status-dot-mark poph-navrail__status-dot-mark--${statusTone}`}
-                                    aria-hidden="true"
-                                />
-                                <span className="poph-navrail__sr">{statusLabel}</span>
-                            </span>
-                        ) : (
-                            <SofaStatusIndicator
-                                tone={statusTone}
-                                className={
-                                    healthy && configured
-                                        ? "poph-navrail__status poph-navrail__status--ok"
-                                        : "poph-navrail__status"
-                                }
-                            >
-                                {statusLabel}
-                            </SofaStatusIndicator>
-                        )}
-                        {!collapsed && <ModeChip />}
-                    </div>
+                    <button
+                        type="button"
+                        className={
+                            assistantOpen
+                                ? "poph-navrail__bot poph-navrail__bot--open"
+                                : "poph-navrail__bot"
+                        }
+                        aria-label={assistantLabel}
+                        aria-pressed={assistantOpen}
+                        onClick={onToggleAssistant}
+                    >
+                        <span className="poph-navrail__seal" aria-hidden="true">
+                            <IconBotOutline size={13} />
+                        </span>
+                        <span className="poph-navrail__bot-label">{assistantLabel}</span>
+                        <span className="poph-navrail__bot-aside" aria-hidden="true">
+                            <IconPanelRight size={16} />
+                        </span>
+                    </button>
                     <div className="poph-navrail__foot-divider" aria-hidden="true" />
                     <SidebarAccount
                         orgId={orgId}
@@ -466,18 +528,28 @@ export function AppSidebarRail({
                 const divider = previous !== undefined && previous.section !== item.section;
                 const heading =
                     divider && item.section === 2
-                        ? translate("navigation.departmentsGroup")
+                        ? {
+                              text: translate("navigation.departmentsGroup"),
+                              variant: "departments",
+                          }
                         : divider && item.section === 3
-                          ? translate("navigation.managementGroup")
+                          ? {
+                                text: translate("navigation.managementGroup"),
+                                variant: "management",
+                            }
                           : divider && item.section === 5
-                            ? translate("shell.advancedGroup")
+                            ? { text: translate("shell.advancedGroup"), variant: "advanced" }
                             : null;
 
                 return (
                     <Fragment key={item.id}>
                         {divider && <div className="poph-navrail__divider" aria-hidden="true" />}
                         {heading !== null && (
-                            <span className="poph-navrail__section">{heading}</span>
+                            <span
+                                className={`poph-navrail__section poph-navrail__section--${heading.variant}`}
+                            >
+                                {heading.text}
+                            </span>
                         )}
                         <RailItem
                             item={item}
@@ -487,8 +559,6 @@ export function AppSidebarRail({
                             counts={counts}
                             unreadCount={unreadCount}
                             departmentCounts={departmentCounts}
-                            assistantOpen={assistantOpen}
-                            onToggleAssistant={onToggleAssistant}
                             collapsed={collapsed}
                         />
                     </Fragment>
@@ -498,26 +568,12 @@ export function AppSidebarRail({
                 <>
                     <div className="poph-navrail__divider" aria-hidden="true" />
                     {ui.links.map((link, index) => (
-                        <a
+                        <RailLink
                             key={`${link.label}-${index}`}
-                            className="poph-navrail__item poph-navrail__link"
-                            href={link.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label={link.label}
-                            title={collapsed ? link.label : undefined}
-                        >
-                            {collapsed ? (
-                                <span
-                                    className="poph-navrail__seal poph-navrail__seal--line"
-                                    aria-hidden="true"
-                                >
-                                    <IconExternal size={16} />
-                                </span>
-                            ) : (
-                                <span className="poph-navrail__text">{link.label}</span>
-                            )}
-                        </a>
+                            label={link.label}
+                            url={link.url}
+                            collapsed={collapsed}
+                        />
                     ))}
                 </>
             )}
