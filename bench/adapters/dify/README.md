@@ -6,11 +6,18 @@ in Docker rootless. The six store tools are created as one custom API tool provi
 `bench/mock-api/tools.json`, and the application uses Dify's Function Calling agent strategy,
 which passes the tool definitions to the model in the native `tools` parameter.
 
-One invocation of the adapter conducts one whole conversation. It sends every client message
-in order, keeps the `conversation_id` Dify returns from the first call and sends it on all
-later calls, so each reply is produced in the context of the messages before it. Each client
-message produces one assistant turn in `turns.jsonl`, and each turn carries the client wall
-clock of its own `POST /chat-messages`.
+The adapter exposes an interactive conversation session. `open_conversation(case, out_dir, run)`
+opens the conversation and returns a handle, `send_message(handle, message)` sends one client
+message and returns the assistant reply, and `close_conversation(handle)` writes the exports.
+The simulated customer of `bench/customer/` is interactive: its second message is generated from
+the first reply, so the driver sends each message inside the conversation instead of writing the
+whole list before the run. The session keeps the `conversation_id` Dify returns from the first
+reply and sends it on every later message, so each reply is produced in the context of the
+messages before it. Each client message produces one assistant turn in `turns.jsonl`, and each
+turn carries the client wall clock of its own `POST /chat-messages`.
+
+The batch path is a particular case of the session: `run_case` and `run_case.py --messages`
+open a conversation, send the messages in order and close it.
 
 The whole adapter lives in this directory. It reads `bench/mock-api/` and `bench/cases/` and
 the BENCH-02 schema in `bench/measure/`, and it writes nothing outside `.state/` and the
@@ -126,6 +133,37 @@ The file must hold a non-empty list of non-empty strings, and its length cannot 
 case's `max_turns`. The adapter refuses a different `conversation_id` in the middle of the
 conversation instead of silently starting another one.
 
+### Interactive session
+
+The simulated customer is interactive, so the measurement driver uses the session functions of
+`bench_dify.py` instead of the batch list:
+
+```python
+import bench_dify
+
+handle = bench_dify.open_conversation("faq-001", "/tmp/bench-07", run=1)
+reply = bench_dify.send_message(handle, case["first_message"])
+next_message = customer.next_message()
+bench_dify.send_message(handle, next_message)
+turns, conversation = bench_dify.close_conversation(handle)
+```
+
+- `open_conversation(case, out_dir, run=1)` takes a case record or its identifier, reads the
+  Service API key from `.state/app-key` (or `app_key`), checks the mock API and returns a handle.
+  It sends nothing and writes nothing; the handle starts with no `conversation_id`.
+- `send_message(handle, message)` sends one non-empty client message, waits for
+  `message_end`, measures that turn on the client clock and returns the assistant text. The first
+  call opens the conversation with `conversation_id` empty; every later call sends the identifier
+  of the first reply. A different identifier in the reply is an error, and the case `max_turns`
+  is enforced before a message is sent.
+- `close_conversation(handle)` writes `turns.jsonl`, `conversations.jsonl` and the session export
+  and returns `(turns, conversation)`, so the driver passes the transcription to the judge without
+  rereading the file. Closing twice returns the records written the first time; a conversation
+  with no assistant turn is an error. A closed handle takes no more messages.
+
+The client is free to call `send_message` in a loop with `Customer.next_message()`: the second
+message only exists after the first reply, which is why the session is the measured path.
+
 Useful checks:
 
 ```bash
@@ -218,11 +256,12 @@ the parameter description and the six tools in the native `tools` array.
 
 ## BENCH-02 records
 
-`run_case.py` sends every client message of the case to `POST /v1/chat-messages` with
+`send_message` sends one client message to `POST /v1/chat-messages` with
 `response_mode: streaming`, reuses the first `conversation_id` the events return for all later
 messages, and reads each stored assistant message afterwards (`GET /v1/messages`) for the final
-text and the resolved agent thoughts. One assistant reply is one record in `turns.jsonl`; user
-messages are not records, matching the BENCH-02 fixtures.
+text and the resolved agent thoughts. `close_conversation` writes the records. One assistant
+reply is one record in `turns.jsonl`; user messages are not records, matching the BENCH-02
+fixtures.
 
 | Field | Source |
 |---|---|
@@ -290,10 +329,12 @@ python3 -m unittest discover -s bench/adapters/dify -v
 
 The tests are standard-library `unittest` and run without Docker or network. They cover the
 OpenAPI generation from the contract, SSE parsing, thought merging, tool-call and error
-handling, BENCH-02 record validation and totals, the multi-turn conversation (one turn per
-client message, `conversation_id` reuse, per-turn `wall_ms`, the conversation total and the
-message-list contract), the published DSL (six tools, Function Calling, temperature, no
-credential), the Compose port and image pins, and the CLI contract.
+handling, BENCH-02 record validation and totals, the interactive session (a handle with no
+`conversation_id`, the second message sent with the identifier of the first reply, one assistant
+record per client message, a per-turn `wall_ms`, the conversation total, the `max_turns` limit,
+a closed handle and an empty conversation), the batch path over the same session, the published
+DSL (six tools, Function Calling, temperature, no credential), the Compose port and image pins,
+and the CLI contract.
 
 ## Findings for the benchmark report
 
@@ -321,12 +362,19 @@ credential), the Compose port and image pins, and the CLI contract.
   sum Dify records for the turn. The Dify agent system prompt is part of the input tokens.
 - **No UI for evidence.** The stack does not run the web container; the app export is the
   published configuration and is what the evidence cites.
-- **Multi-turn is native.** The Service API keeps the conversation with
-  `conversation_id`: the first call opens it and every later call sends the identifier the
-  application returned. The adapter drives the whole list of client messages in one
-  invocation, and each assistant reply is one turn. Dify's stored messages for a conversation
-  show every user message and every reply, which is the evidence that the second answer was
-  produced in the context of the first.
+- **Multi-turn is native, and the session is interactive.** The Service API keeps the
+  conversation with `conversation_id`: the first call opens it and every later call sends the
+  identifier the application returned. `open_conversation`, `send_message` and
+  `close_conversation` expose that as a session, so the driver can send the message the
+  simulated customer produced from the previous reply; the batch `--messages` path is the same
+  session with a fixed list. Each assistant reply is one turn, and Dify's stored messages for a
+  conversation show every user message and every reply, which is the evidence that the second
+  answer was produced in the context of the first.
+- **The client clock is per turn.** Each `wall_ms` covers one `POST /chat-messages`, from the
+  request to that turn's `message_end`, and the conversation `total_wall_ms` is their sum. The
+  value of a later turn is not zero and does not include the turns before it.
+- **`internal_ms` stays null.** Dify exposes no engine counter separate from the client wall
+  clock, and the adapter does not invent one.
 
 ## Files
 

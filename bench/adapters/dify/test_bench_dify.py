@@ -335,6 +335,136 @@ class MultiTurnTest(unittest.TestCase):
             bench_dify.load_messages(Path(directory, "no-such-file.json"))
 
 
+class ConversationSessionTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.walls = []
+        for target in ("check_mock_api", "fetch_message"):
+            patcher = mock.patch.object(bench_dify, target, return_value=None)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def stream(self):
+        def fake_stream(query, conversation_id, app_key, user="bench-07", timeout=300):
+            self.calls.append((query, conversation_id))
+            number = len(self.calls)
+            events = [
+                {"event": "agent_message", "answer": f"answer {number}"},
+                {
+                    "event": "message_end",
+                    "id": f"m-{number}",
+                    "metadata": {"usage": {"prompt_tokens": 10 * number, "completion_tokens": number}},
+                },
+            ]
+            return events, self.walls[number - 1], "conv-1", f"m-{number}"
+
+        return fake_stream
+
+    def open(self, directory, walls):
+        self.walls = list(walls)
+        patcher = mock.patch.object(bench_dify, "stream_turn", side_effect=self.stream())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return bench_dify.open_conversation("faq-001", directory, app_key="test-key")
+
+    def test_the_second_message_waits_for_the_first_reply(self):
+        messages = [
+            "How many days do I have to exchange a product after it arrives?",
+            "And what about the shipping cost?",
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            handle = self.open(directory, [250, 175])
+            self.assertIsNone(handle.conversation_id)
+            self.assertEqual(self.calls, [])
+            self.assertEqual(bench_dify.send_message(handle, messages[0]), "answer 1")
+            self.assertEqual(handle.conversation_id, "conv-1")
+            self.assertEqual(self.calls, [(messages[0], None)])
+            self.assertEqual(bench_dify.send_message(handle, messages[1]), "answer 2")
+            self.assertEqual(self.calls, [(messages[0], None), (messages[1], "conv-1")])
+            records, conversation = bench_dify.close_conversation(handle)
+            turns = [json.loads(line) for line in Path(directory, "turns.jsonl").read_text().splitlines()]
+            exported = [
+                json.loads(line) for line in Path(directory, "conversations.jsonl").read_text().splitlines()
+            ]
+        self.assertEqual(len(records), 2)
+        self.assertEqual([turn["turn"] for turn in turns], [1, 2])
+        self.assertEqual([turn["role"] for turn in turns], ["assistant", "assistant"])
+        self.assertEqual([turn["wall_ms"] for turn in turns], [250, 175])
+        self.assertEqual([turn["internal_ms"] for turn in turns], [None, None])
+        self.assertEqual([turn["input_tokens"] for turn in turns], [10, 20])
+        self.assertEqual([turn["text"] for turn in turns], ["answer 1", "answer 2"])
+        self.assertEqual(turns[1]["tools_offered"], bench_dify.tool_names(load_tools()))
+        self.assertEqual(conversation["turns"], 2)
+        self.assertEqual(conversation["total_wall_ms"], 425)
+        self.assertEqual(exported, [conversation])
+
+    def test_closing_twice_returns_the_same_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            handle = self.open(directory, [100])
+            bench_dify.send_message(handle, "first")
+            first = bench_dify.close_conversation(handle)
+            second = bench_dify.close_conversation(handle)
+        self.assertEqual(first, second)
+
+    def test_a_closed_conversation_takes_no_more_messages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            handle = self.open(directory, [100, 100])
+            bench_dify.send_message(handle, "first")
+            bench_dify.close_conversation(handle)
+            with self.assertRaises(bench_dify.CaseError):
+                bench_dify.send_message(handle, "second")
+        self.assertEqual(len(self.calls), 1)
+
+    def test_an_empty_conversation_cannot_be_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            handle = self.open(directory, [100])
+            with self.assertRaises(bench_dify.CaseError):
+                bench_dify.close_conversation(handle)
+            self.assertFalse(Path(directory, "turns.jsonl").exists())
+
+    def test_the_case_limit_stops_the_message_before_sending(self):
+        with tempfile.TemporaryDirectory() as directory:
+            handle = self.open(directory, [100] * 13)
+            for position in range(12):
+                bench_dify.send_message(handle, f"message {position}")
+            with self.assertRaises(bench_dify.CaseError):
+                bench_dify.send_message(handle, "message 13")
+        self.assertEqual(len(self.calls), 12)
+
+    def test_an_empty_message_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            handle = self.open(directory, [100])
+            for invalid in ("", "   ", None, 7):
+                with self.assertRaises(bench_dify.CaseError):
+                    bench_dify.send_message(handle, invalid)
+        self.assertEqual(self.calls, [])
+
+    def test_a_switching_conversation_id_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            handle = self.open(directory, [10, 10])
+            self.walls = [10, 10]
+            self.calls = []
+
+            def switching(query, conversation_id, app_key, user="bench-07", timeout=300):
+                self.calls.append((query, conversation_id))
+                return [{"event": "message_end", "id": f"m-{len(self.calls)}"}], 10, f"conv-{len(self.calls)}", None
+
+            with mock.patch.object(bench_dify, "stream_turn", side_effect=switching):
+                bench_dify.send_message(handle, "first")
+                with self.assertRaises(bench_dify.CaseError):
+                    bench_dify.send_message(handle, "second")
+        self.assertEqual(handle.conversation_id, "conv-1")
+        self.assertEqual(len(handle.turns), 1)
+
+    def test_a_case_record_opens_the_same_way(self):
+        case = bench_dify.load_case("faq-001")
+        with tempfile.TemporaryDirectory() as directory:
+            from_id = self.open(directory, [100])
+            from_record = bench_dify.open_conversation(case, directory, app_key="test-key")
+        self.assertEqual(from_id.case_id, from_record.case_id)
+        self.assertEqual(from_record.case.get("first_message"), case["first_message"])
+
+
 class PortableDslTest(unittest.TestCase):
     class Console:
         def __init__(self, providers):

@@ -1,10 +1,11 @@
 """Run one benchmark case against the Dify application and export the records.
 
-The CLI is the entry point of the adapter: it reads the case from
-``bench/cases/cases.jsonl``, conducts the conversation of its client messages
-against the Dify Service API, and writes ``turns.jsonl`` and
-``conversations.jsonl`` in the BENCH-02 schema. Without ``--messages`` the
-conversation has only the case ``first_message``.
+The CLI is the entry point of the batch path of the adapter: it reads the case from
+``bench/cases/cases.jsonl``, opens the session of ``bench_dify.py`` and sends its client
+messages in order against the Dify Service API, then writes ``turns.jsonl`` and
+``conversations.jsonl`` in the BENCH-02 schema. Without ``--messages`` the conversation has
+only the case ``first_message``. The interactive driver uses the same session one message at
+a time.
 """
 
 import argparse
