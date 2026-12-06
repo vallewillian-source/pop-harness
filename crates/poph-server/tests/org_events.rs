@@ -631,6 +631,7 @@ async fn every_inbox_writer_publishes_its_events() {
             site,
             "site-key".to_owned(),
             "hello from the site".to_owned(),
+            None,
         )
         .expect("submits the site message");
     let SiteSubmission::Accepted(_, turn) = submitted else {
@@ -654,6 +655,7 @@ async fn every_inbox_writer_publishes_its_events() {
                 text: "the reply".to_owned(),
                 input_tokens: 1,
                 output_tokens: 2,
+                voice: None,
             }),
         )
         .expect("finishes the site turn");

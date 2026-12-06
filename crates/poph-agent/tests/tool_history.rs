@@ -713,7 +713,7 @@ fn site_turn(
 ) -> (SiteTurnKey, MessageId) {
     let submission = store
         .site_chat()
-        .submit(org, conversation, key.to_owned(), text.to_owned())
+        .submit(org, conversation, key.to_owned(), text.to_owned(), None)
         .expect("submits the message");
     let turn = match submission {
         SiteSubmission::Accepted(_, turn) => turn,
@@ -759,6 +759,7 @@ async fn site_chat_keeps_the_tool_of_the_previous_turn() {
                 key,
                 agent: scenario.agent,
                 message,
+                voice: None,
             },
             &policy,
             &cancel,
@@ -786,6 +787,7 @@ async fn site_chat_keeps_the_tool_of_the_previous_turn() {
                 key,
                 agent: scenario.agent,
                 message,
+                voice: None,
             },
             &policy,
             &cancel,

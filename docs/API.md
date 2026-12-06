@@ -1726,12 +1726,50 @@ The session, origin checks and rate limits seen by the visitor belong to the ada
 | Method and path | Contract |
 | --- | --- |
 | `POST /agents/{agent_id}/site-conversations` | Takes `{"external_ref":"…"}` with 1–128 characters and returns `{"conversation_id":"…"}`. Creates a `site` conversation with no integration and uses the reference as its external peer. Returns 201 for a new `(org, agent, external_ref)` and 200 for the same conversation on repeat. |
-| `POST /site-conversations/{id}/messages` | Takes `{"text":"…","idempotency_key":"…"}`. Text has 1 to `site_chat.max_text_bytes` UTF-8 bytes and the key has 1–128 characters. Replies with 202 and `{message_id, turn_id, status:"accepted"}`. The same key and text return 200 with the same response. A reused key with different text returns 409 `idempotency_conflict`. A different key while a turn is queued or running returns 409 `turn_in_progress` with `details.turn_id`. |
-| `GET /site-conversations/{id}/turns/{turn_id}` | Returns `{status, error_code, started_at, finished_at}`. States are `queued`, `running`, `succeeded`, `failed`, and `cancelled`. Timestamps are UTC epoch milliseconds. While queued, `started_at` is the acceptance time. It becomes the execution start time when claimed. `finished_at` and `error_code` may be null. |
+| `POST /site-conversations/{id}/messages` | Takes `{"text":"…","idempotency_key":"…"}`. Text has 1 to `site_chat.max_text_bytes` UTF-8 bytes and the key has 1–128 characters. Replies with 202 and `{message_id, turn_id, status:"accepted"}`. The same key and text return 200 with the same response. A reused key with different text returns 409 `idempotency_conflict`. A different key while a turn is queued or running returns 409 `turn_in_progress` with `details.turn_id`. An optional `X-Poph-Voice` header turns voice mode on for the turn; see [Voice mode](#voice-mode). |
+| `GET /site-conversations/{id}/turns/{turn_id}` | Returns `{status, error_code, started_at, finished_at}`, plus `voice` when voice mode succeeded. States are `queued`, `running`, `succeeded`, `failed`, and `cancelled`. Timestamps are UTC epoch milliseconds. While queued, `started_at` is the acceptance time. It becomes the execution start time when claimed. `finished_at` and `error_code` may be null. |
 | `POST /site-conversations/{id}/turns/{turn_id}/cancel` | Returns the same turn shape with its terminal status. If the turn already finished, the response describes that existing result. |
 | `GET /site-conversations/{id}/messages?before=<id>&limit=<n>` | Returns `{"messages":[...]}` in descending message ID order. Each row has `id`, `role` (`user` or `assistant`), `text` and `created_at`. The cursor is exclusive and omitted on the first page. The limit defaults to 50 and accepts 1–100. |
 | `GET /site-conversations/{id}/events?after=<seq>&limit=<n>` | Returns `{"events":[...]}` in ascending sequence order. The cursor is exclusive and defaults to 0. The limit defaults to 100 and accepts 1–200. |
 | `GET /site-conversations/{id}/events/stream?after=<seq>` | Returns a persistent SSE subscription. The event ID is the sequence. Replay begins after the greater of `after` and `Last-Event-ID`. The server sends keep-alives while idle. |
+
+### Voice mode
+
+Voice mode is opt-in per turn. The adapter sends `X-Poph-Voice` with a BCP-47 language tag
+(`pt-BR` in the POC) on `POST /site-conversations/{id}/messages`; without the header the request,
+the response, the messages, the events and the model prompt stay exactly as they are today. An
+empty or malformed value returns 422 `validation_error` with `details.field` `X-Poph-Voice`. A
+replay of the same key and text ignores the header and returns the first turn.
+
+With voice mode on, the model answers a single JSON object:
+`{"speech":"…","delivery":{"rate":0.85,"pauses":[{"after":"…","ms":200}]}}`. The server accepts
+a `json` code fence. The `speech` field becomes the assistant message and the `message` event, so
+the visitor reads and hears the same text. The `text_delta` events of that turn are suppressed:
+provisional fragments of the envelope never reach the stream. When the turn succeeds, the body of
+`GET /site-conversations/{id}/turns/{turn_id}` carries:
+
+```json
+"voice": {
+  "text": "Bom dia! Entregamos sim, aos sábados, das oito ao meio-dia.",
+  "instructions": {
+    "language": "pt-BR",
+    "rate": 1.0,
+    "pauses": [{ "after": "Bom dia!", "ms": 200 }]
+  }
+}
+```
+
+`voice` is absent while the turn is `queued` or `running`, and for `failed`, `cancelled` and turns
+without the header. `rate` is clamped to `[0.8, 1.2]` and defaults to `1.0`. At most three pauses
+survive; each pause needs an `after` that is a substring of `text` and `ms` in `[0, 2000]`, and
+the others are discarded. Examples: the visitor says "pode falar mais devagar?" and the model
+returns `delivery.rate = 0.85`, so the turn exposes `rate: 0.85`; no sentence is read as an
+instruction.
+
+Invalid JSON, an empty `speech` or extra text outside the object triggers the fallback: the raw
+model text becomes `voice.text`, the instructions use the requested language, `rate` `1.0` and no
+pauses, the turn still succeeds, and the server logs `voice_fallback` at warning level with target
+`pop_harness::voice`.
 
 Events have `seq`, `type` and `turn_id`. `message` adds `message_id`, `role` and `text`.
 `text_delta` adds `text` and `turn_failed` adds `error_code`. The other event types are

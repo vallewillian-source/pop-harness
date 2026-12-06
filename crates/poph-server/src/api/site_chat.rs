@@ -9,7 +9,9 @@ use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use futures::stream;
 use poph_store::{SiteEvent, SiteOutcome, SiteSubmission, SiteTurnKey};
-use poph_types::{AgentId, ConversationId, MessageId, OrgId, StructuredInstructions, TurnId};
+use poph_types::{
+    AgentId, ConversationId, MessageId, OrgId, StructuredInstructions, TurnId, VoiceRequest,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
@@ -196,6 +198,18 @@ fn limit(raw: Option<&str>, max: u32, default: u32) -> Result<u32, ApiError> {
     })
 }
 
+fn voice(headers: &HeaderMap) -> Result<Option<VoiceRequest>, ApiError> {
+    let Some(value) = headers.get("x-poph-voice") else {
+        return Ok(None);
+    };
+    let raw = value
+        .to_str()
+        .map_err(|_| validation("X-Poph-Voice", "provide a BCP-47 language tag"))?;
+    VoiceRequest::parse(raw)
+        .map(Some)
+        .ok_or_else(|| validation("X-Poph-Voice", "provide a BCP-47 language tag"))
+}
+
 #[utoipa::path(operation_id = "create", post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/site-conversations", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path)), request_body=CreateBody, responses((status=201, description="Conversation created", body=Value), (status=200, description="Existing conversation", body=Value), (status=422, description="Agent or data refused", body=crate::ErrorResponse)))]
 pub async fn create(
     State(state): State<ServerState>,
@@ -232,14 +246,16 @@ pub async fn create(
     Ok((status, Json(json!({"conversation_id": conversation}))).into_response())
 }
 
-#[utoipa::path(operation_id = "submit", post, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/messages", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path)), request_body=MessageBody, responses((status=202, description="Message accepted", body=Value), (status=200, description="Repetition of the message", body=Value), (status=409, description="Active turn or key already used for another text", body=crate::ErrorResponse), (status=422, description="Agent or data refused", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "submit", post, path="/admin/v1/orgs/{org_id}/site-conversations/{id}/messages", tag="site-conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("id"=String, Path), ("X-Poph-Voice"=Option<String>, Header)), request_body=MessageBody, responses((status=202, description="Message accepted", body=Value), (status=200, description="Repetition of the message", body=Value), (status=409, description="Active turn or key already used for another text", body=crate::ErrorResponse), (status=422, description="Agent or data refused", body=crate::ErrorResponse)))]
 pub async fn submit(
     State(state): State<ServerState>,
     identity: Identity,
     Path(path): Path<ConversationPath>,
+    headers: HeaderMap,
     json: Result<Json<MessageBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let (org, conversation) = scoped_conversation(&state, &identity, &path.org_id, &path.id)?;
+    let voice = voice(&headers)?;
     let data = body(json)?;
     let max = state.config.site_chat.max_text_bytes;
     if !(1..=max).contains(&data.text.len()) {
@@ -248,48 +264,49 @@ pub async fn submit(
     if !(1..=128).contains(&data.idempotency_key.chars().count()) {
         return Err(validation("idempotency_key", "provide 1 to 128 characters"));
     }
-    let (status, message_id, turn_id) =
-        match state
-            .store
-            .site_chat()
-            .submit(org, conversation, data.idempotency_key, data.text)?
-        {
-            SiteSubmission::Accepted(message, turn) => {
-                super::audit::register(
-                    &state,
-                    &identity,
-                    Some(org),
-                    "site_chat_message",
-                    "message",
-                    message.to_string(),
-                )?;
-                crate::site_chat::launch(
-                    state,
-                    SiteTurnKey {
-                        org,
-                        conversation,
-                        turn,
-                    },
-                );
-                (StatusCode::ACCEPTED, message, turn)
-            }
-            SiteSubmission::Replayed(message, turn) => (StatusCode::OK, message, turn),
-            SiteSubmission::Conflict => {
-                return Err(ApiError::new(
-                    StatusCode::CONFLICT,
-                    "idempotency_conflict",
-                    "the key was already used for another text",
-                ));
-            }
-            SiteSubmission::Busy(turn) => {
-                return Err(ApiError::new(
-                    StatusCode::CONFLICT,
-                    "turn_in_progress",
-                    "this conversation already has a turn in progress",
-                )
-                .with_details(json!({"turn_id": turn})));
-            }
-        };
+    let (status, message_id, turn_id) = match state.store.site_chat().submit(
+        org,
+        conversation,
+        data.idempotency_key,
+        data.text,
+        voice,
+    )? {
+        SiteSubmission::Accepted(message, turn) => {
+            super::audit::register(
+                &state,
+                &identity,
+                Some(org),
+                "site_chat_message",
+                "message",
+                message.to_string(),
+            )?;
+            crate::site_chat::launch(
+                state,
+                SiteTurnKey {
+                    org,
+                    conversation,
+                    turn,
+                },
+            );
+            (StatusCode::ACCEPTED, message, turn)
+        }
+        SiteSubmission::Replayed(message, turn) => (StatusCode::OK, message, turn),
+        SiteSubmission::Conflict => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "idempotency_conflict",
+                "the key was already used for another text",
+            ));
+        }
+        SiteSubmission::Busy(turn) => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "turn_in_progress",
+                "this conversation already has a turn in progress",
+            )
+            .with_details(json!({"turn_id": turn})));
+        }
+    };
     Ok((
         status,
         Json(json!({"message_id": message_id, "turn_id": turn_id, "status": "accepted"})),

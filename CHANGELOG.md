@@ -53,6 +53,14 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
+- Opt-in voice mode for site-chat turns. The `X-Poph-Voice` header on
+  `POST /site-conversations/{id}/messages` carries a BCP-47 language tag; the succeeded turn then
+  exposes `voice.text` and `voice.instructions` (`language`, `rate`, `pauses`), the `speech` field
+  becomes the assistant message, and the provisional `text_delta` events are suppressed. A model
+  answer that is not the voice envelope falls back to the raw text with default instructions.
+  Migration `0033_site_voice` adds `site_turns.voice_request_json` and `site_turns.voice_json`.
+  Without the header nothing changes.
+
 - Per-organization HTTP tools declared in the server configuration and enabled in structured agent instructions.
   Site conversations retain the existing tool allowlist.
 

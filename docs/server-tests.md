@@ -27,6 +27,10 @@ The original file had no header comment and no inline comments. Its tests are:
 - `restart_marks_interrupted_turns_failed_and_processes_queued_turns`
 - `tool_policy_and_request_limits_are_enforced`
 - `configured_http_tool_carries_site_context_and_replays_without_repeating_effects`
+- `voice_mode_returns_speech_and_suppresses_text_deltas` covers the `X-Poph-Voice` opt-in: the
+  header rejection, the valid envelope with clamped `rate` and filtered pauses, the raw-text
+  fallback, the assistant message equal to `voice.text`, the absence of `text_delta` on a voice
+  turn, the absence of `voice` without the header and the prompt parity.
 - `measure_site_fake_model` and `measure_site_real_model` are latency measurements marked `#[ignore]`. They do not run in the default test suite.
 
 ## `forwarded_chat_test.rs`

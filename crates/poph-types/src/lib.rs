@@ -6,6 +6,7 @@ pub mod instructions;
 pub mod integration;
 pub mod metrics;
 pub mod secret;
+pub mod site_voice;
 pub mod unsupported_content;
 
 pub use config::{
@@ -33,4 +34,5 @@ pub use integration::{
 };
 pub use metrics::{BaseMetrics, Counter, Gauge, Histogram, Registry};
 pub use secret::{Secret, Sensitive};
+pub use site_voice::{VoiceInstructions, VoicePause, VoiceReply, VoiceRequest};
 pub use unsupported_content::UnsupportedContent;

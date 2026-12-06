@@ -57,7 +57,7 @@ pub(crate) fn launch(state: ServerState, key: SiteTurnKey) {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
             match state.store.site_chat().claim(key) {
-                Ok(Some((agent, message))) => {
+                Ok(Some((agent, message, voice))) => {
                     let entry = TurnInput::new(key.org, key.conversation, message);
                     active.insert(key.turn, entry.clone());
                     (
@@ -65,6 +65,7 @@ pub(crate) fn launch(state: ServerState, key: SiteTurnKey) {
                             key,
                             agent,
                             message,
+                            voice,
                         },
                         entry,
                     )

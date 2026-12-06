@@ -1,6 +1,7 @@
-use poph_types::{AgentId, ConversationId, MessageId, OrgId, TurnId};
+use poph_types::{AgentId, ConversationId, MessageId, OrgId, TurnId, VoiceReply, VoiceRequest};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
@@ -30,6 +31,8 @@ pub struct SiteTurn {
     pub error_code: Option<String>,
     pub started_at: i64,
     pub finished_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice: Option<Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -60,6 +63,7 @@ pub struct SiteReply {
     pub text: String,
     pub input_tokens: u32,
     pub output_tokens: u32,
+    pub voice: Option<VoiceReply>,
 }
 
 pub enum SiteOutcome {
@@ -115,10 +119,14 @@ impl SiteChat<'_> {
         conversation: ConversationId,
         key: String,
         text: String,
+        voice: Option<VoiceRequest>,
     ) -> TransitionOutcome<SiteSubmission> {
         let turn = TurnId::generate();
         let message = MessageId::generate();
         let now = self.0.now();
+        let voice_request = voice
+            .as_ref()
+            .and_then(|request| serde_json::to_string(request).ok());
         let scope = SiteTurnKey {
             org,
             conversation,
@@ -160,9 +168,9 @@ impl SiteChat<'_> {
                 params![message.to_string(), org, conversation, text, turn.to_string(), now],
             )?;
             conn.execute(
-                "INSERT INTO site_turns (org_id, conversation_id, id, message_id, idempotency_key, status, started_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6)",
-                params![org, conversation, turn.to_string(), message.to_string(), key, now],
+                "INSERT INTO site_turns (org_id, conversation_id, id, message_id, idempotency_key, status, started_at, voice_request_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7)",
+                params![org, conversation, turn.to_string(), message.to_string(), key, now, voice_request],
             )?;
             touch(conn, scope, now)?;
             event(conn, scope, "message", Some((message, "user")), Some(&text), None)?;
@@ -184,18 +192,26 @@ impl SiteChat<'_> {
         })
     }
 
-    pub fn claim(&self, key: SiteTurnKey) -> TransitionOutcome<Option<(AgentId, MessageId)>> {
+    pub fn claim(
+        &self,
+        key: SiteTurnKey,
+    ) -> TransitionOutcome<Option<(AgentId, MessageId, Option<VoiceRequest>)>> {
         let now = self.0.now();
         self.0.write(move |conn| {
             let ids = (key.org.to_string(), key.conversation.to_string(), key.turn.to_string());
             let message = conn.query_row(
                 "UPDATE site_turns SET status = 'running', started_at = ?4
                  WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3 AND status = 'queued'
-                 RETURNING message_id",
+                 RETURNING message_id, voice_request_json",
                 params![ids.0, ids.1, ids.2, now],
-                |row| column_id(row, 0),
+                |row| {
+                    let message: MessageId = column_id(row, 0)?;
+                    let voice: Option<String> = row.get(1)?;
+                    Ok((message, voice))
+                },
             ).optional()?;
-            let Some(message) = message else { return Ok(None) };
+            let Some((message, voice)) = message else { return Ok(None) };
+            let voice = voice.and_then(|raw| serde_json::from_str::<VoiceRequest>(&raw).ok());
             let agent: AgentId = conn.query_row(
                 "SELECT agent_id FROM conversations WHERE org_id = ?1 AND id = ?2 AND channel = 'site'",
                 params![ids.0, ids.1], |row| column_id(row, 0),
@@ -206,7 +222,7 @@ impl SiteChat<'_> {
                 params![ids.2, ids.0, ids.1, agent.to_string(), now],
             )?;
             event(conn, key, "turn_start", None, None, None)?;
-            Ok(Some((agent, message)))
+            Ok(Some((agent, message, voice)))
         })
     }
 
@@ -307,7 +323,7 @@ fn scan_turns(conn: &Connection, status: &str) -> TransitionOutcome<Vec<SiteTurn
 fn load_turn(conn: &Connection, key: SiteTurnKey) -> TransitionOutcome<SiteTurn> {
     let turn = conn
         .query_row(
-            "SELECT status, error_code, started_at, finished_at FROM site_turns
+            "SELECT status, error_code, started_at, finished_at, voice_json FROM site_turns
          WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3",
             params![
                 key.org.to_string(),
@@ -315,11 +331,13 @@ fn load_turn(conn: &Connection, key: SiteTurnKey) -> TransitionOutcome<SiteTurn>
                 key.turn.to_string()
             ],
             |row| {
+                let voice: Option<String> = row.get(4)?;
                 Ok(SiteTurn {
                     status: row.get(0)?,
                     error_code: row.get(1)?,
                     started_at: row.get(2)?,
                     finished_at: row.get(3)?,
+                    voice: voice.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()),
                 })
             },
         )
@@ -350,11 +368,16 @@ fn finish(
         key.conversation.to_string(),
         key.turn.to_string(),
     );
+    let mut voice_json = None;
     let (status, state, kind, error, input, output) = match outcome {
         SiteOutcome::Success(reply) => {
             if turn.status != "running" {
                 return Err(StoreError::Internal("site turn not started".to_owned()));
             }
+            voice_json = reply
+                .voice
+                .as_ref()
+                .and_then(|voice| serde_json::to_string(voice).ok());
             let id = MessageId::generate();
             conn.execute(
                 "INSERT INTO messages (id, org_id, conversation_id, direction, role, text, turn_id, created_at)
@@ -402,14 +425,15 @@ fn finish(
         params![ids.0, ids.1, ids.2, state, error, now, input, output],
     )?;
     conn.execute(
-        "UPDATE site_turns SET status = ?4, error_code = ?5, finished_at = ?6
+        "UPDATE site_turns SET status = ?4, error_code = ?5, finished_at = ?6, voice_json = ?7
          WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3",
-        params![ids.0, ids.1, ids.2, status, error, now],
+        params![ids.0, ids.1, ids.2, status, error, now, voice_json],
     )?;
     event(conn, key, kind, None, None, error)?;
     turn.status = status.to_owned();
     turn.error_code = error.map(str::to_owned);
     turn.finished_at = Some(now);
+    turn.voice = voice_json.and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
     Ok(turn)
 }
 
@@ -438,4 +462,38 @@ fn event(
         params![org, conversation, seq, key.turn.to_string(), kind, message_id, role, text, error],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_without_voice_serializes_without_the_field() {
+        let turn = SiteTurn {
+            status: "succeeded".to_owned(),
+            error_code: None,
+            started_at: 1,
+            finished_at: Some(2),
+            voice: None,
+        };
+        let value = serde_json::to_value(turn).expect("serializes");
+        assert!(value.get("voice").is_none());
+    }
+
+    #[test]
+    fn a_turn_with_voice_serializes_the_instructions() {
+        let turn = SiteTurn {
+            status: "succeeded".to_owned(),
+            error_code: None,
+            started_at: 1,
+            finished_at: Some(2),
+            voice: Some(serde_json::json!({
+                "text": "Bom dia!",
+                "instructions": {"language": "pt-BR", "rate": 1.0, "pauses": []}
+            })),
+        };
+        let value = serde_json::to_value(turn).expect("serializes");
+        assert_eq!(value["voice"]["instructions"]["language"], "pt-BR");
+    }
 }
