@@ -130,7 +130,7 @@ describe("console shell department counters", () => {
 
         render(tree("/orgs/org_1/inbox"));
 
-        expect(await screen.findByRole("link", { name: /^Reception/ })).toHaveTextContent("3");
+        expect(await screen.findByRole("link", { name: /^Reception/ })).toHaveTextContent("2");
         expect(screen.queryByRole("link", { name: /^Sales/ })).not.toBeInTheDocument();
         expect(screen.getByText("DEPARTMENTS")).toBeInTheDocument();
     });

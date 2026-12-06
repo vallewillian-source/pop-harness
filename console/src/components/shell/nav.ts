@@ -34,6 +34,13 @@ export type ShellNavCounter = "inbox" | "agents" | "knowledge" | "channels";
 
 export type ShellNavSection = 1 | 2 | 3 | 4 | 5;
 
+export type DepartmentSignals = {
+    open: number;
+    unread: number;
+    waiting: number;
+    activity: boolean;
+};
+
 export type ShellNavItem = {
     id: ShellNavId;
     labelKey?: TranslationKey;
@@ -47,6 +54,8 @@ export type ShellNavItem = {
     toggle?: "assistant";
     seal?: string;
     departmentId?: string;
+    departmentSignals?: DepartmentSignals;
+    inviteId?: string;
     tone?: number;
 };
 
@@ -54,6 +63,10 @@ export type ShellNavDepartment = {
     id: string;
     name: string;
     open: number;
+    unread?: number;
+    waiting?: number;
+    activity?: boolean;
+    inviteId?: string;
 };
 
 const DEPARTMENT_TONES = 4;
@@ -71,11 +84,21 @@ function departmentInitial(name: string): string {
     return trimmed === "" ? "" : trimmed.charAt(0).toUpperCase();
 }
 
+function hasDepartmentSignal(department: ShellNavDepartment): boolean {
+    return (
+        department.inviteId !== undefined ||
+        department.open > 0 ||
+        (department.unread ?? 0) > 0 ||
+        (department.waiting ?? 0) > 0 ||
+        department.activity === true
+    );
+}
+
 export function departmentNavItems(
     departments: readonly ShellNavDepartment[],
 ): ShellNavItem[] {
     return departments
-        .filter((department) => department.open > 0)
+        .filter(hasDepartmentSignal)
         .map((department) => ({
             id: `department:${department.id}`,
             label: department.name,
@@ -84,6 +107,13 @@ export function departmentNavItems(
                 `${shellRoute("inbox", orgId)}?department=${encodeURIComponent(department.id)}`,
             section: 2,
             departmentId: department.id,
+            departmentSignals: {
+                open: department.open,
+                unread: department.unread ?? 0,
+                waiting: department.waiting ?? 0,
+                activity: department.activity === true,
+            },
+            inviteId: department.inviteId,
             seal: departmentInitial(department.name),
             tone: departmentTone(department.id),
         }));

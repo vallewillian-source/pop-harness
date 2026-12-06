@@ -82,6 +82,8 @@ export type DepartmentCount = {
     department_id: string;
     open: number;
     unread: number;
+    waiting: number;
+    activity: boolean;
 };
 
 export type DepartmentCounts = {

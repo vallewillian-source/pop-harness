@@ -11,6 +11,7 @@ import {
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
     IconBuilding,
+    IconPlus,
     IconSearch,
     SofaCountChip,
     SofaIcon,
@@ -177,8 +178,8 @@ function RailItem({
     search,
     counts,
     unreadCount,
-    departmentCounts,
     collapsed,
+    onOpenInvite,
 }: {
     item: ShellNavItem;
     orgId: string;
@@ -186,26 +187,27 @@ function RailItem({
     search: string;
     counts: HomeCounts;
     unreadCount: number;
-    departmentCounts: Record<string, number>;
     collapsed: boolean;
+    onOpenInvite?: (inviteId: string) => void;
 }) {
     const { translate } = useI18n();
     const tip = useRailTooltip();
     const label =
         item.label ?? (item.labelKey === undefined ? "" : translate(item.labelKey));
     const active = isShellNavActive(item, pathname, orgId, search);
-    const count =
-        item.departmentId !== undefined
-            ? (departmentCounts[item.departmentId] ?? 0)
-            : item.counter === undefined
-              ? 0
-              : item.counter === "inbox"
-                ? unreadCount
-                : counts[item.counter];
+    const department = item.departmentId !== undefined;
+    const signals = item.departmentSignals;
+    const invite = item.inviteId;
+    const count = department
+        ? (signals?.open ?? 0)
+        : item.counter === undefined
+          ? 0
+          : item.counter === "inbox"
+            ? unreadCount
+            : counts[item.counter];
     const attention = item.counter === "inbox" && count > 0;
     const LineIcon =
         (item.labelKey === undefined ? undefined : RAIL_ICONS[item.labelKey]) ?? item.icon;
-    const department = item.departmentId !== undefined;
 
     const seal = (
         <span
@@ -220,36 +222,87 @@ function RailItem({
         </span>
     );
 
-    const counter =
-        count > 0 ? (
-            <SofaCountChip
-                className={
-                    attention
-                        ? "poph-navrail__count poph-navrail__count--attention"
-                        : "poph-navrail__count"
-                }
-            >
-                {count}
-            </SofaCountChip>
-        ) : null;
+    let aside: ReactNode;
+    if (department) {
+        if (invite !== undefined) {
+            aside = collapsed ? (
+                <span className="poph-navrail__invite-mark" aria-hidden="true">
+                    !
+                </span>
+            ) : (
+                <span className="poph-navrail__invite">
+                    {translate("navigation.departmentInviteTag")}
+                </span>
+            );
+        } else if (signals !== undefined && signals.waiting > 0) {
+            aside = (
+                <SofaCountChip className="poph-navrail__count poph-navrail__count--attention">
+                    {signals.waiting}
+                </SofaCountChip>
+            );
+        } else if (signals !== undefined && signals.unread > 0) {
+            aside = (
+                <SofaCountChip className="poph-navrail__count">
+                    {signals.unread}
+                </SofaCountChip>
+            );
+        } else if (signals !== undefined && signals.open > 0) {
+            aside = (
+                <SofaCountChip className="poph-navrail__count">
+                    {signals.open}
+                </SofaCountChip>
+            );
+        } else if (signals?.activity === true) {
+            aside = <span className="poph-navrail__activity" aria-hidden="true" />;
+        } else {
+            aside = null;
+        }
+    } else {
+        aside =
+            count > 0 ? (
+                <SofaCountChip
+                    className={
+                        attention
+                            ? "poph-navrail__count poph-navrail__count--attention"
+                            : "poph-navrail__count"
+                    }
+                >
+                    {count}
+                </SofaCountChip>
+            ) : null;
+    }
 
-    const row = (
-        <Link
-            to={item.route(orgId)}
-            className={
-                active
-                    ? "poph-navrail__item poph-navrail__item--active"
-                    : "poph-navrail__item"
-            }
-            aria-current={active ? "page" : undefined}
-            onFocus={collapsed ? tip.onFocus : undefined}
-            onBlur={collapsed ? tip.onBlur : undefined}
-        >
-            {seal}
-            <span className="poph-navrail__text">{label}</span>
-            <span className="poph-navrail__aside">{counter}</span>
-        </Link>
-    );
+    const row =
+        invite !== undefined ? (
+            <button
+                type="button"
+                className="poph-navrail__item poph-navrail__item--invite"
+                aria-label={label}
+                onFocus={collapsed ? tip.onFocus : undefined}
+                onBlur={collapsed ? tip.onBlur : undefined}
+                onClick={() => onOpenInvite?.(invite)}
+            >
+                {seal}
+                <span className="poph-navrail__text">{label}</span>
+                <span className="poph-navrail__aside">{aside}</span>
+            </button>
+        ) : (
+            <Link
+                to={item.route(orgId)}
+                className={
+                    active
+                        ? "poph-navrail__item poph-navrail__item--active"
+                        : "poph-navrail__item"
+                }
+                aria-current={active ? "page" : undefined}
+                onFocus={collapsed ? tip.onFocus : undefined}
+                onBlur={collapsed ? tip.onBlur : undefined}
+            >
+                {seal}
+                <span className="poph-navrail__text">{label}</span>
+                <span className="poph-navrail__aside">{aside}</span>
+            </Link>
+        );
 
     if (!collapsed) return row;
 
@@ -308,6 +361,8 @@ export type AppSidebarRailProps = {
     onOpenShortcuts: () => void;
     assistantOpen?: boolean;
     onToggleAssistant?: () => void;
+    onOpenInvite?: (inviteId: string) => void;
+    onCreateDepartment?: () => void;
     search?: ReactNode;
 };
 
@@ -319,6 +374,8 @@ export function AppSidebarRail({
     onOpenShortcuts,
     assistantOpen = false,
     onToggleAssistant,
+    onOpenInvite,
+    onCreateDepartment,
     search,
 }: AppSidebarRailProps) {
     const { translate } = useI18n();
@@ -331,10 +388,13 @@ export function AppSidebarRail({
     const [focusSearch, setFocusSearch] = useState(false);
     const searchHost = useRef<HTMLDivElement>(null);
     const collapsed = rail === "collapsed";
+    const operatorView =
+        session?.kind === "human" &&
+        (session.role === "operator" || session.role === "service");
     const navigation = allowedShellNav(
         advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : SHELL_NAV,
         canAdmin,
-    );
+    ).filter((item) => !operatorView || item.section !== 3);
     const assistant = navigation.find((item) => item.toggle === "assistant");
     const assistantLabel =
         assistant?.label ??
@@ -342,10 +402,6 @@ export function AppSidebarRail({
             ? translate("shell.navAssistant")
             : translate(assistant.labelKey));
     const departmentItems = departmentNavItems(departments);
-    const departmentCounts: Record<string, number> = {};
-    for (const department of departments) {
-        departmentCounts[department.id] = department.open;
-    }
     const items = [...navigation, ...departmentItems]
         .filter((item) => item.toggle !== "assistant")
         .sort((left, right) => left.section - right.section);
@@ -526,31 +582,58 @@ export function AppSidebarRail({
             {items.map((item, index) => {
                 const previous = items[index - 1];
                 const divider = previous !== undefined && previous.section !== item.section;
-                const heading =
-                    divider && item.section === 2
-                        ? {
-                              text: translate("navigation.departmentsGroup"),
-                              variant: "departments",
-                          }
-                        : divider && item.section === 3
-                          ? {
-                                text: translate("navigation.managementGroup"),
-                                variant: "management",
-                            }
-                          : divider && item.section === 5
-                            ? { text: translate("shell.advancedGroup"), variant: "advanced" }
-                            : null;
+                const headingVariant: "departments" | "management" | "advanced" | null =
+                    !divider
+                        ? null
+                        : item.section === 2
+                          ? "departments"
+                          : item.section === 3
+                            ? "management"
+                            : item.section === 5
+                              ? "advanced"
+                              : null;
+                const syntheticDepartments =
+                    canAdmin &&
+                    onCreateDepartment !== undefined &&
+                    departmentItems.length === 0 &&
+                    divider &&
+                    item.section === 3;
+
+                const headingNode = (variant: "departments" | "management" | "advanced") => (
+                    <div
+                        className={`poph-navrail__section poph-navrail__section--${variant}`}
+                    >
+                        <span className="poph-navrail__section-text">
+                            {variant === "departments"
+                                ? translate("navigation.departmentsGroup")
+                                : variant === "management"
+                                  ? translate("navigation.managementGroup")
+                                  : translate("shell.advancedGroup")}
+                        </span>
+                        {variant === "departments" && canAdmin && onCreateDepartment !== undefined && (
+                            <button
+                                type="button"
+                                className="poph-navrail__section-create"
+                                aria-label={translate("navigation.newDepartment")}
+                                title={translate("navigation.newDepartment")}
+                                onClick={onCreateDepartment}
+                            >
+                                <IconPlus size={15} aria-hidden="true" />
+                            </button>
+                        )}
+                    </div>
+                );
 
                 return (
                     <Fragment key={item.id}>
                         {divider && <div className="poph-navrail__divider" aria-hidden="true" />}
-                        {heading !== null && (
-                            <span
-                                className={`poph-navrail__section poph-navrail__section--${heading.variant}`}
-                            >
-                                {heading.text}
-                            </span>
+                        {syntheticDepartments && (
+                            <>
+                                {headingNode("departments")}
+                                <div className="poph-navrail__divider" aria-hidden="true" />
+                            </>
                         )}
+                        {headingVariant !== null && headingNode(headingVariant)}
                         <RailItem
                             item={item}
                             orgId={orgId}
@@ -558,8 +641,8 @@ export function AppSidebarRail({
                             search={locationSearch}
                             counts={counts}
                             unreadCount={unreadCount}
-                            departmentCounts={departmentCounts}
                             collapsed={collapsed}
+                            onOpenInvite={onOpenInvite}
                         />
                     </Fragment>
                 );

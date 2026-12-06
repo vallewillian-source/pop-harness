@@ -48,4 +48,14 @@ export const navigation = {
     orgsEmptyFor: "Nenhuma organização encontrada para “{term}”",
     orgStatusActive: "Ativa",
     orgStatusInactive: "Inativa",
+    newDepartment: "Novo departamento",
+    departmentInviteTag: "Convite",
+    departmentInviteTitle: "Convite para {name}",
+    departmentInviteDescription:
+        "Você foi convidado a participar do departamento {name}.",
+    departmentInviteAccept: "Aceitar",
+    departmentInviteDecline: "Recusar",
+    departmentInviteClose: "Fechar convite",
+    departmentInviteErrorTitle: "Não foi possível responder",
+    departmentInviteError: "Não foi possível responder ao convite.",
 } as const satisfies Record<string, string>;
