@@ -1,8 +1,13 @@
-# Typebot adapter (BENCH-08)
+# Typebot adapter (BENCH-08, BENCH-17)
 
 The Typebot side of the benchmark: a self-hosted Typebot stack, one published bot configured
 with the fixed model endpoint and the six contract tools, and the export of one case in the
 BENCH-02 measurement schema.
+
+One invocation carries a whole conversation. Every client message is one
+`POST /preview/startChat` call, and each call after the first sends the `sessionId` the
+previous call returned, so the bot answers in the same chat. The wall clock is measured per
+turn, around that turn's request, and the conversation total is the sum of those clocks.
 
 Everything runs on remapped loopback ports and in its own Docker Compose project. It does not
 touch any container, volume or port that already exists on the machine.
@@ -136,6 +141,73 @@ runs the module with a recording fetch and asserts the upstream body carries
 `temperature: 0` with the model, messages and tools untouched, while a mock-API call is left
 alone.
 
+## Multi-turn conversation
+
+Typebot 3.19.1 has no `POST /preview/continueChat` route: it answers `404`. The native way to
+continue a chat is the `sessionId` field of `startChat` itself. The first call omits it and
+the response carries a new one; every later call sends the id the previous response returned,
+with the next client message:
+
+```json
+{
+  "sessionId": "<sessionId of the previous response>",
+  "message": {"type": "text", "text": "<client message>"},
+  "isStreamEnabled": false,
+  "textBubbleContentFormat": "markdown"
+}
+```
+
+The adapter reads the `sessionId` of each response and always sends the most recent value, so
+the bot keeps the context of the earlier messages. It follows the same rule for token usage:
+after each turn it reads the `Prompt Tokens` and `Completion Tokens` variables from the
+`ChatSession` row of the `sessionId` that turn returned.
+
+`--messages` takes a JSON file with the list of client messages. Without it the adapter sends
+the case `first_message`, which keeps the one-question cases working:
+
+```bash
+python3 run_case.py --case faq-001 --harness typebot \
+  --messages /tmp/bench-17-messages.json --out /tmp/bench-17
+```
+
+Each client message produces one `assistant` record, in order, with no synthetic `user`
+record, the same count the other adapters publish. The record carries the `wall_ms` of its own
+`startChat` call, measured with `time.monotonic()` on the client. No record inherits the clock
+of another turn, and the conversation `total_wall_ms` is the sum of those clocks;
+`conversations.jsonl` therefore reports one turn per client message. `internal_ms` stays
+`null`: Typebot exposes no engine counter. The client text lives in the simulated customer's
+transcript (`Customer.save_transcript`), not in `turns.jsonl`.
+
+Replacing the continuation with a prompt, an HTTP block or a webhook would change what the
+benchmark measures. The native `sessionId` path is the only one the adapter uses; the absence
+of a native function-calling feature on another platform is a benchmark finding, not something
+this adapter works around.
+
+## Interactive session
+
+The simulated customer of `bench/customer/customer.py` builds each message from the agent's
+previous reply, so the driver cannot know the whole list in advance. The adapter exposes the
+conversation as a session that stays open between turns:
+
+```python
+handle = run_case.open_conversation(case, out_dir, run=run)
+while not customer.finished:
+    message = customer.next_message()
+    reply = run_case.send_message(handle, message)
+    customer.receive(reply)
+turns, conversation = run_case.close_conversation(handle)
+```
+
+`case` may be the case mapping from `bench/cases` or the simulated customer's `Case` object;
+the adapter reads only its identifier (`id` or `case_id`) for the export. `open_conversation`
+reads the adapter state, starts `bench-mock` when it is not healthy and returns a handle; it
+opens no request. `send_message` sends exactly one client message, waits
+for the bot, measures that turn's client clock, keeps the `sessionId` the response returned for
+the next call and returns the agent text. `close_conversation` writes `turns.jsonl` and
+`conversations.jsonl` and returns `(turns, conversation)`, so the driver can pass the transcript
+to the judge without reading the file again. The batch `--messages` is the short form: it walks
+a prepared list through the same three functions.
+
 ## Seed
 
 **Typebot does not accept a seed, and the adapter does not send one.** The
@@ -148,7 +220,7 @@ alone.
 
 | Field | Typebot source |
 |---|---|
-| `wall_ms` | Wall clock around the preview chat request, including every tool round |
+| `wall_ms` | Client wall clock around that turn's preview chat request, including every tool round; measured per turn |
 | `input_tokens`, `output_tokens` | The block's `Prompt tokens` and `Completion tokens` response mappings, read from the pinned `ChatSession` row after the turn |
 | `reasoning_tokens`, `cache_read_tokens` | `0`; the block does not save them and the schema requires an integer |
 | `internal_ms` | `null`; there is no separate internal timing |
@@ -192,7 +264,8 @@ stack. The key is read from the environment, piped into the encryption step on s
 never printed or stored outside the `Credentials` row.
 
 `run_case.py` uses the preview chat API (`POST /api/v1/typebots/{id}/preview/startChat`), the
-same engine the viewer uses. It does not need a browser.
+same engine the viewer uses, and continues the chat with the `sessionId` each response returns.
+It does not need a browser.
 
 ## Run from zero
 
@@ -202,7 +275,7 @@ library, and the model key in `~/.secrets/opencode-go-bench` (or `OPENCODE_GO_BE
 ```bash
 cd bench/adapters/typebot
 ./setup.sh
-python3 run_case.py --case faq-001 --harness typebot --out /tmp/bench-08
+python3 run_case.py --case faq-001 --harness typebot --out /tmp/bench-17
 python3 -m unittest discover -s . -v
 ```
 
@@ -213,19 +286,33 @@ and assistant messages. The system message fixes the store role and the referenc
 
 ## The run
 
-One run of the proof command produces a record set like this (timings and token counts vary
-per run):
+A run with the two messages below produces two assistant records and one conversation
+(timings and token counts vary per run):
+
+```bash
+python3 run_case.py --case faq-001 --harness typebot \
+  --messages /tmp/bench-17-messages.json --out /tmp/bench-17
+```
 
 ```text
-run_case: faq-001 wrote 2 turn(s) and 1 conversation to /tmp/bench-08 (1 tool call(s), 3232 ms)
+run_case: faq-001 wrote 2 turn(s) and 1 conversation to /tmp/bench-17 (2 exchange(s), 6475 ms)
 ```
 
 ```json
-{"case_id": "faq-001", "harness": "typebot", "run": 1, "turn": 2, "role": "assistant", "text": "You have **7 days** from delivery to request an exchange, as long as the product is unused.", "wall_ms": 3232, "internal_ms": null, "input_tokens": 2166, "output_tokens": 84, "reasoning_tokens": 0, "cache_read_tokens": 0, "tools_offered": ["search_knowledge", "get_order", "start_exchange", "list_slots", "book_slot", "transfer_to_department"], "tool_calls": [{"name": "search_knowledge", "args": {"query": "How many days do I have to exchange a product after delivery?"}, "ok": true}], "jev": null, "model": "deepseek-v4.1-flash", "ts": "2026-12-05T22:46:43Z"}
+{"case_id": "faq-001", "harness": "typebot", "run": 1, "turn": 1, "role": "assistant", "text": "You have **7 days** from delivery to request an exchange, as long as the product is unused.", "wall_ms": 2502, "internal_ms": null, "input_tokens": 2167, "output_tokens": 85, "reasoning_tokens": 0, "cache_read_tokens": 0, "tools_offered": ["search_knowledge", "get_order", "start_exchange", "list_slots", "book_slot", "transfer_to_department"], "tool_calls": [{"name": "search_knowledge", "args": {"query": "How many days do I have to exchange a product after it arrives?"}, "ok": true}], "jev": null, "model": "deepseek-v4.1-flash", "ts": "2026-12-06T00:26:19Z"}
+{"case_id": "faq-001", "harness": "typebot", "run": 1, "turn": 2, "role": "assistant", "text": "The delivery policy I can see only covers timing (3–5 business days after confirmation) — it doesn't state shipping costs. Could you share your order number so I can check the delivery fee on it?", "wall_ms": 3973, "internal_ms": null, "input_tokens": 2141, "output_tokens": 305, "reasoning_tokens": 0, "cache_read_tokens": 0, "tools_offered": ["search_knowledge", "get_order", "start_exchange", "list_slots", "book_slot", "transfer_to_department"], "tool_calls": [{"name": "search_knowledge", "args": {"query": "shipping cost policy"}, "ok": true}], "jev": null, "model": "deepseek-v4.1-flash", "ts": "2026-12-06T00:26:22Z"}
 ```
 
-The first case message is answered with the `7 days` and `unused` facts from the mock
-knowledge base, through one native `search_knowledge` call.
+The conversation has `turns` `2` and `total_wall_ms` `6475`, the sum of the two client clocks.
+The first call
+returned a `sessionId`; the second call sent that exact value and returned a new one, which a
+third message would send. The first case message is answered with the `7 days` and `unused`
+facts from the mock knowledge base, through one native `search_knowledge` call.
+
+The same run with a follow-up that depends on the first answer, `Does that period include
+weekends?`, answered `The policy states exchanges are accepted within 7 days of delivery. It
+doesn't exclude weekends or holidays, so those days count too.`, which is the context of the
+first message carried into the second turn.
 
 ## Tests
 

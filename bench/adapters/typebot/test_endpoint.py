@@ -20,6 +20,16 @@ class EndpointTest(unittest.TestCase):
         self.assertIn("x-opencode-session", readme)
         self.assertIn("Temperature", readme)
 
+    def test_the_readme_documents_the_native_session_continuation(self):
+        readme = (ADAPTER_DIR / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Multi-turn conversation", readme)
+        self.assertIn("--messages", readme)
+        self.assertIn("sessionId", readme)
+        self.assertIn("continueChat", readme)
+        self.assertIn("open_conversation", readme)
+        self.assertIn("send_message", readme)
+        self.assertIn("close_conversation", readme)
+
     def test_the_bot_keeps_the_fixed_url_out_of_the_body(self):
         bot = json.loads((ADAPTER_DIR / "bot.json").read_text(encoding="utf-8"))
         serialized = json.dumps(bot)

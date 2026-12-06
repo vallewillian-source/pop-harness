@@ -1,15 +1,27 @@
 """Run one benchmark case against the pinned Typebot bot and export the records.
 
 The adapter talks to the Typebot preview chat API, which is the same engine the
-published viewer uses. The bot declares the six benchmark tools inside its
-OpenAI block. Each tool call goes to the mock business API, which runs as the
-``bench-mock`` compose service on port 18779 and logs every call to stdout;
-this script reads that log after the turn.
+published viewer uses. ``open_conversation`` opens a chat, ``send_message``
+carries one client message at a time so the simulated customer can answer
+between turns, and ``close_conversation`` writes the export. The command line
+``--messages`` is the short form that sends a prepared list through the same
+session.
+
+Every client message is a ``startChat`` call, and each call after the first
+sends the ``sessionId`` the previous call returned, so the bot keeps the same
+chat. The bot declares the six benchmark tools inside its OpenAI block. Each
+tool call goes to the mock business API, which runs as the ``bench-mock``
+compose service on port 18779 and appends every call to the shared
+``--call-log`` file at ``.state/mock/call-log.jsonl``; this script reads that
+file for the turn window after the turn.
+
+The wall clock is measured per turn, around that turn's ``startChat`` call. The
+conversation total is the sum of those per-turn clocks.
 
 The public chat API does not return token usage, so the adapter reads the two
-usage variables that the OpenAI block saves from the pinned ChatSession row.
-When that read fails (for example, the database container is not reachable) the
-counters stay at 0 and the run still produces both files.
+usage variables that the OpenAI block saves from the pinned ChatSession row
+after each turn. When that read fails (for example, the database container is
+not reachable) the counters stay at 0 and the run still produces both files.
 
 Typebot's OpenAI block has no seed option. ``SEED_SUPPORTED`` is False and no
 ``seed`` field is sent to the model endpoint; the README records this for the
@@ -99,31 +111,40 @@ def load_case(case_id):
     raise AdapterError(f"case {case_id} not found in {CASES_PATH}")
 
 
+def mock_api_healthy():
+    probe = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "-f",
+            str(COMPOSE_FILE),
+            "exec",
+            "-T",
+            "bench-mock",
+            "python",
+            "-c",
+            "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:18779/health').status)",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return probe.returncode == 0 and "200" in probe.stdout
+
+
 def ensure_mock_api():
+    try:
+        if mock_api_healthy():
+            return
+    except OSError:
+        pass
     command = ["docker", "compose", "-f", str(COMPOSE_FILE), "up", "-d", "bench-mock"]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise AdapterError(f"cannot start bench-mock: {result.stderr.strip()[:1000]}")
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
-        probe = subprocess.run(
-            [
-                "docker",
-                "compose",
-                "-f",
-                str(COMPOSE_FILE),
-                "exec",
-                "-T",
-                "bench-mock",
-                "python",
-                "-c",
-                "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:18779/health').status)",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if probe.returncode == 0 and "200" in probe.stdout:
+        if mock_api_healthy():
             return
         time.sleep(1)
     raise AdapterError("bench-mock did not become healthy")
@@ -147,14 +168,15 @@ def read_call_log():
     return records
 
 
-def calls_in_window(records, start_epoch, end_epoch):
+def calls_in_window(records, start_epoch, end_epoch, floor=None):
+    lower = start_epoch - 1 if floor is None else max(start_epoch - 1, floor)
     calls = []
     for record in records:
         try:
             when = datetime.fromisoformat(str(record["ts"]).replace("Z", "+00:00")).timestamp()
         except (KeyError, TypeError, ValueError):
             continue
-        if not start_epoch - 1 <= when <= end_epoch + 1:
+        if not lower <= when <= end_epoch + 1:
             continue
         arguments = record.get("arguments")
         calls.append(
@@ -239,80 +261,111 @@ def timestamp(epoch):
     return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def build_records(case, replies, wall_ms, calls, case_started_at, prompt_tokens=0, completion_tokens=0):
+def build_records(case, exchanges, run=1):
     offered = list(TOOL_NAMES)
-    tool_calls = [
-        {"name": call["name"], "args": call["args"], "ok": bool(call["ok"])}
-        for call in calls
-        if call["name"] in TOOL_NAMES
-    ]
-    ts = timestamp(case_started_at)
-    entries = [
-        {
-            "turn": 1,
-            "role": "user",
-            "text": case["first_message"],
-            "wall_ms": 0,
-            "internal_ms": None,
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "reasoning_tokens": 0,
-            "cache_read_tokens": 0,
-            "tools_offered": offered,
-            "tool_calls": [],
-            "jev": None,
-            "model": MODEL,
-            "ts": ts,
-        }
-    ]
-    for index, text in enumerate(replies):
+    entries = []
+    for exchange in exchanges:
+        tool_calls = [
+            {"name": call["name"], "args": call["args"], "ok": bool(call["ok"])}
+            for call in exchange["calls"]
+            if call["name"] in TOOL_NAMES
+        ]
         entries.append(
             {
                 "turn": len(entries) + 1,
                 "role": "assistant",
-                "text": text,
-                "wall_ms": wall_ms if index == 0 else 0,
+                "text": exchange["reply"],
+                "wall_ms": exchange["wall_ms"],
                 "internal_ms": None,
-                "input_tokens": prompt_tokens if index == 0 else 0,
-                "output_tokens": completion_tokens if index == 0 else 0,
+                "input_tokens": exchange["prompt_tokens"],
+                "output_tokens": exchange["completion_tokens"],
                 "reasoning_tokens": 0,
                 "cache_read_tokens": 0,
                 "tools_offered": offered,
-                "tool_calls": tool_calls if index == 0 else [],
+                "tool_calls": tool_calls,
                 "jev": None,
                 "model": MODEL,
-                "ts": ts,
+                "ts": timestamp(exchange["started_at"]),
             }
         )
+    identifier = case_identifier(case)
     session = {
-        "case_id": case["id"],
+        "case_id": identifier,
         "harness": HARNESS,
-        "run": 1,
+        "run": run,
         "model": MODEL,
         "turns": entries,
     }
-    return collect.session_records(session, source=case["id"])
+    return collect.session_records(session, source=identifier)
 
 
-def run(case_id, out_dir):
-    case = load_case(case_id)
+def case_identifier(case):
+    if isinstance(case, dict):
+        value = case.get("id") or case.get("case_id")
+    else:
+        value = getattr(case, "case_id", None) or getattr(case, "id", None)
+    if not value:
+        raise AdapterError("the case has no identifier")
+    return str(value)
+
+
+def load_messages(path):
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise AdapterError(f"cannot read {path}: {error}") from error
+    if not isinstance(document, list) or not document:
+        raise AdapterError(f"{path} must hold a non-empty list of client messages")
+    messages = []
+    for index, text in enumerate(document):
+        if not isinstance(text, str) or not text.strip():
+            raise AdapterError(f"{path}: message {index + 1} must be a non-empty string")
+        messages.append(text.strip())
+    return messages
+
+
+class Conversation:
+    """An open chat with the pinned bot: one client message per call, closed into the export."""
+
+    def __init__(self, case, out_dir, run, base_url, typebot_id, token):
+        self.case = case
+        self.out_dir = Path(out_dir)
+        self.run = run
+        self.base_url = base_url
+        self.typebot_id = typebot_id
+        self.token = token
+        self.session_id = None
+        self.previous_finished_at = None
+        self.exchanges = []
+
+
+def open_conversation(case, out_dir, run=1):
+    case_identifier(case)
     config = load_config()
     base_url = os.environ.get("TYPEBOT_BASE_URL", config.get("base_url", DEFAULT_BASE_URL))
-    token = config["api_token"]
-
     ensure_mock_api()
+    return Conversation(case, out_dir, run, base_url, config["typebot_id"], config["api_token"])
+
+
+def send_message(handle, message):
+    if not isinstance(message, str) or not message.strip():
+        raise AdapterError("the client message must be a non-empty string")
+    text = message.strip()
     started_at = time.time()
     started = time.monotonic()
+    body = {
+        "message": {"type": "text", "text": text},
+        "isStreamEnabled": False,
+        "textBubbleContentFormat": "markdown",
+    }
+    if handle.session_id:
+        body["sessionId"] = handle.session_id
     response = http_json(
-        base_url,
+        handle.base_url,
         "POST",
-        f"/api/v1/typebots/{config['typebot_id']}/preview/startChat",
-        {
-            "message": {"type": "text", "text": case["first_message"]},
-            "isStreamEnabled": False,
-            "textBubbleContentFormat": "markdown",
-        },
-        token=token,
+        f"/api/v1/typebots/{handle.typebot_id}/preview/startChat",
+        body,
+        token=handle.token,
     )
     wall_ms = round((time.monotonic() - started) * 1000)
     finished_at = time.time()
@@ -320,31 +373,49 @@ def run(case_id, out_dir):
     if not session_id:
         raise AdapterError(f"startChat returned no session: {response}")
     replies = [
-        message_text(message)
-        for message in response.get("messages", [])
-        if message.get("type") == "text" and message_text(message).strip()
+        message_text(item)
+        for item in response.get("messages", [])
+        if item.get("type") == "text" and message_text(item).strip()
     ]
     if not replies:
         raise AdapterError(f"the bot sent no text message: {response}")
-    calls = calls_in_window(read_call_log(), started_at, finished_at)
+    calls = calls_in_window(read_call_log(), started_at, finished_at, floor=handle.previous_finished_at)
+    handle.previous_finished_at = finished_at
+    handle.session_id = session_id
     prompt_tokens, completion_tokens = read_usage(session_id)
-    turns, conversation = build_records(
-        case,
-        replies,
-        wall_ms,
-        calls,
-        started_at,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
+    reply = "\n".join(replies)
+    handle.exchanges.append(
+        {
+            "message": text,
+            "reply": reply,
+            "wall_ms": wall_ms,
+            "calls": calls,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "started_at": started_at,
+        }
     )
+    return reply
 
-    out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    collect.write_jsonl(out / "turns.jsonl", turns)
-    collect.write_jsonl(out / "conversations.jsonl", [conversation])
+
+def close_conversation(handle):
+    turns, conversation = build_records(handle.case, handle.exchanges, run=handle.run)
+    handle.out_dir.mkdir(parents=True, exist_ok=True)
+    collect.write_jsonl(handle.out_dir / "turns.jsonl", turns)
+    collect.write_jsonl(handle.out_dir / "conversations.jsonl", [conversation])
+    return turns, conversation
+
+
+def run(case_id, out_dir, messages=None, run=1):
+    case = load_case(case_id)
+    texts = list(messages) if messages else [case["first_message"]]
+    handle = open_conversation(case, out_dir, run=run)
+    for text in texts:
+        send_message(handle, text)
+    turns, conversation = close_conversation(handle)
     print(
-        f"run_case: {case_id} wrote {len(turns)} turn(s) and 1 conversation to {out} "
-        f"({len(turns[1]['tool_calls'])} tool call(s), {wall_ms} ms)"
+        f"run_case: {case_id} wrote {len(turns)} turn(s) and 1 conversation to {handle.out_dir} "
+        f"({len(handle.exchanges)} exchange(s), {conversation['total_wall_ms']} ms)"
     )
     return turns, conversation
 
@@ -353,10 +424,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Run one case against the pinned Typebot bot.")
     parser.add_argument("--case", required=True, help="case id from bench/cases/cases.jsonl")
     parser.add_argument("--harness", default=HARNESS, choices=[HARNESS], help="must be typebot")
+    parser.add_argument(
+        "--messages",
+        help="JSON file with the list of client messages; defaults to the case first message",
+    )
     parser.add_argument("--out", required=True, help="directory that receives turns.jsonl and conversations.jsonl")
+    parser.add_argument("--run", type=int, default=1, help="run number of the case")
     arguments = parser.parse_args(argv)
     try:
-        run(arguments.case, arguments.out)
+        messages = load_messages(arguments.messages) if arguments.messages else None
+        run(arguments.case, arguments.out, messages=messages, run=arguments.run)
     except AdapterError as error:
         print(f"run_case: {error}", file=sys.stderr)
         return 1
