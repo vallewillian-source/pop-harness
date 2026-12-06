@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { GuardChangesProvider } from "../GuardChanges";
 import { ThemeProvider } from "../../ui/theme";
 import { ConsoleModeProvider } from "./mode";
+import { translate } from "../../i18n";
 import { AppSidebarRail } from "./AppSidebarRail";
 import { UiConfigProvider } from "../../ui/UiConfigProvider";
 import { DEFAULT_UI_CONFIG, type UiConfig } from "../../ui/config";
@@ -150,7 +151,7 @@ describe("AppSidebarRail panel", () => {
             "Company",
             "Help",
         ]);
-        expect(screen.getByRole("button", { name: "POP Bot" })).toHaveClass(
+        expect(screen.getByRole("button", { name: translate("shell.navAssistant") })).toHaveClass(
             "poph-navrail__bot",
         );
     });
@@ -209,7 +210,7 @@ describe("AppSidebarRail panel", () => {
 
         const home = screen.getByRole("link", { name: "Home" });
         expect(home).toHaveAttribute("aria-current", "page");
-        const assistant = screen.getByRole("button", { name: "POP Bot" });
+        const assistant = screen.getByRole("button", { name: translate("shell.navAssistant") });
         expect(assistant).toHaveAttribute("aria-pressed", "false");
         expect(assistant).not.toHaveAttribute("aria-current");
     });
@@ -352,7 +353,7 @@ describe("AppSidebarRail panel", () => {
         const onToggle = vi.fn();
         build(DEFAULT_UI_CONFIG, 0, onToggle);
 
-        await userEvent.click(screen.getByRole("button", { name: "POP Bot" }));
+        await userEvent.click(screen.getByRole("button", { name: translate("shell.navAssistant") }));
         expect(onToggle).toHaveBeenCalledTimes(1);
     });
 
@@ -416,7 +417,7 @@ describe("AppSidebarRail panel", () => {
     it("paints the assistant toggle as open without the page active fill", () => {
         build(DEFAULT_UI_CONFIG, 0, () => undefined, [], "/orgs/org_1/inicio", true);
 
-        const bot = screen.getByRole("button", { name: "POP Bot" });
+        const bot = screen.getByRole("button", { name: translate("shell.navAssistant") });
         expect(bot).toHaveClass("poph-navrail__bot--open");
         expect(bot).not.toHaveClass("poph-navrail__item--active");
         expect(bot).toHaveAttribute("aria-pressed", "true");
