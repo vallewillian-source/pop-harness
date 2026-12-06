@@ -1,8 +1,10 @@
 """Run one benchmark case against the Dify application and export the records.
 
 The CLI is the entry point of the adapter: it reads the case from
-``bench/cases/cases.jsonl``, sends its first message to the Dify Service API,
-and writes ``turns.jsonl`` and ``conversations.jsonl`` in the BENCH-02 schema.
+``bench/cases/cases.jsonl``, conducts the conversation of its client messages
+against the Dify Service API, and writes ``turns.jsonl`` and
+``conversations.jsonl`` in the BENCH-02 schema. Without ``--messages`` the
+conversation has only the case ``first_message``.
 """
 
 import argparse
@@ -25,6 +27,10 @@ def main(argv=None):
     parser.add_argument("--state-dir", default=str(bench_dify.DEFAULT_STATE_DIR), help="directory with the adapter state")
     parser.add_argument("--app-key", help="Service API key of the Dify application")
     parser.add_argument("--mock-api", default=bench_dify.MOCK_API_LOCAL, help="base URL of the mock business API")
+    parser.add_argument(
+        "--messages",
+        help="JSON file with the client messages of the conversation; defaults to the case first_message",
+    )
     arguments = parser.parse_args(argv)
 
     if arguments.harness != bench_dify.HARNESS:
@@ -33,6 +39,7 @@ def main(argv=None):
     try:
         if arguments.case_file:
             bench_dify.CASES_FILE = Path(arguments.case_file)
+        messages = bench_dify.load_messages(arguments.messages) if arguments.messages else None
         records, conversation, conversation_id = bench_dify.run_case(
             arguments.case,
             arguments.out,
@@ -40,6 +47,7 @@ def main(argv=None):
             state_dir=Path(arguments.state_dir),
             app_key=arguments.app_key,
             mock_api=arguments.mock_api,
+            messages=messages,
         )
     except (bench_dify.DifyError, bench_dify.CaseError) as error:
         print(f"run_case: {error}", file=sys.stderr)
