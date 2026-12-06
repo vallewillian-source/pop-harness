@@ -92,6 +92,10 @@ impl HttpTool {
         }
     }
 
+    pub(super) fn terminal(&self) -> bool {
+        self.definition.terminal
+    }
+
     pub(super) fn audit_result<'a>(&self, name: &str, result: &'a str) -> Cow<'a, str> {
         if name == REGISTER_LEAD {
             return Cow::Borrowed("");

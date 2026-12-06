@@ -107,6 +107,14 @@ class RenderConfigTest(unittest.TestCase):
                 for pointer in definition["response_fields"].values():
                     self.assertTrue(pointer.startswith("/"))
 
+    def test_only_the_transfer_tool_is_terminal(self):
+        config = self.parse()
+        tools = config["http_tools"]["01a24843-bb38-7160-a076-ce73cce3f8fe"]
+        terminal = [
+            name for name, definition in tools.items() if definition.get("terminal")
+        ]
+        self.assertEqual(terminal, ["transfer_to_department"])
+
 
 class CaseTest(unittest.TestCase):
     def test_reads_the_first_message_of_a_case(self):

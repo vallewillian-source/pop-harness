@@ -839,7 +839,7 @@ a refused one and show what went back to the model.
 | `round` | round of the tool loop (0 = first answer of the model) |
 | `order` | order of the call inside the turn, starting at 1 |
 | `state` | `executed` or `refused` |
-| `reason` | when `refused`: `not_enabled`, `unknown`, `argument_invalid`, `execution_error`, `call_limit` or `outside_turn`; `null` when executed |
+| `reason` | when `refused`: `not_enabled`, `unknown`, `argument_invalid`, `execution_error`, `call_limit`, `outside_turn` or `already_done`; `null` when executed |
 | `duration_ms` | duration of the execution (zero in the refusals before running) |
 | `arguments` | summary of the arguments: compact JSON in text, cut at 1024 characters with `…[truncated]`; a field value whose name looks like a secret (`token`, `senha`, `secret`, `key`, `api_key`, `password`, `authorization`, `credencial`) comes out as `[redigido]` |
 | `result` | summary of the text returned to the model, cut at 1024 characters with `…[truncated]` |

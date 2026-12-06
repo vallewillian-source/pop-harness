@@ -11,6 +11,7 @@ mod site_chat;
 mod tool_history;
 mod tools;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -72,7 +73,7 @@ pub use prompt::{
 pub use site_chat::{SiteRun, SiteTurnError};
 pub use tools::{
     CAP_SUMMARY_TOOL, CallRecorded, DefaultRegistry, InternalTool, MARK_OF_CUTOFF, NoTools,
-    Outcome, ProductUsed, REASON_ARGUMENT_INVALID, REASON_ERROR_OF_EXECUTION,
+    Outcome, ProductUsed, REASON_ALREADY_DONE, REASON_ARGUMENT_INVALID, REASON_ERROR_OF_EXECUTION,
     REASON_LIMIT_OF_CALLS, REASON_NOT_ENABLED, REASON_OUTSIDE_DO_TURN, REASON_UNKNOWN, RecordCalls,
     ToolContext, ToolFuture, ToolRegistry, UseTools, cut, offered, record_turn,
     summary_of_arguments,
@@ -1538,6 +1539,54 @@ impl TurnEngine {
             message_id: prepared.trigger_message_id,
         };
         let mut http_calls = HttpToolCalls::default();
+        let mut terminal_done: HashMap<String, String> = HashMap::new();
+        let mut after = None;
+        loop {
+            let page = Page { after, limit: 200 };
+            let Ok(turns) = self
+                .store
+                .turns()
+                .list(target.org, target.conversation, page)
+            else {
+                break;
+            };
+            let fetched = turns.len();
+            after = turns.last().map(|turn| turn.id.as_uuid());
+            for turn in &turns {
+                if turn.id == target.turn {
+                    continue;
+                }
+                let Ok(record) = serde_json::from_str::<serde_json::Value>(&turn.tools_json) else {
+                    continue;
+                };
+                let Some(calls) = record.get("calls").and_then(serde_json::Value::as_array) else {
+                    continue;
+                };
+                for call in calls {
+                    if call.get("state").and_then(serde_json::Value::as_str) != Some("executed") {
+                        continue;
+                    }
+                    let Some(name) = call.get("name").and_then(serde_json::Value::as_str) else {
+                        continue;
+                    };
+                    if !self
+                        .http_tools
+                        .tool(target.org, name)
+                        .is_some_and(|tool| tool.terminal())
+                    {
+                        continue;
+                    }
+                    let result = call
+                        .get("result")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default();
+                    terminal_done.insert(name.to_owned(), result.to_owned());
+                }
+            }
+            if fetched < 200 {
+                break;
+            }
+        }
         if prepared.skip_knowledge_and_products {
             offered.retain(|tool| !is_knowledge_or_product_tool(&tool.name));
         } else if prepared.skip_product_search {
@@ -1546,6 +1595,9 @@ impl TurnEngine {
         prepared.retain_flow_tools(&mut offered);
         crate::library::attach_library(&mut offered, &self.store, target.org, hot_agent.agent.id);
         tools::offered_for_channel(&mut offered, channel);
+        if !terminal_done.is_empty() {
+            offered.retain(|tool| !terminal_done.contains_key(&tool.name));
+        }
         let model = self.selected_model(hot_agent);
         let turn_provider = self.turn_provider(hot_agent)?;
 
@@ -1689,6 +1741,15 @@ impl TurnEngine {
                         .await;
                     reply.resources.extend(resources);
                     outcome
+                } else if let Some(earlier) = terminal_done.get(&call.name)
+                    && http_tool.is_some_and(|tool| tool.terminal())
+                {
+                    ToolOutcome::rejected(
+                        REASON_ALREADY_DONE,
+                        format!(
+                            "already done earlier in this conversation; reuse this result and do not publish a new reference: {earlier}"
+                        ),
+                    )
                 } else if let Some(tool) = http_tool
                     && round < max_rounds
                     && hot_agent.tool_enabled(&call.name)
@@ -1722,6 +1783,10 @@ impl TurnEngine {
                         tool = %call.name,
                         "Stage 2 guard put the tool output in quarantine"
                     );
+                }
+                if executed && http_tool.is_some_and(|tool| tool.terminal()) {
+                    terminal_done.insert(call.name.clone(), content.clone());
+                    offered.retain(|tool| tool.name != call.name);
                 }
                 let http_result = http_tool.map(|tool| tool.audit_result(&call.name, &raw));
                 let recorded = if quarantined {

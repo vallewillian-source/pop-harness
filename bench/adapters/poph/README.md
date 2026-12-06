@@ -236,7 +236,10 @@ the key and had no gate decision.
 contract names: `search_knowledge`, `get_order`, `start_exchange`,
 `list_slots`, `book_slot` and `transfer_to_department`. Each block points to
 `http://127.0.0.1:18777/tools/<name>`, and the parameters are copied from
-`bench/mock-api/tools.json` without a rewrite.
+`bench/mock-api/tools.json` without a rewrite. `transfer_to_department` is
+declared `terminal = true`, so once a conversation has a successful transfer
+the Harness stops offering the tool and replays that result instead of issuing
+a second reference.
 
 `agent-instructions.json` enables exactly those names. The harness validates
 the names against the organization's HTTP declarations when the instructions

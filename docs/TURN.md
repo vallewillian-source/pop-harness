@@ -138,8 +138,9 @@ Each call the model makes goes into `calls`, in the order it happened:
   `refused` (refused, did not run).
 - `reason` (reason) for a refusal, only when `refused`: `not_enabled` (not on the agent's list, D-04),
   `unknown` (a name the process does not register), `argument_invalid` (invalid argument),
-  `execution_error` (execution error), `call_limit` (per-message ceiling), and `outside_turn`
-  (G3 at `nada`, or a catalog already consulted in the turn).
+  `execution_error` (execution error), `call_limit` (per-message ceiling), `outside_turn`
+  (G3 at `nada`, or a catalog already consulted in the turn), and `already_done` (a terminal HTTP
+  tool that already executed successfully in this conversation).
 - `duration_ms`: execution time; zero for refusals before running.
 - `arguments` and `result`: **text summaries**, cut at 1024 characters with the mark `…[truncated]`
   (cut). In the arguments, a field whose name indicates a secret (`token`, `senha`, `secret`, `key`,

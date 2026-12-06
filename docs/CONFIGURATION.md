@@ -170,6 +170,14 @@ Changing the arguments under that ID returns a conflict. The receiving service m
 durable uniqueness for the same turn and call ID, including when a request reaches it and the
 Harness times out waiting for the response.
 
+Set `terminal = true` on a tool that must run at most once per conversation, such as a
+transfer to a department. After a successful call the tool is not offered in the following
+rounds of the turn, and a later turn of the same conversation leaves it out of the offer. If
+the model calls it anyway, the Harness sends no HTTP request: the tool result is the earlier
+recorded result prefixed by `already done earlier in this conversation; reuse this result and
+do not publish a new reference:`, and the call is recorded as refused with the reason
+`already_done`. A call that did not execute does not make the tool terminal.
+
 ### Flow effect HTTP delivery
 
 Flow effects that go to an external service are declared per organization under
