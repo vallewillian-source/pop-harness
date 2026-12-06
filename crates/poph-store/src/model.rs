@@ -560,6 +560,8 @@ pub struct DepartmentCount {
     pub department_id: DepartmentId,
     pub open: u64,
     pub unread: u64,
+    pub waiting: u64,
+    pub activity: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

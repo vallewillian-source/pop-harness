@@ -78,14 +78,18 @@ and `assignee=me`) and the paging, and honour `channel`, `department`, `assignee
 `GET /admin/v1/orgs/{org_id}/conversations/department-counts` returns the counters of the left menu:
 
 ```json
-{"departments":[{"department_id":"…","open":12,"unread":5}]}
+{"departments":[{"department_id":"…","open":12,"unread":5,"waiting":2,"activity":true}]}
 ```
 
 `open` counts the conversations of the department whose status is not `closed`; `unread` counts those
-with a message the caller has not read. An `operator` gets the departments they belong to plus the
-departments of the conversations assigned to them, and outside their own departments only the assigned
-conversations are counted. `viewer`, `manager`, `admin`, `owner` and the administrative token get
-every department of the organization. Archived departments are left out.
+with a message the caller has not read; `waiting` counts the ones that are not `closed` and have no
+assignee. `activity` is `true` when some conversation of the department, closed or not, has
+`last_message_at` (or `updated_at` when it is null) within the last 24 hours. An `operator` gets the
+departments they belong to plus the departments of the conversations assigned to them, and outside
+their own departments only the assigned conversations are counted. `waiting` and `unread` follow the
+same scope as `open`. `viewer`, `manager`, `admin`, `owner` and the administrative token get every
+department of the organization. Archived departments are left out, and a department without
+conversations answers `waiting: 0` and `activity: false`.
 
 ## 3. Sending a human answer
 

@@ -114,6 +114,7 @@ struct Scenario {
     store: Arc<Store>,
     config: HarnessConfig,
     signer: Signer,
+    clock: Arc<AtomicI64>,
 }
 
 #[derive(Clone, Copy)]
@@ -144,15 +145,23 @@ impl Scenario {
         config.auth.external = external_config(jwks);
         config.validate().expect("valid configuration");
         let clock = Arc::new(AtomicI64::new(1_000_000));
+        let store_clock = Arc::clone(&clock);
         let store = Store::open(&config)
             .expect("opens the database")
-            .with_clock(Arc::new(move || clock.fetch_add(10, Ordering::SeqCst)));
+            .with_clock(Arc::new(move || {
+                store_clock.fetch_add(10, Ordering::SeqCst)
+            }));
         Self {
             dir,
             store: Arc::new(store),
             config,
             signer,
+            clock,
         }
+    }
+
+    fn set_clock(&self, value: i64) {
+        self.clock.store(value, Ordering::SeqCst);
     }
 
     fn state(&self) -> ServerState {
@@ -346,6 +355,22 @@ fn count(counts: &Value, field: &str) -> u64 {
     counts[field]
         .as_u64()
         .unwrap_or_else(|| panic!("counts.{field} is a number: {counts}"))
+}
+
+fn flag(counts: &Value, field: &str) -> bool {
+    counts[field]
+        .as_bool()
+        .unwrap_or_else(|| panic!("counts.{field} is a boolean: {counts}"))
+}
+
+fn department_count(response: &Response, department: DepartmentId) -> &Value {
+    let id = department.to_string();
+    response.json["departments"]
+        .as_array()
+        .unwrap_or_else(|| panic!("departments: {}", response.text))
+        .iter()
+        .find(|counts| counts["department_id"].as_str() == Some(id.as_str()))
+        .unwrap_or_else(|| panic!("the department {id} has counts: {}", response.text))
 }
 
 #[tokio::test]
@@ -584,6 +609,7 @@ async fn department_counts_hide_departments_outside_the_operator_scope() {
     let support = c.department(&org, "Support");
     let sales = c.department(&org, "Sales");
     let finance = c.department(&org, "Finance");
+    let legal = c.department(&org, "Legal");
     let operator = "user:operator1";
     c.members(&org, support.id, &[operator]);
 
@@ -663,18 +689,26 @@ async fn department_counts_hide_departments_outside_the_operator_scope() {
         !ids.contains(&finance.id.to_string().as_str()),
         "finance is outside the operator scope: {ids:?}"
     );
+    assert!(
+        !ids.contains(&legal.id.to_string().as_str()),
+        "legal is outside the operator scope: {ids:?}"
+    );
     let support_count = departments
         .iter()
         .find(|department| department["department_id"] == support.id.to_string())
         .expect("support count");
     assert_eq!(support_count["open"], 2);
     assert_eq!(support_count["unread"], 2);
+    assert_eq!(count(support_count, "waiting"), 2);
+    assert!(flag(support_count, "activity"));
     let sales_count = departments
         .iter()
         .find(|department| department["department_id"] == sales.id.to_string())
         .expect("sales count");
     assert_eq!(sales_count["open"], 1);
     assert_eq!(sales_count["unread"], 0);
+    assert_eq!(count(sales_count, "waiting"), 0);
+    assert!(flag(sales_count, "activity"));
 
     let manager_response = request(
         &base,
@@ -703,6 +737,71 @@ async fn department_counts_hide_departments_outside_the_operator_scope() {
         .find(|department| department["department_id"] == sales.id.to_string())
         .expect("sales count");
     assert_eq!(sales_count["open"], 2);
+    assert_eq!(count(sales_count, "waiting"), 1);
+    assert!(flag(sales_count, "activity"));
+    let support_count = department_count(&manager_response, support.id);
+    assert_eq!(count(support_count, "waiting"), 2);
+    let legal_count = department_count(&manager_response, legal.id);
+    assert_eq!(count(legal_count, "open"), 0);
+    assert_eq!(count(legal_count, "unread"), 0);
+    assert_eq!(count(legal_count, "waiting"), 0);
+    assert!(!flag(legal_count, "activity"));
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn department_counts_mark_activity_only_inside_the_last_day() {
+    let c = Scenario::new("activity");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let recent = c.department(&org, "Recent");
+    let expired = c.department(&org, "Expired");
+    let closed = c.department(&org, "Closed");
+    let idle = c.department(&org, "Idle");
+    let recent_conversation = c.conversation(&org, agent.id, "5511", "whatsapp", Some(recent.id));
+    let expired_conversation = c.conversation(&org, agent.id, "5522", "whatsapp", Some(expired.id));
+    let closed_conversation = c.conversation(&org, agent.id, "5533", "whatsapp", Some(closed.id));
+    c.store
+        .conversations()
+        .close_by_agent(org.id, closed_conversation.id, agent.id, "done".to_owned())
+        .expect("closes the conversation");
+
+    let token = c.token(org.id, "console");
+    let (base, disable) = serve(c.state()).await;
+    let path = format!("/admin/v1/orgs/{}/conversations/department-counts", org.id);
+
+    c.set_clock(recent_conversation.updated_at + 60_000);
+    let response = request(&base, &path, &token).await;
+    assert_eq!(
+        response.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        response.text
+    );
+    assert!(flag(department_count(&response, recent.id), "activity"));
+    assert!(flag(department_count(&response, expired.id), "activity"));
+    assert!(flag(department_count(&response, closed.id), "activity"));
+    assert!(!flag(department_count(&response, idle.id), "activity"));
+    assert_eq!(count(department_count(&response, expired.id), "waiting"), 1);
+    assert_eq!(count(department_count(&response, closed.id), "waiting"), 0);
+    assert_eq!(count(department_count(&response, idle.id), "waiting"), 0);
+
+    c.set_clock(expired_conversation.updated_at + 86_400_000);
+    let boundary = request(&base, &path, &token).await;
+    assert_eq!(
+        boundary.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        boundary.text
+    );
+    assert!(flag(department_count(&boundary, expired.id), "activity"));
+
+    c.set_clock(expired_conversation.updated_at + 86_400_000 + 1);
+    let beyond = request(&base, &path, &token).await;
+    assert_eq!(beyond.status, reqwest::StatusCode::OK, "{}", beyond.text);
+    assert!(!flag(department_count(&beyond, expired.id), "activity"));
+    assert_eq!(count(department_count(&beyond, expired.id), "waiting"), 1);
 
     let _ = disable.send(());
 }

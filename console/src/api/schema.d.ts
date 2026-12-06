@@ -2163,11 +2163,14 @@ export interface components {
             oldest_seconds: number;
         };
         DepartmentCountJson: {
+            activity: boolean;
             department_id: string;
             /** Format: int64 */
             open: number;
             /** Format: int64 */
             unread: number;
+            /** Format: int64 */
+            waiting: number;
         };
         DepartmentCountsJson: {
             departments: components["schemas"]["DepartmentCountJson"][];

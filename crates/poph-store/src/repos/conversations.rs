@@ -24,6 +24,8 @@ pub const REASON_CLOSING_ADMIN: &str = "closed by the administrator";
 
 pub const REASON_CLOSING_SITUATION: &str = "conversation closed by a status change";
 
+const ACTIVITY_WINDOW_MS: i64 = 86_400_000;
+
 pub fn normalise_name_client(raw: &str) -> Option<String> {
     let mut clean_value = String::with_capacity(raw.len());
     let mut last_was_space = true;
@@ -1170,6 +1172,7 @@ impl Conversations<'_> {
         actor: &str,
         visibility: Option<&ConversationVisibility>,
     ) -> TransitionOutcome<Vec<DepartmentCount>> {
+        let window_start = self.0.now() - ACTIVITY_WINDOW_MS;
         let mut parameters = vec![ValueSql::Text(org.to_string())];
         let mut membership_marks = Vec::new();
         if let Some(visible) = visibility {
@@ -1182,6 +1185,8 @@ impl Conversations<'_> {
         let actor_position = parameters.len();
         parameters.push(ValueSql::Text(super::CHANNEL_INTERNAL.to_owned()));
         let internal_position = parameters.len();
+        parameters.push(ValueSql::Integer(window_start));
+        let window_position = parameters.len();
         let unread = unread_expression(actor_position, "c");
         let sql = if visibility.is_some() {
             let membership = if membership_marks.is_empty() {
@@ -1189,13 +1194,21 @@ impl Conversations<'_> {
             } else {
                 format!("d.id IN ({})", membership_marks.join(", "))
             };
+            let visible = format!("({membership} OR c.assignee_id = ?{actor_position})");
             format!(
                 "SELECT d.id,
-                        COALESCE(SUM(CASE WHEN ({membership} OR c.assignee_id = ?{actor_position})
+                        COALESCE(SUM(CASE WHEN {visible}
                                            AND c.status IS NOT NULL AND c.status <> 'closed'
                                           THEN 1 ELSE 0 END), 0),
-                        COALESCE(SUM(CASE WHEN ({membership} OR c.assignee_id = ?{actor_position})
+                        COALESCE(SUM(CASE WHEN {visible}
                                            AND {unread}
+                                          THEN 1 ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN {visible}
+                                           AND c.status IS NOT NULL AND c.status <> 'closed'
+                                           AND c.assignee_id IS NULL
+                                          THEN 1 ELSE 0 END), 0),
+                        COALESCE(MAX(CASE WHEN c.id IS NOT NULL
+                                           AND COALESCE(c.last_message_at, c.updated_at) >= ?{window_position}
                                           THEN 1 ELSE 0 END), 0)
                    FROM departments d
                    LEFT JOIN conversations c
@@ -1218,7 +1231,13 @@ impl Conversations<'_> {
                 "SELECT d.id,
                         COALESCE(SUM(CASE WHEN c.status IS NOT NULL AND c.status <> 'closed'
                                           THEN 1 ELSE 0 END), 0),
-                        COALESCE(SUM(CASE WHEN {unread} THEN 1 ELSE 0 END), 0)
+                        COALESCE(SUM(CASE WHEN {unread} THEN 1 ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN c.status IS NOT NULL AND c.status <> 'closed'
+                                           AND c.assignee_id IS NULL
+                                          THEN 1 ELSE 0 END), 0),
+                        COALESCE(MAX(CASE WHEN c.id IS NOT NULL
+                                           AND COALESCE(c.last_message_at, c.updated_at) >= ?{window_position}
+                                          THEN 1 ELSE 0 END), 0)
                    FROM departments d
                    LEFT JOIN conversations c
                      ON c.org_id = d.org_id
@@ -1235,10 +1254,14 @@ impl Conversations<'_> {
                 statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
                     let open: i64 = row.get(1)?;
                     let unread: i64 = row.get(2)?;
+                    let waiting: i64 = row.get(3)?;
+                    let activity: i64 = row.get(4)?;
                     Ok(DepartmentCount {
                         department_id: column_id(row, 0)?,
                         open: u64::try_from(open.max(0)).unwrap_or(0),
                         unread: u64::try_from(unread.max(0)).unwrap_or(0),
+                        waiting: u64::try_from(waiting.max(0)).unwrap_or(0),
+                        activity: activity > 0,
                     })
                 })?;
             let mut counts = Vec::new();
