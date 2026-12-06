@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
-    Agent, Conversation, ConversationVisibility, Department, NewAgent, NewConversation,
-    NewDepartment, NewOrg, Org, Store,
+    Agent, Conversation, ConversationVisibility, Department, FilterConversations, NewAgent,
+    NewConversation, NewDepartment, NewOrg, Org, Store,
 };
 use poph_types::DepartmentId;
 
@@ -275,14 +275,29 @@ fn conversations_operation_team_counts_humans_and_the_actor() {
     let closed = c.conversation(&org, &agent, "5533", "whatsapp", Some(support.id));
     c.transfer(&org, &mine);
     c.transfer(&org, &other);
+    c.transfer(&org, &closed);
     c.assign(&org, &mine, "user:attendant");
     c.assign(&org, &other, "user:colleague");
+    c.assign(&org, &closed, "user:attendant");
     c.close(&org, &closed, &agent);
 
     let snapshot = c.snapshot(&org, "user:attendant", None);
     assert_eq!(snapshot.team.count, 2, "open conversations with a human");
-    assert_eq!(snapshot.team.mine, 1, "the one assigned to the actor");
+    assert_eq!(
+        snapshot.team.mine, 1,
+        "a closed conversation assigned to the actor stays out of mine"
+    );
     assert_eq!(snapshot.ai.count, 0, "a closed conversation is not open");
+
+    let inbox = c
+        .store
+        .conversations()
+        .counts(org.id, &FilterConversations::default(), "user:attendant")
+        .expect("reads the inbox counters");
+    assert_eq!(
+        inbox.mine, 2,
+        "the inbox counter still counts the closed conversation assigned to the actor"
+    );
 }
 
 #[test]

@@ -297,6 +297,13 @@ impl Scenario {
             .expect("transfers the conversation");
     }
 
+    fn close(&self, org: &Org, conversation: &Conversation, agent: &Agent) {
+        self.store
+            .conversations()
+            .close_by_agent(org.id, conversation.id, agent.id, "done".to_owned())
+            .expect("closes the conversation");
+    }
+
     fn assign(&self, org: &Org, conversation: &Conversation, actor: &str) {
         self.store
             .conversations()
@@ -882,6 +889,11 @@ async fn operation_snapshot_reports_queue_ai_team_and_channels() {
     c.assign(&org, &mine, "user:manager1");
     c.assign(&org, &colleague, "user:alice");
 
+    let closed = c.conversation(&org, bia.id, "5599", "whatsapp", Some(support.id));
+    c.transfer(&org, &closed);
+    c.assign(&org, &closed, "user:manager1");
+    c.close(&org, &closed, &bia);
+
     let whatsapp = c.integration(&org, &bia, "whatsapp", "active");
     c.integration(&org, &bia, "site", "active");
     c.integration(&org, &bia, "email", "archived");
@@ -914,7 +926,18 @@ async fn operation_snapshot_reports_queue_ai_team_and_channels() {
 
     let team = &response.json["team"];
     assert_eq!(team["count"], 2);
-    assert_eq!(team["mine"], 1);
+    assert_eq!(
+        team["mine"], 1,
+        "a closed conversation assigned to the caller stays out of team.mine"
+    );
+
+    let inbox = request(&base, &list_path(org.id, ""), &token).await;
+    assert_eq!(inbox.status, reqwest::StatusCode::OK, "{}", inbox.text);
+    assert_eq!(
+        count(counts_of(&inbox), "mine"),
+        2,
+        "the inbox counter still counts the closed conversation assigned to the caller"
+    );
 
     let channels = &response.json["channels"];
     assert_eq!(channels["total"], 2);

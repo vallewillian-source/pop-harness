@@ -1302,7 +1302,8 @@ impl Conversations<'_> {
                                       THEN 1 ELSE 0 END), 0),
                     COALESCE(SUM(CASE WHEN status <> 'closed' AND assignee_id IS NOT NULL
                                       THEN 1 ELSE 0 END), 0),
-                    COALESCE(SUM(CASE WHEN assignee_id = ?{actor_position}
+                    COALESCE(SUM(CASE WHEN status <> 'closed'
+                                       AND assignee_id = ?{actor_position}
                                       THEN 1 ELSE 0 END), 0)
                FROM conversations
               WHERE {where_clause}"
