@@ -21,6 +21,14 @@ const ROLE_KEYS: Record<SessionRole, TranslationKey> = {
     service: "shell.roleService",
 };
 
+function initialsOf(name: string, locale: string): string {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return "";
+    const first = parts[0]?.charAt(0) ?? "";
+    const last = parts.length > 1 ? (parts[parts.length - 1]?.charAt(0) ?? "") : "";
+    return `${first}${last}`.toLocaleUpperCase(locale);
+}
+
 export function SidebarAccount({
     orgId,
     orgName,
@@ -30,7 +38,7 @@ export function SidebarAccount({
     const { translate, locale } = useI18n();
     const { session } = useSession();
     const name = session?.user?.display_name?.trim() || translate("shell.accountName");
-    const initial = name.trim().charAt(0).toLocaleUpperCase(locale);
+    const initial = initialsOf(name, locale);
     const role =
         session === null || session === undefined
             ? ""
@@ -59,7 +67,6 @@ export function SidebarAccount({
                             : "poph-rail-account"
                     }
                     aria-label={label}
-                    title={collapsed ? label : undefined}
                 >
                     <span
                         className="poph-rail-account__avatar"

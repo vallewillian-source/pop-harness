@@ -2,7 +2,6 @@ import type { ComponentType } from "react";
 import {
     IconBarChart,
     IconBuilding,
-    IconMessage,
     IconUsers,
     type SofaIconProps,
 } from "@sofacoding/sofa-ui";
@@ -11,6 +10,7 @@ import {
     IconBookOpen,
     IconBotOutline,
     IconCircleHelp,
+    IconGlobe,
     IconHome,
     IconInbox,
     IconLayoutGrid,
@@ -166,7 +166,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         id: "channels",
         labelKey: "shell.navChannels",
         seal: "canais",
-        icon: IconMessage,
+        icon: IconGlobe,
         route: (orgId) => shellRoute("channels", orgId),
         section: 1,
         counter: "channels",

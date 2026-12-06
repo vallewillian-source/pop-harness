@@ -25,6 +25,7 @@ export const navigation = {
     railLabel: "Navegação do Console",
     departmentsGroup: "DEPARTAMENTOS",
     managementGroup: "GESTÃO",
+    unreadCount: "{count} não lidas",
     collapsePanel: "Recolher painel",
     expandPanel: "Expandir painel",
     organizationSwitcher: "Trocar empresa: {name}",
