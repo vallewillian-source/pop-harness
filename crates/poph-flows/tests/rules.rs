@@ -63,7 +63,11 @@ fn data(json: &str) -> Data {
 }
 
 fn evaluator() -> RuleEvaluator {
-    RuleEvaluator::new(SCRIPT).expect("the support script loads")
+    let load = Limits {
+        load_deadline: Duration::from_secs(60),
+        ..Limits::default()
+    };
+    RuleEvaluator::new_with(SCRIPT, &load, RuleLimits::default()).expect("the support script loads")
 }
 
 fn code(error: &RuleError) -> &'static str {

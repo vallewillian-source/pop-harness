@@ -124,8 +124,6 @@ export function snapshotFor(screen: SnapshotScreen, registry: AffordanceRegistry
     const lines = [`@screen ${screen.route}${scope} (lvl ${screen.level})`];
     for (const affordance of registry.all()) {
         if (affordance.visible === false) continue;
-        // A commit stays in the portrait when it cannot run yet, so the model
-        // learns the action exists; its line carries `(disabled)`.
         if (affordance.kind !== "commit" && affordance.enabled === false) continue;
         lines.push(affordanceLine(affordance));
     }

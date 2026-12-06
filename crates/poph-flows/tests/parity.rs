@@ -907,7 +907,12 @@ def serious(data):
 
 #[test]
 fn conditional_with_def_chooses_branch() {
-    let evaluator = RuleEvaluator::new(SCRIPT_WITH_DEF).expect("the support script loads");
+    let load = poph_flows::compiler::Limits {
+        load_deadline: std::time::Duration::from_secs(60),
+        ..poph_flows::compiler::Limits::default()
+    };
+    let evaluator = RuleEvaluator::new_with(SCRIPT_WITH_DEF, &load, Default::default())
+        .expect("the support script loads");
     let ir = flow(
         "triage",
         vec![
