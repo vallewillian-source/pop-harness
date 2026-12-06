@@ -502,7 +502,8 @@ class CaseSuiteTest(unittest.TestCase):
                     self.assertLessEqual(set(tool), {"name", "args", "count_gt"})
                     if "count_gt" in tool:
                         self.assertIsInstance(tool["count_gt"], int)
-                        self.assertGreaterEqual(tool["count_gt"], 0)
+                        self.assertNotIsInstance(tool["count_gt"], bool)
+                        self.assertGreater(tool["count_gt"], 0)
                     args = tool.get("args", {})
                     self.assertIsInstance(args, dict)
                     self.assertLessEqual(set(args), {"order_id", "slot_id", "date"})
