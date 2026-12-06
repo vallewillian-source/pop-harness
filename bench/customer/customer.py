@@ -227,6 +227,7 @@ class Case:
     persona: Any
     facts: Any
     first_message: str
+    script: Any = None
 
     @classmethod
     def from_dict(cls, payload):
@@ -239,15 +240,26 @@ class Case:
             payload,
             ("first_message", "opening_message", "initial_message"),
         )
+        script = payload.get("script")
+        if script is not None:
+            if not isinstance(script, (list, tuple)):
+                raise ValueError(f"the case {case_id} has a script that is not a list")
+            for message in script:
+                if not isinstance(message, str) or not message.strip():
+                    raise ValueError(
+                        f"the case {case_id} has an empty or non-text script message"
+                    )
+            script = tuple(script)
         if not case_id:
             raise ValueError("the case has no case_id")
-        if not first_message:
+        if not first_message and not script:
             raise ValueError(f"the case {case_id} has no first_message")
         return cls(
             case_id=str(case_id),
             persona=persona,
             facts=facts,
-            first_message=str(first_message),
+            first_message=str(first_message or ""),
+            script=script,
         )
 
 
@@ -314,10 +326,16 @@ class Customer:
         self.session_id = session_id or uuid.uuid4().hex
         self.harness = harness
         self.run = run
+        self._script = case.script
+        self._script_index = 0
         self.client = (
             client
             if client is not None
-            else ChatClient.from_environment(session_id=self.session_id)
+            else (
+                None
+                if self._script is not None
+                else ChatClient.from_environment(session_id=self.session_id)
+            )
         )
         self._messages = []
         self._turns = 0
@@ -332,11 +350,19 @@ class Customer:
         return self._turns
 
     @property
+    def scripted(self):
+        return self._script is not None
+
+    @property
     def finished(self):
+        if self._script is not None and self._script_index >= len(self._script):
+            return True
         return self._ended or self._turns >= self.max_turns
 
     @property
     def end_reason(self):
+        if self._script is not None and self._script_index >= len(self._script):
+            return "script"
         if self._ended:
             return "signal"
         if self._turns >= self.max_turns:
@@ -355,6 +381,12 @@ class Customer:
     def next_message(self):
         if self.finished:
             return None
+        if self._script is not None:
+            text = self._script[self._script_index]
+            self._script_index += 1
+            self._turns += 1
+            self._messages.append({"role": "customer", "content": text})
+            return text
         generated = self._turns > 0
         if generated:
             text = self.client.complete(

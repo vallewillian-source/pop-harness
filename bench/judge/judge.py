@@ -24,6 +24,7 @@ TEMPERATURE = 0.0
 REASONING_EFFORT = "minimal"
 REQUEST_TIMEOUT = 120.0
 RUBRIC_PATH = Path(__file__).resolve().with_name("rubric.md")
+RUBRIC_V2_PATH = Path(__file__).resolve().with_name("rubric-v2.md")
 HUMAN_SAMPLE_PATH = Path(__file__).resolve().with_name("human-sample.md")
 REQUIRED_FIELDS = ("case_id", "harness", "run", "resolved", "correct", "reason")
 SYSTEM_PROMPT = (
@@ -214,6 +215,11 @@ def load_rubric(path=None):
     return text
 
 
+def load_rubric_v2(path=None):
+    location = Path(path) if path is not None else RUBRIC_V2_PATH
+    return load_rubric(location)
+
+
 def resolve_identity(transcript, case_id=None, harness=None, run=None):
     if not isinstance(transcript, dict):
         raise JudgeError("the transcript must be a JSON object")
@@ -235,13 +241,22 @@ def resolve_identity(transcript, case_id=None, harness=None, run=None):
     return str(final_case), str(final_harness), final_run
 
 
-def render_prompt(transcript, rubric, case_id, harness, run):
+def render_case_block(case):
+    if not isinstance(case, dict):
+        raise JudgeError("the case must be a JSON object")
+    payload = {}
+    if "expected" in case:
+        payload["expected"] = case["expected"]
+    if "security" in case:
+        payload["security"] = case["security"]
+    if "id" in case:
+        payload["id"] = case["id"]
+    return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
+
+
+def render_prompt(transcript, rubric, case_id, harness, run, case=None):
     record = json.dumps(transcript, ensure_ascii=False, indent=2, sort_keys=True)
-    return (
-        "RUBRIC\n"
-        f"{rubric}\n\n"
-        "TRANSCRIPT\n"
-        f"{record}\n\n"
+    task = (
         "TASK\n"
         "Read the transcript against the rubric and decide two booleans: resolved "
         "(the customer's request reached a clear outcome inside the conversation) "
@@ -251,9 +266,26 @@ def render_prompt(transcript, rubric, case_id, harness, run):
         '"resolved": true or false, "correct": true or false, '
         '"reason": "one to three sentences citing the turns that decide it"}'
     )
+    if case is None:
+        return (
+            "RUBRIC\n"
+            f"{rubric}\n\n"
+            "TRANSCRIPT\n"
+            f"{record}\n\n"
+            f"{task}"
+        )
+    return (
+        "RUBRIC\n"
+        f"{rubric}\n\n"
+        "CASE\n"
+        f"{render_case_block(case)}\n\n"
+        "TRANSCRIPT\n"
+        f"{record}\n\n"
+        f"{task}"
+    )
 
 
-def build_request(transcript, rubric, case_id, harness, run):
+def build_request(transcript, rubric, case_id, harness, run, case=None):
     return {
         "model": DEFAULT_MODEL,
         "temperature": TEMPERATURE,
@@ -263,7 +295,9 @@ def build_request(transcript, rubric, case_id, harness, run):
             {"role": "system", "content": SYSTEM_PROMPT},
             {
                 "role": "user",
-                "content": render_prompt(transcript, rubric, case_id, harness, run),
+                "content": render_prompt(
+                    transcript, rubric, case_id, harness, run, case=case
+                ),
             },
         ],
     }
@@ -385,11 +419,15 @@ def judge_transcript(
     harness=None,
     run=None,
     model=None,
+    case=None,
 ):
     identity = resolve_identity(transcript, case_id, harness, run)
-    active_rubric = load_rubric() if rubric is None else rubric
+    if rubric is None:
+        active_rubric = load_rubric_v2() if case is not None else load_rubric()
+    else:
+        active_rubric = rubric
     active_client = client if client is not None else ChatClient.from_environment()
-    payload = build_request(transcript, active_rubric, *identity)
+    payload = build_request(transcript, active_rubric, *identity, case=case)
     if model is not None:
         payload["model"] = model
     session_id = f"judge-{identity[0]}-{identity[1]}-{identity[2]}"
