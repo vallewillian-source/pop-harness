@@ -284,7 +284,7 @@ function RailItem({
             >
                 {seal}
                 <span className="poph-navrail__text">{label}</span>
-                <span className="poph-navrail__aside">{aside}</span>
+                {aside !== null && <span className="poph-navrail__aside">{aside}</span>}
             </button>
         ) : (
             <Link
@@ -300,7 +300,7 @@ function RailItem({
             >
                 {seal}
                 <span className="poph-navrail__text">{label}</span>
-                <span className="poph-navrail__aside">{aside}</span>
+                {aside !== null && <span className="poph-navrail__aside">{aside}</span>}
             </Link>
         );
 
