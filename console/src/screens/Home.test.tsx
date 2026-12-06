@@ -127,6 +127,30 @@ function dataWith(count: number): HomeData {
     };
 }
 
+function deployingData(): HomeData {
+    return {
+        ...dataWith(1),
+        integrations: { ag_1: [] },
+        tests: { ag_1: [] },
+    };
+}
+
+function connectedChannel(): HomeData["integrations"] {
+    return {
+        ag_1: [
+            {
+                id: "int_1",
+                kind: "whatsapp",
+                status: "active",
+                connection_state: "connected",
+                version: 1,
+                has_secret: true,
+                configuration: null,
+            },
+        ],
+    };
+}
+
 function operation(): OperationData {
     return {
         queue: {
@@ -153,6 +177,12 @@ function renderHome() {
             <MemoryRouter initialEntries={[`/orgs/${ORG}`]}>
                 <Routes>
                     <Route path="/orgs/:orgId" element={<Home />} />
+                    <Route path="/orgs/:orgId/channels" element={<div>Channels page</div>} />
+                    <Route
+                        path="/orgs/:orgId/agents/:agentId/test-chat"
+                        element={<div>Test chat page</div>}
+                    />
+                    <Route path="/orgs/:orgId/agents" element={<div>Agents page</div>} />
                 </Routes>
             </MemoryRouter>
         </SessionProvider>,
@@ -203,5 +233,77 @@ describe("Home live stages", () => {
         expect(screen.queryByRole("button", { name: "Close for good" })).toBeNull();
         expect(screen.getByText("Next steps")).toBeVisible();
         expect(screen.queryByText("Running now")).toBeNull();
+    });
+});
+
+describe("Home setup stages", () => {
+    beforeEach(() => {
+        window.localStorage.clear();
+        window.sessionStorage.clear();
+        prepareTokenSession();
+        loader.load.mockReset();
+        loader.load.mockResolvedValue(operation());
+    });
+
+    it("empty stage shows the amber hero, 5 steps and the nude assistant empty state", async () => {
+        store.data = dataWith(0);
+
+        renderHome();
+
+        expect(await screen.findByText("Let's get your support live")).toBeVisible();
+        expect(screen.getByText("Start with your company and your first assistant.")).toBeVisible();
+        expect(screen.getByText("Not set up")).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Close for good" })).toBeNull();
+        expect(screen.getByText("0 of 5 completed")).toBeVisible();
+        expect(screen.getByText("No assistants yet")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Create first assistant" })).toBeVisible();
+        expect(screen.queryByText("Create the first one to start answering")).toBeNull();
+        expect(screen.queryByText("Clinic")).toBeNull();
+        expect(screen.getByText("Nothing here yet")).toBeVisible();
+        expect(screen.getAllByText("Connect WhatsApp")).toHaveLength(1);
+    });
+
+    it("empty stage points the CTA at the assistants when the company already exists", async () => {
+        const user = userEvent.setup();
+        store.data = dataWith(0);
+
+        renderHome();
+
+        await user.click(await screen.findByRole("button", { name: "Start setup" }));
+        expect(await screen.findByText("Agents page")).toBeVisible();
+    });
+
+    it("deploy stage shows 4 steps and points the hero CTA at the pending channel", async () => {
+        const user = userEvent.setup();
+        store.data = deployingData();
+
+        renderHome();
+
+        expect(await screen.findByText("2 steps left")).toBeVisible();
+        expect(screen.getByText("Next up: Channel.")).toBeVisible();
+        expect(screen.getByText("Needs setup")).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Close for good" })).toBeNull();
+        expect(screen.getByText("2 of 4 completed")).toBeVisible();
+        expect(screen.getByText("No channel")).toBeVisible();
+        expect(screen.getByText("Not tested yet")).toBeVisible();
+        expect(screen.getByText("Add assistant")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Create assistant" })).toBeVisible();
+
+        await user.click(screen.getByRole("button", { name: "Connect WhatsApp" }));
+        expect(await screen.findByText("Channels page")).toBeVisible();
+    });
+
+    it("deploy stage points the hero CTA at the test when only the test is pending", async () => {
+        const user = userEvent.setup();
+        store.data = { ...deployingData(), integrations: connectedChannel() };
+
+        renderHome();
+
+        expect(await screen.findByText("Missing 1 step")).toBeVisible();
+        expect(screen.getByText("Next up: Test.")).toBeVisible();
+        expect(screen.getByText("3 of 4 completed")).toBeVisible();
+
+        await user.click(screen.getByRole("button", { name: "Test now" }));
+        expect(await screen.findByText("Test chat page")).toBeVisible();
     });
 });
