@@ -280,6 +280,10 @@ pub fn router(state: ServerState) -> Router {
             get(conversations::department_counts),
         )
         .route(
+            "/admin/v1/orgs/{org_id}/operation",
+            get(conversations::operation),
+        )
+        .route(
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}",
             get(conversations::show),
         )
@@ -518,6 +522,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         library::delete,
         conversations::list,
         conversations::department_counts,
+        conversations::operation,
         conversations::show,
         conversations::messages,
         conversations::post_message,
@@ -650,6 +655,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         department_invites::InviteJson,
         department_invites::InviteListJson,
         conversations::BodyConversationRead,
+        conversations::OperationSnapshotJson,
         internal_chat::BodyNewInternalConversation,
         internal_chat::BodyInternalMessage,
         internal_chat::BodyInternalParticipants,

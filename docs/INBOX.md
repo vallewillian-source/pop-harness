@@ -91,6 +91,55 @@ same scope as `open`. `viewer`, `manager`, `admin`, `owner` and the administrati
 department of the organization. Archived departments are left out, and a department without
 conversations answers `waiting: 0` and `activity: false`.
 
+### 2.2 Operation now
+
+`GET /admin/v1/orgs/{org_id}/operation` is the single snapshot behind the Home block that shows the operation
+now; the full contract is in [`API.md`](API.md) ("Operation now"). It repeats the counters of §2.1 in four
+blocks and adds the queue age, the busiest department, the AI split by agent and the state of the channels:
+
+```json
+{"queue":{"count":3,"oldest_waiting_at":1796580000000,"department_id":"…","department_name":"Reception"},
+ "ai":{"count":7,"by_agent":[{"agent_id":"…","name":"Bia Attendant","count":5}]},
+ "team":{"count":2,"mine":1},
+ "channels":{"connected":2,"total":2,"online":true,"items":[{"channel":"whatsapp","connected":true,"online":true}]},
+ "generated_at":1796580000000}
+```
+
+`queue` is the same queue filter of this section (`transferred`, no assignee, with a department) and its
+`oldest_waiting_at` is the smallest `COALESCE(last_message_at, created_at)` among those conversations; the
+department is the one with the most conversations waiting. `ai` is `counts.ai` (`open` without assignee),
+split by agent with at most three items. `team.count` is every open conversation with a human assignee and
+`team.mine` is its subset assigned to the caller (`status <> 'closed' AND assignee_id = actor`). Every instant
+is in milliseconds since 1970, `oldest_waiting_at` and `generated_at` included.
+
+**What feeds the `Online` of the channels slot.** The `channels` block carries one item per integration kind
+of the organization (archived integrations are out); `connected` is true when at least one integration of the
+kind is `active`. `online` is the health of that channel, and the rule depends on the kind: `whatsapp` has a
+stored health signal in `integrations.connection_state`, written by the EvolutionAPI state events, and it is
+online only when the state is `connected` (an integration that is `active` but still `awaiting_scan` shows
+`connected: true` and `online: false`). Every other kind has no health signal, so its `online` falls back to
+the `connected` flag: an active channel with no signal is reported online. The block-level `online` is true
+only when at least one channel is connected and all the connected ones are online. The active-channels slot
+of the Home block shows Online/Offline from exactly this field, and plugin health (`manifests.situation`)
+does not feed it.
+
+Two definitions of this block differ on purpose from the ones of the Inbox, and the difference is a product
+decision, not a defect:
+
+- **`team.mine` is narrower than `counts.mine`.** The Inbox counter counts every conversation assigned to
+  the actor, a closed one included; the operation block only counts the open ones, so `mine` never exceeds
+  `team.count`. A caller with closed conversations assigned sees a smaller number here than in the tab.
+- **The waiting slot is narrower than the waiting signal of the rail.** The block counts the queue
+  (`transferred`, no assignee, with a department), the same definition behind the Inbox destination
+  `/inbox?scope=queue`. The amber waiting signal of the Inbox rail uses `department-counts.waiting`
+  (`status <> 'closed' AND assignee_id IS NULL`), which is broader: an open conversation without assignee
+  and without department, or an open one never transferred, counts in the rail signal and not in the block.
+  The two numbers may diverge on the same screen until the owner decides which definition the rail should
+  carry.
+
+The scope is the one of the list and of the department counters: the organization plus the visibility of the
+actor. An org token of another organization is `403` and an unknown org is `404`.
+
 ## 3. Sending a human answer
 
 `POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` takes

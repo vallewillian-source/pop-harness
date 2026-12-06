@@ -565,6 +565,57 @@ pub struct DepartmentCount {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationQueue {
+    pub count: u64,
+    pub oldest_waiting_at: Option<i64>,
+    pub department_id: Option<DepartmentId>,
+    pub department_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationAgentCount {
+    pub agent_id: AgentId,
+    pub name: String,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationAi {
+    pub count: u64,
+    pub by_agent: Vec<OperationAgentCount>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationTeam {
+    pub count: u64,
+    pub mine: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationChannel {
+    pub channel: String,
+    pub connected: bool,
+    pub online: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationChannels {
+    pub connected: u64,
+    pub total: u64,
+    pub online: bool,
+    pub items: Vec<OperationChannel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationSnapshot {
+    pub queue: OperationQueue,
+    pub ai: OperationAi,
+    pub team: OperationTeam,
+    pub channels: OperationChannels,
+    pub generated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conversation {
     pub id: ConversationId,
     pub org_id: OrgId,

@@ -1712,6 +1712,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/operation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["conversations_operation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/products": {
         parameters: {
             query?: never;
@@ -2649,6 +2665,52 @@ export interface components {
             /** Format: int64 */
             count: number;
             node_id: string;
+        };
+        OperationAgentCountJson: {
+            agent_id: string;
+            /** Format: int64 */
+            count: number;
+            name: string;
+        };
+        OperationAiJson: {
+            by_agent: components["schemas"]["OperationAgentCountJson"][];
+            /** Format: int64 */
+            count: number;
+        };
+        OperationChannelJson: {
+            channel: string;
+            connected: boolean;
+            online: boolean;
+        };
+        OperationChannelsJson: {
+            /** Format: int64 */
+            connected: number;
+            items: components["schemas"]["OperationChannelJson"][];
+            online: boolean;
+            /** Format: int64 */
+            total: number;
+        };
+        OperationQueueJson: {
+            /** Format: int64 */
+            count: number;
+            department_id?: string | null;
+            department_name?: string | null;
+            /** Format: int64 */
+            oldest_waiting_at?: number | null;
+        };
+        OperationSnapshotJson: {
+            ai: components["schemas"]["OperationAiJson"];
+            channels: components["schemas"]["OperationChannelsJson"];
+            /** Format: int64 */
+            generated_at: number;
+            queue: components["schemas"]["OperationQueueJson"];
+            team: components["schemas"]["OperationTeamJson"];
+        };
+        OperationTeamJson: {
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            mine: number;
         };
         OperationalSummaryJson: {
             active_flow_nodes: components["schemas"]["NodeCountJson"][];
@@ -8876,6 +8938,37 @@ export interface operations {
             };
             /** @description Invalid pagination */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    conversations_operation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operation snapshot: queue, AI, team and channels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationSnapshotJson"];
+                };
+            };
+            /** @description Organization not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
