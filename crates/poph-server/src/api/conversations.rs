@@ -358,6 +358,8 @@ pub struct DepartmentCountJson {
     pub department_id: String,
     pub open: u64,
     pub unread: u64,
+    pub waiting: u64,
+    pub activity: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -579,6 +581,8 @@ pub async fn department_counts(
             department_id: count.department_id.to_string(),
             open: count.open,
             unread: count.unread,
+            waiting: count.waiting,
+            activity: count.activity,
         })
         .collect();
     Ok(Json(DepartmentCountsJson { departments }))
