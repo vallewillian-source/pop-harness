@@ -2,10 +2,23 @@
 
 The adapter stores one row per turn in ``turns`` and the assistant reply in
 ``messages`` with the same ``turn_id``. This module reads those rows and maps
-them through ``bench/measure/poph_reader.py``, so the exported values are the
-ones the harness measured and never a value recomputed here. It writes
-``turns.jsonl`` and ``conversations.jsonl`` to the output directory, joined on
-``(case_id, harness, run)``.
+them through ``bench/measure/poph_reader.py``, so the counters, the tool calls
+and the Jev decision are the ones the harness measured and never a value
+recomputed here. It writes ``turns.jsonl`` and ``conversations.jsonl`` to the
+output directory, joined on ``(case_id, harness, run)``.
+
+Two values come from the client instead of the stored row:
+
+* ``wall_ms`` is the clock the client measured around the turn request and the
+  wait for the turn, read from ``client_timings.json``, which ``run_case.py``
+  writes next to the exports;
+* ``internal_ms`` is ``timings_json.total_ms``, the engine time of the turn.
+
+``bench/measure/poph_reader.py`` maps ``total_ms`` to ``wall_ms`` and
+``assembly_ms`` to ``internal_ms``; this module moves ``total_ms`` to
+``internal_ms`` and replaces ``wall_ms`` with the client clock, so the column
+means the same thing in the three harnesses. ``assembly_ms`` stays readable in
+``timings_json`` in ``harness.db``.
 
 The conversation is selected by ``--conversation-id`` or by the pair
 ``--case-id``/``--run``, which matches the ``<case_id>:<run>:<nonce>`` external
@@ -30,6 +43,7 @@ import schema
 
 HARNESS = "pop-harness"
 JEV_UNAVAILABLE = {"gate": "unavailable", "decision": "missing_typesafe_key"}
+CLIENT_TIMINGS = "client_timings.json"
 
 
 class ExportError(Exception):
@@ -44,12 +58,25 @@ def export_conversation(
     run=None,
     jev_available=True,
     call_log=None,
+    client_timings=None,
 ):
-    """Read one conversation and write both JSONL files to ``out_dir``."""
+    """Read one conversation and write both JSONL files to ``out_dir``.
+
+    ``client_timings`` is the path of ``client_timings.json``; when it is
+    omitted the file is read from ``out_dir``. A completed turn without a
+    client clock is an error, because the exported ``wall_ms`` is never the
+    engine clock.
+    """
     connection = connect(db_path)
     try:
         conversation = find_conversation(connection, conversation_id, case_id, run)
         case, run_number = conversation_key(conversation, case_id, run)
+        clock = client_timings_of(out_dir, client_timings)
+        if clock["conversation_id"] != conversation["id"]:
+            raise ExportError(
+                f"client timings belong to conversation {clock['conversation_id']}, "
+                f"not {conversation['id']}"
+            )
         records = turn_records(
             connection,
             conversation["id"],
@@ -58,6 +85,7 @@ def export_conversation(
             conversation.get("agent_id"),
             jev_available=jev_available,
             call_log=call_log,
+            client_wall=clock["wall_ms"],
         )
         conversation_record = collect.conversation_record(
             case, HARNESS, run_number, records
@@ -129,6 +157,60 @@ def conversation_key(conversation, case_id=None, run=None):
     return parts[0], number
 
 
+def client_timings_of(out_dir, client_timings=None):
+    """Return the client clock payload, from the given path or from ``out_dir``."""
+    if client_timings is None:
+        source = Path(out_dir) / CLIENT_TIMINGS
+        if not source.is_file():
+            raise ExportError(
+                f"no client wall clock: pass --client-timings or keep {CLIENT_TIMINGS} "
+                f"in {Path(out_dir)}"
+            )
+    else:
+        source = Path(client_timings)
+    return read_client_timings(source)
+
+
+def read_client_timings(path):
+    """Read and validate the client clock of one conversation.
+
+    The file is a JSON object with the conversation id and one entry per turn,
+    numbered from 1 in the order the client sent the messages. Each entry
+    carries ``turn``, ``turn_id`` (the adapter turn the server answered) and
+    ``wall_ms``, the client clock of that turn.
+    """
+    source = Path(path)
+    try:
+        payload = json.loads(source.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise ExportError(f"client timings not readable: {source}: {error}")
+    except json.JSONDecodeError as error:
+        raise ExportError(f"client timings are not valid JSON: {source}: {error}")
+    if not isinstance(payload, dict):
+        raise ExportError(f"client timings must be a JSON object: {source}")
+    conversation = payload.get("conversation_id")
+    if not isinstance(conversation, str) or not conversation.strip():
+        raise ExportError(f"client timings have no conversation_id: {source}")
+    entries = payload.get("turns")
+    if not isinstance(entries, list) or not entries:
+        raise ExportError(f"client timings have no turns: {source}")
+    wall_ms = []
+    for index, entry in enumerate(entries, start=1):
+        if not isinstance(entry, dict):
+            raise ExportError(f"client timings turn {index} is not an object: {source}")
+        if entry.get("turn") != index:
+            raise ExportError(
+                f"client timings turn {index} is numbered {entry.get('turn')!r}: {source}"
+            )
+        value = entry.get("wall_ms")
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ExportError(
+                f"client timings turn {index} has no wall_ms integer, got {value!r}: {source}"
+            )
+        wall_ms.append(value)
+    return {"conversation_id": conversation, "wall_ms": wall_ms}
+
+
 def turn_records(
     connection,
     conversation_id,
@@ -137,6 +219,7 @@ def turn_records(
     agent_id=None,
     jev_available=True,
     call_log=None,
+    client_wall=None,
 ):
     """Return one assistant record per completed stored turn, in order."""
     connection.row_factory = sqlite3.Row
@@ -149,6 +232,11 @@ def turn_records(
     ).fetchall()
     if not rows:
         raise ExportError(f"conversation {conversation_id} has no completed turn")
+    if len(client_wall or []) != len(rows):
+        raise ExportError(
+            f"conversation {conversation_id} has {len(rows)} completed turn(s) "
+            f"but {len(client_wall or [])} client timing(s)"
+        )
     offered = offered_tools(connection, agent_id)
     logged = load_call_log(call_log)
     records = []
@@ -160,6 +248,9 @@ def turn_records(
             )
         except ValueError as error:
             raise ExportError(f"turn {row['id']}: {error}")
+        engine_ms = record["wall_ms"]
+        record["wall_ms"] = client_wall[index - 1]
+        record["internal_ms"] = engine_ms
         if offered:
             record["tools_offered"] = offered
         if not jev_available:
@@ -361,6 +452,10 @@ def main(argv=None):
         help="optional JSONL call log of the mock API, used to fill the tool arguments",
     )
     parser.add_argument(
+        "--client-timings",
+        help=f"client wall clock written by run_case.py (default: <out>/{CLIENT_TIMINGS})",
+    )
+    parser.add_argument(
         "--jev-unavailable",
         action="store_true",
         help="record that the turn ran without Jev because the key was absent",
@@ -375,6 +470,7 @@ def main(argv=None):
             run=arguments.run,
             jev_available=not arguments.jev_unavailable,
             call_log=arguments.call_log,
+            client_timings=arguments.client_timings,
         )
     except (ExportError, OSError) as error:
         print(f"export_turns: {error}", file=sys.stderr)

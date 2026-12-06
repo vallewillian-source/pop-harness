@@ -122,12 +122,32 @@ def build_database(path):
     connection.close()
 
 
+def write_client_timings(directory, conversation_id="c1", wall_ms=(4100, 900)):
+    path = Path(directory) / export_turns.CLIENT_TIMINGS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "case_id": "faq-001",
+        "conversation_id": conversation_id,
+        "turns": [
+            {
+                "turn": index,
+                "turn_id": f"at{index}",
+                "wall_ms": value,
+            }
+            for index, value in enumerate(wall_ms, start=1)
+        ],
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
 class ExportTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.db = Path(self.directory.name) / "harness.db"
         build_database(self.db)
         self.out = Path(self.directory.name) / "out"
+        write_client_timings(self.out)
         export_turns.export_conversation(self.db, self.out, conversation_id="c1")
 
     def tearDown(self):
@@ -156,13 +176,19 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(record["harness"], "pop-harness")
         self.assertEqual(record["run"], 1)
         self.assertEqual(record["text"], "First answer.")
-        self.assertEqual(record["wall_ms"], 1234)
-        self.assertEqual(record["internal_ms"], 12)
+        self.assertEqual(record["wall_ms"], 4100)
+        self.assertEqual(record["internal_ms"], 1234)
         self.assertEqual(record["input_tokens"], 318)
         self.assertEqual(record["output_tokens"], 59)
         self.assertEqual(record["jev"], {"gate": "G3", "decision": "answer"})
         self.assertEqual(record["tool_calls"][0]["args"], {"query": "exchange"})
         self.assertTrue(record["tool_calls"][0]["ok"])
+
+    def test_keeps_the_client_clock_and_the_engine_clock_apart(self):
+        first = self.read("turns.jsonl")[0]
+        self.assertNotEqual(first["wall_ms"], first["internal_ms"])
+        self.assertEqual(first["wall_ms"], 4100)
+        self.assertEqual(first["internal_ms"], 1234)
 
     def test_offers_the_six_tools(self):
         record = self.read("turns.jsonl")[0]
@@ -178,9 +204,9 @@ class ExportTest(unittest.TestCase):
             ],
         )
 
-    def test_total_uses_every_turn(self):
+    def test_total_uses_the_client_clock_of_every_turn(self):
         conversation = self.read("conversations.jsonl")[0]
-        self.assertEqual(conversation["total_wall_ms"], 2468)
+        self.assertEqual(conversation["total_wall_ms"], 5000)
         self.assertEqual(conversation["total_input_tokens"], 518)
         self.assertEqual(conversation["total_output_tokens"], 99)
         self.assertIsNone(conversation["judge"])
@@ -304,6 +330,55 @@ class ExportTest(unittest.TestCase):
             self.db, self.out, conversation_id="c1"
         )
         self.assertEqual(turns[0]["tool_calls"][0]["args"], {"summary": "null"})
+
+
+class ClientClockTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.db = Path(self.directory.name) / "harness.db"
+        build_database(self.db)
+        self.out = Path(self.directory.name) / "out"
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_reads_the_clock_from_an_explicit_path(self):
+        path = write_client_timings(self.out, wall_ms=(11, 22))
+        turns, _ = export_turns.export_conversation(
+            self.db, self.out, conversation_id="c1", client_timings=path
+        )
+        self.assertEqual([turn["wall_ms"] for turn in turns], [11, 22])
+        self.assertEqual([turn["internal_ms"] for turn in turns], [1234, 1234])
+
+    def test_refuses_a_conversation_without_a_client_clock(self):
+        with self.assertRaises(export_turns.ExportError):
+            export_turns.export_conversation(
+                self.db, self.out, conversation_id="c1"
+            )
+
+    def test_refuses_the_clock_of_another_conversation(self):
+        write_client_timings(self.out, conversation_id="c2")
+        with self.assertRaises(export_turns.ExportError):
+            export_turns.export_conversation(
+                self.db, self.out, conversation_id="c1"
+            )
+
+    def test_refuses_a_turn_count_that_does_not_match(self):
+        write_client_timings(self.out, wall_ms=(4100,))
+        with self.assertRaises(export_turns.ExportError):
+            export_turns.export_conversation(
+                self.db, self.out, conversation_id="c1"
+            )
+
+    def test_refuses_a_wall_clock_that_is_not_an_integer(self):
+        path = write_client_timings(self.out)
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["turns"][0]["wall_ms"] = "4100"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        with self.assertRaises(export_turns.ExportError):
+            export_turns.export_conversation(
+                self.db, self.out, conversation_id="c1"
+            )
 
 
 if __name__ == "__main__":

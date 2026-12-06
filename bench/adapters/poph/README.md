@@ -2,7 +2,8 @@
 
 This directory runs the POP Harness as one competitor of the benchmark. It
 creates a private instance, declares the six contract tools as internal HTTP
-tools, sends the first message of one case, waits for the turn and exports the
+tools, conducts a conversation of one or more client messages on the same
+adapter conversation, times every turn on the client clock and exports the
 measurement records in the BENCH-02 schema.
 
 The adapter owns these ports and this data directory:
@@ -32,6 +33,29 @@ export BENCH_OPENCODE_KEY="$(cat ~/.secrets/opencode-go-bench)"
 python3 bench/adapters/poph/run_case.py --case faq-001 --harness pop-harness --out /tmp/bench-06
 ```
 
+Without `--messages` the conversation is the `first_message` of the case, one
+client message and one assistant turn. A file with a JSON list of client
+messages drives a multi-turn conversation: the client sends the first message,
+waits for the answer, sends the second on the **same** adapter conversation and
+waits again.
+
+```bash
+printf '%s\n' '["How many days do I have to exchange a product after it arrives?", "And what about the shipping cost?"]' > /tmp/bench-15-messages.json
+python3 bench/adapters/poph/run_case.py --case faq-001 --harness pop-harness \
+  --messages /tmp/bench-15-messages.json --out /tmp/bench-15
+```
+
+Repeat `--case` to run several cases against the same instance and the same
+data directory. The instance, the mock API, the relay and the Jev model come up
+once, before the first conversation, so the embedding model is installed once
+and never inside a measured turn. With one case the records go to `--out`; with
+several cases each case gets `<out>/<case_id>/`.
+
+```bash
+python3 bench/adapters/poph/run_case.py --case faq-001 --case faq-002 \
+  --harness pop-harness --out /tmp/bench-15-many
+```
+
 Run the same case with the Jev forced off, as the baseline without Jev:
 
 ```bash
@@ -40,19 +64,20 @@ python3 bench/adapters/poph/run_case.py --case faq-001 --harness pop-harness \
 ```
 
 `run_case.py` starts everything it needs. It is safe to run it again: it creates
-a new adapter conversation for every run and overwrites the two output files.
-The mock API port and the harness port must be free, because the adapter owns
-both for the run. The first run with the Jev on downloads the embedding model
-into the data directory, which the G3 gate needs.
+a new adapter conversation for every case and overwrites the files of that
+case's output directory. The mock API port and the harness port must be free,
+because the adapter owns both for the run. The first run with the Jev on
+downloads the embedding model into the data directory, which the G3 gate needs.
 
 The command prints the case, the number of turns, the tool names the harness
-offered, the calls the mock API executed and whether the Jev was on. It never
-prints either key.
+offered, the calls the mock API executed, the client and engine time of every
+turn and whether the Jev was on. It never prints either key.
 
 Inspect the result:
 
 ```bash
-python3 -c "import json;ls=[json.loads(l) for l in open('/tmp/bench-06/turns.jsonl')];print(len(ls));print(sorted(ls[0].keys()));print(ls[0]['tools_offered'])"
+python3 -c "import json;[print(json.dumps(json.loads(l))) for l in open('/tmp/bench-15/turns.jsonl')]"
+python3 -c "import json;print(json.load(open('/tmp/bench-15/conversations.jsonl'))['total_wall_ms'])"
 ```
 
 Export an existing conversation again, for example after a failure in the
@@ -62,19 +87,44 @@ export step only:
 python3 bench/adapters/poph/export_turns.py \
   --db ~/.cache/poph-bench/harness.db \
   --conversation-id <conversation-id> \
-  --out /tmp/bench-06
+  --out /tmp/bench-15
 ```
 
 The pair `--case-id faq-001 --run 1` selects the newest conversation for that
 case and run when the conversation id is not known. Pass
 `--call-log ~/.cache/poph-bench/mock-calls.jsonl` to fill the tool arguments and
-`--jev-unavailable` when the run had no `TYPESAFE_API_KEY`.
+`--jev-unavailable` when the run had no `TYPESAFE_API_KEY`. The client clock
+comes from `client_timings.json` in the output directory, or from
+`--client-timings <path>` when the export writes to a directory without it.
 
 Run the adapter tests:
 
 ```bash
 python3 -m unittest discover -s bench/adapters/poph -v
 ```
+
+## Interactive session
+
+The simulated customer of the benchmark is interactive: `bench/customer/customer.py` writes its next message only after it received the agent's answer, so the list of client messages cannot be written before the run. The module exposes the conversation turn by turn for that driver:
+
+```python
+import run_case
+
+handle = run_case.open_conversation(case, out_dir, run=1)
+message = case.first_message
+while message is not None:
+    reply = run_case.send_message(handle, message)
+    message = customer.next_message()
+turns, conversation = run_case.close_conversation(handle)
+run_case.shutdown()
+```
+
+- `open_conversation(case, out_dir, run)` starts the instance when it is not running (provision, the G3 model once, mock API, relay, server and token), opens one adapter conversation and returns a handle. It stops nothing.
+- `send_message(handle, message)` sends **one** client message on that conversation, waits for the turn, records the client `wall_ms` of that turn and returns the reply text the turn state carries.
+- `close_conversation(handle)` writes `client_timings.json` and the BENCH-02 exports and returns `(turns, conversation)`, so the driver can hand the transcript to the judge without reading the files again.
+- The instance and its services stay up after `close_conversation`, for the next conversation; `shutdown()` stops them, and so does process exit.
+
+`case` may be the case id, the object of `bench/cases/cases.jsonl` or the `Case` of `bench/customer/customer.py`. The case `max_turns` bounds the session, and a message after the ceiling is refused. The command line `--messages` is the batch form of the same path: it opens the session, sends every message and closes it.
 
 ## What the command does
 
@@ -86,23 +136,31 @@ python3 -m unittest discover -s bench/adapters/poph -v
 3. Creates the `bench-assistant` agent with the fixed provider, model and
    temperature, and writes `agent-instructions.json` so the six tools are
    enabled.
-4. With the Jev on, installs the embedding model on the first run, because the
-   G3 gate is only applicable when the knowledge base exists. The model is
-   downloaded once per data directory.
-5. Creates a fresh organization token for the run and keeps it in memory. The
-   token command is the only place the value exists.
+4. With the Jev on, installs the embedding model before the first conversation,
+   because the G3 gate is only applicable when the knowledge base exists. The
+   model is downloaded once per data directory and once per invocation, and the
+   command says whether it installed it or reused it.
+5. Creates a fresh organization token for the invocation and keeps it in
+   memory. The token command is the only place the value exists.
 6. Starts the mock API with `--call-log <data>/mock-calls.jsonl`, starts the
    relay and starts `poph serve` with `BENCH_OPENCODE_KEY`,
    `POPH_HTTP_TOOL_BENCH`, `POPH_LLM_URL_BASE` and, when present,
    `TYPESAFE_API_KEY` in its environment. Without `TYPESAFE_API_KEY` the
    command prints a warning and the records carry the missing-key marker.
-7. Calls `POST /admin/v1/orgs/{org}/agents/{agent}/adapter-conversations` with
-   the channel `email` and a unique external reference
-   `<case_id>:<run>:<nonce>`.
-8. Calls `POST /admin/v1/orgs/{org}/adapter-conversations/{id}/turns` with
-   `first_message` from `bench/cases/cases.jsonl` and polls the turn until it
-   succeeds or fails.
-9. Stops the services it started and exports the conversation.
+7. For every case, opens one session: calls
+   `POST /admin/v1/orgs/{org}/agents/{agent}/adapter-conversations` with the
+   channel `email` and a unique external reference `<case_id>:<run>:<nonce>`.
+8. Sends the client messages one at a time to
+   `POST /admin/v1/orgs/{org}/adapter-conversations/{id}/turns` on that same
+   conversation, polling `GET .../turns/{turn_id}` until each turn succeeds or
+   fails. The next message leaves only after the previous turn finished,
+   because the conversation accepts one turn at a time; on the interactive path
+   the customer writes the next message after it read the answer.
+9. Writes `client_timings.json` with the clock of every turn, stops the
+   services it started and exports the conversation.
+
+`--messages` needs exactly one `--case`, and a case refuses more messages than
+its `max_turns`.
 
 ## Configuration
 
@@ -156,10 +214,12 @@ present, for the baseline without Jev.
 
 G3 is only applicable when the agent has a knowledge base or a product
 catalogue. With the six contract tools and no catalogue, the adapter installs
-the embedding model on the first run with the Jev on (`poph model install`), so
-the knowledge base capability exists and G3 asks its question. Without the
-model the command warns that G3 is not applicable and the Jev may record no
-decision.
+the embedding model before the first conversation with the Jev on
+(`poph model install`), so the knowledge base capability exists and G3 asks its
+question. The install runs once per invocation and is reused by every
+conversation of that invocation and by every later invocation with the same
+data directory, so it never falls inside a measured turn. Without the model the
+command warns that G3 is not applicable and the Jev may record no decision.
 
 When `TYPESAFE_API_KEY` is absent and the key file does not exist, or when
 `--no-jev` is passed, the command is explicit about it:
@@ -215,11 +275,31 @@ provider, not from an omitted setting in the record.
 `conversations.jsonl` has one object per conversation and `jev_calls.jsonl`
 has one object per turn with the Jev call metrics. The first two join on
 `(case_id, harness, run)`; the sidecar joins on `(case_id, harness, run, turn)`.
+A conversation of N client messages produces N assistant turns, and
+`conversations.jsonl.turns` is that N.
 
-Values come from the stored turn through `bench/measure/poph_reader.py`:
+The schema is the BENCH-02 schema and does not change here. What the adapter
+chooses is where two values come from:
 
-- `wall_ms` is `timings_json.total_ms` and `internal_ms` is
-  `timings_json.assembly_ms`;
+| Field | Source |
+| --- | --- |
+| `wall_ms` | client clock around the turn request and the wait for the turn (`client_timings.json`) |
+| `internal_ms` | `timings_json.total_ms`, the engine time of the turn, from `harness.db` |
+
+`wall_ms` is measured by the client: it starts when `run_case.py` sends the
+turn request and ends when the turn poll reports `succeeded`, so it covers the
+queue, the whole engine and the network of that turn. `internal_ms` is the
+`total_ms` the engine recorded, which starts at the beginning of the turn and
+ends at the persisted total. They are two different clocks, they are kept in
+the same record and they are not derived from each other.
+
+The engine `assembly_ms`, the share spent before the model call, is no longer
+`internal_ms`. It stays readable in `timings_json` in `harness.db`, and a
+secondary report can cite it from there; it is not exported as a separate
+field because the BENCH-02 schema has no field for it.
+
+Other values come from the stored turn through `bench/measure/poph_reader.py`:
+
 - `input_tokens` and `output_tokens` are the stored counters;
 - `reasoning_tokens` and `cache_read_tokens` are `0`, because the stored row has
   no separate counter;
@@ -231,6 +311,13 @@ Values come from the stored turn through `bench/measure/poph_reader.py`:
   is `{"gate": "unavailable", "decision": "missing_typesafe_key"}`;
 - `model` is `timings_json.model` and `ts` is the stored finish instant in
   UTC.
+
+`export_turns.py` refuses to export a completed turn without a client clock,
+because `wall_ms` is never the engine clock. `client_timings.json` is written
+by `run_case.py` in the output directory and carries the conversation id and
+one entry per turn, numbered from 1 in the order the client sent the messages.
+An export with the sidecar of another conversation, or with a different turn
+count, fails instead of mixing clocks.
 
 ### Definition of `tools_offered`
 
@@ -279,7 +366,16 @@ so a broken run fails at export time instead of entering the comparison.
 | `poph-bench.toml` | instance template, fixed endpoint, no key value |
 | `tools.toml` | the six HTTP tools and their contract schemas |
 | `agent-instructions.json` | agent prompt with the six tools enabled |
-| `run_case.py` | provisions the instance, runs one case, exports the records |
+| `run_case.py` | provisions the instance, opens the session, exports the records |
 | `export_turns.py` | reads one conversation from `harness.db`, writes the JSONL |
 | `chat_relay.py` | adds the provider session header during a run |
 | `test_*.py` | standard-library `unittest` coverage for the adapter |
+
+Each run writes these files in its output directory:
+
+| File | Content |
+| --- | --- |
+| `client_timings.json` | the client clock of every turn, read back by the export |
+| `turns.jsonl` | one record per assistant turn |
+| `conversations.jsonl` | one record per conversation |
+| `jev_calls.jsonl` | one record per turn with the Jev call metrics |
