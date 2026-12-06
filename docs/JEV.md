@@ -1788,7 +1788,10 @@ When `guard_2c_indirect` is enabled, every executed tool that returns text is ev
 - `liberar_credito` is refused for the rest of the turn with `Outcome::Refused(REASON_OUTSIDE_DO_TURN)`;
 - the step is recorded in `guard_quarentena` inside `jev_json`.
 
-The audit log keeps the raw tool result; only the model context is quarantined. A turn with several tool calls pays one guard call per executed tool, which is the accepted latency cost of the stage.
+The HTTP audit log keeps the raw tool result; the model context is quarantined, and so is the record:
+`turns.tools_json` stores the quarantined text for a flagged call, never the raw one, so the history that a
+later turn rebuilds from that record (XFER-01) cannot bring the payload back. A turn with several tool calls
+pays one guard call per executed tool, which is the accepted latency cost of the stage.
 
 ### Stage 3 — after the model
 

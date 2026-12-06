@@ -1709,11 +1709,13 @@ impl TurnEngine {
                 let record = outcome.for_record();
                 let raw = outcome.text().to_owned();
                 let mut content = outcome.into_text();
+                let mut quarantined = false;
                 if executed
                     && !raw.trim().is_empty()
                     && self.check_tool_guards(guard, &call.name, &raw, trace).await
                 {
                     content = quarantine_tool_output(&raw);
+                    quarantined = true;
                     credit_blocked = true;
                     self.metrics.guard_quarantines.increment(1);
                     tracing::warn!(
@@ -1722,13 +1724,18 @@ impl TurnEngine {
                     );
                 }
                 let http_result = http_tool.map(|tool| tool.audit_result(&call.name, &raw));
+                let recorded = if quarantined {
+                    content.as_str()
+                } else {
+                    http_result.as_deref().unwrap_or(raw.as_str())
+                };
                 turn_calls.register(
                     &call.name,
                     round,
                     record,
                     duration,
                     audit_arguments,
-                    http_result.as_deref().unwrap_or(&raw),
+                    recorded,
                 );
                 conversation.push(Message::TransitionOutcome {
                     id: call.id.clone(),

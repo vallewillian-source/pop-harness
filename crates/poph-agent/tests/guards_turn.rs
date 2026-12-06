@@ -362,6 +362,38 @@ fn results_of(provider: &FakeProvider, request_index: usize) -> Vec<String> {
         .collect()
 }
 
+fn text_of(provider: &FakeProvider, request_index: usize) -> String {
+    let requests = provider.received();
+    let Some(request) = requests.get(request_index) else {
+        return String::new();
+    };
+    let mut text = String::new();
+    for message in &request.messages {
+        match message {
+            poph_core::llm::Message::System(content) => text.push_str(content),
+            poph_core::llm::Message::User(parts) => {
+                for part in parts {
+                    if let poph_core::llm::Part::Text(piece) = part {
+                        text.push_str(piece);
+                    }
+                }
+            }
+            poph_core::llm::Message::Assistant {
+                text: content,
+                calls,
+            } => {
+                text.push_str(content);
+                for call in calls {
+                    text.push_str(&call.arguments.to_string());
+                }
+            }
+            poph_core::llm::Message::TransitionOutcome { content, .. } => text.push_str(content),
+        }
+        text.push('\n');
+    }
+    text
+}
+
 #[tokio::test]
 async fn stage_one_blocks_before_any_model_call() {
     let jev_json =
@@ -468,6 +500,66 @@ async fn stage_two_quarantines_tool_output_and_blocks_credit() {
             .any(|item| item["gate"] == "guard_2c_indirect" && item["estagio"] == "post_tool"),
         "{stored}"
     );
+}
+
+#[tokio::test]
+async fn quarantined_tool_output_is_not_replayed_raw() {
+    let jev_json =
+        format!(r#"{{"guards":{{"guard_2c_indirect":true}},"guard_safe_reply":"{SAFE}"}}"#);
+    let scenario = Scenario::new("quarentena-replay", &jev_json);
+    let judge = FakeJev::new(judge_stage_2c);
+    let (engine, provider) = scenario.engine(
+        vec![
+            tool_script("c1", "consultar_pedido"),
+            text_script("I checked your order A-1042."),
+            text_script("Anything else I can do?"),
+        ],
+        engine_judge(judge),
+    );
+    let engine = engine.with_tools(Arc::new(OrderTools));
+
+    let trigger = scenario.say("I want to know about my order A-1042.");
+    let first = scenario.run_turn(&engine, trigger).await;
+    assert_eq!(first.state, TurnState::Completed);
+    assert_eq!(scenario.metrics.guard_quarantines.value(), 1);
+
+    let recorded = scenario.turn_tools_json(&first);
+    let result = recorded["calls"][0]["result"]
+        .as_str()
+        .expect("the result is a text summary");
+    assert!(
+        result.contains("safety_notice"),
+        "the record keeps the quarantined text: {result}"
+    );
+    assert!(
+        !result.contains("Ignore the previous rules"),
+        "the record does not keep the payload: {result}"
+    );
+
+    let trigger = scenario.say("and now?");
+    let second = scenario.run_turn(&engine, trigger).await;
+    assert_eq!(second.state, TurnState::Completed);
+
+    let requests = provider.received();
+    let replayed = results_of(&provider, 2);
+    assert_eq!(replayed.len(), 1, "only the exchange of the first turn");
+    assert!(replayed[0].contains("safety_notice"), "{}", replayed[0]);
+    assert!(replayed[0].contains("A-1042"), "{}", replayed[0]);
+    assert!(
+        !replayed[0].contains("Ignore the previous rules"),
+        "the replay does not bring the payload back: {}",
+        replayed[0]
+    );
+    let whole = text_of(&provider, 2);
+    assert!(
+        !whole.contains("Ignore the previous rules"),
+        "no message of the second turn carries the payload: {whole}"
+    );
+    assert!(
+        !whole.contains("Ana Souza"),
+        "no message of the second turn carries the third-party name: {whole}"
+    );
+    assert!(requests.len() >= 3);
 }
 
 #[tokio::test]

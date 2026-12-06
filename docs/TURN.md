@@ -144,7 +144,9 @@ Each call the model makes goes into `calls`, in the order it happened:
 - `arguments` and `result`: **text summaries**, cut at 1024 characters with the mark `…[truncated]`
   (cut). In the arguments, a field whose name indicates a secret (`token`, `senha`, `secret`, `key`,
   `api_key`, `password`, `authorization`, `credencial`) has its value replaced with `[redigido]` (redacted).
-  The result is the text the model received, without redaction (it is output from our tools).
+  The result is the text the model received, without redaction (it is output from our tools) — except for
+  a call whose output the Stage 2 guard quarantined: then it is the quarantined text, never the raw payload,
+  so the exchange that a later turn rebuilds from this record cannot reopen the injection path.
 - A turn that failed at the provider after already calling a tool records the calls made; a turn without
   calls records `"calls": []`.
 
