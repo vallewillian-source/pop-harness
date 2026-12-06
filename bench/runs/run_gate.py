@@ -2186,8 +2186,9 @@ def run_gate(
     failure_streak = 0
     error = None
     try:
+        warmup_options = {"v2": True} if suite == "v2" else {}
         modules["pop-harness"].runtime_for(
-            modules["pop-harness"].resolve_options({})
+            modules["pop-harness"].resolve_options(warmup_options)
         )
         for run in range(1, runs + 1):
             for harness in selected_harnesses:

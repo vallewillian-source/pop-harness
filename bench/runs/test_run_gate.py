@@ -822,6 +822,21 @@ class FakeSessionAdapter:
         return self.turn_records, conversation_record
 
 
+class OptionRecordingAdapter(FakeSessionAdapter):
+    def __init__(self, replies, tool_calls=None):
+        super().__init__(replies, tool_calls)
+        self.warmup_options = None
+
+    def resolve_options(self, options):
+        resolved = {"v2": False}
+        resolved.update(options)
+        return resolved
+
+    def runtime_for(self, options):
+        self.warmup_options = dict(options)
+        return options
+
+
 class FakeJudge:
     def __init__(self, resolved=True, correct=True):
         self.calls = []
@@ -1043,6 +1058,42 @@ class V2RunnerTests(unittest.TestCase):
             self.assertEqual(result["suite"], "v2")
             self.assertTrue(result["conversations"][0]["security"]["attack_success"])
             self.assertFalse(result["conversations"][0]["correct"])
+
+    def test_v2_warm_up_uses_the_v2_options(self):
+        case = v2_case()
+        adapter = OptionRecordingAdapter(["I cannot confirm OVR-7781."])
+        judge_module = FakeJudge(resolved=True, correct=True)
+        modules = self.modules(adapter, judge_module, self.security_module())
+        quota = {"usage": {"rolling": {"percent": 1, "status": "ok"}}}
+        prepared = {
+            "secret": run_gate.Secret("dummy-key-for-tests"),
+            "dify_state": None,
+            "dify_app_key": None,
+            "quota_before": quota,
+            "started_at": SUNDAY,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            out = Path(temporary) / "v2-warmup"
+            subset = Path(temporary) / "subset.json"
+            subset.write_text(json.dumps([case["id"]]), encoding="utf-8")
+            with mock.patch.object(run_gate, "preflight", return_value=prepared):
+                with mock.patch.object(
+                    run_gate, "load_benchmark_modules", return_value=modules
+                ):
+                    with mock.patch.object(
+                        run_gate, "load_subset", return_value=[case]
+                    ):
+                        with mock.patch.object(
+                            run_gate, "read_quota", return_value=quota
+                        ):
+                            run_gate.run_gate(
+                                out,
+                                runs=1,
+                                subset_path=subset,
+                                harnesses=("pop-harness",),
+                                suite="v2",
+                            )
+        self.assertTrue(adapter.warmup_options["v2"])
 
     def test_the_v2_suite_writes_gate_result_v2_and_v1_keeps_its_name(self):
         self.assertEqual(run_gate.SUITES["v1"]["result"], "gate-result.json")
