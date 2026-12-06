@@ -116,4 +116,33 @@ export const structure: Record<keyof typeof ptBR_structure, string> = {
     pageDescription:
         "Structure agents use to transfer conversations and offer the catalog.",
     refreshAgents: "Refresh agents",
+    invite: "Invite",
+    inviteDepartmentAria: "Invite someone to department {name}",
+    inviteDialogTitle: "Invite to {name}",
+    inviteDialogDescription:
+        "The invite stays pending until the person accepts. Only whoever manages the department sees this list.",
+    inviteClose: "Close invite dialog",
+    inviteActorLabel: "Person identifier",
+    inviteActorHint:
+        "Use the identifier the person already has in the organization, such as user:ana.",
+    inviteActorPlaceholder: "user:ana",
+    inviteActorRequired: "enter the person identifier",
+    inviteSubmit: "Send invite",
+    inviteErrorTitle: "Could not invite",
+    inviteErrorCode: "code: {code}",
+    inviteConflictPending: "This person already has a pending invite to this department.",
+    inviteConflictMember: "This person already belongs to this department.",
+    inviteConflictGeneric:
+        "This person already has a pending invite or already belongs to the department.",
+    inviteUnexpectedError: "unexpected failure while creating the invite",
+    invitesTitle: "Pending invites",
+    invitesListAria: "Pending invites of the department",
+    invitesLoading: "Loading invites",
+    invitesEmpty: "No pending invite in this department.",
+    invitesErrorTitle: "Could not load the invites",
+    inviteInvitedBy: "Invited by {actor} on {date}",
+    revoke: "Revoke",
+    revokeInviteAria: "Revoke the invite for {actor}",
+    revokeError: "failed to revoke the invite",
+    revokeErrorTitle: "Could not revoke",
 };
