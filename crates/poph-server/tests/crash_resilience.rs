@@ -94,7 +94,6 @@ fn seed_org_and_agent(store: &Store) -> (OrgId, poph_types::AgentId) {
             NewAgent {
                 name: "Bia".to_owned(),
                 slug: "bia".to_owned(),
-                grouping_window_ms: 1,
                 ..Default::default()
             },
         )

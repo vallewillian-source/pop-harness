@@ -701,7 +701,6 @@ impl Base {
                 NewAgent {
                     name: "Bia".to_owned(),
                     slug: "bia".to_owned(),
-                    grouping_window_ms: 0,
                     ..NewAgent::default()
                 },
             )

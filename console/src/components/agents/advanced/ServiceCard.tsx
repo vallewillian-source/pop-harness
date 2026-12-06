@@ -43,12 +43,7 @@ export function ServiceCard({ value, errors, disabled, onChange }: ServiceCardPr
             <h2 className="poph-av__card-title">
                 {translate("agentAdvancedTab.serviceTitle")}
             </h2>
-            <div className="poph-av__row poph-av__row--three">
-                {numberField(
-                    "grouping_window_ms",
-                    translate("agentAdvancedTab.fieldGrouping"),
-                    "poph-av-grouping",
-                )}
+            <div className="poph-av__row poph-av__row--pair">
                 {numberField(
                     "max_tool_rounds",
                     translate("agentAdvancedTab.fieldRounds"),

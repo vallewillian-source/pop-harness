@@ -37,7 +37,6 @@ async fn turn_ignored_records_audit_with_actor_system() {
             NewAgent {
                 name: "Bia".to_owned(),
                 slug: "bia-auditoria".to_owned(),
-                grouping_window_ms: 0,
                 ..NewAgent::default()
             },
         )

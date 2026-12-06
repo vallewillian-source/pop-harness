@@ -415,8 +415,8 @@ Below the header, `SofaTabSwitcher` organises the 7 functional tabs:
 - **Goal:** Fine parametrisation of the AI runtime, the LLM provider and the mathematical thresholds of the 8 Jev
   Gates.
 - **LLM and RAG parameters:**
-  - Provider (local antigravity2api), LLM model, temperature (slider 0.0 to 2.0 with a numeric value), message
-    grouping window (batching in seconds, default 2.0s), maximum context (tokens).
+  - Provider (local antigravity2api), LLM model, temperature (slider 0.0 to 2.0 with a numeric value),
+    maximum context (tokens).
   - RAG parameters: retrieval top-k (default 3) and minimum relevance cut (default 0.70).
 - **Table of the 8 Jev Gates (G1–G8):**
   - Structured table with: `Gate ID`, `Role in the turn` ("role in the turn"), `Status (Toggle)`, `Confidence threshold (0.00–1.00)` ("confidence threshold"), `minimum margin` and

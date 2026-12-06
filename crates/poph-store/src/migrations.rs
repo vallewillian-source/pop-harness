@@ -157,6 +157,11 @@ pub const HARNESS_MIGRATIONS: &[Migration] = &[
         name: "0030_turn_messages",
         sql: include_str!("../migrations/harness/0030_turn_messages.sql"),
     },
+    Migration {
+        version: 31,
+        name: "0031_drop_grouping_window",
+        sql: include_str!("../migrations/harness/0031_drop_grouping_window.sql"),
+    },
 ];
 
 pub const RAG_MIGRATIONS: &[Migration] = &[];

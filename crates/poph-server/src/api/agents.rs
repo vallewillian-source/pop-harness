@@ -40,7 +40,6 @@ pub struct AgentData {
     temperature: Option<f64>,
     max_output_tokens: Option<i64>,
     max_context_tokens: Option<u32>,
-    grouping_window_ms: Option<u32>,
     max_tool_rounds: Option<u32>,
     max_tool_calls: Option<u32>,
     rag_top_k: Option<u32>,
@@ -57,7 +56,7 @@ fn agent_json(a: &Agent) -> Value {
         "human_handoff_enabled":a.handoff_active,"human_handoff_department_id":a.handoff_department.map(|v|v.to_string()),
         "provider":a.provider,"model":a.model,"temperature":a.temperature,"max_output_tokens":a.max_output_tokens,
         "max_context_messages":a.max_context_messages,"max_context_tokens":a.max_context_tokens,
-        "grouping_window_ms":a.grouping_window_ms,"max_tool_rounds":a.max_tool_rounds,
+        "max_tool_rounds":a.max_tool_rounds,
         "max_tool_calls_per_message":a.max_tools_per_message,"rag_top_k":a.rag_top_k,
         "rag_min_score":a.rag_cutoff,"jev":serde_json::from_str::<Value>(&a.jev_json).unwrap_or(json!({})),
         "version":a.version,"created_at":a.created_at,"updated_at":a.updated_at})
@@ -218,9 +217,6 @@ pub async fn create(
     if let Some(x) = d.max_context_tokens {
         n.max_context_tokens = x;
     }
-    if let Some(x) = d.grouping_window_ms {
-        n.grouping_window_ms = x;
-    }
     if let Some(x) = d.max_tool_rounds {
         n.max_tool_rounds = x;
     }
@@ -296,7 +292,6 @@ pub async fn update(
         temperature: d.temperature,
         max_output_tokens: d.max_output_tokens,
         max_context_tokens: d.max_context_tokens,
-        grouping_window_ms: d.grouping_window_ms,
         max_tool_rounds: d.max_tool_rounds,
         max_tools_per_message: d.max_tool_calls,
         rag_top_k: d.rag_top_k,
@@ -314,7 +309,6 @@ pub async fn update(
         || m.temperature.is_some()
         || m.max_output_tokens.is_some()
         || m.max_context_tokens.is_some()
-        || m.grouping_window_ms.is_some()
         || m.max_tool_rounds.is_some()
         || m.max_tools_per_message.is_some()
         || m.rag_top_k.is_some()

@@ -20,7 +20,6 @@ export type Agent = {
     temperature?: number | null;
     max_output_tokens?: number | null;
     max_context_tokens?: number;
-    grouping_window_ms?: number;
     max_tool_rounds?: number;
     max_tool_calls_per_message?: number;
     rag_top_k?: number;

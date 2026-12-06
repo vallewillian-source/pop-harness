@@ -36,8 +36,6 @@ Options:
           New output token cap
       --max-context-tokens <MAX_CONTEXT_TOKENS>
           New context budget in tokens
-      --grouping-window-ms <GROUPING_WINDOW_MS>
-          New grouping window in ms
       --max-tool-rounds <MAX_TOOL_ROUNDS>
           New maximum tool rounds
       --max-tool-calls <MAX_TOOL_CALLS>

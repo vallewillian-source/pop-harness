@@ -116,11 +116,15 @@
       {
         "nome": "0030_turn_messages",
         "versao": 30
+      },
+      {
+        "nome": "0031_drop_grouping_window",
+        "versao": 31
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 30,
+    "version_after": 31,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

@@ -97,14 +97,14 @@ global_tokens = [
       id, org_id, name, slug, description, status, agent_type, category,
       default_department_id, human_handoff_enabled, human_handoff_department_id,
       provider, model, max_context_messages, max_context_tokens,
-      grouping_window_ms, max_tool_rounds, max_tool_calls_per_message,
+      max_tool_rounds, max_tool_calls_per_message,
       rag_top_k, rag_min_score, jev_json, version, created_at, updated_at
     ) VALUES (
       "01a20b31-0000-7000-8000-000000000020", "01a20b31-0000-7000-8000-000000000001",
       "Bia Attendant", "bia-attendant", "Acme Demo virtual support agent",
       "active", "custom", "generic", "01a20b31-0000-7000-8000-000000000010",
       0, NULL, "antigravity2api", "gemini-3.8-flash-tiered",
-      30, 64000, 2000, 4, 10, 3, 0.0, "{}", 1, ?, ?
+      30, 64000, 4, 10, 3, 0.0, "{}", 1, ?, ?
     )
     """, (ts, ts))
 

@@ -834,7 +834,7 @@ reads and writes, in the same agent as the other tabs:
 
 - **Model:** provider, model, temperature (0 to 2), maximum output tokens and maximum context tokens. Empty temperature
   and maximum output show "inherits the server default" while the agent has no value.
-- **Service and tools:** grouping window (0 to 8000 ms), tool rounds per turn and tools per message.
+- **Service and tools:** tool rounds per turn and tools per message.
 - **Base search (RAG):** top-k (1 to 50) and minimum relevance cut (0 to 1).
 - **Jev:** the switch "Turn the Jev off in this agent" ("turn the Jev off in this agent", `active: false`) and the eight
   gates (G1 to G8). Each gate has three states: **inherit** (no key in the agent, the factory default applies), **on**

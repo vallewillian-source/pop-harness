@@ -195,7 +195,6 @@ impl Scenario {
                 NewAgent {
                     name: "Bia".to_owned(),
                     slug: "bia".to_owned(),
-                    grouping_window_ms: 1,
                     ..Default::default()
                 },
             )

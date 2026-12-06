@@ -41,7 +41,6 @@ export const modelJev: Record<keyof typeof ptBR_modelJev, string> = {
         "the screen cannot revert to the server default: enter a token count",
     validationMaxOutputPositive: "use an integer greater than zero",
     validationMaxContextMin: "use a number of {min} or higher",
-    validationGroupingWindowRange: "use a number from 0 to {max} ms",
     validationMaxToolRoundsRange: "use a number from 0 to {max}",
     validationMaxToolCallsRange: "use a number from 0 to {max}",
     validationRagTopKRange: "use a number from {min} to {max}",
@@ -87,10 +86,7 @@ export const modelJev: Record<keyof typeof ptBR_modelJev, string> = {
     placeholderInheritsDefault: "inherits server default",
     sectionServiceTitle: "Service and tools",
     sectionServiceDescription:
-        "How the turn groups customer messages and how many tools it can call.",
-    fieldGroupingWindowLabel: "Grouping window (ms)",
-    fieldGroupingWindowHint:
-        "From 0 to {max} ms. Messages arriving within this window become a single reply.",
+        "How many tools the turn can call and how it uses them.",
     fieldMaxToolRoundsLabel: "Tool rounds per turn",
     fieldMaxToolRoundsHint:
         "How many times the model can call tools in a single reply. From 0 to {max}.",

@@ -28,7 +28,6 @@ import {
     LIMIT_CUT_MAX,
     LIMIT_CUT_MIN,
     LIMIT_TOOLS_MAX,
-    LIMIT_WINDOW_MS,
     LIMIT_ROUNDS_MAX,
     LIMIT_TEMPERATURE_MAX,
     LIMIT_TEMPERATURE_MIN,
@@ -408,10 +407,6 @@ export function AgentModelJev() {
                         description={t("modelJev.sectionServiceDescription")}
                     >
                         <div className="poph-model-jev__grid">
-                            {fieldText("grouping_window_ms", t("modelJev.fieldGroupingWindowLabel"), {
-                                mode: "numeric",
-                                hint: t("modelJev.fieldGroupingWindowHint", { max: LIMIT_WINDOW_MS }),
-                            })}
                             {fieldText("max_tool_rounds", t("modelJev.fieldMaxToolRoundsLabel"), {
                                 mode: "numeric",
                                 hint: t("modelJev.fieldMaxToolRoundsHint", { max: LIMIT_ROUNDS_MAX }),

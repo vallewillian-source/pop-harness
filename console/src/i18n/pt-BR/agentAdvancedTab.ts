@@ -19,7 +19,6 @@ export const agentAdvancedTab = {
     fieldMaxOutput: "Máx. tokens saída",
     fieldMaxContext: "Contexto máximo",
     serviceTitle: "Atendimento, ferramentas e busca",
-    fieldGrouping: "Janela agrup. (ms)",
     fieldRounds: "Rodadas ferram.",
     fieldCalls: "Ferram. / msg",
     fieldTopK: "Top-K da busca",

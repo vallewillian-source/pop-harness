@@ -558,7 +558,6 @@ The fields are the ones HR-03 marked `V1`, plus the ones PRD §7.2 asks for and 
 | `provider`, `model`, `temperature`, `max_output_tokens` | `antigravity2api`, `gemini-3.8-flash-tiered`, null, null | **applies per agent** in the Harness (PRD D6); null = default of the configuration |
 | `max_context_messages` | 30 | kept **for parity/the importer**; the engine budgets by tokens |
 | `max_context_tokens` | 64,000 | context budget |
-| `grouping_window_ms` | 2,000 (0 to 8,000) | grouping window (PRD §6 step 3) |
 | `max_tool_rounds` | 4 | tool rounds per turn |
 | `max_tool_calls_per_message` | 10 | tool calls per message |
 | `rag_top_k` / `rag_min_score` | 3 / 0.0 | top-k and relevance cut (new in the Harness, PRD §9) |

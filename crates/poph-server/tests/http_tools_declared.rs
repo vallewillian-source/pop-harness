@@ -101,7 +101,6 @@ fn add_agent(store: &Store, slug: &str) -> (OrgId, AgentId) {
             NewAgent {
                 name: "Atendente de teste".to_owned(),
                 slug: "atendente".to_owned(),
-                grouping_window_ms: 1,
                 ..Default::default()
             },
         )

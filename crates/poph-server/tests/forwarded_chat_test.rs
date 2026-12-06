@@ -216,7 +216,6 @@ async fn sse_from_remote_org_flows_through_forwarding_and_disconnect_cancels_on_
             NewAgent {
                 name: "Bia".to_owned(),
                 slug: "bia".to_owned(),
-                grouping_window_ms: 1,
                 ..Default::default()
             },
         )

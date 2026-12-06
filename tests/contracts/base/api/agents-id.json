@@ -20,7 +20,6 @@
     "max_output_tokens": null,
     "max_context_messages": 30,
     "max_context_tokens": 64000,
-    "grouping_window_ms": 2000,
     "max_tool_rounds": 4,
     "max_tool_calls_per_message": 10,
     "rag_top_k": 4,
