@@ -52,6 +52,8 @@ export function SidebarAccount({
                 ? ""
                 : translate(ROLE_KEYS[session.role]);
     const label = `${name} · ${translate("shell.accountMenuLabel")}`;
+    const roleLine =
+        role === "" ? "" : `${role} · ${translate("shell.accountAvailable")}`;
 
     return (
         <AccountMenu
@@ -76,8 +78,8 @@ export function SidebarAccount({
                     <span className="poph-rail-account__presence" aria-hidden="true" />
                     <span className="poph-rail-account__text">
                         <span className="poph-rail-account__name">{name}</span>
-                        {role !== "" && (
-                            <span className="poph-rail-account__role">{role}</span>
+                        {roleLine !== "" && (
+                            <span className="poph-rail-account__role">{roleLine}</span>
                         )}
                     </span>
                     <span className="poph-rail-account__chevron" aria-hidden="true">

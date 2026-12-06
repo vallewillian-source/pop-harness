@@ -302,7 +302,7 @@ describe("organisation shell without topbar (CS-03)", () => {
         prepareOrgServer();
         buildConsole("/orgs/org_1/structure");
 
-        expect(screen.getByText("Global token")).toBeInTheDocument();
+        expect(screen.getByText("Global token · Available")).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "Account · Account menu" }));
 

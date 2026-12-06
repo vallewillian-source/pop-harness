@@ -113,3 +113,11 @@ export function IconInbox(props: SofaIconProps) {
         </SofaIcon>
     );
 }
+
+export function IconChat(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props}>
+            <path d="M21 5v10a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" />
+        </SofaIcon>
+    );
+}

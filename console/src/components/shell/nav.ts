@@ -9,10 +9,10 @@ import type { TranslationKey } from "../../i18n/catalog";
 import {
     IconBookOpen,
     IconBotOutline,
+    IconChat,
     IconCircleHelp,
     IconGlobe,
     IconHome,
-    IconInbox,
     IconLayoutGrid,
 } from "./icons";
 
@@ -170,7 +170,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         id: "inbox",
         labelKey: "shell.navInbox",
         seal: "conversas",
-        icon: IconInbox,
+        icon: IconChat,
         route: (orgId) => shellRoute("inbox", orgId),
         section: 1,
         counter: "inbox",
