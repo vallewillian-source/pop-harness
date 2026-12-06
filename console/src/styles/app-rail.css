@@ -207,6 +207,10 @@
 
 .poph-navrail__search .poph-gsearch--panel {
     gap: 6px;
+    padding: 0 8px 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--poph-surface);
 }
 
 .poph-navrail__search .poph-gsearch--panel .poph-gsearch__icon {
