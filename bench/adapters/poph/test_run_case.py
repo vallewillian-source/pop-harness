@@ -116,6 +116,14 @@ class RenderConfigTest(unittest.TestCase):
         ]
         self.assertEqual(terminal, ["transfer_to_department"])
 
+    def test_the_terminal_tool_constant_matches_the_declaration(self):
+        config = self.parse()
+        tools = config["http_tools"]["01a24843-bb38-7160-a076-ce73cce3f8fe"]
+        declared = [
+            name for name, definition in tools.items() if definition.get("terminal")
+        ]
+        self.assertEqual(list(run_case.TERMINAL_TOOLS), declared)
+
 
 class CaseTest(unittest.TestCase):
     def test_reads_the_first_message_of_a_case(self):

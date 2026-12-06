@@ -77,6 +77,7 @@ TOOL_AUTH_VALUE = "Bearer bench-06"
 TYPESAFE_ENV = "TYPESAFE_API_KEY"
 MODEL_FILES = ("model_int8.onnx", "tokenizer.json")
 HARNESS = "pop-harness"
+TERMINAL_TOOLS = ("transfer_to_department",)
 TURN_TIMEOUT_SECONDS = 240
 CLIENT_TIMINGS = export_turns.CLIENT_TIMINGS
 OPTION_NAMES = ("data_dir", "port", "mock_port", "relay_port", "poph", "no_jev")
