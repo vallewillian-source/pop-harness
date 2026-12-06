@@ -20,7 +20,7 @@
 
 ## Checklist
 
-- [ ] `bash scripts/ci.sh` passed (or I explained above what did not pass and why).
+- [ ] `bash scripts/ci-fast.sh` passed (or I explained above what did not pass and why).
 - [ ] I updated the matching document in `docs/` and, if applicable, `CHANGELOG.md`.
 - [ ] A database schema change is a **new migration** (I did not edit a published one).
 - [ ] A route change regenerated the API client (`bash console/gen-api.sh`).

@@ -1,0 +1,116 @@
+name: CI Full
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - Cargo.lock
+      - deny.toml
+
+concurrency:
+  group: ci-full-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  gates:
+    name: Repository gates (comments, names, English, glossary)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Comments (removal test)
+        run: python3 scripts/tests/test-strip-comments.py
+      - name: "Comments (gate: allowlist and pending per module)"
+        run: bash scripts/check-comments.sh
+      - name: Glossary (domain terms defined in docs/GLOSSARY.md)
+        run: python3 scripts/glossary-terms.py --validate
+      - name: "Names (gate: allowlist of published names and pending per module)"
+        run: bash scripts/check-names.sh
+      - name: Names (renamer test)
+        run: python3 scripts/tests/test-rename.py
+      - name: English (codemod test)
+        run: python3 scripts/tests/test-english-codemod.py
+      - name: "English (gate: Portuguese outside the Console catalogue)"
+        run: bash scripts/check-english.sh
+      - name: Public names (guard test)
+        run: python3 scripts/tests/test-private-names.py
+
+  dependencies:
+    name: Dependencies (licenses and vulnerabilities)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+      - name: cargo deny
+        run: cargo deny check
+      - name: cargo audit
+        run: cargo audit --ignore RUSTSEC-2026-0628
+
+  warm:
+    name: Cache warm for the fast workflow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+          cache-on-failure: true
+      - name: Compile clippy targets
+        run: cargo clippy --workspace --all-targets --locked
+      - name: Compile test binaries
+        run: cargo nextest run --workspace --locked --no-run
+
+  arm64:
+    name: ARM64 check (crates without C code)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install the aarch64 target
+        run: rustup target add aarch64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: arm64
+          cache-on-failure: true
+      - name: cargo check for aarch64
+        run: |
+          cargo check --locked --target aarch64-unknown-linux-gnu \
+            -p poph-types -p poph-files -p poph-plugins -p poph-flows -p poph-plugin-eco
+
+  ram:
+    name: RAM measurement (poph-rag alone)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ram
+          cache-on-failure: true
+      - name: Model RAM measurement
+        run: cargo test --locked -p poph-rag --test ram -- --ignored --nocapture

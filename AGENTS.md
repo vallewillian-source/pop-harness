@@ -36,8 +36,8 @@ are only in documentation and test names.
 
 This directory is **its own Git repository** (`github.com/vallewillian-source/pop-harness`), used as a
 submodule by whoever consumes it. Commit and push of POP Harness happen **in here**; the consuming
-repository only stores a pointer to the commit. Before committing, run `bash scripts/ci.sh` and check that
-no customer data, machine path or internal document entered the diff.
+repository only stores a pointer to the commit. Before committing, run `bash scripts/ci-fast.sh` and check
+that no customer data, machine path or internal document entered the diff.
 
 ## Before changing anything
 
@@ -185,33 +185,63 @@ repository (see `ROADMAP.md`).
 
 ## Tests and CI
 
-A single command, from the project root:
+The proof of a pull request is the fast suite, which is also the `fast` job of `.github/workflows/ci.yml`,
+in the same order:
+
+```bash
+bash scripts/ci-fast.sh
+```
+
+It runs the changed-path scope against the base commit, `cargo fmt --check`, `cargo clippy --workspace
+--all-targets -D warnings`, the Rust tests with `cargo nextest` and no separate build step (the tests compile
+what they need), the doc tests, the guard that fails on a private product name added by the change
+(`scripts/check-private-names.sh`: its patterns come from the `PRIVATE_NAMES` repository secret or from
+`~/.config/pop-harness/private-names.txt`, never from the repository, and without the list it prints one line
+and passes, so a pull request from a fork is not blocked), and, only when `console/**` or
+`crates/poph-server/src/api/**` changed, the Console type check, the component tests and the API client
+check. It ends with one line: `CI-FAST: OK` or the steps that failed.
+
+`cargo nextest` is what makes the suite fit the budget: the test bodies are the expensive part and nextest
+runs the test binaries side by side instead of one binary at a time. `.config/nextest.toml` pins four test
+threads, the same parallelism a four-core runner gives, so a workstation sees the same timing as CI; CI
+splits the same run into six shards (`--partition count:N/6`), with the org-isolation sweep over every
+published operation in a job of its own because it alone takes more than two minutes; every job must pass.
+
+Before a release and once a week, the full suite:
 
 ```bash
 bash scripts/ci.sh
 ```
 
 Order: cache pruning (`clean-cache.sh`), Console bundle build, API client check, Console tests
-(`console/scripts/test.sh`), formatting (`cargo fmt --check`), clippy with `-D warnings`, build, Rust tests
-(`cargo test --workspace`), model RAM test, aarch64 check of the crates without C, `cargo deny` and
-`cargo audit`.
+(`console/scripts/test.sh`), the comment, glossary, name and English gates with their tests, formatting
+(`cargo fmt --check`), clippy with `-D warnings`, build, Rust tests (`cargo test --workspace`), model RAM
+test, aarch64 check of the crates without C, `cargo deny` and `cargo audit`. The same checks run in the
+`CI Full` workflow (`.github/workflows/ci-full.yml`), on the weekly schedule, on `workflow_dispatch` and on a
+pull request that touches `Cargo.lock` or `deny.toml`. That workflow also compiles the workspace once
+(clippy targets and test binaries) to refresh the build cache the fast jobs restore: same `shared-key: rust`.
 
-Skips without the Console installed: the three Console steps (bundle, API client and tests) declare
-themselves skipped when `console/node_modules` does not exist, and exit with 0. That is in the script.
+A pull request runs the fast job once and a new push cancels the run in progress; a push to `main` does not
+re-run the checks.
+
+Skips without the Console installed: the Console steps (bundle, type check, API client and tests) declare
+themselves skipped when `console/node_modules` does not exist, and exit with 0. That is in the scripts.
 
 Smaller commands:
 
 - One crate: `cargo test --locked -p poph-retention`.
 - One component test: `cd console && npx vitest run src/screens/Operation.test.tsx`.
 - All Console tests: `cd console && pnpm run testar`.
+- The Rust suite the CI way: `cargo nextest run --workspace --locked`.
 - Model RAM measurement, which is `#[ignore]`: `cargo test --locked -p poph-rag --test ram -- --ignored --nocapture`.
 
 ARM: x86_64 workstations have no cross compiler for aarch64, so `rusqlite` (in C) does not build there. The
 workstation's ARM check covers only `cargo check` on the crates without C. The ARM binary is built on a
 native ARM64 machine. See `DEVELOPMENT.md`.
 
-How to prove a change: run the test of the crate you touched, plus `ci.sh` before delivering. A test that
-stays green without the changed code proves nothing: confirm that it fails when the behaviour breaks.
+How to prove a change: run the test of the crate you touched, plus `bash scripts/ci-fast.sh` before
+delivering. A test that stays green without the changed code proves nothing: confirm that it fails when the
+behaviour breaks.
 
 ## Known limits
 
