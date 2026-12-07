@@ -191,7 +191,12 @@ describe("AssistantCard", () => {
         });
 
         expect(screen.getByText("Live")).toBeVisible();
-        expect(screen.getByTitle("WhatsApp disconnected")).toBeVisible();
+        const flagged = screen.getByTitle("WhatsApp disconnected");
+        expect(flagged).toHaveClass("poph-hm-agent__chip--alert");
+        expect(flagged.className).not.toContain("--success");
+        expect(screen.getByText("Site").closest(".poph-hm-agent__chip")).not.toHaveClass(
+            "poph-hm-agent__chip--alert",
+        );
         expect(screen.getByRole("link", { name: /Reconnect WhatsApp/ })).toBeVisible();
     });
 

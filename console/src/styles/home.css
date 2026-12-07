@@ -823,7 +823,7 @@ a.poph-hm-metric--attention:hover {
 }
 
 .poph-hm-agent__dot--warning {
-    background: var(--poph-accent-ink);
+    background: var(--poph-accent);
 }
 
 .poph-hm-agent__dot--danger {
@@ -870,11 +870,7 @@ a.poph-hm-metric--attention:hover {
     flex: none;
 }
 
-.poph-hm-agent__chip--success {
-    color: var(--poph-success);
-}
-
-.poph-hm-agent__chip--danger {
+.poph-hm-agent__chip--alert {
     color: var(--poph-danger);
 }
 
@@ -981,8 +977,8 @@ a.poph-hm-metric--attention:hover {
     opacity: 0.55;
 }
 
-.poph-hm-agent--paused .poph-hm-agent__link,
-.poph-hm-agent--archived .poph-hm-agent__link {
+.poph-hm-agent--paused .poph-hm-agent__name,
+.poph-hm-agent--archived .poph-hm-agent__name {
     color: var(--poph-text-secondary);
 }
 

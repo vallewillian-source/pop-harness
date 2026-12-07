@@ -153,7 +153,7 @@ export function AssistantCard({
                                     <span
                                         className={
                                             flagged
-                                                ? `poph-hm-agent__chip poph-hm-agent__chip--alert poph-hm-agent__chip--${health.tone}`
+                                                ? "poph-hm-agent__chip poph-hm-agent__chip--alert"
                                                 : "poph-hm-agent__chip"
                                         }
                                         key={channel.kind}
