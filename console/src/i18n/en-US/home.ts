@@ -111,5 +111,6 @@ export const home = {
     agoNow: "just now",
     agoMinutes: "{count} min ago",
     agoHours: "{count} h ago",
+    agoYesterday: "yesterday",
     agoDays: "{count} days ago",
 } as const satisfies Record<string, string>;

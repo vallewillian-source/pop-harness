@@ -20,17 +20,17 @@
 .poph-hm__header {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
     min-width: 0;
 }
 
 .poph-hm__title {
     margin: 0;
     color: var(--poph-text-primary);
-    font-size: 28px;
+    font-size: 24px;
     font-weight: var(--poph-weight-semibold);
-    line-height: 34px;
-    letter-spacing: 0;
+    line-height: 28px;
+    letter-spacing: -0.48px;
 }
 
 .poph-hm__support {
@@ -45,13 +45,13 @@
     margin: 0;
     color: var(--poph-text-muted);
     font-size: 13px;
-    line-height: 18px;
+    line-height: 16px;
 }
 
 .poph-hm__date {
     flex: none;
     color: var(--poph-text-muted);
-    font-size: 11.5px;
+    font-size: 12px;
     line-height: 16px;
     white-space: nowrap;
 }
@@ -132,7 +132,7 @@
     top: 1px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
     min-width: 0;
 }
 
@@ -457,6 +457,7 @@ a.poph-hm-metric--attention:hover {
 }
 
 .poph-hm-steps {
+    height: 132px;
     overflow: hidden;
 }
 
@@ -465,8 +466,9 @@ a.poph-hm-metric--attention:hover {
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    height: 20px;
-    margin: 20px 20px 0;
+    height: 40px;
+    margin: 0;
+    padding: 0 20px;
 }
 
 .poph-hm-steps__title {
@@ -499,7 +501,9 @@ a.poph-hm-metric--attention:hover {
 .poph-hm-steps__list {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    margin-top: 4px;
+    height: 92px;
+    margin-top: 0;
+    border-top: 1px solid var(--poph-line);
 }
 
 .poph-hm-steps__list--setup {
@@ -510,8 +514,8 @@ a.poph-hm-metric--attention:hover {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    height: 68px;
-    padding: 7px 16px;
+    height: 91px;
+    padding: 16px 12px 14px 16px;
     color: inherit;
     text-decoration: none;
     cursor: pointer;
@@ -573,7 +577,7 @@ a.poph-hm-metric--attention:hover {
 .poph-hm-step__text {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
     min-width: 0;
 }
 
@@ -1341,9 +1345,14 @@ a.poph-hm-metric--attention:hover {
         grid-template-columns: minmax(0, 1fr);
     }
 
+    .poph-hm-steps {
+        height: auto;
+    }
+
     .poph-hm-steps__list,
     .poph-hm-steps__list--setup {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+        height: auto;
     }
 
     .poph-hm-step {

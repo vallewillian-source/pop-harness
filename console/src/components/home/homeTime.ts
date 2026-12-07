@@ -30,7 +30,9 @@ export function shortAgo(at: number, now: number = Date.now()): string {
     if (elapsed < DAY_MS) {
         return translate("home.agoHours", { count: Math.round(elapsed / HOUR_MS) });
     }
-    return translate("home.agoDays", { count: Math.round(elapsed / DAY_MS) });
+    const days = Math.round(elapsed / DAY_MS);
+    if (days === 1) return translate("home.agoYesterday");
+    return translate("home.agoDays", { count: days });
 }
 
 export function relativeText(at: number, now: number = Date.now()): string {
