@@ -18,8 +18,8 @@ export const home = {
     factWhatsappOn: "WhatsApp connected",
     factWhatsappOff: "WhatsApp not connected",
     factAgentsNone: "No active assistants",
-    factAgentsOne: "1 active assistant",
-    factAgentsMany: "{count} active assistants",
+    factAgentsOne: "1 assistant in operation",
+    factAgentsMany: "{count} assistants in operation",
     factChannelsActive: "{channels} active",
     factConnector: " and ",
     operationTitle: "Running now",
@@ -111,5 +111,6 @@ export const home = {
     agoNow: "just now",
     agoMinutes: "{count} min ago",
     agoHours: "{count} h ago",
+    agoYesterday: "yesterday",
     agoDays: "{count} days ago",
 } as const satisfies Record<string, string>;
