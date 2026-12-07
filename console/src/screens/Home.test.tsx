@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -31,6 +31,7 @@ vi.mock("../api/homeOperation", () => ({
 }));
 
 import { SessionProvider } from "../session/Session";
+import { setLocale } from "../i18n";
 import { Home } from "./Home";
 
 const ORG = "org_1";
@@ -241,7 +242,8 @@ describe("Home live stages", () => {
         expect(screen.getByRole("button", { name: "Close for good" })).toBeVisible();
         expect(await screen.findByText("Running now")).toBeVisible();
         expect(screen.queryByText("Next steps")).toBeNull();
-        expect(screen.getByText("Today")).toBeVisible();
+        expect(screen.queryByText("Today")).toBeNull();
+        expect(screen.queryByText("Recent")).toBeNull();
         expect(screen.getByText("Glossary and shortcuts")).toBeVisible();
         expect(await screen.findByText(/conversations right now/)).toBeVisible();
         expect(screen.getByText(/^Last test /)).toBeVisible();
@@ -271,6 +273,57 @@ describe("Home live stages", () => {
         expect(screen.queryByRole("button", { name: "Close for good" })).toBeNull();
         expect(screen.getByText("Next steps")).toBeVisible();
         expect(screen.queryByText("Running now")).toBeNull();
+    });
+});
+
+describe("Home page date", () => {
+    beforeEach(() => {
+        window.localStorage.clear();
+        window.sessionStorage.clear();
+        prepareTokenSession();
+        loader.load.mockReset();
+        loader.load.mockResolvedValue(operation());
+        store.data = dataWith(1);
+    });
+
+    afterEach(() => setLocale("en-US"));
+
+    it("renders the date as a chip with a capitalized weekday in English", async () => {
+        const view = renderHome();
+
+        const chip = await waitFor(() => {
+            const node = view.container.querySelector(".poph-hm__date");
+            expect(node).not.toBeNull();
+            return node as HTMLElement;
+        });
+        const weekday = chip.querySelector(".poph-hm__date-weekday")?.textContent ?? "";
+        const day = chip.querySelector(".poph-hm__date-day")?.textContent ?? "";
+
+        expect(chip.querySelector("svg")).not.toBeNull();
+        expect(weekday).toMatch(/^[A-Z][a-z]+$/);
+        expect(day).toMatch(/^[A-Z][a-z]+ \d{1,2}$/);
+        expect(screen.queryByText("Today")).toBeNull();
+        expect(screen.queryByText("Recent")).toBeNull();
+    });
+
+    it("renders the date chip without -feira and without the activity label in Portuguese", async () => {
+        setLocale("pt-BR");
+        const view = renderHome();
+
+        const chip = await waitFor(() => {
+            const node = view.container.querySelector(".poph-hm__date");
+            expect(node).not.toBeNull();
+            return node as HTMLElement;
+        });
+        const weekday = chip.querySelector(".poph-hm__date-weekday")?.textContent ?? "";
+        const day = chip.querySelector(".poph-hm__date-day")?.textContent ?? "";
+
+        expect(chip.querySelector("svg")).not.toBeNull();
+        expect(weekday).toMatch(/^[A-Z]/);
+        expect(weekday).not.toContain("-feira");
+        expect(day).toMatch(/^\d{1,2} de [a-zà-ú]+$/);
+        expect(screen.queryByText("Hoje")).toBeNull();
+        expect(screen.queryByText("Recente")).toBeNull();
     });
 });
 
@@ -327,7 +380,7 @@ describe("Home setup stages", () => {
         expect(screen.getByText("2 of 4 completed")).toBeVisible();
         expect(screen.getByText("No channel")).toBeVisible();
         expect(screen.getByRole("link", { name: /Connect a channel/ })).toBeVisible();
-        expect(screen.getByText("Recent")).toBeVisible();
+        expect(screen.queryByText("Recent")).toBeNull();
         expect(screen.getByRole("link", { name: "Bia" })).toBeVisible();
         expect(screen.getByText("Add assistant")).toBeVisible();
         expect(screen.getByRole("button", { name: /Create assistant/ })).toBeVisible();
@@ -346,7 +399,7 @@ describe("Home setup stages", () => {
         expect(screen.getByText("Next up: Test.")).toBeVisible();
         expect(screen.getByText("3 of 4 completed")).toBeVisible();
         expect(screen.getByText("Connect WhatsApp")).toBeVisible();
-        expect(screen.getByText("Recent")).toBeVisible();
+        expect(screen.queryByText("Recent")).toBeNull();
 
         await user.click(screen.getByRole("button", { name: "Test now" }));
         expect(await screen.findByText("Test chat page")).toBeVisible();

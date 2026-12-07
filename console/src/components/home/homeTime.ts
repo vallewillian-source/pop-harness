@@ -10,15 +10,20 @@ export function capitalize(text: string): string {
     return text.charAt(0).toLocaleUpperCase(getLocale()) + text.slice(1);
 }
 
-export function pageDate(at: Date): string {
+export type PageDateParts = {
+    weekday: string;
+    day: string;
+};
+
+export function pageDateParts(at: Date): PageDateParts {
     const locale = getLocale();
-    const text = new Intl.DateTimeFormat(locale, {
-        weekday: "long",
+    const weekdayText = new Intl.DateTimeFormat(locale, { weekday: "long" }).format(at);
+    const plainWeekday = locale === "pt-BR" ? weekdayText.replace("-feira", "") : weekdayText;
+    const day = new Intl.DateTimeFormat(locale, {
         day: "numeric",
         month: "long",
     }).format(at);
-    const plain = locale === "pt-BR" ? text.replace("-feira", "") : text;
-    return capitalize(plain);
+    return { weekday: capitalize(plainWeekday), day };
 }
 
 export function shortAgo(at: number, now: number = Date.now()): string {

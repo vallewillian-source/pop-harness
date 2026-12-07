@@ -15,12 +15,9 @@ import { IconBookOpen } from "../shell/icons";
 import { useI18n } from "../../i18n";
 import { activityTime, shortDate } from "./homeTime";
 
-export type HomeStage = 1 | 2 | 3 | 4;
-
 export type ActivityPanelProps = {
     orgId: string;
     activities: HomeActivity[];
-    stage: HomeStage;
 };
 
 function iconFor(kind: HomeActivity["kind"]): ReactNode {
@@ -42,15 +39,11 @@ function iconFor(kind: HomeActivity["kind"]): ReactNode {
     }
 }
 
-export function ActivityPanel({ orgId, activities, stage }: ActivityPanelProps) {
+export function ActivityPanel({ orgId, activities }: ActivityPanelProps) {
     const { translate } = useI18n();
     const navigate = useNavigate();
     const title = translate("home.activityTitle");
     const base = `/orgs/${encodeURIComponent(orgId)}`;
-    const label =
-        stage === 1
-            ? null
-            : translate(stage === 2 ? "home.activityRecent" : "home.activityToday");
 
     function destination(activity: HomeActivity): string {
         switch (activity.kind) {
@@ -128,9 +121,6 @@ export function ActivityPanel({ orgId, activities, stage }: ActivityPanelProps) 
             <SofaCard padding="none" className="poph-hm-activity poph-hm-activity--empty">
                 <div className="poph-hm-activity__head">
                     <h2 className="poph-hm-activity__title">{title}</h2>
-                    {label !== null && (
-                        <span className="poph-hm-activity__label">{label}</span>
-                    )}
                 </div>
                 <div className="poph-hm-activity__empty">
                     <span className="poph-hm-activity__empty-icon">
@@ -151,7 +141,6 @@ export function ActivityPanel({ orgId, activities, stage }: ActivityPanelProps) 
         <SofaCard padding="none" className="poph-hm-activity">
             <div className="poph-hm-activity__head">
                 <h2 className="poph-hm-activity__title">{title}</h2>
-                {label !== null && <span className="poph-hm-activity__label">{label}</span>}
             </div>
             <div className="poph-hm-activity__list">
                 {activities.map((activity) => (
