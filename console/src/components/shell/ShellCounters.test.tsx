@@ -213,7 +213,7 @@ describe("console shell department counters", () => {
             ).toHaveLength(1),
         );
 
-        await user.click(screen.getByRole("link", { name: "Conversations" }));
+        await user.click(screen.getByRole("link", { name: "Customer service" }));
 
         await waitFor(() =>
             expect(

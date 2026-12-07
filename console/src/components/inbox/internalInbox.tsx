@@ -142,7 +142,11 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     const conversationMatch = useMatch("/orgs/:orgId/inbox/internal/:conversationId");
     const selectedId = conversationMatch?.params.conversationId ?? null;
 
-    const selfId = session?.user?.id ?? null;
+    const sessionUserId = session?.user?.id ?? null;
+    const selfId =
+        sessionUserId === null || sessionUserId.startsWith("user:")
+            ? sessionUserId
+            : `user:${sessionUserId}`;
     const selfName =
         session?.user?.display_name?.trim() || session?.user?.email?.trim() || "";
     const manager = session?.kind === "token" || MANAGER_ROLES.has(session?.role ?? "");

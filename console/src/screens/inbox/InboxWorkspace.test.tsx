@@ -312,10 +312,11 @@ describe("Inbox workspace", () => {
         build(`/orgs/${ORG}/inbox/internal`);
 
         expect(
-            await screen.findByRole("heading", { level: 1, name: "Internal chat" }),
+            await screen.findByRole("heading", { level: 1, name: "Internal chats" }),
         ).toBeInTheDocument();
         expect(document.querySelectorAll("[data-region]")).toHaveLength(3);
         expect(workspace()).toHaveAttribute("data-layout", "columns");
+        expect(workspace()).toHaveAttribute("data-has-conversation", "false");
         expect(
             screen.queryByRole("button", { name: "Open details panel" }),
         ).not.toBeInTheDocument();

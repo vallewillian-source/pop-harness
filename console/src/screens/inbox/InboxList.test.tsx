@@ -186,17 +186,19 @@ afterEach(() => {
 });
 
 describe("Inbox list", () => {
-    it("groups the all tab by urgency: waiting oldest first, then in service newest first", async () => {
+    it("groups the all tab by urgency: waiting oldest first, then yours, then in service newest first", async () => {
         installPage();
         const { container } = build();
 
         expect(await screen.findByText("Ana Old")).toBeInTheDocument();
 
         const waiting = screen.getByLabelText("Waiting for an attendant");
+        const mine = screen.getByRole("region", { name: "With you" });
         const serving = screen.getByLabelText("In service");
 
         expect(namesIn(waiting)).toEqual(["Ana Old", "Carlos New"]);
-        expect(namesIn(serving)).toEqual(["Juliana AI", "Marina Human"]);
+        expect(namesIn(mine)).toEqual(["Marina Human"]);
+        expect(namesIn(serving)).toEqual(["Juliana AI"]);
         expect(screen.queryByText("Marcos Closed")).toBeNull();
         expect(
             screen.getByRole("button", { name: /Closed today · 1/ }),
@@ -317,7 +319,7 @@ describe("Inbox list", () => {
         build();
 
         await screen.findByText("Ana Old");
-        const list = screen.getByLabelText("Conversations");
+        const list = screen.getByLabelText("Customer service");
         list.focus();
         fireEvent.keyDown(list, { key: "ArrowDown" });
         fireEvent.keyDown(list, { key: "Enter" });

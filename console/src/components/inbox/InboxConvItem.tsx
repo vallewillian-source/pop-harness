@@ -3,6 +3,7 @@ import {
     IconBot,
     IconCheck,
     IconClock,
+    IconUser,
     SofaAvatar,
     SofaButton,
     SofaCountChip,
@@ -11,24 +12,17 @@ import type { InboxConversation } from "../../api/inbox";
 import { useI18n } from "../../i18n";
 import {
     channelKey,
+    compactDuration,
+    compactStamp,
     conversationName,
     conversationTimestamp,
     ownerKind,
-    relativeStamp,
     waitingMinutes,
     type InboxOwnerKind,
 } from "./inboxData";
 
 const OWNER_CLASS: Record<InboxOwnerKind, string> = {
-    "human-you": "human",
-    "human-other": "human",
-    ai: "ai",
-    queue: "queue",
-    closed: "closed",
-};
-
-const OWNER_TEXT_CLASS: Record<InboxOwnerKind, string> = {
-    "human-you": "human",
+    "human-you": "mine",
     "human-other": "human",
     ai: "ai",
     queue: "queue",
@@ -48,22 +42,12 @@ export type InboxConvItemProps = {
     onAssume?: (conversation: InboxConversation) => void;
 };
 
-function initials(name: string): string {
-    const words = name
-        .trim()
-        .split(/\s+/)
-        .filter((word) => word !== "");
-    if (words.length === 0) return "?";
-    const first = words[0] ?? "";
-    const last = words.length > 1 ? (words[words.length - 1] ?? "") : "";
-    const value = `${first.charAt(0)}${last.charAt(0)}`.toUpperCase();
-    return value === "" ? "?" : value;
-}
+type Translate = ReturnType<typeof useI18n>["translate"];
 
 function previewAuthor(
     conversation: InboxConversation,
     actorName: string,
-    t: ReturnType<typeof useI18n>["translate"],
+    t: Translate,
 ): { author: string | null; text: string } {
     const last = conversation.last_message;
     const text = last?.text?.trim() ?? "";
@@ -110,12 +94,7 @@ export function InboxConvItem({
     const at = conversationTimestamp(conversation);
     const unread = conversation.unread ?? 0;
     const channel = channelKey(conversation.channel);
-    const meta = [
-        channel === null ? conversation.channel : t(channel),
-        departmentName,
-    ]
-        .filter((value): value is string => value !== undefined && value !== "")
-        .join(" · ");
+    const channelName = channel === null ? conversation.channel : t(channel);
     const preview = previewAuthor(conversation, actorName, t);
     const agentName =
         conversation.agent?.name?.trim() ||
@@ -126,60 +105,83 @@ export function InboxConvItem({
         (owner === "human-you" ? actorName.trim() : "");
     const closedBy =
         conversation.closed_by?.name?.trim() || conversation.closed_by_name?.trim() || "";
-    const waiting = waitingMinutes(conversation, now);
+    const waiting = owner === "queue" ? waitingMinutes(conversation, now) : null;
+    const ownerLine = ownerWord(owner, agentName, assigneeName, waiting, closedBy, t);
+    const details = [ownerLine, channelName, departmentName]
+        .filter((value): value is string => value !== undefined && value !== "")
+        .join(" · ");
     const to = `/orgs/${encodeURIComponent(conversation.org_id)}/inbox/${encodeURIComponent(
         conversation.id,
     )}`;
     const canAssume = owner === "queue" && onAssume !== undefined;
+    const needsYou = owner === "queue" || owner === "human-you";
+    const showTyping = owner === "ai" && typing;
     const liClassName = [
         "poph-conv-item",
         `poph-conv-item--${OWNER_CLASS[owner]}`,
         selected ? "poph-conv-item--selected" : "",
         keyboardActive ? "poph-conv-item--cursor" : "",
         unread > 0 ? "poph-conv-item--unread" : "poph-conv-item--read",
+        canAssume ? "poph-conv-item--assumable" : "",
     ]
         .filter((value) => value !== "")
         .join(" ");
-
-    const showTyping = owner === "ai" && typing;
 
     return (
         <li className={liClassName} data-conversation-id={conversation.id}>
             <Link
                 to={to}
                 className="poph-conv-item__row"
+                title={details}
                 aria-label={t("inbox.openConversation", {
                     name: name === "" ? "?" : name,
                 })}
+                aria-description={details}
                 aria-current={selected ? "page" : undefined}
             >
-                <SofaAvatar
-                    name={name === "" ? "?" : name}
-                    size={32}
-                    className="poph-conv-item__avatar"
-                />
+                <span className="poph-conv-item__avatarwrap">
+                    <SofaAvatar
+                        name={name === "" ? "?" : name}
+                        size={32}
+                        className="poph-conv-item__avatar"
+                    />
+                    <OwnerBadge owner={owner} />
+                </span>
                 <span className="poph-conv-item__body">
                     <span className="poph-conv-item__line">
                         <span className="poph-conv-item__name">
                             {name === "" ? "—" : name}
                         </span>
-                        <time className="poph-conv-item__time">
-                            {relativeStamp(at, now, t)}
-                        </time>
+                        {waiting !== null ? (
+                            <span className="poph-conv-item__wait">
+                                <IconClock size={11} aria-hidden="true" />
+                                {compactDuration(waiting, t)}
+                            </span>
+                        ) : (
+                            <time className="poph-conv-item__time">
+                                {compactStamp(at, now, t)}
+                            </time>
+                        )}
                     </span>
                     <span className="poph-conv-item__line poph-conv-item__previewline">
-                        <span className="poph-conv-item__preview">
-                            {preview.author !== null && (
-                                <span className="poph-conv-item__author">
-                                    {preview.author}:{" "}
-                                </span>
-                            )}
-                            {preview.text}
-                        </span>
+                        {showTyping ? (
+                            <span className="poph-conv-item__typing">
+                                {t("inbox.typingNamed", { name: agentName })}
+                            </span>
+                        ) : (
+                            <span className="poph-conv-item__preview">
+                                {preview.author !== null && (
+                                    <span className="poph-conv-item__author">
+                                        {preview.author}:{" "}
+                                    </span>
+                                )}
+                                {preview.text}
+                            </span>
+                        )}
                         {unread > 0 && (
                             <SofaCountChip
                                 className={
-                                    owner === "human-you"
+                                    needsYou
                                         ? "poph-conv-item__unread poph-conv-item__unread--attention"
                                         : "poph-conv-item__unread"
                                 }
@@ -187,40 +189,6 @@ export function InboxConvItem({
                                 {unread}
                             </SofaCountChip>
                         )}
-                    </span>
-                    <span className="poph-conv-item__line poph-conv-item__ownerline">
-                        <span
-                            className={`poph-conv-item__owner poph-conv-item__owner--${
-                                OWNER_TEXT_CLASS[owner]
-                            }`}
-                        >
-                            <OwnerMark
-                                owner={owner}
-                                name={
-                                    owner === "human-you"
-                                        ? actorName.trim() === ""
-                                            ? t("inbox.ownerHumanYouShort")
-                                            : actorName
-                                        : assigneeName
-                                }
-                            />
-                            <span className="poph-conv-item__ownerword">
-                                {ownerWord(
-                                    owner,
-                                    agentName,
-                                    assigneeName,
-                                    waiting,
-                                    closedBy,
-                                    t,
-                                )}
-                            </span>
-                            {showTyping && (
-                                <span className="poph-conv-item__typing">
-                                    {t("inbox.ownerTyping")}
-                                </span>
-                            )}
-                        </span>
-                        <span className="poph-conv-item__meta">{meta}</span>
                     </span>
                 </span>
             </Link>
@@ -239,31 +207,20 @@ export function InboxConvItem({
     );
 }
 
-function OwnerMark({ owner, name }: { owner: InboxOwnerKind; name: string }) {
-    if (owner === "ai") {
-        return (
-            <span className="poph-conv-item__mark poph-conv-item__mark--ai" aria-hidden="true">
-                <IconBot size={12} />
-            </span>
+function OwnerBadge({ owner }: { owner: InboxOwnerKind }) {
+    if (owner === "queue") return null;
+    const className = `poph-conv-item__badge poph-conv-item__badge--${OWNER_CLASS[owner]}`;
+    const icon =
+        owner === "ai" ? (
+            <IconBot size={10} />
+        ) : owner === "closed" ? (
+            <IconCheck size={10} />
+        ) : (
+            <IconUser size={10} />
         );
-    }
-    if (owner === "human-you" || owner === "human-other") {
-        return (
-            <span className="poph-conv-item__mark poph-conv-item__mark--human" aria-hidden="true">
-                {initials(name)}
-            </span>
-        );
-    }
-    if (owner === "queue") {
-        return (
-            <span className="poph-conv-item__mark poph-conv-item__mark--queue" aria-hidden="true">
-                <IconClock size={13} />
-            </span>
-        );
-    }
     return (
-        <span className="poph-conv-item__mark poph-conv-item__mark--closed" aria-hidden="true">
-            <IconCheck size={13} />
+        <span className={className} aria-hidden="true">
+            {icon}
         </span>
     );
 }
@@ -274,7 +231,7 @@ function ownerWord(
     assigneeName: string,
     waiting: number | null,
     closedBy: string,
-    t: ReturnType<typeof useI18n>["translate"],
+    t: Translate,
 ): string {
     switch (owner) {
         case "ai":
@@ -288,7 +245,7 @@ function ownerWord(
         case "queue":
             return waiting === null
                 ? t("inbox.ownerQueueTag")
-                : t("inbox.waitingFor", { count: waiting });
+                : t("inbox.waitingFor", { duration: compactDuration(waiting, t) });
         case "closed":
             return closedBy === ""
                 ? t("inbox.ownerClosedLine")

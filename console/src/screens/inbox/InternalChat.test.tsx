@@ -321,20 +321,27 @@ describe("Internal chat", () => {
 
         expect(await screen.findByText("Reception shift")).toBeInTheDocument();
         expect(screen.getByText("leo")).toBeInTheDocument();
-        expect(screen.getByText("GROUP · 3")).toBeInTheDocument();
-        expect(screen.getByText("2 internal conversations")).toBeInTheDocument();
+        expect(screen.getByText("Group · 3 participants")).toBeInTheDocument();
+        expect(
+            within(screen.getByRole("tab", { name: /^All/ })).getByText("2"),
+        ).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "New conversation" })).toBeInTheDocument();
     });
 
-    it("returns to the service list from the selector", async () => {
+    it("splits direct conversations and groups in tabs", async () => {
         const user = userEvent.setup();
         server();
         build();
 
         await screen.findByText("Reception shift");
-        await user.click(screen.getByRole("button", { name: "Service" }));
+        await user.click(screen.getByRole("tab", { name: /^Groups/ }));
 
-        expect(await screen.findByText("Ana Paula")).toBeInTheDocument();
+        expect(screen.getByText("Reception shift")).toBeInTheDocument();
+        expect(screen.queryByText("leo")).toBeNull();
+
+        await user.click(screen.getByRole("tab", { name: /^Direct/ }));
+
+        expect(screen.getByText("leo")).toBeInTheDocument();
         expect(screen.queryByText("Reception shift")).toBeNull();
     });
 
@@ -500,7 +507,9 @@ describe("Internal chat", () => {
         });
 
         expect(await screen.findByText("New message")).toBeInTheDocument();
-        expect(screen.getByText("1")).toBeInTheDocument();
+        const row = document.querySelector<HTMLElement>('[data-conversation-id="conv_d"]');
+        expect(row).not.toBeNull();
+        expect(within(row!).getByText("1")).toBeInTheDocument();
     });
 
     it("does not show client, channel, AI or assignment actions", async () => {

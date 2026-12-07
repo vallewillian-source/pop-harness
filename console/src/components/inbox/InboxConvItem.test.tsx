@@ -71,12 +71,30 @@ describe("InboxConvItem", () => {
             { typing: true },
         );
 
-        expect(screen.getByText("With Bia (AI)")).toBeInTheDocument();
-        expect(screen.getByText("typing…")).toBeInTheDocument();
+        expect(screen.getByRole("link")).toHaveAttribute(
+            "title",
+            "With Bia (AI) · WhatsApp · Reception",
+        );
+        expect(screen.getByText("Bia is typing…")).toBeInTheDocument();
+        expect(container.querySelector(".poph-conv-item__badge--ai")).not.toBeNull();
+        expect(container.querySelector(".poph-conv-item--ai")).not.toBeNull();
+    });
+
+    it("shows the AI author in the preview when nobody is typing", () => {
+        renderItem(
+            conversation({
+                last_message: {
+                    text: "How can I help?",
+                    at: NOW - 120_000,
+                    origin: "agent",
+                    author_name: "Bia",
+                },
+            }),
+        );
+
         expect(screen.getByText("Bia:")).toBeInTheDocument();
         expect(screen.getByText("How can I help?")).toBeInTheDocument();
-        expect(container.querySelector(".poph-conv-item__mark--ai")).not.toBeNull();
-        expect(container.querySelector(".poph-conv-item__owner--ai")).not.toBeNull();
+        expect(screen.getByText("2 min")).toBeInTheDocument();
     });
 
     it("shows the queue state with the waiting time", () => {
@@ -89,9 +107,11 @@ describe("InboxConvItem", () => {
             }),
         );
 
-        expect(screen.getByText("Waiting 5 min")).toBeInTheDocument();
-        expect(container.querySelector(".poph-conv-item__mark--queue")).not.toBeNull();
-        expect(container.querySelector(".poph-conv-item__owner--queue")).not.toBeNull();
+        expect(screen.getByText("5 min")).toBeInTheDocument();
+        expect(screen.getByRole("link").getAttribute("title")).toMatch(/^Waiting 5 min/);
+        expect(container.querySelector(".poph-conv-item__wait")).not.toBeNull();
+        expect(container.querySelector(".poph-conv-item__badge")).toBeNull();
+        expect(container.querySelector(".poph-conv-item--queue")).not.toBeNull();
     });
 
     it("shows your own and another attendant's human states", () => {
@@ -104,9 +124,9 @@ describe("InboxConvItem", () => {
             }),
         );
 
-        expect(screen.getByText("With you")).toBeInTheDocument();
-        expect(container.querySelector(".poph-conv-item__mark--human")).not.toBeNull();
-        expect(container.querySelector(".poph-conv-item__owner--human")).not.toBeNull();
+        expect(screen.getByRole("link").getAttribute("title")).toMatch(/^With you/);
+        expect(container.querySelector(".poph-conv-item__badge--mine")).not.toBeNull();
+        expect(container.querySelector(".poph-conv-item--mine")).not.toBeNull();
 
         rerender(
             <MemoryRouter>
@@ -124,8 +144,8 @@ describe("InboxConvItem", () => {
             </MemoryRouter>,
         );
 
-        expect(screen.getByText("With Leo Mendes")).toBeInTheDocument();
-        expect(screen.getByText("LM")).toBeInTheDocument();
+        expect(screen.getByRole("link").getAttribute("title")).toMatch(/^With Leo Mendes/);
+        expect(container.querySelector(".poph-conv-item__badge--human")).not.toBeNull();
     });
 
     it("shows the closed state mute with who closed it", () => {
@@ -133,9 +153,9 @@ describe("InboxConvItem", () => {
             conversation({ status: "closed", closed_by_name: "Marina Souza" }),
         );
 
-        expect(screen.getByText("Closed · Marina Souza")).toBeInTheDocument();
-        expect(container.querySelector(".poph-conv-item__mark--closed")).not.toBeNull();
-        expect(container.querySelector(".poph-conv-item__owner--closed")).not.toBeNull();
+        expect(screen.getByRole("link").getAttribute("title")).toMatch(/^Closed · Marina Souza/);
+        expect(container.querySelector(".poph-conv-item__badge--closed")).not.toBeNull();
+        expect(container.querySelector(".poph-conv-item--closed")).not.toBeNull();
     });
 
     it("uses the amber unread chip only when the conversation is yours", () => {

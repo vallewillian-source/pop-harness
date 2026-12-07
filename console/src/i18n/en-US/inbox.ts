@@ -1,10 +1,9 @@
 import { inbox as ptBRInbox } from "../pt-BR/inbox";
 
 export const inbox: Record<keyof typeof ptBRInbox, string> = {
-    pageTitle: "Conversations",
+    pageTitle: "Customer service",
     pageDescription: "Conversations that arrived through the company channels.",
     eyebrow: "Service · {org}",
-    scopeService: "Service",
     scopeInternal: "Internal",
     scopeLabel: "List scope",
     scopeMine: "Mine",
@@ -65,13 +64,17 @@ export const inbox: Record<keyof typeof ptBRInbox, string> = {
     ownerYouLine: "With you",
     ownerHumanLine: "With {name}",
     ownerHumanLineFallback: "With an attendant",
-    ownerTyping: "typing…",
     ownerClosedLine: "Closed",
     ownerClosedBy: "Closed · {name}",
     ownerAiFallback: "AI",
-    ownerHumanYouShort: "You",
     previewYou: "You",
-    waitingFor: "Waiting {count} min",
+    waitingFor: "Waiting {duration}",
+    durationMinutes: "{count} min",
+    durationHours: "{count} h",
+    durationDays: "{count} d",
+    groupMine: "With you",
+    typingNamed: "{name} is typing…",
+    queueFor: "In queue for {duration}",
     emptyTitle: "No conversation assigned to you",
     emptyDescription:
         "Take a conversation from your department queue or wait for a new transfer.",

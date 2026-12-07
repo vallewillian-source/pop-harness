@@ -130,3 +130,12 @@ export function IconChat(props: SofaIconProps) {
         </SofaIcon>
     );
 }
+
+export function IconMessagesSquare(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props}>
+            <path d="M15 9a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z" />
+            <path d="M19 9h1a2 2 0 0 1 2 2v10l-4-4h-6a2 2 0 0 1-2-2v-1" />
+        </SofaIcon>
+    );
+}

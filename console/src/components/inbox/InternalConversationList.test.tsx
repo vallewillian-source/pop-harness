@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { InternalConversationList } from "./InternalConversationList";
@@ -131,10 +131,12 @@ describe("InternalConversationList", () => {
         build();
 
         expect(await screen.findByText("Reception shift")).toBeInTheDocument();
-        expect(screen.getByText("GROUP · 3")).toBeInTheDocument();
+        expect(screen.getByText("Group · 3 participants")).toBeInTheDocument();
         expect(screen.getByText("leo")).toBeInTheDocument();
-        expect(screen.getAllByText("Reception").length).toBeGreaterThan(0);
-        expect(screen.getByText("2 internal conversations")).toBeInTheDocument();
+        expect(screen.getByText("Direct conversation · Reception")).toBeInTheDocument();
+        expect(
+            within(screen.getByRole("tab", { name: /^All/ })).getByText("2"),
+        ).toBeInTheDocument();
     });
 
     it("filters by the colleague name", async () => {

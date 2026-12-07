@@ -60,6 +60,25 @@
     justify-content: space-between;
     gap: 8px;
     min-width: 0;
+    min-height: 28px;
+}
+
+.poph-inbox-head__action {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+}
+
+.poph-inbox-head__new.sofa-icon-button {
+    border: 0;
+    background: var(--poph-surface);
+    color: var(--poph-text-secondary);
+}
+
+.poph-inbox-head__new.sofa-icon-button:hover:not(:disabled) {
+    background: var(--poph-surface-hover);
+    color: var(--poph-text-primary);
 }
 
 .poph-inbox-head__titleline {
@@ -115,9 +134,28 @@
     margin-left: auto;
 }
 
+.poph-inbox-presets.sofa-tab-switcher {
+    height: 28px;
+    padding: 2px;
+    border-radius: var(--pop-radius-sm);
+    background: var(--pop-bg);
+}
+
 .poph-inbox-presets .sofa-tab-switcher__tab {
-    padding: 0 8px;
-    font-size: 11px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    box-shadow: none;
+}
+
+.poph-inbox-presets .sofa-tab-switcher__tab--active {
+    background: var(--pop-surface-raised);
+    color: var(--poph-text-primary);
+    box-shadow: 0 0 0 1px var(--pop-line);
+}
+
+.poph-inbox-presets .sofa-tab-switcher__tab:focus-visible {
+    box-shadow: var(--pop-focus-ring);
 }
 
 .poph-inbox-searchline {
@@ -176,6 +214,12 @@
     border-radius: var(--pop-radius-md);
     background: var(--pop-surface-raised);
     box-shadow: var(--pop-shadow-floating);
+}
+
+.poph-inbox-filter__panel--inline {
+    position: static;
+    width: auto;
+    margin: 0 4px 8px;
 }
 
 .poph-inbox-filter__panel .sofa-filter-chip {
@@ -421,12 +465,18 @@
     color: var(--pop-text-secondary);
 }
 
+.poph-conv-item__preview--meta {
+    font-size: 11.5px;
+    opacity: 0.85;
+}
+
 .poph-conv-item__author {
     color: var(--poph-text-muted);
 }
 
 .poph-conv-item__unread.sofa-count-chip {
     flex: none;
+    margin-left: auto;
     min-width: 18px;
     height: 16px;
     padding: 0 5px;
@@ -445,106 +495,103 @@
     color: var(--poph-accent-ink);
 }
 
-.poph-conv-item__ownerline {
-    align-items: center;
-}
-
-.poph-conv-item__owner {
-    display: inline-flex;
-    flex: 0 1 auto;
-    align-items: center;
-    gap: 5px;
-    min-width: 0;
-}
-
-.poph-conv-item__mark {
-    display: inline-grid;
+.poph-conv-item__avatarwrap {
+    position: relative;
     flex: none;
+    width: 32px;
+    height: 32px;
+}
+
+.poph-conv-item__badge {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    display: inline-grid;
     place-items: center;
     width: 16px;
     height: 16px;
-    border-radius: var(--pop-radius-tag);
+    border: 2px solid var(--poph-rail-bg);
+    border-radius: 50%;
     font-family: var(--pop-font-sans);
     font-size: 8px;
     font-weight: var(--poph-weight-bold);
     line-height: 1;
-    letter-spacing: 0;
 }
 
-.poph-conv-item__mark--ai {
-    border: 1px solid var(--pop-info-line);
+.poph-conv-item__badge svg {
+    width: 9px;
+    height: 9px;
+}
+
+.poph-conv-item__badge--ai {
     background: var(--pop-info-soft);
     color: var(--pop-info-strong);
+    box-shadow: inset 0 0 0 1px var(--pop-info-line);
 }
 
-.poph-conv-item__mark--human {
-    border: 2px solid var(--pop-identity-members);
-    border-radius: 50%;
+.poph-conv-item__badge--human {
     background: var(--poph-surface-raised);
     color: var(--pop-success-strong);
+    box-shadow: inset 0 0 0 1px var(--pop-success-strong);
 }
 
-.poph-conv-item__mark--queue {
+.poph-conv-item__badge--mine {
+    background: var(--pop-success-strong);
+    color: var(--poph-rail-bg);
+}
+
+.poph-conv-item__badge--group {
+    width: auto;
+    min-width: 16px;
+    padding: 0 3px;
+    border-radius: 8px;
+    background: var(--poph-surface-raised);
+    color: var(--poph-text-secondary);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 8.5px;
+}
+
+.poph-conv-item__badge--closed {
+    background: var(--poph-surface-raised);
+    color: var(--poph-text-muted);
+}
+
+.poph-conv-item__wait {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+    margin-left: auto;
     color: var(--poph-accent-ink);
-}
-
-.poph-conv-item__mark--closed {
-    color: var(--poph-text-muted);
-}
-
-.poph-conv-item__ownerword {
-    overflow: hidden;
-    font-size: 11px;
-    line-height: 15px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.poph-conv-item__owner--ai .poph-conv-item__ownerword {
-    color: var(--pop-info-strong);
-}
-
-.poph-conv-item__owner--human .poph-conv-item__ownerword {
-    color: var(--pop-success-strong);
-}
-
-.poph-conv-item__owner--queue .poph-conv-item__ownerword {
-    color: var(--poph-text-muted);
-}
-
-.poph-conv-item__owner--closed .poph-conv-item__ownerword {
-    color: var(--poph-text-muted);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 10.5px;
+    font-weight: var(--poph-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
 }
 
 .poph-conv-item__typing {
-    flex: none;
-    color: var(--poph-text-muted);
-    font-size: 11px;
-    font-style: italic;
-    line-height: 15px;
-    white-space: nowrap;
-}
-
-.poph-conv-item__meta {
     overflow: hidden;
-    margin-left: auto;
-    color: var(--poph-text-muted);
-    font-size: 10.5px;
-    line-height: 15px;
+    min-width: 0;
+    color: var(--pop-info-strong);
+    font-size: 12px;
+    font-style: italic;
+    line-height: 17px;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
 
 .poph-conv-item__assume.sofa-button {
     position: absolute;
+    top: 50%;
     right: 10px;
-    bottom: 8px;
     z-index: 2;
     height: 24px;
-    padding: 0 8px;
+    padding: 0 10px;
     font-size: 11px;
     opacity: 0;
     pointer-events: none;
+    transform: translateY(-50%);
     transition: opacity 0.12s ease;
 }
 
@@ -554,9 +601,16 @@
     pointer-events: auto;
 }
 
-.poph-conv-item--queue:hover .poph-conv-item__meta,
-.poph-conv-item--queue:focus-within .poph-conv-item__meta {
+.poph-conv-item--assumable:hover .poph-conv-item__wait,
+.poph-conv-item--assumable:focus-within .poph-conv-item__wait,
+.poph-conv-item--assumable:hover .poph-conv-item__unread,
+.poph-conv-item--assumable:focus-within .poph-conv-item__unread {
     visibility: hidden;
+}
+
+.poph-conv-item--assumable:hover .poph-conv-item__preview,
+.poph-conv-item--assumable:focus-within .poph-conv-item__preview {
+    padding-right: 64px;
 }
 
 .poph-inbox-group {
@@ -564,36 +618,42 @@
 }
 
 .poph-inbox-group + .poph-inbox-group {
-    margin-top: 8px;
+    margin-top: 10px;
 }
 
-.poph-inbox-group .sofa-section-header {
+.poph-inbox-group__head {
+    display: flex;
     align-items: center;
-    padding: 8px 10px 4px;
-}
-
-.poph-inbox-group .sofa-section-header__title {
+    gap: 6px;
+    margin: 0;
+    padding: 6px 10px 4px;
     color: var(--poph-text-muted);
-    font-size: 10px;
-    font-weight: var(--poph-weight-bold);
-    line-height: 1;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
+    font-size: 11px;
+    font-weight: var(--poph-weight-semibold);
+    line-height: 16px;
 }
 
-.poph-inbox-group__count.sofa-count-chip {
-    height: 18px;
-    padding: 0 6px;
-    background: var(--poph-surface);
-    color: var(--poph-text-secondary);
+.poph-inbox-group__count {
+    color: var(--poph-text-muted);
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
-    font-size: 10px;
-    font-weight: var(--poph-weight-bold);
+    font-size: 10.5px;
+    font-weight: var(--poph-weight-regular);
     font-variant-numeric: tabular-nums;
 }
 
-.poph-inbox-group__count--queue.sofa-count-chip {
-    background: var(--pop-accent-soft);
+.poph-inbox-group--queue .poph-inbox-group__head {
+    color: var(--poph-accent-ink);
+}
+
+.poph-inbox-group--queue .poph-inbox-group__head::before {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--poph-accent-ink);
+    content: "";
+}
+
+.poph-inbox-group--queue .poph-inbox-group__count {
     color: var(--poph-accent-ink);
 }
 
@@ -702,7 +762,7 @@
 
 @container (max-width: 300px) {
     .poph-inbox-tab__long,
-    .poph-inbox-tab__count {
+    .poph-inbox-tab__count:not(.poph-inbox-tab__count--queue) {
         display: none;
     }
 
