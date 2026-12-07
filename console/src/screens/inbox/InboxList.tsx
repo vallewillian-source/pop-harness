@@ -10,12 +10,10 @@ import { useMatch, useNavigate, useParams } from "react-router-dom";
 import {
     IconSliders,
     SofaButton,
-    SofaCountChip,
     SofaFilterSelect,
     SofaFilterToggle,
     SofaIconButton,
     SofaSearchField,
-    SofaSectionHeader,
     SofaSegmentedPresets,
     SofaStatusIndicator,
     SofaToggleChip,
@@ -140,7 +138,8 @@ function ExternalInboxList() {
         filters.status === "all" &&
         filters.department === "all";
     const groups = grouped ? partitionInbox(list.items, actorId, now) : null;
-    const navigable = groups === null ? list.items : [...groups.queue, ...groups.active];
+    const navigable =
+        groups === null ? list.items : [...groups.queue, ...groups.mine, ...groups.active];
     const navigableSignature = navigable.map((conversation) => conversation.id).join("|");
 
     const forbidden = list.error instanceof ApiError && list.error.status === 403;
@@ -499,10 +498,29 @@ function ExternalInboxList() {
         </ul>
     );
 
+    const renderGroup = (
+        id: "queue" | "mine" | "active",
+        title: string,
+        items: typeof navigable,
+    ) =>
+        items.length === 0 ? null : (
+            <section
+                className={`poph-inbox-group poph-inbox-group--${id}`}
+                aria-label={title}
+            >
+                <h2 className="poph-inbox-group__head">
+                    <span className="poph-inbox-group__title">{title}</span>
+                    <span className="poph-inbox-group__count">{items.length}</span>
+                </h2>
+                {renderItems(items)}
+            </section>
+        );
+
     const emptyList =
         list.items.length === 0 ||
         (groups !== null &&
             groups.queue.length === 0 &&
+            groups.mine.length === 0 &&
             groups.active.length === 0 &&
             groups.closedToday.length === 0);
 
@@ -690,7 +708,7 @@ function ExternalInboxList() {
                             <span className="poph-inbox-tab__short">{tab.short}</span>
                             <span
                                 className={
-                                    tab.queue === true
+                                    tab.queue === true && tab.count > 0
                                         ? "poph-inbox-tab__count poph-inbox-tab__count--queue"
                                         : "poph-inbox-tab__count"
                                 }
@@ -734,38 +752,9 @@ function ExternalInboxList() {
                                 renderItems(list.items)
                             ) : (
                                 <>
-                                    {groups.queue.length > 0 && (
-                                        <section
-                                            className="poph-inbox-group"
-                                            aria-label={t("inbox.groupWaiting")}
-                                        >
-                                            <SofaSectionHeader
-                                                title={t("inbox.groupWaiting")}
-                                                actions={
-                                                    <SofaCountChip className="poph-inbox-group__count poph-inbox-group__count--queue">
-                                                        {groups.queue.length}
-                                                    </SofaCountChip>
-                                                }
-                                            />
-                                            {renderItems(groups.queue)}
-                                        </section>
-                                    )}
-                                    {groups.active.length > 0 && (
-                                        <section
-                                            className="poph-inbox-group"
-                                            aria-label={t("inbox.groupServing")}
-                                        >
-                                            <SofaSectionHeader
-                                                title={t("inbox.groupServing")}
-                                                actions={
-                                                    <SofaCountChip className="poph-inbox-group__count">
-                                                        {groups.active.length}
-                                                    </SofaCountChip>
-                                                }
-                                            />
-                                            {renderItems(groups.active)}
-                                        </section>
-                                    )}
+                                    {renderGroup("queue", t("inbox.groupWaiting"), groups.queue)}
+                                    {renderGroup("mine", t("inbox.groupMine"), groups.mine)}
+                                    {renderGroup("active", t("inbox.groupServing"), groups.active)}
                                 </>
                             )}
                         </div>

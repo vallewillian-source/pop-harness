@@ -78,7 +78,12 @@ export function hasPopoverFilters(filters: InboxFilters): boolean {
 
 function assigneeIdOf(conversation: InboxConversation): string | null {
     const assignee = conversation.assignee?.id ?? conversation.assignee_id;
-    return assignee === undefined || assignee === "" ? null : assignee;
+    return assignee === undefined || assignee === null || assignee === "" ? null : assignee;
+}
+
+export function sameActor(left: string, right: string): boolean {
+    const bare = (value: string) => (value.startsWith("user:") ? value.slice(5) : value);
+    return bare(left) === bare(right);
 }
 
 export function ownerKind(
@@ -92,7 +97,7 @@ export function ownerKind(
     if (type === "agent" || type === "ai") return "ai";
     const assignee = assigneeIdOf(conversation);
     if (assignee !== null) {
-        return actorId !== null && assignee === actorId ? "human-you" : "human-other";
+        return actorId !== null && sameActor(assignee, actorId) ? "human-you" : "human-other";
     }
     if (type === "human") return "human-other";
     if (conversation.status === "transferred") return "queue";
@@ -144,6 +149,7 @@ export function isToday(at: number, now: number): boolean {
 
 export type InboxGroups = {
     queue: InboxConversation[];
+    mine: InboxConversation[];
     active: InboxConversation[];
     closedToday: InboxConversation[];
 };
@@ -154,6 +160,7 @@ export function partitionInbox(
     now: number,
 ): InboxGroups {
     const queue: InboxConversation[] = [];
+    const mine: InboxConversation[] = [];
     const active: InboxConversation[] = [];
     const closedToday: InboxConversation[] = [];
     for (const item of items) {
@@ -163,14 +170,18 @@ export function partitionInbox(
             continue;
         }
         if (owner === "queue") queue.push(item);
+        else if (owner === "human-you") mine.push(item);
         else active.push(item);
     }
+    const recent = (left: InboxConversation, right: InboxConversation) =>
+        conversationTimestamp(right) - conversationTimestamp(left);
     queue.sort((left, right) => waitingSince(left) - waitingSince(right));
-    active.sort((left, right) => conversationTimestamp(right) - conversationTimestamp(left));
+    mine.sort(recent);
+    active.sort(recent);
     closedToday.sort(
         (left, right) => conversationTimestamp(right) - conversationTimestamp(left),
     );
-    return { queue, active, closedToday };
+    return { queue, mine, active, closedToday };
 }
 
 export function inboxCounts(
@@ -208,6 +219,30 @@ export function relativeStamp(
     }
     if (elapsed < 48 * 3_600_000) return translate("inbox.relativeYesterday");
     return translate("inbox.relativeDays", { count: Math.floor(elapsed / 86_400_000) });
+}
+
+export function compactStamp(
+    at: number,
+    now: number,
+    translate: (key: TranslationKey, params?: TranslationParams) => string,
+): string {
+    const elapsed = Math.max(0, now - at);
+    if (elapsed < 60_000) return translate("inbox.relativeNow");
+    if (elapsed >= 24 * 3_600_000 && elapsed < 48 * 3_600_000) {
+        return translate("inbox.relativeYesterday");
+    }
+    return compactDuration(Math.floor(elapsed / 60_000), translate);
+}
+
+export function compactDuration(
+    minutes: number,
+    translate: (key: TranslationKey, params?: TranslationParams) => string,
+): string {
+    if (minutes < 60) return translate("inbox.durationMinutes", { count: minutes });
+    if (minutes < 24 * 60) {
+        return translate("inbox.durationHours", { count: Math.floor(minutes / 60) });
+    }
+    return translate("inbox.durationDays", { count: Math.floor(minutes / (24 * 60)) });
 }
 
 export type InboxListState = {
