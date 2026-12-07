@@ -76,6 +76,15 @@
     align-items: start;
 }
 
+/* Above the 1920 frame the content column grows with the viewport, keeping the
+   1920 ratio (760 : 352) so cards, steps and the activity panel scale together.
+   At the 1136 content width the split is exactly 760 + 24 + 352. */
+@media (min-width: 1441px) {
+    .poph-hm__grid {
+        grid-template-columns: minmax(0, 760fr) minmax(0, 352fr);
+    }
+}
+
 .poph-hm-hero {
     height: 104px;
     padding: 0 24px;
@@ -1326,6 +1335,13 @@ a.poph-hm-metric--attention:hover {
         --poph-column-main: 584px;
         --poph-column-side: 336px;
         --poph-section-gap: 24px;
+    }
+}
+
+/* Growth stops at 1440 px of content (1504 with the 32 px margins). */
+@media (min-width: 1921px) {
+    .poph-hm {
+        --poph-content-width: 1440px;
     }
 }
 
