@@ -153,6 +153,34 @@ function connectedChannel(): HomeData["integrations"] {
     };
 }
 
+function channelFor(agentId: string, state = "connected") {
+    return {
+        id: `int_${agentId}`,
+        kind: "whatsapp",
+        status: "active",
+        connection_state: state,
+        version: 1,
+        has_secret: true,
+        configuration: null,
+    };
+}
+
+function testFor(agentId: string) {
+    return {
+        id: `tc_${agentId}`,
+        org_id: ORG,
+        agent_id: agentId,
+        channel: "web",
+        status: "open",
+        summary: null,
+        version: 1,
+        message_count: 1,
+        created_at: NOW,
+        updated_at: NOW,
+        last_message_at: NOW,
+    };
+}
+
 function operation(): OperationData {
     return {
         queue: {
@@ -215,7 +243,8 @@ describe("Home live stages", () => {
         expect(screen.queryByText("Next steps")).toBeNull();
         expect(screen.getByText("Today")).toBeVisible();
         expect(screen.getByText("Glossary and shortcuts")).toBeVisible();
-        expect(await screen.findByText(/^7 active conversations · /)).toBeVisible();
+        expect(await screen.findByText(/conversations right now/)).toBeVisible();
+        expect(screen.getByText(/^Last test /)).toBeVisible();
 
         await user.click(screen.getByRole("button", { name: "Close for good" }));
 
@@ -297,9 +326,9 @@ describe("Home setup stages", () => {
         expect(screen.queryByRole("button", { name: "Close for good" })).toBeNull();
         expect(screen.getByText("2 of 4 completed")).toBeVisible();
         expect(screen.getByText("No channel")).toBeVisible();
-        expect(screen.getByText("Not tested yet")).toBeVisible();
+        expect(screen.getByRole("link", { name: /Connect a channel/ })).toBeVisible();
         expect(screen.getByText("Recent")).toBeVisible();
-        expect(screen.getByRole("button", { name: "Configure" })).toBeVisible();
+        expect(screen.getByRole("link", { name: "Bia" })).toBeVisible();
         expect(screen.getByText("Add assistant")).toBeVisible();
         expect(screen.getByRole("button", { name: /Create assistant/ })).toBeVisible();
 
@@ -340,7 +369,7 @@ describe("Home setup stages", () => {
         expect(screen.queryByText(/active conversations/)).toBeNull();
     });
 
-    it("uses the tested phrasing when the latest test has no message", async () => {
+    it("uses the latest test updated_at when the conversation has no message", async () => {
         const data = dataWith(1);
         data.tests = {
             ag_1: [
@@ -355,18 +384,20 @@ describe("Home setup stages", () => {
 
         renderHome();
 
-        expect(await screen.findByText(/^7 active conversations · tested /)).toBeVisible();
+        expect(await screen.findByText(/conversations right now/)).toBeVisible();
+        expect(screen.getByText(/^Last test /)).toBeVisible();
     });
 
-    it("falls back to zero production conversations and keeps the when after a failure", async () => {
+    it("renders no live count when the operation snapshot fails", async () => {
         const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
         loader.load.mockRejectedValue(new Error("offline"));
         store.data = dataWith(1);
 
         renderHome();
 
-        expect(await screen.findByText(/^0 active conversations · /)).toBeVisible();
-        expect(logged).toHaveBeenCalled();
+        expect(screen.queryByText(/conversations right now/)).toBeNull();
+        expect(screen.getByText(/^Last test /)).toBeVisible();
+        await waitFor(() => expect(logged).toHaveBeenCalled());
         logged.mockRestore();
     });
 
@@ -416,6 +447,30 @@ describe("Home setup stages", () => {
         expect(await screen.findByText("Inbox conversation page")).toBeVisible();
     });
 
+    it("shows a card that needs a fix before a healthy one", async () => {
+        const data = dataWith(1);
+        data.agents = [
+            agent({ id: "ag_1", name: "Bia" }),
+            agent({ id: "ag_2", name: "Léo" }),
+        ];
+        data.integrations = {
+            ag_1: [channelFor("ag_1", "disconnected")],
+            ag_2: [channelFor("ag_2")],
+        };
+        data.tests = { ag_1: [testFor("ag_1")], ag_2: [testFor("ag_2")] };
+        store.data = data;
+
+        const view = renderHome();
+
+        await waitFor(() =>
+            expect(
+                Array.from(view.container.querySelectorAll(".poph-hm-agent__name")).map(
+                    (node) => node.textContent,
+                ),
+            ).toEqual(["Bia", "Léo"]),
+        );
+    });
+
     it("caps the assistant cards at two and opens the activity resource", async () => {
         const user = userEvent.setup();
         const data = dataWith(1);
@@ -424,6 +479,16 @@ describe("Home setup stages", () => {
             agent({ id: "ag_2", name: "Léo" }),
             agent({ id: "ag_3", name: "Ana" }),
         ];
+        data.integrations = {
+            ag_1: [channelFor("ag_1")],
+            ag_2: [channelFor("ag_2")],
+            ag_3: [channelFor("ag_3")],
+        };
+        data.tests = {
+            ag_1: [testFor("ag_1")],
+            ag_2: [testFor("ag_2")],
+            ag_3: [testFor("ag_3")],
+        };
         store.data = data;
 
         renderHome();
@@ -432,7 +497,7 @@ describe("Home setup stages", () => {
         expect(screen.getByRole("heading", { name: "Léo" })).toBeVisible();
         expect(screen.queryByRole("heading", { name: "Ana" })).toBeNull();
 
-        await user.click(screen.getByRole("button", { name: /^Test on / }));
+        await user.click(screen.getAllByRole("button", { name: /^Test on / })[0]!);
         expect(await screen.findByText("Test chat page")).toBeVisible();
     });
 });

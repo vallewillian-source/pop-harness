@@ -693,9 +693,24 @@ a.poph-hm-metric--attention:hover {
 }
 
 .poph-hm-agent {
+    position: relative;
+    display: flex;
+    flex-direction: column;
     height: 178px;
     padding: 18px 20px;
-    overflow: hidden;
+    border: 1px solid transparent;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.poph-hm-agent:hover {
+    border-color: var(--poph-line-strong);
+}
+
+.poph-hm-agent > .sofa-card__body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
 }
 
 .poph-hm-agent__head {
@@ -744,6 +759,39 @@ a.poph-hm-metric--attention:hover {
     white-space: nowrap;
 }
 
+.poph-hm-agent__link {
+    color: inherit;
+    font-weight: var(--poph-weight-semibold);
+    text-decoration: none;
+}
+
+.poph-hm-agent__link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+.poph-hm-agent__link:focus-visible {
+    outline: none;
+}
+
+.poph-hm-agent__link:focus-visible::after {
+    outline: 2px solid var(--poph-accent-ink);
+    outline-offset: 2px;
+}
+
+.poph-hm-agent__chevron {
+    flex: none;
+    color: var(--poph-text-muted);
+    transition: color 0.12s ease, transform 0.12s ease;
+}
+
+.poph-hm-agent:hover .poph-hm-agent__chevron {
+    color: var(--poph-text-primary);
+    transform: translateX(2px);
+}
+
 .poph-hm-agent__role {
     margin: 0;
     overflow: hidden;
@@ -754,83 +802,164 @@ a.poph-hm-metric--attention:hover {
     white-space: nowrap;
 }
 
-.poph-hm-agent__status {
+.poph-hm-agent__state {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
     height: 20px;
-    margin-top: 17px;
+    margin-top: 16px;
+    overflow: hidden;
 }
 
-.poph-hm-agent__state.sofa-status-indicator {
-    color: var(--poph-text-secondary);
+.poph-hm-agent__dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+}
+
+.poph-hm-agent__dot--success {
+    background: var(--poph-success);
+}
+
+.poph-hm-agent__dot--warning {
+    background: var(--poph-accent);
+}
+
+.poph-hm-agent__dot--danger {
+    background: var(--poph-danger);
+}
+
+.poph-hm-agent__dot--muted {
+    background: var(--poph-text-muted);
+}
+
+.poph-hm-agent__state-label {
+    color: var(--poph-text-primary);
+    font-size: 12.5px;
+    font-weight: var(--poph-weight-semibold);
+    line-height: 16px;
+    white-space: nowrap;
+}
+
+.poph-hm-agent__sep {
+    color: var(--poph-text-muted);
     font-size: 12px;
     line-height: 16px;
 }
 
-.poph-hm .poph-hm-agent__channel.sofa-tag {
-    height: 20px;
-    padding: 0 7px;
-    border: 1px solid var(--poph-line);
-    border-radius: var(--poph-radius-chip);
-    background: transparent;
-    color: var(--poph-text-muted);
-    font-size: 10px;
-    font-weight: var(--poph-weight-bold);
-    letter-spacing: 0.55px;
-    text-transform: uppercase;
+.poph-hm-agent__channels {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.poph-hm-agent__chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--poph-text-secondary);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+}
+
+.poph-hm-agent__chip svg {
+    flex: none;
+}
+
+.poph-hm-agent__chip--alert {
+    color: var(--poph-danger);
 }
 
 .poph-hm-agent__meta {
-    margin: 6px 0 0;
+    margin-top: 4px;
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--poph-text-secondary);
     font-size: 12px;
-    line-height: 15px;
+    line-height: 16px;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.poph-hm-agent__actions {
+.poph-hm-agent__count {
+    color: var(--poph-text-primary);
+    font-weight: var(--poph-weight-semibold);
+    font-variant-numeric: tabular-nums;
+}
+
+.poph-hm-agent__footer {
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    height: 30px;
-    margin-top: 18px;
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--poph-line);
 }
 
-.poph-hm-agent .poph-hm-agent__open.sofa-button {
-    height: 30px;
-    padding: 0 12px;
-    border: 0;
+.poph-hm-agent__fix {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 10px;
     border-radius: var(--poph-radius-avatar-sm);
-    background: var(--poph-surface-hover);
-    color: var(--poph-text-primary);
     font-size: 12px;
     font-weight: var(--poph-weight-semibold);
-    letter-spacing: 0;
+    line-height: 16px;
+    text-decoration: none;
+    white-space: nowrap;
 }
 
-.poph-hm-agent .poph-hm-agent__open.sofa-button:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--poph-surface-hover) 84%, var(--poph-text-primary));
+.poph-hm-agent__fix--warning {
+    background: color-mix(in srgb, var(--poph-accent) 14%, transparent);
+    color: var(--poph-accent-ink);
+}
+
+.poph-hm-agent__fix--warning:hover {
+    background: color-mix(in srgb, var(--poph-accent) 22%, transparent);
+}
+
+.poph-hm-agent__fix--danger {
+    background: color-mix(in srgb, var(--poph-danger) 14%, transparent);
+    color: var(--poph-danger);
+}
+
+.poph-hm-agent__fix--danger:hover {
+    background: color-mix(in srgb, var(--poph-danger) 22%, transparent);
+}
+
+.poph-hm-agent__fix:focus-visible {
+    outline: 2px solid var(--poph-accent-ink);
+    outline-offset: 2px;
+}
+
+.poph-hm-agent__last {
+    overflow: hidden;
+    color: var(--poph-text-muted);
+    font-size: 11.5px;
+    line-height: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .poph-hm-agent__test {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 30px;
+    height: 28px;
     padding: 0;
-    border: 0;
-    background: transparent;
     color: var(--poph-accent-ink);
-    font-family: inherit;
     font-size: 12px;
     font-weight: var(--poph-weight-semibold);
     line-height: 16px;
-    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
 }
 
 .poph-hm-agent__test:hover {
@@ -841,6 +970,16 @@ a.poph-hm-metric--attention:hover {
     outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
     border-radius: 4px;
+}
+
+.poph-hm-agent--paused .poph-hm-agent__avatar,
+.poph-hm-agent--archived .poph-hm-agent__avatar {
+    opacity: 0.55;
+}
+
+.poph-hm-agent--paused .poph-hm-agent__name,
+.poph-hm-agent--archived .poph-hm-agent__name {
+    color: var(--poph-text-secondary);
 }
 
 .poph-hm-assistant-slot {
