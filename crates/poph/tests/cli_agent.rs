@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use poph_agent::compose_instructions;
+use poph_agent::compose_secure_instructions;
 use poph_store::{NewDepartment, NewOrg, Store};
 use poph_types::StructuredInstructions;
 use serde_json::Value;
@@ -195,7 +195,7 @@ fn cli_creates_agent_with_instructions_and_lists_showing_the_composed_text() {
         .as_str()
         .expect("markdown no JSON")
         .to_owned();
-    let expected = compose_instructions(
+    let expected = compose_secure_instructions(
         &StructuredInstructions::from_tolerant_json(INSTRUCTIONS).expect("instructions JSON"),
     );
     assert_eq!(

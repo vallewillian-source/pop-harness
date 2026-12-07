@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
-use poph_agent::compose_instructions;
+use poph_agent::compose_secure_instructions;
 use poph_store::{Agent, AgentChange, Instructions, NewAgent, Page, Status, Store};
 use poph_types::{
     AgentId, DepartmentId, HarnessConfig, OrgId, ProductCategoryId, StructuredInstructions,
@@ -625,7 +625,7 @@ fn write_instructions(
             if let Err(error) = configuration.validate_agent_instructions(org, &data) {
                 return failure(error.to_string());
             }
-            let markdown = compose_instructions(&data);
+            let markdown = compose_secure_instructions(&data);
             (data.to_json(), markdown, true)
         }
         (None, Some(file)) => {
