@@ -260,7 +260,7 @@ with the list: the Console seeds the badge from `unread` and ignores replayed ev
 the log that the feed replays does not inflate the counter. `GET …/members` answers
 `actors: [{actor_id, display_name}]` next to `actor_ids`, in the same order.
 
-The display name comes from the pop-auth `name` claim, remembered per actor in `actor_profiles` by the
+The display name comes from the issuer's `name` claim, remembered per actor in `actor_profiles` by the
 internal-chat and members handlers ([`DATA.md`](DATA.md) §4); without it the Harness falls back to the newest
 `author_name` of the actor and then to the short id. The internal `message.created` payload carries the author
 name and never the message text, so an org token or an admin that reads `org_events` does not read the

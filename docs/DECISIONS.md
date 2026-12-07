@@ -332,14 +332,14 @@ a channel send with at-least-once delivery, and Web Push without the customer na
 The maintainer decided on 2026-12-07 that the internal conversation list shows the real last message and the
 colleague names without opening a conversation, and that its unread badge matches the server.
 
-- **Name source.** The Harness has no directory. pop-auth emits the `name` claim of the user access token
-  (`v1_auth_users.display_name`); the Harness reads it through `[auth.external].name_claim` (default `name`, empty
-  disables it), remembers the last known name per actor in `actor_profiles` (migration `0033`) and returns it
-  where it returns actor ids: `members.actors[]`, the internal `participants[].display_name` and the
-  `author_name` of new internal messages. The fallback chain is `actor_profiles` → the newest
-  `messages.author_name` of the actor → the short id, and a token without the claim still authenticates.
+- **Name source.** The Harness has no directory. The external issuer emits a `name` claim with the user
+  display name; the Harness reads it through `[auth.external].name_claim` (default `name`, empty disables it),
+  remembers the last known name per actor in `actor_profiles` (migration `0033`) and returns it where it returns
+  actor ids: `members.actors[]`, the internal `participants[].display_name` and the `author_name` of new internal
+  messages. The fallback chain is `actor_profiles` → the newest `messages.author_name` of the actor → the short
+  id, and a token without the claim still authenticates.
 - **One-time backfill.** Colleagues who did not authenticate again after the change would keep the short id in
-  the list, so a one-time backfill imports the names pop-auth already knows into `actor_profiles`.
+  the list, so a one-time backfill imports the names the issuer already knows into `actor_profiles`.
 - **Message text stays out of the event feed.** The `org_events.payload` of an internal `message.created` carries
   the ids, the author and the participants, never the text; the list computes the preview at request time. An org
   token or an admin that can read the feed therefore does not read the conversations.
