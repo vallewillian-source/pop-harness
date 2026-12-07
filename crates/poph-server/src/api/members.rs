@@ -8,6 +8,8 @@
 //!
 //! The router below also mounts `POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/assign`
 //! from `conversations`, the only extension point the composition root leaves open for this module.
+use std::collections::{HashMap, HashSet};
+
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query, State, rejection::JsonRejection};
@@ -23,6 +25,7 @@ use crate::auth::Identity;
 use crate::error::{ApiError, id_from_url as parse_path_id};
 use crate::state::ServerState;
 
+use super::internal_chat::{display_names, remember_own_name};
 use super::orgs::OrgPath;
 use super::{ListJson, PageQuery, next_cursor};
 
@@ -143,10 +146,24 @@ pub struct BodyDepartmentMembers {
     actor_ids: Vec<String>,
 }
 
-fn members_json(department: DepartmentId, actor_ids: &[String]) -> Value {
+fn members_json(
+    department: DepartmentId,
+    actor_ids: &[String],
+    names: &HashMap<String, String>,
+) -> Value {
+    let actors: Vec<Value> = actor_ids
+        .iter()
+        .map(|actor_id| {
+            json!({
+                "actor_id": actor_id,
+                "display_name": names.get(actor_id),
+            })
+        })
+        .collect();
     json!({
         "department_id": department.to_string(),
         "actor_ids": actor_ids,
+        "actors": actors,
     })
 }
 
@@ -160,12 +177,18 @@ pub(crate) async fn list_members(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let page = q.page()?;
-    let items: Vec<Value> = e
-        .store
-        .department_memberships()
-        .list(org, page)?
+    remember_own_name(&e, org, &ident)?;
+    let groups = e.store.department_memberships().list(org, page)?;
+    let mut seen = HashSet::new();
+    let actor_ids: Vec<String> = groups
         .iter()
-        .map(|group| members_json(group.department_id, &group.actor_ids))
+        .flat_map(|group| group.actor_ids.iter().cloned())
+        .filter(|actor_id| seen.insert(actor_id.clone()))
+        .collect();
+    let names = display_names(&e, org, &actor_ids)?;
+    let items: Vec<Value> = groups
+        .iter()
+        .map(|group| members_json(group.department_id, &group.actor_ids, &names))
         .collect();
     let next_cursor = next_cursor(&items, page.limit, |item| {
         item["department_id"]
@@ -211,9 +234,12 @@ pub(crate) async fn replace_members(
         .store
         .department_memberships()
         .replace(org, department, &actors)?;
+    remember_own_name(&e, org, &ident)?;
+    let names = display_names(&e, org, &members.actor_ids)?;
     Ok(Json(members_json(
         members.department_id,
         &members.actor_ids,
+        &names,
     )))
 }
 

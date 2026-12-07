@@ -56,11 +56,25 @@ impl Signer {
     }
 
     fn token(&self, subject: &str, tenant: &str, roles: &[&str]) -> String {
+        self.token_with_claim_name(subject, None, tenant, roles)
+    }
+
+    fn token_with_name(&self, subject: &str, name: &str, tenant: &str, roles: &[&str]) -> String {
+        self.token_with_claim_name(subject, Some(name), tenant, roles)
+    }
+
+    fn token_with_claim_name(
+        &self,
+        subject: &str,
+        name: Option<&str>,
+        tenant: &str,
+        roles: &[&str],
+    ) -> String {
         let issued_at = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .expect("clock")
             .as_secs() as i64;
-        let claims = json!({
+        let mut claims = json!({
             "iss": ISSUER,
             "aud": [AUDIENCE],
             "sub": subject,
@@ -74,6 +88,9 @@ impl Signer {
             "nbf": issued_at - 30,
             "exp": issued_at + 300,
         });
+        if let Some(name) = name {
+            claims["name"] = json!(name);
+        }
         let mut header = Header::new(Algorithm::EdDSA);
         header.kid = Some(self.kid.clone());
         encode(&header, &claims, &self.key).expect("token")
@@ -1697,6 +1714,322 @@ async fn list_event_seq_is_the_latest_org_event() {
     assert_eq!(
         item_of(&listed.json, &conversation)["event_seq"],
         after_read
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn participants_carry_the_display_names_of_known_actors() {
+    let c = Scenario::new("display-names");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let bob = c.signer.token("bob", TENANT_A, &["operator"]);
+    c.store
+        .actor_profiles()
+        .remember(org.id, "user:bob", "Bia Lima")
+        .expect("remembers the profile");
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let participants = created.json["participants"]
+        .as_array()
+        .expect("participants");
+    assert_eq!(participants[0]["actor_id"], "user:alice");
+    assert_eq!(participants[0]["display_name"], Value::Null);
+    assert_eq!(participants[1]["actor_id"], "user:bob");
+    assert_eq!(participants[1]["display_name"], "Bia Lima");
+
+    let listed = request(&base, Method::GET, &conversations_path(org.id), &bob, None).await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    let items = listed.json["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1);
+    let participants = items[0]["participants"].as_array().expect("participants");
+    assert_eq!(participants[0]["display_name"], Value::Null);
+    assert_eq!(participants[1]["display_name"], "Bia Lima");
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn a_named_token_is_remembered_once_and_names_its_messages() {
+    let c = Scenario::new("claim-name");
+    let org = c.org("a", TENANT_A);
+    let alice = c
+        .signer
+        .token_with_name("alice", "Ana Souza", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"title": "Shift", "participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+    assert_eq!(created.json["participants"][0]["display_name"], "Ana Souza");
+    assert_eq!(
+        c.text(
+            "SELECT display_name FROM actor_profiles WHERE org_id = ?1 AND actor_id = 'user:alice'",
+            &org.id.to_string()
+        ),
+        Some("Ana Souza".to_owned())
+    );
+    let first_updated_at = c
+        .text(
+            "SELECT CAST(updated_at AS TEXT) FROM actor_profiles WHERE org_id = ?1 AND actor_id = 'user:alice'",
+            &org.id.to_string(),
+        )
+        .expect("the profile exists");
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    assert_eq!(
+        c.text(
+            "SELECT CAST(updated_at AS TEXT) FROM actor_profiles WHERE org_id = ?1 AND actor_id = 'user:alice'",
+            &org.id.to_string()
+        )
+        .expect("the profile exists"),
+        first_updated_at,
+        "an unchanged name does not write the profile again"
+    );
+
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "hello"})),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    assert_eq!(sent.json["author_id"], "user:alice");
+    assert_eq!(sent.json["author_name"], "Ana Souza");
+    assert_eq!(
+        c.text(
+            "SELECT author_name FROM messages WHERE conversation_id = ?1",
+            &conversation
+        ),
+        Some("Ana Souza".to_owned())
+    );
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        item_of(&listed.json, &conversation)["last_message"]["author_name"],
+        "Ana Souza"
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn participants_fall_back_to_the_newest_message_author_name() {
+    let c = Scenario::new("fallback-name");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation: ConversationId = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .parse()
+        .expect("conversation id");
+    c.store
+        .internal_chat()
+        .post(org.id, conversation, "user:bob", "Old Bob", "old")
+        .expect("posts the old message");
+    c.store
+        .internal_chat()
+        .post(org.id, conversation, "user:bob", "Bob Stone", "new")
+        .expect("posts the named message");
+    c.store
+        .internal_chat()
+        .post(org.id, conversation, "user:bob", "bob", "raw subject")
+        .expect("posts the raw subject");
+    c.store
+        .internal_chat()
+        .post(org.id, conversation, "user:bob", "user:bob", "raw actor id")
+        .expect("posts the raw actor id");
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    let participants = item_of(&listed.json, &conversation.to_string())["participants"]
+        .as_array()
+        .expect("participants");
+    assert_eq!(participants[1]["display_name"], "Bob Stone");
+
+    c.store
+        .actor_profiles()
+        .remember(org.id, "user:bob", "Bia Lima")
+        .expect("remembers the profile");
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    let participants = item_of(&listed.json, &conversation.to_string())["participants"]
+        .as_array()
+        .expect("participants");
+    assert_eq!(
+        participants[1]["display_name"], "Bia Lima",
+        "the profile wins over the message fallback"
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn members_carry_display_names_and_remember_the_caller() {
+    let c = Scenario::new("members-names");
+    let org = c.org("a", TENANT_A);
+    let alice = c
+        .signer
+        .token_with_name("alice", "Ana Souza", TENANT_A, &["manager"]);
+    let support = c
+        .store
+        .departments()
+        .create(
+            org.id,
+            poph_store::NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the department");
+    let members = vec![
+        "user:alice".to_owned(),
+        "user:bob".to_owned(),
+        "user:carol".to_owned(),
+    ];
+    c.store
+        .department_memberships()
+        .replace(org.id, support.id, &members)
+        .expect("replaces the department composition");
+    c.store
+        .actor_profiles()
+        .remember(org.id, "user:bob", "Bia Lima")
+        .expect("remembers the profile");
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob", "user:carol"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation: ConversationId = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .parse()
+        .expect("conversation id");
+    c.store
+        .internal_chat()
+        .post(org.id, conversation, "user:carol", "Carol Dias", "hello")
+        .expect("posts the message");
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &format!("/admin/v1/orgs/{}/members", org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    let item = listed.json["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|item| item["department_id"] == support.id.to_string())
+        .expect("support listed");
+    assert_eq!(
+        item["actor_ids"],
+        json!(["user:alice", "user:bob", "user:carol"])
+    );
+    assert_eq!(
+        item["actors"],
+        json!([
+            {"actor_id": "user:alice", "display_name": "Ana Souza"},
+            {"actor_id": "user:bob", "display_name": "Bia Lima"},
+            {"actor_id": "user:carol", "display_name": "Carol Dias"},
+        ])
+    );
+    assert_eq!(
+        c.text(
+            "SELECT display_name FROM actor_profiles WHERE org_id = ?1 AND actor_id = 'user:alice'",
+            &org.id.to_string()
+        ),
+        Some("Ana Souza".to_owned()),
+        "the members handler remembers the caller"
     );
 
     let _ = disable.send(());
