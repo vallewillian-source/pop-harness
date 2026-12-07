@@ -61,6 +61,15 @@ export function IconCircleHelp(props: SofaIconProps) {
     );
 }
 
+export function IconChevronsUpDown(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props}>
+            <path d="m7 15 5 5 5-5" />
+            <path d="m7 9 5-5 5 5" />
+        </SofaIcon>
+    );
+}
+
 export function IconBotOutline(props: SofaIconProps) {
     return (
         <SofaIcon {...props}>

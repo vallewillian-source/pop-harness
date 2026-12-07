@@ -26,7 +26,7 @@ import type { TranslationKey } from "../../i18n/catalog";
 import { useSession } from "../../session/Session";
 import { useUiConfig } from "../../ui/UiConfigProvider";
 import { GlobalSearch } from "./GlobalSearch";
-import { IconBotOutline } from "./icons";
+import { IconBotOutline, IconChevronsUpDown } from "./icons";
 import { SidebarAccount } from "./SidebarAccount";
 import { useConsoleMode } from "./mode";
 import type { HomeCounts } from "./homeData";
@@ -89,15 +89,6 @@ function IconPanelRight(props: SofaIconProps) {
             <rect x="3" y="4" width="18" height="16" rx="2" />
             <path d="M15 4v16" />
             <path d="m9 9 3 3-3 3" />
-        </SofaIcon>
-    );
-}
-
-function IconChevronsUpDown(props: SofaIconProps) {
-    return (
-        <SofaIcon {...props}>
-            <path d="m7 15 5 5 5-5" />
-            <path d="m7 9 5-5 5 5" />
         </SofaIcon>
     );
 }
@@ -447,19 +438,6 @@ export function AppSidebarRail({
         setFocusSearch(true);
     }
 
-    const identity = (
-        <>
-            <BrandSeal logoUrl={ui.logo_url} />
-            <span className="poph-navrail__company-text">
-                <span className="poph-navrail__company-name">{orgName}</span>
-                <span className="poph-navrail__company-product">{ui.product_name}</span>
-            </span>
-            <span className="poph-navrail__updown" aria-hidden="true">
-                <IconChevronsUpDown size={14} />
-            </span>
-        </>
-    );
-
     const orgItems = (session?.orgs ?? []).map((entry) => ({
         id: entry.id,
         label: entry.name,
@@ -475,6 +453,21 @@ export function AppSidebarRail({
             onSelect: () => navigate("/orgs"),
         });
     }
+
+    const identity = (
+        <>
+            <BrandSeal logoUrl={ui.logo_url} />
+            <span className="poph-navrail__company-text">
+                <span className="poph-navrail__company-name">{orgName}</span>
+                <span className="poph-navrail__company-product">{ui.product_name}</span>
+            </span>
+            {orgItems.length > 1 && (
+                <span className="poph-navrail__updown" aria-hidden="true">
+                    <IconChevronsUpDown size={14} />
+                </span>
+            )}
+        </>
+    );
 
     const head = collapsed ? (
         <div className="poph-navrail__head">
