@@ -198,6 +198,7 @@ name	active_flow_nodes	published json field: active_flow_nodes
 name	actor_id	published column: actor_id
 name	actor_ids	published json field: actor_ids
 name	actor_kind	published column: actor_kind
+name	actor_profiles	published table: actor_profiles
 name	actor_ref	published column: actor_ref
 name	actors_that_acted_json	published column: actors_that_acted_json
 name	adapter	published route: adapter
@@ -449,6 +450,7 @@ name	disable	published cli command: disable
 name	DisabledSpaceJson	published openapi schema: DisabledSpaceJson
 name	disconnect	published route: disconnect
 name	dispatch_interval_ms	published toml key: dispatch_interval_ms
+name	display_name	published column: display_name
 name	doctor	published cli command: doctor
 name	draft_source	published column: draft_source
 name	dry	published cli flag: dry

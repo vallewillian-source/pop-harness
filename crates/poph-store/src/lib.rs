@@ -222,6 +222,10 @@ impl Store {
         Orgs(self)
     }
 
+    pub fn actor_profiles(&self) -> ActorProfiles<'_> {
+        ActorProfiles(self)
+    }
+
     pub fn org_events(&self) -> OrgEvents<'_> {
         OrgEvents(self)
     }

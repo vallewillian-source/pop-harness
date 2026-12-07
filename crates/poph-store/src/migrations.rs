@@ -167,6 +167,11 @@ pub const HARNESS_MIGRATIONS: &[Migration] = &[
         name: "0032_department_invites",
         sql: include_str!("../migrations/harness/0032_department_invites.sql"),
     },
+    Migration {
+        version: 33,
+        name: "0033_actor_profiles",
+        sql: include_str!("../migrations/harness/0033_actor_profiles.sql"),
+    },
 ];
 
 pub const RAG_MIGRATIONS: &[Migration] = &[];
