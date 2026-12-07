@@ -96,7 +96,10 @@ line about refusing and offering a transfer when a request is unsafe, outside po
 customer.
 
 The instruction save path (`poph instructions create|update --file` and the API `structured` write) stores
-the text from `compose_secure_instructions`, so every agent gets the contract. `compose_instructions` stays
+the text from `compose_secure_instructions`, so every agent gets the contract. The third-party leak guard
+(`guard_5_third_party_leak` in `crates/poph-jev/src/guards.rs`) follows the same ownership rule: it approves
+an order that carries no customer name, flags only data whose customer name differs from the name the
+customer stated, and never requires a CPF or another document. `compose_instructions` stays
 unchanged for the byte-for-byte legacy parity contract, and the hand-edited `--markdown-file` path still saves the
 text as it is. The security contract is not configurable through `extra_instructions` and cannot be removed
 by agent configuration.
