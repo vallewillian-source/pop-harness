@@ -1,5 +1,6 @@
 use poph_store::{SiteReply, SiteTurnKey};
 use poph_types::config::SiteChatConfig;
+use poph_types::{VoiceReply, VoiceRequest};
 
 use super::*;
 
@@ -7,6 +8,7 @@ pub struct SiteRun {
     pub key: SiteTurnKey,
     pub agent: AgentId,
     pub message: MessageId,
+    pub voice: Option<VoiceRequest>,
 }
 
 #[derive(Debug)]
@@ -127,6 +129,7 @@ impl TurnEngine {
             flows: None,
         }
         .build();
+        let block = voice_block(block, job.voice.as_ref());
         let turns = tool_history::conversation_turns(&self.store, org, id);
         let available =
             u64::from(hot.agent.max_context_tokens).saturating_sub(context.tokens_estimate);
@@ -146,6 +149,11 @@ impl TurnEngine {
         self.turn_provider(&hot)
             .map_err(|_| SiteTurnError::ModelUnavailable)?;
         let calls = RecordCalls::new();
+        let mut muted = MutedObserver {
+            inner: observer,
+            mute: job.voice.is_some(),
+        };
+        let observer: &mut dyn TurnObserver = &mut muted;
         let (reply, _) = self
             .run_model_loop(
                 TurnTarget {
@@ -187,14 +195,82 @@ impl TurnEngine {
         ) {
             tracing::debug!(%error, turn_id = %job.key.turn, "the site turn did not record its calls");
         }
-        let text = reply.text.trim().to_owned();
-        if text.is_empty() {
+        let raw = reply.text.trim().to_owned();
+        if raw.is_empty() {
             return Err(SiteTurnError::Failed);
         }
+        let (text, voice) = match job.voice.as_ref() {
+            None => (raw, None),
+            Some(request) => match VoiceReply::from_model_output(&request.language, &raw) {
+                Some(voice) => (voice.text.clone(), Some(voice)),
+                None => {
+                    tracing::warn!(target: "pop_harness::voice", "voice_fallback");
+                    let fallback = VoiceReply::fallback(&request.language, raw);
+                    (fallback.text.clone(), Some(fallback))
+                }
+            },
+        };
         Ok(SiteReply {
             text,
             input_tokens: u32::try_from(reply.usage.input).unwrap_or(u32::MAX),
             output_tokens: u32::try_from(reply.usage.output).unwrap_or(u32::MAX),
+            voice,
         })
+    }
+}
+
+fn voice_block(mut block: String, voice: Option<&VoiceRequest>) -> String {
+    if let Some(voice) = voice {
+        block.push('\n');
+        block.push_str(&voice_instruction(&voice.language));
+    }
+    block
+}
+
+fn voice_instruction(language: &str) -> String {
+    format!(
+        "voice mode: answer with a single JSON object and nothing else. Use this shape: \
+{{\"speech\":\"the exact text to speak\",\"delivery\":{{\"rate\":1.0,\"pauses\":[{{\"after\":\"a sentence from speech\",\"ms\":200}}]}}}}. \
+`speech` is the reply the visitor reads and hears, spoken in {language}. \
+`rate` stays between 0.8 and 1.2. Use at most three pauses, and each `after` must be a substring of `speech`."
+    )
+}
+
+struct MutedObserver<'a> {
+    inner: &'a mut dyn TurnObserver,
+    mute: bool,
+}
+
+impl TurnObserver for MutedObserver<'_> {
+    fn event(&mut self, event: TurnEvent) {
+        if self.mute && matches!(event, TurnEvent::Text(_)) {
+            return;
+        }
+        self.inner.event(event);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn voice_block_is_unchanged_when_voice_is_off() {
+        let block = "<turn_context>\nchannel: site\n</turn_context>".to_owned();
+        assert_eq!(voice_block(block.clone(), None), block);
+    }
+
+    #[test]
+    fn voice_block_appends_the_envelope_after_the_volatile_block() {
+        let voice = VoiceRequest {
+            language: "pt-BR".to_owned(),
+        };
+        let block = voice_block(
+            "<turn_context>\nchannel: site\n</turn_context>".to_owned(),
+            Some(&voice),
+        );
+        assert!(block.starts_with("<turn_context>\nchannel: site\n</turn_context>\n"));
+        assert!(block.contains("voice mode"));
+        assert!(block.contains("pt-BR"));
     }
 }

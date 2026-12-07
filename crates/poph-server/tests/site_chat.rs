@@ -219,6 +219,27 @@ impl Server {
         read(response, status).await
     }
 
+    async fn send_voice(
+        &self,
+        account: &Account,
+        conversation: &str,
+        key: &str,
+        text: &str,
+        voice: &str,
+    ) -> Response {
+        self.client
+            .post(format!(
+                "{}/admin/v1/orgs/{}/site-conversations/{conversation}/messages",
+                self.url, account.org
+            ))
+            .bearer_auth(&account.token)
+            .header("X-Poph-Voice", voice)
+            .json(&json!({"idempotency_key": key, "text": text}))
+            .send()
+            .await
+            .expect("voice request")
+    }
+
     async fn stream(&self, account: &Account, conversation: &str, after: i64) -> Response {
         let response = self
             .client
@@ -294,6 +315,18 @@ fn prompt_text(request: &Request) -> String {
             _ => None,
         })
         .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn system_text(request: &Request) -> String {
+    request
+        .messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::System(text) => Some(text.as_str()),
+            _ => None,
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -718,6 +751,7 @@ async fn restart_marks_interrupted_turns_failed_and_processes_queued_turns() {
                 conversation,
                 "first".to_owned(),
                 "Message before the interruption".to_owned(),
+                None,
             )
             .expect("accepted turn")
         else {
@@ -1243,4 +1277,172 @@ response_fields = {{ status = "/lead/status" }}
         );
     }
     stub_task.abort();
+}
+
+#[tokio::test]
+async fn voice_mode_returns_speech_and_suppresses_text_deltas() {
+    let fixture = Fixture::new();
+    let speech = "Bom dia! Entregamos sim, aos sábados.";
+    let fake = Arc::new(FakeProvider::with_scripts(vec![
+        answer(
+            r#"{"speech":"Bom dia! Entregamos sim, aos sábados.","delivery":{"rate":0.85,"pauses":[{"after":"Bom dia!","ms":200},{"after":"missing text","ms":100},{"after":"Entregamos sim,","ms":9000}]}}"#,
+        ),
+        answer("Resposta simples."),
+        answer("Plain answer."),
+    ]));
+    let account = &fixture.account;
+    let server = fixture.start(fake.clone()).await;
+    let data = server
+        .create(account, account.agent, "voice visitor", StatusCode::CREATED)
+        .await;
+    let id = data["conversation_id"].as_str().expect("conversation");
+    let path = format!("/site-conversations/{id}");
+
+    let stream = server.stream(account, id, 0).await;
+    let accepted = read(
+        server
+            .send_voice(account, id, "voice-key", "Entregam aos sábados?", "pt-BR")
+            .await,
+        StatusCode::ACCEPTED,
+    )
+    .await;
+    let events = wait_for_event(stream, "turn_end").await;
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| event["type"].as_str().expect("type"))
+            .collect::<Vec<_>>(),
+        ["message", "turn_start", "message", "turn_end"]
+    );
+    assert_eq!(events[2]["role"], "assistant");
+    assert_eq!(events[2]["text"], speech);
+
+    let turn = read(
+        server
+            .request(
+                account,
+                Method::GET,
+                &format!(
+                    "{path}/turns/{}",
+                    accepted["turn_id"].as_str().expect("turn")
+                ),
+                None,
+            )
+            .await,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(turn["status"], "succeeded");
+    assert_eq!(turn["voice"]["text"], speech);
+    assert_eq!(turn["voice"]["instructions"]["language"], "pt-BR");
+    assert_eq!(turn["voice"]["instructions"]["rate"], 0.85);
+    assert_eq!(
+        turn["voice"]["instructions"]["pauses"],
+        json!([{"after": "Bom dia!", "ms": 200}])
+    );
+
+    let history = read(
+        server
+            .request(account, Method::GET, &format!("{path}/messages"), None)
+            .await,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(history["messages"][0]["role"], "assistant");
+    assert_eq!(history["messages"][0]["text"], speech);
+
+    let replay = read(
+        server
+            .send_voice(account, id, "voice-key", "Entregam aos sábados?", "pt-BR")
+            .await,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(accepted, replay);
+
+    let invalid = read(
+        server
+            .send_voice(account, id, "invalid", "Any text", "pt BR")
+            .await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+    assert_eq!(invalid["code"], "validation_error");
+    assert_eq!(invalid["details"]["field"], "X-Poph-Voice");
+
+    let stream = server
+        .stream(
+            account,
+            id,
+            events.last().expect("seq")["seq"].as_i64().expect("seq"),
+        )
+        .await;
+    let fallback = read(
+        server
+            .send_voice(account, id, "fallback", "Pode repetir?", "pt-BR")
+            .await,
+        StatusCode::ACCEPTED,
+    )
+    .await;
+    let fallback_events = wait_for_event(stream, "turn_end").await;
+    assert!(
+        fallback_events
+            .iter()
+            .all(|event| event["type"] != "text_delta")
+    );
+    let turn = read(
+        server
+            .request(
+                account,
+                Method::GET,
+                &format!(
+                    "{path}/turns/{}",
+                    fallback["turn_id"].as_str().expect("turn")
+                ),
+                None,
+            )
+            .await,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(turn["status"], "succeeded");
+    assert_eq!(turn["voice"]["text"], "Resposta simples.");
+    assert_eq!(turn["voice"]["instructions"]["language"], "pt-BR");
+    assert_eq!(turn["voice"]["instructions"]["rate"], 1.0);
+    assert_eq!(turn["voice"]["instructions"]["pauses"], json!([]));
+
+    let last = fallback_events.last().expect("end")["seq"]
+        .as_i64()
+        .expect("seq");
+    let stream = server.stream(account, id, last).await;
+    let plain = server
+        .send(account, id, "plain", "Plain question", StatusCode::ACCEPTED)
+        .await;
+    let plain_events = wait_for_event(stream, "turn_end").await;
+    assert!(
+        plain_events
+            .iter()
+            .any(|event| event["type"] == "text_delta")
+    );
+    let turn = read(
+        server
+            .request(
+                account,
+                Method::GET,
+                &format!("{path}/turns/{}", plain["turn_id"].as_str().expect("turn")),
+                None,
+            )
+            .await,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(turn["status"], "succeeded");
+    assert!(turn.get("voice").is_none());
+
+    let requests = fake.received();
+    assert_eq!(requests.len(), 3);
+    assert!(system_text(&requests[0]).contains("voice mode"));
+    assert!(system_text(&requests[0]).contains("pt-BR"));
+    assert!(system_text(&requests[1]).contains("voice mode"));
+    assert!(!system_text(&requests[2]).contains("voice mode"));
 }

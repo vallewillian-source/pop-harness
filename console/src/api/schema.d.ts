@@ -9406,7 +9406,9 @@ export interface operations {
     submit: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Poph-Voice"?: string | null;
+            };
             path: {
                 org_id: string;
                 id: string;
