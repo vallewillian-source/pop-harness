@@ -251,6 +251,21 @@ participants and a group has more.
 Every participant change publishes `conversation.updated` with the full participant list. The Console
 shows the internal chat in the same Inbox area, with its own list and thread.
 
+Each item of `GET …/internal-conversations` carries the `last_message`
+(`{id, author_id, author_name, text, created_at}`, `null` when there is no message, `text` normalized to at
+most 160 characters), `unread` and `event_seq`, and each participant carries `display_name`. `unread` counts the
+messages by other actors newer than the actor's read marker — a marker with a null message id means all read, no
+marker means all unread — and `POST …/read` zeroes it. `event_seq` is the org's greatest `org_events.seq` read
+with the list: the Console seeds the badge from `unread` and ignores replayed events with `seq <= event_seq`, so
+the log that the feed replays does not inflate the counter. `GET …/members` answers
+`actors: [{actor_id, display_name}]` next to `actor_ids`, in the same order.
+
+The display name comes from the issuer's `name` claim, remembered per actor in `actor_profiles` by the
+internal-chat and members handlers ([`DATA.md`](DATA.md) §4); without it the Harness falls back to the newest
+`author_name` of the actor and then to the short id. The internal `message.created` payload carries the author
+name and never the message text, so an org token or an admin that reads `org_events` does not read the
+conversation (D-35 in [`DECISIONS.md`](DECISIONS.md)).
+
 ## 9. Web Push
 
 The server sends a Web Push notification for a new message and for a new assignment (VAPID, keys in
