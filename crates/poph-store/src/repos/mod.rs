@@ -66,8 +66,9 @@ pub use executions::{Executions, LIMIT_EXECUTIONS};
 pub use flows::{CAP_FLOWS_BY_AGENT, Flows, REASON_EXCLUSION_FLOW};
 pub use instructions::InstructionsRepo;
 pub use internal_chat::{
-    CHANNEL_INTERNAL, InternalChat, InternalConversation, InternalMessage, InternalParticipant,
-    LIMIT_PARTICIPANT_ID, LIMIT_PARTICIPANTS, NewInternalConversation, ParticipantRemoval,
+    CHANNEL_INTERNAL, InternalChat, InternalConversation, InternalConversationItem,
+    InternalLastMessage, InternalMessage, InternalParticipant, LIMIT_PARTICIPANT_ID,
+    LIMIT_PARTICIPANTS, NewInternalConversation, ParticipantRemoval,
 };
 pub use knowledge::Knowledge;
 pub use library::{LIMIT_DESCRIPTION_FILE, LIMIT_NAME_FILE, Library};

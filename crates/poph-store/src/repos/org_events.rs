@@ -115,6 +115,15 @@ impl OrgEvents<'_> {
     }
 }
 
+pub(crate) fn max_seq_in(conn: &rusqlite::Connection, org: &str) -> TransitionOutcome<u64> {
+    let seq: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(seq), 0) FROM org_events WHERE org_id = ?1",
+        rusqlite::params![org],
+        |row| row.get(0),
+    )?;
+    Ok(u64::try_from(seq).unwrap_or(0))
+}
+
 pub(crate) fn event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrgEvent> {
     Ok(OrgEvent {
         seq: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),

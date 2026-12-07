@@ -16,8 +16,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use poph_store::{
-    InternalConversation, InternalMessage, LIMIT_PARTICIPANT_ID, LIMIT_PARTICIPANTS,
-    NewInternalConversation, ParticipantRemoval,
+    InternalConversation, InternalConversationItem, InternalLastMessage, InternalMessage,
+    LIMIT_PARTICIPANT_ID, LIMIT_PARTICIPANTS, NewInternalConversation, ParticipantRemoval,
 };
 use poph_types::{ConversationId, MessageId, OrgId};
 use serde::Deserialize;
@@ -223,6 +223,28 @@ fn conversation_json(conversation: &InternalConversation) -> Value {
     })
 }
 
+fn last_message_json(message: &InternalLastMessage) -> Value {
+    json!({
+        "id": message.id.to_string(),
+        "author_id": message.author_id,
+        "author_name": message.author_name,
+        "text": super::conversations::preview_text(&message.text),
+        "created_at": message.created_at,
+    })
+}
+
+fn conversation_item_json(item: &InternalConversationItem) -> Value {
+    let mut value = conversation_json(&item.conversation);
+    value["last_message"] = item
+        .last_message
+        .as_ref()
+        .map(last_message_json)
+        .unwrap_or(Value::Null);
+    value["unread"] = json!(item.unread);
+    value["event_seq"] = json!(item.event_seq);
+    value
+}
+
 fn message_json(message: &InternalMessage) -> Value {
     json!({
         "id": message.id.to_string(),
@@ -285,7 +307,7 @@ pub async fn list(
         .list_for(org, &ident.actor_id(), page)?;
     let items: Vec<Value> = conversations
         .iter()
-        .map(conversation_json)
+        .map(conversation_item_json)
         .collect::<Vec<_>>();
     let next = next_cursor(&items, page.limit, |value| {
         value["id"].as_str().unwrap_or_default().to_owned()

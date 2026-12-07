@@ -258,6 +258,25 @@ fn participant_ids(json: &Value) -> Vec<String> {
         .collect()
 }
 
+fn item_of<'a>(json: &'a Value, conversation: &str) -> &'a Value {
+    json["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|item| item["id"] == conversation)
+        .expect("conversation in the list")
+}
+
+fn latest_event_seq(c: &Scenario, org: OrgId) -> u64 {
+    c.store
+        .org_events()
+        .list_since(org, None, poph_store::LIMIT_EVENTS as u32)
+        .expect("reads the events")
+        .last()
+        .map(|event| event.seq)
+        .expect("the org has at least one event")
+}
+
 #[tokio::test]
 async fn create_and_list_only_the_conversations_of_the_actor() {
     let c = Scenario::new("create");
@@ -1284,6 +1303,401 @@ async fn reserved_agent_and_internal_conversations_stay_out_of_the_normal_listin
         .orgs()
         .delete(empty.id)
         .expect("the reserved agent does not block deleting the org");
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn list_carries_the_last_message_preview_and_null_without_messages() {
+    let c = Scenario::new("last-message");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let bob = c.signer.token("bob", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"title": "Shift", "participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let empty = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(empty.status, reqwest::StatusCode::CREATED, "{}", empty.text);
+    let empty_conversation = empty.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let filler = "x".repeat(200);
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": format!("**Release** notes: [board](https://example.test) {filler}")})),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+
+    let listed = request(&base, Method::GET, &conversations_path(org.id), &bob, None).await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    assert_eq!(listed.json["items"].as_array().expect("items").len(), 2);
+
+    let with_messages = item_of(&listed.json, &conversation);
+    let last_message = &with_messages["last_message"];
+    assert_eq!(last_message["id"], sent.json["id"]);
+    assert_eq!(last_message["author_id"], "user:alice");
+    assert_eq!(last_message["author_name"], "alice");
+    assert_eq!(last_message["created_at"], sent.json["created_at"]);
+    let expected = format!("Release notes: board {}", "x".repeat(139));
+    assert_eq!(last_message["text"], expected);
+    assert_eq!(
+        last_message["text"].as_str().expect("text").chars().count(),
+        160
+    );
+
+    let without_messages = item_of(&listed.json, &empty_conversation);
+    assert_eq!(without_messages["last_message"], Value::Null);
+    assert_eq!(without_messages["last_message_at"], Value::Null);
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn list_unread_counts_other_actors_after_the_read_marker() {
+    let c = Scenario::new("unread");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let bob = c.signer.token("bob", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let first = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "first"})),
+    )
+    .await;
+    assert_eq!(first.status, reqwest::StatusCode::CREATED, "{}", first.text);
+
+    let listed = request(&base, Method::GET, &conversations_path(org.id), &bob, None).await;
+    let item = item_of(&listed.json, &conversation);
+    assert_eq!(
+        item["unread"], 1,
+        "no read row means every message is unread"
+    );
+    assert_eq!(item["last_message"]["text"], "first");
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        item_of(&listed.json, &conversation)["unread"],
+        0,
+        "the actor does not count the own message"
+    );
+
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let second = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &bob,
+        Some(json!({"text": "second"})),
+    )
+    .await;
+    assert_eq!(
+        second.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        second.text
+    );
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    let item = item_of(&listed.json, &conversation);
+    assert_eq!(item["unread"], 1);
+    assert_eq!(item["last_message"]["text"], "second");
+
+    let listed = request(&base, Method::GET, &conversations_path(org.id), &bob, None).await;
+    assert_eq!(
+        item_of(&listed.json, &conversation)["unread"],
+        1,
+        "the first message is still unread and the own message never counts"
+    );
+
+    let marked = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "read"),
+        &bob,
+        Some(json!({"last_read_message_id": first.json["id"]})),
+    )
+    .await;
+    assert_eq!(marked.status, reqwest::StatusCode::OK, "{}", marked.text);
+    let listed = request(&base, Method::GET, &conversations_path(org.id), &bob, None).await;
+    let item = item_of(&listed.json, &conversation);
+    assert_eq!(item["unread"], 0);
+    assert_eq!(item["last_message"]["text"], "second");
+
+    let marked = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "read"),
+        &alice,
+        Some(json!({"last_read_message_id": second.json["id"]})),
+    )
+    .await;
+    assert_eq!(marked.status, reqwest::StatusCode::OK, "{}", marked.text);
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(item_of(&listed.json, &conversation)["unread"], 0);
+
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let third = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &bob,
+        Some(json!({"text": "third"})),
+    )
+    .await;
+    assert_eq!(third.status, reqwest::StatusCode::CREATED, "{}", third.text);
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(item_of(&listed.json, &conversation)["unread"], 1);
+    let listed = request(&base, Method::GET, &conversations_path(org.id), &bob, None).await;
+    let item = item_of(&listed.json, &conversation);
+    assert_eq!(
+        item["unread"], 0,
+        "the own messages after the marker never count"
+    );
+    assert_eq!(item["last_message"]["text"], "third");
+
+    let whole = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "read"),
+        &bob,
+        None,
+    )
+    .await;
+    assert_eq!(whole.status, reqwest::StatusCode::OK, "{}", whole.text);
+    assert_eq!(whole.json["last_read_message_id"], Value::Null);
+    let listed = request(&base, Method::GET, &conversations_path(org.id), &bob, None).await;
+    assert_eq!(item_of(&listed.json, &conversation)["unread"], 0);
+    assert_eq!(
+        c.text(
+            "SELECT last_read_message_id FROM conversation_reads
+              WHERE conversation_id = ?1 AND actor_id = 'user:bob'",
+            &conversation
+        ),
+        None,
+        "a null marker means the whole conversation is read"
+    );
+
+    let whole = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "read"),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(whole.status, reqwest::StatusCode::OK, "{}", whole.text);
+    assert_eq!(whole.json["last_read_message_id"], Value::Null);
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(item_of(&listed.json, &conversation)["unread"], 0);
+    assert_eq!(
+        c.text(
+            "SELECT last_read_message_id FROM conversation_reads
+              WHERE conversation_id = ?1 AND actor_id = 'user:alice'",
+            &conversation
+        ),
+        None,
+        "a null marker means the whole conversation is read"
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn list_event_seq_is_the_latest_org_event() {
+    let c = Scenario::new("event-seq");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let other = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:carol"]})),
+    )
+    .await;
+    assert_eq!(other.status, reqwest::StatusCode::CREATED, "{}", other.text);
+    let other_conversation = other.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let after_create = latest_event_seq(&c, org.id);
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    assert_eq!(
+        item_of(&listed.json, &conversation)["event_seq"],
+        after_create
+    );
+    assert_eq!(
+        item_of(&listed.json, &other_conversation)["event_seq"],
+        after_create
+    );
+
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "baseline"})),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    let after_message = latest_event_seq(&c, org.id);
+    assert!(after_message > after_create);
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        item_of(&listed.json, &conversation)["event_seq"],
+        after_message
+    );
+
+    let marked = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "read"),
+        &alice,
+        Some(json!({"last_read_message_id": sent.json["id"]})),
+    )
+    .await;
+    assert_eq!(marked.status, reqwest::StatusCode::OK, "{}", marked.text);
+    let after_read = latest_event_seq(&c, org.id);
+    assert!(after_read > after_message);
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        item_of(&listed.json, &conversation)["event_seq"],
+        after_read
+    );
 
     let _ = disable.send(());
 }
