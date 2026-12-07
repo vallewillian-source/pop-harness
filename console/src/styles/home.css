@@ -35,7 +35,7 @@
 
 .poph-hm__support {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 16px;
     min-width: 0;
@@ -49,11 +49,34 @@
 }
 
 .poph-hm__date {
+    display: inline-flex;
     flex: none;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--poph-line);
+    border-radius: var(--poph-radius-control);
+    background: var(--poph-surface);
     color: var(--poph-text-muted);
     font-size: 12px;
     line-height: 16px;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
+}
+
+.poph-hm__date svg {
+    flex: none;
+    color: var(--poph-text-muted);
+}
+
+.poph-hm__date-weekday {
+    color: var(--poph-text-secondary);
+    font-weight: var(--poph-weight-medium);
+}
+
+.poph-hm__date-sep {
+    color: var(--poph-line-reader);
 }
 
 .poph-hm__content,
@@ -1086,15 +1109,6 @@ a.poph-hm-metric--attention:hover {
     font-size: 15px;
     font-weight: var(--poph-weight-semibold);
     line-height: 20px;
-    white-space: nowrap;
-}
-
-.poph-hm-activity__label {
-    flex: none;
-    color: var(--poph-text-muted);
-    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
-    font-size: 11px;
-    line-height: 14px;
     white-space: nowrap;
 }
 

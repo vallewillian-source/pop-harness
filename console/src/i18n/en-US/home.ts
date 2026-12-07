@@ -85,8 +85,6 @@ export const home = {
     channelElement: "Element",
     channelUnknown: "Channel",
     activityTitle: "Recent activity",
-    activityToday: "Today",
-    activityRecent: "Recent",
     activityTestTitle: "Test on {date}",
     activityTestBodyMany: "{agent} · {count} messages",
     activityTestBodyOne: "{agent} · 1 message",

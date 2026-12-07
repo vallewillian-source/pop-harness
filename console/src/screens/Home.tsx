@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { IconArrowRight, SofaCountChip, SofaErrorState } from "@sofacoding/sofa-ui";
+import { IconArrowRight, IconCalendar, SofaCountChip, SofaErrorState } from "@sofacoding/sofa-ui";
 import { useI18n } from "../i18n";
 import type { TranslationKey } from "../i18n/catalog";
 import type { TranslationParams } from "../i18n/types";
@@ -23,11 +23,11 @@ import { NextSteps, type HomeStep } from "../components/home/NextSteps";
 import { AssistantCard } from "../components/home/AssistantCard";
 import { assistantHealth, type AssistantHealth } from "../components/home/assistantHealth";
 import { AssistantAddCard, AssistantEmpty } from "../components/home/AssistantEmpty";
-import { ActivityPanel, type HomeStage } from "../components/home/ActivityPanel";
+import { ActivityPanel } from "../components/home/ActivityPanel";
 import { QuickHelp } from "../components/home/QuickHelp";
 import { TipCard } from "../components/home/TipCard";
 import { HomeSkeleton } from "../components/home/HomeSkeleton";
-import { pageDate, shortAgo } from "../components/home/homeTime";
+import { pageDateParts, shortAgo } from "../components/home/homeTime";
 import "../styles/home.css";
 
 type Translate = (key: TranslationKey, params?: TranslationParams) => string;
@@ -220,14 +220,13 @@ export function Home() {
         [data],
     );
     const base = `/orgs/${encodeURIComponent(orgId)}`;
-    const date = pageDate(new Date());
+    const date = pageDateParts(new Date());
     const { dismissed, dismiss } = useHeroDismissed(orgId);
 
     const empty = data === null || data.agents.length === 0;
     const success = !empty && readiness.pending.length === 0;
     const heroVisible = !(success && dismissed);
     const tone: HeroTone = success ? "success" : empty ? "empty" : "attention";
-    const stage: HomeStage = empty ? 1 : success ? (dismissed ? 4 : 3) : 2;
 
     const channelNames = data === null ? [] : activeChannelNames(data, translate);
     const channelsFact =
@@ -308,7 +307,12 @@ export function Home() {
                 <h1 className="poph-hm__title">{translate("home.pageTitle")}</h1>
                 <div className="poph-hm__support">
                     <p className="poph-hm__description">{translate("home.pageDescription")}</p>
-                    <span className="poph-hm__date">{date}</span>
+                    <span className="poph-hm__date">
+                        <IconCalendar size={13} aria-hidden="true" />
+                        <span className="poph-hm__date-weekday">{date.weekday}</span>
+                        <span className="poph-hm__date-sep" aria-hidden="true">·</span>
+                        <span className="poph-hm__date-day">{date.day}</span>
+                    </span>
                 </div>
             </header>
 
@@ -397,7 +401,7 @@ export function Home() {
                                 </div>
                             )}
                         </section>
-                        <ActivityPanel orgId={orgId} activities={activities} stage={stage} />
+                        <ActivityPanel orgId={orgId} activities={activities} />
                         <QuickHelp orgId={orgId} live={success} />
                         <TipCard orgId={orgId} />
                     </div>
