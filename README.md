@@ -330,6 +330,7 @@ cases, `--offline` (they operate directly on the database). `poph <command> --he
 |---|---|
 | `doctor`, `migrate`, `model install` | environment, databases and embedding model |
 | `org`, `token` | orgs and admin tokens (`token global` creates the global one) |
+| `actor-profile import --file <members.json>` | one-time backfill of colleague display names from a members JSON exported by the identity service |
 | `agent`, `instructions` | agents and instructions |
 | `department`, `category`, `product` | departments, categories and catalog |
 | `kb`, `rag`, `file` | knowledge base, search index and the agent's file library |
@@ -342,6 +343,17 @@ cases, `--offline` (they operate directly on the database). `poph <command> --he
 | `jev eval` | measure a Jev gate against a labeled set |
 | `openapi` | print the OpenAPI document |
 | `serve` | start the server, the API and the Console |
+
+`poph actor-profile import` is the one-time backfill of colleague names: it reads a JSON file in the shape of
+the members response of the external identity (`{"members":[{"user_id","email","display_name","roles"}]}`), maps each member
+to `actor_id = "user:" + user_id` and records the display name in `actor_profiles` for one org, so a colleague
+who has not logged in since the name claim shipped still shows a name. Blank display names are skipped, a name
+is written only when it differs from the stored one, and a second run reports everything unchanged.
+
+```bash
+poph --org clinica-exemplo actor-profile import --file members.json --dry-run   # reports, writes nothing
+poph --org clinica-exemplo actor-profile import --file members.json
+```
 
 ## Flows and Cases
 

@@ -1,3 +1,4 @@
+mod actor_profile;
 mod agent;
 mod assembly;
 mod backup;
@@ -95,6 +96,11 @@ enum Command {
         about = "Manages orgs (tenants): create, list, show, update and delete"
     )]
     Org(org::OrgAction),
+    #[command(
+        subcommand,
+        about = "Imports colleague display names into the actor profiles of an org (one-time backfill)"
+    )]
+    ActorProfile(actor_profile::ActorProfileAction),
     #[command(
         subcommand,
         about = "Manages the administration tokens of an org (`--org`)"
@@ -204,6 +210,9 @@ fn main() -> ExitCode {
             agent::run_instructions(cli.config, &environment, cli.org.as_deref(), action)
         }
         Command::Org(action) => org::run(cli.config, &environment, cli.offline, action),
+        Command::ActorProfile(action) => {
+            actor_profile::run(cli.config, &environment, cli.org.as_deref(), action)
+        }
         Command::Token(action) => token::run(
             cli.config,
             &environment,

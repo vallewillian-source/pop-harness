@@ -38,6 +38,15 @@ Helpers: the fixed UUID v4 is rejected by the CLI with a reason because it is no
 - `category_only_goes_with_force_and_department_goes_directly`: the refusal does not delete the category; a department leaves directly.
 - `data_from_one_org_does_not_show_in_another`: besides agents, the deletion would take categories, departments and tokens along; one organization does not see or revoke the other's data.
 
+## `cli_actor_profile.rs`
+
+End to end for `poph actor-profile import` (ICL-08): the one-time backfill of colleague names. A real process and a real database in a temporary directory. The file is in the members response shape of the identity service (`{"members":[{"user_id","display_name",…}]}`); each member becomes `actor_id = "user:" + user_id`, blank display names are skipped, and a name is written only when it differs from the stored one.
+
+- `import_creates_names_and_second_run_is_idempotent`: the first run reports `created: 2` and `skipped: 1`; a second run with the same file reports every name `unchanged`; a renamed member is reported `updated` and the stored name changes.
+- `dry_run_writes_nothing_and_reports_what_would_change`: the dry run reports the names it would create and leaves the table empty; after the real run, a dry run reports everything unchanged and no change.
+- `bad_json_missing_file_and_unknown_org_fail_with_code_one`: broken JSON, a document without `members`, a missing file, an unknown org slug and a missing `--org` each exit 1 with an actionable message.
+- `help_lists_the_subcommand_and_its_flags`.
+
 ## `cli_agent.rs`
 
 End to end for `poph agent` and `poph instructions`: a real process, a real database in a temporary directory, a controlled environment. The organization is seeded by the store (the `poph org` command is HR-08 and does not exist in this crate yet). The secrets used here are sentinels, and the tests check that they do not appear in the output.
