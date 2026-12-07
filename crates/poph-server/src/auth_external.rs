@@ -60,6 +60,8 @@ pub struct ExternalClaims {
     #[serde(default)]
     pub scope: Vec<String>,
     #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
     pub sid: Option<String>,
     #[serde(default)]
     pub amr: Vec<String>,
@@ -525,6 +527,36 @@ mod tests {
         assert_eq!(verified.amr, vec!["pwd".to_owned(), "mfa".to_owned()]);
         assert_eq!(verified.jti.as_deref(), Some("jti_01"));
         assert_eq!(provider.calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn accepts_a_token_without_the_name_claim() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &public)])));
+        let verifier = verifier(&provider);
+
+        let verified = verifier
+            .verify(&sign("key-1", &key, &claims()))
+            .await
+            .unwrap();
+
+        assert_eq!(verified.name, None);
+    }
+
+    #[tokio::test]
+    async fn reads_the_name_claim_when_present() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &public)])));
+        let verifier = verifier(&provider);
+        let mut claims = claims();
+        claims["name"] = json!("Ana Souza");
+
+        let verified = verifier
+            .verify(&sign("key-1", &key, &claims))
+            .await
+            .unwrap();
+
+        assert_eq!(verified.name.as_deref(), Some("Ana Souza"));
     }
 
     #[tokio::test]

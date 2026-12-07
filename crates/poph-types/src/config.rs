@@ -306,6 +306,7 @@ pub struct ExternalAuthConfig {
     pub org_claim: String,
     pub roles_claim: String,
     pub scope_claim: String,
+    pub name_claim: String,
     pub platform_scopes: BTreeSet<String>,
     pub clock_skew_seconds: u64,
     pub levels: BTreeMap<String, AuthLevel>,
@@ -321,6 +322,7 @@ impl Default for ExternalAuthConfig {
             org_claim: "org_id".to_owned(),
             roles_claim: "roles".to_owned(),
             scope_claim: "scope".to_owned(),
+            name_claim: "name".to_owned(),
             platform_scopes: BTreeSet::new(),
             clock_skew_seconds: 60,
             levels: BTreeMap::new(),
@@ -1227,6 +1229,12 @@ fn validate_auth(auth: &AuthConfig, admin: &AdminConfig) -> DomainResult<()> {
                 "claim name may contain only letters, digits, `.`, `_` or `-`",
             ));
         }
+    }
+    if !external.name_claim.is_empty() && !valid_claim_name(&external.name_claim) {
+        return Err(invalid(
+            "auth.external.name_claim",
+            "claim name may contain only letters, digits, `.`, `_` or `-`",
+        ));
     }
     if external
         .platform_scopes
@@ -2293,6 +2301,7 @@ mod tests {
     fn auth_defaults_to_token_mode() {
         let cfg = HarnessConfig::default();
         assert_eq!(cfg.auth.mode, AuthMode::Token);
+        assert_eq!(cfg.auth.external.name_claim, "name");
         assert!(cfg.auth.is_default());
         assert_eq!(cfg.validate(), Ok(()));
         let json = serde_json::to_string(&cfg).expect("serialize");
@@ -2348,6 +2357,7 @@ mod tests {
                         "org_claim": "org_id",
                         "roles_claim": "roles",
                         "scope_claim": "scope",
+                        "name_claim": "display_name",
                         "platform_scopes": ["poph:platform"],
                         "clock_skew_seconds": 30,
                         "levels": {
@@ -2376,6 +2386,7 @@ mod tests {
         assert_eq!(cfg.auth.external.org_claim, "org_id");
         assert_eq!(cfg.auth.external.roles_claim, "roles");
         assert_eq!(cfg.auth.external.scope_claim, "scope");
+        assert_eq!(cfg.auth.external.name_claim, "display_name");
         assert_eq!(
             cfg.auth.external.platform_scopes,
             ["poph:platform".to_owned()].into_iter().collect()
@@ -2410,6 +2421,17 @@ mod tests {
         let mut cfg = external_config();
         cfg.auth.external.org_claim = String::new();
         assert_auth_field(cfg, "auth.external.org_claim");
+    }
+
+    #[test]
+    fn auth_external_name_claim_is_optional_and_rejects_an_invalid_name() {
+        let mut cfg = external_config();
+        cfg.auth.external.name_claim = String::new();
+        assert_eq!(cfg.validate(), Ok(()));
+
+        let mut cfg = external_config();
+        cfg.auth.external.name_claim = "name claim".to_owned();
+        assert_auth_field(cfg, "auth.external.name_claim");
     }
 
     fn assert_auth_field(cfg: HarnessConfig, field: &str) {

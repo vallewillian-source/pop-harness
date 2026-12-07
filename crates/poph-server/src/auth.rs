@@ -21,6 +21,7 @@ pub enum Identity {
     External {
         issuer: String,
         subject: String,
+        name: Option<String>,
         org: Option<OrgId>,
         roles: Vec<String>,
         sid: Option<String>,
@@ -227,9 +228,15 @@ async fn authenticate_external(value: &str, state: &ServerState) -> Result<Ident
         .scope
         .iter()
         .any(|scope| platform_scopes.contains(scope));
+    let name = if state.config.auth.external.name_claim.is_empty() {
+        None
+    } else {
+        claims.name
+    };
     Ok(Identity::External {
         issuer: claims.iss,
         subject: claims.sub,
+        name,
         org,
         roles: claims.roles,
         sid: claims.sid,
