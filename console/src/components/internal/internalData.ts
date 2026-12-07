@@ -4,7 +4,9 @@ import {
 } from "../../api/events";
 import type {
     InternalConversation,
+    InternalMemberGroup,
     InternalMessage,
+    InternalParticipant,
 } from "../../api/internalChat";
 
 export const SHORT_ACTOR_CHARS = 8;
@@ -15,6 +17,7 @@ export type InternalPreview = {
     author: string | null;
     authorName?: string | null;
     text: string | null;
+    createdAt?: number;
 };
 
 export type InternalSystemEvent = {
@@ -44,6 +47,55 @@ export function shortActorId(actorId: string): string {
 export function actorLabel(actorId: string, names: InternalNames): string {
     const known = names[actorId]?.trim() ?? "";
     return known === "" ? shortActorId(actorId) : known;
+}
+
+export function actorIdForUserId(userId: string): string {
+    const trimmed = userId.trim();
+    if (trimmed === "") return "";
+    return trimmed.startsWith("user:") ? trimmed : `user:${trimmed}`;
+}
+
+export function participantLabel(
+    participant: InternalParticipant,
+    names: InternalNames,
+): string {
+    const own = participant.display_name?.trim() ?? "";
+    return own === "" ? actorLabel(participant.actor_id, names) : own;
+}
+
+function storeName(names: InternalNames, actorId: string, value: string | null | undefined): void {
+    const id = actorId.trim();
+    const name = value?.trim() ?? "";
+    if (id === "" || name === "") return;
+    names[id] = name;
+}
+
+export function namesFromMembers(groups: readonly InternalMemberGroup[]): InternalNames {
+    const names: InternalNames = {};
+    for (const group of groups) {
+        for (const actor of group.actors ?? []) {
+            storeName(names, actor.actor_id, actor.display_name);
+        }
+    }
+    return names;
+}
+
+export function namesFromConversations(
+    conversations: readonly InternalConversation[],
+): InternalNames {
+    const names: InternalNames = {};
+    for (const conversation of conversations) {
+        for (const participant of conversation.participants) {
+            storeName(names, participant.actor_id, participant.display_name);
+        }
+    }
+    for (const conversation of conversations) {
+        const last = conversation.last_message;
+        if (last === undefined || last === null) continue;
+        if (names[last.author_id] !== undefined) continue;
+        storeName(names, last.author_id, last.author_name);
+    }
+    return names;
 }
 
 export function isGroup(conversation: InternalConversation): boolean {
@@ -133,7 +185,12 @@ export function previewFromMessages(
 ): InternalPreview | null {
     const last = messages[messages.length - 1];
     if (last === undefined) return null;
-    return { author: last.author_id, text: last.text };
+    return {
+        author: last.author_id,
+        authorName: last.author_name,
+        text: last.text,
+        createdAt: last.created_at,
+    };
 }
 
 export function previewsFromConversations(
@@ -147,9 +204,39 @@ export function previewsFromConversations(
             author: last.author_id,
             authorName: last.author_name,
             text: last.text,
+            createdAt: last.created_at,
         };
     }
     return previews;
+}
+
+export function mergePreviews(
+    list: Record<string, InternalPreview>,
+    thread: Record<string, InternalPreview>,
+): Record<string, InternalPreview> {
+    const merged = { ...list };
+    for (const [id, preview] of Object.entries(thread)) {
+        const known = merged[id];
+        if (known === undefined || (preview.createdAt ?? 0) >= (known.createdAt ?? 0)) {
+            merged[id] = preview;
+        }
+    }
+    return merged;
+}
+
+export function unreadFromList(
+    conversations: readonly InternalConversation[],
+    openId: string | null,
+): Record<string, number> {
+    const unread: Record<string, number> = {};
+    for (const conversation of conversations) {
+        const count = conversation.unread;
+        if (typeof count !== "number" || !Number.isFinite(count)) continue;
+        const total = Math.max(0, Math.trunc(count));
+        if (total === 0 || conversation.id === openId) continue;
+        unread[conversation.id] = total;
+    }
+    return unread;
 }
 
 export function isInternalEvent(event: OrgEvent): boolean {

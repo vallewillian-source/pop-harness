@@ -16,6 +16,7 @@ import {
     actorLabel,
     conversationTitle,
     isGroup,
+    participantLabel,
     type InternalNames,
 } from "../internal/internalData";
 
@@ -153,7 +154,7 @@ export function InternalParticipantsDrawer({
 
                     <ul className="poph-internal-participants__list">
                         {conversation.participants.map((participant) => {
-                            const label = actorLabel(participant.actor_id, names);
+                            const label = participantLabel(participant, names);
                             const creator = participant.role === INTERNAL_ROLE_CREATOR;
                             const self = participant.actor_id === selfId;
                             const departmentId = memberDepartments[participant.actor_id];

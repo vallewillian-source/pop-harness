@@ -112,6 +112,31 @@ const THREAD_MESSAGES: InternalMessage[] = [
     },
 ];
 
+const STALE_THREAD: InternalConversation = {
+    ...DIRECT,
+    id: "conv_s",
+    last_message: {
+        id: "msg_list_new",
+        author_id: "user:leo",
+        author_name: "Leo Mendes",
+        text: "Newest from the list",
+        created_at: NOW + 20,
+    },
+};
+
+const STALE_THREAD_MESSAGES: InternalMessage[] = [
+    {
+        id: "msg_thread_old",
+        org_id: "org_1",
+        conversation_id: "conv_s",
+        channel: "internal",
+        author_id: "user:leo",
+        author_name: "Leo Mendes",
+        text: "Older from the thread",
+        created_at: NOW + 5,
+    },
+];
+
 const DEFAULT_PAGE = { items: [DIRECT, GROUP, PREVIEWED], next_cursor: null };
 
 function heldStream(): ReadableStream<Uint8Array> {
@@ -243,6 +268,20 @@ describe("InternalConversationList", () => {
 
         expect(await screen.findByText("From the thread")).toBeInTheDocument();
         await waitFor(() => expect(screen.queryByText("From the list")).toBeNull());
+    });
+
+    it("keeps the newest list preview over a stale thread preview", async () => {
+        const fake = install(
+            { items: [STALE_THREAD], next_cursor: null },
+            { messages: { conv_s: STALE_THREAD_MESSAGES } },
+        );
+        build("/orgs/org_1/inbox/internal/conv_s");
+
+        await waitFor(() => {
+            expect(fake.callsFor("GET", "conv_s/messages")).toHaveLength(1);
+        });
+        expect(within(row("conv_s")).getByText("Newest from the list")).toBeInTheDocument();
+        expect(within(row("conv_s")).queryByText("Older from the thread")).toBeNull();
     });
 
     it("keeps the live pending marker over the list preview", async () => {
