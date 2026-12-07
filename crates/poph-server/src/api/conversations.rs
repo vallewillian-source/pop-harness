@@ -193,7 +193,7 @@ fn strip_line_prefix(line: &str) -> Option<&str> {
     Some(rest)
 }
 
-fn preview_text(text: &str) -> String {
+pub(crate) fn preview_text(text: &str) -> String {
     let plain = strip_links(text);
     let mut lines = Vec::new();
     for line in plain.lines() {

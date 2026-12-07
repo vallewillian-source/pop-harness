@@ -19,7 +19,7 @@ use crate::model::Page;
 use crate::repos::agents::SLUG_RESERVED_AGENT;
 use crate::repos::column_id;
 use crate::repos::org_events::{
-    EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, write as write_org_event,
+    EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, max_seq_in, write as write_org_event,
 };
 
 pub const CHANNEL_INTERNAL: &str = "internal";
@@ -75,6 +75,23 @@ impl InternalConversation {
             .iter()
             .any(|participant| participant.actor_id == actor)
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InternalLastMessage {
+    pub id: MessageId,
+    pub author_id: Option<String>,
+    pub author_name: Option<String>,
+    pub text: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InternalConversationItem {
+    pub conversation: InternalConversation,
+    pub last_message: Option<InternalLastMessage>,
+    pub unread: u64,
+    pub event_seq: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,13 +238,15 @@ impl InternalChat<'_> {
         org: OrgId,
         actor: &str,
         page: Page,
-    ) -> TransitionOutcome<Vec<InternalConversation>> {
+    ) -> TransitionOutcome<Vec<InternalConversationItem>> {
         let text_org = org.to_string();
         let actor = actor.to_owned();
         let after = page.after.map(|id| id.to_string());
         let limit = i64::from(page.limit);
         self.0.read(move |conn| {
-            let mut statement = conn.prepare(&format!(
+            let snapshot = conn.unchecked_transaction().map_err(StoreError::from)?;
+            let event_seq = max_seq_in(&snapshot, &text_org)?;
+            let mut statement = snapshot.prepare(&format!(
                 "SELECT {COLUMNS} FROM conversations
                   WHERE org_id = ?1 AND channel = ?2
                     AND EXISTS (
@@ -246,8 +265,25 @@ impl InternalChat<'_> {
             for row in rows {
                 conversations.push(row?);
             }
-            attach_participants(conn, &mut conversations)?;
-            Ok(conversations)
+            attach_participants(&snapshot, &mut conversations)?;
+            let ids: Vec<String> = conversations
+                .iter()
+                .map(|conversation| conversation.id.to_string())
+                .collect();
+            let last_messages = last_messages_in(&snapshot, &text_org, &ids)?;
+            let unread = unread_counts_in(&snapshot, &text_org, &actor, &ids)?;
+            Ok(conversations
+                .into_iter()
+                .map(|conversation| {
+                    let id = conversation.id.to_string();
+                    InternalConversationItem {
+                        last_message: last_messages.get(&id).cloned(),
+                        unread: unread.get(&id).copied().unwrap_or(0),
+                        event_seq,
+                        conversation,
+                    }
+                })
+                .collect())
         })
     }
 
@@ -631,6 +667,89 @@ fn participants_of_text(
         participants.push(row?);
     }
     Ok(participants)
+}
+
+fn last_messages_in(
+    conn: &Connection,
+    org: &str,
+    ids: &[String],
+) -> TransitionOutcome<HashMap<String, InternalLastMessage>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let list = serde_json::to_string(ids).map_err(|error| {
+        StoreError::Internal(format!("message list does not serialize: {error}"))
+    })?;
+    let mut statement = conn.prepare(
+        "SELECT message.conversation_id, message.id, message.author_id, message.author_name,
+                message.text, message.created_at
+           FROM messages message
+           JOIN (
+                SELECT conversation_id, MAX(id) AS newest
+                  FROM messages
+                 WHERE org_id = ?1
+                   AND conversation_id IN (SELECT value FROM json_each(?2))
+                 GROUP BY conversation_id
+           ) newest_message
+             ON newest_message.conversation_id = message.conversation_id
+            AND newest_message.newest = message.id
+          WHERE message.org_id = ?1",
+    )?;
+    let rows = statement.query_map(params![org, list], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            InternalLastMessage {
+                id: column_id(row, 1)?,
+                author_id: row.get(2)?,
+                author_name: row.get(3)?,
+                text: row.get(4)?,
+                created_at: row.get(5)?,
+            },
+        ))
+    })?;
+    let mut messages = HashMap::new();
+    for row in rows {
+        let (conversation, message) = row?;
+        messages.insert(conversation, message);
+    }
+    Ok(messages)
+}
+
+fn unread_counts_in(
+    conn: &Connection,
+    org: &str,
+    actor: &str,
+    ids: &[String],
+) -> TransitionOutcome<HashMap<String, u64>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let list = serde_json::to_string(ids).map_err(|error| {
+        StoreError::Internal(format!("unread list does not serialize: {error}"))
+    })?;
+    let mut statement = conn.prepare(
+        "SELECT message.conversation_id, COUNT(*)
+           FROM messages message
+          WHERE message.org_id = ?1
+            AND message.conversation_id IN (SELECT value FROM json_each(?2))
+            AND (message.author_id IS NULL OR message.author_id <> ?3)
+            AND message.id > COALESCE((
+                SELECT COALESCE(marker.last_read_message_id, '~')
+                  FROM conversation_reads marker
+                 WHERE marker.conversation_id = message.conversation_id
+                   AND marker.actor_id = ?3
+            ), '')
+          GROUP BY message.conversation_id",
+    )?;
+    let rows = statement.query_map(params![org, list, actor], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    let mut counts = HashMap::new();
+    for row in rows {
+        let (conversation, count) = row?;
+        counts.insert(conversation, u64::try_from(count.max(0)).unwrap_or(0));
+    }
+    Ok(counts)
 }
 
 fn attach_participants(
