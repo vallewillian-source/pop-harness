@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { IconPlus, SofaButton, SofaEmptyState } from "@sofacoding/sofa-ui";
+import { IconPlus } from "@sofacoding/sofa-ui";
 import { IconBotOutline } from "../shell/icons";
 import { useI18n } from "../../i18n";
 
@@ -11,20 +11,21 @@ export function AssistantEmpty({ orgId }: AssistantEmptyProps) {
     const { translate } = useI18n();
     const navigate = useNavigate();
     return (
-        <SofaEmptyState
+        <button
+            type="button"
             className="poph-hm-assistant-slot poph-hm-assistant-empty"
-            icon={<IconBotOutline size={18} />}
-            title={translate("home.emptyAssistantsTitle")}
-            action={
-                <SofaButton
-                    variant="secondary"
-                    className="poph-hm-assistant-slot__action"
-                    onClick={() => navigate(`/orgs/${encodeURIComponent(orgId)}/agents`)}
-                >
-                    {translate("home.emptyAssistantsAction")}
-                </SofaButton>
-            }
-        />
+            onClick={() => navigate(`/orgs/${encodeURIComponent(orgId)}/agents`)}
+        >
+            <span className="poph-hm-assistant-slot__icon">
+                <IconBotOutline size={18} />
+            </span>
+            <span className="poph-hm-assistant-slot__title">
+                {translate("home.emptyAssistantsTitle")}
+            </span>
+            <span className="poph-hm-assistant-slot__action">
+                {translate("home.emptyAssistantsAction")}
+            </span>
+        </button>
     );
 }
 
@@ -32,19 +33,20 @@ export function AssistantAddCard({ orgId }: AssistantEmptyProps) {
     const { translate } = useI18n();
     const navigate = useNavigate();
     return (
-        <SofaEmptyState
+        <button
+            type="button"
             className="poph-hm-assistant-slot poph-hm-assistant-add"
-            icon={<IconPlus size={16} />}
-            title={translate("home.assistantAddTitle")}
-            action={
-                <SofaButton
-                    variant="secondary"
-                    className="poph-hm-assistant-slot__action"
-                    onClick={() => navigate(`/orgs/${encodeURIComponent(orgId)}/agents`)}
-                >
-                    {translate("home.assistantAddAction")}
-                </SofaButton>
-            }
-        />
+            onClick={() => navigate(`/orgs/${encodeURIComponent(orgId)}/agents`)}
+        >
+            <span className="poph-hm-assistant-slot__icon">
+                <IconPlus size={16} />
+            </span>
+            <span className="poph-hm-assistant-slot__title">
+                {translate("home.assistantAddTitle")}
+            </span>
+            <span className="poph-hm-assistant-slot__action">
+                {translate("home.assistantAddAction")}
+            </span>
+        </button>
     );
 }

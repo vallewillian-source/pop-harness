@@ -265,7 +265,7 @@ describe("Home setup stages", () => {
         expect(screen.queryByRole("button", { name: "Close for good" })).toBeNull();
         expect(screen.getByText("0 of 5 completed")).toBeVisible();
         expect(screen.getByText("No assistants yet")).toBeVisible();
-        expect(screen.getByRole("button", { name: "Create first assistant" })).toBeVisible();
+        expect(screen.getByRole("button", { name: /Create first assistant/ })).toBeVisible();
         expect(screen.queryByText("Create the first one to start answering")).toBeNull();
         expect(screen.queryByText("Clinic")).toBeNull();
         expect(screen.getByText("Nothing here yet")).toBeVisible();
@@ -301,7 +301,7 @@ describe("Home setup stages", () => {
         expect(screen.getByText("Recent")).toBeVisible();
         expect(screen.getByRole("button", { name: "Configure" })).toBeVisible();
         expect(screen.getByText("Add assistant")).toBeVisible();
-        expect(screen.getByRole("button", { name: "Create assistant" })).toBeVisible();
+        expect(screen.getByRole("button", { name: /Create assistant/ })).toBeVisible();
 
         await user.click(screen.getByRole("button", { name: "Connect WhatsApp" }));
         expect(await screen.findByText("Channels page")).toBeVisible();
