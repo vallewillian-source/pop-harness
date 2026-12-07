@@ -327,3 +327,27 @@ Consequences:
 
 The accepted limits are the ones of [`INBOX.md`](INBOX.md) §10: no shared event bus between cluster instances,
 a channel send with at-least-once delivery, and Web Push without the customer name or the message text.
+
+### D-35 — Internal conversations: name claim, event text and unread baseline (07/12/2026, maintainer)
+The maintainer decided on 2026-12-07 that the internal conversation list shows the real last message and the
+colleague names without opening a conversation, and that its unread badge matches the server.
+
+- **Name source.** The Harness has no directory. pop-auth emits the `name` claim of the user access token
+  (`v1_auth_users.display_name`); the Harness reads it through `[auth.external].name_claim` (default `name`, empty
+  disables it), remembers the last known name per actor in `actor_profiles` (migration `0033`) and returns it
+  where it returns actor ids: `members.actors[]`, the internal `participants[].display_name` and the
+  `author_name` of new internal messages. The fallback chain is `actor_profiles` → the newest
+  `messages.author_name` of the actor → the short id, and a token without the claim still authenticates.
+- **One-time backfill.** Colleagues who did not authenticate again after the change would keep the short id in
+  the list, so a one-time backfill imports the names pop-auth already knows into `actor_profiles`.
+- **Message text stays out of the event feed.** The `org_events.payload` of an internal `message.created` carries
+  the ids, the author and the participants, never the text; the list computes the preview at request time. An org
+  token or an admin that can read the feed therefore does not read the conversations.
+- **Unread baseline.** Each list item carries `unread` (messages by other actors after the actor's read marker)
+  and `event_seq` (the org's greatest `org_events.seq`, read in the same snapshot as the list). The Console seeds
+  the badge from `unread` and ignores events with `seq <= event_seq`, so the history replayed by the feed no
+  longer inflates the counter; the list refetch on a live event is debounced (500 ms trailing).
+
+The contract is in [`API.md`](API.md) (Authentication and Members and internal chat) and [`INBOX.md`](INBOX.md)
+§8; the schema and migration `0033` are in [`DATA.md`](DATA.md) §4; the Console behaviour is in
+[`CONSOLE.md`](CONSOLE.md).

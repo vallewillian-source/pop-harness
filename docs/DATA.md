@@ -110,7 +110,8 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
   The migrations of the Flows and Cases module are `0012` and `0013`; `0024_english_stored_values` translates the
   stored values; `0026_english_columns` renames, in a database created by an older version, the last Portuguese
   columns to their English names, keeping the rows. `0027_inbox` adds the human-messaging tables and columns, and
-  the files already create the English names; the next free number is `0028`.
+  the files already create the English names; `0033_actor_profiles` adds the actor profiles (§4); the next free
+  number is `0034`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -273,6 +274,26 @@ declining or revoking only deletes it.
 | `department_invites (id, org_id, department_id, actor_id, invited_by, created_at)` | one pending invite of an actor to a department; `invited_by` is the actor that created it; the department foreign key cascades |
 | `ux_department_invites_actor` | unique on `(org_id, department_id, actor_id)`: one pending invite per actor and department |
 | `ix_department_invites_actor` | `(org_id, actor_id)`: serves the list of the current actor |
+
+### Actor profiles (migration `0033`)
+
+`0033_actor_profiles` is additive and keeps the last known display name of each actor per organization. The
+Harness has no directory of its own: the name comes from the `name` claim of the token
+([`API.md`](API.md), Authentication) or from the one-time backfill of D-35.
+
+| Column | What it holds |
+|---|---|
+| `org_id` | organization of the name; foreign key to `orgs`, cascade |
+| `actor_id` | the actor id (`user:<sub>` for an external identity) |
+| `display_name` | the last name read from the token, non-null |
+| `updated_at` | when the name was last written |
+
+The primary key is `(org_id, actor_id)`. The internal-chat and members handlers remember the caller's own name
+from the token with a read-then-conditional-write: a second request with the same name writes nothing, and no
+other route writes a profile. The table feeds `participants[].display_name`, the `actors[].display_name` of
+`GET …/members` and the `author_name` of new internal messages; `last_message.author_name` is the stored author
+name of the message itself, which those writes take from the claim. The fallback chain is `actor_profiles` → the
+newest `messages.author_name` of the actor → the short id. Deleting the organization cascades its profiles.
 
 ### Conversation listing by customer and by activity (RP-02)
 

@@ -50,6 +50,7 @@ jwks_url           = "https://auth.example.com/.well-known/jwks.json"
 org_claim          = "org_id"
 roles_claim        = "roles"
 scope_claim        = "scope"
+name_claim         = "name"   # display name of the person; empty disables it
 platform_scopes    = ["poph:platform"]
 clock_skew_seconds = 60   # 0 to 300
 
@@ -101,6 +102,7 @@ Accepted claims:
 | `iss` | string | issuer URL; must equal `[auth.external].issuer` |
 | `aud` | string or array | must contain `[auth.external].audience` |
 | `sub` | string | the person (`usr_<hex>`) or the service (`client:<client_id>`) |
+| `name` | string, optional | display name of the person, named by `name_claim`; remembered in `actor_profiles` and used in the internal chat |
 | `org_id` | string, optional | active organization; absent on a platform token without an org |
 | `roles` | array | organization roles, mapped to a level by `[auth.external.levels]` |
 | `scope` | array, optional | service scopes; `platform_scopes` grants platform actions |
@@ -109,8 +111,13 @@ Accepted claims:
 | `jti` | string | token id |
 | `iat`, `exp`, `nbf` | seconds | `exp` and `nbf` are checked with the `clock_skew_seconds` tolerance |
 
-The claim names are configurable through `org_claim`, `roles_claim` and `scope_claim`. The token carries no
-display name, organization name or Matrix user id: those come from the database, never from the token.
+The claim names are configurable through `org_claim`, `roles_claim`, `scope_claim` and `name_claim`. The
+organization name and the Matrix user id come from the database, never from the token. The display name comes
+from the claim named by `name_claim`, which defaults to `name`; an empty value disables it, and a token without
+the claim still authenticates. The Harness remembers the name per actor in `actor_profiles`
+([`DATA.md`](DATA.md) §4) and uses it as the `author_name` of new internal messages and in the internal chat.
+When no name is known, it resolves from the stored profile, then from the newest `messages.author_name` of the
+actor, then from the short id.
 
 ### Organizations and levels
 
@@ -822,9 +829,39 @@ drops when the instance that owns it restarts.
 | POST | `…/internal-conversations/{conversation_id}/leave` | any participant leaves |
 | DELETE | `…/internal-conversations/{conversation_id}/participants/{actor_id}` | creator of the group or manager removes; a direct conversation is `409 direct_conversation` |
 
+`GET …/members` answers one item per department with `actor_ids` and the matching
+`actors: [{actor_id, display_name}]` in the same order; `display_name` is `null` while the actor has no profile.
+The list of `GET …/internal-conversations` answers `ListJson<Value>` in id order with cursor, and each item
+carries, besides the conversation fields, `last_message`, `unread`, `event_seq` and `display_name` on every
+participant:
+
+```json
+{
+  "id": "0192…", "org_id": "0192…", "channel": "internal", "title": "Reception", "type": "group",
+  "created_by": "user:0192…",
+  "participants": [{"actor_id": "user:0192…", "role": "creator", "added_at": 1797000000000,
+                    "display_name": "Ana Souza"}],
+  "created_at": 1797000000000, "updated_at": 1797000000000, "last_message_at": 1797000000000,
+  "last_message": {"id": "0192…", "author_id": "user:0192…", "author_name": "Ana Souza",
+                   "text": "Can you take this one?", "created_at": 1797000000000},
+  "unread": 2,
+  "event_seq": 42
+}
+```
+
+- `last_message` is `null` when the conversation has no message. `text` is the same normalized preview of the
+  external list, at most 160 characters; `author_name` is the stored name of the message author.
+- `unread` counts the messages by other actors newer than the caller's read marker: a marker with a null message
+  id means everything read, and no marker means everything unread. `POST …/read` zeroes it.
+- `event_seq` is the org's greatest `org_events.seq`, read in the same snapshot as the list. The Console seeds
+  the badge from `unread` and ignores replayed events with `seq <= event_seq` for unread, pending and refetch
+  ([`CONSOLE.md`](CONSOLE.md)).
+- `participants[].display_name` is `null` while the actor has no profile.
+
 An internal conversation is `channel = 'internal'`; another actor receives `404`. A new message publishes
 `message.created`, a participant change publishes `conversation.updated`, and neither writes an outbox item nor
-opens a Case.
+opens a Case. The caller's name from the token is remembered by the internal-chat and members handlers, with no
+write when it is unchanged.
 
 ### Web Push
 

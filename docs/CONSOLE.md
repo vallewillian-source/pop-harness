@@ -1562,9 +1562,18 @@ channels screen; the Inbox itself never reads the Matrix module.
 
 ### Internal chat (`/orgs/:orgId/inbox/internal` and `/…/internal/:conversationId`)
 
-- The list shows the internal conversations of the actor with the last message and the unread badge; the new
-  conversation modal creates a direct or group conversation with the actors returned by `GET …/members` and the
-  organization departments.
+- The list shows the internal conversations of the actor; each row renders `last_message.text` (the normalized
+  preview, at most 160 characters) as the preview and `unread` as the badge, so a conversation that was never
+  opened already shows its last message. The opened thread overrides the preview, and a live event still shows
+  "New message" while the list request is pending; a row with messages never falls back to the meta line
+  ("Group · N participants").
+- The badge is seeded from the item's `unread`; internal events with `seq <= event_seq` are the history replayed
+  by the feed and are ignored for the badge, the pending flag and the list refetch. A live event increments the
+  badge, and the refetch of the list is one trailing request per burst (500 ms), not one request per event.
+- Names come from `participants[].display_name`, `last_message.author_name` and the `actors[]` of
+  `GET …/members`, with the session name keyed by the actor `user:<sub>`; a colleague without a known name falls
+  back to the short id. The new conversation modal creates a direct or group conversation with the actors of
+  `GET …/members` and the organization departments.
 - The thread shows the author name, merges the history with the `message.created` events and renders the participant
   changes as system lines from `conversation.updated`. The participants drawer adds participants, lets the actor leave
   and removes a participant when the actor created the group or is a manager; a direct conversation only offers leave.
