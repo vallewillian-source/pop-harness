@@ -14,6 +14,7 @@ import {
 } from "../search";
 import { SHELL_NAV, SHELL_NAV_ADVANCED, type ShellNavId } from "./nav";
 import { useConsoleMode } from "./mode";
+import { textShortcut } from "../../ui/shortcut";
 import "../../styles/search.css";
 
 export type GlobalSearchProps = {
@@ -220,7 +221,7 @@ export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchPr
                 onKeyDown={onPress}
             />
             <kbd className="poph-gsearch__shortcut" aria-hidden="true">
-                {translate("shell.searchShortcut")}
+                {textShortcut()}
             </kbd>
             {showList && (
                 <div
