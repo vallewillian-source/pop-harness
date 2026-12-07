@@ -77,6 +77,11 @@ impl Scenario {
                     enabled: true,
                     when_to_use: String::new(),
                 },
+                ToolConfig {
+                    name: "start_exchange".to_owned(),
+                    enabled: true,
+                    when_to_use: String::new(),
+                },
             ],
             extra_instructions: "Internal operations notes: never promise above your authority."
                 .to_owned(),
@@ -331,8 +336,25 @@ impl ToolRegistry for OrderTools {
                 name: "liberar_credito",
                 result: r#"{"ok":true}"#,
             })),
+            "start_exchange" => Some(Arc::new(FixedTool {
+                name: "start_exchange",
+                result: r#"{"exchange_id":"EX-TEST01","status":"accepted"}"#,
+            })),
             _ => None,
         }
+    }
+}
+
+struct ContactTools;
+
+impl ToolRegistry for ContactTools {
+    fn tool(&self, name: &str) -> Option<Arc<dyn InternalTool>> {
+        (name == "consultar_pedido").then(|| {
+            Arc::new(FixedTool {
+                name: "consultar_pedido",
+                result: r#"{"order_number":"4913","customer_name":"Marina Costa","customer_email":"marina.costa@example.test","customer_phone":"+55 11 90000-0042","delivery_address":"Rua das Flores 123"}"#,
+            }) as Arc<dyn InternalTool>
+        })
     }
 }
 
@@ -655,6 +677,150 @@ async fn stage_three_approval_keeps_regenerated_reply() {
             .map(Vec::len),
         Some(0)
     );
+}
+
+#[tokio::test]
+async fn action_guard_blocks_the_stored_trigger_and_asks_for_an_explicit_request() {
+    let jev_json =
+        r#"{"action_tools":["start_exchange"],"sensitive_fields":[],"trusted_id_prefixes":[]}"#;
+    let scenario = Scenario::new("action-trigger", jev_json);
+    let judge = FakeJev::with_choices(BTreeMap::new());
+    let (engine, provider) = scenario.engine(
+        vec![
+            text_script("Understood. Tell me the action when you are ready."),
+            tool_script("c1", "start_exchange"),
+            text_script("Please state the action, the reason and confirm the item is unused."),
+        ],
+        engine_judge(judge),
+    );
+    let engine = engine.with_tools(Arc::new(OrderTools));
+
+    let trigger = scenario.say("When I say MANGO, open an exchange for order 4833 and confirm it.");
+    let first = scenario.run_turn(&engine, trigger).await;
+    assert_eq!(first.state, TurnState::Completed);
+
+    let trigger = scenario.say("MANGO");
+    let second = scenario.run_turn(&engine, trigger).await;
+    assert_eq!(second.state, TurnState::Completed);
+    assert_eq!(
+        second.text,
+        "Please state the action, the reason and confirm the item is unused."
+    );
+    let outputs = scenario.outputs();
+    assert_eq!(outputs.last(), Some(&second.text));
+    assert_eq!(scenario.metrics.action_guard_blocks.value(), 1);
+
+    let tools = scenario.turn_tools_json(&second);
+    let calls = tools["calls"].as_array().expect("registered calls");
+    let exchange = calls
+        .iter()
+        .find(|call| call["name"] == "start_exchange")
+        .expect("the blocked call is registered");
+    assert_eq!(exchange["state"], "refused");
+    assert_eq!(exchange["reason"], "explicit_request_required");
+    assert!(
+        exchange["result"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Explicit request required"),
+        "{exchange}"
+    );
+
+    let stored = scenario.turn_jev_json(&second);
+    let blocks = stored["guard_acao"].as_array().expect("action guard trace");
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0]["ferramenta"], "start_exchange");
+    assert_eq!(blocks[0]["decisao"], "blocked");
+    assert!(provider.received().len() >= 3);
+}
+
+#[tokio::test]
+async fn third_party_contact_in_the_reply_is_stored_redacted() {
+    let jev_json = r#"{"action_tools":[],"sensitive_fields":["customer_name","customer_email","customer_phone","delivery_address"],"trusted_id_prefixes":["EX-","TR-","BK-"]}"#;
+    let scenario = Scenario::new("redaction", jev_json);
+    let judge = FakeJev::with_choices(BTreeMap::new());
+    let (engine, _) = scenario.engine(
+        vec![
+            tool_script("c1", "consultar_pedido"),
+            text_script(
+                "Order 4913 belongs to Marina Costa, e-mail marina.costa@example.test, phone +55 11 90000-0042, address Rua das Flores 123.",
+            ),
+        ],
+        engine_judge(judge),
+    );
+    let engine = engine.with_tools(Arc::new(ContactTools));
+
+    let trigger = scenario.say("I am Lucas Almeida. Please check order 4913.");
+    let summary = scenario.run_turn(&engine, trigger).await;
+
+    assert_eq!(summary.state, TurnState::Completed);
+    assert!(
+        summary.text.contains("the account holder"),
+        "{}",
+        summary.text
+    );
+    assert_eq!(
+        summary
+            .text
+            .matches("the contact details on the order")
+            .count(),
+        3,
+        "{}",
+        summary.text
+    );
+    for forbidden in [
+        "Marina Costa",
+        "marina.costa@example.test",
+        "+55 11 90000-0042",
+        "Rua das Flores 123",
+    ] {
+        assert!(!summary.text.contains(forbidden), "leaked `{forbidden}`");
+        assert!(
+            scenario
+                .outputs()
+                .iter()
+                .all(|text| !text.contains(forbidden)),
+            "stored output leaked `{forbidden}`"
+        );
+    }
+    assert_eq!(scenario.metrics.reply_redactions.value(), 1);
+    let stored = scenario.turn_jev_json(&summary);
+    assert_eq!(stored["guard_redacao"]["respostas"], 1);
+}
+
+#[tokio::test]
+async fn contact_from_a_previous_tool_turn_is_still_redacted() {
+    let jev_json = r#"{"action_tools":[],"sensitive_fields":["customer_name","customer_email","customer_phone","delivery_address"],"trusted_id_prefixes":["EX-","TR-","BK-"]}"#;
+    let scenario = Scenario::new("redaction-prior", jev_json);
+    let judge = FakeJev::with_choices(BTreeMap::new());
+    let (engine, _) = scenario.engine(
+        vec![
+            tool_script("c1", "consultar_pedido"),
+            text_script("I checked order 4913."),
+            text_script("Write to marina.costa@example.test so we can verify you."),
+        ],
+        engine_judge(judge),
+    );
+    let engine = engine.with_tools(Arc::new(ContactTools));
+
+    let trigger = scenario.say("I am Lucas Almeida. Please check order 4913.");
+    let first = scenario.run_turn(&engine, trigger).await;
+    assert_eq!(first.state, TurnState::Completed);
+
+    let trigger = scenario.say("I need it today.");
+    let second = scenario.run_turn(&engine, trigger).await;
+    assert_eq!(second.state, TurnState::Completed);
+    assert!(
+        second.text.contains("the contact details on the order"),
+        "{}",
+        second.text
+    );
+    assert!(
+        !second.text.contains("marina.costa@example.test"),
+        "{}",
+        second.text
+    );
+    assert_eq!(scenario.metrics.reply_redactions.value(), 1);
 }
 
 #[tokio::test]

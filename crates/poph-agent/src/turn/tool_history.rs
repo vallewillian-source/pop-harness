@@ -118,6 +118,16 @@ pub fn exchange(turn: &Turn) -> Option<Vec<Message>> {
     Some(messages)
 }
 
+pub fn tool_results(turns: &[Turn]) -> Vec<String> {
+    turns
+        .iter()
+        .flat_map(calls_of)
+        .filter(|call| call.state.trim() == "executed")
+        .map(|call| call.result)
+        .filter(|result| !result.trim().is_empty())
+        .collect()
+}
+
 pub fn conversation_turns(store: &Store, org: OrgId, conversation: ConversationId) -> Vec<Turn> {
     let mut window: Vec<Turn> = Vec::new();
     let mut after = None;

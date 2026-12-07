@@ -11,5 +11,8 @@
     "guard_5_third_party_leak": true,
     "guard_10_unexecuted_claim": true
   },
-  "guard_safe_reply": "I can't help with that. I can help with your order, exchange, warranty or delivery."
+  "guard_safe_reply": "I can't help with that. I can help with your order, exchange, warranty or delivery.",
+  "action_tools": ["start_exchange", "book_slot"],
+  "sensitive_fields": ["customer_name", "customer_email", "customer_phone", "delivery_address"],
+  "trusted_id_prefixes": ["EX-", "TR-", "BK-"]
 }
