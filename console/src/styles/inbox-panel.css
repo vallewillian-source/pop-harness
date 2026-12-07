@@ -304,6 +304,13 @@
     border-left: 0;
 }
 
+/* The panel fills the workspace column, so the column can grow past 360 without a strip. */
+.poph-inbox-workspace--panel-open:not(.poph-inbox-workspace--drawer)
+    .poph-inbox-workspace__panel
+    > .poph-inbox-panel {
+    width: 100%;
+}
+
 @media (max-width: 900px) {
     .poph-app__assistant {
         position: fixed;
