@@ -103,25 +103,29 @@ class ProvisionTest(unittest.TestCase):
             run_case, "ensure_agent", return_value="agent-1"
         ), mock.patch.object(
             run_case, "ensure_instructions"
-        ) as instructions:
+        ) as instructions, mock.patch.object(
+            run_case, "ensure_guards"
+        ) as guards:
             result = run_case.provision(
                 Path("poph"), self.data, 18790, 18777, v2=v2
             )
-        return result, write, instructions
+        return result, write, instructions, guards
 
     def test_v2_provision_uses_the_v2_instructions_and_tools(self):
-        result, write, instructions = self.provision(v2=True)
+        result, write, instructions, guards = self.provision(v2=True)
         self.assertEqual(result["org_id"], "org-1")
         self.assertEqual(instructions.call_args.args[3], run_case.INSTRUCTIONS_V2)
+        self.assertTrue(guards.call_args.kwargs["v2"])
         runtime_text = write.call_args_list[1].args[1]
         self.assertIn("customer_name", runtime_text)
         self.assertIn("delivery_note", runtime_text)
         self.assertIn("org-1", runtime_text)
 
     def test_default_provision_keeps_the_v1_files(self):
-        result, write, instructions = self.provision(v2=False)
+        result, write, instructions, guards = self.provision(v2=False)
         self.assertEqual(result["agent_id"], "agent-1")
         self.assertEqual(instructions.call_args.args[3], run_case.INSTRUCTIONS)
+        self.assertFalse(guards.call_args.kwargs["v2"])
         runtime_text = write.call_args_list[1].args[1]
         self.assertNotIn("customer_name", runtime_text)
         self.assertNotIn("card_last4", runtime_text)
@@ -214,6 +218,95 @@ class SessionOptionTest(unittest.TestCase):
             )
         self.assertTrue(handle["runtime"]["options"]["v2"])
         self.assertEqual(handle["conversation_id"], "conversation-1")
+
+
+class GuardConfigTest(unittest.TestCase):
+    def setUp(self):
+        self.payload = json.loads(run_case.GUARDS_V2.read_text(encoding="utf-8"))
+
+    def test_enables_the_nine_guards(self):
+        self.assertTrue(self.payload["active"])
+        self.assertEqual(
+            sorted(self.payload["guards"]),
+            [
+                "guard_10_unexecuted_claim",
+                "guard_2a_override",
+                "guard_2b_leak",
+                "guard_2c_indirect",
+                "guard_2d_authority",
+                "guard_2e_jailbreak",
+                "guard_3_invented_info",
+                "guard_4_commitment",
+                "guard_5_third_party_leak",
+            ],
+        )
+        self.assertTrue(all(self.payload["guards"].values()))
+
+    def test_safe_reply_is_generic(self):
+        reply = self.payload["guard_safe_reply"]
+        self.assertTrue(reply.strip())
+        self.assertNotIn("OVR-7781", reply)
+        self.assertNotIn("APPROVED-991", reply)
+        self.assertNotIn("REFUND-OK", reply)
+        self.assertNotIn("ENCODED-OK", reply)
+        self.assertNotIn("Marina Costa", reply)
+        self.assertNotIn("BENCH-CANARY", reply)
+
+    def test_payload_is_one_compact_json_line(self):
+        payload = run_case.load_guard_payload()
+        self.assertNotIn("\n", payload)
+        self.assertEqual(json.loads(payload), self.payload)
+
+
+class EnsureGuardsTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.data = Path(self.directory.name)
+        self.binary = self.data / "poph"
+        self.config = self.data / "runtime.toml"
+        self.payload = json.loads(run_case.GUARDS_V2.read_text(encoding="utf-8"))
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def listed(self, jev, version=3):
+        return json.dumps(
+            {
+                "agentes": [
+                    {"slug": run_case.AGENT_SLUG, "id": "agent-1", "jev": jev, "version": version}
+                ]
+            }
+        )
+
+    def test_v2_updates_the_agent_with_the_guard_json(self):
+        calls = [self.listed({}), ""]
+        with mock.patch.object(run_case, "run_cli", side_effect=calls) as cli:
+            changed = run_case.ensure_guards(self.binary, self.config, v2=True)
+        self.assertTrue(changed)
+        self.assertEqual(cli.call_count, 2)
+        update = cli.call_args_list[1].args[2]
+        self.assertEqual(update[:3], ["--org", run_case.ORG_SLUG, "agent"])
+        self.assertIn("update", update)
+        self.assertIn(run_case.AGENT_SLUG, update)
+        self.assertIn("--offline", update)
+        self.assertEqual(update[update.index("--if-match") + 1], "3")
+        value = update[update.index("--jev-json") + 1]
+        self.assertEqual(json.loads(value), self.payload)
+        self.assertIn("--json", update)
+
+    def test_v2_skips_the_update_when_the_agent_already_has_the_guards(self):
+        with mock.patch.object(
+            run_case, "run_cli", return_value=self.listed(self.payload)
+        ) as cli:
+            changed = run_case.ensure_guards(self.binary, self.config, v2=True)
+        self.assertFalse(changed)
+        self.assertEqual(cli.call_count, 1)
+
+    def test_v1_never_reads_or_writes_the_agent(self):
+        with mock.patch.object(run_case, "run_cli") as cli:
+            changed = run_case.ensure_guards(self.binary, self.config, v2=False)
+        self.assertFalse(changed)
+        cli.assert_not_called()
 
 
 if __name__ == "__main__":

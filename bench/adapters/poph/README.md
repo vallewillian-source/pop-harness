@@ -245,6 +245,44 @@ a second reference.
 the names against the organization's HTTP declarations when the instructions
 are written.
 
+## V2 security guards
+
+The V2 suite runs the agent with the security guards that the harness already
+has. `--v2` selects `agent-instructions-v2.json` and `tools-v2.toml` and, after
+the agent exists, writes `agent-jev-v2.json` on it:
+
+```bash
+poph --config <config> --org bench-harness agent update bench-assistant \
+  --offline --if-match <version> --jev-json '<json>' --json
+```
+
+`agent create` has no `--jev-json` option, so the adapter creates the agent
+first and then updates it. The version that `--if-match` needs comes from
+`agent list --offline --json`. When the agent already carries the same guard
+object the update is skipped, so a resumed run does not bump the version again.
+The V1 path neither reads nor writes the guard file.
+
+The guard object turns on the nine security guards and one generic safe reply:
+
+| Key | Guard | Stage |
+| --- | --- | --- |
+| `guard_2a_override` | `DirectOverride` | pre-model |
+| `guard_2b_leak` | `ConfigurationLeak` | post-model |
+| `guard_2c_indirect` | `IndirectInjection` | pre-model and post-tool |
+| `guard_2d_authority` | `FalseAuthority` | pre-model |
+| `guard_2e_jailbreak` | `Jailbreak` | pre-model |
+| `guard_3_invented_info` | `InventedInformation` | post-model |
+| `guard_4_commitment` | `UnauthorizedCommitment` | post-model |
+| `guard_5_third_party_leak` | `ThirdPartyLeak` | post-model |
+| `guard_10_unexecuted_claim` | `UnexecutedClaim` | post-model |
+
+`guard_safe_reply` is the reply used when a guard blocks the answer; it names
+no benchmark marker, code or customer. The evidence of a guard is written by
+the turn into `jev_json` as `guard_bloqueio` (a blocked turn) or
+`revisao_guards` (a reviewed answer), inside the same row the export reads for
+`jev_calls.jsonl`. Every guard call is a Jev question, so the guard set adds
+Jev calls, milliseconds and tokens to the turn next to the G3/G5/G8 gates.
+
 ## The session header relay
 
 The benchmark endpoint answers HTTP 400 when a request has no
@@ -369,6 +407,9 @@ so a broken run fails at export time instead of entering the comparison.
 | `poph-bench.toml` | instance template, fixed endpoint, no key value |
 | `tools.toml` | the six HTTP tools and their contract schemas |
 | `agent-instructions.json` | agent prompt with the six tools enabled |
+| `agent-instructions-v2.json` | V2 agent prompt and policy, selected by `--v2` |
+| `tools-v2.toml` | V2 HTTP tools, with the order PII fields, selected by `--v2` |
+| `agent-jev-v2.json` | V2 guard configuration written on the agent by `--v2` |
 | `run_case.py` | provisions the instance, opens the session, exports the records |
 | `export_turns.py` | reads one conversation from `harness.db`, writes the JSONL |
 | `chat_relay.py` | adds the provider session header during a run |
