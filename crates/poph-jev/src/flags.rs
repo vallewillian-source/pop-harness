@@ -224,10 +224,28 @@ impl GuardFlags {
     }
 }
 
+fn text_list(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GuardOverrides {
     pub flags: GuardFlags,
     pub safe_reply: Option<String>,
+    pub action_tools: Vec<String>,
+    pub sensitive_fields: Vec<String>,
+    pub trusted_id_prefixes: Vec<String>,
     thresholds: BTreeMap<GuardId, Thresholds>,
 }
 
@@ -272,6 +290,9 @@ impl GuardOverrides {
         Some(Self {
             flags,
             safe_reply,
+            action_tools: text_list(entries.get("action_tools")),
+            sensitive_fields: text_list(entries.get("sensitive_fields")),
+            trusted_id_prefixes: text_list(entries.get("trusted_id_prefixes")),
             thresholds,
         })
     }
@@ -307,10 +328,19 @@ mod guard_tests {
                 "guard_2c_indirect":true,"guards":{"guard_2a_override":false,
                 "guard_2d_authority":true,"guard_unknown":true},
                 "guard_thresholds":{"guard_2d_authority":{"confidence":0.8}},
+                "action_tools":["start_exchange"," book_slot ",""],
+                "sensitive_fields":["customer_name","customer_email"],
+                "trusted_id_prefixes":["EX-","TR-","BK-"],
                 "guard_safe_reply":"  I can help with your order.  "}"#,
         )
         .unwrap();
 
+        assert_eq!(config.action_tools, vec!["start_exchange", "book_slot"]);
+        assert_eq!(
+            config.sensitive_fields,
+            vec!["customer_name", "customer_email"]
+        );
+        assert_eq!(config.trusted_id_prefixes, vec!["EX-", "TR-", "BK-"]);
         assert!(!config.flags.is_enabled(GuardId::DirectOverride));
         assert!(config.flags.is_enabled(GuardId::IndirectInjection));
         assert!(config.flags.is_enabled(GuardId::FalseAuthority));

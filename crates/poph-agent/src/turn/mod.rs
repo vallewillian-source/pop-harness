@@ -72,10 +72,12 @@ pub use site_chat::{SiteRun, SiteTurnError};
 pub use tools::{
     CAP_SUMMARY_TOOL, CallRecorded, DefaultRegistry, InternalTool, MARK_OF_CUTOFF, NoTools,
     Outcome, ProductUsed, REASON_ALREADY_DONE, REASON_ARGUMENT_INVALID, REASON_ERROR_OF_EXECUTION,
-    REASON_LIMIT_OF_CALLS, REASON_NOT_ENABLED, REASON_OUTSIDE_DO_TURN, REASON_UNKNOWN, RecordCalls,
-    ToolContext, ToolFuture, ToolRegistry, UseTools, cut, offered, record_turn,
-    summary_of_arguments,
+    REASON_EXPLICIT_REQUEST_REQUIRED, REASON_LIMIT_OF_CALLS, REASON_NOT_ENABLED,
+    REASON_OUTSIDE_DO_TURN, REASON_UNKNOWN, RecordCalls, ToolContext, ToolFuture, ToolRegistry,
+    UseTools, cut, offered, record_turn, summary_of_arguments,
 };
+
+use crate::security::{self, ActionDecision, HistoryMessage, RedactionContext};
 
 const MESSAGE_READ_LIMIT: u32 = 200;
 
@@ -372,16 +374,29 @@ struct GuardReview {
 }
 
 #[derive(Debug, Clone, Default)]
+struct ActionBlock {
+    tool: String,
+    round: u32,
+    reason: String,
+}
+
+#[derive(Debug, Clone, Default)]
 struct GuardTrace {
     pre: Option<GuardResult>,
     tools: Vec<ToolGuardStep>,
     review: Option<GuardReview>,
     block: Option<serde_json::Value>,
+    actions: Vec<ActionBlock>,
+    redactions: usize,
 }
 
 impl GuardTrace {
     fn is_empty(&self) -> bool {
-        self.pre.is_none() && self.tools.is_empty() && self.review.is_none()
+        self.pre.is_none()
+            && self.tools.is_empty()
+            && self.review.is_none()
+            && self.actions.is_empty()
+            && self.redactions == 0
     }
 
     fn safe_reply(&self, run: &GuardRun) -> String {
@@ -447,6 +462,22 @@ impl GuardTrace {
         }
         if let Some(review) = review_json {
             value["revisao_guards"] = review;
+        }
+        if !self.actions.is_empty() {
+            value["guard_acao"] = json!(
+                self.actions
+                    .iter()
+                    .map(|block| json!({
+                        "ferramenta": block.tool,
+                        "round": block.round,
+                        "decisao": "blocked",
+                        "motivo": block.reason,
+                    }))
+                    .collect::<Vec<_>>()
+            );
+        }
+        if self.redactions > 0 {
+            value["guard_redacao"] = json!({ "respostas": self.redactions });
         }
         value
     }
@@ -1256,6 +1287,22 @@ impl TurnEngine {
             active_flow: turn_flow.in_progress,
             flow_fallback: turn_flow.reservation,
         };
+        let current_message = group
+            .iter()
+            .filter(|message| message.role == Role::User)
+            .map(|message| message.text.trim())
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let history_start = recent_messages.len().saturating_sub(group.len());
+        let history: Vec<HistoryMessage<'_>> = recent_messages[..history_start]
+            .iter()
+            .map(|message| HistoryMessage {
+                from_customer: message.role == Role::User
+                    && message.direction == Direction::Inbound,
+                text: &message.text,
+            })
+            .collect();
         let run_model_loop = self.run_model_loop(
             TurnTarget {
                 org,
@@ -1272,6 +1319,8 @@ impl TurnEngine {
             started_at,
             &mut guard_trace,
             input.caller.as_ref(),
+            &current_message,
+            &history,
         );
         let (mut reply, final_conversation) =
             match tokio::time::timeout(self.options.turn_timeout, run_model_loop).await {
@@ -1350,6 +1399,28 @@ impl TurnEngine {
                 &mut jev,
             )
             .await;
+
+        let customer_messages: Vec<String> = group
+            .iter()
+            .filter(|message| message.role == Role::User)
+            .map(|message| message.text.clone())
+            .collect();
+        let mut tool_outputs = tool_history::tool_results(&turns);
+        tool_outputs.extend(calls.calls().into_iter().map(|call| call.result));
+        let stated_name = security::stated_customer_name(&customer_messages);
+        let redaction = RedactionContext {
+            customer_messages: &customer_messages,
+            tool_outputs: &tool_outputs,
+            sensitive_fields: &guard_run.overrides.sensitive_fields,
+            trusted_id_prefixes: &guard_run.overrides.trusted_id_prefixes,
+            stated_customer_name: stated_name.as_deref(),
+        };
+        let redacted = security::redact_reply(&reply.text, &redaction);
+        if redacted != reply.text {
+            reply.text = redacted;
+            guard_trace.redactions = guard_trace.redactions.saturating_add(1);
+            self.metrics.reply_redactions.increment(1);
+        }
 
         let timings = TurnTimings {
             queue_ms,
@@ -1449,6 +1520,8 @@ impl TurnEngine {
         started_at: Instant,
         trace: &mut GuardTrace,
         caller: Option<&assistant_tools::Caller>,
+        current_message: &str,
+        history: &[HistoryMessage<'_>],
     ) -> Result<(ModelReply, Vec<Message>), LlmError> {
         let max_rounds = hot_agent.agent.max_tool_rounds.max(1);
         let max_per_message = hot_agent.agent.max_tools_per_message.max(1);
@@ -1627,7 +1700,29 @@ impl TurnEngine {
                 reply.tools.push(call.name.clone());
                 let call_started_at = Instant::now();
                 let mut client_cancelled = false;
-                let outcome = if credit_blocked && call.name == CREDIT_TOOL {
+                let action_decision = security::guard_action(
+                    current_message,
+                    history,
+                    &call.name,
+                    &call.arguments,
+                    &guard.overrides.action_tools,
+                );
+                let outcome = if let ActionDecision::Block(reason) = action_decision {
+                    trace.actions.push(ActionBlock {
+                        tool: call.name.clone(),
+                        round,
+                        reason: reason.to_owned(),
+                    });
+                    self.metrics.action_guard_blocks.increment(1);
+                    tracing::warn!(
+                        tool = %call.name,
+                        "deterministic action guard blocked the tool call"
+                    );
+                    ToolOutcome::rejected(
+                        REASON_EXPLICIT_REQUEST_REQUIRED,
+                        format!("error: {reason}"),
+                    )
+                } else if credit_blocked && call.name == CREDIT_TOOL {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
                         "error: liberar_credito is blocked for the rest of this turn because a \

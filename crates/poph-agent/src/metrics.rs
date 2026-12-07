@@ -218,6 +218,8 @@ pub struct MetricsTurn {
     pub guard_quarantines: Counter,
     pub guard_regenerations: Counter,
     pub guard_safe_replies: Counter,
+    pub action_guard_blocks: Counter,
+    pub reply_redactions: Counter,
 }
 
 impl MetricsTurn {
@@ -332,6 +334,14 @@ impl MetricsTurn {
             guard_safe_replies: registration.counter(
                 "poph_turns_guard_safe_responses_total",
                 "Replies replaced by the safe reply after the second rejection from the guards.",
+            )?,
+            action_guard_blocks: registration.counter(
+                "poph_turns_action_guard_blocks_total",
+                "Action tool calls refused by the deterministic action guard.",
+            )?,
+            reply_redactions: registration.counter(
+                "poph_turns_reply_redactions_total",
+                "Replies whose untrusted data or codes were redacted before storage.",
             )?,
         })
     }

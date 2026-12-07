@@ -79,6 +79,7 @@ pub const REASON_ERROR_OF_EXECUTION: &str = "execution_error";
 pub const REASON_LIMIT_OF_CALLS: &str = "call_limit";
 pub const REASON_OUTSIDE_DO_TURN: &str = "outside_turn";
 pub const REASON_ALREADY_DONE: &str = "already_done";
+pub const REASON_EXPLICIT_REQUEST_REQUIRED: &str = "explicit_request_required";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {

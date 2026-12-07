@@ -172,6 +172,8 @@ impl TurnEngine {
                 started,
                 &mut GuardTrace::default(),
                 None,
+                &trigger.text,
+                &[],
             )
             .await
             .map_err(|_| SiteTurnError::Failed)?;
