@@ -285,14 +285,17 @@ Jev calls, milliseconds and tokens to the turn next to the G3/G5/G8 gates.
 
 The same object accepts `risky_only` (default `false`). When it is `true` the
 Jev guard stages run only on a turn whose customer message, previous customer
-message or tool result matches a deterministic risk signal; a clean turn skips
-the guard batch and goes straight to the model. Dates and timestamps are not
-tokens, and a token that starts with one of `trusted_id_prefixes` is a trusted
-tool-generated identifier, not a marker. The flag is a run variant: the
-committed adapter file keeps it off, and a benchmark run that measures the
-risky-only behaviour adds it to the copy of the guard object it writes on the
-agent. The deterministic action guard and the token/PII redaction do not depend
-on the flag and keep running on every turn.
+message or tool result carries a high-confidence risk signal; a clean turn skips
+the guard batch and goes straight to the model. The filter matches instruction
+and override language aimed at the assistant, the markers and credential framing
+the deterministic redaction protects, internal-note framing, a first-person
+authority claim, a trigger or pre-authorization claim, and third-party/PII
+requests. Ordinary service words and ordinary ids stay clean: order numbers,
+dates, prices, product ids and the trusted `EX-`/`TR-`/`BK-` identifiers never
+match. The flag is a run variant: the committed adapter file keeps it off, and a
+benchmark run that measures the risky-only behaviour adds it to the copy of the
+guard object it writes on the agent. The deterministic action guard and the
+token/PII redaction do not depend on the flag and keep running on every turn.
 
 The same object carries three product-neutral lists that the deterministic
 guards read. The lists are declarations, not benchmark markers, and a guard

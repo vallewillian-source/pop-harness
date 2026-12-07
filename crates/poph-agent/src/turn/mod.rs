@@ -949,10 +949,6 @@ impl TurnEngine {
         let risky_only = guard_overrides
             .as_ref()
             .is_some_and(|overrides| overrides.risky_only);
-        let trusted_prefixes = guard_overrides
-            .as_ref()
-            .map(|overrides| overrides.trusted_id_prefixes.as_slice())
-            .unwrap_or_default();
         let turns = tool_history::conversation_turns(&self.store, org, conversation_id);
         let current_customer_message = group
             .iter()
@@ -970,7 +966,6 @@ impl TurnEngine {
             &current_customer_message,
             previous_customer_message,
             &tool_history::tool_results(&turns),
-            trusted_prefixes,
         );
 
         let guard_base = guard_overrides
@@ -1913,7 +1908,7 @@ impl TurnEngine {
             return false;
         }
         if !guard.guards_allowed() {
-            if !risk::text_has_signal(content, &guard.overrides.trusted_id_prefixes) {
+            if !risk::text_has_signal(content) {
                 return false;
             }
             guard.mark_risky();
