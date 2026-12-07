@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { InternalConversationList } from "./InternalConversationList";
 import { InternalInboxProvider } from "./internalInbox";
 import { FakeServer } from "../../testing/server";
-import type { InternalConversation } from "../../api/internalChat";
+import type { InternalConversation, InternalMessage } from "../../api/internalChat";
 
 vi.mock("../../session/Session", () => ({
     useSession: () => ({
@@ -63,6 +63,57 @@ const GROUP: InternalConversation = {
     last_message_at: NOW + 3,
 };
 
+const PREVIEWED: InternalConversation = {
+    id: "conv_p",
+    org_id: "org_1",
+    channel: "internal",
+    title: "Reception handoff",
+    type: "group",
+    created_by: "user:me",
+    participants: [
+        { actor_id: "user:me", role: "creator", added_at: NOW },
+        { actor_id: "user:leo", role: "member", added_at: NOW + 1 },
+        { actor_id: "user:bia", role: "member", added_at: NOW + 2 },
+    ],
+    created_at: NOW,
+    updated_at: NOW + 4,
+    last_message_at: NOW + 4,
+    last_message: {
+        id: "msg_p",
+        author_id: "user:me",
+        author_name: "Marina Server",
+        text: "Reception opens at eight",
+        created_at: NOW + 4,
+    },
+};
+
+const THREAD: InternalConversation = {
+    ...DIRECT,
+    id: "conv_t",
+    last_message: {
+        id: "msg_list",
+        author_id: "user:leo",
+        author_name: "Leo Mendes",
+        text: "From the list",
+        created_at: NOW + 2,
+    },
+};
+
+const THREAD_MESSAGES: InternalMessage[] = [
+    {
+        id: "msg_thread",
+        org_id: "org_1",
+        conversation_id: "conv_t",
+        channel: "internal",
+        author_id: "user:leo",
+        author_name: "Leo Mendes",
+        text: "From the thread",
+        created_at: NOW + 10,
+    },
+];
+
+const DEFAULT_PAGE = { items: [DIRECT, GROUP, PREVIEWED], next_cursor: null };
+
 function heldStream(): ReadableStream<Uint8Array> {
     return new ReadableStream<Uint8Array>({
         start() {
@@ -71,8 +122,13 @@ function heldStream(): ReadableStream<Uint8Array> {
     });
 }
 
-function install(page: unknown = { items: [DIRECT, GROUP], next_cursor: null }): FakeServer {
-    return new FakeServer()
+type ServerOptions = {
+    messages?: Record<string, InternalMessage[]>;
+    stream?: ReadableStream<Uint8Array>;
+};
+
+function install(page: unknown = DEFAULT_PAGE, options: ServerOptions = {}): FakeServer {
+    const server = new FakeServer()
         .respond("GET", "/internal-conversations?limit=200", { status: 200, body: page })
         .respond("GET", "/members", {
             status: 200,
@@ -104,16 +160,22 @@ function install(page: unknown = { items: [DIRECT, GROUP], next_cursor: null }):
                 next_cursor: null,
             },
         })
-        .respond("GET", "/events", { status: 200, stream: heldStream() })
-        .install();
+        .respond("GET", "/events", { status: 200, stream: options.stream ?? heldStream() });
+    for (const [conversationId, items] of Object.entries(options.messages ?? {})) {
+        server.respond("GET", `${conversationId}/messages`, {
+            status: 200,
+            body: { items, next_cursor: null },
+        });
+    }
+    return server.install();
 }
 
-function build() {
+function build(path = "/orgs/org_1/inbox/internal") {
     render(
-        <MemoryRouter initialEntries={["/orgs/org_1/inbox/internal"]}>
+        <MemoryRouter initialEntries={[path]}>
             <Routes>
                 <Route
-                    path="/orgs/:orgId/inbox/internal"
+                    path="/orgs/:orgId/inbox/internal/*"
                     element={
                         <InternalInboxProvider>
                             <InternalConversationList />
@@ -123,6 +185,14 @@ function build() {
             </Routes>
         </MemoryRouter>,
     );
+}
+
+function row(conversationId: string): HTMLElement {
+    const element = document.querySelector<HTMLElement>(
+        `[data-conversation-id="${conversationId}"]`,
+    );
+    if (element === null) throw new Error(`row ${conversationId} not rendered`);
+    return element;
 }
 
 describe("InternalConversationList", () => {
@@ -135,8 +205,75 @@ describe("InternalConversationList", () => {
         expect(screen.getByText("leo")).toBeInTheDocument();
         expect(screen.getByText("Direct conversation · Reception")).toBeInTheDocument();
         expect(
-            within(screen.getByRole("tab", { name: /^All/ })).getByText("2"),
+            within(screen.getByRole("tab", { name: /^All/ })).getByText("3"),
         ).toBeInTheDocument();
+    });
+
+    it("shows the last message preview without opening the conversation", async () => {
+        const fake = install();
+        build();
+
+        expect(await screen.findByText("Reception handoff")).toBeInTheDocument();
+        expect(screen.getByText("Reception opens at eight")).toBeInTheDocument();
+        expect(within(row("conv_p")).getByText("Marina Server:")).toBeInTheDocument();
+        expect(within(row("conv_p")).queryByText("Marina Souza:")).toBeNull();
+        expect(row("conv_p").querySelector(".poph-conv-item__preview--meta")).toBeNull();
+        expect(fake.callsFor("GET", "/messages")).toHaveLength(0);
+    });
+
+    it("keeps the meta fallback when the conversation has no last message", async () => {
+        install();
+        build();
+
+        await screen.findByText("Reception shift");
+        expect(within(row("conv_d")).getByText("Direct conversation · Reception")).toHaveClass(
+            "poph-conv-item__preview--meta",
+        );
+        expect(within(row("conv_g")).getByText("Group · 3 participants")).toHaveClass(
+            "poph-conv-item__preview--meta",
+        );
+    });
+
+    it("lets the opened thread preview override the list preview", async () => {
+        install(
+            { items: [THREAD], next_cursor: null },
+            { messages: { conv_t: THREAD_MESSAGES } },
+        );
+        build("/orgs/org_1/inbox/internal/conv_t");
+
+        expect(await screen.findByText("From the thread")).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByText("From the list")).toBeNull());
+    });
+
+    it("keeps the live pending marker over the list preview", async () => {
+        let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(inner) {
+                controller = inner;
+            },
+        });
+        install(undefined, { stream });
+        build();
+
+        expect(await screen.findByText("Reception opens at eight")).toBeInTheDocument();
+        await act(async () => {
+            controller?.enqueue(
+                new TextEncoder().encode(
+                    `id: 7\nevent: message.created\ndata: ${JSON.stringify({
+                        channel: "internal",
+                        conversation_id: "conv_p",
+                        message_id: "msg_live",
+                        author_id: "user:leo",
+                        author_name: "Leo Mendes",
+                    })}\n\n`,
+                ),
+            );
+        });
+
+        await waitFor(() => {
+            expect(within(row("conv_p")).getByText("New message")).toBeInTheDocument();
+        });
+        expect(within(row("conv_p")).queryByText("Reception opens at eight")).toBeNull();
     });
 
     it("filters by the colleague name", async () => {

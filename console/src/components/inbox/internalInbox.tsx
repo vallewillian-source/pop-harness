@@ -43,6 +43,7 @@ import {
     participantChange,
     participantIds,
     previewFromMessages,
+    previewsFromConversations,
     systemEventsFor,
     unreadAfterInternalMessage,
     type InternalNames,
@@ -159,7 +160,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     const [memberGroups, setMemberGroups] = useState<InternalMemberGroup[]>([]);
     const [departmentNames, setDepartmentNames] = useState<Record<string, string>>({});
     const [names, setNames] = useState<InternalNames>({});
-    const [previews, setPreviews] = useState<Record<string, InternalPreview>>({});
+    const [threadPreviews, setThreadPreviews] = useState<Record<string, InternalPreview>>({});
     const [pending, setPending] = useState<Record<string, boolean>>({});
     const [unread, setUnread] = useState<Record<string, number>>({});
     const [systemEvents, setSystemEvents] = useState<Record<string, InternalSystemEvent[]>>({});
@@ -185,6 +186,15 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     selectedIdRef.current = selectedId;
     const conversationsRef = useRef(conversations);
     conversationsRef.current = conversations;
+
+    const listPreviews = useMemo(
+        () => previewsFromConversations(conversations),
+        [conversations],
+    );
+    const previews = useMemo(
+        () => ({ ...listPreviews, ...threadPreviews }),
+        [listPreviews, threadPreviews],
+    );
 
     useEffect(() => {
         const user = session?.user;
@@ -258,7 +268,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
                 setNames((previous) => namesFromMessages(previous, page.items));
                 const preview = previewFromMessages(page.items);
                 if (preview !== null) {
-                    setPreviews((previous) => ({ ...previous, [id]: preview }));
+                    setThreadPreviews((previous) => ({ ...previous, [id]: preview }));
                 }
                 setPending((previous) => {
                     if (previous[id] === undefined) return previous;
@@ -374,7 +384,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
         try {
             const message = await sendInternalMessage(orgId, selected.id, clean);
             setMessages((previous) => mergeMessages(previous, [message]));
-            setPreviews((previous) => ({
+            setThreadPreviews((previous) => ({
                 ...previous,
                 [selected.id]: { author: message.author_id, text: message.text },
             }));
