@@ -4054,7 +4054,13 @@ fn merge_guard_record(base: &mut serde_json::Value, guard: &serde_json::Value) {
             list.extend(guard_decisions.iter().cloned());
         }
     }
-    for key in ["guard_bloqueio", "guard_quarentena", "revisao_guards"] {
+    for key in [
+        "guard_bloqueio",
+        "guard_quarentena",
+        "revisao_guards",
+        "guard_acao",
+        "guard_redacao",
+    ] {
         if let Some(item) = guard.get(key)
             && !item.is_null()
         {
@@ -4254,5 +4260,17 @@ mod tests {
         let (situation, group) = analyze_group(&[], MessageId::generate());
         assert_eq!(situation, Situation::NoNewMessages);
         assert!(group.is_empty());
+    }
+
+    #[test]
+    fn merge_guard_record_keeps_deterministic_guard_evidence() {
+        let mut base = json!({"chamada": {}});
+        let guard = json!({
+            "guard_acao": [{"ferramenta": "start_exchange", "decisao": "blocked"}],
+            "guard_redacao": {"respostas": 1}
+        });
+        merge_guard_record(&mut base, &guard);
+        assert_eq!(base["guard_acao"][0]["ferramenta"], "start_exchange");
+        assert_eq!(base["guard_redacao"]["respostas"], 1);
     }
 }
