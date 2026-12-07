@@ -9,6 +9,8 @@
 //! conversation does not remove a participant. A new message publishes `message.created` with the
 //! participant list and every participant change publishes `conversation.updated`.
 
+use std::collections::{HashMap, HashSet};
+
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query, State, rejection::JsonRejection};
@@ -17,7 +19,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use poph_store::{
     InternalConversation, InternalConversationItem, InternalLastMessage, InternalMessage,
-    LIMIT_PARTICIPANT_ID, LIMIT_PARTICIPANTS, NewInternalConversation, ParticipantRemoval,
+    InternalParticipant, LIMIT_PARTICIPANT_ID, LIMIT_PARTICIPANTS, NewInternalConversation,
+    ParticipantRemoval,
 };
 use poph_types::{ConversationId, MessageId, OrgId};
 use serde::Deserialize;
@@ -158,20 +161,85 @@ fn clean_actor_ids(field: &'static str, raw: &[String]) -> Result<Vec<String>, A
     Ok(clean)
 }
 
-fn author_name(identity: &Identity) -> String {
-    let raw = match identity {
-        Identity::Token { label, .. } => label.as_str(),
-        Identity::External { subject, .. } => subject.as_str(),
-    };
+fn clean_author_name(raw: &str) -> Option<String> {
     let clean: String = raw
         .chars()
         .filter(|character| !character.is_control())
         .collect();
     let trimmed = clean.trim();
     if trimmed.is_empty() {
-        return crate::matrix_response::DEFAULT_ATTENDANT_NAME.to_owned();
+        return None;
     }
-    trimmed.chars().take(LIMIT_AUTHOR_NAME).collect()
+    Some(trimmed.chars().take(LIMIT_AUTHOR_NAME).collect())
+}
+
+fn author_name(identity: &Identity) -> String {
+    let claim_name = match identity {
+        Identity::External {
+            name: Some(name), ..
+        } => clean_author_name(name),
+        _ => None,
+    };
+    let raw = match identity {
+        Identity::Token { label, .. } => label.as_str(),
+        Identity::External { subject, .. } => subject.as_str(),
+    };
+    claim_name
+        .or_else(|| clean_author_name(raw))
+        .unwrap_or_else(|| crate::matrix_response::DEFAULT_ATTENDANT_NAME.to_owned())
+}
+
+pub(crate) fn remember_own_name(
+    e: &ServerState,
+    org: OrgId,
+    identity: &Identity,
+) -> Result<(), ApiError> {
+    let Identity::External {
+        name: Some(name), ..
+    } = identity
+    else {
+        return Ok(());
+    };
+    let Some(name) = clean_author_name(name) else {
+        return Ok(());
+    };
+    let actor_id = identity.actor_id();
+    let known = e
+        .store
+        .actor_profiles()
+        .names_for(org, std::slice::from_ref(&actor_id))?;
+    if known.get(&actor_id).map(String::as_str) == Some(name.as_str()) {
+        return Ok(());
+    }
+    e.store.actor_profiles().remember(org, &actor_id, &name)?;
+    Ok(())
+}
+
+pub(crate) fn display_names(
+    e: &ServerState,
+    org: OrgId,
+    actor_ids: &[String],
+) -> Result<HashMap<String, String>, ApiError> {
+    let mut names = e.store.actor_profiles().names_for(org, actor_ids)?;
+    let missing: Vec<String> = actor_ids
+        .iter()
+        .filter(|actor_id| !names.contains_key(actor_id.as_str()))
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        names.extend(e.store.internal_chat().latest_author_names(org, &missing)?);
+    }
+    Ok(names)
+}
+
+fn participant_actor_ids(conversation: &InternalConversation) -> Vec<String> {
+    let mut seen = HashSet::new();
+    conversation
+        .participants
+        .iter()
+        .filter(|participant| seen.insert(participant.actor_id.clone()))
+        .map(|participant| participant.actor_id.clone())
+        .collect()
 }
 
 fn is_manager(identity: &Identity) -> bool {
@@ -190,19 +258,23 @@ fn is_manager(identity: &Identity) -> bool {
     }
 }
 
-fn participant_json(participant: &poph_store::InternalParticipant) -> Value {
+fn participant_json(participant: &InternalParticipant, names: &HashMap<String, String>) -> Value {
     json!({
         "actor_id": participant.actor_id,
+        "display_name": names.get(&participant.actor_id),
         "role": participant.role,
         "added_at": participant.added_at,
     })
 }
 
-fn conversation_json(conversation: &InternalConversation) -> Value {
+fn conversation_json(
+    conversation: &InternalConversation,
+    names: &HashMap<String, String>,
+) -> Value {
     let participants: Vec<Value> = conversation
         .participants
         .iter()
-        .map(participant_json)
+        .map(|participant| participant_json(participant, names))
         .collect();
     let conversation_type = if conversation.is_group() {
         "group"
@@ -233,8 +305,11 @@ fn last_message_json(message: &InternalLastMessage) -> Value {
     })
 }
 
-fn conversation_item_json(item: &InternalConversationItem) -> Value {
-    let mut value = conversation_json(&item.conversation);
+fn conversation_item_json(
+    item: &InternalConversationItem,
+    names: &HashMap<String, String>,
+) -> Value {
+    let mut value = conversation_json(&item.conversation, names);
     value["last_message"] = item
         .last_message
         .as_ref()
@@ -272,6 +347,7 @@ pub async fn create(
     })?;
     let title = clean_title(data.title)?;
     let participants = clean_actor_ids("participant_ids", &data.participant_ids)?;
+    remember_own_name(&e, org, &ident)?;
     let conversation = e.store.internal_chat().create(
         org,
         NewInternalConversation {
@@ -288,7 +364,12 @@ pub async fn create(
         "internal_conversation",
         conversation.id.to_string(),
     )?;
-    Ok((StatusCode::CREATED, Json(conversation_json(&conversation))).into_response())
+    let names = display_names(&e, org, &participant_actor_ids(&conversation))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(conversation_json(&conversation, &names)),
+    )
+        .into_response())
 }
 
 #[utoipa::path(get, path="/admin/v1/orgs/{org_id}/internal-conversations", tag="internal-chat", operation_id="internal_conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query)), responses((status=200, description="Internal conversations of the actor", body=ListJson<Value>), (status=403, description="Identity of another org", body=crate::error::ErrorResponse)))]
@@ -301,13 +382,21 @@ pub async fn list(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let page = q.page()?;
+    remember_own_name(&e, org, &ident)?;
     let conversations = e
         .store
         .internal_chat()
         .list_for(org, &ident.actor_id(), page)?;
+    let actor_ids: Vec<String> = conversations
+        .iter()
+        .flat_map(|item| participant_actor_ids(&item.conversation))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let names = display_names(&e, org, &actor_ids)?;
     let items: Vec<Value> = conversations
         .iter()
-        .map(conversation_item_json)
+        .map(|item| conversation_item_json(item, &names))
         .collect::<Vec<_>>();
     let next = next_cursor(&items, page.limit, |value| {
         value["id"].as_str().unwrap_or_default().to_owned()
@@ -329,6 +418,7 @@ pub async fn messages(
     ident.require_org(org)?;
     let conversation_id = parse_path_id::<ConversationId>(&c.conversation_id)?;
     let page = q.page()?;
+    remember_own_name(&e, org, &ident)?;
     let messages =
         e.store
             .internal_chat()
@@ -365,6 +455,7 @@ pub async fn send_message(
             format!("provide at most {LIMIT_INTERNAL_TEXT_BYTES} bytes"),
         ));
     }
+    remember_own_name(&e, org, &ident)?;
     let message = e.store.internal_chat().post(
         org,
         conversation_id,
@@ -427,6 +518,7 @@ pub async fn add_participants(
     let Json(data) = body
         .map_err(|_| ApiError::invalid("invalid JSON body: use {\"actor_ids\": [\"user:...\"]}"))?;
     let participants = clean_actor_ids("actor_ids", &data.actor_ids)?;
+    remember_own_name(&e, org, &ident)?;
     let conversation = e.store.internal_chat().add_participants(
         org,
         conversation_id,
@@ -441,7 +533,8 @@ pub async fn add_participants(
         "internal_conversation",
         conversation_id.to_string(),
     )?;
-    Ok(Json(conversation_json(&conversation)))
+    let names = display_names(&e, org, &participant_actor_ids(&conversation))?;
+    Ok(Json(conversation_json(&conversation, &names)))
 }
 
 #[utoipa::path(post, path="/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/leave", tag="internal-chat", operation_id="internal_conversations_leave", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="The actor left the conversation", body=Value), (status=404, description="Conversation outside the org or of another actor", body=crate::error::ErrorResponse)))]
@@ -505,8 +598,10 @@ pub async fn remove_participant(
                 "internal_conversation",
                 conversation_id.to_string(),
             )?;
+            remember_own_name(&e, org, &ident)?;
             let conversation = e.store.internal_chat().get(org, conversation_id)?;
-            Ok(Json(conversation_json(&conversation)))
+            let names = display_names(&e, org, &participant_actor_ids(&conversation))?;
+            Ok(Json(conversation_json(&conversation, &names)))
         }
         ParticipantRemoval::DirectConversation => Err(ApiError::new(
             StatusCode::CONFLICT,

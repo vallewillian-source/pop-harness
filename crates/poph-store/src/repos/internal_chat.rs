@@ -317,6 +317,48 @@ impl InternalChat<'_> {
         })
     }
 
+    pub fn latest_author_names(
+        &self,
+        org: OrgId,
+        actor_ids: &[String],
+    ) -> TransitionOutcome<HashMap<String, String>> {
+        if actor_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let text_org = org.to_string();
+        let list = serde_json::to_string(actor_ids).map_err(|error| {
+            StoreError::Internal(format!("actor list does not serialize: {error}"))
+        })?;
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(
+                "SELECT author_id, author_name
+                   FROM messages
+                  WHERE org_id = ?1
+                    AND author_id IN (SELECT value FROM json_each(?2))
+                    AND author_name IS NOT NULL
+                    AND TRIM(author_name) <> ''
+                  ORDER BY created_at DESC, id DESC",
+            )?;
+            let rows = statement.query_map(params![text_org, list], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut names: HashMap<String, String> = HashMap::new();
+            for row in rows {
+                let (actor_id, author_name) = row?;
+                if names.contains_key(&actor_id) {
+                    continue;
+                }
+                let name = author_name.trim();
+                let raw = actor_id.strip_prefix("user:").unwrap_or(actor_id.as_str());
+                if name == actor_id.as_str() || name == raw {
+                    continue;
+                }
+                names.insert(actor_id, name.to_owned());
+            }
+            Ok(names)
+        })
+    }
+
     pub fn post(
         &self,
         org: OrgId,

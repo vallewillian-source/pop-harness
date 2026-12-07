@@ -5314,3 +5314,59 @@ async fn reopen_closed_conversation_returns_conflict() {
     assert_eq!(service_case.status, poph_types::RecordStatus::Closed);
     assert_eq!(service_case.closed_by, Some(poph_types::ClosedBy::Admin));
 }
+
+#[tokio::test]
+async fn members_list_carries_actor_display_names() {
+    let c = Scenario::new("members-actor-names").await;
+    let org = c.create_org("Org A", "org-a").await;
+    let org_id: poph_types::OrgId = org["id"].as_str().expect("org id").parse().expect("org id");
+    let token = c.create_token(&org_id.to_string(), "org a").await;
+    let support = c
+        .store()
+        .departments()
+        .create(
+            org_id,
+            poph_store::NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the department");
+    c.store()
+        .department_memberships()
+        .replace(
+            org_id,
+            support.id,
+            &["user:alice".to_owned(), "user:bob".to_owned()],
+        )
+        .expect("replaces the department composition");
+    c.store()
+        .actor_profiles()
+        .remember(org_id, "user:alice", "Ana Souza")
+        .expect("remembers the profile");
+
+    let (status, listed) = c
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{org_id}/members"),
+            &token,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let item = listed["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|item| item["department_id"] == support.id.to_string())
+        .expect("support listed");
+    assert_eq!(item["actor_ids"], json!(["user:alice", "user:bob"]));
+    assert_eq!(
+        item["actors"],
+        json!([
+            {"actor_id": "user:alice", "display_name": "Ana Souza"},
+            {"actor_id": "user:bob", "display_name": null},
+        ])
+    );
+}
