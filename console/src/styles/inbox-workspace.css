@@ -259,3 +259,16 @@
         padding-bottom: env(safe-area-inset-bottom, 0px);
     }
 }
+
+@media (min-width: 1921px) {
+    .poph-inbox-workspace {
+        --poph-inbox-list-width: clamp(340px, calc(340px + (100vw - 1920px) * 0.09375), 400px);
+        --poph-inbox-panel-width: clamp(360px, calc(360px + (100vw - 1920px) * 0.125), 440px);
+    }
+
+    .poph-inbox-workspace__centre .poph-inbox.poph-conv {
+        max-width: var(--poph-content-width);
+        margin-right: auto;
+        margin-left: auto;
+    }
+}
