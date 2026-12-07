@@ -1,8 +1,7 @@
 export const inbox = {
-    pageTitle: "Conversas",
+    pageTitle: "Atendimentos",
     pageDescription: "Atendimentos que chegaram pelos canais da empresa.",
     eyebrow: "Atendimento · {org}",
-    scopeService: "Atendimento",
     scopeInternal: "Interno",
     scopeLabel: "Escopo da lista",
     scopeMine: "Minhas",

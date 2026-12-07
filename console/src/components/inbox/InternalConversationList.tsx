@@ -4,31 +4,35 @@ import {
     IconMessage,
     IconPlus,
     SofaAvatar,
-    SofaAvatarGroup,
     SofaButton,
     SofaCountChip,
     SofaEmptyState,
-    SofaFilterToggle,
-    SofaSearchField,
-    SofaSegmentedPresets,
-    SofaTag,
+    SofaFilterSelect,
+    SofaIconButton,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import type { InternalConversation } from "../../api/internalChat";
 import { useI18n } from "../../i18n";
 import { InboxDenied, InboxEmpty, InboxError, InboxListSkeleton } from "./InboxStates";
-import { relativeStamp } from "./inboxData";
+import { InboxListHeader, type InboxActiveFilter, type InboxListTab } from "./InboxListHeader";
+import { compactStamp } from "./inboxData";
+import { useIsMobile } from "./responsive";
+import { InboxMobileBar } from "./InboxMobileBar";
+import { useSession } from "../../session/Session";
 import {
     actorLabel,
     isGroup,
     lastActivityAt,
-    participantIds,
     type InternalNames,
     type InternalPreview,
 } from "../internal/internalData";
 import { useInternalInbox } from "./internalInbox";
 import { InternalNewConversationModal } from "./InternalNewConversationModal";
 import "../../styles/internal.css";
+
+type InternalTab = "all" | "unread" | "direct" | "group";
+
+type Translate = ReturnType<typeof useI18n>["translate"];
 
 type InternalRowProps = {
     conversation: InternalConversation;
@@ -55,126 +59,226 @@ function InternalRow({
 }: InternalRowProps) {
     const { translate: t } = useI18n();
     const group = isGroup(conversation);
-    const members = participantIds(conversation).map((actorId) => ({
-        name: actorLabel(actorId, names),
-        identity: "members" as const,
-    }));
-    const previewText = previewTextOf(preview, group, names, pending, t);
+    const details = group
+        ? t("internal.groupMembers", { count: conversation.participants.length })
+        : [t("internal.directWith"), meta].filter((value) => value !== "").join(" · ");
+    const previewParts = previewOf(preview, group, names, pending, details, t);
     const at = lastActivityAt(conversation);
     const to = `/orgs/${encodeURIComponent(conversation.org_id)}/inbox/internal/${encodeURIComponent(
         conversation.id,
     )}`;
+    const className = [
+        "poph-conv-item",
+        "poph-conv-item--internal",
+        active ? "poph-conv-item--selected" : "",
+        unread > 0 ? "poph-conv-item--unread" : "poph-conv-item--read",
+    ]
+        .filter((value) => value !== "")
+        .join(" ");
 
     return (
-        <Link
-            to={to}
-            className={`poph-internal-row${active ? " poph-internal-row--active" : ""}`}
-            aria-current={active ? "page" : undefined}
-            data-conversation-id={conversation.id}
-        >
-            {group ? (
-                <SofaAvatarGroup
-                    className="poph-internal-row__avatar"
-                    members={members}
-                    max={3}
-                    size={24}
-                    label={title}
-                />
-            ) : (
-                <SofaAvatar
-                    className="poph-internal-row__avatar"
-                    name={title}
-                    size={36}
-                    identity="members"
-                />
-            )}
-            <span className="poph-internal-row__body">
-                <span className="poph-internal-row__top">
-                    <span className="poph-internal-row__name" title={title}>
-                        {title}
+        <li className={className} data-conversation-id={conversation.id}>
+            <Link
+                to={to}
+                className="poph-conv-item__row"
+                title={details}
+                aria-description={details}
+                aria-current={active ? "page" : undefined}
+            >
+                <span className="poph-conv-item__avatarwrap">
+                    <SofaAvatar
+                        className="poph-conv-item__avatar"
+                        name={title === "" ? "?" : title}
+                        size={32}
+                    />
+                    {group && (
+                        <span
+                            className="poph-conv-item__badge poph-conv-item__badge--group"
+                            aria-hidden="true"
+                        >
+                            {conversation.participants.length > 9
+                                ? "9+"
+                                : conversation.participants.length}
+                        </span>
+                    )}
+                </span>
+                <span className="poph-conv-item__body">
+                    <span className="poph-conv-item__line">
+                        <span className="poph-conv-item__name">{title}</span>
+                        <time className="poph-conv-item__time">{compactStamp(at, now, t)}</time>
                     </span>
-                    {group ? (
-                        <SofaTag tier="quiet" className="poph-internal-row__tag">
-                            {t("internal.groupBadge", { count: conversation.participants.length })}
-                        </SofaTag>
-                    ) : (
-                        meta !== "" && <span className="poph-internal-row__meta">{meta}</span>
-                    )}
+                    <span className="poph-conv-item__line poph-conv-item__previewline">
+                        <span
+                            className={
+                                previewParts.fallback === true
+                                    ? "poph-conv-item__preview poph-conv-item__preview--meta"
+                                    : "poph-conv-item__preview"
+                            }
+                        >
+                            {previewParts.author !== null && (
+                                <span className="poph-conv-item__author">
+                                    {previewParts.author}:{" "}
+                                </span>
+                            )}
+                            {previewParts.text}
+                        </span>
+                        {unread > 0 && (
+                            <SofaCountChip className="poph-conv-item__unread poph-conv-item__unread--attention">
+                                {unread > 99 ? "99+" : unread}
+                            </SofaCountChip>
+                        )}
+                    </span>
                 </span>
-                <span className="poph-internal-row__previewline">
-                    <span className="poph-internal-row__preview">{previewText}</span>
-                    <span className="poph-internal-row__time">{relativeStamp(at, now, t)}</span>
-                    {unread > 0 && (
-                        <SofaCountChip className="poph-internal-row__unread">
-                            {unread > 99 ? "99+" : unread}
-                        </SofaCountChip>
-                    )}
-                </span>
-            </span>
-        </Link>
+            </Link>
+        </li>
     );
 }
 
-function previewTextOf(
+function previewOf(
     preview: InternalPreview | null,
     group: boolean,
     names: InternalNames,
     pending: boolean,
-    t: ReturnType<typeof useI18n>["translate"],
-): string {
+    fallback: string,
+    t: Translate,
+): { author: string | null; text: string; fallback?: boolean } {
     const text = preview?.text?.trim() ?? "";
     if (text !== "") {
         const author = preview?.author ?? null;
-        if (group && author !== null) {
-            return `${actorLabel(author, names)}: ${text}`;
-        }
-        return text;
+        return {
+            author: group && author !== null ? actorLabel(author, names) : null,
+            text,
+        };
     }
-    return pending ? t("internal.newMessagePreview") : "";
+    if (pending) return { author: null, text: t("internal.newMessagePreview") };
+    return { author: null, text: fallback, fallback: true };
 }
 
 export function InternalConversationList() {
     const { translate: t } = useI18n();
     const navigate = useNavigate();
+    const mobile = useIsMobile();
     const inbox = useInternalInbox();
+    const { session } = useSession();
+    const orgName = session?.orgs.find((item) => item.id === inbox.orgId)?.name ?? "";
+    const accountName = session?.user?.display_name ?? "";
     const [search, setSearch] = useState("");
-    const [unreadOnly, setUnreadOnly] = useState(false);
+    const [tab, setTab] = useState<InternalTab>("all");
+    const [department, setDepartment] = useState("all");
+    const [filterOpen, setFilterOpen] = useState(false);
 
-    const visible = useMemo(() => {
+    const departmentsOf = useMemo(
+        () => (conversation: InternalConversation) =>
+            conversation.participants
+                .filter((participant) => participant.actor_id !== inbox.selfId)
+                .map((participant) => inbox.memberDepartments[participant.actor_id])
+                .filter((value): value is string => value !== undefined),
+        [inbox.memberDepartments, inbox.selfId],
+    );
+
+    const matchesSearchAndDepartment = useMemo(() => {
         const query = search.trim().toLowerCase();
-        return inbox.conversations.filter((conversation) => {
-            if (unreadOnly && (inbox.unread[conversation.id] ?? 0) === 0) return false;
+        return (conversation: InternalConversation) => {
+            if (department !== "all" && !departmentsOf(conversation).includes(department)) {
+                return false;
+            }
             if (query === "") return true;
             const title = inbox.conversationTitleOf(conversation).toLowerCase();
             if (title.includes(query)) return true;
             return conversation.participants.some((participant) =>
                 actorLabel(participant.actor_id, inbox.names).toLowerCase().includes(query),
             );
-        });
-    }, [inbox, search, unreadOnly]);
+        };
+    }, [department, departmentsOf, inbox, search]);
 
-    const filtered = search.trim() !== "" || unreadOnly;
+    const base = useMemo(
+        () => inbox.conversations.filter(matchesSearchAndDepartment),
+        [inbox.conversations, matchesSearchAndDepartment],
+    );
+
+    const inTab = (conversation: InternalConversation, id: InternalTab): boolean => {
+        switch (id) {
+            case "all":
+                return true;
+            case "unread":
+                return (inbox.unread[conversation.id] ?? 0) > 0;
+            case "direct":
+                return !isGroup(conversation);
+            case "group":
+                return isGroup(conversation);
+        }
+    };
+
+    const visible = base.filter((conversation) => inTab(conversation, tab));
+    const countOf = (id: InternalTab) =>
+        base.filter((conversation) => inTab(conversation, id)).length;
+
+    const tabs: InboxListTab<InternalTab>[] = [
+        {
+            id: "all",
+            label: t("internal.tabAll"),
+            short: t("internal.tabAll"),
+            count: countOf("all"),
+        },
+        {
+            id: "unread",
+            label: t("internal.tabUnread"),
+            short: t("internal.tabUnreadShort"),
+            count: countOf("unread"),
+            attention: true,
+        },
+        {
+            id: "direct",
+            label: t("internal.tabDirect"),
+            short: t("internal.tabDirect"),
+            count: countOf("direct"),
+        },
+        {
+            id: "group",
+            label: t("internal.tabGroups"),
+            short: t("internal.tabGroups"),
+            count: countOf("group"),
+        },
+    ];
+
+    const departmentOptions = [
+        { value: "all", label: t("internal.allDepartments") },
+        ...Object.entries(inbox.departmentNames).map(([id, name]) => ({
+            value: id,
+            label: name,
+        })),
+    ];
+
+    const activeFilters: InboxActiveFilter[] =
+        department === "all"
+            ? []
+            : [
+                  {
+                      id: "department",
+                      label: `${t("internal.filterDepartment")}: ${
+                          inbox.departmentNames[department] ?? department
+                      }`,
+                      remove: () => setDepartment("all"),
+                  },
+              ];
+
+    const filtered = search.trim() !== "" || tab !== "all" || department !== "all";
     const forbidden = inbox.listError instanceof ApiError && inbox.listError.status === 403;
-    const summary =
-        visible.length === 1
-            ? t("internal.conversationsCountOne", { count: visible.length })
-            : t("internal.conversationsCountMany", { count: visible.length });
 
     const clearFilters = () => {
         setSearch("");
-        setUnreadOnly(false);
+        setTab("all");
+        setDepartment("all");
     };
 
     const metaOf = (conversation: InternalConversation): string => {
         if (isGroup(conversation)) return "";
-        const other = conversation.participants.find(
-            (participant) => participant.actor_id !== inbox.selfId,
-        );
-        if (other === undefined) return "";
-        const departmentId = inbox.memberDepartments[other.actor_id];
+        const departmentId = departmentsOf(conversation)[0];
         if (departmentId === undefined) return "";
         return inbox.departmentNames[departmentId] ?? "";
     };
+
+    const now = Date.now();
 
     const listBody =
         inbox.listLoading && inbox.conversations.length === 0 ? (
@@ -203,10 +307,11 @@ export function InternalConversationList() {
                 <InboxEmpty variant="internal" onAction={() => inbox.setNewOpen(true)} />
             )
         ) : (
-            <ul className="poph-internal-list">
-                {visible.map((conversation) => (
-                    <li className="poph-internal-list__item" key={conversation.id}>
+            <div className="poph-inbox-listwrap" aria-label={t("internal.pageTitle")}>
+                <ul className="poph-inbox-list">
+                    {visible.map((conversation) => (
                         <InternalRow
+                            key={conversation.id}
                             conversation={conversation}
                             title={inbox.conversationTitleOf(conversation)}
                             names={inbox.names}
@@ -214,74 +319,75 @@ export function InternalConversationList() {
                             pending={inbox.pending[conversation.id] === true}
                             unread={inbox.unread[conversation.id] ?? 0}
                             active={conversation.id === inbox.selectedId}
-                            now={Date.now()}
+                            now={now}
                             meta={metaOf(conversation)}
                         />
-                    </li>
-                ))}
-            </ul>
+                    ))}
+                </ul>
+            </div>
         );
 
     return (
         <section className="poph-inbox poph-internal-col">
-            <header className="poph-inbox-head poph-internal-col__head">
-                <div className="poph-inbox-head__top">
-                    <div className="poph-inbox-head__titleline">
-                        <h1 className="poph-inbox-head__title">{t("internal.pageTitle")}</h1>
-                        {!inbox.listLoading && inbox.listError === null && (
-                            <SofaCountChip className="poph-internal-col__count">
-                                {inbox.conversationsCount}
-                            </SofaCountChip>
-                        )}
-                    </div>
-                    {inbox.canWrite && (
-                        <SofaButton
-                            className="poph-internal-col__new"
-                            variant="primary"
-                            size="sm"
-                            icon={<IconPlus size={14} aria-hidden="true" />}
+            {mobile && (
+                <InboxMobileBar orgId={inbox.orgId} orgName={orgName} accountName={accountName} />
+            )}
+            <InboxListHeader
+                title={t("internal.pageTitle")}
+                live={inbox.feedStatus === "open" || inbox.feedStatus === "idle"}
+                action={
+                    inbox.canWrite ? (
+                        <SofaIconButton
+                            className="poph-inbox-head__new"
+                            label={t("internal.newConversation")}
+                            size={28}
                             onClick={() => inbox.setNewOpen(true)}
                         >
-                            {t("internal.newConversation")}
-                        </SofaButton>
-                    )}
-                </div>
-                <SofaSegmentedPresets
-                    className="poph-inbox-presets poph-internal-col__scope"
-                    label={t("inbox.scopeLabel")}
-                    items={[
-                        { id: "service", label: t("internal.scopeService") },
-                        { id: "internal", label: t("internal.scopeInternal") },
-                    ]}
-                    value="internal"
-                    onChange={(next) => {
-                        if (next === "service") {
-                            navigate(`/orgs/${encodeURIComponent(inbox.orgId)}/inbox`);
-                        }
-                    }}
-                />
-                <div className="poph-inbox-searchline">
-                    <SofaSearchField
-                        className="poph-inbox-searchline__field"
-                        label={t("internal.searchLabel")}
-                        value={search}
-                        onValueChange={setSearch}
-                        placeholder={t("internal.searchPlaceholder")}
-                        clearLabel={t("internal.clearFilters")}
-                        size="md"
+                            <IconPlus size={16} />
+                        </SofaIconButton>
+                    ) : undefined
+                }
+                search={search}
+                onSearch={setSearch}
+                searchLabel={t("internal.searchLabel")}
+                searchPlaceholder={t("internal.searchPlaceholder")}
+                clearLabel={t("internal.clearFilters")}
+                mobile={mobile}
+                filterOpen={filterOpen}
+                onFilterOpenChange={setFilterOpen}
+                filtersActive={department !== "all"}
+                filterPanel={
+                    <SofaFilterSelect
+                        label={t("internal.filterDepartment")}
+                        value={department}
+                        onChange={setDepartment}
+                        options={departmentOptions}
                     />
-                </div>
-                <div className="poph-internal-col__filterline">
-                    <SofaFilterToggle
-                        label={t("internal.filterUnread")}
-                        pressed={unreadOnly}
-                        onChange={setUnreadOnly}
-                    />
-                    <span className="poph-internal-col__summary">{summary}</span>
-                </div>
-            </header>
+                }
+                activeFilters={activeFilters}
+                onClearFilters={() => setDepartment("all")}
+                tabsLabel={t("internal.tabsLabel")}
+                tabs={tabs}
+                tab={tab}
+                onTab={setTab}
+            />
 
-            <div className="poph-inbox-body poph-internal-col__body">{listBody}</div>
+            <div className="poph-inbox-body">
+                {mobile && filterOpen && (
+                    <div className="poph-inbox-filter__panel poph-inbox-filter__panel--inline">
+                        <SofaFilterSelect
+                            label={t("internal.filterDepartment")}
+                            value={department}
+                            onChange={(value) => {
+                                setDepartment(value);
+                                setFilterOpen(false);
+                            }}
+                            options={departmentOptions}
+                        />
+                    </div>
+                )}
+                {listBody}
+            </div>
 
             <InternalNewConversationModal
                 open={inbox.newOpen}

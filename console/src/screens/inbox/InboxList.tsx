@@ -2,21 +2,14 @@ import {
     useCallback,
     useEffect,
     useMemo,
-    useRef,
     useState,
     type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useMatch, useNavigate, useParams } from "react-router-dom";
 import {
-    IconSliders,
     SofaButton,
     SofaFilterSelect,
     SofaFilterToggle,
-    SofaIconButton,
-    SofaSearchField,
-    SofaSegmentedPresets,
-    SofaStatusIndicator,
-    SofaToggleChip,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import { takeoverConversation } from "../../api/conversation";
@@ -27,6 +20,7 @@ import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { InboxConvItem } from "../../components/inbox/InboxConvItem";
 import { InboxFilterDrawer } from "../../components/inbox/InboxFilterDrawer";
+import { InboxListHeader } from "../../components/inbox/InboxListHeader";
 import { InboxMobileBar } from "../../components/inbox/InboxMobileBar";
 import { InternalConversationList } from "../../components/inbox/InternalConversationList";
 import {
@@ -108,7 +102,6 @@ function ExternalInboxList() {
     const [assumingId, setAssumingId] = useState<string | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
     const [cursorId, setCursorId] = useState<string | null>(null);
-    const filterRef = useRef<HTMLDivElement | null>(null);
     const list = useInboxConversations(orgId, filters);
     const conversationMatch = useMatch("/orgs/:orgId/inbox/:conversationId");
     const matchedId = conversationMatch?.params.conversationId ?? null;
@@ -151,31 +144,6 @@ function ExternalInboxList() {
 
     const update = (change: Partial<InboxFilters>) =>
         setFilters((previous) => ({ ...previous, ...change }));
-
-    useEffect(() => {
-        if (!filterOpen || mobile) return;
-        const onPointerDown = (event: MouseEvent) => {
-            const target = event.target;
-            if (!(target instanceof Node)) return;
-            if (filterRef.current !== null && filterRef.current.contains(target)) return;
-            setFilterOpen(false);
-        };
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") setFilterOpen(false);
-        };
-        document.addEventListener("mousedown", onPointerDown);
-        document.addEventListener("keydown", onKeyDown);
-        return () => {
-            document.removeEventListener("mousedown", onPointerDown);
-            document.removeEventListener("keydown", onKeyDown);
-        };
-    }, [filterOpen, mobile]);
-
-    useEffect(() => {
-        if (!mobile) return;
-        const active = document.querySelector<HTMLElement>(".poph-inbox-tab--active");
-        active?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-    }, [filters.scope, mobile]);
 
     useEffect(() => {
         if (selectedId !== null && navigable.some((item) => item.id === selectedId)) {
@@ -264,7 +232,7 @@ function ExternalInboxList() {
         label: string;
         short: string;
         count: number;
-        queue?: boolean;
+        attention?: boolean;
     } => {
         switch (id) {
             case "all":
@@ -280,7 +248,7 @@ function ExternalInboxList() {
                     label: t("inbox.presetQueue"),
                     short: t("inbox.presetQueueShort"),
                     count: counts.queue,
-                    queue: true,
+                    attention: true,
                 };
             case "mine":
                 return {
@@ -532,193 +500,65 @@ function ExternalInboxList() {
             <InboxFeedBanner status={feed.status} onReconnect={feed.reconnect} />
             {mobile && <InstallBanner />}
             {mobile && <PushBanner orgId={orgId} />}
-            <header className="poph-inbox-head">
-                {departmentActive && (
-                    <button
-                        type="button"
-                        className="poph-inbox-head__back"
-                        onClick={() => update({ department: "all" })}
-                    >
-                        {"‹ "}
-                        {t("inbox.backAllDepartments")}
-                    </button>
-                )}
-                <div className="poph-inbox-head__top">
-                    <div className="poph-inbox-head__titleline">
-                        {departmentActive && (
-                            <span className="poph-inbox-head__seal" aria-hidden="true">
-                                {(department?.name ?? "?").trim().charAt(0).toUpperCase()}
-                            </span>
-                        )}
-                        <h1 className="poph-inbox-head__title">
-                            {departmentActive
-                                ? department?.name ?? t("inbox.pageTitle")
-                                : t("inbox.pageTitle")}
-                        </h1>
-                        <span
-                            className={
-                                live
-                                    ? "poph-inbox-live"
-                                    : "poph-inbox-live poph-inbox-live--reconnecting"
-                            }
-                        >
-                            <SofaStatusIndicator tone={live ? "success" : "attention"}>
-                                {live ? t("inbox.live") : t("inbox.liveReconnecting")}
-                            </SofaStatusIndicator>
-                        </span>
-                    </div>
-                    <SofaSegmentedPresets
-                        className="poph-inbox-presets"
-                        label={t("inbox.scopeLabel")}
-                        items={[
-                            { id: "service", label: t("inbox.scopeService") },
-                            { id: "internal", label: t("inbox.scopeInternal") },
-                        ]}
-                        value="service"
-                        onChange={(next) => {
-                            if (next === "internal") {
-                                navigate(`/orgs/${encodeURIComponent(orgId)}/inbox/internal`);
-                            }
-                        }}
-                    />
-                </div>
-                <div className="poph-inbox-searchline">
-                    <SofaSearchField
-                        className="poph-inbox-searchline__field"
-                        label={t("inbox.searchLabel")}
-                        value={filters.search}
-                        onValueChange={(search) => update({ search })}
-                        placeholder={t("inbox.searchPlaceholder")}
-                        clearLabel={t("inbox.clearFilters")}
-                        size="md"
-                    />
-                    <div className="poph-inbox-filter" ref={filterRef}>
-                        {mobile ? (
-                            <SofaButton
-                                variant="subtle"
-                                size="sm"
-                                className={
-                                    popoverFilters
-                                        ? "poph-inbox-filter__label poph-inbox-filter__label--active"
-                                        : "poph-inbox-filter__label"
-                                }
-                                icon={<IconSliders size={16} aria-hidden="true" />}
-                                aria-expanded={filterOpen}
-                                aria-haspopup="dialog"
-                                onClick={() => setFilterOpen((open) => !open)}
-                            >
-                                {t("inbox.filters")}
-                            </SofaButton>
-                        ) : (
-                            <>
-                                <SofaIconButton
-                                    className={
-                                        popoverFilters
-                                            ? "poph-inbox-filter__button poph-inbox-filter__button--active"
-                                            : "poph-inbox-filter__button"
-                                    }
-                                    label={t("inbox.filters")}
-                                    size={32}
-                                    aria-expanded={filterOpen}
-                                    aria-haspopup="dialog"
-                                    onClick={() => setFilterOpen((open) => !open)}
-                                >
-                                    <IconSliders size={16} />
-                                </SofaIconButton>
-                                {filterOpen && (
-                                    <div
-                                        className="poph-inbox-filter__panel"
-                                        role="dialog"
-                                        aria-label={t("inbox.filters")}
-                                    >
-                                        <SofaFilterSelect
-                                            label={t("inbox.filterChannel")}
-                                            value={filters.channel}
-                                            onChange={(channel) => update({ channel })}
-                                            options={channelOptions}
-                                        />
-                                        <SofaFilterSelect
-                                            label={t("inbox.filterDepartment")}
-                                            value={filters.department}
-                                            onChange={(departmentId) =>
-                                                update({ department: departmentId })
-                                            }
-                                            options={departmentOptions}
-                                        />
-                                        <SofaFilterSelect
-                                            label={t("inbox.filterStatus")}
-                                            value={filters.status}
-                                            onChange={(status) =>
-                                                update({ status: status as InboxStatus })
-                                            }
-                                            options={statusOptions}
-                                        />
-                                        <SofaFilterToggle
-                                            label={t("inbox.filterUnread")}
-                                            pressed={filters.unread}
-                                            onChange={(unread) => update({ unread })}
-                                        />
-                                    </div>
-                                )}
-                            </>
-                        )}
-                    </div>
-                </div>
-                {activeFilters.length > 0 && (
-                    <div className="poph-inbox-filters">
-                        {activeFilters.map((filter) => (
-                            <SofaToggleChip
-                                key={filter.id}
-                                active
-                                aria-label={`${filter.label} — ${t("inbox.clearFilterShort")}`}
-                                onClick={filter.remove}
-                            >
-                                {filter.label}
-                                <span aria-hidden="true"> ×</span>
-                            </SofaToggleChip>
-                        ))}
-                        <button
-                            type="button"
-                            className="poph-inbox-filters__clear"
-                            onClick={clearPopoverFilters}
-                        >
-                            {t("inbox.clearFilterShort")}
-                        </button>
-                    </div>
-                )}
-                <div
-                    className="poph-inbox-tabs"
-                    role="tablist"
-                    aria-label={t("inbox.scopeLabel")}
-                >
-                    {scopeTabs.map((tab) => (
-                        <button
-                            key={tab.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={filters.scope === tab.id}
-                            className={
-                                filters.scope === tab.id
-                                    ? "poph-inbox-tab poph-inbox-tab--active"
-                                    : "poph-inbox-tab"
-                            }
-                            onClick={() => update({ scope: tab.id, status: "all" })}
-                        >
-                            <span className="poph-inbox-tab__long">{tab.label}</span>
-                            <span className="poph-inbox-tab__short">{tab.short}</span>
-                            <span
-                                className={
-                                    tab.queue === true && tab.count > 0
-                                        ? "poph-inbox-tab__count poph-inbox-tab__count--queue"
-                                        : "poph-inbox-tab__count"
-                                }
-                            >
-                                {tab.count}
-                            </span>
-                        </button>
-                    ))}
-                </div>
-            </header>
+            <InboxListHeader
+                title={departmentActive ? department?.name ?? t("inbox.pageTitle") : t("inbox.pageTitle")}
+                seal={
+                    departmentActive
+                        ? (department?.name ?? "?").trim().charAt(0).toUpperCase()
+                        : undefined
+                }
+                back={
+                    departmentActive
+                        ? {
+                              label: t("inbox.backAllDepartments"),
+                              onClick: () => update({ department: "all" }),
+                          }
+                        : undefined
+                }
+                live={live}
+                search={filters.search}
+                onSearch={(search) => update({ search })}
+                searchLabel={t("inbox.searchLabel")}
+                searchPlaceholder={t("inbox.searchPlaceholder")}
+                clearLabel={t("inbox.clearFilters")}
+                mobile={mobile}
+                filterOpen={filterOpen}
+                onFilterOpenChange={setFilterOpen}
+                filtersActive={popoverFilters}
+                filterPanel={
+                    <>
+                        <SofaFilterSelect
+                            label={t("inbox.filterChannel")}
+                            value={filters.channel}
+                            onChange={(channel) => update({ channel })}
+                            options={channelOptions}
+                        />
+                        <SofaFilterSelect
+                            label={t("inbox.filterDepartment")}
+                            value={filters.department}
+                            onChange={(departmentId) => update({ department: departmentId })}
+                            options={departmentOptions}
+                        />
+                        <SofaFilterSelect
+                            label={t("inbox.filterStatus")}
+                            value={filters.status}
+                            onChange={(status) => update({ status: status as InboxStatus })}
+                            options={statusOptions}
+                        />
+                        <SofaFilterToggle
+                            label={t("inbox.filterUnread")}
+                            pressed={filters.unread}
+                            onChange={(unread) => update({ unread })}
+                        />
+                    </>
+                }
+                activeFilters={activeFilters}
+                onClearFilters={clearPopoverFilters}
+                tabsLabel={t("inbox.scopeLabel")}
+                tabs={scopeTabs}
+                tab={filters.scope}
+                onTab={(scope) => update({ scope, status: "all" })}
+            />
 
             {actionError !== null && (
                 <p className="poph-inbox-error" role="alert">

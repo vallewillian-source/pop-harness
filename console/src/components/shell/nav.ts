@@ -14,11 +14,13 @@ import {
     IconGlobe,
     IconHome,
     IconLayoutGrid,
+    IconMessagesSquare,
 } from "./icons";
 
 export type ShellNavId =
     | "home"
     | "inbox"
+    | "internal"
     | "assistant"
     | "assistants"
     | "knowledge"
@@ -135,6 +137,8 @@ export function shellRoute(id: ShellRouteId, orgId: string): string {
             return `${base}/inicio`;
         case "inbox":
             return `${base}/inbox`;
+        case "internal":
+            return `${base}/inbox/internal`;
         case "assistant":
             return `${base}/inicio`;
         case "assistants":
@@ -174,6 +178,14 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         route: (orgId) => shellRoute("inbox", orgId),
         section: 1,
         counter: "inbox",
+    },
+    {
+        id: "internal",
+        labelKey: "shell.navInternal",
+        seal: "internas",
+        icon: IconMessagesSquare,
+        route: (orgId) => shellRoute("internal", orgId),
+        section: 1,
     },
     {
         id: "assistants",
@@ -269,6 +281,10 @@ export function isShellNavActive(
     }
     if (item.id === "inbox" && new URLSearchParams(search).has("department")) {
         return false;
+    }
+    if (item.id === "inbox") {
+        const internal = shellRoute("internal", orgId);
+        if (pathname === internal || pathname.startsWith(`${internal}/`)) return false;
     }
     const legacy =
         item.id === "team"

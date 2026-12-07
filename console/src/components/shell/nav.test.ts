@@ -19,8 +19,20 @@ describe("shell navigation", () => {
         expect(INBOX.counter).toBe("inbox");
         expect(isShellNavActive(INBOX, "/orgs/org_1/inbox", "org_1")).toBe(true);
         expect(isShellNavActive(INBOX, "/orgs/org_1/inbox/conv_1", "org_1")).toBe(true);
-        expect(isShellNavActive(INBOX, "/orgs/org_1/inbox/internal", "org_1")).toBe(true);
+        expect(isShellNavActive(INBOX, "/orgs/org_1/inbox/internal", "org_1")).toBe(false);
         expect(isShellNavActive(INBOX, "/orgs/org_1/agents", "org_1")).toBe(false);
+    });
+
+    it("gives the internal chats their own item, active on the internal routes", () => {
+        const internal = SHELL_NAV.find((item) => item.id === "internal");
+        expect(internal).toBeDefined();
+        if (internal === undefined) return;
+        expect(shellRoute("internal", "org_1")).toBe("/orgs/org_1/inbox/internal");
+        expect(isShellNavActive(internal, "/orgs/org_1/inbox/internal", "org_1")).toBe(true);
+        expect(isShellNavActive(internal, "/orgs/org_1/inbox/internal/conv_1", "org_1")).toBe(
+            true,
+        );
+        expect(isShellNavActive(internal, "/orgs/org_1/inbox", "org_1")).toBe(false);
     });
 
     it("points the team item to the new route", () => {
@@ -50,6 +62,7 @@ describe("shell navigation panel groups", () => {
         expect(SHELL_NAV.map((item) => item.id)).toEqual([
             "home",
             "inbox",
+            "internal",
             "assistants",
             "knowledge",
             "channels",
@@ -72,6 +85,7 @@ describe("shell navigation panel groups", () => {
         expect(SHELL_NAV.filter((item) => item.toggle === undefined).map((item) => item.seal)).toEqual([
             "inicio",
             "conversas",
+            "internas",
             "agentes",
             "conhecimento",
             "canais",

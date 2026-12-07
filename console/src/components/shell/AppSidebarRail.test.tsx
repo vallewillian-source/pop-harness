@@ -146,7 +146,8 @@ describe("AppSidebarRail panel", () => {
         expect(screen.getByText("MANAGEMENT")).toBeInTheDocument();
         expect(labels()).toEqual([
             "Home",
-            "Conversations",
+            "Customer service",
+            "Internal chats",
             "Assistants",
             "Knowledge base",
             "Channels",
@@ -163,7 +164,7 @@ describe("AppSidebarRail panel", () => {
     it("keeps the inbox counter in the amber tone when it is above zero", () => {
         build(DEFAULT_UI_CONFIG, 7);
 
-        const inbox = screen.getByRole("link", { name: /^Conversations/ });
+        const inbox = screen.getByRole("link", { name: /^Customer service/ });
         expect(inbox).toHaveTextContent("7");
         expect(inbox.querySelector(".poph-navrail__count--attention")).not.toBeNull();
     });
@@ -204,7 +205,7 @@ describe("AppSidebarRail panel", () => {
             "aria-current",
             "page",
         );
-        expect(screen.getByRole("link", { name: /^Conversations/ })).not.toHaveAttribute(
+        expect(screen.getByRole("link", { name: /^Customer service/ })).not.toHaveAttribute(
             "aria-current",
         );
     });
@@ -406,13 +407,13 @@ describe("AppSidebarRail panel", () => {
         window.localStorage.setItem("poph-console.rail", "collapsed");
         build(DEFAULT_UI_CONFIG, 7);
 
-        const inbox = screen.getByRole("link", { name: /^Conversations/ });
+        const inbox = screen.getByRole("link", { name: /^Customer service/ });
         const trigger = inbox.closest(".poph-navrail__tip");
         expect(trigger).not.toBeNull();
         if (trigger === null) return;
         const tip = () =>
             Array.from(document.querySelectorAll<HTMLElement>(".sofa-tooltip")).find(
-                (node) => node.textContent?.startsWith("Conversations") === true,
+                (node) => node.textContent?.startsWith("Customer service") === true,
             );
         expect(tip()).toHaveAttribute("data-closed", "");
 
@@ -426,7 +427,7 @@ describe("AppSidebarRail panel", () => {
             vi.advanceTimersByTime(1);
         });
         expect(tip()).not.toHaveAttribute("data-closed");
-        expect(tip()).toHaveTextContent("Conversations");
+        expect(tip()).toHaveTextContent("Customer service");
         expect(tip()).toHaveTextContent("7 unread");
     });
 
@@ -472,7 +473,7 @@ describe("AppSidebarRail panel", () => {
 
         expect(
             screen
-                .getByRole("link", { name: "Conversations" })
+                .getByRole("link", { name: "Customer service" })
                 .querySelector(".poph-navrail__count"),
         ).toBeNull();
     });

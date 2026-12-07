@@ -319,7 +319,7 @@ describe("Inbox list", () => {
         build();
 
         await screen.findByText("Ana Old");
-        const list = screen.getByLabelText("Conversations");
+        const list = screen.getByLabelText("Customer service");
         list.focus();
         fireEvent.keyDown(list, { key: "ArrowDown" });
         fireEvent.keyDown(list, { key: "Enter" });

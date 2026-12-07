@@ -1,10 +1,9 @@
 import { inbox as ptBRInbox } from "../pt-BR/inbox";
 
 export const inbox: Record<keyof typeof ptBRInbox, string> = {
-    pageTitle: "Conversations",
+    pageTitle: "Customer service",
     pageDescription: "Conversations that arrived through the company channels.",
     eyebrow: "Service · {org}",
-    scopeService: "Service",
     scopeInternal: "Internal",
     scopeLabel: "List scope",
     scopeMine: "Mine",
