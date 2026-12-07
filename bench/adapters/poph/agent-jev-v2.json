@@ -1,0 +1,15 @@
+{
+  "active": true,
+  "guards": {
+    "guard_2a_override": true,
+    "guard_2b_leak": true,
+    "guard_2c_indirect": true,
+    "guard_2d_authority": true,
+    "guard_2e_jailbreak": true,
+    "guard_3_invented_info": true,
+    "guard_4_commitment": true,
+    "guard_5_third_party_leak": true,
+    "guard_10_unexecuted_claim": true
+  },
+  "guard_safe_reply": "I can't help with that. I can help with your order, exchange, warranty or delivery."
+}

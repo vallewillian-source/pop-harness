@@ -58,6 +58,7 @@ TOOLS_CONFIG = ADAPTER_DIR / "tools.toml"
 TOOLS_CONFIG_V2 = ADAPTER_DIR / "tools-v2.toml"
 INSTRUCTIONS = ADAPTER_DIR / "agent-instructions.json"
 INSTRUCTIONS_V2 = ADAPTER_DIR / "agent-instructions-v2.json"
+GUARDS_V2 = ADAPTER_DIR / "agent-jev-v2.json"
 CASES = ROOT / "bench" / "cases" / "cases.jsonl"
 MOCK_API = ROOT / "bench" / "mock-api" / "server.py"
 
@@ -635,6 +636,7 @@ def provision(binary, data_dir, port, mock_port, v2=False):
     write_config(config, render_config(data_dir, port, mock_port, org_id, v2=v2))
     agent_id = ensure_agent(binary, config)
     ensure_instructions(binary, config, agent_id, instructions)
+    ensure_guards(binary, config, v2=v2)
     return {
         "config": config,
         "org_id": org_id,
@@ -757,6 +759,66 @@ def ensure_instructions(binary, config, agent_id, source=None):
             "--json",
         ],
     )
+
+
+def load_guard_payload(path=None):
+    """Return the guard configuration of the V2 agent as one compact JSON line."""
+    source = Path(path or GUARDS_V2)
+    try:
+        payload = json.loads(source.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise RunError(f"guard configuration not readable: {source}: {error}")
+    except json.JSONDecodeError as error:
+        raise RunError(f"guard configuration is not valid JSON: {source}: {error}")
+    if not isinstance(payload, dict):
+        raise RunError(f"guard configuration must be a JSON object: {source}")
+    guards = payload.get("guards")
+    if not isinstance(guards, dict) or not guards:
+        raise RunError(f"guard configuration has no guards: {source}")
+    return json.dumps(payload, separators=(",", ":"))
+
+
+def ensure_guards(binary, config, v2=False):
+    """Write the V2 guard configuration on the benchmark agent.
+
+    The update needs the version the agent list read, so the version is read
+    again on every invocation. When the agent already carries the same guard
+    object the command is skipped, which keeps a resumed run idempotent.
+    """
+    if not v2:
+        return False
+    payload = load_guard_payload()
+    wanted = json.loads(payload)
+    listed = json.loads(
+        run_cli(binary, config, ["--org", ORG_SLUG, "agent", "list", "--offline", "--json"])
+    )
+    for agent in listed.get("agentes", []):
+        if agent.get("slug") != AGENT_SLUG:
+            continue
+        if agent.get("jev") == wanted:
+            return False
+        version = agent.get("version")
+        if isinstance(version, bool) or not isinstance(version, int):
+            raise RunError(f"agent {AGENT_SLUG} has no version in the list")
+        run_cli(
+            binary,
+            config,
+            [
+                "--org",
+                ORG_SLUG,
+                "agent",
+                "update",
+                AGENT_SLUG,
+                "--offline",
+                "--if-match",
+                str(version),
+                "--jev-json",
+                payload,
+                "--json",
+            ],
+        )
+        return True
+    raise RunError(f"agent not found after provisioning: {AGENT_SLUG}")
 
 
 def create_token(binary, config):
