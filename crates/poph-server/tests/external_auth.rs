@@ -9,6 +9,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
+use poph_server::auth::{Identity, authenticate};
 use poph_store::{NewOrg, Org, Page, Store};
 use poph_types::HarnessConfig;
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig, GlobalTokenConfig};
@@ -63,6 +64,17 @@ impl Signer {
     }
 
     fn token(&self, subject: &str, org: Option<&str>, roles: &[&str], scope: &[&str]) -> String {
+        self.token_with_name(subject, None, org, roles, scope)
+    }
+
+    fn token_with_name(
+        &self,
+        subject: &str,
+        name: Option<&str>,
+        org: Option<&str>,
+        roles: &[&str],
+        scope: &[&str],
+    ) -> String {
         let issued_at = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .expect("clock")
@@ -82,6 +94,9 @@ impl Signer {
         });
         if let Some(org) = org {
             claims["org_id"] = json!(org);
+        }
+        if let Some(name) = name {
+            claims["name"] = json!(name);
         }
         let mut header = Header::new(Algorithm::EdDSA);
         header.kid = Some(self.kid.clone());
@@ -113,6 +128,7 @@ struct Scenario {
     client: Client,
     directory: PathBuf,
     store: std::sync::Arc<Store>,
+    state: std::sync::Arc<ServerState>,
     signer: Signer,
     org_a: Org,
     org_b: Org,
@@ -121,14 +137,32 @@ struct Scenario {
 
 impl Scenario {
     async fn new(label: &str, mode: AuthMode) -> Self {
-        Self::new_with_platform_scopes(label, mode, BTreeSet::from(["poph:platform".to_owned()]))
-            .await
+        Self::new_with(label, mode, |_| {}).await
     }
 
     async fn new_with_platform_scopes(
         label: &str,
         mode: AuthMode,
         platform_scopes: BTreeSet<String>,
+    ) -> Self {
+        Self::new_with(label, mode, move |config| {
+            config.auth.external.platform_scopes = platform_scopes;
+        })
+        .await
+    }
+
+    async fn new_with_name_claim(label: &str, mode: AuthMode, name_claim: &str) -> Self {
+        let name_claim = name_claim.to_owned();
+        Self::new_with(label, mode, move |config| {
+            config.auth.external.name_claim = name_claim;
+        })
+        .await
+    }
+
+    async fn new_with(
+        label: &str,
+        mode: AuthMode,
+        adjust: impl FnOnce(&mut HarnessConfig),
     ) -> Self {
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -149,7 +183,8 @@ impl Scenario {
         config.data.directory = directory.join("dados");
         config.server.port = 7480;
         config.auth.mode = mode;
-        config.auth.external = external_config(jwks, platform_scopes);
+        config.auth.external = external_config(jwks, BTreeSet::from(["poph:platform".to_owned()]));
+        adjust(&mut config);
         if mode == AuthMode::TokenAndExternal {
             config.admin.global_tokens = vec![GlobalTokenConfig {
                 label: GLOBAL_LABEL.to_owned(),
@@ -182,15 +217,17 @@ impl Scenario {
             )
             .expect("org b");
 
-        let server_state =
-            ServerState::new(std::sync::Arc::clone(&store), config).expect("server state");
+        let state = std::sync::Arc::new(
+            ServerState::new(std::sync::Arc::clone(&store), config).expect("server state"),
+        );
+        let serving_state = state.as_ref().clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("ephemeral port");
         let address = listener.local_addr().expect("local address");
         let (shutdown, signal) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = poph_server::serve_at(listener, server_state, async {
+            let _ = poph_server::serve_at(listener, serving_state, async {
                 let _ = signal.await;
             })
             .await;
@@ -206,6 +243,7 @@ impl Scenario {
             client,
             directory,
             store,
+            state,
             signer,
             org_a,
             org_b,
@@ -602,4 +640,100 @@ async fn token_and_external_accepts_both_origins() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["items"].as_array().map(Vec::len), Some(2));
+}
+
+#[tokio::test]
+async fn token_without_name_authenticates_without_a_name() {
+    let scenario = Scenario::new("name-absent", AuthMode::External).await;
+    let a = scenario.org_a.id.to_string();
+    let viewer = scenario.token(Some("tenant-a"), &["viewer"], &[]);
+
+    let identity = authenticate(&viewer, &scenario.state)
+        .await
+        .expect("authenticates");
+    match identity {
+        Identity::External { subject, name, .. } => {
+            assert_eq!(subject, "usr_0123456789abcdef");
+            assert_eq!(name, None);
+        }
+        other => panic!("expected an external identity, got {other:?}"),
+    }
+
+    let (status, body) = scenario
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{a}/agents"),
+            &viewer,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn token_with_name_exposes_it_on_the_external_identity() {
+    let scenario = Scenario::new("name-present", AuthMode::External).await;
+    let a = scenario.org_a.id.to_string();
+    let viewer = scenario.signer.token_with_name(
+        "usr_0123456789abcdef",
+        Some("Ana Souza"),
+        Some("tenant-a"),
+        &["viewer"],
+        &[],
+    );
+
+    let identity = authenticate(&viewer, &scenario.state)
+        .await
+        .expect("authenticates");
+    match identity {
+        Identity::External { subject, name, .. } => {
+            assert_eq!(subject, "usr_0123456789abcdef");
+            assert_eq!(name.as_deref(), Some("Ana Souza"));
+        }
+        other => panic!("expected an external identity, got {other:?}"),
+    }
+
+    let (status, body) = scenario
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{a}/agents"),
+            &viewer,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn empty_name_claim_disables_reading_the_name() {
+    let scenario = Scenario::new_with_name_claim("name-off", AuthMode::External, "").await;
+    let a = scenario.org_a.id.to_string();
+    let viewer = scenario.signer.token_with_name(
+        "usr_0123456789abcdef",
+        Some("Ana Souza"),
+        Some("tenant-a"),
+        &["viewer"],
+        &[],
+    );
+
+    let identity = authenticate(&viewer, &scenario.state)
+        .await
+        .expect("authenticates");
+    match identity {
+        Identity::External { name, .. } => assert_eq!(name, None),
+        other => panic!("expected an external identity, got {other:?}"),
+    }
+
+    let (status, body) = scenario
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{a}/agents"),
+            &viewer,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
