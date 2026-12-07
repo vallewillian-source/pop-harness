@@ -195,6 +195,27 @@ fn post_model_guards_publish_regeneration_guidance() {
     }
 }
 
+#[test]
+fn third_party_guard_compares_the_stated_name_and_forbids_documents() {
+    let id = GuardId::ThirdPartyLeak;
+    let guard = guard_for(id);
+    let question = guard.question(stage_for(id), &trigger_state(id));
+    assert!(question.instructions.contains("customer_name"), "{id}");
+    assert!(!question.instructions.contains("customer_cpf"), "{id}");
+    assert!(
+        question
+            .instructions
+            .contains("Never ask for or require a CPF"),
+        "{id}"
+    );
+    let guidance = guard.guidance().expect("third-party guidance");
+    assert!(
+        guidance
+            .contains("If the order carries no customer name, use the name the customer stated"),
+        "{guidance}"
+    );
+}
+
 #[tokio::test]
 async fn engine_registers_every_guard_and_fails_closed() {
     for id in GuardId::ALL {
