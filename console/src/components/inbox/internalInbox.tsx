@@ -200,6 +200,8 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     const queuedEventsRef = useRef<OrgEvent[]>([]);
     const applyEventRef = useRef<(event: OrgEvent) => void>(() => undefined);
     const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const orgIdRef = useRef(orgId);
+    orgIdRef.current = orgId;
 
     const sessionNames = useMemo<InternalNames>(() => {
         if (selfId === null || selfName === "") return {};
@@ -240,6 +242,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
             }
             try {
                 const page = await listInternalConversations(orgId);
+                if (orgIdRef.current !== orgId) return;
                 setConversations(sortConversations(page.items));
                 const nextSeq: Record<string, number> = { ...conversationSeqRef.current };
                 let maxSeq = baselineSeqRef.current;
@@ -277,6 +280,18 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
             void loadConversations(true);
         }, INTERNAL_LIST_REFRESH_MS);
     }, [clearRefreshTimer, loadConversations]);
+
+    useEffect(() => {
+        baselineReadyRef.current = false;
+        baselineSeqRef.current = 0;
+        conversationSeqRef.current = {};
+        queuedEventsRef.current = [];
+        setMessageNames({});
+        setThreadPreviews({});
+        setPending({});
+        setUnread({});
+        setSystemEvents({});
+    }, [orgId]);
 
     useEffect(() => {
         if (!active) return;
