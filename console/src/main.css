@@ -22,6 +22,36 @@ body {
     font-size: var(--pop-font-size-body-md, 14px);
 }
 
+html {
+    scrollbar-width: thin;
+    scrollbar-color: var(--poph-line-strong) transparent;
+}
+
+::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 8px;
+    background: var(--poph-line-strong);
+    background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--poph-text-muted);
+    background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
 code,
 pre,
 .font-mono {

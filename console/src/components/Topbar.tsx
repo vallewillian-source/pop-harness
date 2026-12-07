@@ -29,6 +29,7 @@ import {
 import { useAgentModel } from "../components/agentModel";
 import { useMemoryProcess, useHealth } from "../components/health";
 import { Trail } from "../components/Trail";
+import { textShortcut } from "../ui/shortcut";
 import "../styles/topbar.css";
 import "../styles/search.css";
 
@@ -48,11 +49,6 @@ function isTyping(target: EventTarget | null): boolean {
         target instanceof HTMLSelectElement ||
         target.isContentEditable
     );
-}
-
-function textShortcut(): string {
-    if (typeof navigator === "undefined") return "Ctrl K";
-    return /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
 }
 
 function contextUrl(pathname: string): ContextNavigation {

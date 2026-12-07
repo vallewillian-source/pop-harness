@@ -235,9 +235,11 @@
 }
 
 .poph-navrail__search .poph-gsearch--panel .poph-gsearch__shortcut {
-    width: 48px;
+    width: auto;
+    min-width: 48px;
     height: 18px;
     padding: 0 5px;
+    white-space: nowrap;
 }
 
 .poph-navrail .sofa-sidebar-rail__list {

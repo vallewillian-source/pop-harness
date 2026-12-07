@@ -190,6 +190,7 @@
 }
 
 .poph-app__content {
+    box-sizing: border-box; /* the 36 px bottom breath lives inside the 100% height */
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
