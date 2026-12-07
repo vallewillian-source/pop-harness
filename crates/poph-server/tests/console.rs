@@ -245,14 +245,13 @@ async fn security_headers_accompany_page() {
         .get("content-security-policy")
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
-    assert!(csp.contains("default-src 'self'"), "CSP ausente: `{csp}`");
-    assert!(
-        csp.contains("frame-ancestors 'none'"),
-        "CSP without anti-framing"
-    );
-    assert!(
-        csp.contains("worker-src 'self'"),
-        "CSP without the service worker origin: `{csp}`"
+    assert_eq!(
+        csp,
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+         img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; \
+         worker-src 'self'; manifest-src 'self'; \
+         frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "CSP changed outside the expected policy"
     );
     assert_eq!(
         headers

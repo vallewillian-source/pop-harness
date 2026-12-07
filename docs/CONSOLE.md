@@ -61,7 +61,8 @@ Rules that the server guarantees (proven in `crates/poph-server/tests/console.rs
   place of an asset (otherwise the browser gets the content type wrong);
 - `GET` and `HEAD` receive the Console; any other method on the Console path returns the JSON error of a nonexistent
   route;
-- the page carries `Content-Security-Policy` (no inline script, `frame-ancestors 'none'`),
+- the page carries `Content-Security-Policy` (no inline script, `frame-ancestors 'none'` and
+  `font-src 'self' data:`, because the IBM Plex fonts are embedded in the bundle CSS),
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
 
 ## Runtime configuration
