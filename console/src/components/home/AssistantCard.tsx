@@ -1,48 +1,108 @@
-import { useNavigate } from "react-router-dom";
+import { useId } from "react";
+import { Link } from "react-router-dom";
 import {
+    IconAlertTriangle,
     IconArrowRight,
+    IconChevronRight,
+    IconMessage,
+    IconPhone,
+    IconPlay,
     SofaAvatar,
-    SofaButton,
     SofaCard,
     SofaSkeleton,
-    SofaStatusIndicator,
-    SofaTag,
 } from "@sofacoding/sofa-ui";
 import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
+import { IconGlobe } from "../shell/icons";
+import { shortAgo } from "./homeTime";
+import type {
+    AssistantChannelKind,
+    AssistantHealth,
+    AssistantHealthKind,
+} from "./assistantHealth";
 
 export type AssistantCardProps = {
     orgId: string;
     agent: Agent;
-    channel: string | null;
-    meta: string | null;
-    notTested: boolean;
+    health: AssistantHealth;
+    liveCount: number | null;
+    liveLoading: boolean;
 };
 
-const STATUS_TONE: Record<string, "success" | "danger" | "muted"> = {
-    active: "success",
-    inactive: "muted",
-    archived: "muted",
+const STATE_KEY: Record<AssistantHealthKind, TranslationKey> = {
+    live: "home.assistantStateLive",
+    disconnected: "home.assistantStateDisconnected",
+    "no-channel": "home.assistantStateNoChannel",
+    paused: "home.assistantStatePaused",
+    archived: "home.assistantStateArchived",
 };
 
-const STATUS_KEY: Record<string, TranslationKey> = {
-    active: "home.statusActive",
-    inactive: "home.statusInactive",
-    archived: "home.statusArchived",
+const DETAIL_KEY: Record<Exclude<AssistantHealthKind, "live">, TranslationKey> = {
+    disconnected: "home.assistantDetailDisconnected",
+    "no-channel": "home.assistantDetailNoChannel",
+    paused: "home.assistantDetailPaused",
+    archived: "home.assistantDetailArchived",
 };
 
-export function AssistantCard({ orgId, agent, channel, meta, notTested }: AssistantCardProps) {
+const CHANNEL_KEY: Record<AssistantChannelKind, TranslationKey> = {
+    whatsapp: "home.channelWhatsapp",
+    site: "home.channelSite",
+    element: "home.channelElement",
+};
+
+function ChannelIcon({ kind, size }: { kind: AssistantChannelKind; size: number }) {
+    if (kind === "whatsapp") return <IconPhone size={size} aria-hidden="true" />;
+    if (kind === "site") return <IconGlobe size={size} aria-hidden="true" />;
+    return <IconMessage size={size} aria-hidden="true" />;
+}
+
+function LiveDetail({ count }: { count: number }) {
     const { translate } = useI18n();
-    const navigate = useNavigate();
+    if (count === 0) return <>{translate("home.assistantLiveNone")}</>;
+    if (count === 1) {
+        const text = translate("home.assistantLiveOne");
+        const match = /^1(.*)$/.exec(text);
+        return (
+            <>
+                <span className="poph-hm-agent__count">1</span>
+                {match === null ? text : match[1]}
+            </>
+        );
+    }
+    const marker = "\u0000";
+    const [before = "", after = ""] = translate("home.assistantLiveMany", {
+        count: marker,
+    }).split(marker);
+    return (
+        <>
+            {before}
+            <span className="poph-hm-agent__count">{count}</span>
+            {after}
+        </>
+    );
+}
+
+export function AssistantCard({
+    orgId,
+    agent,
+    health,
+    liveCount,
+    liveLoading,
+}: AssistantCardProps) {
+    const { translate } = useI18n();
+    const stateId = useId();
+    const detailId = useId();
     const base = `/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agent.id)}`;
-    const open = () => navigate(`${base}/instructions`);
-    const test = () => navigate(`${base}/test-chat`);
-    const tone = STATUS_TONE[agent.status] ?? "muted";
-    const status = STATUS_KEY[agent.status] ?? "home.statusInactive";
+    const hasChannels = health.channels.length > 0;
+    const flagDisconnected = health.kind === "live" || health.kind === "disconnected";
+    const fixTone = health.fix?.kind === "connect" ? "warning" : "danger";
 
     return (
-        <SofaCard padding="none" className="poph-hm-agent">
+        <SofaCard
+            padding="none"
+            className={`poph-hm-agent poph-hm-agent--${health.kind}`}
+        >
             <div className="poph-hm-agent__head">
                 <SofaAvatar
                     className="poph-hm-agent__avatar"
@@ -50,45 +110,116 @@ export function AssistantCard({ orgId, agent, channel, meta, notTested }: Assist
                     size={36}
                 />
                 <div className="poph-hm-agent__identity">
-                    <h3 className="poph-hm-agent__name">{agent.name}</h3>
+                    <h3 className="poph-hm-agent__name">
+                        <Link
+                            className="poph-hm-agent__link"
+                            to={`${base}/instructions`}
+                            aria-describedby={`${stateId} ${detailId}`}
+                        >
+                            {agent.name}
+                        </Link>
+                    </h3>
                     <p className="poph-hm-agent__role">
                         {agent.description.trim() === ""
                             ? translate("home.assistantRoleFallback")
                             : agent.description}
                     </p>
                 </div>
+                <IconChevronRight
+                    size={14}
+                    aria-hidden="true"
+                    className="poph-hm-agent__chevron"
+                />
             </div>
-            <div className="poph-hm-agent__status">
-                <SofaStatusIndicator tone={tone} className="poph-hm-agent__state">
-                    {translate(status)}
-                </SofaStatusIndicator>
-                <SofaTag
-                    tier="quiet"
-                    className={`poph-hm-agent__channel${channel === null ? " poph-hm-agent__channel--none" : ""}`}
-                >
-                    {channel ?? translate("home.assistantNoChannel")}
-                </SofaTag>
+
+            <div className="poph-hm-agent__state" id={stateId}>
+                <span
+                    className={`poph-hm-agent__dot poph-hm-agent__dot--${health.tone}`}
+                    aria-hidden="true"
+                />
+                <span className="poph-hm-agent__state-label">
+                    {translate(STATE_KEY[health.kind])}
+                </span>
+                {hasChannels && (
+                    <>
+                        <span className="poph-hm-agent__sep" aria-hidden="true">
+                            ·
+                        </span>
+                        <span className="poph-hm-agent__channels">
+                            {health.channels.map((channel) => {
+                                const label = translate(CHANNEL_KEY[channel.kind]);
+                                const flagged = flagDisconnected && !channel.connected;
+                                return (
+                                    <span
+                                        className={
+                                            flagged
+                                                ? `poph-hm-agent__chip poph-hm-agent__chip--alert poph-hm-agent__chip--${health.tone}`
+                                                : "poph-hm-agent__chip"
+                                        }
+                                        key={channel.kind}
+                                        title={
+                                            flagged
+                                                ? translate("home.assistantChannelDisconnected", {
+                                                      channel: label,
+                                                  })
+                                                : undefined
+                                        }
+                                    >
+                                        {flagged ? (
+                                            <IconAlertTriangle size={11} aria-hidden="true" />
+                                        ) : (
+                                            <ChannelIcon kind={channel.kind} size={12} />
+                                        )}
+                                        <span>{label}</span>
+                                    </span>
+                                );
+                            })}
+                        </span>
+                    </>
+                )}
             </div>
-            <div className="poph-hm-agent__meta">
-                {notTested
-                    ? translate("home.assistantNotTestedTag")
-                    : meta === null
-                      ? <SofaSkeleton width={155} height={15} />
-                      : meta}
+
+            <div className="poph-hm-agent__meta" id={detailId}>
+                {health.kind === "live" ? (
+                    liveLoading ? (
+                        <SofaSkeleton width={155} height={15} />
+                    ) : liveCount === null ? null : (
+                        <LiveDetail count={liveCount} />
+                    )
+                ) : (
+                    translate(DETAIL_KEY[health.kind])
+                )}
             </div>
-            <div className="poph-hm-agent__actions">
-                <SofaButton
-                    variant="secondary"
-                    size="sm"
-                    className="poph-hm-agent__open"
-                    onClick={open}
-                >
-                    {translate("home.assistantConfigure")}
-                </SofaButton>
-                <button type="button" className="poph-hm-agent__test" onClick={test}>
+
+            <div className="poph-hm-agent__footer">
+                {health.fix !== null ? (
+                    <Link
+                        className={`poph-hm-agent__fix poph-hm-agent__fix--${fixTone}`}
+                        to={`/orgs/${encodeURIComponent(orgId)}/channels`}
+                    >
+                        {health.fix.kind === "connect"
+                            ? translate("home.assistantFixConnect")
+                            : translate("home.assistantFixReconnect", {
+                                  channel:
+                                      health.fix.channel === null
+                                          ? ""
+                                          : translate(CHANNEL_KEY[health.fix.channel]),
+                              })}
+                        <IconArrowRight size={11} aria-hidden="true" />
+                    </Link>
+                ) : (
+                    <span className="poph-hm-agent__last">
+                        {health.lastTestAt === null
+                            ? translate("home.assistantNeverTested")
+                            : translate("home.assistantLastTest", {
+                                  when: shortAgo(health.lastTestAt),
+                              })}
+                    </span>
+                )}
+                <Link className="poph-hm-agent__test" to={`${base}/test-chat`}>
+                    <IconPlay size={10} aria-hidden="true" />
                     {translate("home.assistantTest")}
-                    <IconArrowRight size={11} />
-                </button>
+                </Link>
             </div>
         </SofaCard>
     );

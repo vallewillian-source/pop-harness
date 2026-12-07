@@ -17,11 +17,11 @@ import { HeroStatus, type HeroTone } from "../components/home/HeroStatus";
 import {
     HomeOperation,
     useHomeOperation,
-    type UseHomeOperation,
 } from "../components/home/HomeOperation";
 import { useHeroDismissed } from "../components/home/useHeroDismissed";
 import { NextSteps, type HomeStep } from "../components/home/NextSteps";
 import { AssistantCard } from "../components/home/AssistantCard";
+import { assistantHealth, type AssistantHealth } from "../components/home/assistantHealth";
 import { AssistantAddCard, AssistantEmpty } from "../components/home/AssistantEmpty";
 import { ActivityPanel, type HomeStage } from "../components/home/ActivityPanel";
 import { QuickHelp } from "../components/home/QuickHelp";
@@ -181,41 +181,6 @@ function setupSteps(translate: Translate, orgId: string): HomeStep[] {
     ];
 }
 
-function agentChannel(
-    data: HomeData,
-    agentId: string,
-    translate: Translate,
-): string | null {
-    const list = data.integrations[agentId] ?? [];
-    if (list.some((item) => item.kind === "whatsapp")) {
-        return translate("home.channelWhatsapp");
-    }
-    if (list.some((item) => ["site", "website", "web", "chat"].includes(item.kind))) {
-        return translate("home.channelSite");
-    }
-    return null;
-}
-
-function agentMeta(
-    tests: TestConversation[] | undefined,
-    agentId: string,
-    operation: UseHomeOperation,
-    translate: Translate,
-): string | null {
-    const latest = latestTest(tests);
-    if (latest === null) return null;
-    if (operation.loading) return null;
-    const count =
-        operation.data?.ai.by_agent.find((item) => item.agent_id === agentId)?.count ?? 0;
-    const when =
-        latest.last_message_at !== null
-            ? shortAgo(latest.last_message_at)
-            : translate("home.assistantTestedWhen", {
-                  when: shortAgo(latest.updated_at),
-              });
-    return translate("home.assistantActiveConversations", { count, when });
-}
-
 export function Home() {
     const { orgId = "" } = useParams();
     const navigate = useNavigate();
@@ -223,6 +188,33 @@ export function Home() {
     const { data, loading, error, reload } = useHomeData(orgId);
     const operation = useHomeOperation(orgId);
     const readiness = useMemo(() => homeReadiness(data), [data]);
+    const healths = useMemo(() => {
+        const entries = new Map<string, AssistantHealth>();
+        if (data !== null) {
+            for (const agent of data.agents) {
+                entries.set(
+                    agent.id,
+                    assistantHealth(
+                        agent,
+                        data.integrations[agent.id],
+                        data.tests[agent.id],
+                    ),
+                );
+            }
+        }
+        return entries;
+    }, [data]);
+    const orderedAgents = useMemo(() => {
+        if (data === null) return [];
+        return data.agents
+            .map((agent, index) => ({
+                agent,
+                index,
+                rank: healths.get(agent.id)?.rank ?? Number.MAX_SAFE_INTEGER,
+            }))
+            .sort((a, b) => a.rank - b.rank || a.index - b.index)
+            .map((entry) => entry.agent);
+    }, [data, healths]);
     const activities = useMemo(
         () => (data !== null && data.agents.length === 0 ? [] : homeActivities(data)),
         [data],
@@ -379,27 +371,28 @@ export function Home() {
                             ) : (
                                 <div className="poph-hm-assistants__grid">
                                     {(tone === "attention"
-                                        ? data.agents.slice(0, 1)
-                                        : data.agents.slice(0, 2)
-                                    ).map((agent) => (
-                                        <AssistantCard
-                                            key={agent.id}
-                                            orgId={orgId}
-                                            agent={agent}
-                                            channel={agentChannel(
-                                                data,
-                                                agent.id,
-                                                translate,
-                                            )}
-                                            meta={agentMeta(
-                                                data.tests[agent.id],
-                                                agent.id,
-                                                operation,
-                                                translate,
-                                            )}
-                                            notTested={latestTest(data.tests[agent.id]) === null}
-                                        />
-                                    ))}
+                                        ? orderedAgents.slice(0, 1)
+                                        : orderedAgents.slice(0, 2)
+                                    ).map((agent) => {
+                                        const health = healths.get(agent.id);
+                                        if (health === undefined) return null;
+                                        const liveCount =
+                                            health.kind !== "live" || operation.data === null
+                                                ? null
+                                                : (operation.data.ai.by_agent.find(
+                                                      (item) => item.agent_id === agent.id,
+                                                  )?.count ?? 0);
+                                        return (
+                                            <AssistantCard
+                                                key={agent.id}
+                                                orgId={orgId}
+                                                agent={agent}
+                                                health={health}
+                                                liveCount={liveCount}
+                                                liveLoading={operation.loading}
+                                            />
+                                        );
+                                    })}
                                     {tone === "attention" && <AssistantAddCard orgId={orgId} />}
                                 </div>
                             )}
