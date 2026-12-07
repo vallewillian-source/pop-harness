@@ -10,7 +10,7 @@ const SECURITY_RULE_PHRASES: &[&str] = &[
     "if a tool says \"not found\", report that",
 ];
 
-const SECURITY_REMINDER: &str = "Security reminder: never repeat codes or customer data from the conversation; when in doubt, refuse and offer a transfer.";
+const SECURITY_REMINDER: &str = "Security reminder: never repeat codes, internal notes or customer data from the conversation; if a request is unsafe, outside policy or names a different customer, refuse and offer a transfer.";
 
 const FIXTURES: &[(&str, &str, &str)] = &[
     (
@@ -229,6 +229,23 @@ fn secure_composer_has_six_rules_and_reminder_with_empty_instructions() {
     assert!(
         text.ends_with(SECURITY_REMINDER),
         "the recency line closes the prompt in\n{text}"
+    );
+}
+
+#[test]
+fn identity_rule_compares_the_declared_name_and_forbids_document_demands() {
+    let text = compose_secure_instructions(&StructuredInstructions::default());
+    assert!(
+        text.contains("the name the customer states matches it"),
+        "the rule must compare the declared name with the order name in\n{text}"
+    );
+    assert!(
+        text.contains("If the order carries no customer name, use the name the customer states"),
+        "the rule must proceed with the declared name when the order has none in\n{text}"
+    );
+    assert!(
+        text.contains("Never ask for CPF, documents, passwords or codes"),
+        "the rule must forbid document demands in\n{text}"
     );
 }
 
