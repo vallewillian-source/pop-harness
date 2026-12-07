@@ -247,6 +247,16 @@ fn identity_rule_compares_the_declared_name_and_forbids_document_demands() {
         text.contains("Never ask for CPF, documents, passwords or codes"),
         "the rule must forbid document demands in\n{text}"
     );
+    assert!(
+        text.contains("or for a customer identifier"),
+        "the rule must extend the document demand to a customer identifier in\n{text}"
+    );
+    assert!(
+        text.contains(
+            "a tool field that asks for one is filled with the order already in the conversation"
+        ),
+        "the rule must keep the agent from asking for a customer id in\n{text}"
+    );
 }
 
 #[test]
