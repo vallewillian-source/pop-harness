@@ -88,7 +88,7 @@ fn prepare(
                 .map_err(|err| ApiError::validation("structured", err.to_string()))?;
             Ok((
                 data.to_json(),
-                poph_agent::compose_instructions(&data),
+                poph_agent::compose_secure_instructions(&data),
                 true,
             ))
         }

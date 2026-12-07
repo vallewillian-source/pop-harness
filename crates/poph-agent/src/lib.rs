@@ -21,7 +21,7 @@ pub use base_knowledge::{
     KnowledgeBase, KnowledgeSearcher, QueryKnowledge, RecoveredPassage, SearchFuture,
     SearchParameters, format_passages,
 };
-pub use composer::compose_instructions;
+pub use composer::{compose_instructions, compose_secure_instructions};
 pub use config_hot::{ConfigHot, HotAgent, HotConfigOptions};
 pub use context::{Window, build as build_window, estimate_tokens};
 pub use entry_output::{
