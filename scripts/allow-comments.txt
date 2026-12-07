@@ -24,3 +24,4 @@ crates/poph-server/src/api/members.rs	data	lines:1-11	module doc comment: docume
 crates/poph-store/src/repos/org_events.rs	data	lines:1-5	module doc comment: the inbox foundation owns the contract while docs/DATA.md belongs to the documentation task
 crates/poph-store/src/repos/internal_chat.rs	data	lines:1-9	module doc comment: the internal chat storage contract lives here until INB-13 consolidates docs/DATA.md
 console/src/components/home/HomeOperation.tsx	data	contains:Mirrors SITE_KINDS from console/src/components/channels/channelData.ts	the HOME-03 review asked for a pointer to channelData.ts without importing the channel hooks into the Home module graph
+console/src/main.css	data	contains:SofaMenu animates `transform`	documents why the Console overrides the published menu animation until the fix lands in @sofacoding/sofa-ui

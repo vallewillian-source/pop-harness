@@ -1,4 +1,4 @@
-import { IconChevronDown } from "@sofacoding/sofa-ui";
+import { IconChevronsUpDown } from "./icons";
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
 import { useSession } from "../../session/Session";
@@ -83,7 +83,7 @@ export function SidebarAccount({
                         )}
                     </span>
                     <span className="poph-rail-account__chevron" aria-hidden="true">
-                        <IconChevronDown size={14} />
+                        <IconChevronsUpDown size={14} />
                     </span>
                 </button>
             }

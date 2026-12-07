@@ -18,6 +18,17 @@ body {
     -moz-osx-font-smoothing: grayscale;
 }
 
+/* SofaMenu animates `transform`, which replaces the floating-ui inline transform for the
+   first 100 ms and paints the menu at the portal origin (0×0). Fade only. */
+.sofa-menu {
+    animation: poph-menu-fade 0.1s ease-out;
+}
+
+@keyframes poph-menu-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
 body {
     font-size: var(--pop-font-size-body-md, 14px);
 }

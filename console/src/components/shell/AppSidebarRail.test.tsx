@@ -306,6 +306,46 @@ describe("AppSidebarRail panel", () => {
         expect(screen.queryByRole("menuitem", { name: "All companies" })).not.toBeInTheDocument();
     });
 
+    it("shows the organisation updown only when there is more than one destination", () => {
+        const single = build();
+        expect(document.querySelector(".poph-navrail__updown")).toBeNull();
+        single.unmount();
+
+        state.session = {
+            ...state.session,
+            orgs: [
+                { id: "org_1", name: "Clinica Aurora" },
+                { id: "org_2", name: "Clinica Norte" },
+            ],
+        };
+        build();
+        expect(document.querySelector(".poph-navrail__updown")).not.toBeNull();
+    });
+
+    it("uses the chevrons-up-down glyph on the account trigger", () => {
+        state.session = {
+            ...state.session,
+            orgs: [
+                { id: "org_1", name: "Clinica Aurora" },
+                { id: "org_2", name: "Clinica Norte" },
+            ],
+        };
+        build();
+
+        const paths = (selector: string) =>
+            Array.from(document.querySelectorAll(`${selector} path`)).map((node) =>
+                node.getAttribute("d"),
+            );
+
+        expect(paths(".poph-rail-account__chevron")).toEqual([
+            "m7 15 5 5 5-5",
+            "m7 9 5-5 5 5",
+        ]);
+        expect(paths(".poph-rail-account__chevron")).toEqual(
+            paths(".poph-navrail__updown"),
+        );
+    });
+
     it("lists all companies for a global session and stays static with a single organisation", () => {
         state.session = { ...state.session, scope: "global", kind: "token", user: null };
         const global = build();

@@ -766,6 +766,8 @@
 .poph-rail-account__chevron {
     display: inline-flex;
     flex: none;
+    width: 14px;
+    height: 14px;
     color: var(--poph-text-muted);
 }
 
