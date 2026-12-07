@@ -95,7 +95,7 @@ doubt.
 
 The instruction save path (`poph instructions create|update --file` and the API `structured` write) stores
 the text from `compose_secure_instructions`, so every agent gets the contract. `compose_instructions` stays
-unchanged for the POP Atende parity contract, and the hand-edited `--markdown-file` path still saves the
+unchanged for the byte-for-byte legacy parity contract, and the hand-edited `--markdown-file` path still saves the
 text as it is. The security contract is not configurable through `extra_instructions` and cannot be removed
 by agent configuration.
 
