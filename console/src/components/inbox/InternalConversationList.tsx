@@ -142,15 +142,21 @@ function previewOf(
     fallback: string,
     t: Translate,
 ): { author: string | null; text: string; fallback?: boolean } {
-    const text = preview?.text?.trim() ?? "";
-    if (text !== "") {
-        const author = preview?.author ?? null;
+    if (pending) return { author: null, text: t("internal.newMessagePreview") };
+    if (preview !== null) {
+        const author = preview.author ?? null;
+        const serverName = preview.authorName?.trim() ?? "";
+        const label =
+            serverName !== ""
+                ? serverName
+                : author !== null
+                  ? actorLabel(author, names)
+                  : "";
         return {
-            author: group && author !== null ? actorLabel(author, names) : null,
-            text,
+            author: group && author !== null ? label : null,
+            text: preview.text?.trim() ?? "",
         };
     }
-    if (pending) return { author: null, text: t("internal.newMessagePreview") };
     return { author: null, text: fallback, fallback: true };
 }
 

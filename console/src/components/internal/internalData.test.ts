@@ -9,6 +9,7 @@ import {
     namesFromMessages,
     participantChange,
     previewFromMessages,
+    previewsFromConversations,
     shortActorId,
     systemEventsFor,
     unreadAfterInternalMessage,
@@ -94,6 +95,25 @@ describe("internalData", () => {
         expect(merged[1]?.text).toBe("second, edited");
         expect(previewFromMessages(merged)).toEqual({ author: "user:leo", text: "second, edited" });
         expect(previewFromMessages([])).toBeNull();
+    });
+
+    it("seeds the list previews from the last message", () => {
+        const previewed = conversation({
+            id: "conv_last",
+            last_message: {
+                id: "msg_9",
+                author_id: "user:leo",
+                author_name: "Leo Mendes",
+                text: "On my way",
+                created_at: 30,
+            },
+        });
+        expect(
+            previewsFromConversations([previewed, conversation({ id: "conv_empty" })]),
+        ).toEqual({
+            conv_last: { author: "user:leo", authorName: "Leo Mendes", text: "On my way" },
+        });
+        expect(previewsFromConversations([conversation({ last_message: null })])).toEqual({});
     });
 
     it("learns the author names from the messages", () => {

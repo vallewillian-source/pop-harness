@@ -13,6 +13,7 @@ export type InternalNames = Record<string, string>;
 
 export type InternalPreview = {
     author: string | null;
+    authorName?: string | null;
     text: string | null;
 };
 
@@ -133,6 +134,22 @@ export function previewFromMessages(
     const last = messages[messages.length - 1];
     if (last === undefined) return null;
     return { author: last.author_id, text: last.text };
+}
+
+export function previewsFromConversations(
+    conversations: readonly InternalConversation[],
+): Record<string, InternalPreview> {
+    const previews: Record<string, InternalPreview> = {};
+    for (const conversation of conversations) {
+        const last = conversation.last_message;
+        if (last === null || last === undefined) continue;
+        previews[conversation.id] = {
+            author: last.author_id,
+            authorName: last.author_name,
+            text: last.text,
+        };
+    }
+    return previews;
 }
 
 export function isInternalEvent(event: OrgEvent): boolean {

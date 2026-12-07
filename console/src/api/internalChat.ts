@@ -14,6 +14,14 @@ export type InternalParticipant = {
     added_at: number;
 };
 
+export type InternalLastMessage = {
+    id: string;
+    author_id: string;
+    author_name: string | null;
+    text: string;
+    created_at: number;
+};
+
 export type InternalConversation = {
     id: string;
     org_id: string;
@@ -25,6 +33,9 @@ export type InternalConversation = {
     created_at: number;
     updated_at: number;
     last_message_at: number | null;
+    last_message?: InternalLastMessage | null;
+    unread?: number;
+    event_seq?: number;
 };
 
 export type InternalMessage = {
