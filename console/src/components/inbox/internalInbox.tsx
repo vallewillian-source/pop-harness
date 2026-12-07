@@ -33,12 +33,16 @@ import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import {
+    actorIdForUserId,
     actorLabel,
     conversationTitle,
     isGroup,
     isInternalEvent,
     lastActivityAt,
     mergeMessages,
+    mergePreviews,
+    namesFromConversations,
+    namesFromMembers,
     namesFromMessages,
     participantChange,
     participantIds,
@@ -46,6 +50,7 @@ import {
     previewsFromConversations,
     systemEventsFor,
     unreadAfterInternalMessage,
+    unreadFromList,
     type InternalNames,
     type InternalPreview,
     type InternalSystemEvent,
@@ -53,6 +58,10 @@ import {
 import type { NewInternalConversationInput } from "./InternalNewConversationModal";
 
 const MANAGER_ROLES = new Set(["manager", "admin", "owner"]);
+
+export const INTERNAL_LIST_REFRESH_MS = 500;
+
+const MAX_QUEUED_EVENTS = 200;
 
 function sortConversations(items: InternalConversation[]): InternalConversation[] {
     return [...items].sort((left, right) => lastActivityAt(right) - lastActivityAt(left));
@@ -144,10 +153,8 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     const selectedId = conversationMatch?.params.conversationId ?? null;
 
     const sessionUserId = session?.user?.id ?? null;
-    const selfId =
-        sessionUserId === null || sessionUserId.startsWith("user:")
-            ? sessionUserId
-            : `user:${sessionUserId}`;
+    const normalizedSelfId = sessionUserId === null ? "" : actorIdForUserId(sessionUserId);
+    const selfId = normalizedSelfId === "" ? null : normalizedSelfId;
     const selfName =
         session?.user?.display_name?.trim() || session?.user?.email?.trim() || "";
     const manager = session?.kind === "token" || MANAGER_ROLES.has(session?.role ?? "");
@@ -159,7 +166,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     const [listToken, setListToken] = useState(0);
     const [memberGroups, setMemberGroups] = useState<InternalMemberGroup[]>([]);
     const [departmentNames, setDepartmentNames] = useState<Record<string, string>>({});
-    const [names, setNames] = useState<InternalNames>({});
+    const [messageNames, setMessageNames] = useState<InternalNames>({});
     const [threadPreviews, setThreadPreviews] = useState<Record<string, InternalPreview>>({});
     const [pending, setPending] = useState<Record<string, boolean>>({});
     const [unread, setUnread] = useState<Record<string, number>>({});
@@ -187,24 +194,43 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     const conversationsRef = useRef(conversations);
     conversationsRef.current = conversations;
 
+    const baselineReadyRef = useRef(false);
+    const baselineSeqRef = useRef(0);
+    const conversationSeqRef = useRef<Record<string, number>>({});
+    const queuedEventsRef = useRef<OrgEvent[]>([]);
+    const applyEventRef = useRef<(event: OrgEvent) => void>(() => undefined);
+    const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const sessionNames = useMemo<InternalNames>(() => {
+        if (selfId === null || selfName === "") return {};
+        return { [selfId]: selfName };
+    }, [selfId, selfName]);
+    const memberNames = useMemo(() => namesFromMembers(memberGroups), [memberGroups]);
+    const conversationNames = useMemo(
+        () => namesFromConversations(conversations),
+        [conversations],
+    );
+    const names = useMemo<InternalNames>(
+        () => ({ ...messageNames, ...sessionNames, ...memberNames, ...conversationNames }),
+        [messageNames, sessionNames, memberNames, conversationNames],
+    );
+
     const listPreviews = useMemo(
         () => previewsFromConversations(conversations),
         [conversations],
     );
     const previews = useMemo(
-        () => ({ ...listPreviews, ...threadPreviews }),
+        () => mergePreviews(listPreviews, threadPreviews),
         [listPreviews, threadPreviews],
     );
 
-    useEffect(() => {
-        const user = session?.user;
-        if (user === null || user === undefined) return;
-        const name = user.display_name.trim() || user.email.trim();
-        if (name === "") return;
-        setNames((previous) =>
-            previous[user.id] === name ? previous : { ...previous, [user.id]: name },
-        );
-    }, [session]);
+    const clearRefreshTimer = useCallback(() => {
+        if (refreshTimerRef.current === null) return;
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+    }, []);
+
+    useEffect(() => clearRefreshTimer, [clearRefreshTimer]);
 
     const loadConversations = useCallback(
         async (silent: boolean) => {
@@ -215,6 +241,22 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
             try {
                 const page = await listInternalConversations(orgId);
                 setConversations(sortConversations(page.items));
+                const nextSeq: Record<string, number> = { ...conversationSeqRef.current };
+                let maxSeq = baselineSeqRef.current;
+                for (const item of page.items) {
+                    const seq = item.event_seq;
+                    if (typeof seq !== "number" || !Number.isFinite(seq)) continue;
+                    const value = Math.max(0, Math.trunc(seq));
+                    nextSeq[item.id] = Math.max(nextSeq[item.id] ?? 0, value);
+                    maxSeq = Math.max(maxSeq, value);
+                }
+                conversationSeqRef.current = nextSeq;
+                baselineSeqRef.current = maxSeq;
+                baselineReadyRef.current = true;
+                if (!silent) setUnread(unreadFromList(page.items, selectedIdRef.current));
+                const queued = queuedEventsRef.current;
+                queuedEventsRef.current = [];
+                for (const event of queued) applyEventRef.current(event);
                 if (!silent) setListError(null);
             } catch (failure: unknown) {
                 if (!silent) {
@@ -227,6 +269,14 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
         },
         [orgId],
     );
+
+    const scheduleListRefresh = useCallback(() => {
+        clearRefreshTimer();
+        refreshTimerRef.current = setTimeout(() => {
+            refreshTimerRef.current = null;
+            void loadConversations(true);
+        }, INTERNAL_LIST_REFRESH_MS);
+    }, [clearRefreshTimer, loadConversations]);
 
     useEffect(() => {
         if (!active) return;
@@ -265,7 +315,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
                 const page = await listInternalMessages(orgId, id);
                 if (selectedIdRef.current !== id) return;
                 setMessages(page.items);
-                setNames((previous) => namesFromMessages(previous, page.items));
+                setMessageNames((previous) => namesFromMessages(previous, page.items));
                 const preview = previewFromMessages(page.items);
                 if (preview !== null) {
                     setThreadPreviews((previous) => ({ ...previous, [id]: preview }));
@@ -300,6 +350,12 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
             setReadError(null);
             return;
         }
+        setUnread((previous) => {
+            if (previous[selectedId] === undefined) return previous;
+            const next = { ...previous };
+            delete next[selectedId];
+            return next;
+        });
         setSendError(null);
         setReadError(null);
         void loadMessages(selectedId, false);
@@ -323,20 +379,29 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
         });
     }, []);
 
-    const handleEvent = (event: OrgEvent) => {
-        if (!isInternalEvent(event)) return;
+    const learnAuthorName = (event: OrgEvent) => {
+        const author = typeof event.data["author_id"] === "string" ? event.data["author_id"] : null;
+        const authorName =
+            typeof event.data["author_name"] === "string" ? event.data["author_name"] : null;
+        if (author === null || authorName === null) return;
+        const name = authorName.trim();
+        if (name === "") return;
+        setMessageNames((previous) =>
+            previous[author] === name ? previous : { ...previous, [author]: name },
+        );
+    };
+
+    const applyInternalEvent = (event: OrgEvent) => {
         const id = event.conversationId;
         if (id === null) return;
+        const baseline = conversationSeqRef.current[id] ?? baselineSeqRef.current;
+        if (event.id <= baseline) {
+            if (event.kind === ORG_EVENT_MESSAGE_CREATED) learnAuthorName(event);
+            return;
+        }
 
         if (event.kind === ORG_EVENT_MESSAGE_CREATED) {
-            const author = typeof event.data["author_id"] === "string" ? event.data["author_id"] : null;
-            const authorName =
-                typeof event.data["author_name"] === "string" ? event.data["author_name"] : null;
-            if (author !== null && authorName !== null) {
-                setNames((previous) =>
-                    previous[author] === authorName ? previous : { ...previous, [author]: authorName },
-                );
-            }
+            learnAuthorName(event);
             setUnread((previous) =>
                 unreadAfterInternalMessage(previous, event, selectedIdRef.current, selfId),
             );
@@ -345,7 +410,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
             } else {
                 setPending((previous) => (previous[id] ? previous : { ...previous, [id]: true }));
             }
-            void loadConversations(true);
+            scheduleListRefresh();
             return;
         }
 
@@ -357,8 +422,20 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
                     appendSystemEvents(id, systemEventsFor(change, Date.now(), `event-${event.id}`));
                 }
             }
-            void loadConversations(true);
+            scheduleListRefresh();
         }
+    };
+    applyEventRef.current = applyInternalEvent;
+
+    const handleEvent = (event: OrgEvent) => {
+        if (!isInternalEvent(event)) return;
+        if (!baselineReadyRef.current) {
+            if (queuedEventsRef.current.length < MAX_QUEUED_EVENTS) {
+                queuedEventsRef.current.push(event);
+            }
+            return;
+        }
+        applyEventRef.current(event);
     };
 
     const feed = useOrgEvents(active ? orgId : null, {
@@ -384,9 +461,15 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
         try {
             const message = await sendInternalMessage(orgId, selected.id, clean);
             setMessages((previous) => mergeMessages(previous, [message]));
+            setMessageNames((previous) => namesFromMessages(previous, [message]));
             setThreadPreviews((previous) => ({
                 ...previous,
-                [selected.id]: { author: message.author_id, text: message.text },
+                [selected.id]: {
+                    author: message.author_id,
+                    authorName: message.author_name,
+                    text: message.text,
+                    createdAt: message.created_at,
+                },
             }));
             return true;
         } catch {

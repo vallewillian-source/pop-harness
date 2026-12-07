@@ -2,17 +2,23 @@ import { describe, expect, it } from "vitest";
 import type { OrgEvent } from "../../api/events";
 import type { InternalConversation, InternalMessage } from "../../api/internalChat";
 import {
+    actorIdForUserId,
     actorLabel,
     conversationTitle,
     isInternalEvent,
     mergeMessages,
+    mergePreviews,
+    namesFromConversations,
+    namesFromMembers,
     namesFromMessages,
     participantChange,
+    participantLabel,
     previewFromMessages,
     previewsFromConversations,
     shortActorId,
     systemEventsFor,
     unreadAfterInternalMessage,
+    unreadFromList,
 } from "./internalData";
 
 function conversation(overrides: Partial<InternalConversation> = {}): InternalConversation {
@@ -93,7 +99,12 @@ describe("internalData", () => {
         );
         expect(merged.map((item) => item.id)).toEqual(["msg_a", "msg_b"]);
         expect(merged[1]?.text).toBe("second, edited");
-        expect(previewFromMessages(merged)).toEqual({ author: "user:leo", text: "second, edited" });
+        expect(previewFromMessages(merged)).toEqual({
+            author: "user:leo",
+            authorName: "Leo Mendes",
+            text: "second, edited",
+            createdAt: 20,
+        });
         expect(previewFromMessages([])).toBeNull();
     });
 
@@ -111,9 +122,118 @@ describe("internalData", () => {
         expect(
             previewsFromConversations([previewed, conversation({ id: "conv_empty" })]),
         ).toEqual({
-            conv_last: { author: "user:leo", authorName: "Leo Mendes", text: "On my way" },
+            conv_last: {
+                author: "user:leo",
+                authorName: "Leo Mendes",
+                text: "On my way",
+                createdAt: 30,
+            },
         });
         expect(previewsFromConversations([conversation({ last_message: null })])).toEqual({});
+    });
+
+    it("keeps the most recent preview between the list and the opened thread", () => {
+        const list = { conv_1: { author: "user:leo", text: "From the list", createdAt: 30 } };
+        const staleThread = { conv_1: { author: "user:leo", text: "From the thread", createdAt: 10 } };
+        expect(mergePreviews(list, staleThread)).toEqual({
+            conv_1: { author: "user:leo", text: "From the list", createdAt: 30 },
+        });
+        const freshThread = { conv_1: { author: "user:leo", text: "From the thread", createdAt: 40 } };
+        expect(mergePreviews(list, freshThread)).toEqual({
+            conv_1: { author: "user:leo", text: "From the thread", createdAt: 40 },
+        });
+        expect(mergePreviews(list, {})).toEqual(list);
+        expect(
+            mergePreviews(list, { conv_2: { author: null, text: "Only thread", createdAt: 5 } }),
+        ).toEqual({
+            ...list,
+            conv_2: { author: null, text: "Only thread", createdAt: 5 },
+        });
+    });
+
+    it("seeds the unread badges from the list and skips the open conversation", () => {
+        expect(
+            unreadFromList(
+                [
+                    conversation({ id: "conv_a", unread: 3 }),
+                    conversation({ id: "conv_b", unread: 0 }),
+                    conversation({ id: "conv_c" }),
+                    conversation({ id: "conv_d", unread: 2 }),
+                ],
+                "conv_d",
+            ),
+        ).toEqual({ conv_a: 3 });
+    });
+
+    it("normalizes the session user id into an actor id", () => {
+        expect(actorIdForUserId("abc123")).toBe("user:abc123");
+        expect(actorIdForUserId("user:abc123")).toBe("user:abc123");
+        expect(actorIdForUserId("  ")).toBe("");
+    });
+
+    it("prefers the display name sent with the participant", () => {
+        const withName = {
+            actor_id: "user:leo",
+            role: "member",
+            added_at: 2,
+            display_name: "Leo Mendes",
+        };
+        expect(participantLabel(withName, {})).toBe("Leo Mendes");
+        expect(participantLabel({ ...withName, display_name: null }, {})).toBe("leo");
+        expect(
+            participantLabel({ ...withName, display_name: null }, { "user:leo": "Leo Known" }),
+        ).toBe("Leo Known");
+    });
+
+    it("collects the names from the members and the conversation list", () => {
+        expect(
+            namesFromMembers([
+                {
+                    department_id: "dep_1",
+                    actor_ids: ["user:leo", "user:bia"],
+                    actors: [
+                        { actor_id: "user:leo", display_name: "Leo Mendes" },
+                        { actor_id: "user:bia", display_name: null },
+                    ],
+                },
+            ]),
+        ).toEqual({ "user:leo": "Leo Mendes" });
+        expect(
+            namesFromConversations([
+                conversation({
+                    participants: [
+                        { actor_id: "user:me", role: "creator", added_at: 1 },
+                        {
+                            actor_id: "user:leo",
+                            role: "member",
+                            added_at: 2,
+                            display_name: "Leo From Server",
+                        },
+                    ],
+                    last_message: {
+                        id: "msg_9",
+                        author_id: "user:leo",
+                        author_name: "Leo From Message",
+                        text: "Hello",
+                        created_at: 30,
+                    },
+                }),
+                conversation({
+                    id: "conv_2",
+                    participants: [
+                        { actor_id: "user:me", role: "creator", added_at: 1 },
+                        { actor_id: "user:bia", role: "member", added_at: 2 },
+                    ],
+                    last_message: {
+                        id: "msg_10",
+                        author_id: "user:bia",
+                        author_name: "Bia Costa",
+                        text: "Hi",
+                        created_at: 31,
+                    },
+                }),
+            ]),
+        ).toEqual({ "user:leo": "Leo From Server", "user:bia": "Bia Costa" });
     });
 
     it("learns the author names from the messages", () => {

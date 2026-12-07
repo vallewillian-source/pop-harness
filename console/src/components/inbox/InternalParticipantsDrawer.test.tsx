@@ -116,6 +116,26 @@ describe("InternalParticipantsDrawer", () => {
         expect(screen.queryByRole("button", { name: "Leave group" })).toBeNull();
     });
 
+    it("prefers the display name sent with the participant", () => {
+        setup({
+            conversation: {
+                ...GROUP,
+                participants: [
+                    { actor_id: "user:me", role: "creator", added_at: 1 },
+                    {
+                        actor_id: "user:leo",
+                        role: "member",
+                        added_at: 2,
+                        display_name: "Leo From Server",
+                    },
+                ],
+            },
+            names: { "user:me": "Marina Souza", "user:bia": "Bia Costa" },
+        });
+        expect(screen.getByText("Leo From Server")).toBeInTheDocument();
+        expect(screen.queryByText("leo")).toBeNull();
+    });
+
     it("adds a colleague from the candidates", async () => {
         const user = userEvent.setup();
         const { onAdd } = setup();

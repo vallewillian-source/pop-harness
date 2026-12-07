@@ -18,7 +18,7 @@ vi.mock("../../session/Session", () => ({
             role: "operator",
             level: "write",
             user: {
-                id: "user:me",
+                id: "me",
                 email: "marina@example.com",
                 display_name: "Marina Souza",
                 organizations: [],
@@ -120,6 +120,62 @@ const MEMBERS = {
     next_cursor: null,
 };
 
+const BASELINE_PAGE = {
+    items: [
+        { ...DIRECT, unread: 2, event_seq: 100 },
+        { ...GROUP, unread: 0, event_seq: 100 },
+    ],
+    next_cursor: null,
+};
+
+const NAMED_GROUP: InternalConversation = {
+    ...GROUP,
+    participants: [
+        { actor_id: "user:me", role: "creator", added_at: NOW },
+        { actor_id: "user:leo", role: "member", added_at: NOW + 1, display_name: "Leo Mendes" },
+        { actor_id: "user:bia", role: "member", added_at: NOW + 2 },
+    ],
+    last_message: {
+        id: "msg_g2",
+        author_id: "user:bia",
+        author_name: "Bia Costa",
+        text: "Hello team",
+        created_at: NOW + 3,
+    },
+};
+
+const CARLOS: InternalConversation = {
+    id: "conv_c",
+    org_id: "org_1",
+    channel: "internal",
+    title: null,
+    type: "direct",
+    created_by: "user:me",
+    participants: [
+        { actor_id: "user:me", role: "creator", added_at: NOW },
+        { actor_id: "user:carlos", role: "member", added_at: NOW + 1 },
+    ],
+    created_at: NOW,
+    updated_at: NOW + 3,
+    last_message_at: null,
+};
+
+const NAMED_MEMBERS = {
+    items: [
+        {
+            department_id: "dep_1",
+            actor_ids: ["user:me", "user:leo", "user:bia", "user:carlos"],
+            actors: [
+                { actor_id: "user:carlos", display_name: "Carlos Moreira" },
+                { actor_id: "user:bia", display_name: "Bia From Members" },
+            ],
+        },
+    ],
+    next_cursor: null,
+};
+
+const NAMED_PAGE = { items: [CARLOS, NAMED_GROUP], next_cursor: null };
+
 const DEPARTMENTS = {
     items: [
         {
@@ -176,6 +232,7 @@ function server(options: {
     groupMessages?: InternalMessage[];
     stream?: ReadableStream<Uint8Array>;
     listStatus?: number;
+    members?: unknown;
 } = {}) {
     const direct = options.directMessages ?? DIRECT_MESSAGES;
     const group = options.groupMessages ?? GROUP_MESSAGES;
@@ -216,7 +273,7 @@ function server(options: {
             status: 200,
             body: { conversation_id: "conv_g", actor_id: "user:me", left: true },
         })
-        .respond("GET", "/members", { status: 200, body: MEMBERS })
+        .respond("GET", "/members", { status: 200, body: options.members ?? MEMBERS })
         .respond("GET", "/departments", { status: 200, body: DEPARTMENTS })
         .respond("GET", "/events", { status: 200, stream: options.stream ?? heldStream() })
         .respond("GET", "/internal-conversations?limit=200", () =>
@@ -311,8 +368,35 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
 });
+
+function rowOf(conversationId: string): HTMLElement {
+    const row = document.querySelector<HTMLElement>(
+        `[data-conversation-id="${conversationId}"]`,
+    );
+    if (row === null) throw new Error(`row ${conversationId} not rendered`);
+    return row;
+}
+
+function messageFrame(
+    id: number,
+    conversationId: string,
+    messageId: string,
+    authorId = "user:leo",
+    authorName = "Leo Mendes",
+): Uint8Array {
+    return encoder.encode(
+        `id: ${id}\nevent: message.created\ndata: ${JSON.stringify({
+            channel: "internal",
+            conversation_id: conversationId,
+            message_id: messageId,
+            author_id: authorId,
+            author_name: authorName,
+        })}\n\n`,
+    );
+}
 
 describe("Internal chat", () => {
     it("lists the internal conversations of the actor with group and direct labels", async () => {
@@ -510,6 +594,128 @@ describe("Internal chat", () => {
         const row = document.querySelector<HTMLElement>('[data-conversation-id="conv_d"]');
         expect(row).not.toBeNull();
         expect(within(row!).getByText("1")).toBeInTheDocument();
+    });
+
+    it("seeds the unread badges from the server list", async () => {
+        server({ page: BASELINE_PAGE });
+        build();
+
+        await screen.findByText("Reception shift");
+        expect(within(rowOf("conv_d")).getByText("2")).toBeInTheDocument();
+        expect(within(rowOf("conv_g")).queryByText("New message")).toBeNull();
+        expect(
+            within(screen.getByRole("tab", { name: /^Unread/ })).getByText("1"),
+        ).toBeInTheDocument();
+    });
+
+    it("ignores the replayed events up to the list baseline", async () => {
+        let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(inner) {
+                controller = inner;
+            },
+        });
+        const fake = server({ page: BASELINE_PAGE, stream });
+        build();
+
+        await screen.findByText("Reception shift");
+        vi.useFakeTimers();
+        await act(async () => {
+            controller?.enqueue(messageFrame(40, "conv_d", "msg_replay_1"));
+            controller?.enqueue(messageFrame(100, "conv_d", "msg_replay_2"));
+        });
+        await act(async () => {
+            vi.advanceTimersByTime(1_500);
+        });
+
+        expect(fake.callsFor("GET", "/internal-conversations?limit=200")).toHaveLength(1);
+        expect(within(rowOf("conv_d")).getByText("2")).toBeInTheDocument();
+        expect(within(rowOf("conv_d")).queryByText("New message")).toBeNull();
+    });
+
+    it("debounces the list refetch and counts a live message after the baseline", async () => {
+        let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(inner) {
+                controller = inner;
+            },
+        });
+        const fake = server({ page: BASELINE_PAGE, stream });
+        build();
+
+        await screen.findByText("Reception shift");
+        vi.useFakeTimers();
+        await act(async () => {
+            controller?.enqueue(messageFrame(101, "conv_d", "msg_live_1"));
+            controller?.enqueue(messageFrame(102, "conv_d", "msg_live_2"));
+            controller?.enqueue(messageFrame(103, "conv_d", "msg_live_3"));
+        });
+
+        await act(async () => {
+            vi.advanceTimersByTime(499);
+        });
+        expect(fake.callsFor("GET", "/internal-conversations?limit=200")).toHaveLength(1);
+        expect(within(rowOf("conv_d")).getByText("5")).toBeInTheDocument();
+        expect(within(rowOf("conv_d")).getByText("New message")).toBeInTheDocument();
+
+        await act(async () => {
+            vi.advanceTimersByTime(1);
+        });
+        expect(fake.callsFor("GET", "/internal-conversations?limit=200")).toHaveLength(2);
+        await act(async () => {
+            vi.advanceTimersByTime(2_000);
+        });
+        expect(fake.callsFor("GET", "/internal-conversations?limit=200")).toHaveLength(2);
+        expect(within(rowOf("conv_d")).getByText("5")).toBeInTheDocument();
+    });
+
+    it("drops the unread badge when the conversation is opened", async () => {
+        const user = userEvent.setup();
+        server({ page: BASELINE_PAGE });
+        build();
+
+        await screen.findByText("Reception shift");
+        expect(within(rowOf("conv_d")).getByText("2")).toBeInTheDocument();
+        await user.click(rowOf("conv_d").querySelector("a")!);
+
+        await waitFor(() => {
+            expect(
+                within(screen.getByRole("tab", { name: /^Unread/ })).getByText("0"),
+            ).toBeInTheDocument();
+        });
+        expect(within(rowOf("conv_d")).queryByText("2")).toBeNull();
+    });
+
+    it("uses the server names in the row title, the drawer and the candidates", async () => {
+        const user = userEvent.setup();
+        server({ page: NAMED_PAGE, members: NAMED_MEMBERS });
+        build("/orgs/org_1/inbox/internal/conv_g");
+
+        expect(await screen.findByText("Carlos Moreira")).toBeInTheDocument();
+        await threadText("Hello team");
+        await user.click(screen.getByRole("button", { name: "Participants" }));
+
+        const participants = within(drawer());
+        expect(participants.getByText("Leo Mendes")).toBeInTheDocument();
+        expect(participants.getByText("Bia Costa")).toBeInTheDocument();
+        expect(participants.getByText("Marina Souza")).toBeInTheDocument();
+        expect(participants.queryByText("me")).toBeNull();
+        expect(participants.queryByText("bia")).toBeNull();
+    });
+
+    it("uses the member names in the new-conversation candidates", async () => {
+        const user = userEvent.setup();
+        server({ page: NAMED_PAGE, members: NAMED_MEMBERS });
+        build();
+
+        await screen.findByText("Carlos Moreira");
+        await user.click(screen.getByRole("button", { name: "New conversation" }));
+
+        const dialog = screen.getByRole("dialog");
+        expect(within(dialog).getByText("Carlos Moreira")).toBeInTheDocument();
+        expect(within(dialog).getByText("Bia Costa")).toBeInTheDocument();
+        expect(within(dialog).queryByText("carlos")).toBeNull();
+        expect(within(dialog).queryByText("bia")).toBeNull();
     });
 
     it("does not show client, channel, AI or assignment actions", async () => {

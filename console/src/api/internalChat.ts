@@ -12,6 +12,7 @@ export type InternalParticipant = {
     actor_id: string;
     role: string;
     added_at: number;
+    display_name?: string | null;
 };
 
 export type InternalLastMessage = {
@@ -50,9 +51,15 @@ export type InternalMessage = {
     created_at: number;
 };
 
+export type InternalMemberActor = {
+    actor_id: string;
+    display_name: string | null;
+};
+
 export type InternalMemberGroup = {
     department_id: string;
     actor_ids: string[];
+    actors?: InternalMemberActor[];
 };
 
 export type InternalPage<T> = {
