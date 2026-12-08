@@ -29,6 +29,8 @@ pub struct UiConfigJson {
     pub links: Vec<UiLinkJson>,
     #[doc = " `[auth].mode` of the server: `token`, `external` or `token+external`."]
     pub auth_mode: String,
+    #[doc = " `[auth].pop_auth` of the server: the external identity is the POP Atende pop-auth service."]
+    pub pop_auth: bool,
 }
 
 #[doc = " Support text and address of the Console."]
@@ -61,6 +63,7 @@ impl From<&UiConfig> for UiConfigJson {
             theme: config.theme.clone(),
             links: config.links.iter().map(UiLinkJson::from).collect(),
             auth_mode: auth_mode_name(AuthMode::default()).to_owned(),
+            pop_auth: false,
         }
     }
 }
@@ -69,6 +72,12 @@ impl UiConfigJson {
     #[must_use]
     pub fn with_auth_mode(mut self, mode: AuthMode) -> Self {
         auth_mode_name(mode).clone_into(&mut self.auth_mode);
+        self
+    }
+
+    #[must_use]
+    pub fn with_pop_auth(mut self, pop_auth: bool) -> Self {
+        self.pop_auth = pop_auth;
         self
     }
 }
@@ -108,7 +117,11 @@ impl From<&UiLinkConfig> for UiLinkJson {
     responses((status = 200, description = "Resolved `[ui]` configuration of the Console", body = UiConfigJson))
 )]
 pub async fn show(State(state): State<ServerState>) -> Json<UiConfigJson> {
-    Json(UiConfigJson::from(&state.config.ui).with_auth_mode(state.config.auth.mode))
+    Json(
+        UiConfigJson::from(&state.config.ui)
+            .with_auth_mode(state.config.auth.mode)
+            .with_pop_auth(state.config.auth.pop_auth),
+    )
 }
 
 #[cfg(test)]
@@ -131,7 +144,8 @@ mod tests {
                 "help": { "text": "", "url": "" },
                 "theme": {},
                 "links": [],
-                "auth_mode": "token"
+                "auth_mode": "token",
+                "pop_auth": false
             })
         );
     }
@@ -152,6 +166,13 @@ mod tests {
             base.with_auth_mode(AuthMode::TokenAndExternal).auth_mode,
             "token+external"
         );
+    }
+
+    #[test]
+    fn the_pop_auth_flag_follows_the_configuration_value() {
+        let base = UiConfigJson::from(&UiConfig::default());
+        assert!(!base.pop_auth);
+        assert!(base.with_pop_auth(true).pop_auth);
     }
 
     #[test]

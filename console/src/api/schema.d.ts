@@ -2945,6 +2945,8 @@ export interface components {
         };
         /** @description Resolved `[ui]` configuration of the Console. */
         UiConfigJson: {
+            /** @description `[auth].mode` of the server: `token`, `external` or `token+external`. */
+            auth_mode: string;
             /** @description Support text and address. */
             help: components["schemas"]["UiHelpJson"];
             /** @description Links rendered by the Console. */
@@ -2953,6 +2955,8 @@ export interface components {
             login_url: string;
             /** @description Absolute `http(s)` address of the logo, or empty for the built-in one. */
             logo_url: string;
+            /** @description `[auth].pop_auth` of the server: the external identity is the POP Atende pop-auth service. */
+            pop_auth: boolean;
             /** @description Product name shown by the Console. */
             product_name: string;
             /** @description Query parameter that carries the Console return address. */

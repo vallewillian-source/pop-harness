@@ -7,7 +7,9 @@ use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_server::ServerState;
 use poph_store::Store;
 use poph_types::HarnessConfig;
-use poph_types::config::{GlobalTokenConfig, UiConfig, UiHelpConfig, UiLinkConfig};
+use poph_types::config::{
+    AuthMode, ExternalAuthConfig, GlobalTokenConfig, UiConfig, UiHelpConfig, UiLinkConfig,
+};
 use rand_core::OsRng;
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
@@ -151,7 +153,8 @@ async fn route_answers_without_token_and_with_an_administrative_token() {
             "help": { "text": "", "url": "" },
             "theme": {},
             "links": [],
-            "auth_mode": "token"
+            "auth_mode": "token",
+            "pop_auth": false
         }),
         "defaults of an absent [ui]"
     );
@@ -214,9 +217,36 @@ async fn route_publishes_the_configured_values() {
             },
             "theme": { "accent": "#0af" },
             "links": [{ "label": "Docs", "url": "https://docs.example.com" }],
-            "auth_mode": "token"
+            "auth_mode": "token",
+            "pop_auth": false
         })
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn route_publishes_the_pop_auth_flag_of_the_installation() {
+    let scenario = Scenario::new(|config| {
+        config.auth.mode = AuthMode::TokenAndExternal;
+        config.auth.pop_auth = true;
+        config.auth.external = ExternalAuthConfig {
+            issuer: "https://auth.example.com".to_owned(),
+            audience: "pop-harness".to_owned(),
+            jwks_url: Some("https://auth.example.com/.well-known/jwks.json".to_owned()),
+            ..ExternalAuthConfig::default()
+        };
+    })
+    .await;
+
+    let response = scenario
+        .client
+        .get(scenario.url("/admin/v1/ui-config"))
+        .send()
+        .await
+        .expect("GET");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value = response.json().await.expect("JSON body");
+    assert_eq!(body["auth_mode"], "token+external");
+    assert_eq!(body["pop_auth"], true);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
