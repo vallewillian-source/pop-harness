@@ -41,6 +41,7 @@ export function AssistantComposer({
     const [files, setFiles] = useState<File[]>([]);
     const [fileError, setFileError] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
+    const sendingRef = useRef(false);
     const input = useRef<HTMLInputElement | null>(null);
     const text = value.trim();
     const locked = disabled || sending;
@@ -69,12 +70,14 @@ export function AssistantComposer({
     };
 
     const submit = async () => {
-        if (!canSend) return;
+        if (!canSend || sendingRef.current) return;
+        sendingRef.current = true;
         setSending(true);
         try {
             const sent = await onSend(text);
             if (sent) onValueChange("");
         } finally {
+            sendingRef.current = false;
             setSending(false);
         }
     };
@@ -85,14 +88,11 @@ export function AssistantComposer({
     };
 
     const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-        if (
-            event.key === "Enter" &&
-            (event.ctrlKey || event.metaKey) &&
-            !event.nativeEvent.isComposing
-        ) {
-            event.preventDefault();
-            void submit();
-        }
+        if (event.key !== "Enter") return;
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+        if (event.shiftKey) return;
+        event.preventDefault();
+        void submit();
     };
 
     return (
@@ -171,7 +171,6 @@ export function AssistantComposer({
                     </SofaButton>
                 )}
             </div>
-            <p className="poph-assistant__composer-hint">{t("assistant.composerHint")}</p>
             {blocked && (
                 <p className="poph-assistant__composer-notice" role="status">
                     {t("assistant.attachmentsPending")}

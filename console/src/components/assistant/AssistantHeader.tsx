@@ -1,5 +1,4 @@
 import {
-    IconChevronDown,
     IconClock,
     IconClose,
     IconPlus,
@@ -7,6 +6,7 @@ import {
     SofaIconButton,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { IconChat, IconChevronsUpDown } from "../shell/icons";
 
 export type AssistantHeaderProps = {
     historyOpen: boolean;
@@ -49,16 +49,20 @@ export function AssistantHeader({
                         {t("assistant.headerSubtitle")}
                     </span>
                 </span>
-                <IconChevronDown size={14} aria-hidden="true" className="poph-assistant__chevron" />
+                <IconChevronsUpDown size={14} aria-hidden="true" className="poph-assistant__chevron" />
             </button>
             <div className="poph-assistant__header-actions">
                 <SofaIconButton
                     size={28}
-                    label={t("assistant.history")}
+                    label={historyOpen ? t("assistant.returnToChat") : t("assistant.history")}
                     className="poph-assistant__icon-button"
                     onClick={onToggleHistory}
                 >
-                    <IconClock size={16} aria-hidden="true" />
+                    {historyOpen ? (
+                        <IconChat size={16} aria-hidden="true" />
+                    ) : (
+                        <IconClock size={16} aria-hidden="true" />
+                    )}
                 </SofaIconButton>
                 <SofaIconButton
                     size={28}

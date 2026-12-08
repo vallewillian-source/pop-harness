@@ -651,13 +651,6 @@
     color: var(--poph-text-muted);
 }
 
-.poph-assistant__composer-hint {
-    margin: 0;
-    color: var(--poph-text-muted);
-    font-size: 10.5px;
-    line-height: 1.4;
-}
-
 .poph-assistant__composer-notice,
 .poph-assistant__composer-error {
     margin: 0;
