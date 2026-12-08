@@ -33,6 +33,8 @@
     --poph-surface-hover: #2a2f34;
     --poph-rail-hover: #1a1d20;
     --pop-on-identity: #101213;
+    /* First department tone; the light theme overrides it with a deeper teal. */
+    --pop-identity-teal: var(--pop-identity-analytics);
     --poph-line: #2c3236;
     --poph-line-strong: #3a4148;
     --poph-line-reader: #7c848c;
