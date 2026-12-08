@@ -51,6 +51,20 @@
     grid-row: 2;
 }
 
+/* The message is as wide as its title; the description wraps inside that width. */
+.poph-list-empty--welcome .poph-list-empty__message,
+.poph-list-empty--result .poph-list-empty__message {
+    width: fit-content;
+    max-width: 100%;
+}
+
+.poph-list-empty--welcome .poph-list-empty__description,
+.poph-list-empty--result .poph-list-empty__description {
+    width: 0;
+    min-width: 100%;
+    text-wrap: balance;
+}
+
 .poph-list-empty--result .poph-list-empty__content {
     grid-row: 1;
 }
@@ -132,15 +146,6 @@
     min-height: var(--poph-list-empty-target);
     max-width: 100%;
     white-space: normal;
-}
-
-.poph-list-empty__heading {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--pop-spacing-sm);
-    max-width: 100%;
-    min-width: 0;
 }
 
 .poph-list-empty--page {

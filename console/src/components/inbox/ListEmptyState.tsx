@@ -170,15 +170,15 @@ export function ListEmptyState({
                     {icon}
                 </span>
                 <div className="poph-list-empty__message" role="status" aria-live="polite">
-                    <div className="poph-list-empty__heading">
-                        <h2 className="poph-list-empty__title" id={titleId}>
-                            {title}
-                        </h2>
+                    <h2 className="poph-list-empty__title" id={titleId}>
+                        {title}
+                    </h2>
+                    <p className="poph-list-empty__description">
+                        {description}
                         {hasHints && (
                             <InfoPopover label={hintsLabel} title={hintsTitle} items={hints} />
                         )}
-                    </div>
-                    <p className="poph-list-empty__description">{description}</p>
+                    </p>
                     {note !== undefined && <p className="poph-list-empty__note">{note}</p>}
                 </div>
                 {hasActions && (

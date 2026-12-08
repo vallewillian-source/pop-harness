@@ -3,9 +3,11 @@
     display: inline-grid;
     flex: none;
     place-items: center;
-    width: var(--pop-spacing-3xl);
-    height: var(--pop-spacing-3xl);
-    margin: 0;
+    width: var(--pop-spacing-2xl);
+    height: var(--pop-spacing-2xl);
+    margin: calc(var(--pop-spacing-xs) * -1) 0 calc(var(--pop-spacing-xs) * -1)
+        var(--pop-spacing-xs);
+    vertical-align: middle;
     padding: 0;
     border: 0;
     border-radius: var(--pop-radius-full);
