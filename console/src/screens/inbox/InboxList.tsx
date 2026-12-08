@@ -25,10 +25,12 @@ import { InboxMobileBar } from "../../components/inbox/InboxMobileBar";
 import { InternalConversationList } from "../../components/inbox/InternalConversationList";
 import {
     InboxDenied,
-    InboxEmpty,
     InboxError,
     InboxFeedBanner,
     InboxListSkeleton,
+    InboxMineEmpty,
+    InboxWelcome,
+    ListNoResults,
 } from "../../components/inbox/InboxStates";
 import { useIsMobile } from "../../components/inbox/responsive";
 import { InstallBanner, PushBanner } from "../../components/pwa/PwaBanners";
@@ -91,7 +93,7 @@ function ExternalInboxList() {
     const { orgId = "" } = useParams();
     const navigate = useNavigate();
     const { translate: t } = useI18n();
-    const { session, canWrite } = useSession();
+    const { session, canWrite, canAdmin } = useSession();
     const mobile = useIsMobile();
     const org = session?.orgs.find((item) => item.id === orgId);
     const orgName = org?.name ?? "";
@@ -159,13 +161,10 @@ function ExternalInboxList() {
 
     const goHome = () => navigate(`/orgs/${encodeURIComponent(orgId)}/inicio`);
 
-    const emptyAction = () => {
-        if (filters.scope === "mine") {
-            update({ scope: "queue" });
-            return;
-        }
-        setFilters(EMPTY_INBOX_FILTERS);
-    };
+    const goChannels = () => navigate(`/orgs/${encodeURIComponent(orgId)}/channels`);
+    const searchTerm = filters.search.trim();
+    const mineOnly =
+        filters.scope === "mine" && searchTerm === "" && !popoverFilters;
 
     const clearPopoverFilters = () =>
         update({
@@ -574,12 +573,22 @@ function ExternalInboxList() {
                 ) : list.error !== null && list.items.length === 0 ? (
                     <InboxError error={list.error} onRetry={list.reload} onBack={goHome} />
                 ) : emptyList ? (
-                    <InboxEmpty
-                        variant={filters.scope === "mine" ? "mine" : "filtered"}
-                        onAction={
-                            filters.scope === "mine" || filtered ? emptyAction : undefined
-                        }
-                    />
+                    !filtered ? (
+                        <InboxWelcome onSeeChannels={canAdmin ? goChannels : undefined} />
+                    ) : mineOnly ? (
+                        <InboxMineEmpty onSeeQueue={() => update({ scope: "queue" })} />
+                    ) : (
+                        <ListNoResults
+                            title={t("inbox.emptyFilteredTitle")}
+                            description={
+                                searchTerm === ""
+                                    ? t("inbox.emptyFilteredDescription")
+                                    : t("inbox.emptyFilteredSearch", { query: searchTerm })
+                            }
+                            clearLabel={t("inbox.clearFilters")}
+                            onClear={() => setFilters(EMPTY_INBOX_FILTERS)}
+                        />
+                    )
                 ) : (
                     <>
                         <div

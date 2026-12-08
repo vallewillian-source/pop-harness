@@ -1,14 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ApiError } from "../../api/client";
+import { setLocale } from "../../i18n";
+import { inbox as ptBRInbox } from "../../i18n/pt-BR/inbox";
+import { internal as ptBRInternal } from "../../i18n/pt-BR/internal";
 import {
     CONSOLE_MODE_STORAGE_KEY,
     ConversationSkeleton,
     InboxDenied,
-    InboxEmpty,
     InboxError,
     InboxFeedBanner,
     InboxListSkeleton,
+    InboxMineEmpty,
+    InboxWelcome,
+    InternalWelcome,
+    ListNoResults,
 } from "./InboxStates";
 
 beforeEach(() => {
@@ -21,35 +27,111 @@ afterEach(() => {
 });
 
 describe("inbox states", () => {
-    it("renders the mine empty variant with the queue action", () => {
-        const onAction = vi.fn();
-        render(<InboxEmpty variant="mine" onAction={onAction} />);
+    it("renders the customer service welcome with the channels action and the owner hints", () => {
+        const onSeeChannels = vi.fn();
+        render(<InboxWelcome onSeeChannels={onSeeChannels} />);
+
+        const status = screen.getByRole("status");
+        expect(
+            within(status).getByRole("heading", { name: "Customer conversations land here" }),
+        ).toBeInTheDocument();
+        expect(
+            within(status).getByText(
+                "When a customer sends a message, the conversation shows up in this list right away. None has arrived yet.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.getAllByRole("term").map((term) => term.textContent)).toEqual([
+            "With AI",
+            "In queue",
+            "With a person",
+        ]);
+        fireEvent.click(screen.getByRole("button", { name: "See channels" }));
+        expect(onSeeChannels).toHaveBeenCalledTimes(1);
+    });
+
+    it("renders the customer service welcome without an action when none is given", () => {
+        render(<InboxWelcome />);
+
+        expect(screen.getByText("Customer conversations land here")).toBeInTheDocument();
+        expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("renders the mine empty state with the queue action", () => {
+        const onSeeQueue = vi.fn();
+        render(<InboxMineEmpty onSeeQueue={onSeeQueue} />);
 
         expect(screen.getByText("No conversation assigned to you")).toBeInTheDocument();
         expect(
             screen.getByText("Take a conversation from your department queue or wait for a new transfer."),
         ).toBeInTheDocument();
+        expect(screen.queryByRole("term")).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "See department queue" }));
-        expect(onAction).toHaveBeenCalledTimes(1);
+        expect(onSeeQueue).toHaveBeenCalledTimes(1);
     });
 
-    it("renders the filtered empty variant with the clear action", () => {
-        const onAction = vi.fn();
-        render(<InboxEmpty variant="filtered" onAction={onAction} />);
+    it("renders the internal welcome with the new conversation action and the kind hints", () => {
+        const onStart = vi.fn();
+        render(<InternalWelcome onStart={onStart} />);
 
-        expect(screen.getByText("No conversation found")).toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-        expect(onAction).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole("heading", { name: "Talk with your team" })).toBeInTheDocument();
+        expect(screen.getAllByRole("term").map((term) => term.textContent)).toEqual([
+            "Direct",
+            "Groups",
+        ]);
+        fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+        expect(onStart).toHaveBeenCalledTimes(1);
     });
 
-    it("renders the internal empty variant without a conversation action", () => {
-        render(<InboxEmpty variant="internal" />);
+    it("renders the internal welcome without an action for a read-only member", () => {
+        render(<InternalWelcome />);
 
-        expect(screen.getByText("No internal conversation yet")).toBeInTheDocument();
-        expect(
-            screen.getByText("Start a direct or group conversation with your team."),
-        ).toBeInTheDocument();
+        expect(screen.getByText("Talk with your team")).toBeInTheDocument();
         expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("renders the no results state with the clear action and no welcome hints", () => {
+        const onClear = vi.fn();
+        render(
+            <ListNoResults
+                title="No results"
+                description="No conversation found for “ana”."
+                clearLabel="Clear filters"
+                onClear={onClear}
+            />,
+        );
+
+        expect(screen.getByRole("region", { name: "No results" })).toHaveAttribute(
+            "data-tone",
+            "result",
+        );
+        expect(screen.getByText("No conversation found for “ana”.")).toBeInTheDocument();
+        expect(screen.queryByRole("term")).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+        expect(onClear).toHaveBeenCalledTimes(1);
+    });
+
+    it("translates both welcomes to pt-BR", () => {
+        act(() => setLocale("pt-BR"));
+        try {
+            render(
+                <>
+                    <InboxWelcome onSeeChannels={vi.fn()} />
+                    <InternalWelcome onStart={vi.fn()} />
+                </>,
+            );
+
+            expect(screen.getByText(ptBRInbox.welcomeTitle)).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: ptBRInbox.welcomeAction })).toBeInTheDocument();
+            expect(screen.getByText(ptBRInbox.welcomeHintsTitle)).toBeInTheDocument();
+            expect(screen.getByText(ptBRInternal.emptyTitle)).toBeInTheDocument();
+            expect(
+                screen.getByRole("button", { name: ptBRInternal.newConversation }),
+            ).toBeInTheDocument();
+            expect(screen.getByText(ptBRInternal.emptyHintsTitle)).toBeInTheDocument();
+            expect(screen.queryByText("Customer conversations land here")).not.toBeInTheDocument();
+        } finally {
+            act(() => setLocale("en-US"));
+        }
     });
 
     it("renders the denied state with the way back to the inbox", () => {

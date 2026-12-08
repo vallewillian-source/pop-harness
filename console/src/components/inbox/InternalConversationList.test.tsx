@@ -415,7 +415,33 @@ describe("InternalConversationList", () => {
         install({ items: [], next_cursor: null });
         build();
 
-        expect(await screen.findByText("No internal conversation yet")).toBeInTheDocument();
-        expect(screen.getAllByRole("button", { name: "New conversation" }).length).toBeGreaterThan(0);
+        expect(await screen.findByRole("heading", { name: "Talk with your team" })).toBeInTheDocument();
+        expect(screen.getByText("Kinds of conversation")).toBeInTheDocument();
+        const actions = screen.getAllByRole("button", { name: "New conversation" });
+        expect(actions).toHaveLength(2);
+        await userEvent.setup().click(actions[1]!);
+        expect(screen.getByRole("heading", { name: "New internal conversation" })).toBeInTheDocument();
+    });
+
+    it("shows the no results state for a search and clears it", async () => {
+        const user = userEvent.setup();
+        install();
+        build();
+
+        await screen.findByText("Reception shift");
+        await user.type(screen.getByRole("searchbox"), "nobody");
+
+        expect(await screen.findByText("No results")).toBeInTheDocument();
+        expect(screen.getByText("No conversation found for “nobody”.")).toBeInTheDocument();
+        expect(screen.queryByText("Talk with your team")).not.toBeInTheDocument();
+
+        await user.click(
+            within(screen.getByRole("region", { name: "No results" })).getByRole("button", {
+                name: "Clear filters",
+            }),
+        );
+
+        expect(await screen.findByText("Reception shift")).toBeInTheDocument();
+        expect(screen.getByRole("searchbox")).toHaveValue("");
     });
 });

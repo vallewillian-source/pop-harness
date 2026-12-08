@@ -1,19 +1,22 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-    IconMessage,
     IconPlus,
     SofaAvatar,
-    SofaButton,
     SofaCountChip,
-    SofaEmptyState,
     SofaFilterSelect,
     SofaIconButton,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import type { InternalConversation } from "../../api/internalChat";
 import { useI18n } from "../../i18n";
-import { InboxDenied, InboxEmpty, InboxError, InboxListSkeleton } from "./InboxStates";
+import {
+    InboxDenied,
+    InboxError,
+    InboxListSkeleton,
+    InternalWelcome,
+    ListNoResults,
+} from "./InboxStates";
 import { InboxListHeader, type InboxActiveFilter, type InboxListTab } from "./InboxListHeader";
 import { compactStamp } from "./inboxData";
 import { useIsMobile } from "./responsive";
@@ -299,18 +302,20 @@ export function InternalConversationList() {
             />
         ) : visible.length === 0 ? (
             filtered ? (
-                <SofaEmptyState
-                    icon={<IconMessage size={22} aria-hidden="true" />}
+                <ListNoResults
                     title={t("internal.filteredEmptyTitle")}
-                    description={t("internal.filteredEmptyDescription")}
-                    action={
-                        <SofaButton variant="secondary" size="sm" onClick={clearFilters}>
-                            {t("internal.clearFilters")}
-                        </SofaButton>
+                    description={
+                        search.trim() === ""
+                            ? t("internal.filteredEmptyDescription")
+                            : t("internal.filteredEmptySearch", { query: search.trim() })
                     }
+                    clearLabel={t("internal.clearFilters")}
+                    onClear={clearFilters}
                 />
             ) : (
-                <InboxEmpty variant="internal" onAction={() => inbox.setNewOpen(true)} />
+                <InternalWelcome
+                    onStart={inbox.canWrite ? () => inbox.setNewOpen(true) : undefined}
+                />
             )
         ) : (
             <div className="poph-inbox-listwrap" aria-label={t("internal.pageTitle")}>
