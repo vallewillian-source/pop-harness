@@ -87,8 +87,7 @@
 
 .poph-inbox-panel__section {
     padding: 12px;
-    border: 1px solid var(--poph-line);
-    border-radius: 10px;
+    border-radius: var(--poph-radius-card);
     background: var(--poph-surface);
 }
 
@@ -96,8 +95,8 @@
     margin-top: 12px;
 }
 
-.poph-inbox-panel__section--advanced {
-    border-color: var(--pop-accent-line);
+.poph-inbox-panel__section--advanced .poph-inbox-panel__title {
+    color: var(--poph-accent-ink);
 }
 
 .poph-inbox-panel__title {

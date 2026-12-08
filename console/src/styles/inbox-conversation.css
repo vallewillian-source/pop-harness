@@ -100,15 +100,6 @@
 
 .poph-conv-head__panel {
     flex: none;
-    border: 1px solid var(--pop-line);
-    background: var(--pop-surface);
-    color: var(--pop-text-secondary);
-}
-
-.poph-conv-head__panel:hover {
-    border-color: var(--pop-line-strong);
-    background: var(--pop-surface-raised);
-    color: var(--pop-text-primary);
 }
 
 .poph-conv-head__more {
@@ -151,7 +142,6 @@
 .poph-conv-strip__badge {
     flex: none;
     padding: 3px 6px;
-    border: 1px solid var(--pop-line);
     border-radius: var(--poph-radius-chip);
     background: var(--pop-bg);
     font-size: 9.5px;
@@ -167,7 +157,6 @@
 
 .poph-conv-strip--human {
     background: var(--pop-success-soft);
-    border-bottom: 1px solid var(--pop-success-line);
     color: var(--pop-success-strong);
 }
 
@@ -179,7 +168,6 @@
 
 .poph-conv-strip--ai {
     background: var(--pop-info-soft);
-    border-bottom: 1px solid var(--pop-info-line);
     color: var(--pop-info-strong);
 }
 
@@ -191,7 +179,6 @@
 
 .poph-conv-strip--queue {
     background: var(--pop-accent-soft);
-    border-bottom: 1px solid var(--pop-warn-line);
     color: var(--pop-warn-text);
 }
 
@@ -216,7 +203,6 @@
     flex: none;
     margin: 8px 16px 0;
     padding: 8px 12px;
-    border: 1px solid var(--pop-danger-line);
     border-radius: 8px;
     background: var(--pop-danger-soft);
     color: var(--pop-danger);
@@ -262,28 +248,24 @@
     width: fit-content;
     max-width: min(620px, 76%);
     padding: 10px 12px;
-    border: 1px solid var(--pop-line);
     border-radius: 12px;
     background: var(--pop-surface);
 }
 
 .poph-conv-msg--in .poph-conv-msg__card {
-    border-color: var(--pop-line);
     background: var(--pop-surface-raised);
 }
 
 .poph-conv-msg--agent .poph-conv-msg__card {
-    border-color: var(--pop-info-line);
-    background: var(--pop-surface-glass);
+    background: var(--pop-info-soft);
 }
 
 .poph-conv-msg--human .poph-conv-msg__card {
-    border-color: var(--pop-success-line);
     background: var(--pop-success-soft);
 }
 
 .poph-conv-msg--streaming .poph-conv-msg__card {
-    border-style: dashed;
+    opacity: 0.8;
 }
 
 .poph-conv-msg__head {
@@ -396,7 +378,6 @@
     gap: 8px;
     min-width: 0;
     padding: 6px 8px;
-    border: 1px solid var(--pop-line);
     border-radius: 8px;
     background: var(--pop-surface);
     font-size: 11.5px;
@@ -570,7 +551,6 @@
     gap: 6px;
     max-width: 100%;
     padding: 4px 6px 4px 8px;
-    border: 1px solid var(--pop-line);
     border-radius: var(--poph-radius-control);
     background: var(--pop-surface-raised);
     color: var(--pop-text-secondary);
@@ -615,7 +595,6 @@
     align-items: center;
     gap: 8px;
     padding: 8px 10px;
-    border: 1px solid var(--pop-warn-line);
     border-radius: 8px;
     background: var(--pop-warn-soft);
     color: var(--pop-warn-text);
