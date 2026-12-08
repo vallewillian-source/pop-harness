@@ -1,7 +1,4 @@
 export const helpCenter = {
-    pageEyebrow: "Central de ajuda",
-    pageTitle: "Ajuda",
-    pageDescription: "Como o Console funciona",
     glossaryTitle: "Glossário",
     glossaryCompanyTerm: "Empresa",
     glossaryCompanyBody: "O seu negócio dentro do Console. Guarda assistentes, conhecimento, catálogo e canais.",

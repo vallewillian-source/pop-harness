@@ -9,6 +9,7 @@ import {
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import type { OrgEventsStatus } from "../../hooks/useOrgEvents";
+import { useDelayedVisible } from "../../hooks/useDelayedVisible";
 import { useI18n } from "../../i18n";
 import { IconInbox, IconMessagesSquare } from "../shell/icons";
 import { ListEmptyState } from "./ListEmptyState";
@@ -32,8 +33,11 @@ export function errorDetail(error: unknown): string | undefined {
     return String(error);
 }
 
+/** Shown only after a short wait, so a fast load does not flash the placeholder. */
 export function InboxListSkeleton() {
     const { translate: t } = useI18n();
+    const visible = useDelayedVisible();
+    if (!visible) return null;
     return (
         <div className="poph-inbox-skeleton" aria-busy="true" aria-label={t("inbox.loadingLabel")}>
             {[0, 1, 2, 3, 4, 5].map((row) => (

@@ -27,12 +27,8 @@ export function AgentLayout() {
         return (
             <div className="poph-agent">
                 <div className="poph-agent__skeleton-head">
-                    <SofaSkeleton width={44} height={44} />
-                    <div className="poph-agent__skeleton-text">
-                        <SofaSkeleton width={160} height={12} />
-                        <SofaSkeleton width={240} height={24} />
-                        <SofaSkeleton width={320} height={12} />
-                    </div>
+                    <SofaSkeleton width={32} height={32} />
+                    <SofaSkeleton width={220} height={24} />
                 </div>
                 <SofaSkeleton lines={6} />
             </div>

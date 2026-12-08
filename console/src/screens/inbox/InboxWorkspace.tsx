@@ -2,7 +2,10 @@ import {
     createContext,
     useCallback,
     useContext,
+    useEffect,
+    useLayoutEffect,
     useMemo,
+    useRef,
     useState,
     type ReactNode,
 } from "react";
@@ -11,16 +14,20 @@ import { Outlet, useMatch } from "react-router-dom";
 import { SofaIconButton, type SofaIconProps } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 import { matches, useMediaQuery } from "../../components/inbox/responsive";
+import { useAssistantDockOptional } from "../../components/shell/assistantDock";
 import { InboxList } from "./InboxList";
 import "../../styles/inbox-workspace.css";
 
 export const INBOX_PANEL_STORAGE_KEY = "poph-console.inbox-panel";
 
 type InboxPanelState = "open" | "closed";
+export type InboxPanelTab = "details" | "assistant";
 
 type InboxPanelContextValue = {
     open: boolean;
     drawer: boolean;
+    tab: InboxPanelTab;
+    setTab: (tab: InboxPanelTab) => void;
     openPanel: () => void;
     closePanel: () => void;
     togglePanel: () => void;
@@ -122,6 +129,8 @@ export function InboxWorkspaceEmpty() {
 export function InboxWorkspace() {
     const { translate: t } = useI18n();
     const [panel, setPanel] = useState<InboxPanelState>(initialPanelState);
+    const [tab, setTab] = useState<InboxPanelTab>("details");
+    const dock = useAssistantDockOptional();
     const [panelTarget, setPanelTarget] = useState<HTMLDivElement | null>(null);
     const drawer = useMediaQuery("(max-width: 1200px)");
     const stacked = useMediaQuery("(max-width: 768px)");
@@ -139,15 +148,47 @@ export function InboxWorkspace() {
         persistPanel(next);
     }, []);
 
+    // Only one panel on the right: on a conversation the shell's assistant moves into the
+    // panel's assistant tab (on load, and whenever the rail opens it here).
+    const dockOpen = dock?.open ?? false;
+    const closeDock = dock?.close;
+    useLayoutEffect(() => {
+        if (!selected || !dockOpen || closeDock === undefined) return;
+        closeDock();
+        setTab("assistant");
+        apply("open");
+    }, [selected, dockOpen, closeDock, apply]);
+
+    // And back: leaving the conversation while its assistant tab is in use (to the list,
+    // an internal chat or another screen) hands the assistant back to the shell.
+    const assistantActive = panelOpen && tab === "assistant";
+    const showDock = dock?.show;
+    const showDockRef = useRef(showDock);
+    showDockRef.current = showDock;
+    const previous = useRef({ selected, active: assistantActive });
+    useLayoutEffect(() => {
+        const before = previous.current;
+        previous.current = { selected, active: assistantActive };
+        if (before.selected && !selected && before.active) showDockRef.current?.();
+    }, [selected, assistantActive]);
+    useEffect(
+        () => () => {
+            if (previous.current.active) showDockRef.current?.();
+        },
+        [],
+    );
+
     const context = useMemo<InboxPanelContextValue>(
         () => ({
             open: panelOpen,
             drawer,
+            tab,
+            setTab,
             openPanel: () => apply("open"),
             closePanel: () => apply("closed"),
             togglePanel: () => apply(panel === "open" ? "closed" : "open"),
         }),
-        [apply, drawer, panel, panelOpen],
+        [apply, drawer, panel, panelOpen, tab],
     );
 
     const panelRef = useCallback((node: HTMLDivElement | null) => {

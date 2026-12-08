@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+    IconCheck,
+    IconClock,
     IconClose,
     IconCopy,
     SofaAvatar,
@@ -13,9 +15,9 @@ import { attachmentPath, type ConversationAttachment } from "../../api/conversat
 import type { InboxConversation } from "../../api/inbox";
 import type { Department } from "../../api/structure";
 import { useI18n } from "../../i18n";
-import { useInboxPanelOptional } from "../../screens/inbox/InboxWorkspace";
+import { useInboxPanelOptional, type InboxPanelTab } from "../../screens/inbox/InboxWorkspace";
 import { AssistantPanel, type AssistantPanelProps } from "../assistant";
-import { conversationName, ownerKind } from "./inboxData";
+import { ownerKind, sameActor } from "./inboxData";
 import {
     departmentMembers,
     membersPath,
@@ -25,30 +27,11 @@ import {
     conversationOwner,
     type ConversationAbilities,
 } from "./conversationData";
+import { useConsoleAdvanced } from "../shell/mode";
 import "../../styles/inbox-panel.css";
 
-export const INBOX_PANEL_MODE_STORAGE_KEY = "poph-console.inbox-panel-mode";
-
-type PanelMode = "essential" | "advanced";
-type RightTab = "details" | "assistant";
+type RightTab = InboxPanelTab;
 type ConversationOwner = ReturnType<typeof conversationOwner>;
-
-function readStoredMode(): PanelMode {
-    try {
-        const stored = globalThis.localStorage?.getItem(INBOX_PANEL_MODE_STORAGE_KEY);
-        return stored === "advanced" ? "advanced" : "essential";
-    } catch {
-        return "essential";
-    }
-}
-
-function persistMode(mode: PanelMode): void {
-    try {
-        globalThis.localStorage?.setItem(INBOX_PANEL_MODE_STORAGE_KEY, mode);
-    } catch {
-        return;
-    }
-}
 
 function attachmentUrl(
     orgId: string,
@@ -72,14 +55,19 @@ export type InboxRightPanelProps = {
     busy: boolean;
     lastEventId: number | null;
     lastOutboxState: string | null;
-    onTakeover: () => void;
-    onHandback: () => void;
     onClose: () => void;
     onReopen: () => void;
     onAssign: (actorId: string | null) => void;
     onTransferDepartment: (departmentId: string) => void;
     onNavigate?: AssistantPanelProps["onNavigate"];
+    /** Display name of the signed-in person, for their avatar when they own the conversation. */
+    actorName?: string;
 };
+
+/** Member ids come as `user:<id>`; people read the bare id. */
+function personLabel(id: string): string {
+    return id.startsWith("user:") ? id.slice(5) : id;
+}
 
 export function InboxRightPanel({
     orgId,
@@ -93,22 +81,21 @@ export function InboxRightPanel({
     busy,
     lastEventId,
     lastOutboxState,
-    onTakeover,
-    onHandback,
     onClose,
     onReopen,
     onAssign,
     onTransferDepartment,
     onNavigate,
+    actorName = "",
 }: InboxRightPanelProps) {
     const { translate: t, formatDate, formatTime } = useI18n();
     const panel = useInboxPanelOptional();
-    const [tab, setTab] = useState<RightTab>("details");
-    const [mode, setMode] = useState<PanelMode>(readStoredMode);
+    const [localTab, setLocalTab] = useState<RightTab>("details");
+    const tab = panel?.tab ?? localTab;
+    const setTab = panel?.setTab ?? setLocalTab;
     const [members, setMembers] = useState<string[]>([]);
     const [copied, setCopied] = useState(false);
-    const advanced = mode === "advanced";
-    const name = conversationName(conversation);
+    const advanced = useConsoleAdvanced();
     const kind = ownerKind(conversation, actorId);
     const closed = owner === "closed";
     const assignee = conversation.assignee_id ?? "";
@@ -134,43 +121,82 @@ export function InboxRightPanel({
 
     const assigneeOptions = useMemo(() => {
         const options: Array<{ value: string; label: string }> = [];
+        const isSelf = (id: string) => actorId !== null && sameActor(id, actorId);
         if (actorId !== null) {
-            options.push({ value: actorId, label: t("conversation.assignSelf") });
+            // Keep the stored spelling so the select shows "You" for `user:<id>` too.
+            const value = assignee !== "" && isSelf(assignee) ? assignee : actorId;
+            options.push({ value, label: t("conversation.assignSelf") });
         }
-        if (assignee !== "" && assignee !== actorId && !members.includes(assignee)) {
-            options.push({ value: assignee, label: assignee });
+        if (assignee !== "" && !isSelf(assignee) && !members.some((m) => sameActor(m, assignee))) {
+            options.push({ value: assignee, label: personLabel(assignee) });
         }
         for (const member of members) {
-            if (member === actorId || options.some((option) => option.value === member)) continue;
-            options.push({ value: member, label: member });
+            if (isSelf(member) || options.some((option) => sameActor(option.value, member))) continue;
+            options.push({ value: member, label: personLabel(member) });
         }
         return options;
     }, [actorId, assignee, members, t]);
 
-    const ownerLabel = (): string => {
+    const agentName = conversation.agent_name?.trim() ?? "";
+    const departmentName =
+        departments.find((department) => department.id === conversation.target_department_id)
+            ?.name ?? "";
+
+    const ownerView = (): {
+        title: string;
+        status: string;
+        avatar: { name: string; identity: "agents" | "members" } | null;
+        tone: "queue" | "closed" | null;
+    } => {
         switch (kind) {
             case "human-you":
-                return t("inbox.ownerHumanYouTag");
-            case "human-other":
-                return assignee === "" ? t("inbox.ownerHumanOtherTag") : assignee;
+                return {
+                    title: t("conversation.ownerYou"),
+                    status: t("conversation.ownerHumanStatus"),
+                    avatar: {
+                        name: actorName.trim() === "" ? t("conversation.ownerYou") : actorName,
+                        identity: "members",
+                    },
+                    tone: null,
+                };
+            case "human-other": {
+                const who = assignee === "" ? t("inbox.ownerHumanLineFallback") : personLabel(assignee);
+                return {
+                    title: who,
+                    status: t("conversation.ownerHumanStatus"),
+                    avatar: { name: who, identity: "members" },
+                    tone: null,
+                };
+            }
             case "ai": {
-                const agent = conversation.agent_name?.trim() ?? "";
-                return agent === ""
-                    ? t("inbox.ownerAiTag")
-                    : t("inbox.ownerAiNamed", { name: agent });
+                const who = agentName === "" ? t("conversation.ownerAiName") : agentName;
+                return {
+                    title: who,
+                    status: t("conversation.ownerAiStatus"),
+                    avatar: { name: who, identity: "agents" },
+                    tone: null,
+                };
             }
             case "queue":
-                return t("inbox.ownerQueueTag");
+                return {
+                    title: t("conversation.ownerQueue"),
+                    status:
+                        departmentName === ""
+                            ? t("conversation.ownerQueueStatusAny")
+                            : t("conversation.ownerQueueStatus", { department: departmentName }),
+                    avatar: null,
+                    tone: "queue",
+                };
             case "closed":
-                return t("inbox.ownerClosedTag");
+                return {
+                    title: t("conversation.ownerClosed"),
+                    status: t("conversation.ownerClosedStatus"),
+                    avatar: null,
+                    tone: "closed",
+                };
         }
     };
-
-    const toggleMode = () => {
-        const next: PanelMode = advanced ? "essential" : "advanced";
-        persistMode(next);
-        setMode(next);
-    };
+    const ownerInfo = ownerView();
 
     const copyConversationId = async () => {
         try {
@@ -189,7 +215,7 @@ export function InboxRightPanel({
     return (
         <aside
             className="poph-inbox-panel"
-            data-mode={mode}
+            data-mode={advanced ? "advanced" : "essential"}
             aria-label={t("conversation.rightTabDetails")}
         >
             <header className="poph-inbox-panel__head">
@@ -204,16 +230,6 @@ export function InboxRightPanel({
                     className="poph-inbox-panel__tabs"
                 />
                 <div className="poph-inbox-panel__controls">
-                    <SofaButton
-                        variant="subtle"
-                        size="sm"
-                        className={`poph-inbox-panel__mode${advanced ? " poph-inbox-panel__mode--advanced" : ""}`}
-                        aria-pressed={advanced}
-                        aria-label={t("conversation.panelModeLabel")}
-                        onClick={toggleMode}
-                    >
-                        {advanced ? t("conversation.advancedHint") : t("conversation.essentialHint")}
-                    </SofaButton>
                     {panel !== null && (
                         <SofaIconButton
                             size={28}
@@ -232,114 +248,107 @@ export function InboxRightPanel({
                         <h3 className="poph-inbox-panel__title">
                             {t("conversation.sectionControl")}
                         </h3>
-                        <div className="poph-inbox-panel__owner">
-                            <SofaAvatar
-                                name={name === "" ? "?" : name}
-                                size={28}
-                                identity={
-                                    kind === "ai"
-                                        ? "agents"
-                                        : kind === "human-you" || kind === "human-other"
-                                          ? "members"
-                                          : "clients"
-                                }
-                            />
-                            <div className="poph-inbox-panel__owner-texts">
-                                <span className="poph-inbox-panel__owner-label">
-                                    {t("conversation.ownerLabel")}
+                        <div className="poph-inbox-panel__owner" data-kind={kind}>
+                            {ownerInfo.avatar !== null ? (
+                                <SofaAvatar
+                                    name={ownerInfo.avatar.name}
+                                    size={32}
+                                    identity={ownerInfo.avatar.identity}
+                                />
+                            ) : (
+                                <span
+                                    className={`poph-inbox-panel__owner-icon poph-inbox-panel__owner-icon--${ownerInfo.tone}`}
+                                    aria-hidden="true"
+                                >
+                                    {ownerInfo.tone === "queue" ? (
+                                        <IconClock size={16} />
+                                    ) : (
+                                        <IconCheck size={16} />
+                                    )}
                                 </span>
-                                <span className="poph-inbox-panel__owner-value">{ownerLabel()}</span>
+                            )}
+                            <div className="poph-inbox-panel__owner-texts">
+                                <span className="poph-inbox-panel__owner-value">{ownerInfo.title}</span>
+                                <span className="poph-inbox-panel__owner-status">{ownerInfo.status}</span>
                             </div>
                         </div>
 
-                        <label className="poph-inbox-panel__field">
-                            <span>{t("inbox.filterDepartment")}</span>
-                            <SofaSelect
-                                value={conversation.target_department_id ?? ""}
-                                disabled={busy || closed || !abilities.canTakeover}
-                                onChange={(event) => {
-                                    const next = event.target.value;
-                                    if (next !== (conversation.target_department_id ?? "")) {
-                                        onTransferDepartment(next);
-                                    }
-                                }}
-                            >
-                                <option value="">{t("inbox.allDepartments")}</option>
-                                {departments.map((department) => (
-                                    <option value={department.id} key={department.id}>
-                                        {department.name}
-                                    </option>
-                                ))}
-                            </SofaSelect>
-                        </label>
+                        {!closed && (
+                            <div className="poph-inbox-panel__transfer">
+                                <h4 className="poph-inbox-panel__subtitle">
+                                    {t("conversation.transferTitle")}
+                                </h4>
+                                <label className="poph-inbox-panel__field">
+                                    <span>{t("inbox.filterDepartment")}</span>
+                                    <SofaSelect
+                                        value={conversation.target_department_id ?? ""}
+                                        disabled={busy || !abilities.canTakeover}
+                                        onChange={(event) => {
+                                            const next = event.target.value;
+                                            if (next !== (conversation.target_department_id ?? "")) {
+                                                onTransferDepartment(next);
+                                            }
+                                        }}
+                                    >
+                                        <option value="">{t("conversation.departmentNone")}</option>
+                                        {departments.map((department) => (
+                                            <option value={department.id} key={department.id}>
+                                                {department.name}
+                                            </option>
+                                        ))}
+                                    </SofaSelect>
+                                </label>
 
-                        <label className="poph-inbox-panel__field">
-                            <span>{t("conversation.assignResponsible")}</span>
-                            <SofaSelect
-                                value={assignee}
-                                disabled={
-                                    busy ||
-                                    closed ||
-                                    !(abilities.canAssignSelf || abilities.canAssignOthers)
-                                }
-                                onChange={(event) => {
-                                    const next = event.target.value;
-                                    if (next !== assignee) {
-                                        onAssign(next === "" ? null : next);
-                                    }
-                                }}
-                            >
-                                <option value="">{t("conversation.assignNone")}</option>
-                                {assigneeOptions.map((option) => (
-                                    <option value={option.value} key={option.value}>
-                                        {option.label}
-                                    </option>
-                                ))}
-                            </SofaSelect>
-                        </label>
+                                <label className="poph-inbox-panel__field">
+                                    <span>{t("conversation.assignResponsible")}</span>
+                                    <SofaSelect
+                                        value={assignee}
+                                        disabled={
+                                            busy ||
+                                            !(abilities.canAssignSelf || abilities.canAssignOthers)
+                                        }
+                                        onChange={(event) => {
+                                            const next = event.target.value;
+                                            if (next !== assignee) {
+                                                onAssign(next === "" ? null : next);
+                                            }
+                                        }}
+                                    >
+                                        <option value="">{t("conversation.assignNone")}</option>
+                                        {assigneeOptions.map((option) => (
+                                            <option value={option.value} key={option.value}>
+                                                {option.label}
+                                            </option>
+                                        ))}
+                                    </SofaSelect>
+                                </label>
+                            </div>
+                        )}
 
-                        <div className="poph-inbox-panel__actions">
-                            {!closed && owner !== "human" && abilities.canTakeover && (
-                                <SofaButton
-                                    variant="secondary"
-                                    size="sm"
-                                    disabled={busy}
-                                    onClick={onTakeover}
-                                >
-                                    {t("conversation.panelTakeover")}
-                                </SofaButton>
-                            )}
-                            {owner === "human" && abilities.canHandback && (
-                                <SofaButton
-                                    variant="secondary"
-                                    size="sm"
-                                    disabled={busy}
-                                    onClick={onHandback}
-                                >
-                                    {t("conversation.panelHandback")}
-                                </SofaButton>
-                            )}
-                            {!closed && abilities.canClose && (
-                                <SofaButton
-                                    variant="subtle"
-                                    size="sm"
-                                    disabled={busy}
-                                    onClick={onClose}
-                                >
-                                    {t("conversation.panelClose")}
-                                </SofaButton>
-                            )}
-                            {closed && abilities.canReopen && (
-                                <SofaButton
-                                    variant="secondary"
-                                    size="sm"
-                                    disabled={busy}
-                                    onClick={onReopen}
-                                >
-                                    {t("conversation.panelReopen")}
-                                </SofaButton>
-                            )}
-                        </div>
+                        {((!closed && abilities.canClose) || (closed && abilities.canReopen)) && (
+                            <div className="poph-inbox-panel__actions">
+                                {closed ? (
+                                    <SofaButton
+                                        variant="secondary"
+                                        size="sm"
+                                        disabled={busy}
+                                        onClick={onReopen}
+                                    >
+                                        {t("conversation.panelReopen")}
+                                    </SofaButton>
+                                ) : (
+                                    <SofaButton
+                                        variant="subtle"
+                                        size="sm"
+                                        className="poph-inbox-panel__close"
+                                        disabled={busy}
+                                        onClick={onClose}
+                                    >
+                                        {t("conversation.panelClose")}
+                                    </SofaButton>
+                                )}
+                            </div>
+                        )}
                     </section>
 
                     <section className="poph-inbox-panel__section">

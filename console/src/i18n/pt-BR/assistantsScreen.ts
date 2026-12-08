@@ -1,5 +1,4 @@
 export const assistantsScreen = {
-    pageTitle: "Assistentes",
     headerCountOne: "1 assistente",
     headerCountMany: "{count} assistentes",
     newAgentShort: "Novo",
@@ -16,7 +15,7 @@ export const assistantsScreen = {
     filterChannelAll: "Todos",
     filterChannelWhatsapp: "WhatsApp",
     filterChannelSite: "Site",
-    filterChannelElement: "Element",
+    filterChannelElement: "Matrix",
     filterActiveOnly: "Somente ativos",
     tableLabel: "Lista de assistentes",
     columnAgent: "Assistente",

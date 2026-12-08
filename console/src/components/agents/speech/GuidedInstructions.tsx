@@ -217,25 +217,7 @@ export function GuidedInstructions({
             </SofaCard>
 
             <SofaCard padding="none" className="poph-sp__card">
-                <div className="poph-sp__card-head">
-                    <h2 className="poph-sp__card-title">{translate("agentSpeech.scopeTitle")}</h2>
-                    <button
-                        type="button"
-                        className="poph-sp__link"
-                        disabled={disabled}
-                        onClick={() =>
-                            onChange({
-                                ...value,
-                                principles: [
-                                    ...value.principles,
-                                    { rule: "", fallback_action: "say_dont_know" },
-                                ],
-                            })
-                        }
-                    >
-                        {translate("agentSpeech.addRule")}
-                    </button>
-                </div>
+                <h2 className="poph-sp__card-title">{translate("agentSpeech.scopeTitle")}</h2>
                 <div className="poph-sp__row poph-sp__row--scope">
                     <SofaField
                         label={translate("agentSpeech.doesLabel")}
@@ -284,6 +266,31 @@ export function GuidedInstructions({
                         )}
                     </SofaField>
                 </div>
+            </SofaCard>
+
+            <SofaCard padding="none" className="poph-sp__card">
+                <div className="poph-sp__card-head">
+                    <h2 className="poph-sp__card-title">{translate("agentSpeech.rulesTitle")}</h2>
+                    <button
+                        type="button"
+                        className="poph-sp__link"
+                        disabled={disabled}
+                        onClick={() =>
+                            onChange({
+                                ...value,
+                                principles: [
+                                    ...value.principles,
+                                    { rule: "", fallback_action: "say_dont_know" },
+                                ],
+                            })
+                        }
+                    >
+                        {translate("agentSpeech.addRule")}
+                    </button>
+                </div>
+                {value.principles.length === 0 && (
+                    <p className="poph-sp__empty">{translate("agentSpeech.rulesEmpty")}</p>
+                )}
                 {value.principles.length > 0 && (
                     <div className="poph-sp__rules">
                         {value.principles.map((principle, index) => (

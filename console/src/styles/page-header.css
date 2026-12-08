@@ -1,0 +1,169 @@
+/*
+ * The one header of the Console list and settings screens: a single line with
+ * the title (plus count or meta) on the left and the actions on the right,
+ * optionally followed by tabs. The line is as tall as an md button, so screens
+ * with and without actions start their content at the same y.
+ */
+
+.poph-page-header {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0 0 var(--poph-page-header-space);
+}
+
+.poph-page-header__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--pop-spacing-xl);
+    min-width: 0;
+    min-height: var(--poph-control-height);
+}
+
+.poph-page-header__heading {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: baseline;
+    gap: var(--pop-spacing-md);
+    min-width: 0;
+}
+
+.poph-page-header__leading {
+    display: flex;
+    flex: none;
+    align-self: center;
+    margin-right: var(--pop-spacing-xs);
+}
+
+/* Title plus its addon: one unit that shrinks (ellipsis) instead of wrapping. */
+.poph-page-header__title-group {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--pop-spacing-xs);
+    min-width: 0;
+}
+
+.poph-page-header__title-addon {
+    display: flex;
+    flex: none;
+}
+
+.poph-page-header__title {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--poph-text-primary);
+    font-size: var(--poph-page-title-size);
+    font-weight: var(--poph-weight-semibold);
+    line-height: var(--poph-page-title-line);
+    letter-spacing: var(--poph-page-title-tracking);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poph-page-header__count {
+    flex: none;
+    color: var(--poph-text-muted);
+    font-size: var(--pop-font-size-body-md);
+    font-weight: var(--poph-weight-regular);
+    line-height: var(--poph-page-title-line);
+}
+
+.poph-page-header__meta {
+    display: flex;
+    flex: none;
+    align-items: center;
+    align-self: center;
+    gap: var(--pop-spacing-md);
+}
+
+.poph-page-header__actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--pop-spacing-md);
+}
+
+.poph-page-header__actions .sofa-button {
+    flex: none;
+}
+
+.poph-page-header__label-short {
+    display: none;
+}
+
+.poph-page-header__chevron {
+    display: inline-flex;
+    margin-left: var(--pop-spacing-sm);
+}
+
+.poph-page-header__tabs {
+    margin-top: var(--pop-spacing-lg);
+    overflow-x: auto;
+    border-bottom: 1px solid var(--poph-line);
+    scrollbar-width: none;
+}
+
+.poph-page-header__tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.poph-page-header__tabs .sofa-tab-switcher {
+    display: flex;
+    min-width: max-content;
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+    .poph-page-header__row {
+        min-height: var(--poph-tap-target);
+    }
+
+    .poph-page-header__actions .sofa-button,
+    .poph-page-header__tabs .sofa-tab-switcher {
+        min-height: var(--poph-tap-target);
+    }
+}
+
+@media (max-width: 600px) {
+    .poph-page-header__label--long {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .poph-page-header__label-short {
+        display: inline;
+    }
+}
+
+@media (max-width: 480px) {
+    .poph-page-header__secondary.sofa-button {
+        display: none;
+    }
+
+    /*
+     * Phones: the full screen name must fit, never "Base de con…". The title
+     * steps down to the compact title size and the actions keep only their
+     * icons (+ and the menu chevron); the full label stays the accessible name.
+     */
+    .poph-page-header__title {
+        font-size: var(--pop-font-size-title-md);
+        line-height: var(--poph-page-title-line);
+    }
+
+    .poph-page-header__label-short {
+        display: none;
+    }
+
+    .poph-page-header__actions .sofa-button {
+        min-width: var(--poph-tap-target);
+    }
+}

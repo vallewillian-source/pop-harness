@@ -11,7 +11,7 @@ export const navigation = {
     turnInspection: "Inspeção de turnos",
     testChat: "Chat de teste",
     whatsapp: "WhatsApp e canais",
-    matrix: "Matrix (Element)",
+    matrix: "Matrix",
     plugins: "Plugins e extensões",
     instanceHealth: "Saúde da instância",
     cockpitInstructions: "Instruções & Prompts",

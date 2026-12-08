@@ -9,6 +9,9 @@
     --poph-section-gap: 32px;
     --poph-header-gap: 12px;
     --poph-help-gap: 22px;
+    --poph-page-top: var(--poph-content-x);
+    --poph-page-x: var(--poph-content-x);
+    --poph-page-header-space: var(--pop-spacing-xl);
 
     --poph-page-title-size: var(--pop-font-size-display-sm);
     --poph-page-title-line: 28px;
@@ -30,6 +33,8 @@
     --poph-surface-hover: #2a2f34;
     --poph-rail-hover: #1a1d20;
     --pop-on-identity: #101213;
+    /* First department tone; the light theme overrides it with a deeper teal. */
+    --pop-identity-teal: var(--pop-identity-analytics);
     --poph-line: #2c3236;
     --poph-line-strong: #3a4148;
     --poph-line-reader: #7c848c;
@@ -208,4 +213,11 @@
 
 .poph-app__content > .poph-page {
     width: 100%;
+}
+
+@media (max-width: 900px) {
+    :root {
+        --poph-page-top: var(--pop-spacing-2xl);
+        --poph-page-x: var(--pop-spacing-xl);
+    }
 }

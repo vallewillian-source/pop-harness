@@ -103,7 +103,7 @@ export const inbox = {
     feedReconnectNow: "Reconectar agora",
     channelWhatsapp: "WhatsApp",
     channelSite: "Site",
-    channelMatrix: "Element",
+    channelMatrix: "Matrix",
     relativeNow: "agora",
     relativeMinutes: "há {count} min",
     relativeHours: "há {count} h",

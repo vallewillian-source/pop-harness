@@ -72,3 +72,15 @@ describe("Help support card", () => {
         expect(screen.queryByRole("link", { name: "Open Diagnostics" })).toBeNull();
     });
 });
+
+describe("Help header", () => {
+    it("has the side menu name as its only h1 and no eyebrow or description", () => {
+        const view = build(DEFAULT_UI_CONFIG);
+
+        expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+        expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Help$/);
+        const header = view.container.querySelector("header.poph-page-header") as HTMLElement;
+        expect(header).not.toBeNull();
+        expect(header.querySelector("p")).toBeNull();
+    });
+});

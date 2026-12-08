@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lastThreadByOrg } from "./threadMemory";
 import { ApiError } from "../../api/client";
 import {
     approveTray,
@@ -188,6 +189,10 @@ function AssistantPanelView({
         activeIdRef.current = activeId;
     }, [activeId]);
 
+    useEffect(() => {
+        if (!loading && !disabled) lastThreadByOrg.set(orgId, activeId);
+    }, [activeId, disabled, loading, orgId]);
+
     const pauseController = useMemo<PauseController>(
         () =>
             ({
@@ -206,7 +211,16 @@ function AssistantPanelView({
                 if (!alive) return;
                 setThreads(list.items);
                 setDisabled(false);
-                setActiveId((current) => current ?? list.items[0]?.id ?? null);
+                setActiveId((current) => {
+                    if (current !== null) return current;
+                    if (lastThreadByOrg.has(orgId)) {
+                        const remembered = lastThreadByOrg.get(orgId) ?? null;
+                        if (remembered === null || list.items.some((item) => item.id === remembered)) {
+                            return remembered;
+                        }
+                    }
+                    return list.items[0]?.id ?? null;
+                });
             })
             .catch((failure: unknown) => {
                 if (!alive) return;

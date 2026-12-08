@@ -1,9 +1,9 @@
 import { matrix as ptBR_matrix } from "../pt-BR/matrix";
 
 export const matrix: Record<keyof typeof ptBR_matrix, string> = {
-    pageTitle: "Matrix (Element)",
+    pageTitle: "Matrix",
     pageDescription:
-        "How the mirror of the conversations in Element stands in this organization: whether the module is on, how much is left to mirror and the spaces of each department.",
+        "How the mirror of the conversations in Matrix stands in this organization: whether the module is on, how much is left to mirror and the spaces of each department.",
     refreshing: "Refreshing…",
     refresh: "Refresh",
     saving: "Saving…",
@@ -14,13 +14,13 @@ export const matrix: Record<keyof typeof ptBR_matrix, string> = {
     lastUpdateFailed: "The last update failed: {message} Showing the last result.",
     disabledTitle: "Matrix module disabled for this organization",
     disabledText:
-        "Mirroring conversations to Element is suspended. When you enable the module, only what arrives from then on is mirrored: earlier history is not brought over (cut without backfill).",
-    synapseTitle: "Communication failure with Synapse: sending to Element is piling up in the queue",
+        "Mirroring conversations to Matrix is suspended. When you enable the module, only what arrives from then on is mirrored: earlier history is not brought over (cut without backfill).",
+    synapseTitle: "Communication failure with Synapse: sending to Matrix is piling up in the queue",
     reconnect: "Try reconnecting",
     synapseText:
         "WhatsApp and the AI engine keep working normally, with no message loss. Mirroring resumes automatically as soon as Synapse responds.",
     moduleEnabledNotice: "Module enabled. Only what arrives from now on is mirrored.",
-    moduleDisabledNotice: "Module disabled. Nothing was deleted: the rooms and spaces stay in Element.",
+    moduleDisabledNotice: "Module disabled. Nothing was deleted: the rooms and spaces stay in Matrix.",
     indicatorModule: "Module in the org",
     indicatorSynapse: "Chat server (Synapse)",
     indicatorBacklog: "Cursor backlog",
@@ -46,7 +46,7 @@ export const matrix: Record<keyof typeof ptBR_matrix, string> = {
     noRecentFailure: "No recent failure",
     sectionSpaces: "Spaces by department",
     spacesHelpBefore:
-        "Service rooms are organized in the Matrix space of the conversation's department. To use a space that already exists in Element, use “Link existing” and provide the id (starts with ",
+        "Service rooms are organized in the Matrix space of the conversation's department. To use a space that already exists in Matrix, use “Link existing” and provide the id (starts with ",
     spacesHelpBetween: ") or the address (starts with ",
     spacesHelpAfter: ").",
     loadingSpacesLabel: "Loading spaces by department",
@@ -59,12 +59,12 @@ export const matrix: Record<keyof typeof ptBR_matrix, string> = {
     columnActions: "Actions",
     noActiveDepartment: "No active department",
     noActiveDepartmentText:
-        "Create departments in Structure so each one has its own space in Element.",
+        "Create departments in Structure so each one has its own space in Matrix.",
     spacesTableLabel: "Spaces by department",
     noSpaceLinked: "No space linked",
     noSpaceLinkHint: "Rooms created without a space grouping",
     originAuto: "Automatic (module)",
-    originLinked: "Linked (Element)",
+    originLinked: "Linked (Matrix)",
     originNotConfigured: "Not configured",
     statusActive: "Active",
     statusArchivedDepartment: "Department archived",
@@ -77,13 +77,13 @@ export const matrix: Record<keyof typeof ptBR_matrix, string> = {
     linkExistingAria: "Link an existing space to department {name}",
     spaceCreated: "Department space created.",
     spaceLinked: "Existing space linked to the department.",
-    spaceDisconnected: "Space disconnected. Nothing was deleted in Element.",
+    spaceDisconnected: "Space disconnected. Nothing was deleted in Matrix.",
     operationRuleTitle: "Operation rule",
     operationRuleText:
         "Disconnecting a space only removes the department link in the Harness. The room and the history stay intact in Synapse.",
     linkModalTitle: "Link a department to an existing space",
     linkModalDescription:
-        "Link a space that already exists in Element to organize the rooms of this department.",
+        "Link a space that already exists in Matrix to organize the rooms of this department.",
     linkModalClose: "Close link to existing space",
     cancel: "Cancel",
     linkSpaceAction: "Link space",
@@ -94,12 +94,12 @@ export const matrix: Record<keyof typeof ptBR_matrix, string> = {
     spaceFieldPlaceholder: "#alias:server or !id:server",
     confirmDisableTitle: "Disable the Matrix module in this organization?",
     confirmDisableText:
-        "The mirror stops: what arrives afterwards does not show up in Element until you enable it again. Nothing is deleted: rooms, spaces and conversations stay as they are. When you enable it again, only what arrives from then on is mirrored.",
+        "The mirror stops: what arrives afterwards does not show up in Matrix until you enable it again. Nothing is deleted: rooms, spaces and conversations stay as they are. When you enable it again, only what arrives from then on is mirrored.",
     confirmDisableClose: "Close disable module confirmation",
     confirmDisconnectTitle: "Disconnect the space of {department}?",
     confirmDisconnectTitleFallback: "Disconnect space?",
     confirmDisconnectText:
-        "Nothing is deleted in Element: the space and the rooms stay as they are, and no conversation is deleted. The module just stops using this space; on the next change to a conversation of this department it uses it again.",
+        "Nothing is deleted in Matrix: the space and the rooms stay as they are, and no conversation is deleted. The module just stops using this space; on the next change to a conversation of this department it uses it again.",
     confirmDisconnectAction: "Disconnect space",
     confirmDisconnectClose: "Close disconnect space confirmation",
     departmentUnnamed: "unnamed department",

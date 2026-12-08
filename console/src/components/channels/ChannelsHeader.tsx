@@ -1,5 +1,4 @@
 import {
-    IconChevronDown,
     IconLink,
     IconPhone,
     IconPlus,
@@ -7,6 +6,7 @@ import {
     SofaMenu,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { PageHeader, PageHeaderButtonLabel } from "../../ui/PageHeader";
 import { IconGlobe } from "../shell/icons";
 
 export type ChannelsHeaderProps = {
@@ -55,45 +55,41 @@ export function ChannelsHeader({
                 },
             ]}
             trigger={
-                <SofaButton
-                    variant="primary"
-                    className="poph-ch-page-head__connect"
-                    icon={<IconPlus size={14} aria-hidden="true" />}
-                >
-                    {t("channels.connectChannel")}
-                    <IconChevronDown size={14} aria-hidden="true" />
+                <SofaButton variant="primary" icon={<IconPlus size={14} aria-hidden="true" />}>
+                    <PageHeaderButtonLabel
+                        label={t("channels.connectChannel")}
+                        short={t("channels.connectShort")}
+                        menu
+                    />
                 </SofaButton>
             }
         />
     );
 
-    return (
-        <header className="poph-ch-page-head">
-            <div className="poph-ch-page-head__titleline">
-                <h1 className="poph-ch-page-head__title">{t("channels.pageTitle")}</h1>
-                {total > 0 && (
-                    <span className="poph-ch-page-head__count">
-                        <span aria-hidden="true">{total}</span>
-                        <span className="sofa-visually-hidden">
-                            {total === 1
-                                ? t("channels.countOne")
-                                : t("channels.countMany", { count: total })}
-                        </span>
-                    </span>
-                )}
-            </div>
-            <div className="poph-ch-page-head__actions">
+    const actions =
+        advanced || canConnect ? (
+            <>
                 {advanced && (
                     <SofaButton
                         variant="secondary"
-                        className="poph-ch-page-head__advanced"
+                        className="poph-page-header__secondary"
                         onClick={onOpenElementAdvanced}
                     >
                         {t("channels.openMatrix")}
                     </SofaButton>
                 )}
                 {canConnect && connect}
-            </div>
-        </header>
+            </>
+        ) : undefined;
+
+    return (
+        <PageHeader
+            title={t("shell.navChannels")}
+            count={total}
+            countLabel={
+                total === 1 ? t("channels.countOne") : t("channels.countMany", { count: total })
+            }
+            actions={actions}
+        />
     );
 }

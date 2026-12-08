@@ -1,7 +1,7 @@
 .poph-agent {
     box-sizing: border-box;
     width: 100%;
-    padding: 28px 32px 0;
+    padding: var(--poph-page-top) var(--poph-page-x) 0;
     color: var(--poph-text-primary);
 }
 
@@ -15,158 +15,69 @@
     padding-top: 80px;
 }
 
-.poph-ag {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    height: 136px;
-    border-bottom: 1px solid var(--poph-line);
-}
-
-.poph-ag__top {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    height: 84px;
-}
-
-.poph-ag__identity {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-width: 0;
-}
-
-.poph-ag__avatar {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    padding: 4px;
-    border: 2px solid var(--pop-identity-agents);
+/*
+ * The assistant header is the Console PageHeader: avatar, name and switcher,
+ * then one quiet status line ("● Ativo · WhatsApp"); actions on the right and
+ * the tabs below, whose rule is the only divider.
+ */
+.poph-ag .poph-ag__avatar.sofa-avatar {
+    padding: 3px;
+    border: 1px solid var(--pop-identity-agents);
     border-radius: 9px;
     background: var(--poph-bg);
 }
 
-.poph-ag__avatar-inner {
-    display: inline-grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
+.poph-ag__avatar .sofa-avatar__inner {
     border-radius: 5px;
     background: var(--poph-surface-hover);
+}
+
+.poph-ag__avatar .sofa-avatar__initials {
     color: var(--poph-text-secondary);
-    font-size: 14px;
+    font-size: var(--pop-font-size-body-sm);
     font-weight: var(--poph-weight-bold);
-    line-height: 1;
-    letter-spacing: 0.2px;
 }
 
-.poph-ag__texts {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-}
-
-.poph-ag__eyebrow {
+.poph-ag__switch.sofa-icon-button {
+    background: transparent;
     color: var(--poph-text-muted);
-    font-size: 10.5px;
-    font-weight: var(--poph-weight-bold);
-    line-height: 14px;
-    letter-spacing: 1.15px;
-    text-transform: uppercase;
-    white-space: nowrap;
 }
 
-.poph-ag__titleline {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-}
-
-.poph-ag__name {
-    margin: 0;
-    overflow: hidden;
-    color: var(--poph-text-primary);
-    font-size: 24px;
-    font-weight: var(--poph-weight-semibold);
-    line-height: 31px;
-    letter-spacing: -0.5px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.poph-ag__switch {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 4px;
-    height: 26px;
-    padding: 0 8px 0 10px;
-    border: 0;
-    border-radius: 8px;
-    background: var(--poph-surface);
-    color: var(--poph-text-secondary);
-    font-family: inherit;
-    font-size: 12px;
-    font-weight: var(--poph-weight-semibold);
-    line-height: 1;
-    cursor: pointer;
-}
-
-.poph-ag__switch:hover {
+.poph-ag__switch.sofa-icon-button:hover,
+.poph-ag__switch.sofa-icon-button[aria-expanded="true"] {
     background: var(--poph-surface-hover);
     color: var(--poph-text-primary);
 }
 
-.poph-ag__switch svg {
-    color: var(--poph-text-muted);
+.poph-ag .poph-page-header__meta {
+    margin-left: var(--pop-spacing-xs);
 }
 
-.poph-ag__status {
-    flex: none;
-    height: 18px;
-    color: var(--poph-text-secondary);
-    font-size: 12px;
-    line-height: 16px;
-}
-
-.poph-ag__channel {
+.poph-ag__state {
     display: inline-flex;
-    flex: none;
     align-items: center;
-    height: 22px;
-    padding: 0 10px 0 8px;
-    border-radius: var(--poph-radius-chip);
-    background: var(--poph-surface);
+    gap: var(--pop-spacing-sm);
     color: var(--poph-text-secondary);
-    font-size: 10px;
-    font-weight: var(--poph-weight-bold);
-    line-height: 1;
-    letter-spacing: 0.55px;
+    font-size: var(--pop-font-size-body-md);
+    line-height: var(--poph-page-title-line);
     white-space: nowrap;
 }
 
-.poph-ag__description {
-    margin: 0;
-    overflow: hidden;
+.poph-ag__status.sofa-status-indicator {
+    color: var(--poph-text-secondary);
+    font-size: var(--pop-font-size-body-md);
+}
+
+.poph-ag__dot,
+.poph-ag__channel {
     color: var(--poph-text-muted);
-    font-size: 12px;
-    line-height: 16px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .poph-ag__actions {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 8px;
+    gap: var(--pop-spacing-md);
 }
 
 .poph-ag__actions .sofa-button {
@@ -180,14 +91,6 @@
 .poph-ag__actions .poph-ag__more.sofa-icon-button {
     border-radius: 8px;
     background: var(--poph-surface);
-}
-
-.poph-ag__tabs.sofa-tab-switcher {
-    margin-top: 15px;
-}
-
-.poph-ag__tabs .sofa-tab-switcher__tab {
-    font-weight: var(--poph-weight-semibold);
 }
 
 .poph-ag__error {
@@ -211,14 +114,9 @@
 .poph-agent__skeleton-head {
     display: flex;
     align-items: center;
-    gap: 14px;
-    height: 136px;
-}
-
-.poph-agent__skeleton-text {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+    gap: var(--pop-spacing-lg);
+    min-height: var(--poph-control-height);
+    margin-bottom: var(--poph-page-header-space);
 }
 
 .poph-ag-save {
@@ -289,21 +187,6 @@
 }
 
 @media (max-width: 900px) {
-    .poph-agent {
-        padding: 20px 16px 0;
-    }
-
-    .poph-ag {
-        height: auto;
-        min-height: 136px;
-    }
-
-    .poph-ag__top {
-        align-items: flex-start;
-        height: auto;
-        padding: 12px 0;
-    }
-
     .poph-ag__actions .sofa-button span:not(.sofa-button__icon) {
         display: none;
     }
@@ -311,8 +194,40 @@
     .poph-ag__actions .sofa-button {
         padding: 0 10px;
     }
+}
 
-    .poph-ag__tabs.sofa-tab-switcher {
-        overflow-x: auto;
+@media (max-width: 720px), (pointer: coarse) {
+    .poph-ag__actions .poph-ag__more.sofa-icon-button {
+        width: var(--poph-tap-target);
+        height: var(--poph-tap-target);
+    }
+
+    .poph-ag__switch.sofa-icon-button {
+        width: var(--poph-control-height);
+        height: var(--poph-control-height);
+    }
+}
+
+/*
+ * Phones: the name keeps the whole first line (the avatar steps out) and the
+ * status line drops below it, so a long name is never squeezed by the meta.
+ */
+@media (max-width: 600px) {
+    .poph-ag .poph-page-header__leading {
+        display: none;
+    }
+
+    .poph-ag .poph-page-header__heading {
+        flex-wrap: wrap;
+        row-gap: 0;
+    }
+
+    .poph-ag .poph-page-header__meta {
+        flex-basis: 100%;
+        margin-left: 0;
+    }
+
+    .poph-ag__state {
+        line-height: var(--pop-font-size-title-md);
     }
 }

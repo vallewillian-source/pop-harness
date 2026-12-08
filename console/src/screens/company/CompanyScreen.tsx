@@ -71,7 +71,6 @@ export function CompanyScreen({ tab }: { tab: CompanyTab }) {
         return (
             <main className="poph-co">
                 <div className="poph-co-loading" aria-busy="true" aria-label={t("company.loading")}>
-                    <SofaSkeleton width={120} height={12} />
                     <SofaSkeleton width={260} height={28} />
                     <SofaSkeleton lines={6} />
                 </div>
@@ -111,7 +110,13 @@ export function CompanyScreen({ tab }: { tab: CompanyTab }) {
 
     return (
         <main className="poph-co">
-            <CompanyHeader org={org} tab={tab} onChangeTab={changeTab} admin={canAdmin} />
+            <CompanyHeader
+                org={org}
+                tab={tab}
+                onChangeTab={changeTab}
+                admin={canAdmin}
+                advanced={advanced}
+            />
             {tab === "data" && (
                 <CompanyDataTab
                     org={org}

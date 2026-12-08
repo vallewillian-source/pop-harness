@@ -2,12 +2,10 @@ export const team = {
     statusActive: "Active",
     statusInactive: "Inactive",
     statusArchived: "Archived",
-    pageTitle: "Team",
-    eyebrowOrg: "Organization · {org}",
-    eyebrowFallback: "Organization",
-    pageDescription:
-        "Departments receive conversations that need a person. Your team answers in WhatsApp or Element.",
     newDepartment: "New department",
+    newDepartmentShort: "New",
+    headerCountOne: "1 department",
+    headerCountMany: "{count} departments",
     bannerTitle: "A department is where the conversation goes",
     bannerBody:
         "When an assistant hands a conversation to a person, it goes to the department chosen in the service settings. A department is not a login or a permission.",
@@ -94,7 +92,7 @@ export const team = {
     usageDefault: "Default destination for new conversations reaching the assistant.",
     usageHandoff: "Destination when the assistant hands off to a person.",
     usageNotUser:
-        "It is not a login or permission: your team answers in WhatsApp or Element.",
+        "It is not a login or permission: your team answers in WhatsApp or Matrix.",
     activeLabel: "Department active in service",
     activeHint:
         "Inactive stops receiving new conversations and handoffs; the record stays.",

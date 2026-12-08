@@ -395,7 +395,7 @@
     box-shadow: none;
 }
 
-.poph-inbox-listwrap:focus-within .poph-conv-item--cursor .poph-conv-item__row {
+.poph-inbox-listwrap:is(:focus-visible, :has(:focus-visible)) .poph-conv-item--cursor .poph-conv-item__row {
     box-shadow: inset 0 0 0 1px var(--pop-line-strong);
 }
 
@@ -695,7 +695,6 @@
     gap: 10px;
     padding: 10px 12px;
     overflow: hidden;
-    border: 1px solid var(--poph-line);
     border-radius: 10px;
     background: var(--poph-surface);
 }
@@ -725,13 +724,11 @@
 }
 
 .poph-inbox-state {
-    border: 1px solid var(--poph-line);
     border-radius: 12px;
     background: var(--poph-surface);
 }
 
 .poph-inbox-body > .sofa-state {
-    border: 1px solid var(--poph-line);
     border-radius: 12px;
     background: var(--poph-surface);
 }

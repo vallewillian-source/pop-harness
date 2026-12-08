@@ -2,12 +2,10 @@ export const team = {
     statusActive: "Ativo",
     statusInactive: "Inativo",
     statusArchived: "Arquivado",
-    pageTitle: "Equipe",
-    eyebrowOrg: "Organização · {org}",
-    eyebrowFallback: "Organização",
-    pageDescription:
-        "Setores recebem as conversas que precisam de uma pessoa. Quem responde é a equipe no WhatsApp ou no Element.",
     newDepartment: "Novo setor",
+    newDepartmentShort: "Novo",
+    headerCountOne: "1 setor",
+    headerCountMany: "{count} setores",
     bannerTitle: "Setor é o destino da conversa",
     bannerBody:
         "Quando o assistente transfere para uma pessoa, a conversa vai para o setor escolhido no atendimento. Setor não é login nem permissão.",
@@ -94,7 +92,7 @@ export const team = {
     usageDefault: "Destino padrão das conversas novas que chegam ao assistente.",
     usageHandoff: "Destino quando o assistente transfere para uma pessoa.",
     usageNotUser:
-        "Não é login nem permissão: quem atende é a equipe no WhatsApp ou no Element.",
+        "Não é login nem permissão: quem atende é a equipe no WhatsApp ou no Matrix.",
     activeLabel: "Setor ativo no atendimento",
     activeHint:
         "Inativo deixa de receber conversas novas e transferências; o cadastro continua.",

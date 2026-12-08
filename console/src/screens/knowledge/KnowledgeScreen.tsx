@@ -92,7 +92,6 @@ export function KnowledgeScreen() {
     const { rows, agents, groups, loading, error } = library;
 
     const org = session?.orgs.find((entry) => entry.id === orgId);
-    const orgName = org?.name ?? "";
     const homePath = `/orgs/${encodeURIComponent(orgId)}/inicio`;
 
     const [filters, setFilters] = useState<LibraryFilters>(() => ({
@@ -424,13 +423,11 @@ export function KnowledgeScreen() {
         return (
             <div className="poph-klib">
                 <KnowledgeHeader
-                    orgName={orgName}
                     total={0}
                     onUpload={() => setUploadOpen(true)}
                     onSite={() => setSiteOpen(true)}
                     onQuestion={() => openNewSnippet(null)}
                     onEmptyGroup={() => openNewGroup()}
-                    onNewGroup={() => openNewGroup()}
                 />
                 <div className="poph-klib-loading" aria-busy="true">
                     <span className="sofa-visually-hidden">{t("common.loading")}</span>
@@ -457,13 +454,11 @@ export function KnowledgeScreen() {
             }
         >
             <KnowledgeHeader
-                orgName={orgName}
                 total={rows.length}
                 onUpload={() => setUploadOpen(true)}
                 onSite={() => setSiteOpen(true)}
                 onQuestion={() => openNewSnippet(null)}
                 onEmptyGroup={() => openNewGroup()}
-                onNewGroup={() => openNewGroup()}
             />
 
             {error !== null && (

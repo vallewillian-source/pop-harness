@@ -13,7 +13,7 @@ export const navigation: Record<keyof typeof ptBR_navigation, string> = {
     turnInspection: "Turn inspection",
     testChat: "Test chat",
     whatsapp: "WhatsApp and channels",
-    matrix: "Matrix (Element)",
+    matrix: "Matrix",
     plugins: "Plugins and extensions",
     instanceHealth: "Instance health",
     cockpitInstructions: "Instructions & Prompts",

@@ -16,7 +16,6 @@ import { listStructure, type Department } from "../../api/structure";
 import { ModalStructure } from "../ModalStructure";
 import { DepartmentInviteModal } from "./DepartmentInviteModal";
 import type { ShellNavDepartment } from "./nav";
-import { AppFooter } from "./AppFooter";
 import { AccountMenu } from "./AccountMenu";
 import { GlobalSearch } from "./GlobalSearch";
 import { ModeChip } from "./ModeChip";
@@ -28,6 +27,7 @@ import { BrandMark } from "../../ui/BrandMark";
 import { useUiConfig } from "../../ui/UiConfigProvider";
 import { AffordanceProvider, AffordanceRegistry, PauseController } from "../../assistant";
 import { AssistantPanel, routeIdForPath, scopeForPath } from "../assistant/AssistantPanel";
+import { AssistantDockContext, type AssistantDock } from "./assistantDock";
 import "../../styles/app-shell.css";
 import "../../styles/app-topbar.css";
 
@@ -91,19 +91,22 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
 
 function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const { session } = useSession();
-    const { data, updatedAt } = useHomeData(orgId);
+    const { data } = useHomeData(orgId);
     const events = useOrgEvents(orgId, { actorId: session?.user?.id ?? null });
     const [shortcuts, setShortcuts] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
     const [assistantOpen, setAssistantOpen] = useState(false);
+    const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+    const showAssistant = useCallback(() => setAssistantOpen(true), []);
+    const assistantDock = useMemo<AssistantDock>(
+        () => ({ open: assistantOpen, close: closeAssistant, show: showAssistant }),
+        [assistantOpen, closeAssistant, showAssistant],
+    );
     const assistantRegistry = useRef(new AffordanceRegistry()).current;
     const assistantPause = useRef(new PauseController()).current;
     const menuButton = useRef<HTMLButtonElement>(null);
     const { translate } = useI18n();
     const { pathname } = useLocation();
-    const encodedOrgId = encodeURIComponent(orgId);
-    const homeRoute =
-        pathname === `/orgs/${encodedOrgId}` || pathname === `/orgs/${encodedOrgId}/inicio`;
     const [departments, setDepartments] = useState<Department[]>([]);
     const [departmentCounts, setDepartmentCounts] = useState<
         Record<string, DepartmentCount>
@@ -249,6 +252,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
 
     return (
         <AffordanceProvider registry={assistantRegistry} pause={assistantPause}>
+            <AssistantDockContext.Provider value={assistantDock}>
             <div className="poph-app">
                 <div className="poph-app__mobilebar">
                     <button
@@ -297,7 +301,6 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                     <main className="poph-app__main">
                         <div className="poph-app__content">
                             {children}
-                            {!homeRoute && <AppFooter updatedAt={updatedAt} />}
                         </div>
                     </main>
                     {assistantOpen && (
@@ -314,6 +317,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                     )}
                 </div>
             </div>
+            </AssistantDockContext.Provider>
             <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} />
             <DepartmentInviteModal
                 org={orgId}
@@ -395,7 +399,6 @@ function GlobalShell({ children }: { children: ReactNode }) {
                 <main className="poph-app__main poph-app__main--global">
                     <div className="poph-app__content">
                         {children}
-                        <AppFooter />
                     </div>
                 </main>
             </div>

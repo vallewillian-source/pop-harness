@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { InboxRightPanel, INBOX_PANEL_MODE_STORAGE_KEY } from "./InboxRightPanel";
+import { InboxRightPanel } from "./InboxRightPanel";
+import { ConsoleModeProvider } from "../shell/mode";
 import type { InboxConversation } from "../../api/inbox";
 import type { ConversationAbilities } from "./conversationData";
 import { FakeServer } from "../../testing/server";
@@ -107,10 +108,9 @@ function install(): FakeServer {
 
 function renderPanel(
     overrides: Partial<Parameters<typeof InboxRightPanel>[0]> = {},
+    wrapper?: typeof ConsoleModeProvider,
 ) {
     const handlers = {
-        onTakeover: vi.fn(),
-        onHandback: vi.fn(),
         onClose: vi.fn(),
         onReopen: vi.fn(),
         onAssign: vi.fn(),
@@ -132,6 +132,7 @@ function renderPanel(
             {...handlers}
             {...overrides}
         />,
+        { wrapper },
     );
     return { view, handlers };
 }
@@ -151,11 +152,14 @@ describe("inbox right panel", () => {
         install();
         renderPanel();
 
-        expect(screen.getByText("CONTROL & TRANSFER")).toBeInTheDocument();
+        expect(screen.getByText("HANDLING")).toBeInTheDocument();
         expect(screen.getByText("CONTACT & CHANNEL")).toBeInTheDocument();
         expect(screen.getByText("CONTEXT & ATTACHMENTS")).toBeInTheDocument();
-        expect(screen.getByText("AI ASSISTANT · Bia")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Take over" })).toBeInTheDocument();
+        expect(screen.getByText("Bia")).toBeInTheDocument();
+        expect(screen.getByText("AI replying on its own")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Transfer" })).toBeInTheDocument();
+        // Take over and hand back live in the strip above the conversation, not here.
+        expect(screen.queryByRole("button", { name: /Take over|Hand back/ })).toBeNull();
         expect(screen.getByRole("button", { name: "End conversation" })).toBeInTheDocument();
         expect(screen.queryByText("TECHNICAL DATA & DELIVERY")).toBeNull();
         expect(screen.queryByText(/SLA|JEV|Favorite|Favourite/i)).toBeNull();
@@ -174,32 +178,33 @@ describe("inbox right panel", () => {
         expect(handlers.onAssign).toHaveBeenCalledWith("user_2");
     });
 
-    it("adds the technical block in advanced mode and keeps the choice on reload", async () => {
-        const user = userEvent.setup();
+    it("has no mode switch of its own and hides the technical block in Essential", async () => {
         install();
-        const first = renderPanel({ lastOutboxState: "sent" });
+        renderPanel({ lastOutboxState: "sent" });
+        await screen.findByRole("option", { name: "user_2" });
 
-        await user.click(screen.getByRole("button", { name: "Panel mode" }));
-        expect(screen.getByRole("button", { name: "Panel mode" })).toHaveTextContent("Advanced");
+        expect(screen.queryByRole("button", { name: /mode|Essential|Advanced/i })).not.toBeInTheDocument();
+        expect(screen.queryByText("TECHNICAL DATA & DELIVERY")).not.toBeInTheDocument();
+    });
+
+    it("follows the Console's Advanced mode for the technical block", async () => {
+        install();
+        window.localStorage.setItem("poph-console.mode", "advanced");
+        renderPanel({ lastOutboxState: "sent" }, ConsoleModeProvider);
+        await screen.findByRole("option", { name: "user_2" });
+
         expect(screen.getByText("TECHNICAL DATA & DELIVERY")).toBeInTheDocument();
         expect(screen.getByText(CONVERSATION)).toBeInTheDocument();
         expect(screen.getByText("whatsapp")).toBeInTheDocument();
         expect(screen.getByText("sent")).toBeInTheDocument();
         expect(screen.getByText("42")).toBeInTheDocument();
-        expect(window.localStorage.getItem(INBOX_PANEL_MODE_STORAGE_KEY)).toBe("advanced");
-
-        first.view.unmount();
-        renderPanel({ lastOutboxState: "sent" });
-        expect(screen.getByRole("button", { name: "Panel mode" })).toHaveTextContent("Advanced");
-        expect(screen.getByText("TECHNICAL DATA & DELIVERY")).toBeInTheDocument();
     });
 
     it("says when a per-conversation outbox count is not available", async () => {
-        const user = userEvent.setup();
         install();
-        renderPanel({ lastOutboxState: null });
+        window.localStorage.setItem("poph-console.mode", "advanced");
+        renderPanel({ lastOutboxState: null }, ConsoleModeProvider);
 
-        await user.click(screen.getByRole("button", { name: "Panel mode" }));
         expect(screen.getByText("No per-conversation count in the API")).toBeInTheDocument();
     });
 
@@ -210,10 +215,10 @@ describe("inbox right panel", () => {
 
         await user.click(screen.getByRole("tab", { name: "POP Bot" }));
         expect(await screen.findByText("Start a conversation")).toBeInTheDocument();
-        expect(screen.queryByText("CONTROL & TRANSFER")).toBeNull();
+        expect(screen.queryByText("HANDLING")).toBeNull();
 
         await user.click(screen.getByRole("tab", { name: "Details" }));
-        expect(screen.getByText("CONTROL & TRANSFER")).toBeInTheDocument();
+        expect(screen.getByText("HANDLING")).toBeInTheDocument();
     });
 
     it("shows the closed owner and reopens", async () => {
@@ -224,23 +229,26 @@ describe("inbox right panel", () => {
             owner: "closed",
         });
 
-        expect(screen.getByText("CLOSED")).toBeInTheDocument();
+        expect(screen.getByText("Closed")).toBeInTheDocument();
+        expect(screen.queryByLabelText("Department")).toBeNull();
         await user.click(screen.getByRole("button", { name: "Reopen conversation" }));
         expect(handlers.onReopen).toHaveBeenCalledTimes(1);
         expect(screen.queryByRole("button", { name: "End conversation" })).toBeNull();
     });
 
-    it("calls the handback confirmation when a human owns the conversation", async () => {
-        const user = userEvent.setup();
+    it("shows you as the owner and keeps You selected for a user: prefixed assignee", async () => {
         install();
-        const { handlers } = renderPanel({
-            conversation: conversation({ status: "transferred", assignee_id: "actor_1" }),
+        renderPanel({
+            conversation: conversation({ status: "transferred", assignee_id: "user:actor_1" }),
             owner: "human",
         });
 
-        expect(screen.getByText("HUMAN · YOU")).toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "Hand back to AI" }));
-        expect(handlers.onHandback).toHaveBeenCalledTimes(1);
+        expect(screen.getByText("You", { selector: ".poph-inbox-panel__owner-value" })).toBeInTheDocument();
+        expect(screen.getByText("Handling now · AI paused")).toBeInTheDocument();
+        await screen.findByRole("option", { name: "user_2" });
+        const responsible = screen.getByLabelText("Responsible") as HTMLSelectElement;
+        expect(responsible.selectedOptions[0]?.textContent).toBe("You");
+        expect(screen.queryByRole("option", { name: "user:actor_1" })).toBeNull();
     });
 
     it("renders attachments with a download link", () => {

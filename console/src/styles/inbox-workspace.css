@@ -9,10 +9,6 @@
     overflow: hidden;
 }
 
-.poph-app__content:has(.poph-inbox-workspace) > .poph-footer {
-    display: none;
-}
-
 .poph-inbox-workspace {
     --poph-inbox-list-width: 340px;
     --poph-inbox-panel-width: 360px;
@@ -111,15 +107,6 @@
     top: 2px;
     right: 8px;
     z-index: 3;
-    border: 1px solid var(--poph-line);
-    background: var(--poph-surface);
-    color: var(--poph-text-secondary);
-}
-
-.poph-inbox-workspace__panel-toggle:hover {
-    border-color: var(--poph-line-strong);
-    background: var(--poph-surface-raised);
-    color: var(--poph-text-primary);
 }
 
 .poph-inbox-workspace__empty {

@@ -286,7 +286,7 @@ export function channelLabel(integration: Integration | null): string | null {
     if (!integration) return null;
     if (integration.kind === "whatsapp") return "WhatsApp";
     if (["site", "website", "web", "chat"].includes(integration.kind)) return "Site";
-    if (integration.kind === "element" || integration.kind === "matrix") return "Element";
+    if (integration.kind === "element" || integration.kind === "matrix") return "Matrix";
     return integration.kind;
 }
 

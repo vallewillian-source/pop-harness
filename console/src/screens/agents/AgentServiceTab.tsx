@@ -64,7 +64,6 @@ export function AgentServiceTab() {
     }, [saved, draft]);
 
     const dirty = saved !== null && draft !== null && !sameRouting(saved, draft);
-    const base = `/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agentId)}`;
 
     const change = useCallback((partial: Partial<Routing>) => {
         setNotice(null);
@@ -174,7 +173,6 @@ export function AgentServiceTab() {
     const openChannels = () => guard.tryNavigate(`/orgs/${encodeURIComponent(orgId)}/channels`);
     const openElement = () =>
         guard.tryNavigate(`/orgs/${encodeURIComponent(orgId)}/channels/element`);
-    const openTest = () => guard.tryNavigate(`${base}/test-chat`);
 
     return (
         <div className="poph-svc">
@@ -189,7 +187,6 @@ export function AgentServiceTab() {
                         key={id}
                         state={channelState(integrations, id)}
                         onManage={id === "element" ? openElement : openChannels}
-                        onTest={openTest}
                     />
                 ))}
             </div>

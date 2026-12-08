@@ -69,3 +69,8 @@ export function useConsoleMode(): Context {
     }
     return context;
 }
+
+/** Read-only view for parts that can render outside the shell (Essential when absent). */
+export function useConsoleAdvanced(): boolean {
+    return useContext(ModeContext)?.advanced ?? false;
+}

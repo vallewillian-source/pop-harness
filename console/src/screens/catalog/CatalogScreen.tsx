@@ -7,8 +7,8 @@ import type { Category } from "../../api/structure";
 import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 import { useConsoleMode } from "../../components/shell/mode";
-import { useSession } from "../../session/Session";
 import { CatalogHeader, type CatalogTab } from "../../components/catalog/CatalogHeader";
+import { PageHeaderButtonLabel } from "../../ui/PageHeader";
 import { CatalogToolbar } from "../../components/catalog/CatalogToolbar";
 import { ProductsTable } from "../../components/catalog/ProductsTable";
 import { CategoriesTable } from "../../components/catalog/CategoriesTable";
@@ -74,11 +74,9 @@ export function CatalogScreen({ tab }: { tab: CatalogTab }) {
     const navigate = useNavigate();
     const { translate: t } = useI18n();
     const { advanced } = useConsoleMode();
-    const { session } = useSession();
     const mobile = useIsMobile();
     const data = useCatalogData(orgId);
 
-    const orgName = session?.orgs.find((org) => org.id === orgId)?.name ?? "";
     const base = `/orgs/${encodeURIComponent(orgId)}`;
 
     const [productFilters, setProductFilters] = useState<ProductFilters>(() =>
@@ -314,7 +312,6 @@ export function CatalogScreen({ tab }: { tab: CatalogTab }) {
     return (
         <main className="poph-cat">
             <CatalogHeader
-                orgName={orgName}
                 tab={tab}
                 productCount={headerProductCount}
                 categoryCount={headerCategoryCount}
@@ -322,14 +319,21 @@ export function CatalogScreen({ tab }: { tab: CatalogTab }) {
                 action={
                     <SofaButton
                         variant="primary"
-                        className="poph-cat-head__create"
                         icon={<IconPlus size={14} aria-hidden="true" />}
                         disabled={tab === "products" && noCategories}
                         onClick={tab === "products" ? openNewProduct : openNewCategory}
                     >
-                        {tab === "products"
-                            ? t("catalog.newProduct")
-                            : t("catalog.newCategory")}
+                        {tab === "products" ? (
+                            <PageHeaderButtonLabel
+                                label={t("catalog.newProduct")}
+                                short={t("catalog.newProductShort")}
+                            />
+                        ) : (
+                            <PageHeaderButtonLabel
+                                label={t("catalog.newCategory")}
+                                short={t("catalog.newCategoryShort")}
+                            />
+                        )}
                     </SofaButton>
                 }
             />

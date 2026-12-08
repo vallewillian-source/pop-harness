@@ -11,6 +11,7 @@ import { ConversationView } from "./ConversationView";
 import { InternalChat } from "./InternalChat";
 import { InternalInboxProvider } from "../../components/inbox/internalInbox";
 import { FakeServer } from "../../testing/server";
+import { AssistantDockContext, type AssistantDock } from "../../components/shell/assistantDock";
 
 vi.mock("../../session/Session", () => ({
     useSession: () => ({
@@ -143,8 +144,8 @@ function install(): FakeServer {
         .install();
 }
 
-function build(path: string) {
-    return render(
+function build(path: string, dock?: AssistantDock) {
+    const tree = (
         <MemoryRouter initialEntries={[path]}>
             <Routes>
                 <Route
@@ -161,7 +162,12 @@ function build(path: string) {
                     <Route path="internal/:conversationId" element={<InternalChat />} />
                 </Route>
             </Routes>
-        </MemoryRouter>,
+        </MemoryRouter>
+    );
+    return render(
+        dock === undefined ? tree : (
+            <AssistantDockContext.Provider value={dock}>{tree}</AssistantDockContext.Provider>
+        ),
     );
 }
 
@@ -239,6 +245,60 @@ describe("Inbox workspace", () => {
         expect(within(centre).getByText("What does the check-up cost?")).toBeInTheDocument();
     });
 
+    it("moves an open assistant into the panel's assistant tab when a conversation loads", async () => {
+        window.localStorage.setItem(INBOX_PANEL_STORAGE_KEY, "closed");
+        install();
+        const close = vi.fn();
+        build(`/orgs/${ORG}/inbox/${CONVERSATION}`, { open: true, close, show: vi.fn() });
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        expect(close).toHaveBeenCalled();
+        expect(workspace()).toHaveAttribute("data-panel", "open");
+        const panel = screen.getByRole("complementary", { name: "Conversation details" });
+        expect(within(panel).getByRole("tab", { name: /bot$/i })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+    });
+
+    it("hands the assistant back to the shell when leaving a conversation on its tab", async () => {
+        install();
+        const show = vi.fn();
+        const view = build(`/orgs/${ORG}/inbox/${CONVERSATION}`, {
+            open: true,
+            close: vi.fn(),
+            show,
+        });
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        expect(show).not.toHaveBeenCalled();
+        view.unmount();
+        expect(show).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not reopen the assistant when leaving a conversation on the Details tab", async () => {
+        install();
+        const show = vi.fn();
+        const view = build(`/orgs/${ORG}/inbox/${CONVERSATION}`, {
+            open: false,
+            close: vi.fn(),
+            show,
+        });
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        view.unmount();
+        expect(show).not.toHaveBeenCalled();
+    });
+
+    it("leaves the assistant alone on the inbox index, where there is no panel", async () => {
+        install();
+        const close = vi.fn();
+        build(`/orgs/${ORG}/inbox`, { open: true, close, show: vi.fn() });
+
+        await screen.findByText("Select a conversation");
+        expect(close).not.toHaveBeenCalled();
+    });
+
     it("persists the panel toggle across a reload", async () => {
         const user = userEvent.setup();
         install();
@@ -289,12 +349,12 @@ describe("Inbox workspace", () => {
             const panel = screen.getByRole("complementary", {
                 name: "Conversation details",
             });
-            expect(within(panel).getByText("CONTROL & TRANSFER")).toBeInTheDocument();
+            expect(within(panel).getByText("HANDLING")).toBeInTheDocument();
             expect(within(panel).getByText("CONTACT & CHANNEL")).toBeInTheDocument();
             expect(within(panel).getByText("CONTEXT & ATTACHMENTS")).toBeInTheDocument();
             expect(within(panel).getByLabelText("Department")).toBeInTheDocument();
             expect(within(panel).getByLabelText("Responsible")).toBeInTheDocument();
-            expect(within(panel).getByRole("tab", { name: "POP Bot" })).toBeInTheDocument();
+            expect(within(panel).getByRole("tab", { name: /bot$/i })).toBeInTheDocument();
 
             await user.click(
                 within(panel).getByRole("button", { name: "Collapse panel" }),

@@ -8,6 +8,7 @@ import {
     IconPause,
     IconPlay,
     IconTrash,
+    SofaAvatar,
     SofaButton,
     SofaConfirmDialog,
     SofaIconButton,
@@ -17,6 +18,7 @@ import {
 } from "@sofacoding/sofa-ui";
 import { deleteAgent, updateAgent } from "../../api/agents";
 import { useI18n } from "../../i18n";
+import { PageHeader } from "../../ui/PageHeader";
 import { useConsoleMode } from "../shell/mode";
 import { agentChannel, channelLabel, useAgentWorkspace } from "./agentData";
 import {
@@ -27,12 +29,6 @@ import {
     type AgentTabId,
 } from "./agentRoutes";
 import "../../styles/agent-shell.css";
-
-function languageLabel(language: string | undefined): "agentHeader.languagePortuguese" | "agentHeader.languageEnglish" | "agentHeader.languageSpanish" {
-    if (language === "en") return "agentHeader.languageEnglish";
-    if (language === "es") return "agentHeader.languageSpanish";
-    return "agentHeader.languagePortuguese";
-}
 
 function statusKey(status: string): "agentHeader.statusActive" | "agentHeader.statusInactive" | "agentHeader.statusArchived" {
     if (status === "archived") return "agentHeader.statusArchived";
@@ -50,10 +46,8 @@ export function AgentHeader() {
     const {
         orgId,
         agentId,
-        org,
         agent,
         agents,
-        instructions,
         integrations,
         replaceAgent,
     } = useAgentWorkspace();
@@ -76,8 +70,6 @@ export function AgentHeader() {
     }));
     const integration = agentChannel(integrations);
     const channel = channelLabel(integration);
-    const language = languageLabel(instructions?.structured.tone.language);
-    const description = agent.description.trim();
     const base = `/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agentId)}`;
 
     const changeTab = (id: string) => {
@@ -129,134 +121,137 @@ export function AgentHeader() {
         }
     };
 
+    const switcher =
+        agents.length > 1 ? (
+            <SofaMenu
+                align="start"
+                label={translate("agentHeader.switchAgents")}
+                items={agents.map((item) => ({
+                    id: item.id,
+                    label: item.name,
+                    disabled: item.id === agent.id,
+                    onSelect: () => switchAgent(item.id),
+                }))}
+                trigger={
+                    <SofaIconButton
+                        label={translate("agentHeader.switchAgents")}
+                        size={28}
+                        className="poph-ag__switch"
+                    >
+                        <IconChevronDown size={16} aria-hidden="true" />
+                    </SofaIconButton>
+                }
+            />
+        ) : null;
+
     return (
-        <header className="poph-ag">
-            <div className="poph-ag__top">
-                <div className="poph-ag__identity">
-                    <span className="poph-ag__avatar" aria-hidden="true">
-                        <span className="poph-ag__avatar-inner">
-                            {agent.name.trim().charAt(0).toLocaleUpperCase()}
-                        </span>
-                    </span>
-                    <div className="poph-ag__texts">
-                        <span className="poph-ag__eyebrow">
-                            {translate("agentHeader.eyebrow", { org: org?.name ?? "" })}
-                        </span>
-                        <div className="poph-ag__titleline">
-                            <h1 className="poph-ag__name">{agent.name}</h1>
-                            <SofaMenu
-                                align="start"
-                                label={translate("agentHeader.switchAgents")}
-                                items={agents.map((item) => ({
-                                    id: item.id,
-                                    label: item.name,
-                                    disabled: item.id === agent.id,
-                                    onSelect: () => switchAgent(item.id),
-                                }))}
-                                trigger={
-                                    <button type="button" className="poph-ag__switch">
-                                        <span>{translate("agentHeader.switch")}</span>
-                                        <IconChevronDown size={12} aria-hidden="true" />
-                                    </button>
-                                }
-                            />
-                            <SofaStatusIndicator
-                                tone={statusTone(agent.status)}
-                                className="poph-ag__status"
-                            >
-                                {translate(statusKey(agent.status))}
-                            </SofaStatusIndicator>
-                            {channel !== null && (
-                                <span className="poph-ag__channel">{channel.toLocaleUpperCase()}</span>
-                            )}
-                        </div>
-                        <p className="poph-ag__description">
-                            {description === ""
-                                ? translate("agentHeader.descriptionOnly", {
-                                      language: translate(language),
-                                  })
-                                : translate("agentHeader.description", {
-                                      description,
-                                      language: translate(language),
-                                  })}
-                        </p>
-                    </div>
-                </div>
-                <div className="poph-ag__actions">
-                    <SofaButton
-                        variant="subtle"
-                        size="sm"
-                        icon={<IconArrowLeft size={14} aria-hidden="true" />}
-                        onClick={() => navigate(agentsPath(orgId))}
-                    >
-                        {translate("agentHeader.back")}
-                    </SofaButton>
-                    <SofaButton
-                        variant="secondary"
-                        size="sm"
-                        icon={<IconPlay size={14} aria-hidden="true" />}
-                        onClick={() => navigate(`${base}/test-chat`)}
-                    >
-                        {translate("agentHeader.testCta")}
-                    </SofaButton>
-                    <SofaMenu
-                        align="end"
-                        label={translate("agentHeader.more")}
-                        items={[
-                            {
-                                id: "test",
-                                label: translate("agentHeader.menuTest"),
-                                icon: <IconPlay size={14} />,
-                                onSelect: () => navigate(`${base}/test-chat`),
-                            },
-                            {
-                                id: "pause",
-                                label: translate(
-                                    agent.status === "active"
-                                        ? "agentHeader.menuPause"
-                                        : "agentHeader.menuActivate",
-                                ),
-                                icon:
-                                    agent.status === "active" ? (
-                                        <IconPause size={14} />
-                                    ) : (
-                                        <IconPlay size={14} />
-                                    ),
-                                disabled: busy,
-                                onSelect: () => void togglePause(),
-                            },
-                            {
-                                id: "copy",
-                                label: translate("agentHeader.menuCopyId"),
-                                icon: <IconCopy size={14} />,
-                                onSelect: copyId,
-                            },
-                            {
-                                id: "delete",
-                                label: translate("agentHeader.menuDelete"),
-                                icon: <IconTrash size={14} />,
-                                danger: true,
-                                onSelect: () => setConfirmDelete(true),
-                            },
-                        ]}
-                        trigger={
-                            <SofaIconButton
-                                label={translate("agentHeader.more")}
-                                size={32}
-                                className="poph-ag__more"
-                            >
-                                <IconMoreHorizontal size={15} aria-hidden="true" />
-                            </SofaIconButton>
-                        }
+        <>
+            <PageHeader
+                className="poph-ag"
+                leading={
+                    <SofaAvatar
+                        className="poph-ag__avatar"
+                        name={agent.name.trim().split(/\s+/)[0] ?? agent.name}
+                        size={32}
+                        identity="agents"
                     />
-                </div>
-            </div>
-            <SofaTabSwitcher
-                tabs={tabs}
-                value={activeTab}
-                onChange={changeTab}
-                label={translate("agentHeader.tabsLabel")}
-                className="poph-ag__tabs"
+                }
+                title={agent.name}
+                titleAddon={switcher}
+                meta={
+                    <span className="poph-ag__state">
+                        <SofaStatusIndicator tone={statusTone(agent.status)} className="poph-ag__status">
+                            {translate(statusKey(agent.status))}
+                        </SofaStatusIndicator>
+                        {channel !== null && (
+                            <>
+                                <span className="poph-ag__dot" aria-hidden="true">
+                                    ·
+                                </span>
+                                <span className="poph-ag__channel">{channel}</span>
+                            </>
+                        )}
+                    </span>
+                }
+                actions={
+                    <div className="poph-ag__actions">
+                        <SofaButton
+                            variant="subtle"
+                            size="sm"
+                            icon={<IconArrowLeft size={14} aria-hidden="true" />}
+                            onClick={() => navigate(agentsPath(orgId))}
+                        >
+                            {translate("agentHeader.back")}
+                        </SofaButton>
+                        <SofaButton
+                            variant="secondary"
+                            size="sm"
+                            className="poph-page-header__secondary"
+                            icon={<IconPlay size={14} aria-hidden="true" />}
+                            onClick={() => navigate(`${base}/test-chat`)}
+                        >
+                            {translate("agentHeader.testCta")}
+                        </SofaButton>
+                        <SofaMenu
+                            align="end"
+                            label={translate("agentHeader.more")}
+                            items={[
+                                {
+                                    id: "test",
+                                    label: translate("agentHeader.menuTest"),
+                                    icon: <IconPlay size={14} />,
+                                    onSelect: () => navigate(`${base}/test-chat`),
+                                },
+                                {
+                                    id: "pause",
+                                    label: translate(
+                                        agent.status === "active"
+                                            ? "agentHeader.menuPause"
+                                            : "agentHeader.menuActivate",
+                                    ),
+                                    icon:
+                                        agent.status === "active" ? (
+                                            <IconPause size={14} />
+                                        ) : (
+                                            <IconPlay size={14} />
+                                        ),
+                                    disabled: busy,
+                                    onSelect: () => void togglePause(),
+                                },
+                                {
+                                    id: "copy",
+                                    label: translate("agentHeader.menuCopyId"),
+                                    icon: <IconCopy size={14} />,
+                                    onSelect: copyId,
+                                },
+                                {
+                                    id: "delete",
+                                    label: translate("agentHeader.menuDelete"),
+                                    icon: <IconTrash size={14} />,
+                                    danger: true,
+                                    onSelect: () => setConfirmDelete(true),
+                                },
+                            ]}
+                            trigger={
+                                <SofaIconButton
+                                    label={translate("agentHeader.more")}
+                                    size={32}
+                                    className="poph-ag__more"
+                                >
+                                    <IconMoreHorizontal size={15} aria-hidden="true" />
+                                </SofaIconButton>
+                            }
+                        />
+                    </div>
+                }
+                tabs={
+                    <SofaTabSwitcher
+                        tabs={tabs}
+                        value={activeTab}
+                        onChange={changeTab}
+                        label={translate("agentHeader.tabsLabel")}
+                    />
+                }
             />
             {actionError !== "" && (
                 <p className="poph-ag__error" role="alert">
@@ -279,6 +274,6 @@ export function AgentHeader() {
                 onConfirm={() => void remove()}
                 loading={deleting}
             />
-        </header>
+        </>
     );
 }
