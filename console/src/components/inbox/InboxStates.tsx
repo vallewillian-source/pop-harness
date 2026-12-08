@@ -122,6 +122,7 @@ export function InboxWelcome({ onSeeChannels }: { onSeeChannels?: () => void }) 
                     : undefined
             }
             hintsTitle={t("inbox.welcomeHintsTitle")}
+            hintsLabel={t("common.moreInfo")}
             hints={[
                 {
                     term: t("inbox.welcomeHintAiTerm"),
@@ -167,6 +168,7 @@ export function InternalWelcome({ onStart }: { onStart?: () => void }) {
                     : undefined
             }
             hintsTitle={t("internal.emptyHintsTitle")}
+            hintsLabel={t("common.moreInfo")}
             hints={[
                 {
                     term: t("internal.tabDirect"),

@@ -58,7 +58,7 @@ describe("ListEmptyState", () => {
         expect(screen.getByRole("region", { name: "No results" })).toHaveAttribute("data-tone", "result");
     });
 
-    it("lists the hints as terms and descriptions under their title", () => {
+    it("keeps the hints out of the page and opens them in a popover on hover, focus or click", () => {
         render(
             <ListEmptyState
                 tone="welcome"
@@ -66,6 +66,7 @@ describe("ListEmptyState", () => {
                 title="Nothing here yet"
                 description="Items show up here as they arrive."
                 hintsTitle="How to read it"
+                hintsLabel="More information"
                 hints={[
                     { term: "First", description: "The first meaning." },
                     { term: "Second", description: "The second meaning." },
@@ -73,16 +74,40 @@ describe("ListEmptyState", () => {
             />,
         );
 
-        const list = screen.getAllByRole("term")[0]?.closest("dl");
-        expect(list).toHaveAccessibleName("How to read it");
-        expect(screen.getAllByRole("term").map((term) => term.textContent)).toEqual([
+        expect(screen.queryByRole("term")).not.toBeInTheDocument();
+        const trigger = screen.getByRole("button", { name: "More information" });
+        expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+        fireEvent.mouseEnter(trigger);
+        const popover = screen.getByRole("dialog", { name: "How to read it" });
+        expect(trigger).toHaveAttribute("aria-expanded", "true");
+        expect(within(popover).getAllByRole("term").map((term) => term.textContent)).toEqual([
             "First",
             "Second",
         ]);
-        expect(screen.getAllByRole("definition").map((item) => item.textContent)).toEqual([
+        expect(within(popover).getAllByRole("definition").map((item) => item.textContent)).toEqual([
             "The first meaning.",
             "The second meaning.",
         ]);
+
+        fireEvent.keyDown(document, { key: "Escape" });
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+        fireEvent.focus(trigger);
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        fireEvent.blur(trigger);
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+        fireEvent.click(trigger);
+        fireEvent.mouseLeave(trigger);
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        fireEvent.click(trigger);
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("shows no info button without hints", () => {
+        render(<ListEmptyState tone="welcome" icon={null} title="T" description="D" />);
+        expect(screen.queryByRole("button")).not.toBeInTheDocument();
     });
 });
 

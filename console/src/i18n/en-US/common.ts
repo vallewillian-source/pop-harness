@@ -5,6 +5,7 @@ export const common: Record<keyof typeof ptBRCommon, string> = {
     languageSwitcherLabel: "Language",
     languagePortuguese: "Portuguese (Brazil)",
     languageEnglish: "English (United States)",
+    moreInfo: "More information",
     loading: "Loading…",
     save: "Save",
     cancel: "Cancel",
