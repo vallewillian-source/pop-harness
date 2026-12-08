@@ -89,7 +89,7 @@ function rowOf(name: string): HTMLElement {
 }
 
 describe("Products", () => {
-    it("lists every status with no limit and counts the agents that offer each product", async () => {
+    it("lists every status with no limit and counts the assistants that offer each product", async () => {
         const server = serverDefault();
         build();
 
@@ -101,8 +101,8 @@ describe("Products", () => {
         expect(listing?.url).toContain("all=true");
         expect(listing?.url).not.toContain("limit");
 
-        expect(within(rowOf("Dental whitening")).getByText("2 agents")).toBeInTheDocument();
-        expect(within(rowOf("Unit implant")).getByText("1 agent")).toBeInTheDocument();
+        expect(within(rowOf("Dental whitening")).getByText("2 assistants")).toBeInTheDocument();
+        expect(within(rowOf("Unit implant")).getByText("1 assistant")).toBeInTheDocument();
     });
 
     it("filters by status, by category and by name (including another name)", async () => {
@@ -217,7 +217,7 @@ describe("Products", () => {
         expect(screen.getByRole("heading", { level: 1, name: "Products" })).toBeInTheDocument();
         expect(screen.getByRole("heading", { level: 2, name: "Catalog" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "New product" })).toBeInTheDocument();
-        expect(screen.getByRole("columnheader", { name: "Offering agents" })).toBeInTheDocument();
+        expect(screen.getByRole("columnheader", { name: "Offering assistants" })).toBeInTheDocument();
         expect(within(rowOf("Dental whitening")).getByText("Active")).toBeInTheDocument();
 
         expect(within(rowOf("Dental whitening")).getByText("Active")).toBeInTheDocument();

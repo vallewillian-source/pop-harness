@@ -1,6 +1,6 @@
 export const agentServiceTab = {
-    title: "Canais deste agente",
-    subtitle: "Por onde o agente conversa com o cliente. Você pode ligar mais de um canal.",
+    title: "Canais deste assistente",
+    subtitle: "Por onde o assistente conversa com o cliente. Você pode ligar mais de um canal.",
     channelWhatsapp: "WhatsApp",
     channelSite: "Site (Chat web)",
     channelElement: "Element",
@@ -22,11 +22,11 @@ export const agentServiceTab = {
         "Defina o setor padrão e os motivos em que o cliente deve falar com sua equipe.",
     handoffSwitch: "Transferir quando precisar",
     handoffOffHint:
-        "Com a transferência desligada o agente responde sozinho ou avisa que não sabe; nada vai para a equipe.",
+        "Com a transferência desligada o assistente responde sozinho ou avisa que não sabe; nada vai para a equipe.",
     defaultDepartmentLabel: "Setor padrão (início da conversa)",
-    defaultDepartmentHint: "Usado em todas as novas conversas deste agente.",
+    defaultDepartmentHint: "Usado em todas as novas conversas deste assistente.",
     handoffDepartmentLabel: "Setor de destino da transferência",
-    handoffDepartmentHint: "Para onde o cliente vai quando o agente transfere.",
+    handoffDepartmentHint: "Para onde o cliente vai quando o assistente transfere.",
     chooseDepartment: "Escolha um setor",
     departmentNotFound: "Setor não encontrado na empresa",
     departmentInactive: "{name} (inativo)",
@@ -36,7 +36,7 @@ export const agentServiceTab = {
     addReason: "Adicionar motivo",
     removeReason: "Remover o motivo “{reason}”",
     reasonsEmpty:
-        "Nenhum motivo cadastrado. Sem motivos, o agente só transfere nos casos de risco que o próprio motor já trata.",
+        "Nenhum motivo cadastrado. Sem motivos, o assistente só transfere nos casos de risco que o próprio motor já trata.",
     reasonRequired: "Escreva o motivo antes de adicionar.",
     reasonTooLong: "O motivo aceita até {limit} caracteres.",
     reasonsFull: "Limite de {limit} motivos atingido.",
@@ -63,9 +63,9 @@ export const agentServiceTab = {
     validationReasonTooLong: "O motivo aceita até {limit} caracteres.",
     conflictTitle: "Versão desatualizada",
     conflictBody:
-        "Outra pessoa salvou este agente antes de você. O que você digitou foi mantido: revise e salve de novo.",
+        "Outra pessoa salvou este assistente antes de você. O que você digitou foi mantido: revise e salve de novo.",
     conflictBodyVersion:
-        "Outra pessoa salvou este agente antes de você (agora na versão {version}). O que você digitou foi mantido: revise e salve de novo.",
+        "Outra pessoa salvou este assistente antes de você (agora na versão {version}). O que você digitou foi mantido: revise e salve de novo.",
     saveErrorTitle: "Não foi possível salvar",
     errorWithDetails: "{message}: {reason} (código {code})",
     errorWithCode: "{message} (código {code})",

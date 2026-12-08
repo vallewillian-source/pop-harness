@@ -270,7 +270,7 @@ describe("conversation view", () => {
         expect(screen.getByText("I can help with the appointment.")).toBeInTheDocument();
 
         expect(screen.getByText("CLIENT")).toBeInTheDocument();
-        expect(screen.getByText("AI AGENT")).toBeInTheDocument();
+        expect(screen.getByText("AI ASSISTANT")).toBeInTheDocument();
         expect(screen.getByText("HUMAN ATTENDANT")).toBeInTheDocument();
         expect(screen.getByText("Bia")).toBeInTheDocument();
         expect(screen.getByText("Marina Souza")).toBeInTheDocument();
@@ -354,7 +354,7 @@ describe("conversation view", () => {
         await user.click(handbackButtons[0] as HTMLElement);
         const handbackDialog = await screen.findByRole("dialog");
         await user.click(
-            within(handbackDialog).getByRole("button", { name: "Hand back to agent" }),
+            within(handbackDialog).getByRole("button", { name: "Hand back to assistant" }),
         );
         await waitFor(() => {
             expect(server.callsFor("POST", `/conversations/${CONVERSATION}/handback`)).toHaveLength(1);
@@ -394,7 +394,7 @@ describe("conversation view", () => {
 
         expect(await screen.findByRole("heading", { level: 1, name: "Ana Paula" })).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Take over conversation" })).toBeNull();
-        expect(screen.queryByRole("button", { name: "Hand back to agent" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Hand back to assistant" })).toBeNull();
         expect(screen.queryByRole("button", { name: "Assign" })).toBeNull();
         expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
         expect(screen.getByRole("textbox", { name: "Message to the customer" })).toBeDisabled();
@@ -465,7 +465,7 @@ describe("conversation view", () => {
         expect(screen.getByText("CONTROL & TRANSFER")).toBeInTheDocument();
     });
 
-    it("shows the agent reply in streaming while the turn runs", async () => {
+    it("shows the assistant reply in streaming while the turn runs", async () => {
         install({
             conversation: conversation({ status: "open", assignee_id: null }),
             turns: [

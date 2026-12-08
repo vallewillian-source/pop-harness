@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe("trail (function)", () => {
-    it("on an agent route there are three steps: organization, agent and tab", () => {
+    it("on an assistant route there are three steps: organization, assistant and tab", () => {
         const crumbs = trail("/orgs/org_1/agents/agt_1/instructions", ORGS, "Bia");
 
         expect(crumbs.map((crumb) => crumb.label)).toEqual([
@@ -26,7 +26,7 @@ describe("trail (function)", () => {
         expect(crumbs[2]?.to).toBeUndefined();
     });
 
-    it("at the agent root the agent is the current crumb, with no link", () => {
+    it("at the assistant root the assistant is the current crumb, with no link", () => {
         const crumbs = trail("/orgs/org_1/agents/agt_1", ORGS, "Bia");
 
         expect(crumbs.map((crumb) => crumb.label)).toEqual(["Aurora Clinic", "Bia"]);
@@ -34,17 +34,17 @@ describe("trail (function)", () => {
         expect(crumbs[1]?.to).toBeUndefined();
     });
 
-    it("with no published name, shows Agent instead of the name", () => {
+    it("with no published name, shows Assistant instead of the name", () => {
         const crumbs = trail("/orgs/org_1/agents/agt_1/model-jev", ORGS);
 
         expect(crumbs.map((crumb) => crumb.label)).toEqual([
             "Aurora Clinic",
-            "Agent",
+            "Assistant",
             "Model and Jev",
         ]);
     });
 
-    it("the Test chat tab and the screens outside the agent keep their labels", () => {
+    it("the Test chat tab and the screens outside the assistant keep their labels", () => {
         expect(trail("/orgs/org_1/agents/agt_1/test-chat", ORGS, "Bia").map((m) => m.label)).toContain("Test chat");
         expect(trail("/orgs/org_1/structure", ORGS).map((m) => m.label)).toEqual([
             "Organizations",
@@ -58,20 +58,20 @@ describe("trail (function)", () => {
         ]);
     });
 
-    it("the organization agent list keeps Organizations and Agents", () => {
+    it("the organization assistants list keeps Organizations and Assistants", () => {
         const crumbs = trail("/orgs/org_1/agents", ORGS);
 
         expect(crumbs.map((crumb) => crumb.label)).toEqual([
             "Organizations",
             "Aurora Clinic",
-            "Agents",
+            "Assistants",
         ]);
         expect(crumbs[2]?.to).toBe("/orgs/org_1/agents");
     });
 });
 
-describe("trail (screen) with the name published by the agent tab", () => {
-    it("shows the agent name from the URL after the tab publishes it", () => {
+describe("trail (screen) with the name published by the assistant tab", () => {
+    it("shows the assistant name from the URL after the tab publishes it", () => {
         publishNameAgent("agt_1", "Bia");
         render(
             <MemoryRouter initialEntries={["/orgs/org_1/agents/agt_1/routing"]}>
@@ -81,23 +81,23 @@ describe("trail (screen) with the name published by the agent tab", () => {
 
         expect(screen.getByText("Bia")).toBeInTheDocument();
         expect(screen.getByText("Routing")).toBeInTheDocument();
-        expect(screen.queryByText("Agent")).not.toBeInTheDocument();
+        expect(screen.queryByText("Assistant")).not.toBeInTheDocument();
     });
 
-    it("does not show another agent name: with another id in the URL, falls back to the Agent label", () => {
-        publishNameAgent("agt_9", "Another agent");
+    it("does not show another assistant name: with another id in the URL, falls back to the Assistant label", () => {
+        publishNameAgent("agt_9", "Another assistant");
         render(
             <MemoryRouter initialEntries={["/orgs/org_1/agents/agt_1/routing"]}>
                 <Trail orgs={ORGS} />
             </MemoryRouter>,
         );
 
-        expect(screen.getByText("Agent")).toBeInTheDocument();
-        expect(screen.queryByText("Another agent")).not.toBeInTheDocument();
+        expect(screen.getByText("Assistant")).toBeInTheDocument();
+        expect(screen.queryByText("Another assistant")).not.toBeInTheDocument();
     });
 });
 
-describe("short trail (agent route) and cut priority", () => {
+describe("short trail (assistant route) and cut priority", () => {
     const ROUTE = "/orgs/org_1/agents/agt_1/instructions";
 
     function build() {
@@ -119,7 +119,7 @@ describe("short trail (agent route) and cut priority", () => {
         ]);
     });
 
-    it("organization and agent are links; the tab is the current screen", () => {
+    it("organization and assistant are links; the tab is the current screen", () => {
         build();
         expect(screen.getByRole("link", { name: "Aurora Clinic" })).toHaveAttribute("href", "/orgs/org_1");
         expect(screen.getByRole("link", { name: "Bia" })).toHaveAttribute("href", "/orgs/org_1/agents/agt_1");
@@ -165,8 +165,8 @@ describe("short trail (agent route) and cut priority", () => {
     });
 });
 
-describe("agent trail mark", () => {
-    it("on an agent route the trail carries the --agent mark", () => {
+describe("assistant trail mark", () => {
+    it("on an assistant route the trail carries the --agent mark", () => {
         render(
             <MemoryRouter initialEntries={["/orgs/org_1/agents/agt_1/instructions"]}>
                 <Trail orgs={ORGS} />
@@ -177,7 +177,7 @@ describe("agent trail mark", () => {
         );
     });
 
-    it("on the organization screen and the agent list the trail has no mark", () => {
+    it("on the organization screen and the assistant list the trail has no mark", () => {
         for (const path of ["/orgs/org_1/structure", "/orgs/org_1/agents"]) {
             render(
                 <MemoryRouter initialEntries={[path]}>
@@ -193,10 +193,10 @@ describe("agent trail mark", () => {
 });
 
 describe("trail labels", () => {
-    it("translates the breadcrumbs and the agent tabs", () => {
+    it("translates the breadcrumbs and the assistant tabs", () => {
         expect(trail("/orgs/org_1/agents/agt_1/model-jev", ORGS).map((m) => m.label)).toEqual([
             "Aurora Clinic",
-            "Agent",
+            "Assistant",
             "Model and Jev",
         ]);
         expect(trail("/orgs/org_1/operacao", ORGS).map((m) => m.label)).toEqual([

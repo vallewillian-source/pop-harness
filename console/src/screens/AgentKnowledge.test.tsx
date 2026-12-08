@@ -209,15 +209,15 @@ async function chooseInMenu(
     await user.click(await screen.findByRole("menuitem", { name: action }));
 }
 
-describe("AgentKnowledge", () => {
-    it("loads the groups and the entries and marks the group used by the agent", async () => {
+describe("AssistantKnowledge", () => {
+    it("loads the groups and the entries and marks the group used by the assistant", async () => {
         serverWith(scenarioDefault());
         build();
 
         expect(await screen.findByText("Store policies")).toBeInTheDocument();
         expect(screen.getByText("Frequently asked questions")).toBeInTheDocument();
         expect(await screen.findByText("Delivery deadline")).toBeInTheDocument();
-        expect(screen.getByText("used by this agent")).toBeInTheDocument();
+        expect(screen.getByText("used by this assistant")).toBeInTheDocument();
         expect(screen.getByText("not linked")).toBeInTheDocument();
         expect(screen.getByText("Index not verified")).toBeInTheDocument();
     });
@@ -378,7 +378,7 @@ describe("AgentKnowledge", () => {
 
         const dialog = await screen.findByRole("dialog");
         expect(await within(dialog).findByText(/The group has 1 entry/)).toBeInTheDocument();
-        expect(await within(dialog).findByText(/1 agent uses this group and will be left without it/)).toBeInTheDocument();
+        expect(await within(dialog).findByText(/1 assistant uses this group and will be left without it/)).toBeInTheDocument();
 
         const button = within(dialog).getByRole("button", { name: "Delete group" });
         expect(button).toBeDisabled();
@@ -395,7 +395,7 @@ describe("AgentKnowledge", () => {
         expect(order?.url).toContain("force=true");
     });
 
-    it("unlinks the group from the agent from the list row", async () => {
+    it("unlinks the group from the assistant from the list row", async () => {
         const user = userEvent.setup();
         const server = serverWith(scenarioDefault());
         build();
@@ -557,13 +557,13 @@ describe("AgentKnowledge", () => {
         expect(await screen.findByText("Delivery deadline")).toBeInTheDocument();
     });
 
-    it("reindexes the agent and shows the index report", async () => {
+    it("reindexes the assistant and shows the index report", async () => {
         const user = userEvent.setup();
         const server = serverWith(scenarioDefault());
         build();
 
         await screen.findByText("Index not verified");
-        await user.click(screen.getByRole("button", { name: "Reindex agent" }));
+        await user.click(screen.getByRole("button", { name: "Reindex assistant" }));
 
         expect(await screen.findByText("Index updated")).toBeInTheDocument();
         expect(await screen.findByText(/2 new/)).toBeInTheDocument();
@@ -604,7 +604,7 @@ describe("AgentKnowledge", () => {
         build();
 
         await screen.findByText("Store policies");
-        await user.click(screen.getByRole("button", { name: "Reindex agent" }));
+        await user.click(screen.getByRole("button", { name: "Reindex assistant" }));
 
         expect(
             await screen.findByText(/The index did not change\. Install the embedding model/),
@@ -620,7 +620,7 @@ describe("Knowledge base labels", () => {
 
         expect(await screen.findByText("Store policies")).toBeInTheDocument();
         expect(screen.getByText("Index not verified")).toBeInTheDocument();
-        expect(screen.getByText("used by this agent")).toBeInTheDocument();
+        expect(screen.getByText("used by this assistant")).toBeInTheDocument();
         expect(screen.getByText("not linked")).toBeInTheDocument();
 
         const groups = screen.getByRole("table", { name: "Knowledge groups" });
@@ -649,7 +649,7 @@ describe("Knowledge base labels", () => {
         build();
 
         await screen.findByText("Index not verified");
-        await user.click(screen.getByRole("button", { name: "Reindex agent" }));
+        await user.click(screen.getByRole("button", { name: "Reindex assistant" }));
 
         expect(await screen.findByText("Index updated")).toBeInTheDocument();
         expect(await screen.findByText(/2 new/)).toBeInTheDocument();
@@ -691,7 +691,7 @@ describe("Knowledge base labels", () => {
         expect(within(dialog).getByText("Delete group?")).toBeInTheDocument();
         expect(await within(dialog).findByText(/The group has 1 entry/)).toBeInTheDocument();
         expect(
-            await within(dialog).findByText(/1 agent uses this group and will be left without it: Beatriz/),
+            await within(dialog).findByText(/1 assistant uses this group and will be left without it: Beatriz/),
         ).toBeInTheDocument();
 
         const button = within(dialog).getByRole("button", { name: "Delete group" });
@@ -720,7 +720,7 @@ describe("Knowledge base labels", () => {
         expect(within(dialog).getByText("New entry")).toBeInTheDocument();
         expect(within(dialog).getByText("Content")).toBeInTheDocument();
         expect(
-            within(dialog).getByText(/This is the text the agent receives in the query/),
+            within(dialog).getByText(/This is the text the assistant receives in the query/),
         ).toBeInTheDocument();
         expect(within(dialog).getByText("Order")).toBeInTheDocument();
         expect(within(dialog).getByText(/lower appears first/)).toBeInTheDocument();

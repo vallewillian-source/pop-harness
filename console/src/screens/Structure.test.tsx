@@ -97,7 +97,7 @@ describe("Structure", () => {
         prepareTokenSession();
     });
 
-    it("shows departments with the agent count and the categories on the same screen", async () => {
+    it("shows departments with the assistant count and the categories on the same screen", async () => {
         new FakeServer()
             .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
                 status: 200,
@@ -137,9 +137,9 @@ describe("Structure", () => {
 
         const list = await screen.findByRole("list", { name: "List of departments" });
         expect(within(list).getByText("Finance")).toBeInTheDocument();
-        expect(within(list).getByText("2 agents")).toBeInTheDocument();
+        expect(within(list).getByText("2 assistants")).toBeInTheDocument();
         expect(within(list).getByText("On call")).toBeInTheDocument();
-        expect(within(list).getByText("0 agents")).toBeInTheDocument();
+        expect(within(list).getByText("0 assistants")).toBeInTheDocument();
         expect(
             within(screen.getByRole("list", { name: "List of product categories" })).getByText(
                 "Orthodontics",
@@ -222,7 +222,7 @@ describe("Structure", () => {
         const dialog = await screen.findByRole("dialog", { name: "Delete department?" });
         await waitForModalFocus();
 
-        expect(await within(dialog).findByText(/1 agent uses this department/)).toBeInTheDocument();
+        expect(await within(dialog).findByText(/1 assistant uses this department/)).toBeInTheDocument();
         expect(within(dialog).getByText("Attendant")).toBeInTheDocument();
 
         const confirmAction = within(dialog).getByRole("button", { name: "Delete department" });

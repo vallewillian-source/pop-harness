@@ -80,7 +80,7 @@ function serverWith(options: {
 }
 
 describe("Routing tab", () => {
-    it("loads the default department, the transfer and the agent reasons", async () => {
+    it("loads the default department, the transfer and the assistant reasons", async () => {
         const server = serverWith();
         build();
 
@@ -91,7 +91,7 @@ describe("Routing tab", () => {
         expect(server.callsFor("GET", "/departments")[0]?.url).toContain("limit=200");
     });
 
-    it("saves only the default department and the transfer, with the agent version If-Match", async () => {
+    it("saves only the default department and the transfer, with the assistant version If-Match", async () => {
         const server = serverWith();
         build();
         await screen.findByLabelText("Default department");
@@ -109,7 +109,7 @@ describe("Routing tab", () => {
         expect(await screen.findByRole("status")).toHaveTextContent("Routing saved (version 2).");
     });
 
-    it("when the reasons change, sends the jev_json with the other agent keys preserved", async () => {
+    it("when the reasons change, sends the jev_json with the other assistant keys preserved", async () => {
         const server = serverWith();
         build();
         await screen.findByLabelText("Reason 1");
@@ -128,11 +128,11 @@ describe("Routing tab", () => {
         expect(Object.keys(body)).toEqual(["jev_json"]);
     });
 
-    it("on 412 re-reads the agent, keeps what was typed and saves again on the current version", async () => {
+    it("on 412 re-reads the assistant, keeps what was typed and saves again on the current version", async () => {
         const server = serverWith({
             relido: agentJson({ version: 2, default_department_id: "dep_1", jev: { farewell: "Goodbye!", handoff_situations: ["customer asks for a second copy"] } }),
             patches: [
-                { status: 412, body: { code: "version_conflict", message: "agente mudou desde a leitura", details: { current_version: 2, expected_version: 1 } } },
+                { status: 412, body: { code: "version_conflict", message: "assistente mudou desde a leitura", details: { current_version: 2, expected_version: 1 } } },
                 { status: 200, body: agentJson({ version: 3, default_department_id: "dep_2" }) },
             ],
         });
@@ -144,7 +144,7 @@ describe("Routing tab", () => {
         await user.click(screen.getByRole("button", { name: "Save routing" }));
 
         expect(
-            await screen.findByText(/Someone else saved this agent before you \(now at version 2\)/),
+            await screen.findByText(/Someone else saved this assistant before you \(now at version 2\)/),
         ).toBeInTheDocument();
         expect(screen.getByLabelText("Default department")).toHaveValue("dep_2");
 
@@ -221,12 +221,12 @@ describe("Routing tab", () => {
         expect(screen.getByRole("button", { name: "Go to Structure" })).toBeEnabled();
     });
 
-    it("uses the common agent header and flat sections, with no card", async () => {
+    it("uses the common assistant header and flat sections, with no card", async () => {
         serverWith();
         const { container } = build();
 
         expect(await screen.findByRole("heading", { level: 1, name: "Beatriz" })).toBeInTheDocument();
-        expect(screen.getByRole("region", { name: "Agent departments" })).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "Assistant departments" })).toBeInTheDocument();
         expect(screen.getByRole("region", { name: "Transfer reasons" })).toBeInTheDocument();
         expect(container.querySelector(".sofa-card")).toBeNull();
     });
@@ -270,7 +270,7 @@ describe("Routing tab", () => {
                 name: "Finance (inactive)",
             }),
         ).toBeInTheDocument();
-        expect(screen.getByRole("region", { name: "Agent departments" })).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "Assistant departments" })).toBeInTheDocument();
         expect(screen.getByRole("region", { name: "Transfer reasons" })).toBeInTheDocument();
         expect(screen.getByLabelText("Reason 1")).toHaveValue("customer asks for a second copy");
         expect(screen.getByRole("button", { name: "Add reason" })).toBeEnabled();
@@ -284,10 +284,10 @@ describe("Routing tab", () => {
         build();
         await screen.findByLabelText("Default department");
 
-        expect(screen.getByRole("region", { name: "Agent departments" })).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "Assistant departments" })).toBeInTheDocument();
 
         expect(screen.getByLabelText("Default department")).toHaveValue("dep_1");
-        expect(screen.getByRole("region", { name: "Agent departments" })).toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "Assistant departments" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Save routing" })).toBeInTheDocument();
         expect(screen.getByText("Saved (version 1)")).toBeInTheDocument();
     });

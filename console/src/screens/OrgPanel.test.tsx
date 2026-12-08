@@ -136,7 +136,7 @@ describe("Org panel", () => {
         );
     });
 
-    it("the structure, products and agents shortcuts are links, with no card", async () => {
+    it("the structure, products and assistants shortcuts are links, with no card", async () => {
         prepareSession("pophg_teste", "global");
         serverWithOrg();
 
@@ -147,7 +147,7 @@ describe("Org panel", () => {
             "href",
             "/orgs/org_1/products",
         );
-        expect(screen.getByRole("link", { name: "Open agents" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Open assistants" })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents",
         );

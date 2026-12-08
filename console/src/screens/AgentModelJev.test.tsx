@@ -188,13 +188,13 @@ describe("Model and Jev tab", () => {
         });
     });
 
-    it("turning the Jev off on the agent sends active: false and preserves the rest", async () => {
+    it("turning the Jev off on the assistant sends active: false and preserves the rest", async () => {
         const server = serverWith();
         build();
         await screen.findByLabelText("Model");
         const user = userEvent.setup();
 
-        await user.click(screen.getByRole("switch", { name: /Turn off Jev on this agent/ }));
+        await user.click(screen.getByRole("switch", { name: /Turn off Jev on this assistant/ }));
         await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
         await waitFor(() => expect(server.callsFor("PATCH", `/agents/${AGENT}`)).toHaveLength(1));
@@ -250,7 +250,7 @@ describe("Model and Jev tab", () => {
         await user.type(screen.getByLabelText("Model"), "gemini-3.8-flash-high");
         await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
 
-        expect(await screen.findByText(/Someone else saved this agent before you/)).toBeInTheDocument();
+        expect(await screen.findByText(/Someone else saved this assistant before you/)).toBeInTheDocument();
         expect(screen.getByLabelText("Model")).toHaveValue("gemini-3.8-flash-high");
 
         await user.click(screen.getByRole("button", { name: "Save model and Jev" }));
@@ -286,7 +286,7 @@ describe("Model and Jev tab", () => {
     it("a load error shows the error state with a retry", async () => {
         serverWith({ readFailure: true });
         build();
-        expect(await screen.findByText("Could not load the agent's model and Jev")).toBeInTheDocument();
+        expect(await screen.findByText("Could not load the assistant's model and Jev")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     });
 

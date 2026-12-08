@@ -70,7 +70,7 @@ export const catalog = {
     tableCategoriesLabel: "Categorias da organização",
     tableHintProducts: "Clique em um produto para editar preço e detalhes",
     tableHintCategories:
-        "Você escolhe quem oferece cada categoria dentro da categoria ou do agente",
+        "Você escolhe quem oferece cada categoria dentro da categoria ou do assistente",
     footerProducts: "Mostrando {shown} de {total} produtos ativos",
     footerProductsAll: "Mostrando {shown} de {total} produtos",
     footerCategories: "Mostrando {shown} de {total} categorias ativas",

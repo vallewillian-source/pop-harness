@@ -98,7 +98,7 @@ function serverWith(library: StoredFile[], send?: () => { status: number; body?:
 }
 
 describe("File tab", () => {
-    it("lists the agent library and asks for up to 200 items", async () => {
+    it("lists the assistant library and asks for up to 200 items", async () => {
         const server = serverWith([
             file({ id: "arq_1", name: "Price table", description: "Prices 2026", size_bytes: 3 * 1024 * 1024 }),
             file({ id: "arq_2", name: "Folder", mime: "image/png", size_bytes: 4096 }),
@@ -133,7 +133,7 @@ describe("File tab", () => {
         const input = document.querySelector('input[type="file"]') as HTMLInputElement;
         await user.upload(input, chosen);
         await user.type(screen.getByLabelText(/Name shown to the customer/), "Clinic map");
-        await user.type(screen.getByLabelText(/Description for the agent/), "Use when they ask where it is");
+        await user.type(screen.getByLabelText(/Description for the assistant/), "Use when they ask where it is");
         await user.click(within(document.querySelector('[role="dialog"]') as HTMLElement).getByRole("button", { name: "Upload file" }));
 
         await waitFor(() => expect(server.callsFor("POST", "/files").length).toBe(1));
@@ -212,12 +212,12 @@ describe("File tab", () => {
         await waitFor(() => expect(screen.queryByText("Price table")).not.toBeInTheDocument());
     });
 
-    it("uses the common agent header and the library as a flat section, with no card", async () => {
+    it("uses the common assistant header and the library as a flat section, with no card", async () => {
         serverWith([file({ id: "arq_1", name: "Price table" })]);
         const { container } = build();
 
         expect(await screen.findByRole("heading", { level: 1, name: "Beatriz" })).toBeInTheDocument();
-        expect(await screen.findByText("Agent · Test Clinic")).toBeInTheDocument();
+        expect(await screen.findByText("Assistant · Test Clinic")).toBeInTheDocument();
         expect(screen.getByRole("region", { name: "File library" })).toBeInTheDocument();
         expect(await screen.findByText("Price table")).toBeInTheDocument();
         expect(container.querySelector(".sofa-card")).toBeNull();
@@ -246,7 +246,7 @@ describe("File library", () => {
         expect(
             screen.getByRole("button", { name: "Delete file Price table" }),
         ).toBeInTheDocument();
-        expect(screen.getByText("Agent · Test Clinic")).toBeInTheDocument();
+        expect(screen.getByText("Assistant · Test Clinic")).toBeInTheDocument();
         expect(screen.getByRole("region", { name: "File library" })).toBeInTheDocument();
     });
 
@@ -267,7 +267,7 @@ describe("File library", () => {
         await user.click(screen.getByRole("button", { name: "Upload file" }));
         await waitForModalFocus();
         const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
-        expect(within(dialog).getByText("Upload file to the agent")).toBeInTheDocument();
+        expect(within(dialog).getByText("Upload file to the assistant")).toBeInTheDocument();
 
         const large = new File([new Uint8Array(LIMIT + 1024 * 1024)], "catalog.pdf", {
             type: "application/pdf",

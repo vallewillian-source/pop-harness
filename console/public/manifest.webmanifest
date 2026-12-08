@@ -2,7 +2,7 @@
     "id": "/",
     "name": "POP Harness Console",
     "short_name": "POP Console",
-    "description": "Operate agents, conversations and the attendant inbox.",
+    "description": "Operate assistants, conversations and the attendant inbox.",
     "lang": "en-US",
     "dir": "ltr",
     "start_url": "/",

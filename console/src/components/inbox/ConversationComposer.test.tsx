@@ -49,7 +49,7 @@ describe("conversation composer", () => {
 
         await waitFor(() => expect(onSend).toHaveBeenCalledWith("I can take over"));
         expect(field).toHaveValue("I can take over");
-        expect(screen.getByText("Send and take over pauses the AI agent.")).toBeInTheDocument();
+        expect(screen.getByText("Send and take over pauses the AI assistant.")).toBeInTheDocument();
     });
 
     it("does not send an empty text", async () => {

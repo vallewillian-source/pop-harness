@@ -109,7 +109,7 @@ describe("navigation list", () => {
             "Organizations",
             "Structure",
             "Products and catalog",
-            "Agents",
+            "Assistants",
             "Model and Jev",
             "Turn inspection",
             "Test chat",
@@ -156,7 +156,7 @@ describe("itens do menu", () => {
         const cases: [string, string][] = [
             ["Structure", "/orgs/org_1/structure"],
             ["Products and catalog", "/orgs/org_1/products"],
-            ["Agents", "/orgs/org_1/agents"],
+            ["Assistants", "/orgs/org_1/agents"],
         ];
         for (const [label, route] of cases) {
             const rendered = render(
@@ -172,7 +172,7 @@ describe("itens do menu", () => {
         }
     });
 
-    it("Model and Jev stays disabled with no agent in the URL", () => {
+    it("Model and Jev stays disabled with no assistant in the URL", () => {
         render(
             <MemoryRouter>
                 <NavItemEntry
@@ -186,7 +186,7 @@ describe("itens do menu", () => {
         expect(screen.getByRole("button", { name: /Model and Jev/ })).toBeDisabled();
     });
 
-    it("Model and Jev with an agent in the URL is a link to the real agent tab", () => {
+    it("Model and Jev with an assistant in the URL is a link to the real assistant tab", () => {
         render(
             <MemoryRouter>
                 <NavItemEntry
@@ -247,7 +247,7 @@ describe("itens do menu", () => {
     });
 });
 
-describe("CN-02: agentes sob o item Agentes", () => {
+describe("CN-02: assistentes sob o item Assistentes", () => {
     function agent(partial: Partial<Agent> & Pick<Agent, "id" | "name">): Agent {
         return {
             org_id: "org_1",
@@ -269,7 +269,7 @@ describe("CN-02: agentes sob o item Agentes", () => {
         agent({ id: "agt_3", name: "Archived", slug: "arquivado", status: "archived" }),
     ];
 
-    it("lists the organization agents right below Agents, with the status dot", () => {
+    it("lists the organization assistants right below Assistants, with the status dot", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { agents: AGENTS });
 
@@ -287,7 +287,7 @@ describe("CN-02: agentes sob o item Agentes", () => {
         );
     });
 
-    it("the dot is green on the active agent and grey on the others, with the status in the title", () => {
+    it("the dot is green on the active assistant and grey on the others, with the status in the title", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { agents: AGENTS });
 
@@ -306,7 +306,7 @@ describe("CN-02: agentes sob o item Agentes", () => {
         expect(screen.getByTitle("paused")).toHaveClass("poph-rail__agent-dot--idle");
     });
 
-    it("clicking the agent goes straight to its Instructions", async () => {
+    it("clicking the assistant goes straight to its Instructions", async () => {
         const user = userEvent.setup();
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { agents: AGENTS });
@@ -318,7 +318,7 @@ describe("CN-02: agentes sob o item Agentes", () => {
         );
     });
 
-    it("in focus mode the menu does not list the agents", () => {
+    it("in focus mode the menu does not list the assistants", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { agents: AGENTS, compact: true });
 
@@ -326,18 +326,18 @@ describe("CN-02: agentes sob o item Agentes", () => {
         expect(screen.queryByTitle("Active")).toBeNull();
     });
 
-    it("an organization with no agents keeps the Agents item and creates no subitem", () => {
+    it("an organization with no assistants keeps the Assistants item and creates no subitem", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure", { agents: [] });
 
-        expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Assistants" })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents",
         );
         expect(screen.queryByTitle("Active")).toBeNull();
     });
 
-    it("with no organization open, the menu lists no agents", () => {
+    it("with no organization open, the menu lists no assistants", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs", { agents: AGENTS });
 
@@ -366,17 +366,17 @@ describe("Instance health (HR-48a)", () => {
 });
 
 describe("items with no screen yet show 'coming soon'", () => {
-    it("with an organization in the URL, Structure, Products and Agents are links with no 'coming soon'", () => {
+    it("with an organization in the URL, Structure, Products and Assistants are links with no 'coming soon'", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
-        for (const label of ["Structure", "Products and catalog", "Agents"]) {
+        for (const label of ["Structure", "Products and catalog", "Assistants"]) {
             const link = screen.getByRole("link", { name: label });
             expect(link).not.toHaveTextContent("coming soon");
         }
     });
 
-    it("with an agent in the URL, Test chat is a link to the agent tab, with no 'coming soon'", () => {
+    it("with an assistant in the URL, Test chat is a link to the assistant tab, with no 'coming soon'", () => {
         render(
             <MemoryRouter>
                 <NavItemEntry
@@ -391,7 +391,7 @@ describe("items with no screen yet show 'coming soon'", () => {
         expect(link).not.toHaveTextContent("coming soon");
     });
 
-    it("with an agent in the URL, Model and Jev is a link with no 'coming soon'", () => {
+    it("with an assistant in the URL, Model and Jev is a link with no 'coming soon'", () => {
         render(
             <MemoryRouter>
                 <NavItemEntry
@@ -413,7 +413,7 @@ describe("items with no screen yet show 'coming soon'", () => {
         for (const label of [
             "Structure",
             "Products and catalog",
-            "Agents",
+            "Assistants",
             "Model and Jev",
             "Test chat",
             "Instance health",
@@ -426,14 +426,14 @@ describe("items with no screen yet show 'coming soon'", () => {
         expect(screen.getAllByTitle("Requires an open organization")).toHaveLength(7);
     });
 
-    it("with an organization but no agent, Model and Jev stays disabled with the agent reason", () => {
+    it("with an organization but no assistant, Model and Jev stays disabled with the assistant reason", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/structure");
 
         const button = screen.getByRole("button", { name: /Model and Jev/ });
         expect(button).toBeDisabled();
         expect(button).not.toHaveTextContent("coming soon");
-        const reasons = screen.getAllByTitle("Requires an open agent");
+        const reasons = screen.getAllByTitle("Requires an open assistant");
         expect(reasons.some((reason) => reason.contains(button))).toBe(true);
     });
 
@@ -462,11 +462,11 @@ describe("items with no screen yet show 'coming soon'", () => {
 });
 
 describe("menu mounted with the session", () => {
-    it("with no org in the URL, Structure, Products and catalog, Agents and Model and Jev stay disabled", () => {
+    it("with no org in the URL, Structure, Products and catalog, Assistants and Model and Jev stay disabled", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs");
 
-        for (const label of ["Structure", "Products and catalog", "Agents", "Model and Jev", "Test chat"]) {
+        for (const label of ["Structure", "Products and catalog", "Assistants", "Model and Jev", "Test chat"]) {
             expect(screen.getByRole("button", { name: new RegExp(label.replace(/[()]/g, "\\$&")) })).toBeDisabled();
         }
     });
@@ -483,13 +483,13 @@ describe("menu mounted with the session", () => {
             "href",
             "/orgs/org_1/products",
         );
-        expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Assistants" })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents",
         );
     });
 
-    it("with an agent in the URL, the rail is the agent cockpit, not the organization groups", () => {
+    it("with an assistant in the URL, the rail is the assistant cockpit, not the organization groups", () => {
         prepareSession("global", TWO_ORGS);
         buildRail("/orgs/org_1/agents/agt_1/instructions");
 
@@ -906,7 +906,7 @@ describe("menu mounted with the session", () => {
     });
 });
 
-describe("CF-07: agent selector at the top of the rail", () => {
+describe("CF-07: assistant selector at the top of the rail", () => {
     function agent(partial: Partial<Agent> & Pick<Agent, "id" | "name" | "slug">): Agent {
         return {
             org_id: "org_1",
@@ -943,7 +943,7 @@ describe("CF-07: agent selector at the top of the rail", () => {
     });
     const OUTSIDE_LIST = agent({
         id: "agt_9",
-        name: "Archived Agent",
+        name: "Archived Assistant",
         slug: "agente-arquivado",
         status: "archived",
     });
@@ -964,12 +964,12 @@ describe("CF-07: agent selector at the top of the rail", () => {
             });
         } else if (standalone) {
             server.respond("GET", "/agents/", () =>
-                apiError(404, "not_found", "agent not found"),
+                apiError(404, "not_found", "assistant not found"),
             );
         }
         server.respond("GET", "/agents", () =>
             options.failureList
-                ? apiError(500, "internal", "could not read the agents")
+                ? apiError(500, "internal", "could not read the assistants")
                 : {
                       status: 200,
                       body: { items: options.agents ?? [MATRIX, PATINHAS, TRIAGEM], next_cursor: null },
@@ -997,43 +997,43 @@ describe("CF-07: agent selector at the top of the rail", () => {
         vi.unstubAllGlobals();
     });
 
-    it("shows the link back to the organization agents", () => {
+    it("shows the link back to the organization assistants", () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        expect(screen.getByRole("link", { name: "Org Agents" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Org Assistants" })).toHaveAttribute(
             "href",
             "/orgs/org_1/agents",
         );
     });
 
-    it("instead of the organization selector, shows the agent from the URL with model and status", async () => {
+    it("instead of the organization selector, shows the assistant from the URL with model and status", async () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        const trigger = await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" });
+        const trigger = await screen.findByRole("combobox", { name: "Assistant: Matrix Attendant" });
         expect(trigger).toHaveTextContent("Matrix Attendant");
         expect(trigger).toHaveTextContent("gemini-3.8-flash · Active");
         expect(screen.queryByText("POP Harness Cluster")).toBeNull();
         expect(screen.queryByRole("combobox", { name: /^Organization:/ })).toBeNull();
     });
 
-    it("an agent with no model of its own shows the server default and the status", async () => {
+    it("an assistant with no model of its own shows the server default and the status", async () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_2/files");
 
-        const trigger = await screen.findByRole("combobox", { name: "Agent: Patinhas" });
+        const trigger = await screen.findByRole("combobox", { name: "Assistant: Patinhas" });
         expect(trigger).toHaveTextContent("server default model · Inactive");
     });
 
-    it("opens the organization agent list with search by name", async () => {
+    it("opens the organization assistant list with search by name", async () => {
         const user = userEvent.setup();
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
+        await user.click(await screen.findByRole("combobox", { name: "Assistant: Matrix Attendant" }));
 
-        const field = screen.getByRole("textbox", { name: /Filter agents/ });
+        const field = screen.getByRole("textbox", { name: /Filter assistants/ });
         expect(field).toHaveFocus();
         expect(screen.getAllByRole("option")).toHaveLength(3);
 
@@ -1047,12 +1047,12 @@ describe("CF-07: agent selector at the top of the rail", () => {
         expect(screen.queryByRole("option", { name: /Triage/ })).toBeNull();
     });
 
-    it("marks the open agent with the check and does not navigate when choosing it", async () => {
+    it("marks the open assistant with the check and does not navigate when choosing it", async () => {
         const user = userEvent.setup();
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
+        await user.click(await screen.findByRole("combobox", { name: "Assistant: Matrix Attendant" }));
         const current = screen.getByRole("option", { name: /Matrix Attendant/ });
         expect(current).toHaveAttribute("aria-current", "true");
 
@@ -1064,7 +1064,7 @@ describe("CF-07: agent selector at the top of the rail", () => {
         );
     });
 
-    it("switching agent with pending changes asks for confirmation before leaving", async () => {
+    it("switching assistant with pending changes asks for confirmation before leaving", async () => {
         const user = userEvent.setup();
         prepareServer();
         prepareSession("global", TWO_ORGS);
@@ -1080,7 +1080,7 @@ describe("CF-07: agent selector at the top of the rail", () => {
             </MemoryRouter>,
         );
 
-        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
+        await user.click(await screen.findByRole("combobox", { name: "Assistant: Matrix Attendant" }));
         await user.click(screen.getByRole("option", { name: /Triage/ }));
 
         expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
@@ -1089,13 +1089,13 @@ describe("CF-07: agent selector at the top of the rail", () => {
         );
     });
 
-    it("arrows and Enter switch agent, going to its Instructions", async () => {
+    it("arrows and Enter switch assistant, going to its Instructions", async () => {
         const user = userEvent.setup();
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
-        const field = screen.getByRole("textbox", { name: /Filter agents/ });
+        await user.click(await screen.findByRole("combobox", { name: "Assistant: Matrix Attendant" }));
+        const field = screen.getByRole("textbox", { name: /Filter assistants/ });
         const triagem = screen.getByRole("option", { name: /Triage/ });
 
         expect(field).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: /Matrix Attendant/ }).id);
@@ -1113,7 +1113,7 @@ describe("CF-07: agent selector at the top of the rail", () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
+        await user.click(await screen.findByRole("combobox", { name: "Assistant: Matrix Attendant" }));
         await user.keyboard("{Escape}");
 
         expect(screen.queryByRole("listbox")).toBeNull();
@@ -1128,7 +1128,7 @@ describe("CF-07: agent selector at the top of the rail", () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        await user.click(await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }));
+        await user.click(await screen.findByRole("combobox", { name: "Assistant: Matrix Attendant" }));
         expect(screen.getByRole("listbox")).toBeInTheDocument();
 
         await user.click(screen.getByTestId("path"));
@@ -1136,54 +1136,54 @@ describe("CF-07: agent selector at the top of the rail", () => {
         expect(screen.queryByRole("listbox")).toBeNull();
     });
 
-    it("an organization with no agents shows the empty state in the popover", async () => {
+    it("an organization with no assistants shows the empty state in the popover", async () => {
         const user = userEvent.setup();
         prepareServer({ agents: [] });
         build("/orgs/org_1/agents/agt_1/instructions");
 
         await user.click(await screen.findByRole("combobox"));
-        expect(screen.getByRole("status")).toHaveTextContent("No agent in this organization");
+        expect(screen.getByRole("status")).toHaveTextContent("No assistant in this organization");
     });
 
-    it("an agent read failure appears in the popover and does not take the navigation down", async () => {
+    it("an assistant read failure appears in the popover and does not take the navigation down", async () => {
         const user = userEvent.setup();
         prepareServer({ failureList: true });
         build("/orgs/org_1/agents/agt_1/instructions");
 
         const trigger = await screen.findByRole("combobox");
-        expect(trigger).toHaveAccessibleName("Agent: Agents unavailable");
+        expect(trigger).toHaveAccessibleName("Assistant: Assistants unavailable");
         await user.click(trigger);
         expect(await screen.findByRole("status")).toHaveTextContent(
-            "Could not read the agents",
+            "Could not read the assistants",
         );
         expect(screen.getByRole("link", { name: "Test Chat" })).toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "Org Agents" })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Org Assistants" })).toBeInTheDocument();
     });
 
-    it("an agent from the URL outside the list is read alone and shows its name", async () => {
+    it("an assistant from the URL outside the list is read alone and shows its name", async () => {
         prepareServer({ standalone: { agent: OUTSIDE_LIST } });
         build("/orgs/org_1/agents/agt_9/instructions");
 
-        const trigger = await screen.findByRole("combobox", { name: "Agent: Archived Agent" });
-        expect(trigger).toHaveTextContent("Archived Agent");
+        const trigger = await screen.findByRole("combobox", { name: "Assistant: Archived Assistant" });
+        expect(trigger).toHaveTextContent("Archived Assistant");
         expect(trigger).toHaveTextContent("Archived");
     });
 
-    it("an agent from the URL that no longer exists appears as not found, without breaking the screen", async () => {
+    it("an assistant from the URL that no longer exists appears as not found, without breaking the screen", async () => {
         prepareServer({ standalone: { failure: true } });
         build("/orgs/org_1/agents/agt_9/instructions");
 
-        const trigger = await screen.findByRole("combobox", { name: "Agent: Agent not found" });
+        const trigger = await screen.findByRole("combobox", { name: "Assistant: Assistant not found" });
         expect(trigger).toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "Org Agents" })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Org Assistants" })).toBeInTheDocument();
     });
 
-    it("one request per organization: opening the list twice does not re-read the agents", async () => {
+    it("one request per organization: opening the list twice does not re-read the assistants", async () => {
         const user = userEvent.setup();
         const server = prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions");
 
-        const trigger = await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" });
+        const trigger = await screen.findByRole("combobox", { name: "Assistant: Matrix Attendant" });
         await user.click(trigger);
         await user.keyboard("{Escape}");
         await user.click(trigger);
@@ -1196,18 +1196,18 @@ describe("CF-07: agent selector at the top of the rail", () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_1/instructions", true);
 
-        const trigger = await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" });
+        const trigger = await screen.findByRole("combobox", { name: "Assistant: Matrix Attendant" });
         expect(trigger).toHaveAttribute("title", "Matrix Attendant");
         expect(trigger.closest(".poph-agent-select")).toHaveClass("poph-agent-select--compact");
 
-        const goBack = screen.getByRole("link", { name: "Org Agents" });
+        const goBack = screen.getByRole("link", { name: "Org Assistants" });
         expect(goBack).toHaveClass("poph-agent-select__return--compact");
 
         await user.click(trigger);
         expect(screen.getByRole("listbox")).toBeInTheDocument();
     });
 
-    it("with an organization token, the agent selector keeps working", async () => {
+    it("with an organization token, the assistant selector keeps working", async () => {
         prepareSession("org", [{ id: "org_1", name: "Old Market", slug: "old-market" }]);
         prepareServer();
         render(
@@ -1222,20 +1222,20 @@ describe("CF-07: agent selector at the top of the rail", () => {
         );
 
         expect(
-            await screen.findByRole("combobox", { name: "Agent: Matrix Attendant" }),
+            await screen.findByRole("combobox", { name: "Assistant: Matrix Attendant" }),
         ).toBeEnabled();
     });
 
-    it("outside the agent routes, the top stays the organization selector", () => {
+    it("outside the assistant routes, the top stays the organization selector", () => {
         prepareServer();
         build("/orgs/org_1/structure");
 
         expect(screen.getByRole("combobox", { name: "Organization: Old Market" })).toBeInTheDocument();
-        expect(screen.queryByRole("link", { name: "Org Agents" })).toBeNull();
+        expect(screen.queryByRole("link", { name: "Org Assistants" })).toBeNull();
     });
 });
 
-describe("CF-09: agent cockpit in the rail", () => {
+describe("CF-09: assistant cockpit in the rail", () => {
     const AGENT: Agent = {
         id: "agt_1",
         org_id: "org_1",
@@ -1278,14 +1278,14 @@ describe("CF-09: agent cockpit in the rail", () => {
 
     const ROUTE = "/orgs/org_1/agents/agt_1/instructions";
 
-    it("on the agent routes, the rail has the board 03 items in the drawing order", () => {
+    it("on the assistant routes, the rail has the board 03 items in the drawing order", () => {
         prepareServer();
         build(ROUTE);
 
         const labels = [
             "Instructions & Prompts",
             "Knowledge Base",
-            "Agent Files",
+            "Assistant Files",
             "Routing & Skills",
             "Model & Parameters (Jev)",
             "Test Chat",
@@ -1301,14 +1301,14 @@ describe("CF-09: agent cockpit in the rail", () => {
         expect(screen.queryByText("SYSTEM")).toBeNull();
     });
 
-    it("each active item goes to the real agent screen", () => {
+    it("each active item goes to the real assistant screen", () => {
         prepareServer();
         build(ROUTE);
 
         const routes: [string, string][] = [
             ["Instructions & Prompts", "instructions"],
             ["Knowledge Base", "knowledge-base"],
-            ["Agent Files", "files"],
+            ["Assistant Files", "files"],
             ["Routing & Skills", "routing"],
             ["Model & Parameters (Jev)", "model-jev"],
             ["Test Chat", "test-chat"],
@@ -1334,7 +1334,7 @@ describe("CF-09: agent cockpit in the rail", () => {
         );
     });
 
-    it("at the agent root, Instructions & Prompts already appears active", () => {
+    it("at the assistant root, Instructions & Prompts already appears active", () => {
         prepareServer();
         build("/orgs/org_1/agents/agt_1");
 
@@ -1373,11 +1373,11 @@ describe("CF-09: agent cockpit in the rail", () => {
         expect(screen.getByTestId("path")).toHaveTextContent(ROUTE);
     });
 
-    it("the footer shows 'Agent: <name>' instead of the version", async () => {
+    it("the footer shows 'Assistant: <name>' instead of the version", async () => {
         prepareServer();
         build(ROUTE);
 
-        expect(await screen.findByText("Agent: Matrix Attendant")).toBeInTheDocument();
+        expect(await screen.findByText("Assistant: Matrix Attendant")).toBeInTheDocument();
         expect(screen.queryByText("POP Harness v0.9.1 · Rust")).toBeNull();
     });
 
@@ -1386,7 +1386,7 @@ describe("CF-09: agent cockpit in the rail", () => {
         build(ROUTE, { compact: true });
 
         expect(screen.queryByText("Diagnostics & Testing")).toBeNull();
-        expect(screen.queryByText(/^Agent: /)).toBeNull();
+        expect(screen.queryByText(/^Assistant: /)).toBeNull();
         expect(screen.getByRole("link", { name: "Instructions & Prompts" })).toHaveAttribute(
             "title",
             "Instructions & Prompts",
@@ -1403,18 +1403,18 @@ describe("CF-09: agent cockpit in the rail", () => {
         prepareServer();
         build(ROUTE, { dirty: true });
 
-        await user.click(screen.getByRole("link", { name: "Agent Files" }));
+        await user.click(screen.getByRole("link", { name: "Assistant Files" }));
 
         expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
         expect(screen.getByTestId("path")).toHaveTextContent(ROUTE);
     });
 
-    it("outside the agent routes, the rail keeps the usual groups and items", () => {
+    it("outside the assistant routes, the rail keeps the usual groups and items", () => {
         prepareServer();
         build("/orgs/org_1/structure");
 
         expect(screen.getByText("TENANTS AND RESOURCES")).toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "Agents" })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Assistants" })).toBeInTheDocument();
         expect(screen.queryByText("Instructions & Prompts")).toBeNull();
         expect(screen.queryByText("Diagnostics & Testing")).toBeNull();
     });

@@ -80,7 +80,7 @@ describe("DialogDeleteCategory", () => {
         const dialog = await screen.findByRole("dialog", { name: "Delete category?" });
         await waitForModalFocus();
 
-        expect(await within(dialog).findByText(/No product or agent uses this category/)).toBeInTheDocument();
+        expect(await within(dialog).findByText(/No product or assistant uses this category/)).toBeInTheDocument();
         expect(within(dialog).queryByRole("checkbox")).toBeNull();
 
         await user.type(within(dialog).getByRole("textbox"), "Whitening");
@@ -92,7 +92,7 @@ describe("DialogDeleteCategory", () => {
         expect(request?.url).not.toContain("force");
     });
 
-    it("with products and agents, shows the count, refuses without force and unlocks the extra confirmation", async () => {
+    it("with products and assistants, shows the count, refuses without force and unlocks the extra confirmation", async () => {
         const user = userEvent.setup();
         const onDelete = vi.fn();
         const server = serverLinks(["ag_1"], true)
@@ -101,7 +101,7 @@ describe("DialogDeleteCategory", () => {
                 return apiError(
                     409,
                     "conflict",
-                    "the category has 2 product(s) and 1 agent(s) linked; deleting removes its products and removes the category from the agents. To confirm, repeat with force=true",
+                    "the category has 2 product(s) and 1 assistant(s) linked; deleting removes its products and removes the category from the assistants. To confirm, repeat with force=true",
                     { products: 2, agents: 1 },
                 );
             })
@@ -121,7 +121,7 @@ describe("DialogDeleteCategory", () => {
         await user.click(confirm);
 
         expect(
-            await within(dialog).findByText(/the category has 2 product\(s\) and 1 agent\(s\) linked/),
+            await within(dialog).findByText(/the category has 2 product\(s\) and 1 assistant\(s\) linked/),
         ).toBeInTheDocument();
         expect(within(dialog).getByText(/code: conflict/)).toBeInTheDocument();
         expect(onDelete).not.toHaveBeenCalled();
