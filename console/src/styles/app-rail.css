@@ -815,49 +815,6 @@
     text-transform: none;
 }
 
-.poph-footer {
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    gap: 7px;
-    margin: 32px 32px 0;
-}
-
-.poph-footer__rule {
-    height: 1px;
-    background: var(--poph-line);
-}
-
-.poph-footer__row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    height: 16px;
-    color: var(--poph-text-muted);
-    font-size: 10.5px;
-    line-height: 16px;
-}
-
-.poph-footer__version,
-.poph-footer__updated {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.poph-footer__updated {
-    flex: none;
-    margin-left: 24px;
-    font-variant-numeric: tabular-nums;
-}
-
-@media (max-width: 640px) {
-    .poph-footer {
-        margin-right: 16px;
-        margin-left: 16px;
-    }
-}
-
 @media (max-width: 780px) {
     .poph-app__body {
         position: relative;

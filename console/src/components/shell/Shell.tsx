@@ -16,7 +16,6 @@ import { listStructure, type Department } from "../../api/structure";
 import { ModalStructure } from "../ModalStructure";
 import { DepartmentInviteModal } from "./DepartmentInviteModal";
 import type { ShellNavDepartment } from "./nav";
-import { AppFooter } from "./AppFooter";
 import { AccountMenu } from "./AccountMenu";
 import { GlobalSearch } from "./GlobalSearch";
 import { ModeChip } from "./ModeChip";
@@ -91,7 +90,7 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
 
 function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const { session } = useSession();
-    const { data, updatedAt } = useHomeData(orgId);
+    const { data } = useHomeData(orgId);
     const events = useOrgEvents(orgId, { actorId: session?.user?.id ?? null });
     const [shortcuts, setShortcuts] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
@@ -101,9 +100,6 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const menuButton = useRef<HTMLButtonElement>(null);
     const { translate } = useI18n();
     const { pathname } = useLocation();
-    const encodedOrgId = encodeURIComponent(orgId);
-    const homeRoute =
-        pathname === `/orgs/${encodedOrgId}` || pathname === `/orgs/${encodedOrgId}/inicio`;
     const [departments, setDepartments] = useState<Department[]>([]);
     const [departmentCounts, setDepartmentCounts] = useState<
         Record<string, DepartmentCount>
@@ -297,7 +293,6 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                     <main className="poph-app__main">
                         <div className="poph-app__content">
                             {children}
-                            {!homeRoute && <AppFooter updatedAt={updatedAt} />}
                         </div>
                     </main>
                     {assistantOpen && (
@@ -395,7 +390,6 @@ function GlobalShell({ children }: { children: ReactNode }) {
                 <main className="poph-app__main poph-app__main--global">
                     <div className="poph-app__content">
                         {children}
-                        <AppFooter />
                     </div>
                 </main>
             </div>

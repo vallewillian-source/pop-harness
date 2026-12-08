@@ -9,10 +9,6 @@
     overflow: hidden;
 }
 
-.poph-app__content:has(.poph-inbox-workspace) > .poph-footer {
-    display: none;
-}
-
 .poph-inbox-workspace {
     --poph-inbox-list-width: 340px;
     --poph-inbox-panel-width: 360px;

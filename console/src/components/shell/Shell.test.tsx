@@ -104,25 +104,17 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe("console shell home footer", () => {
-    it.each(["/orgs/org_1", "/orgs/org_1/inicio"])(
-        "hides the content footer on the Home route %s",
+describe("console shell footer", () => {
+    it.each(["/orgs/org_1", "/orgs/org_1/inicio", "/orgs/org_1/channels"])(
+        "shows no version or demo footer on %s",
         (path) => {
             prepareSession();
             server();
             const view = render(tree(path));
 
             expect(screen.getByText("Screen content")).toBeInTheDocument();
-            expect(view.container.querySelector(".poph-footer")).toBeNull();
+            expect(view.container.querySelector("footer")).toBeNull();
+            expect(screen.queryByText(/Demo environment/)).toBeNull();
         },
     );
-
-    it("keeps the content footer on the other org routes", () => {
-        prepareSession();
-        server();
-        const view = render(tree("/orgs/org_1/channels"));
-
-        expect(screen.getByText("Screen content")).toBeInTheDocument();
-        expect(view.container.querySelector(".poph-footer")).not.toBeNull();
-    });
 });
