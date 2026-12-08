@@ -1,6 +1,7 @@
 use poph_types::{
-    ActionActor, ClosedBy, DomainError, EffectId, EffectState, ExecutionId, ExecutionStatus,
-    FlowId, OrgId, RecordEventKind, RecordId, RecordStatus, RevisionId, StepStatus,
+    ActionActor, ClosedBy, DomainError, EffectId, EffectState, EventActor, ExecutionId,
+    ExecutionStatus, FlowId, OrgId, RecordEventKind, RecordId, RecordStatus, RevisionId,
+    StepStatus,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Map, Value as Json};
@@ -240,16 +241,15 @@ impl Executions<'_> {
             }
 
             let seq_before = last_seq(conn, &text_org, &text_case)?;
+            let execution_id: ExecutionId = execution
+                .parse()
+                .map_err(|error: DomainError| StoreError::Domain(error))?;
             register_event_conn(
                 conn,
                 &text_org,
                 &text_case,
                 &NewRecordEvent {
-                    execution_id: Some(
-                        execution
-                            .parse()
-                            .map_err(|error: DomainError| StoreError::Domain(error))?,
-                    ),
+                    execution_id: Some(execution_id),
                     kind: RecordEventKind::FlowStarted,
                     actor_kind: actor,
                     actor_ref: actor_ref.as_deref(),
@@ -262,6 +262,32 @@ impl Executions<'_> {
 
             let effects =
                 write_effects(conn, &text_org, &text_case, &execution, &effects_entry, now)?;
+            for effect in &effects {
+                let creation_key = format!("effect_created:{execution}:{}", effect.key);
+                let node = effect
+                    .key
+                    .rsplit_once('/')
+                    .map_or(effect.key.as_str(), |(node, _)| node);
+                register_event_conn(
+                    conn,
+                    &text_org,
+                    &text_case,
+                    &NewRecordEvent {
+                        execution_id: Some(execution_id),
+                        kind: RecordEventKind::EffectCreated,
+                        actor_kind: EventActor::System,
+                        actor_ref: actor_ref.as_deref(),
+                        payload_json: serde_json::json!({
+                            "key": effect.key,
+                            "kind": effect.kind,
+                            "node": node,
+                        })
+                        .to_string(),
+                        idempotency_key: Some(&creation_key),
+                    },
+                    now,
+                )?;
+            }
 
             let stored = read_execution(conn, &text_org, &execution)?.ok_or_else(|| {
                 StoreError::Internal("the execution was written and did not come back".to_owned())

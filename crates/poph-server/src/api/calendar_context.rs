@@ -80,18 +80,19 @@ pub async fn context(
     if effect.case_id != case.id {
         return Err(ApiError::not_found("effect", &effect.id.to_string()));
     }
-    let sequence = state
-        .store
-        .cases()
-        .effect_sequence(org, case.id, &effect.key)?;
+    let sequence =
+        state
+            .store
+            .cases()
+            .effect_sequence(org, case.id, effect.execution_id, &effect.key)?;
     let human_assignee = match case.conversation_id {
         Some(conversation) => state
             .store
             .conversations()
             .assignments(org, &[conversation])?
             .get(&conversation)
-            .and_then(|assignment| assignment.assignee_id.as_deref())
-            .map(human_assignee),
+            .and_then(|assignment| assignment.assignee_id.clone())
+            .map(|actor_id| HumanAssigneeJson { actor_id }),
         None => None,
     };
     Ok(Json(ContextJson {
@@ -124,13 +125,4 @@ pub async fn agents(
         })
         .collect();
     Ok(Json(AgentsJson { agents }))
-}
-
-fn human_assignee(raw: &str) -> HumanAssigneeJson {
-    let actor_id = if raw.starts_with("user:") {
-        raw.to_owned()
-    } else {
-        format!("user:{raw}")
-    };
-    HumanAssigneeJson { actor_id }
 }

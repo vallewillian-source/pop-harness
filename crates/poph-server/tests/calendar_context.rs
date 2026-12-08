@@ -9,13 +9,14 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
-    AgentChange, ExecutionStart, ExecutionState, FlowTransition, NewAgent, NewConversation, NewOrg,
-    NewRecord, NewRecordEvent, Status, Store, TransitionEffect, TransitionEvent, TransitionExtras,
+    AgentChange, ExecutionStart, ExecutionState, FlowEffect, FlowTransition, NewAgent,
+    NewConversation, NewInternalConversation, NewOrg, NewRecord, NewRecordEvent, Status, Store,
+    TransitionEffect, TransitionEvent, TransitionExtras,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{
-    AgentId, EffectId, EventActor, ExecutionId, ExecutionStatus, FlowId, HarnessConfig, OrgId,
-    RecordEventKind, RecordId, RevisionId,
+    AgentId, ConversationId, EffectId, EventActor, ExecutionId, ExecutionStatus, FlowId,
+    HarnessConfig, OrgId, RecordEventKind, RecordId, RevisionId,
 };
 use reqwest::{Client, Method, StatusCode};
 use ring::signature::KeyPair as _;
@@ -30,6 +31,8 @@ const SCOPE: &str = "poph:calendar-context";
 const OTHER_SCOPE: &str = "poph:other-service";
 const TENANT_A: &str = "tenant-a";
 const TENANT_B: &str = "tenant-b";
+const EFFECT_KEY: &str = "step:agendar/0";
+const ENTRY_KEY: &str = "step:welcome/0";
 
 struct Signer {
     key: EncodingKey,
@@ -118,11 +121,13 @@ struct Fixture {
     signer: Signer,
     org_a: OrgId,
     agent_a: AgentId,
+    flow_a: Flowset,
+    conversation_a: ConversationId,
     case_a: RecordId,
-    case_b: RecordId,
+    execution_a: ExecutionId,
     effect_a: EffectId,
     created_seq_a: i64,
-    event_seq_a: i64,
+    case_b: RecordId,
     effect_b: EffectId,
     case_org_b: RecordId,
     effect_org_b: EffectId,
@@ -202,14 +207,7 @@ impl Fixture {
             .expect("case of conversation a")
             .expect("the conversation is born with a case")
             .id;
-        {
-            let conn = rusqlite::Connection::open(store.harness_path()).expect("open to write");
-            conn.execute(
-                "UPDATE conversations SET assignee_id = ?1 WHERE org_id = ?2 AND id = ?3",
-                rusqlite::params![ASSIGNEE, org_a.to_string(), conversation_a.id.to_string()],
-            )
-            .expect("assignee");
-        }
+        assign(&store, org_a, conversation_a.id, ASSIGNEE);
         let case_b = store
             .cases()
             .create(
@@ -247,30 +245,9 @@ impl Fixture {
         let flow_b = published_flow(&store, org_b, "schedule-visit");
 
         let execution_a = start(&store, org_a, alpha, flow_a, case_a, Vec::new());
-        let (effect_a, created_seq_a) = add_effect(
-            &store,
-            org_a,
-            execution_a,
-            "etapa:agendar/0",
-            "transition-a-1",
-        );
-        let event_seq_a = store
-            .cases()
-            .register_event(
-                org_a,
-                case_a,
-                NewRecordEvent {
-                    execution_id: Some(execution_a),
-                    kind: RecordEventKind::EffectSent,
-                    actor_kind: EventActor::System,
-                    actor_ref: Some("flow"),
-                    payload_json: json!({ "key": "etapa:agendar/0", "kind": "sync_calendar" })
-                        .to_string(),
-                    idempotency_key: Some("etapa:agendar/0"),
-                },
-            )
-            .expect("event with the effect key")
-            .seq;
+        let (effect_a, created_seq_a) =
+            add_effect(&store, org_a, execution_a, 1, EFFECT_KEY, "transition-a-1");
+        let effect_a = effect_a.expect("the effect of the transition").id;
 
         let execution_b = start(
             &store,
@@ -278,16 +255,9 @@ impl Fixture {
             alpha,
             flow_a,
             case_b,
-            vec![sync_calendar_effect("etapa:inicio/0")],
+            vec![sync_calendar_effect(ENTRY_KEY)],
         );
-        let effect_b = store
-            .effects()
-            .list_pending(org_a, 100)
-            .expect("pending effects")
-            .into_iter()
-            .find(|effect| effect.execution_id == execution_b)
-            .expect("the effect of the opening")
-            .id;
+        let effect_b = pending_effect(&store, org_a, execution_b);
 
         let execution_org_b = start(
             &store,
@@ -295,16 +265,9 @@ impl Fixture {
             beta,
             flow_b,
             case_org_b,
-            vec![sync_calendar_effect("etapa:inicio/0")],
+            vec![sync_calendar_effect(ENTRY_KEY)],
         );
-        let effect_org_b = store
-            .effects()
-            .list_pending(org_b, 100)
-            .expect("pending effects of org b")
-            .into_iter()
-            .find(|effect| effect.execution_id == execution_org_b)
-            .expect("the effect of the opening in org b")
-            .id;
+        let effect_org_b = pending_effect(&store, org_b, execution_org_b);
 
         let state = Arc::new(ServerState::new(Arc::clone(&store), config).expect("server state"));
         let serving_state = state.as_ref().clone();
@@ -330,11 +293,13 @@ impl Fixture {
             signer,
             org_a,
             agent_a: alpha,
+            flow_a,
+            conversation_a: conversation_a.id,
             case_a,
-            case_b,
-            effect_a: effect_a.id,
+            execution_a,
+            effect_a,
             created_seq_a,
-            event_seq_a,
+            case_b,
             effect_b,
             case_org_b,
             effect_org_b,
@@ -390,6 +355,42 @@ impl Fixture {
         };
         (status, json)
     }
+
+    fn new_case(&self) -> RecordId {
+        self.store
+            .cases()
+            .create(
+                self.org_a,
+                NewRecord {
+                    conversation_id: None,
+                    agent_id: self.agent_a,
+                    channel: "console".to_owned(),
+                    external_peer: None,
+                },
+            )
+            .expect("case")
+            .id
+    }
+
+    fn execution_of(&self, effect: EffectId) -> ExecutionId {
+        self.store
+            .effects()
+            .get(self.org_a, effect)
+            .expect("the effect")
+            .execution_id
+    }
+
+    async fn sequence_of(&self, case: RecordId, effect: EffectId) -> i64 {
+        let (status, body) = self
+            .request(
+                Method::GET,
+                &self.context_path(case, effect),
+                &self.service_token(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "body: {body}");
+        body["effect"]["sequence"].as_i64().expect("sequence")
+    }
 }
 
 impl Drop for Fixture {
@@ -414,6 +415,15 @@ fn agent(store: &Store, org: OrgId, name: &str, slug: &str) -> AgentId {
         )
         .expect("agent")
         .id
+}
+
+fn assign(store: &Store, org: OrgId, conversation: ConversationId, actor: &str) {
+    let conn = rusqlite::Connection::open(store.harness_path()).expect("open to write");
+    conn.execute(
+        "UPDATE conversations SET assignee_id = ?1 WHERE org_id = ?2 AND id = ?3",
+        rusqlite::params![actor, org.to_string(), conversation.to_string()],
+    )
+    .expect("assignee");
 }
 
 fn published_flow(store: &Store, org: OrgId, slug: &str) -> Flowset {
@@ -441,11 +451,18 @@ fn published_flow(store: &Store, org: OrgId, slug: &str) -> Flowset {
 fn active_state() -> ExecutionState {
     ExecutionState {
         status: ExecutionStatus::Active,
-        current_node: "etapa:agendar".to_owned(),
+        current_node: "step:agendar".to_owned(),
         data_json: "{}".to_owned(),
         acting_actors: Vec::new(),
         result: None,
         reason: None,
+    }
+}
+
+fn completed_state() -> ExecutionState {
+    ExecutionState {
+        status: ExecutionStatus::Completed,
+        ..active_state()
     }
 }
 
@@ -498,9 +515,10 @@ fn add_effect(
     store: &Store,
     org: OrgId,
     execution: ExecutionId,
+    expected: u64,
     key: &str,
     transition_key: &str,
-) -> (poph_store::FlowEffect, i64) {
+) -> (Option<FlowEffect>, i64) {
     let transition = FlowTransition {
         new_state: active_state(),
         events: vec![TransitionEvent {
@@ -509,7 +527,7 @@ fn add_effect(
             payload_json: json!({
                 "key": key,
                 "kind": "sync_calendar",
-                "node": "etapa:agendar",
+                "node": "step:agendar",
             })
             .to_string(),
         }],
@@ -523,15 +541,67 @@ fn add_effect(
         .apply_transition(
             org,
             execution,
-            1,
+            expected,
             &transition,
             transition_key,
             TransitionExtras::default(),
         )
         .expect("apply the transition");
-    let effect = stored.effects.into_iter().next().expect("the effect");
     let event = stored.events.into_iter().next().expect("the event");
-    (effect, event.seq)
+    (stored.effects.into_iter().next(), event.seq)
+}
+
+fn finish(store: &Store, org: OrgId, execution: ExecutionId, expected: u64, key: &str) {
+    let transition = FlowTransition {
+        new_state: completed_state(),
+        events: Vec::new(),
+        effects: Vec::new(),
+        closes_service: false,
+        repeated: false,
+        rule_error: false,
+    };
+    store
+        .executions()
+        .apply_transition(
+            org,
+            execution,
+            expected,
+            &transition,
+            key,
+            TransitionExtras::default(),
+        )
+        .expect("complete the execution");
+}
+
+fn pending_effect(store: &Store, org: OrgId, execution: ExecutionId) -> EffectId {
+    store
+        .effects()
+        .list_pending(org, 100)
+        .expect("pending effects")
+        .into_iter()
+        .find(|effect| effect.execution_id == execution)
+        .expect("the effect of the opening")
+        .id
+}
+
+fn creation_events(
+    store: &Store,
+    org: OrgId,
+    case: RecordId,
+    key: &str,
+) -> Vec<(Option<ExecutionId>, i64)> {
+    store
+        .cases()
+        .events(org, case, None, 500)
+        .expect("the case history")
+        .into_iter()
+        .filter(|event| event.kind == RecordEventKind::EffectCreated)
+        .filter(|event| {
+            let payload: Value = serde_json::from_str(&event.payload_json).expect("payload");
+            payload["key"].as_str() == Some(key)
+        })
+        .map(|event| (event.execution_id, event.seq))
+        .collect()
 }
 
 fn object_keys(value: &Value) -> Vec<String> {
@@ -564,7 +634,7 @@ async fn context_serves_the_agent_the_assignee_and_the_effect_sequence() {
     assert_eq!(body["case_id"], json!(fixture.case_a.to_string()));
     assert_eq!(body["agent_id"], json!(fixture.agent_a.to_string()));
     assert_eq!(body["effect"]["id"], json!(fixture.effect_a.to_string()));
-    assert_eq!(body["effect"]["key"], json!("etapa:agendar/0"));
+    assert_eq!(body["effect"]["key"], json!(EFFECT_KEY));
     assert_eq!(body["effect"]["kind"], json!("sync_calendar"));
     assert_eq!(
         object_keys(&body["effect"]),
@@ -577,17 +647,18 @@ async fn context_serves_the_agent_the_assignee_and_the_effect_sequence() {
     );
     assert_eq!(
         body["effect"]["sequence"],
-        json!(fixture.event_seq_a),
-        "the sequence is the highest event of the case that carries the effect key"
+        json!(fixture.created_seq_a),
+        "the sequence is the creation event of that effect"
     );
-    assert!(
-        body["effect"]["sequence"].as_i64().expect("sequence") > fixture.created_seq_a,
-        "the later event with the effect key wins over the creation event"
+    assert_eq!(
+        creation_events(&fixture.store, fixture.org_a, fixture.case_a, EFFECT_KEY),
+        vec![(Some(fixture.execution_a), fixture.created_seq_a)],
+        "one creation event, from this execution"
     );
     assert_eq!(
         body["human_assignee"],
         json!({ "actor_id": ASSIGNEE }),
-        "the assignee comes from the conversation, already prefixed"
+        "the assignee comes from the conversation, as stored"
     );
 
     let (repeated, again) = fixture.request(Method::GET, &path, &token).await;
@@ -596,26 +667,48 @@ async fn context_serves_the_agent_the_assignee_and_the_effect_sequence() {
 }
 
 #[tokio::test]
-async fn context_answers_zero_without_history_and_no_assignee_without_a_conversation() {
+async fn entry_effects_get_a_creation_event_and_a_stable_sequence() {
     let fixture = Fixture::new().await;
-    let token = fixture.service_token();
+    let events = creation_events(&fixture.store, fixture.org_a, fixture.case_b, ENTRY_KEY);
+    assert_eq!(
+        events.len(),
+        1,
+        "the opening writes one creation event for its entry effect"
+    );
+    let (execution, seq) = events[0];
+    assert_eq!(
+        execution,
+        Some(fixture.execution_of(fixture.effect_b)),
+        "the same execution"
+    );
+    assert!(seq > 0);
 
+    let sequence = fixture.sequence_of(fixture.case_b, fixture.effect_b).await;
+    assert_eq!(sequence, seq, "the entry effect follows its creation event");
+    assert_eq!(
+        fixture.sequence_of(fixture.case_b, fixture.effect_b).await,
+        sequence,
+        "a replay answers the same value"
+    );
+}
+
+#[tokio::test]
+async fn a_case_without_a_conversation_answers_no_assignee() {
+    let fixture = Fixture::new().await;
     let (status, body) = fixture
         .request(
             Method::GET,
             &fixture.context_path(fixture.case_b, fixture.effect_b),
-            &token,
+            &fixture.service_token(),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "body: {body}");
-    assert_eq!(
-        body["effect"]["sequence"],
-        json!(0),
-        "no event of the case carries the effect key yet"
-    );
-    assert_eq!(body["effect"]["key"], json!("etapa:inicio/0"));
     assert_eq!(body["human_assignee"], Value::Null);
+}
 
+#[tokio::test]
+async fn a_conversation_without_an_assignee_answers_no_assignee() {
+    let fixture = Fixture::new().await;
     let token_b = fixture.token(Some(TENANT_B), &[], &[SCOPE]);
     let (status, body) = fixture
         .request(
@@ -629,6 +722,208 @@ async fn context_answers_zero_without_history_and_no_assignee_without_a_conversa
         body["human_assignee"],
         Value::Null,
         "the conversation exists and nobody is assigned to it"
+    );
+}
+
+#[tokio::test]
+async fn legacy_history_without_a_creation_event_answers_zero() {
+    let fixture = Fixture::new().await;
+    {
+        let conn = rusqlite::Connection::open(fixture.store.harness_path()).expect("to write");
+        conn.execute(
+            "DELETE FROM case_events
+              WHERE org_id = ?1 AND case_id = ?2 AND kind = 'effect_created'",
+            rusqlite::params![fixture.org_a.to_string(), fixture.case_b.to_string()],
+        )
+        .expect("remove the creation event");
+    }
+    assert_eq!(
+        fixture.sequence_of(fixture.case_b, fixture.effect_b).await,
+        0,
+        "history written before entry effects had a creation event answers zero"
+    );
+    assert_eq!(
+        fixture.sequence_of(fixture.case_b, fixture.effect_b).await,
+        0,
+        "and a replay answers the same zero"
+    );
+}
+
+#[tokio::test]
+async fn two_executions_of_the_same_case_keep_each_effect_sequence() {
+    let fixture = Fixture::new().await;
+    let case = fixture.new_case();
+
+    let first_execution = start(
+        &fixture.store,
+        fixture.org_a,
+        fixture.agent_a,
+        fixture.flow_a,
+        case,
+        Vec::new(),
+    );
+    let (first_effect, first_seq) = add_effect(
+        &fixture.store,
+        fixture.org_a,
+        first_execution,
+        1,
+        EFFECT_KEY,
+        "transition-first",
+    );
+    let first_effect = first_effect.expect("the effect of the first execution").id;
+    finish(
+        &fixture.store,
+        fixture.org_a,
+        first_execution,
+        2,
+        "end-first",
+    );
+
+    let second_execution = start(
+        &fixture.store,
+        fixture.org_a,
+        fixture.agent_a,
+        fixture.flow_a,
+        case,
+        Vec::new(),
+    );
+    let (second_effect, second_seq) = add_effect(
+        &fixture.store,
+        fixture.org_a,
+        second_execution,
+        1,
+        EFFECT_KEY,
+        "transition-second",
+    );
+    let second_effect = second_effect
+        .expect("the effect of the second execution")
+        .id;
+    assert!(
+        second_seq > first_seq,
+        "the second execution writes a later creation event"
+    );
+    assert_ne!(first_effect, second_effect);
+
+    assert_eq!(
+        fixture.sequence_of(case, first_effect).await,
+        first_seq,
+        "the first effect keeps its own creation point"
+    );
+    assert_eq!(
+        fixture.sequence_of(case, first_effect).await,
+        first_seq,
+        "and a replay answers the same value"
+    );
+    assert_eq!(
+        fixture.sequence_of(case, second_effect).await,
+        second_seq,
+        "the second effect answers its own creation point"
+    );
+}
+
+#[tokio::test]
+async fn a_loop_back_inside_one_execution_keeps_the_first_creation_sequence() {
+    let fixture = Fixture::new().await;
+    let case = fixture.new_case();
+    let execution = start(
+        &fixture.store,
+        fixture.org_a,
+        fixture.agent_a,
+        fixture.flow_a,
+        case,
+        Vec::new(),
+    );
+
+    let (effect, first_seq) = add_effect(
+        &fixture.store,
+        fixture.org_a,
+        execution,
+        1,
+        EFFECT_KEY,
+        "visit-first",
+    );
+    let effect = effect.expect("the effect of the first visit").id;
+    let (again, second_seq) = add_effect(
+        &fixture.store,
+        fixture.org_a,
+        execution,
+        2,
+        EFFECT_KEY,
+        "visit-second",
+    );
+    assert!(again.is_none(), "the effect row is deduplicated");
+    assert!(
+        second_seq > first_seq,
+        "the loop back records another creation event"
+    );
+    assert_eq!(
+        creation_events(&fixture.store, fixture.org_a, case, EFFECT_KEY)
+            .into_iter()
+            .filter(|(event_execution, _)| *event_execution == Some(execution))
+            .count(),
+        2,
+        "two creation events for the same effect"
+    );
+
+    assert_eq!(
+        fixture.sequence_of(case, effect).await,
+        first_seq,
+        "the effect follows its first creation, not the loop back"
+    );
+}
+
+#[tokio::test]
+async fn the_assignee_actor_id_is_the_stored_value() {
+    let fixture = Fixture::new().await;
+    let token = fixture.service_token();
+
+    for stored in ["usr_bare_subject", "global:console"] {
+        assign(
+            &fixture.store,
+            fixture.org_a,
+            fixture.conversation_a,
+            stored,
+        );
+        let (status, body) = fixture
+            .request(
+                Method::GET,
+                &fixture.context_path(fixture.case_a, fixture.effect_a),
+                &token,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "body: {body}");
+        assert_eq!(
+            body["human_assignee"],
+            json!({ "actor_id": stored }),
+            "the stored actor id is returned unchanged"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_case_sequence_ignores_an_event_that_is_not_a_creation() {
+    let fixture = Fixture::new().await;
+    let first = fixture.sequence_of(fixture.case_a, fixture.effect_a).await;
+    fixture
+        .store
+        .cases()
+        .register_event(
+            fixture.org_a,
+            fixture.case_a,
+            NewRecordEvent {
+                execution_id: Some(fixture.execution_a),
+                kind: RecordEventKind::EffectSent,
+                actor_kind: EventActor::System,
+                actor_ref: Some("flow"),
+                payload_json: json!({ "key": EFFECT_KEY, "kind": "sync_calendar" }).to_string(),
+                idempotency_key: Some("effect_sent:effect:effect_sent"),
+            },
+        )
+        .expect("the delivery event");
+    assert_eq!(
+        fixture.sequence_of(fixture.case_a, fixture.effect_a).await,
+        first,
+        "a delivery event of the same effect does not move the creation point"
     );
 }
 
@@ -701,6 +996,19 @@ async fn catalog_lists_only_the_agents_of_the_token_organization_sorted_by_name(
             },
         )
         .expect("archive the agent");
+    let title = "Team chat".to_owned();
+    fixture
+        .store
+        .internal_chat()
+        .create(
+            fixture.org_a,
+            NewInternalConversation {
+                title: Some(&title),
+                created_by: ASSIGNEE,
+                participant_ids: &[],
+            },
+        )
+        .expect("internal conversation");
     let token = fixture.service_token();
     let (status, body) = fixture
         .request(Method::GET, "/v1/internal/calendars/agents", &token)
@@ -715,7 +1023,7 @@ async fn catalog_lists_only_the_agents_of_the_token_organization_sorted_by_name(
     assert_eq!(
         names,
         vec!["Alpha Support", "Muted Support", "Zulu Support"],
-        "the org agents, sorted by name, archived ones included"
+        "the org agents, sorted by name, archived ones included and the internal chat anchor excluded"
     );
     assert_eq!(
         body["agents"][0]["id"],
@@ -735,6 +1043,33 @@ async fn catalog_lists_only_the_agents_of_the_token_organization_sorted_by_name(
         .map(|agent| agent["name"].as_str().expect("name"))
         .collect();
     assert_eq!(names, vec!["Beta Support"]);
+}
+
+#[tokio::test]
+async fn head_is_gated_like_get_and_answers_no_body() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service_token();
+    for path in [
+        fixture.context_path(fixture.case_a, fixture.effect_a),
+        "/v1/internal/calendars/agents".to_owned(),
+    ] {
+        let (status, body) = fixture.request(Method::HEAD, &path, &service).await;
+        assert_eq!(status, StatusCode::OK, "{path} answered {body}");
+        assert_eq!(body, Value::Null, "HEAD answers no body");
+    }
+
+    let without_scope = fixture.token(Some(TENANT_A), &["service"], &[]);
+    for path in [
+        fixture.context_path(fixture.case_a, fixture.effect_a),
+        "/v1/internal/calendars/agents".to_owned(),
+    ] {
+        let (status, body) = fixture.request(Method::HEAD, &path, &without_scope).await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "HEAD without the scope answers {body}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -811,51 +1146,4 @@ async fn requests_without_a_usable_identity_are_refused() {
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{path} answered {body}");
     }
-}
-
-#[tokio::test]
-async fn the_case_sequence_ignores_an_unrelated_event() {
-    let fixture = Fixture::new().await;
-    let token = fixture.service_token();
-    let first = fixture
-        .request(
-            Method::GET,
-            &fixture.context_path(fixture.case_a, fixture.effect_a),
-            &token,
-        )
-        .await
-        .1["effect"]["sequence"]
-        .as_i64()
-        .expect("sequence");
-    fixture
-        .store
-        .cases()
-        .register_event(
-            fixture.org_a,
-            fixture.case_a,
-            NewRecordEvent {
-                execution_id: None,
-                kind: RecordEventKind::StepEntered,
-                actor_kind: EventActor::System,
-                actor_ref: None,
-                payload_json: json!({ "key": "another/0", "step": "etapa:agendar" }).to_string(),
-                idempotency_key: Some("flow:other#0"),
-            },
-        )
-        .expect("unrelated event");
-    let second = fixture
-        .request(
-            Method::GET,
-            &fixture.context_path(fixture.case_a, fixture.effect_a),
-            &token,
-        )
-        .await
-        .1["effect"]["sequence"]
-        .as_i64()
-        .expect("sequence");
-    assert_eq!(
-        first, second,
-        "an event of another effect does not move the sequence"
-    );
-    assert!(first > 0);
 }

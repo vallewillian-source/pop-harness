@@ -77,7 +77,7 @@ pub(crate) fn required_level(method: &str, path: &str) -> AuthLevel {
 }
 
 pub(crate) fn required_scope(method: &str, path: &str) -> Option<&'static str> {
-    if method != "GET" {
+    if !matches!(method, "GET" | "HEAD") {
         return None;
     }
     let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();

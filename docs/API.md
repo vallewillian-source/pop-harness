@@ -1956,15 +1956,17 @@ the organization. Search tests also check the agent boundary within the organiza
 
 ## Calendar context for the private calendar service (CAL-01)
 
-Two `GET` routes serve the private calendar service. They take no body, write nothing and leave the existing
+Two read routes serve the private calendar service. They take no body, write nothing and leave the existing
 `sync_calendar` effect untouched: same payload, same delivery, same queue. Both authenticate with the external
 token of the organization (the organization comes from the `org_id` claim through `orgs.external_tenant_id`) and
-require the service scope `poph:calendar-context` for the `pop-harness` audience.
+require the service scope `poph:calendar-context` for the `pop-harness` audience. The organization never appears
+in the path, so a caller in cluster mode must reach the instance that owns the token organization: the cluster
+forwarding map routes paths that carry an organization, and these do not.
 
 | Method and path | Contract |
 | --- | --- |
-| `GET /v1/internal/calendars/context/{case_id}?effect_id={effect_id}` | Returns `{org_id, case_id, agent_id, effect: {id, key, sequence, kind}, human_assignee}`. `sequence` is the highest `case_events.seq` of the Case that carries the effect key, and `0` while no event carries it, so replaying the read answers the same value. `human_assignee` is `{actor_id:"user:<subject>"}` from the current `assignee_id` of the Case conversation, or `null` when the Case has no conversation or nobody is assigned; an executor from the effect payload never counts as an assignment. `404` for an unknown case, an unknown effect, or an effect of another case or organization. `400` for a malformed UUID or a missing `effect_id`. |
-| `GET /v1/internal/calendars/agents` | Returns `{"agents":[{"id":"<uuid>","name":"<string>"}]}` with the agents of the token organization, sorted by name. |
+| `GET /v1/internal/calendars/context/{case_id}?effect_id={effect_id}` | Returns `{org_id, case_id, agent_id, effect: {id, key, sequence, kind}, human_assignee}`. `sequence` is the position, in `case_events.seq`, of the `effect_created` event that created that effect in its own execution (matched by execution and effect key, first creation when the step is visited again), and `0` only when no creation event exists — history written before entry effects recorded one. A replay answers the same value. `human_assignee` is `{actor_id:"<stored actor id>"}` read from the current `assignee_id` of the Case conversation (`user:<subject>` for a person, `global:<label>` or the token id when a token made the assignment), unchanged; it is `null` when the Case has no conversation or nobody is assigned. An executor from the effect payload never counts as an assignment. `404` for an unknown case, an unknown effect, or an effect of another case or organization. `400` for a malformed UUID or a missing `effect_id`. |
+| `GET /v1/internal/calendars/agents` | Returns `{"agents":[{"id":"<uuid>","name":"<string>"}]}` with the agents of the token organization, sorted by name; the reserved internal chat anchor is not an agent of the catalog. |
 
-Both answer `401` without a valid token and `403` without the scope or without a mapped organization. The
-organization never appears in the path and the routes are `GET`-only: any other method is `405`.
+Both answer `401` without a valid token and `403` without the scope or without a mapped organization. They answer
+`GET` and `HEAD` (a `HEAD` runs the same read with no body); any other method is `405`.
