@@ -1,12 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import type { ReactNode } from "react";
 import {
-    IconInfo,
-    IconLink,
-    IconPhone,
     SofaBanner,
-    SofaButton,
     SofaCard,
     SofaErrorState,
     SofaSkeleton,
@@ -15,8 +10,9 @@ import { disconnectWhatsapp, type Integration } from "../../api/integrations";
 import { useAffordance } from "../../assistant";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { useConsoleMode } from "../../components/shell/mode";
+import { useSession } from "../../session/Session";
 import { useI18n } from "../../i18n";
-import { IconGlobe } from "../../components/shell/icons";
+import { ChannelsEmptyState } from "../../components/channels/ChannelsEmptyState";
 import { ChannelsHeader } from "../../components/channels/ChannelsHeader";
 import { EssentialChannels, copyText, snippetFor } from "../../components/channels/EssentialChannels";
 import { AdvancedChannels } from "../../components/channels/AdvancedChannels";
@@ -43,6 +39,7 @@ export function ChannelsScreen() {
     const navigate = useNavigate();
     const { translate: t } = useI18n();
     const { advanced } = useConsoleMode();
+    const { canWrite } = useSession();
     const channels = useChannelsData(orgId);
     const matrix = useMatrixOverview(orgId);
     const { home } = channels;
@@ -236,11 +233,12 @@ export function ChannelsScreen() {
             ) : home.loading && data === null ? (
                 <ChannelsSkeleton />
             ) : empty ? (
-                <ChannelsEmpty
-                    onWhatsapp={openConnect}
-                    onSite={openSiteConnect}
+                <ChannelsEmptyState
+                    hasAssistant={(data?.agents ?? []).some((agent) => agent.status === "active")}
+                    canWrite={canWrite}
+                    onConnect={openConnect}
+                    onCreateAssistant={() => navigate(`${base}/agents/new`)}
                     onElement={openElement}
-                    onHow={() => navigate(`${base}/ajuda`)}
                 />
             ) : advanced ? (
                 <AdvancedChannels
@@ -364,86 +362,5 @@ function ChannelsSkeleton() {
             ))}
             <span className="sofa-visually-hidden">{translate("common.loading")}</span>
         </div>
-    );
-}
-
-function ChannelsEmpty({
-    onWhatsapp,
-    onSite,
-    onElement,
-    onHow,
-}: {
-    onWhatsapp: () => void;
-    onSite: () => void;
-    onElement: () => void;
-    onHow: () => void;
-}) {
-    const { translate: t } = useI18n();
-    return (
-        <SofaCard padding="lg" className="poph-ch-empty">
-            <span className="poph-ch-empty__icon">
-                <IconPhone size={22} aria-hidden="true" />
-            </span>
-            <h2 className="poph-ch-empty__title">{t("channels.emptyTitle")}</h2>
-            <p className="poph-ch-empty__body">{t("channels.emptyBody")}</p>
-            <div className="poph-ch-empty__actions">
-                <SofaButton
-                    variant="primary"
-                    icon={<IconPhone size={14} aria-hidden="true" />}
-                    onClick={onWhatsapp}
-                >
-                    {t("channels.emptyAction")}
-                </SofaButton>
-                <SofaButton
-                    variant="secondary"
-                    icon={<IconInfo size={14} aria-hidden="true" />}
-                    onClick={onHow}
-                >
-                    {t("channels.seeHowItWorks")}
-                </SofaButton>
-            </div>
-            <div className="poph-ch-empty__options">
-                <EmptyOption
-                    icon={<IconPhone size={15} aria-hidden="true" />}
-                    title={t("channels.emptyWhatsappTitle")}
-                    body={t("channels.emptyWhatsappBody")}
-                    onClick={onWhatsapp}
-                />
-                <EmptyOption
-                    icon={<IconGlobe size={15} aria-hidden="true" />}
-                    title={t("channels.emptySiteTitle")}
-                    body={t("channels.emptySiteBody")}
-                    onClick={onSite}
-                />
-                <EmptyOption
-                    icon={<IconLink size={15} aria-hidden="true" />}
-                    title={t("channels.emptyElementTitle")}
-                    body={t("channels.emptyElementBody")}
-                    onClick={onElement}
-                />
-            </div>
-        </SofaCard>
-    );
-}
-
-function EmptyOption({
-    icon,
-    title,
-    body,
-    onClick,
-}: {
-    icon: ReactNode;
-    title: string;
-    body: string;
-    onClick: () => void;
-}) {
-    return (
-        <button type="button" className="poph-ch-empty__option" onClick={onClick}>
-            <span className="poph-ch-empty__option-top">
-                {icon}
-                <span className="poph-ch-empty__option-title">{title}</span>
-            </span>
-            <span className="poph-ch-empty__option-body">{body}</span>
-        </button>
     );
 }

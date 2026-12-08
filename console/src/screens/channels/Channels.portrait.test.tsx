@@ -12,6 +12,10 @@ import { ConsoleModeProvider } from "../../components/shell/mode";
 import { FakeServer } from "../../testing/server";
 import { ChannelsScreen } from "./ChannelsScreen";
 
+vi.mock("../../session/Session", () => ({
+    useSession: () => ({ canWrite: true, canAdmin: true }),
+}));
+
 const ORG = "org_channels_portrait";
 const AGENT = "agent_channels_portrait";
 const PHONE = "+55 11 90000-0000";

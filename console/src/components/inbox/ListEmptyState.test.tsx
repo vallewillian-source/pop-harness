@@ -85,3 +85,92 @@ describe("ListEmptyState", () => {
         ]);
     });
 });
+
+describe("ListEmptyState page tone", () => {
+    const options = (onSelect?: () => void) => [
+        { id: "a", icon: <svg data-testid="icon-a" />, name: "Alpha", description: "First option", onSelect },
+        { id: "b", icon: null, name: "Beta", description: "Second option" },
+    ];
+    const steps = [
+        { id: "one", title: "Pick", description: "Choose one" },
+        { id: "two", title: "Connect" },
+    ];
+
+    it("renders a prominent primary action, flat options and numbered steps", () => {
+        const select = vi.fn();
+        const start = vi.fn();
+        render(
+            <ListEmptyState
+                tone="page"
+                icon={null}
+                title="Connect your first channel"
+                description="Where customers talk to you."
+                action={{ label: "Connect", onClick: start }}
+                optionsTitle="Pick where to start"
+                options={options(select)}
+                stepsTitle="How it works"
+                steps={steps}
+            />,
+        );
+
+        expect(screen.getByRole("region", { name: "Connect your first channel" })).toHaveAttribute(
+            "data-tone",
+            "page",
+        );
+        expect(screen.getByRole("heading", { level: 3, name: "Pick where to start" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 3, name: "How it works" })).toBeInTheDocument();
+
+        const list = screen.getByRole("list", { name: "Pick where to start" });
+        expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+        const rowButton = within(list).getByRole("button", { name: /Alpha/ });
+        fireEvent.click(rowButton);
+        expect(select).toHaveBeenCalledTimes(1);
+
+        const ordered = screen.getByRole("list", { name: "How it works" });
+        expect(ordered.tagName).toBe("OL");
+        expect(within(ordered).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+            "1PickChoose one",
+            "2Connect",
+        ]);
+
+        fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+        expect(start).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps a row without a handler informative: no button and no chevron", () => {
+        render(
+            <ListEmptyState
+                tone="page"
+                icon={null}
+                title="Title"
+                description="Description"
+                optionsTitle="Options"
+                options={options(undefined)}
+            />,
+        );
+
+        expect(screen.queryByRole("button")).toBeNull();
+        expect(screen.getByText("Alpha")).toBeInTheDocument();
+        expect(document.querySelector(".poph-list-empty__option-chevron")).toBeNull();
+    });
+
+    it("puts the note inside the polite status region and orders the primary action before the list", () => {
+        render(
+            <ListEmptyState
+                tone="page"
+                icon={null}
+                title="Title"
+                description="Description"
+                note="Ask an administrator."
+                optionsTitle="Options"
+                options={options(() => undefined)}
+                action={{ label: "Go", onClick: () => undefined }}
+            />,
+        );
+
+        expect(within(screen.getByRole("status")).getByText("Ask an administrator.")).toBeInTheDocument();
+        const buttons = screen.getAllByRole("button");
+        expect(buttons[0]).toHaveTextContent("Go");
+        expect(buttons[1]).toHaveTextContent("Alpha");
+    });
+});
