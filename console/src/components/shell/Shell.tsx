@@ -97,9 +97,10 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const [navOpen, setNavOpen] = useState(false);
     const [assistantOpen, setAssistantOpen] = useState(false);
     const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+    const showAssistant = useCallback(() => setAssistantOpen(true), []);
     const assistantDock = useMemo<AssistantDock>(
-        () => ({ open: assistantOpen, close: closeAssistant }),
-        [assistantOpen, closeAssistant],
+        () => ({ open: assistantOpen, close: closeAssistant, show: showAssistant }),
+        [assistantOpen, closeAssistant, showAssistant],
     );
     const assistantRegistry = useRef(new AffordanceRegistry()).current;
     const assistantPause = useRef(new PauseController()).current;

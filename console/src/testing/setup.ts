@@ -3,6 +3,7 @@ import { afterEach, beforeEach } from "vitest";
 import { cleanup, configure } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { setLocale } from "../i18n";
+import { resetAssistantThreadMemory } from "../components/assistant/threadMemory";
 
 configure({ asyncUtilTimeout: 5_000 });
 
@@ -16,4 +17,5 @@ beforeEach(() => {
 
 afterEach(() => {
     cleanup();
+    resetAssistantThreadMemory();
 });

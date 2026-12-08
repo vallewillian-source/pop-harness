@@ -4,6 +4,8 @@ import { createContext, useContext } from "react";
 export type AssistantDock = {
     open: boolean;
     close: () => void;
+    /** Reopens it, e.g. when leaving a screen whose POP Bot tab was in use. */
+    show: () => void;
 };
 
 export const AssistantDockContext = createContext<AssistantDock | null>(null);

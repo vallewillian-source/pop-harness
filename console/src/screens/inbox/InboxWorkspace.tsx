@@ -2,8 +2,10 @@ import {
     createContext,
     useCallback,
     useContext,
+    useEffect,
     useLayoutEffect,
     useMemo,
+    useRef,
     useState,
     type ReactNode,
 } from "react";
@@ -156,6 +158,25 @@ export function InboxWorkspace() {
         setTab("assistant");
         apply("open");
     }, [selected, dockOpen, closeDock, apply]);
+
+    // And back: leaving the conversation while its POP Bot tab is in use (to the list,
+    // an internal chat or another screen) hands the POP Bot back to the shell.
+    const assistantActive = panelOpen && tab === "assistant";
+    const showDock = dock?.show;
+    const showDockRef = useRef(showDock);
+    showDockRef.current = showDock;
+    const previous = useRef({ selected, active: assistantActive });
+    useLayoutEffect(() => {
+        const before = previous.current;
+        previous.current = { selected, active: assistantActive };
+        if (before.selected && !selected && before.active) showDockRef.current?.();
+    }, [selected, assistantActive]);
+    useEffect(
+        () => () => {
+            if (previous.current.active) showDockRef.current?.();
+        },
+        [],
+    );
 
     const context = useMemo<InboxPanelContextValue>(
         () => ({

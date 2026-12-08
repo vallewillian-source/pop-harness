@@ -11,7 +11,7 @@ import { ConversationView } from "./ConversationView";
 import { InternalChat } from "./InternalChat";
 import { InternalInboxProvider } from "../../components/inbox/internalInbox";
 import { FakeServer } from "../../testing/server";
-import { AssistantDockContext } from "../../components/shell/assistantDock";
+import { AssistantDockContext, type AssistantDock } from "../../components/shell/assistantDock";
 
 vi.mock("../../session/Session", () => ({
     useSession: () => ({
@@ -144,7 +144,7 @@ function install(): FakeServer {
         .install();
 }
 
-function build(path: string, dock?: { open: boolean; close: () => void }) {
+function build(path: string, dock?: AssistantDock) {
     const tree = (
         <MemoryRouter initialEntries={[path]}>
             <Routes>
@@ -249,7 +249,7 @@ describe("Inbox workspace", () => {
         window.localStorage.setItem(INBOX_PANEL_STORAGE_KEY, "closed");
         install();
         const close = vi.fn();
-        build(`/orgs/${ORG}/inbox/${CONVERSATION}`, { open: true, close });
+        build(`/orgs/${ORG}/inbox/${CONVERSATION}`, { open: true, close, show: vi.fn() });
 
         await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
         expect(close).toHaveBeenCalled();
@@ -261,10 +261,39 @@ describe("Inbox workspace", () => {
         );
     });
 
+    it("hands the POP Bot back to the shell when leaving a conversation on its tab", async () => {
+        install();
+        const show = vi.fn();
+        const view = build(`/orgs/${ORG}/inbox/${CONVERSATION}`, {
+            open: true,
+            close: vi.fn(),
+            show,
+        });
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        expect(show).not.toHaveBeenCalled();
+        view.unmount();
+        expect(show).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not reopen the POP Bot when leaving a conversation on the Details tab", async () => {
+        install();
+        const show = vi.fn();
+        const view = build(`/orgs/${ORG}/inbox/${CONVERSATION}`, {
+            open: false,
+            close: vi.fn(),
+            show,
+        });
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        view.unmount();
+        expect(show).not.toHaveBeenCalled();
+    });
+
     it("leaves the POP Bot alone on the inbox index, where there is no panel", async () => {
         install();
         const close = vi.fn();
-        build(`/orgs/${ORG}/inbox`, { open: true, close });
+        build(`/orgs/${ORG}/inbox`, { open: true, close, show: vi.fn() });
 
         await screen.findByText("Select a conversation");
         expect(close).not.toHaveBeenCalled();
