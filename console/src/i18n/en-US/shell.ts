@@ -39,7 +39,7 @@ export const shell: Record<keyof typeof ptBRShell, string> = {
     crumbConsole: "Console",
     crumbOrgs: "Organizations",
     crumbAgent: "Agent",
-    crumbAgents: "Agents",
+    crumbAgents: "Assistants",
     crumbStructure: "Structure",
     crumbProducts: "Products",
     crumbOperation: "Instance health",

@@ -37,7 +37,7 @@ export const shell = {
     crumbConsole: "Console",
     crumbOrgs: "Organizações",
     crumbAgent: "Agente",
-    crumbAgents: "Agentes",
+    crumbAgents: "Assistentes",
     crumbStructure: "Estrutura",
     crumbProducts: "Produtos",
     crumbOperation: "Saúde da instância",

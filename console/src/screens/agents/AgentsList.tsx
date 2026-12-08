@@ -39,7 +39,7 @@ export function AgentsList() {
     const navigate = useNavigate();
     const { translate } = useI18n();
     const { advanced } = useConsoleMode();
-    const { session, canWrite } = useSession();
+    const { canWrite } = useSession();
     const { agents, groups, departments, integrations, loading, error, reload } =
         useAgentsOverview(orgId);
 
@@ -92,7 +92,6 @@ export function AgentsList() {
         [rows, filter],
     );
 
-    const orgName = session?.orgs.find((org) => org.id === orgId)?.name ?? "";
     const orgBase = `/orgs/${encodeURIComponent(orgId)}`;
 
     const copyId = (agent: Agent) => {
@@ -141,18 +140,12 @@ export function AgentsList() {
     };
 
     const hasAgents = rows.length > 0;
-    const filterActive =
-        filter.search.trim() !== "" ||
-        filter.status !== CLEARED_FILTER.status ||
-        filter.channel !== CLEARED_FILTER.channel ||
-        filter.activeOnly !== CLEARED_FILTER.activeOnly;
-    const showToolbar = loading || hasAgents || filterActive;
+    const showToolbar = loading || hasAgents;
     const emptyView = error === null && !loading && !hasAgents;
 
     return (
         <div className={emptyView ? "poph-al poph-al--empty" : "poph-al"}>
             <AgentsPageHeader
-                orgName={orgName}
                 total={rows.length}
                 onNew={() => navigate(`${orgBase}/agents/new`)}
                 canCreate={canWrite}
@@ -168,12 +161,7 @@ export function AgentsList() {
                 </SofaBanner>
             )}
             {showToolbar && (
-                <AgentsToolbar
-                    filter={filter}
-                    shown={filtered.length}
-                    total={rows.length}
-                    onChange={setFilter}
-                />
+                <AgentsToolbar filter={filter} onChange={setFilter} />
             )}
             {error !== null && rows.length === 0 ? (
                 <SofaErrorState

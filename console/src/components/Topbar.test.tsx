@@ -614,7 +614,7 @@ describe("agent view header without the token badge and with a short trail (CF-1
         expect(screen.queryByText("Agents")).not.toBeInTheDocument();
     });
 
-    it("in the organization agent list the trail stays as it was", () => {
+    it("in the organization assistants list the trail stays as it was", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -624,7 +624,7 @@ describe("agent view header without the token badge and with a short trail (CF-1
         expect(steps.map((step) => step.textContent?.replace("/", "").trim())).toEqual([
             "Organizations",
             "Old Market",
-            "Agents",
+            "Assistants",
         ]);
     });
 });

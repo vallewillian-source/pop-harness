@@ -58,13 +58,13 @@ describe("trail (function)", () => {
         ]);
     });
 
-    it("the organization agent list keeps Organizations and Agents", () => {
+    it("the organization assistants list keeps Organizations and Assistants", () => {
         const crumbs = trail("/orgs/org_1/agents", ORGS);
 
         expect(crumbs.map((crumb) => crumb.label)).toEqual([
             "Organizations",
             "Aurora Clinic",
-            "Agents",
+            "Assistants",
         ]);
         expect(crumbs[2]?.to).toBe("/orgs/org_1/agents");
     });
