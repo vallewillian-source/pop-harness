@@ -721,8 +721,8 @@ fn no_repository_reads_record_of_other_org() {
             .events(org_a.id, case.id, None, 50)
             .expect("events of org A")
             .len(),
-        2,
-        "ficha_aberta + fluxo_iniciado"
+        3,
+        "case opened + flow started + the entry effect created"
     );
     assert_eq!(
         store
