@@ -1,3 +1,4 @@
+import type { TranslationKey } from "../i18n/catalog";
 import type { AuthMode, UiConfig } from "../ui/config";
 
 export type LoginMode = "account" | "token";
@@ -26,4 +27,15 @@ export function loginMode(config: LoginSignals): LoginMode {
  */
 export function showsTokenScreen(config: LoginSignals): boolean {
     return loginMode(config) === "token";
+}
+
+/**
+ * The placeholder of the token field names only what the server accepts in this mode:
+ * installation tokens in `token`, the issuer token in `external`, both in
+ * `token+external`. A pure token installation never mentions an identity token.
+ */
+export function tokenPlaceholderKey(authMode: AuthMode): TranslationKey {
+    if (authMode === "token") return "login.tokenPlaceholderInstall";
+    if (authMode === "external") return "login.tokenPlaceholderExternal";
+    return "login.tokenPlaceholder";
 }

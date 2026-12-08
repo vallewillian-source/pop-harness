@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loginMode, showsTokenScreen, usesExternalIdentity } from "./loginMode";
+import { loginMode, showsTokenScreen, tokenPlaceholderKey, usesExternalIdentity } from "./loginMode";
 
 const account = { auth_mode: "external", pop_auth: true } as const;
 const combined = { auth_mode: "token+external", pop_auth: true } as const;
@@ -40,5 +40,13 @@ describe("showsTokenScreen", () => {
     it("hides it on the POP Atende account modes, even when the server also accepts tokens", () => {
         expect(showsTokenScreen(account)).toBe(false);
         expect(showsTokenScreen(combined)).toBe(false);
+    });
+});
+
+describe("tokenPlaceholderKey", () => {
+    it("names only what the server accepts in each mode", () => {
+        expect(tokenPlaceholderKey("token")).toBe("login.tokenPlaceholderInstall");
+        expect(tokenPlaceholderKey("external")).toBe("login.tokenPlaceholderExternal");
+        expect(tokenPlaceholderKey("token+external")).toBe("login.tokenPlaceholder");
     });
 });

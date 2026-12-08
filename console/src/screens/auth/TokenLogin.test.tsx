@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { setLocale, translate } from "../../i18n";
 import { LAST_ORG_STORAGE_KEY, SessionProvider } from "../../session/Session";
 import { ThemeProvider } from "../../ui/theme";
 import { FakeServer } from "../../testing/server";
+import { DEFAULT_UI_CONFIG, type UiConfig } from "../../ui/config";
+import { UiConfigProvider } from "../../ui/UiConfigProvider";
 import { TokenLogin } from "./TokenLogin";
 
 const ORGS = [
@@ -29,6 +31,30 @@ function build() {
                     <Route path="/orgs/:orgId" element={<PanelOrg />} />
                 </Routes>
             </SessionProvider>
+            </ThemeProvider>
+        </MemoryRouter>,
+    );
+}
+
+function buildWithConfig(config: UiConfig) {
+    new FakeServer()
+        .respond("GET", "/admin/v1/ui-config", { status: 200, body: config })
+        .respond("POST", "/v1/auth/refresh", {
+            status: 401,
+            body: { error: "invalid authentication" },
+        })
+        .respond("GET", "/admin/v1/orgs", { status: 200, body: { items: [], next_cursor: null } })
+        .install();
+    return render(
+        <MemoryRouter initialEntries={["/login"]}>
+            <ThemeProvider>
+                <UiConfigProvider>
+                    <SessionProvider>
+                        <Routes>
+                            <Route path="/login" element={<TokenLogin />} />
+                        </Routes>
+                    </SessionProvider>
+                </UiConfigProvider>
             </ThemeProvider>
         </MemoryRouter>,
     );
@@ -167,5 +193,39 @@ describe("TokenLogin", () => {
             ),
         ).toBeInTheDocument();
         expect(screen.queryByText("organization list")).toBeNull();
+    });
+
+    it("offers the installation token placeholder in a pure token installation", async () => {
+        buildWithConfig({ ...DEFAULT_UI_CONFIG, auth_mode: "token" });
+
+        await waitFor(() =>
+            expect(fieldToken()).toHaveAttribute(
+                "placeholder",
+                translate("login.tokenPlaceholderInstall"),
+            ),
+        );
+        expect(fieldToken().getAttribute("placeholder")).not.toContain("identidade");
+    });
+
+    it("offers the identity token placeholder when the server takes only the issuer token", async () => {
+        buildWithConfig({ ...DEFAULT_UI_CONFIG, auth_mode: "external" });
+
+        await waitFor(() =>
+            expect(fieldToken()).toHaveAttribute(
+                "placeholder",
+                translate("login.tokenPlaceholderExternal"),
+            ),
+        );
+    });
+
+    it("offers both kinds of token when the server takes the two", async () => {
+        buildWithConfig({ ...DEFAULT_UI_CONFIG, auth_mode: "token+external" });
+
+        await waitFor(() =>
+            expect(fieldToken()).toHaveAttribute(
+                "placeholder",
+                translate("login.tokenPlaceholder"),
+            ),
+        );
     });
 });

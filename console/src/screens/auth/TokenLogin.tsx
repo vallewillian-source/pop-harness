@@ -5,6 +5,8 @@ import { ApiError } from "../../api/client";
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
 import { resolveDefaultOrgPath, useSession } from "../../session/Session";
+import { tokenPlaceholderKey } from "../../session/loginMode";
+import { useUiConfig } from "../../ui/UiConfigProvider";
 import { FormAlert, HarnessLayout, SecretInput, focusField } from "./AuthLayout";
 
 function tokenFailure(error: unknown): { field: TranslationKey | null; banner: string | null } {
@@ -19,6 +21,7 @@ function tokenFailure(error: unknown): { field: TranslationKey | null; banner: s
 export function TokenLogin() {
     const { translate } = useI18n();
     const { signIn, expired, clearExpiryNotice, externalLoginFailed } = useSession();
+    const config = useUiConfig();
     const navigate = useNavigate();
     const [token, setToken] = useState("");
     const [fieldError, setFieldError] = useState<string | undefined>(undefined);
@@ -89,7 +92,7 @@ export function TokenLogin() {
                                         onChange={setToken}
                                         autoComplete="off"
                                         autoFocus
-                                        placeholder={translate("login.tokenPlaceholder")}
+                                        placeholder={translate(tokenPlaceholderKey(config.auth_mode))}
                                         showLabel={translate("login.showToken")}
                                         hideLabel={translate("login.hideToken")}
                                     />
