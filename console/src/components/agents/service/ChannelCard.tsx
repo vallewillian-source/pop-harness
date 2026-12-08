@@ -31,7 +31,6 @@ const CHANNEL_NAME: Record<ChannelId, TranslationKey> = {
 export type ChannelCardProps = {
     state: ChannelIntegration;
     onManage: () => void;
-    onTest: () => void;
 };
 
 function statusOf(state: ChannelIntegration): { key: TranslationKey; tone: SofaStatusTone } {
@@ -45,70 +44,55 @@ function statusOf(state: ChannelIntegration): { key: TranslationKey; tone: SofaS
     return { key: "agentServiceTab.disconnected", tone: "muted" };
 }
 
-export function ChannelCard({ state, onManage, onTest }: ChannelCardProps) {
+/**
+ * One channel as a compact row: tinted icon, name over status, and a single
+ * quiet action on the right (Connect / Configure, or Manage once it exists).
+ */
+export function ChannelCard({ state, onManage }: ChannelCardProps) {
     const { translate } = useI18n();
     const status = statusOf(state);
-    const base = translate(status.key);
-    const withIdentifier =
+    const name = translate(CHANNEL_NAME[state.id]);
+    const text =
         state.connected && state.identifier !== null
             ? translate("agentServiceTab.connectedWith", { identifier: state.identifier })
-            : base;
-    const text =
-        state.id === "element"
-            ? translate("agentServiceTab.statusWithMirror", {
-                  status: withIdentifier,
-                  mirror: translate("agentServiceTab.elementMirror"),
-              })
-            : withIdentifier;
+            : translate(status.key);
 
     const icon =
         state.id === "whatsapp" ? (
-            <IconPhone size={18} aria-hidden="true" />
+            <IconPhone size={16} aria-hidden="true" />
         ) : state.id === "site" ? (
-            <IconGlobe size={18} aria-hidden="true" />
+            <IconGlobe size={16} aria-hidden="true" />
         ) : (
-            <IconLink size={18} aria-hidden="true" />
+            <IconLink size={16} aria-hidden="true" />
         );
 
-    const connectLabel =
-        state.id === "element" ? "agentServiceTab.configure" : "agentServiceTab.connect";
+    const action =
+        state.integration !== null
+            ? "agentServiceTab.manage"
+            : state.id === "element"
+              ? "agentServiceTab.configure"
+              : "agentServiceTab.connect";
 
     return (
-        <SofaCard className="poph-svc__channel">
-            <div className="poph-svc__channel-top">
-                <span
-                    className={
-                        state.connected
-                            ? "poph-svc__channel-icon poph-svc__channel-icon--on"
-                            : "poph-svc__channel-icon"
-                    }
-                    aria-hidden="true"
-                >
-                    {icon}
-                </span>
-                <span className="poph-svc__channel-info">
-                    <span className="poph-svc__channel-name">{translate(CHANNEL_NAME[state.id])}</span>
-                    <SofaStatusIndicator tone={status.tone} className="poph-svc__channel-status">
-                        {text}
-                    </SofaStatusIndicator>
-                </span>
-            </div>
-            <div className="poph-svc__channel-actions">
-                {state.integration === null ? (
-                    <SofaButton variant="primary" size="sm" onClick={onManage}>
-                        {translate(connectLabel)}
-                    </SofaButton>
-                ) : (
-                    <>
-                        <SofaButton variant="secondary" size="sm" onClick={onManage}>
-                            {translate("agentServiceTab.manage")}
-                        </SofaButton>
-                        <SofaButton variant="subtle" size="sm" onClick={onTest}>
-                            {translate("agentServiceTab.test")}
-                        </SofaButton>
-                    </>
-                )}
-            </div>
+        <SofaCard padding="none" className={`poph-svc__channel poph-svc__channel--${status.tone}`}>
+            <span className="poph-svc__channel-icon" aria-hidden="true">
+                {icon}
+            </span>
+            <span className="poph-svc__channel-info">
+                <span className="poph-svc__channel-name">{name}</span>
+                <SofaStatusIndicator tone={status.tone} className="poph-svc__channel-status">
+                    <span title={text}>{text}</span>
+                </SofaStatusIndicator>
+            </span>
+            <SofaButton
+                variant="secondary"
+                size="sm"
+                className="poph-svc__channel-action"
+                aria-label={`${translate(action)} ${name}`}
+                onClick={onManage}
+            >
+                {translate(action)}
+            </SofaButton>
         </SofaCard>
     );
 }

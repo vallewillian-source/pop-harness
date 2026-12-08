@@ -11,12 +11,9 @@ export const agentServiceTab = {
     awaitingScan: "Aguardando leitura do QR",
     attention: "Precisa de atenção",
     inactive: "Pausado",
-    elementMirror: "Espelhar conversas",
-    statusWithMirror: "{status} · {mirror}",
     manage: "Gerenciar",
     connect: "Conectar",
     configure: "Configurar",
-    test: "Testar",
     handoffTitle: "Quando chamar uma pessoa",
     handoffSubtitle:
         "Defina o setor padrão e os motivos em que o cliente deve falar com sua equipe.",

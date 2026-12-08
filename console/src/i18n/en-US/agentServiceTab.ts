@@ -11,12 +11,9 @@ export const agentServiceTab = {
     awaitingScan: "Waiting for the QR scan",
     attention: "Needs attention",
     inactive: "Paused",
-    elementMirror: "Mirror conversations",
-    statusWithMirror: "{status} · {mirror}",
     manage: "Manage",
     connect: "Connect",
     configure: "Configure",
-    test: "Test",
     handoffTitle: "When to hand off to a person",
     handoffSubtitle:
         "Define the default department and customer situations that trigger human handoff.",
