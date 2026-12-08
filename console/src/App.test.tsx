@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
-import { LoginOrSignIn, SessionGate } from "./App";
+import { LoginOrSignIn, SessionGate, TokenSignIn } from "./App";
 import { getToken, setToken } from "./api/client";
 import { translate } from "./i18n";
 import { SessionProvider } from "./session/Session";
@@ -130,6 +130,62 @@ describe("SessionGate", () => {
         expect(location.assign).not.toHaveBeenCalled();
         expect(server.callsFor("GET", "/admin/v1/orgs")).toHaveLength(1);
         expect(getToken()).toBeNull();
+    });
+});
+
+describe("token route", () => {
+    function openTokenRoute(config: UiConfig) {
+        serve(config);
+        return render(
+            <MemoryRouter initialEntries={["/login/token"]}>
+                <ThemeProvider>
+                    <UiConfigProvider>
+                        <SessionProvider>
+                            <Routes>
+                                <Route path="/login" element={<LoginOrSignIn />} />
+                                <Route path="/login/token" element={<TokenSignIn />} />
+                            </Routes>
+                        </SessionProvider>
+                    </UiConfigProvider>
+                </ThemeProvider>
+            </MemoryRouter>,
+        );
+    }
+
+    it("shows the token form on the standalone Harness", async () => {
+        openTokenRoute(DEFAULT_UI_CONFIG);
+
+        expect(
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("login.tokenScreenTitle"),
+            }),
+        ).toBeInTheDocument();
+        expect(screen.getByLabelText(translate("login.tokenInstallLabel"))).toBeInTheDocument();
+    });
+
+    it("sends the combined mode back to the account screen", async () => {
+        openTokenRoute({ ...DEFAULT_UI_CONFIG, auth_mode: "token+external" });
+
+        expect(
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("login.accountTitle"),
+            }),
+        ).toBeInTheDocument();
+        expect(screen.queryByLabelText(translate("login.tokenInstallLabel"))).toBeNull();
+    });
+
+    it("sends the external mode back to the account screen", async () => {
+        openTokenRoute({ ...DEFAULT_UI_CONFIG, auth_mode: "external" });
+
+        expect(
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("login.accountTitle"),
+            }),
+        ).toBeInTheDocument();
+        expect(screen.queryByLabelText(translate("login.tokenInstallLabel"))).toBeNull();
     });
 });
 

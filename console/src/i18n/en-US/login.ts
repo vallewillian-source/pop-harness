@@ -15,7 +15,6 @@ export const login: Record<keyof typeof ptBRLogin, string> = {
     passwordLabel: "Password",
     showPassword: "Show password",
     hidePassword: "Hide password",
-    useToken: "Sign in with an access token",
     tokenPlaceholder: "pophg_…, poph_… or external identity token",
     showToken: "Show token",
     hideToken: "Hide token",

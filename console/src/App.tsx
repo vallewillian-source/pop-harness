@@ -34,7 +34,7 @@ import { AccountLogin } from "./screens/auth/AccountLogin";
 import { AccountSignup } from "./screens/auth/AccountSignup";
 import { PasswordForgot, PasswordReset } from "./screens/auth/PasswordRecovery";
 import { TokenLogin } from "./screens/auth/TokenLogin";
-import { loginMode } from "./session/loginMode";
+import { loginMode, showsTokenScreen } from "./session/loginMode";
 import { TeamScreen } from "./screens/team/TeamScreen";
 import { CatalogScreen } from "./screens/catalog/CatalogScreen";
 import { CompanyScreen } from "./screens/company/CompanyScreen";
@@ -126,7 +126,7 @@ export function LoginOrSignIn() {
     return screen === "account" ? <AccountLogin /> : <TokenLogin />;
 }
 
-function TokenSignIn() {
+export function TokenSignIn() {
     const { session } = useSession();
     const config = useUiConfig();
     const screen = useAuthScreen();
@@ -134,8 +134,9 @@ function TokenSignIn() {
         return <Navigate to={resolveDefaultOrgPath(session.orgs)} replace />;
     }
     if (screen === "loading") return null;
-    // `external` means the server accepts no installation token at all.
-    if (config.auth_mode === "external") return <Navigate to="/login" replace />;
+    // The token screen is for the standalone Harness only: in the account modes the
+    // Console signs in against pop-auth, even when the server also accepts tokens.
+    if (!showsTokenScreen(config.auth_mode)) return <Navigate to="/login" replace />;
     return <TokenLogin />;
 }
 

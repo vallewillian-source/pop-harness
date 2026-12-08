@@ -6,6 +6,8 @@ import { setLocale, translate } from "../../i18n";
 import { SessionProvider } from "../../session/Session";
 import { ThemeProvider } from "../../ui/theme";
 import { FakeServer } from "../../testing/server";
+import { DEFAULT_UI_CONFIG, type UiConfig } from "../../ui/config";
+import { UiConfigProvider } from "../../ui/UiConfigProvider";
 import { AccountLogin } from "./AccountLogin";
 
 const ORGS = [
@@ -201,6 +203,30 @@ describe("AccountLogin", () => {
 
         expect(await screen.findByText(translate("login.networkFailure"))).toBeInTheDocument();
         expect(screen.queryByText("organization list")).toBeNull();
+    });
+
+    it("offers no installation token link when the server also accepts tokens", () => {
+        const config: UiConfig = { ...DEFAULT_UI_CONFIG, auth_mode: "token+external" };
+        render(
+            <MemoryRouter initialEntries={["/login"]}>
+                <ThemeProvider>
+                    <UiConfigProvider initialConfig={config}>
+                        <SessionProvider>
+                            <Routes>
+                                <Route path="/login" element={<AccountLogin />} />
+                                <Route path="/login/token" element={<p>token screen</p>} />
+                            </Routes>
+                        </SessionProvider>
+                    </UiConfigProvider>
+                </ThemeProvider>
+            </MemoryRouter>,
+        );
+
+        expect(document.querySelector('a[href="/login/token"]')).toBeNull();
+        expect(screen.queryByText("token screen")).toBeNull();
+        expect(
+            screen.getByRole("link", { name: translate("login.createAccount") }),
+        ).toBeInTheDocument();
     });
 
     it("switches the screen language and persists it in localStorage", async () => {

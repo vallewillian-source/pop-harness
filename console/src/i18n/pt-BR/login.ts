@@ -13,7 +13,6 @@ export const login = {
     passwordLabel: "Senha",
     showPassword: "Mostrar senha",
     hidePassword: "Ocultar senha",
-    useToken: "Entrar com um token de acesso",
     tokenPlaceholder: "pophg_…, poph_… ou token de identidade externa",
     showToken: "Mostrar token",
     hideToken: "Ocultar token",

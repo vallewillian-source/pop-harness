@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { SofaButton, SofaField, SofaInput } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 import { resolveDefaultOrgPath, useSession } from "../../session/Session";
-import { useUiConfig } from "../../ui/UiConfigProvider";
 import {
     AccountLayout,
     AuthCard,
@@ -30,7 +29,6 @@ const FIELD_IDS: Record<LoginField, string> = {
 export function AccountLogin() {
     const { translate } = useI18n();
     const { signInWithPassword, expired, clearExpiryNotice } = useSession();
-    const config = useUiConfig();
     const navigate = useNavigate();
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -158,11 +156,6 @@ export function AccountLogin() {
                 <p className="poph-auth__switch">
                     {translate("login.noAccount")} <Link to="/signup">{translate("login.createAccount")}</Link>
                 </p>
-                {config.auth_mode === "token+external" && (
-                    <p className="poph-auth__switch">
-                        <Link to="/login/token">{translate("login.useToken")}</Link>
-                    </p>
-                )}
             </AuthCard>
         </AccountLayout>
     );
