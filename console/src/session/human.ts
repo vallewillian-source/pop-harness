@@ -57,9 +57,18 @@ async function parse<T>(response: Response): Promise<T> {
                 : typeof payload?.error === "string" && payload.error !== ""
                   ? payload.error
                   : translate("client.httpError", { status });
-        throw new ApiError(status, code, message);
+        const field = typeof (body as { field?: unknown } | undefined)?.field === "string"
+            ? (body as { field: string }).field
+            : undefined;
+        throw new ApiError(status, code, message, field === undefined ? undefined : { field });
     }
     return body as T;
+}
+
+export function errorField(error: unknown): string | null {
+    if (!(error instanceof ApiError)) return null;
+    const details = error.details as { field?: unknown } | undefined;
+    return typeof details?.field === "string" ? details.field : null;
 }
 
 function result(value: unknown): HumanAuth {
@@ -94,19 +103,79 @@ function result(value: unknown): HumanAuth {
     };
 }
 
-export async function loginWithPassword(email: string, password: string): Promise<HumanAuth> {
+export async function loginWithPassword(
+    email: string,
+    password: string,
+    totpCode?: string,
+): Promise<HumanAuth> {
     let response: Response;
     try {
         response = await fetch(endpoint("/v1/auth/login"), {
             method: "POST",
             credentials: "include",
             headers: { "content-type": "application/json", accept: "application/json" },
-            body: JSON.stringify({ email, password }),
+            body: JSON.stringify(
+                totpCode ? { email, password, totp_code: totpCode } : { email, password },
+            ),
         });
     } catch (error) {
         throw networkError(error);
     }
     return result(await parse<unknown>(response));
+}
+
+export type SignupPayload = {
+    organization_name: string;
+    display_name: string;
+    email: string;
+    password: string;
+    accept_terms: boolean;
+    plan_key?: string;
+};
+
+export async function signupWithPassword(payload: SignupPayload): Promise<HumanAuth> {
+    let response: Response;
+    try {
+        response = await fetch(endpoint("/v1/auth/signup"), {
+            method: "POST",
+            credentials: "include",
+            headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify(payload),
+        });
+    } catch (error) {
+        throw networkError(error);
+    }
+    return result(await parse<unknown>(response));
+}
+
+export async function requestPasswordReset(email: string): Promise<void> {
+    let response: Response;
+    try {
+        response = await fetch(endpoint("/v1/auth/password/forgot"), {
+            method: "POST",
+            credentials: "include",
+            headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ email }),
+        });
+    } catch (error) {
+        throw networkError(error);
+    }
+    await parse<unknown>(response);
+}
+
+export async function resetPassword(token: string, newPassword: string): Promise<void> {
+    let response: Response;
+    try {
+        response = await fetch(endpoint("/v1/auth/password/reset"), {
+            method: "POST",
+            credentials: "include",
+            headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ token, new_password: newPassword }),
+        });
+    } catch (error) {
+        throw networkError(error);
+    }
+    await parse<unknown>(response);
 }
 
 let refreshPending: Promise<HumanAuth> | null = null;

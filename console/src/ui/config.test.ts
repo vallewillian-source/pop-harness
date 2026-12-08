@@ -18,6 +18,7 @@ const FULL: UiConfig = {
         { label: "Plan and billing", url: "https://example.com/billing" },
         { label: "Status", url: "https://example.com/status" },
     ],
+    auth_mode: "external",
 };
 
 afterEach(() => {

@@ -10,6 +10,8 @@ export type UiLinkConfig = {
 
 export type UiThemeConfig = Record<string, string>;
 
+export type AuthMode = "token" | "external" | "token+external";
+
 export type UiConfig = {
     product_name: string;
     logo_url: string;
@@ -19,6 +21,7 @@ export type UiConfig = {
     help: UiHelpConfig;
     theme: UiThemeConfig;
     links: UiLinkConfig[];
+    auth_mode: AuthMode;
 };
 
 const UI_CONFIG_ENDPOINT = "/admin/v1/ui-config";
@@ -33,6 +36,7 @@ export const DEFAULT_UI_CONFIG: UiConfig = {
     help: { text: "", url: "" },
     theme: {},
     links: [],
+    auth_mode: "token",
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -60,6 +64,10 @@ function readTheme(value: unknown): UiThemeConfig {
     return theme;
 }
 
+function readAuthMode(value: unknown): AuthMode {
+    return value === "external" || value === "token+external" ? value : "token";
+}
+
 function readLinks(value: unknown): UiLinkConfig[] {
     if (!Array.isArray(value)) return [];
     const links: UiLinkConfig[] = [];
@@ -81,6 +89,7 @@ export function parseUiConfig(value: unknown): UiConfig {
             help: { ...DEFAULT_UI_CONFIG.help },
             theme: {},
             links: [],
+            auth_mode: DEFAULT_UI_CONFIG.auth_mode,
         };
     }
     return {
@@ -92,6 +101,7 @@ export function parseUiConfig(value: unknown): UiConfig {
         help: readHelp(value["help"]),
         theme: readTheme(value["theme"]),
         links: readLinks(value["links"]),
+        auth_mode: readAuthMode(value["auth_mode"]),
     };
 }
 

@@ -1,20 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
-import { SessionGate } from "./App";
+import { LoginOrSignIn, SessionGate } from "./App";
 import { getToken, setToken } from "./api/client";
-import { Login } from "./screens/Login";
+import { translate } from "./i18n";
 import { SessionProvider } from "./session/Session";
 import { FakeServer } from "./testing/server";
 import { stubLocation } from "./testing/location";
 import { DEFAULT_UI_CONFIG, type UiConfig } from "./ui/config";
+import { ThemeProvider } from "./ui/theme";
 import { UiConfigProvider } from "./ui/UiConfigProvider";
 
 const EXTERNAL: UiConfig = {
     ...DEFAULT_UI_CONFIG,
     login_url: "https://identity.example.com/sign-in",
     return_param: "return_to",
+};
+
+const ACCOUNT: UiConfig = {
+    ...EXTERNAL,
+    auth_mode: "external",
 };
 
 const EXTERNAL_ADDRESS =
@@ -40,7 +45,8 @@ function serve(
 function build() {
     return render(
         <MemoryRouter initialEntries={["/orgs/org_1/agents?tab=routing"]}>
-            <UiConfigProvider>
+            <ThemeProvider>
+                <UiConfigProvider>
                 <SessionProvider>
                     <Routes>
                         <Route
@@ -52,10 +58,11 @@ function build() {
                         >
                             <Route path="/orgs/:orgId/agents" element={<p>agent list</p>} />
                         </Route>
-                        <Route path="/login" element={<Login />} />
+                        <Route path="/login" element={<LoginOrSignIn />} />
                     </Routes>
                 </SessionProvider>
             </UiConfigProvider>
+            </ThemeProvider>
         </MemoryRouter>,
     );
 }
@@ -79,13 +86,16 @@ describe("SessionGate", () => {
         expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
     });
 
-    it("keeps the built-in login when no external login is configured", async () => {
+    it("keeps the built-in token login when no external login is configured", async () => {
         const location = stubLocation("https://console.example.com/orgs/org_1/agents?tab=routing");
         serve(DEFAULT_UI_CONFIG);
         build();
 
         expect(
-            await screen.findByRole("heading", { level: 1, name: "POP Harness Console" }),
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("login.tokenScreenTitle"),
+            }),
         ).toBeInTheDocument();
         expect(location.assign).not.toHaveBeenCalled();
     });
@@ -113,11 +123,8 @@ describe("SessionGate", () => {
         build();
 
         expect(
-            await screen.findByText(
-                "The external login did not return a valid session. Sign in again.",
-            ),
+            await screen.findByText(translate("login.externalLoginFailed")),
         ).toBeInTheDocument();
-        expect(screen.queryByText("Session ended")).toBeNull();
         expect(screen.queryByText("agent list")).toBeNull();
         expect(location.hash).toBe("");
         expect(location.assign).not.toHaveBeenCalled();
@@ -126,26 +133,44 @@ describe("SessionGate", () => {
     });
 });
 
-describe("Login with an external login", () => {
-    it("offers the external login and goes to the configured address", async () => {
-        const location = stubLocation("https://console.example.com/login");
-        serve(EXTERNAL);
+describe("login mode", () => {
+    it("shows the account screen and never redirects to the legacy login when pop-auth is configured", async () => {
+        const location = stubLocation("https://console.example.com/orgs/org_1/agents?tab=routing");
+        serve(ACCOUNT);
+        build();
+
+        expect(
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("login.accountTitle"),
+            }),
+        ).toBeInTheDocument();
+        expect(location.assign).not.toHaveBeenCalled();
+        expect(
+            screen.getByRole("link", { name: translate("login.createAccount") }),
+        ).toBeInTheDocument();
+    });
+
+    it("shows the token screen for a standalone Harness", async () => {
+        serve(DEFAULT_UI_CONFIG);
         render(
             <MemoryRouter initialEntries={["/login"]}>
+                <ThemeProvider>
                 <UiConfigProvider>
                     <SessionProvider>
-                        <Login />
+                        <LoginOrSignIn />
                     </SessionProvider>
                 </UiConfigProvider>
+            </ThemeProvider>
             </MemoryRouter>,
         );
 
-        await userEvent.click(
-            await screen.findByRole("button", { name: "Continue in the external login" }),
-        );
-
-        expect(location.assign).toHaveBeenCalledWith(
-            "https://identity.example.com/sign-in?return_to=https%3A%2F%2Fconsole.example.com%2Flogin",
-        );
+        expect(
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("login.tokenScreenTitle"),
+            }),
+        ).toBeInTheDocument();
+        expect(screen.queryByLabelText(/^E-mail/)).toBeNull();
     });
 });

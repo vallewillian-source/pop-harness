@@ -18,7 +18,7 @@ import { ElementMatrix } from "./screens/channels/ElementMatrix";
 import { Help } from "./screens/Help";
 import { resolveDefaultOrgPath, useSession, writeLastOrgId } from "./session/Session";
 import { externalLoginAddress } from "./session/externalLogin";
-import { useUiConfig } from "./ui/UiConfigProvider";
+import { useUiConfig, useUiConfigReady } from "./ui/UiConfigProvider";
 import { useDocumentTitle } from "./ui/documentTitle";
 import { AdminOnly, OrgAdminOnly, OrgWriteOnly } from "./session/gate";
 import { AgentLayout } from "./screens/agents/AgentLayout";
@@ -30,7 +30,11 @@ import { AgentTestTab } from "./screens/agents/AgentTestTab";
 import { AgentAdvancedTab } from "./screens/agents/AgentAdvancedTab";
 import { AgentsList } from "./screens/agents/AgentsList";
 import { AgentWizard } from "./screens/agents/AgentWizard";
-import { Login } from "./screens/Login";
+import { AccountLogin } from "./screens/auth/AccountLogin";
+import { AccountSignup } from "./screens/auth/AccountSignup";
+import { PasswordForgot, PasswordReset } from "./screens/auth/PasswordRecovery";
+import { TokenLogin } from "./screens/auth/TokenLogin";
+import { loginMode } from "./session/loginMode";
 import { TeamScreen } from "./screens/team/TeamScreen";
 import { CatalogScreen } from "./screens/catalog/CatalogScreen";
 import { CompanyScreen } from "./screens/company/CompanyScreen";
@@ -56,7 +60,12 @@ export function SessionGate({ children }: { children: ReactNode }) {
     const { session, booting, externalLoginFailed } = useSession();
     const config = useUiConfig();
     const { pathname, search } = useLocation();
-    const external = externalLoginAddress(config, window.location.origin, pathname, search);
+    // In account mode the Console signs in against pop-auth itself, so the legacy
+    // external login redirect is never used.
+    const account = loginMode(config.auth_mode) === "account";
+    const external = account
+        ? null
+        : externalLoginAddress(config, window.location.origin, pathname, search);
     const redirect = !booting && session === null && external !== null && !externalLoginFailed;
 
     useEffect(() => {
@@ -98,10 +107,47 @@ function MatrixRedirect() {
     return <Navigate to={`/orgs/${encodeURIComponent(orgId)}/channels/element`} replace />;
 }
 
-function LoginOrSignIn() {
+function useAuthScreen(): "loading" | "session" | "account" | "token" {
     const { session, booting } = useSession();
-    if (booting && session === null) return null;
-    return session ? <Navigate to={resolveDefaultOrgPath(session.orgs)} replace /> : <Login />;
+    const config = useUiConfig();
+    const ready = useUiConfigReady();
+    if (session) return "session";
+    if (booting || !ready) return "loading";
+    return loginMode(config.auth_mode);
+}
+
+export function LoginOrSignIn() {
+    const { session } = useSession();
+    const screen = useAuthScreen();
+    if (screen === "session" && session) {
+        return <Navigate to={resolveDefaultOrgPath(session.orgs)} replace />;
+    }
+    if (screen === "loading") return null;
+    return screen === "account" ? <AccountLogin /> : <TokenLogin />;
+}
+
+function TokenSignIn() {
+    const { session } = useSession();
+    const config = useUiConfig();
+    const screen = useAuthScreen();
+    if (screen === "session" && session) {
+        return <Navigate to={resolveDefaultOrgPath(session.orgs)} replace />;
+    }
+    if (screen === "loading") return null;
+    // `external` means the server accepts no installation token at all.
+    if (config.auth_mode === "external") return <Navigate to="/login" replace />;
+    return <TokenLogin />;
+}
+
+function AccountOnly({ children }: { children: ReactNode }) {
+    const { session } = useSession();
+    const screen = useAuthScreen();
+    if (screen === "session" && session) {
+        return <Navigate to={resolveDefaultOrgPath(session.orgs)} replace />;
+    }
+    if (screen === "loading") return null;
+    if (screen !== "account") return <Navigate to="/login" replace />;
+    return <>{children}</>;
 }
 
 export function App() {
@@ -109,6 +155,31 @@ export function App() {
     return (
         <Routes>
             <Route path="/login" element={<LoginOrSignIn />} />
+            <Route path="/login/token" element={<TokenSignIn />} />
+            <Route
+                path="/signup"
+                element={
+                    <AccountOnly>
+                        <AccountSignup />
+                    </AccountOnly>
+                }
+            />
+            <Route
+                path="/password/forgot"
+                element={
+                    <AccountOnly>
+                        <PasswordForgot />
+                    </AccountOnly>
+                }
+            />
+            <Route
+                path="/password/reset"
+                element={
+                    <AccountOnly>
+                        <PasswordReset />
+                    </AccountOnly>
+                }
+            />
             <Route element={<Protegido />}>
                 <Route path="/" element={<SessionHome />} />
                 <Route path="/inicio" element={<SessionHome />} />
