@@ -29,6 +29,27 @@
     min-width: 0;
 }
 
+.poph-page-header__leading {
+    display: flex;
+    flex: none;
+    align-self: center;
+    margin-right: var(--pop-spacing-xs);
+}
+
+/* Title plus its addon: one unit that shrinks (ellipsis) instead of wrapping. */
+.poph-page-header__title-group {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--pop-spacing-xs);
+    min-width: 0;
+}
+
+.poph-page-header__title-addon {
+    display: flex;
+    flex: none;
+}
+
 .poph-page-header__title {
     min-width: 0;
     margin: 0;
