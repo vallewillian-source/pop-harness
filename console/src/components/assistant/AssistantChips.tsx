@@ -13,14 +13,19 @@ function suggestionsFor(routeId: string, t: (key: TranslationKey) => string): Su
         case "inbox.conversation":
             return [
                 {
-                    id: "reply",
-                    label: t("assistant.suggestionSuggestReply"),
-                    prompt: t("assistant.suggestionReplyDraft"),
-                },
-                {
                     id: "summarize",
                     label: t("assistant.suggestionSummarize"),
-                    prompt: t("assistant.suggestionSummarize"),
+                    prompt: t("assistant.suggestionSummarizePrompt"),
+                },
+                {
+                    id: "reply",
+                    label: t("assistant.suggestionSuggestReply"),
+                    prompt: t("assistant.suggestionSuggestReplyPrompt"),
+                },
+                {
+                    id: "next",
+                    label: t("assistant.suggestionNextSteps"),
+                    prompt: t("assistant.suggestionNextStepsPrompt"),
                 },
             ];
         case "agents.instructions":
@@ -29,30 +34,30 @@ function suggestionsFor(routeId: string, t: (key: TranslationKey) => string): Su
                 {
                     id: "review",
                     label: t("assistant.suggestionReviewInstructions"),
-                    prompt: t("assistant.suggestionReviewInstructions"),
+                    prompt: t("assistant.suggestionReviewInstructionsPrompt"),
                 },
                 {
                     id: "test",
                     label: t("assistant.suggestionTestAssistant"),
-                    prompt: t("assistant.suggestionTestAssistant"),
+                    prompt: t("assistant.suggestionTestAssistantPrompt"),
                 },
             ];
         default:
             return [
                 {
-                    id: "day",
-                    label: t("assistant.suggestionDaySummary"),
-                    prompt: t("assistant.suggestionDaySummary"),
+                    id: "queue",
+                    label: t("assistant.suggestionQueue"),
+                    prompt: t("assistant.suggestionQueuePrompt"),
                 },
                 {
-                    id: "unanswered",
-                    label: t("assistant.suggestionUnanswered"),
-                    prompt: t("assistant.suggestionUnanswered"),
+                    id: "find",
+                    label: t("assistant.suggestionFind"),
+                    prompt: t("assistant.suggestionFindPrompt"),
                 },
                 {
-                    id: "tomorrow",
-                    label: t("assistant.suggestionTomorrow"),
-                    prompt: t("assistant.suggestionTomorrow"),
+                    id: "assistants",
+                    label: t("assistant.suggestionActiveAssistants"),
+                    prompt: t("assistant.suggestionActiveAssistantsPrompt"),
                 },
             ];
     }
@@ -65,8 +70,8 @@ export type AssistantChipsProps = {
 };
 
 export function AssistantChips({ routeId, disabled = false, onPick }: AssistantChipsProps) {
-    const { translate: t } = useI18n();
-    const suggestions = useMemo(() => suggestionsFor(routeId, t), [routeId, t]);
+    const { translate: t, locale } = useI18n();
+    const suggestions = useMemo(() => suggestionsFor(routeId, t), [routeId, t, locale]);
 
     return (
         <div className="poph-assistant__chips">

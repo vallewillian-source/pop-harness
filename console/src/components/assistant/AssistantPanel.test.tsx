@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FakeServer, apiError, textStream } from "../../testing/server";
 import { AffordanceRegistry } from "../../assistant";
+import { setLocale } from "../../i18n";
 import { AssistantPanel } from "./AssistantPanel";
 
 vi.mock("../../session/Session", () => ({
@@ -410,5 +411,138 @@ describe("AssistantPanel", () => {
 
         await user.click(screen.getByRole("button", { name: "New conversation" }));
         expect(await screen.findByText("Start a conversation")).toBeInTheDocument();
+    });
+
+    it("sends on Enter, keeps Shift+Enter as a newline and ignores composition Enter", async () => {
+        const server = baseServer();
+        installStream(server, [
+            frame("message.start", {
+                thread_id: THREAD.id,
+                turn_id: "turn_1",
+                message_id: "msg_1",
+            }),
+            frame("message.end", { turn_id: "turn_1", state: "done", reason: null }),
+        ]);
+        renderPanel(server);
+        const user = userEvent.setup();
+        const field = screen.getByRole("textbox", {
+            name: "Tell POP Bot what you need to solve",
+        });
+        await waitFor(() => expect(field).toBeEnabled());
+
+        await user.type(field, "What is the queue?");
+        await user.keyboard("{Shift>}{Enter}{/Shift}");
+        expect((field as HTMLTextAreaElement).value).toContain("\n");
+        expect(server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`)).toHaveLength(0);
+
+        fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+        expect(server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`)).toHaveLength(0);
+
+        fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`)).toHaveLength(1);
+        });
+        const body = server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`)[0]
+            ?.body as { text?: string };
+        expect(body.text).toContain("What is the queue?");
+    });
+
+    it("sends only once when Enter is pressed twice in flight", async () => {
+        const server = baseServer();
+        server.respond("POST", `/assistant/threads/${THREAD.id}/messages`, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+            stream: openStream(
+                frame("message.start", {
+                    thread_id: THREAD.id,
+                    turn_id: "turn_1",
+                    message_id: "msg_1",
+                }),
+            ),
+        });
+        renderPanel(server);
+        const user = userEvent.setup();
+        const field = screen.getByRole("textbox", {
+            name: "Tell POP Bot what you need to solve",
+        });
+        await waitFor(() => expect(field).toBeEnabled());
+        await user.type(field, "Check the queue");
+
+        fireEvent.keyDown(field, { key: "Enter" });
+        fireEvent.keyDown(field, { key: "Enter" });
+
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`)).toHaveLength(1);
+        });
+        expect(server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`)).toHaveLength(1);
+    });
+
+    it("toggles history and returns to chat without losing the draft or selection", async () => {
+        const server = baseServer();
+        renderPanel(server);
+        const user = userEvent.setup();
+        const field = screen.getByRole("textbox", {
+            name: "Tell POP Bot what you need to solve",
+        });
+        await waitFor(() => expect(field).toBeEnabled());
+        await user.type(field, "Draft for later");
+
+        await user.click(screen.getByRole("button", { name: "History" }));
+        expect(screen.getByRole("button", { name: "Return to chat" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "History" })).toBeNull();
+        expect(screen.getByRole("button", { name: /Reception review/ })).toHaveAttribute(
+            "aria-current",
+            "true",
+        );
+
+        await user.click(screen.getByRole("button", { name: "Return to chat" }));
+        expect(screen.getByRole("button", { name: "History" })).toBeInTheDocument();
+        expect(
+            screen.getByRole("textbox", { name: "Tell POP Bot what you need to solve" }),
+        ).toHaveValue("Draft for later");
+
+        await user.click(screen.getByRole("button", { name: "History" }));
+        expect(screen.getByRole("button", { name: /Reception review/ })).toHaveAttribute(
+            "aria-current",
+            "true",
+        );
+    });
+
+    it("fills an editable draft from a contextual suggestion without sending", async () => {
+        const server = baseServer();
+        renderPanel(server);
+        const user = userEvent.setup();
+        const summarize = await screen.findByRole("button", { name: "Summarize conversation" });
+        await waitFor(() => expect(summarize).toBeEnabled());
+        expect(screen.getByRole("button", { name: "Suggest reply" })).toBeInTheDocument();
+        expect(
+            screen.getByRole("button", { name: "See what is left to solve" }),
+        ).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: "Suggest reply" }));
+        expect(
+            screen.getByRole("textbox", { name: "Tell POP Bot what you need to solve" }),
+        ).toHaveValue(
+            "Write a draft reply for the open conversation in the tone of this service.",
+        );
+        expect(server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`)).toHaveLength(0);
+    });
+
+    it("shows general and assistant suggestion labels and localizes them in pt-BR", async () => {
+        const server = baseServer();
+        server.install();
+        const general = render(<AssistantPanel orgId={ORG} routeId="home" />);
+        expect(await screen.findByRole("button", { name: "View service queue" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Find a conversation" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "View active assistants" })).toBeInTheDocument();
+        general.unmount();
+
+        render(<AssistantPanel orgId={ORG} routeId="agents.list" />);
+        expect(await screen.findByRole("button", { name: "Review instructions" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Create a test question" })).toBeInTheDocument();
+
+        setLocale("pt-BR");
+        expect(await screen.findByRole("button", { name: "Revisar instruções" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Criar pergunta de teste" })).toBeInTheDocument();
     });
 });

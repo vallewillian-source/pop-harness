@@ -4,6 +4,7 @@ export const assistant = {
     headerTitle: "POP Bot",
     headerSubtitle: "Your team's assistant",
     history: "History",
+    returnToChat: "Return to chat",
     historyTitle: "Conversations with POP Bot",
     historyEmpty: "No conversation yet.",
     historyUpdated: "Updated {date}",
@@ -13,7 +14,6 @@ export const assistant = {
     you: "You",
     composerLabel: "Tell POP Bot what you need to solve",
     composerPlaceholder: "Tell me what you need to solve…",
-    composerHint: "POP Bot proposes; nothing changes without your approval.",
     send: "Send",
     stop: "Stop",
     stopHint: "Stop (Esc)",
@@ -69,14 +69,30 @@ export const assistant = {
     reauthConfirm: "Confirm and approve",
     reauthCancel: "Cancel",
     reauthFailed: "Could not confirm your password.",
-    suggestionSuggestReply: "Suggest reply",
+    suggestionQueue: "View service queue",
+    suggestionQueuePrompt:
+        "Show the service queue and say who has been waiting the longest.",
+    suggestionFind: "Find a conversation",
+    suggestionFindPrompt:
+        "Find a conversation by contact name, channel or subject and show what you find.",
+    suggestionActiveAssistants: "View active assistants",
+    suggestionActiveAssistantsPrompt:
+        "List the active assistants and summarize what each one does.",
     suggestionSummarize: "Summarize conversation",
+    suggestionSummarizePrompt:
+        "Summarize the open conversation, covering what is already resolved and what is still open.",
+    suggestionSuggestReply: "Suggest reply",
+    suggestionSuggestReplyPrompt:
+        "Write a draft reply for the open conversation in the tone of this service.",
+    suggestionNextSteps: "See what is left to solve",
+    suggestionNextStepsPrompt:
+        "Say what is still left to solve in this conversation based on the current context.",
     suggestionReviewInstructions: "Review instructions",
-    suggestionTestAssistant: "Test this assistant",
-    suggestionDaySummary: "Day summary",
-    suggestionUnanswered: "Unanswered conversations",
-    suggestionTomorrow: "Tomorrow's agenda",
-    suggestionReplyDraft: "Hello! Thanks for reaching out. ",
+    suggestionReviewInstructionsPrompt:
+        "Review the open assistant's instructions and point out practical issues in the current context.",
+    suggestionTestAssistant: "Create a test question",
+    suggestionTestAssistantPrompt:
+        "Suggest a test question to validate the open assistant with the current context.",
     detailsTab: "Details",
     botTab: "POP Bot",
     detailsContact: "Contact",
