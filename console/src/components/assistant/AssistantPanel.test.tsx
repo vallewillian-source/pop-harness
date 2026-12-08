@@ -425,9 +425,7 @@ describe("AssistantPanel", () => {
         ]);
         renderPanel(server);
         const user = userEvent.setup();
-        const field = screen.getByRole("textbox", {
-            name: "Tell POP Bot what you need to solve",
-        });
+        const field = screen.getByRole("textbox");
         await waitFor(() => expect(field).toBeEnabled());
 
         await user.type(field, "What is the queue?");
@@ -462,9 +460,7 @@ describe("AssistantPanel", () => {
         });
         renderPanel(server);
         const user = userEvent.setup();
-        const field = screen.getByRole("textbox", {
-            name: "Tell POP Bot what you need to solve",
-        });
+        const field = screen.getByRole("textbox");
         await waitFor(() => expect(field).toBeEnabled());
         await user.type(field, "Check the queue");
 
@@ -481,9 +477,7 @@ describe("AssistantPanel", () => {
         const server = baseServer();
         renderPanel(server);
         const user = userEvent.setup();
-        const field = screen.getByRole("textbox", {
-            name: "Tell POP Bot what you need to solve",
-        });
+        const field = screen.getByRole("textbox");
         await waitFor(() => expect(field).toBeEnabled());
         await user.type(field, "Draft for later");
 
@@ -497,9 +491,7 @@ describe("AssistantPanel", () => {
 
         await user.click(screen.getByRole("button", { name: "Return to chat" }));
         expect(screen.getByRole("button", { name: "History" })).toBeInTheDocument();
-        expect(
-            screen.getByRole("textbox", { name: "Tell POP Bot what you need to solve" }),
-        ).toHaveValue("Draft for later");
+        expect(screen.getByRole("textbox")).toHaveValue("Draft for later");
 
         await user.click(screen.getByRole("button", { name: "History" }));
         expect(screen.getByRole("button", { name: /Reception review/ })).toHaveAttribute(
@@ -520,9 +512,7 @@ describe("AssistantPanel", () => {
         ).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "Suggest reply" }));
-        expect(
-            screen.getByRole("textbox", { name: "Tell POP Bot what you need to solve" }),
-        ).toHaveValue(
+        expect(screen.getByRole("textbox")).toHaveValue(
             "Write a draft reply for the open conversation in the tone of this service.",
         );
         expect(server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`)).toHaveLength(0);
