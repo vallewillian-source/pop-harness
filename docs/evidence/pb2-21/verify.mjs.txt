@@ -1,0 +1,128 @@
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+
+const BASE = "http://127.0.0.1:5178/.visual/preview.html";
+const cases = {
+    "pt-BR": {
+        history: "Histórico",
+        returnToChat: "Voltar para a conversa",
+        chips: ["Resumir conversa", "Sugerir resposta", "Ver o que falta resolver"],
+        replyPrompt:
+            "Escreva um rascunho de resposta para a conversa aberta, no tom deste atendimento.",
+        hint: "O POP Bot propõe",
+        tray: "1 alteração pronta",
+        draft: "Rascunho preservado",
+    },
+    "en-US": {
+        history: "History",
+        returnToChat: "Return to chat",
+        chips: ["Summarize conversation", "Suggest reply", "See what is left to solve"],
+        replyPrompt:
+            "Write a draft reply for the open conversation in the tone of this service.",
+        hint: "POP Bot proposes",
+        tray: "1 change ready",
+        draft: "Preserved draft",
+    },
+};
+
+const browser = await chromium.launch({
+    executablePath: "/usr/bin/google-chrome",
+    headless: true,
+    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+});
+
+const results = [];
+
+for (const locale of Object.keys(cases)) {
+    const copy = cases[locale];
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    let requests = 0;
+    await page.goto(`${BASE}?locale=${locale}&theme=light`, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => {
+        const chip = document.querySelector(".poph-assistant__chip");
+        return chip !== null && !chip.disabled;
+    });
+
+    const body = await page.locator("body").innerText();
+    assert.ok(!body.includes(copy.hint), `${locale}: composer hint must be gone`);
+    assert.ok(body.includes(copy.tray), `${locale}: approval tray must stay`);
+    assert.equal(await page.getAttribute("html", "data-theme"), "light");
+
+    const chips = await page.locator(".poph-assistant__chip").allInnerTexts();
+    assert.deepEqual(chips, copy.chips, `${locale}: contextual chip labels`);
+    await page.locator(".poph-assistant__chip").nth(1).click();
+    assert.equal(
+        await page.locator(".poph-assistant__field").inputValue(),
+        copy.replyPrompt,
+        `${locale}: reply chip fills an editable prompt`,
+    );
+    assert.equal(await page.evaluate(() => globalThis.__assistantPosts), 0, `${locale}: a chip must not auto-submit`);
+
+    await page.fill(".poph-assistant__field", copy.draft);
+    const historyButton = page.getByRole("button", { name: copy.history, exact: true });
+    const clockMarkup = await historyButton.innerHTML();
+    assert.ok(!clockMarkup.includes("M21 5v10"), `${locale}: chat state shows the clock`);
+    await historyButton.click();
+    const returnButton = page.getByRole("button", { name: copy.returnToChat, exact: true });
+    assert.ok(await returnButton.isVisible(), `${locale}: return-to-chat name`);
+    assert.ok((await returnButton.innerHTML()).includes("M21 5v10"), `${locale}: chat bubble icon`);
+    await returnButton.click();
+    assert.equal(
+        await page.locator(".poph-assistant__field").inputValue(),
+        copy.draft,
+        `${locale}: draft survives the history toggle`,
+    );
+    assert.ok(
+        await page.locator(".poph-assistant__history-item--active").count().then((count) => count === 0),
+        `${locale}: history is closed again`,
+    );
+
+    await page.fill(".poph-assistant__field", "linha um");
+    await page.keyboard.press("Shift+Enter");
+    assert.ok(
+        (await page.locator(".poph-assistant__field").inputValue()).includes("\n"),
+        `${locale}: Shift+Enter inserts a newline`,
+    );
+    assert.equal(await page.evaluate(() => globalThis.__assistantPosts), 0, `${locale}: Shift+Enter does not submit`);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => {
+        const button = Array.from(document.querySelectorAll("button")).find((node) =>
+            node.textContent?.trim() === "Parar" || node.textContent?.trim() === "Stop",
+        );
+        return button !== undefined;
+    });
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => globalThis.__assistantPosts), 1, `${locale}: Enter submits once, even pressed twice`);
+
+    results.push({
+        locale,
+        theme: "light",
+        chips,
+        historyName: copy.history,
+        returnName: copy.returnToChat,
+        draftPreserved: true,
+        enterSubmittedOnce: true,
+    });
+    await context.close();
+}
+
+const narrow = await browser.newContext({ viewport: { width: 390, height: 844 } });
+const narrowPage = await narrow.newPage();
+await narrowPage.goto(`${BASE}?locale=pt-BR&theme=dark`, { waitUntil: "networkidle" });
+await narrowPage.waitForFunction(() => {
+    const chip = document.querySelector(".poph-assistant__chip");
+    return chip !== null && !chip.disabled;
+});
+const geometry = await narrowPage.locator(".visual-panel").evaluate((node) => {
+    const style = getComputedStyle(node);
+    return { position: style.position, width: node.getBoundingClientRect().width };
+});
+assert.equal(geometry.position, "fixed", "narrow: the panel is an overlay");
+assert.equal(Math.round(geometry.width), 390, "narrow: the panel covers the viewport");
+results.push({ narrowOverlay: geometry });
+await narrow.close();
+
+await browser.close();
+console.log(JSON.stringify(results, null, 2));
