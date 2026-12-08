@@ -180,8 +180,32 @@ describe("inbox states", () => {
         expect(screen.getByText(/store · HTTP 500 · the store failed/)).toBeInTheDocument();
     });
 
+    it("does not render the list skeleton before 300 ms, so quick loads never flash it", () => {
+        vi.useFakeTimers();
+        try {
+            const { container, unmount } = render(<InboxListSkeleton />);
+            expect(container.querySelector(".poph-inbox-skeleton")).toBeNull();
+            act(() => {
+                vi.advanceTimersByTime(299);
+            });
+            expect(container.querySelector(".poph-inbox-skeleton")).toBeNull();
+            act(() => {
+                vi.advanceTimersByTime(1);
+            });
+            expect(container.querySelector(".poph-inbox-skeleton")).not.toBeNull();
+            unmount();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it("matches the geometry of the conversation card in the list skeleton", () => {
+        vi.useFakeTimers();
         const { container } = render(<InboxListSkeleton />);
+        act(() => {
+            vi.advanceTimersByTime(300);
+        });
+        vi.useRealTimers();
         const row = container.querySelector(".poph-inbox-skeleton__row");
         expect(row).not.toBeNull();
         const lines = row?.querySelectorAll(".sofa-skeleton__line") ?? [];
