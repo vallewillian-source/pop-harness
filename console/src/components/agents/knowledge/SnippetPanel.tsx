@@ -1,6 +1,5 @@
 import {
     IconFolder,
-    IconPencil,
     IconPlus,
     IconSearch,
     IconTrash,
@@ -146,7 +145,19 @@ export function SnippetPanel({
                     <article key={item.id} className="poph-knw__snippet">
                         <div className="poph-knw__snippet-top">
                             <div className="poph-knw__snippet-heading">
-                                <h3 className="poph-knw__snippet-title">{item.title}</h3>
+                                <h3 className="poph-knw__snippet-title">
+                                    {/* Covers the whole card (see ::after): a click anywhere edits. */}
+                                    <button
+                                        type="button"
+                                        className="poph-knw__snippet-open"
+                                        aria-label={t("agentKnowledgeTab.editSnippetLabel", {
+                                            title: item.title,
+                                        })}
+                                        onClick={() => onEdit(item)}
+                                    >
+                                        {item.title}
+                                    </button>
+                                </h3>
                                 {item.tags.map((tag) => (
                                     <SofaTag key={tag} tier="default">
                                         {tag}
@@ -154,15 +165,6 @@ export function SnippetPanel({
                                 ))}
                             </div>
                             <div className="poph-knw__snippet-actions">
-                                <SofaIconButton
-                                    label={t("agentKnowledgeTab.editSnippetLabel", {
-                                        title: item.title,
-                                    })}
-                                    size={28}
-                                    onClick={() => onEdit(item)}
-                                >
-                                    <IconPencil size={15} aria-hidden="true" />
-                                </SofaIconButton>
                                 <SofaIconButton
                                     label={t("agentKnowledgeTab.deleteSnippetLabel", {
                                         title: item.title,
