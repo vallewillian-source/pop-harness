@@ -33,13 +33,23 @@ function agent(status: string) {
     };
 }
 
-function serve(agents: ReturnType<typeof agent>[]) {
+const WHATSAPP = {
+    id: "int_whatsapp",
+    kind: "whatsapp",
+    status: "active",
+    connection_state: "connected",
+    version: 1,
+    has_secret: true,
+    configuration: { phone: "+55 11 90000-0000" },
+};
+
+function serve(agents: ReturnType<typeof agent>[], integrations: unknown[] = []) {
     const server = new FakeServer();
     for (const item of agents) {
         server
             .respond("GET", `/admin/v1/orgs/${ORG}/agents/${item.id}/integrations`, {
                 status: 200,
-                body: { items: [], next_cursor: null },
+                body: { items: integrations, next_cursor: null },
             })
             .respond("GET", `/admin/v1/orgs/${ORG}/agents/${item.id}/test-chat`, {
                 status: 200,
@@ -170,5 +180,40 @@ describe("Channels screen empty state", () => {
         mount();
 
         expect(await screen.findByRole("region", { name: ptBRChannels.emptyConnectTitle })).toBeInTheDocument();
+    });
+
+    it("shows only the title in the header, with a single connect action in the body", async () => {
+        serve([agent("active")]);
+        mount();
+
+        await screen.findByRole("region", { name: "Connect your first channel" });
+        expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+        expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Channels");
+        expect(screen.queryByText("Where your service comes in and goes out")).toBeNull();
+        expect(screen.queryByText(/^Service ·/)).toBeNull();
+        expect(screen.getAllByRole("button", { name: "Connect channel" })).toHaveLength(1);
+    });
+
+    it("keeps the connect menu in the header once a channel exists, with Element inside it", async () => {
+        serve([agent("active")], [WHATSAPP]);
+        mount();
+
+        const connect = await screen.findByRole("button", { name: /Connect channel/ });
+        expect(screen.queryByRole("region", { name: "Connect your first channel" })).toBeNull();
+        fireEvent.click(connect);
+        expect(await screen.findByRole("menuitem", { name: /Element/ })).toBeInTheDocument();
+        expect(screen.getByRole("menuitem", { name: /WhatsApp/ })).toBeInTheDocument();
+    });
+
+    it("hides the header connect menu from someone who cannot write", async () => {
+        access.canWrite = false;
+        serve([agent("active")], [WHATSAPP]);
+        mount();
+
+        await screen.findByRole("heading", { level: 1, name: "Channels" });
+        await waitFor(() => {
+            expect(screen.getByText("+55 11 90000-0000")).toBeInTheDocument();
+        });
+        expect(screen.queryByRole("button", { name: /Connect channel/ })).toBeNull();
     });
 });

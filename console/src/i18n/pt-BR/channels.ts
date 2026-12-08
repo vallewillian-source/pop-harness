@@ -1,7 +1,6 @@
 export const channels = {
     pageTitle: "Canais",
     pageDescription: "Por onde o seu atendimento entra e sai",
-    eyebrow: "Atendimento · {org}",
     connect: "Conectar WhatsApp",
     connectChannel: "Conectar canal",
     connectWhatsapp: "WhatsApp",
@@ -122,8 +121,6 @@ export const channels = {
     emptyOptionWhatsappBody: "Conecte lendo o QR code com o seu celular.",
     emptyOptionSiteName: "Site (Chat web)",
     emptyOptionSiteBody: "Chat no seu site. Aparece aqui quando for ativado para a sua empresa.",
-    emptyOptionElementName: "Element",
-    emptyOptionElementBody: "Para sua equipe acompanhar as conversas ao vivo.",
     emptyStepsTitle: "Como funciona",
     emptyStepChooseTitle: "Escolha quem atende",
     emptyStepChooseBody: "Defina qual assistente responde.",

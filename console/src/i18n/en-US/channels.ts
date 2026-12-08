@@ -3,7 +3,6 @@ import { channels as ptBR_channels } from "../pt-BR/channels";
 export const channels: Record<keyof typeof ptBR_channels, string> = {
     pageTitle: "Channels",
     pageDescription: "Where your service comes in and goes out",
-    eyebrow: "Service · {org}",
     connect: "Connect WhatsApp",
     connectChannel: "Connect channel",
     connectWhatsapp: "WhatsApp",
@@ -122,8 +121,6 @@ export const channels: Record<keyof typeof ptBR_channels, string> = {
     emptyOptionWhatsappBody: "Connect by scanning the QR code with your phone.",
     emptyOptionSiteName: "Site (Web chat)",
     emptyOptionSiteBody: "Chat on your site. It shows up here once it is turned on for your company.",
-    emptyOptionElementName: "Element",
-    emptyOptionElementBody: "For your team to follow conversations live.",
     emptyStepsTitle: "How it works",
     emptyStepChooseTitle: "Choose who answers",
     emptyStepChooseBody: "Pick which assistant replies.",

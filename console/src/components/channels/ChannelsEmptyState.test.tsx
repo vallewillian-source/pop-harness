@@ -8,7 +8,6 @@ function handlers() {
     return {
         onConnect: vi.fn(),
         onCreateAssistant: vi.fn(),
-        onElement: vi.fn(),
     };
 }
 
@@ -39,7 +38,7 @@ describe("channels empty state", () => {
         expect(calls.onCreateAssistant).not.toHaveBeenCalled();
     });
 
-    it("lists the real channel types and links only the ones the Console can start", () => {
+    it("lists the customer channel types and links only the one the Console can start", () => {
         const calls = mount();
 
         const list = screen.getByRole("list", { name: "Pick where to start" });
@@ -47,18 +46,14 @@ describe("channels empty state", () => {
             within(list)
                 .getAllByRole("listitem")
                 .map((item) => item.querySelector(".poph-list-empty__option-name")?.textContent),
-        ).toEqual(["WhatsApp", "Site (Web chat)", "Element"]);
+        ).toEqual(["WhatsApp", "Site (Web chat)"]);
 
         const buttons = within(list).getAllByRole("button");
-        expect(buttons.map((button) => button.textContent)).toEqual([
-            expect.stringContaining("WhatsApp"),
-            expect.stringContaining("Element"),
-        ]);
+        expect(buttons).toHaveLength(1);
+        expect(within(list).queryByText("Element")).toBeNull();
 
         fireEvent.click(within(list).getByRole("button", { name: /WhatsApp/ }));
         expect(calls.onConnect).toHaveBeenCalledTimes(1);
-        fireEvent.click(within(list).getByRole("button", { name: /Element/ }));
-        expect(calls.onElement).toHaveBeenCalledTimes(1);
     });
 
     it("explains the three real steps of the connection flow", () => {
@@ -80,7 +75,7 @@ describe("channels empty state", () => {
         expect(screen.queryByRole("button", { name: "Connect channel" })).toBeNull();
 
         const preview = screen.getByRole("list", { name: "Channels you will be able to connect" });
-        expect(within(preview).getAllByRole("listitem")).toHaveLength(3);
+        expect(within(preview).getAllByRole("listitem")).toHaveLength(2);
         expect(within(preview).queryByRole("button")).toBeNull();
 
         fireEvent.click(screen.getByRole("button", { name: "Create assistant" }));

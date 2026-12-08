@@ -1,4 +1,4 @@
-import { IconLink, IconPhone } from "@sofacoding/sofa-ui";
+import { IconPhone } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 import {
     ListEmptyState,
@@ -12,7 +12,6 @@ export type ChannelsEmptyStateProps = {
     canWrite: boolean;
     onConnect: () => void;
     onCreateAssistant: () => void;
-    onElement: () => void;
 };
 
 export function ChannelsEmptyState({
@@ -20,7 +19,6 @@ export function ChannelsEmptyState({
     canWrite,
     onConnect,
     onCreateAssistant,
-    onElement,
 }: ChannelsEmptyStateProps) {
     const { translate: t } = useI18n();
     const interactive = hasAssistant && canWrite;
@@ -38,13 +36,6 @@ export function ChannelsEmptyState({
             icon: <IconChat size={20} strokeWidth={1.5} />,
             name: t("channels.emptyOptionSiteName"),
             description: t("channels.emptyOptionSiteBody"),
-        },
-        {
-            id: "element",
-            icon: <IconLink size={20} strokeWidth={1.5} />,
-            name: t("channels.emptyOptionElementName"),
-            description: t("channels.emptyOptionElementBody"),
-            onSelect: interactive ? onElement : undefined,
         },
     ];
 

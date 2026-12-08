@@ -44,7 +44,6 @@ export function ChannelsScreen() {
     const matrix = useMatrixOverview(orgId);
     const { home } = channels;
     const data = home.data;
-    const orgName = data?.org.name ?? "";
 
     const [whatsappDrawer, setWhatsappDrawer] = useState<WhatsappConnection | null>(null);
     const [siteDrawer, setSiteDrawer] = useState<SiteConnection>(null);
@@ -151,6 +150,8 @@ export function ChannelsScreen() {
     const empty =
         channels.integrations.length === 0 && matrix.state !== null && !matrix.state.enabled;
 
+    const awaitingMatrix = channels.integrations.length === 0 && matrix.state === null && matrix.loading;
+
     const channelStatus = channels.integrations.map(
         ({ integration, agent }) =>
             `${agent.name} · ${integration.kind} · ${integration.connection_state}`,
@@ -205,9 +206,9 @@ export function ChannelsScreen() {
     return (
         <div className="poph-ch">
             <ChannelsHeader
-                orgName={orgName}
                 total={total}
                 advanced={advanced}
+                canConnect={canWrite && !empty && !awaitingMatrix}
                 onConnectWhatsapp={openConnect}
                 onOpenSite={openSiteConnect}
                 onOpenElement={openElement}
@@ -238,7 +239,6 @@ export function ChannelsScreen() {
                     canWrite={canWrite}
                     onConnect={openConnect}
                     onCreateAssistant={() => navigate(`${base}/agents/new`)}
-                    onElement={openElement}
                 />
             ) : advanced ? (
                 <AdvancedChannels
