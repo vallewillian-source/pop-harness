@@ -31,7 +31,6 @@ describe("locale store", () => {
 
         expect(getLocale()).toBe("en-US");
         expect(document.documentElement.lang).toBe("en-US");
-        expect(document.title).toBe("POP Harness — Console");
         expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
     });
 
