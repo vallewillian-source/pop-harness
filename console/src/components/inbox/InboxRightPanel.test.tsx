@@ -111,8 +111,6 @@ function renderPanel(
     wrapper?: typeof ConsoleModeProvider,
 ) {
     const handlers = {
-        onTakeover: vi.fn(),
-        onHandback: vi.fn(),
         onClose: vi.fn(),
         onReopen: vi.fn(),
         onAssign: vi.fn(),
@@ -154,11 +152,14 @@ describe("inbox right panel", () => {
         install();
         renderPanel();
 
-        expect(screen.getByText("CONTROL & TRANSFER")).toBeInTheDocument();
+        expect(screen.getByText("HANDLING")).toBeInTheDocument();
         expect(screen.getByText("CONTACT & CHANNEL")).toBeInTheDocument();
         expect(screen.getByText("CONTEXT & ATTACHMENTS")).toBeInTheDocument();
-        expect(screen.getByText("AI ASSISTANT · Bia")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Take over" })).toBeInTheDocument();
+        expect(screen.getByText("Bia")).toBeInTheDocument();
+        expect(screen.getByText("AI replying on its own")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Transfer" })).toBeInTheDocument();
+        // Take over and hand back live in the strip above the conversation, not here.
+        expect(screen.queryByRole("button", { name: /Take over|Hand back/ })).toBeNull();
         expect(screen.getByRole("button", { name: "End conversation" })).toBeInTheDocument();
         expect(screen.queryByText("TECHNICAL DATA & DELIVERY")).toBeNull();
         expect(screen.queryByText(/SLA|JEV|Favorite|Favourite/i)).toBeNull();
@@ -214,10 +215,10 @@ describe("inbox right panel", () => {
 
         await user.click(screen.getByRole("tab", { name: "POP Bot" }));
         expect(await screen.findByText("Start a conversation")).toBeInTheDocument();
-        expect(screen.queryByText("CONTROL & TRANSFER")).toBeNull();
+        expect(screen.queryByText("HANDLING")).toBeNull();
 
         await user.click(screen.getByRole("tab", { name: "Details" }));
-        expect(screen.getByText("CONTROL & TRANSFER")).toBeInTheDocument();
+        expect(screen.getByText("HANDLING")).toBeInTheDocument();
     });
 
     it("shows the closed owner and reopens", async () => {
@@ -228,23 +229,26 @@ describe("inbox right panel", () => {
             owner: "closed",
         });
 
-        expect(screen.getByText("CLOSED")).toBeInTheDocument();
+        expect(screen.getByText("Closed")).toBeInTheDocument();
+        expect(screen.queryByLabelText("Department")).toBeNull();
         await user.click(screen.getByRole("button", { name: "Reopen conversation" }));
         expect(handlers.onReopen).toHaveBeenCalledTimes(1);
         expect(screen.queryByRole("button", { name: "End conversation" })).toBeNull();
     });
 
-    it("calls the handback confirmation when a human owns the conversation", async () => {
-        const user = userEvent.setup();
+    it("shows you as the owner and keeps You selected for a user: prefixed assignee", async () => {
         install();
-        const { handlers } = renderPanel({
-            conversation: conversation({ status: "transferred", assignee_id: "actor_1" }),
+        renderPanel({
+            conversation: conversation({ status: "transferred", assignee_id: "user:actor_1" }),
             owner: "human",
         });
 
-        expect(screen.getByText("HUMAN · YOU")).toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "Hand back to AI" }));
-        expect(handlers.onHandback).toHaveBeenCalledTimes(1);
+        expect(screen.getByText("You", { selector: ".poph-inbox-panel__owner-value" })).toBeInTheDocument();
+        expect(screen.getByText("Handling now · AI paused")).toBeInTheDocument();
+        await screen.findByRole("option", { name: "user_2" });
+        const responsible = screen.getByLabelText("Responsible") as HTMLSelectElement;
+        expect(responsible.selectedOptions[0]?.textContent).toBe("You");
+        expect(screen.queryByRole("option", { name: "user:actor_1" })).toBeNull();
     });
 
     it("renders attachments with a download link", () => {

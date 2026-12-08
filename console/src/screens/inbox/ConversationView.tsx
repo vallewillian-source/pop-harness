@@ -493,14 +493,7 @@ export function ConversationView() {
                     busy={busy !== null && busy !== "read"}
                     lastEventId={feed.lastEventId}
                     lastOutboxState={lastOutboxState}
-                    onTakeover={() =>
-                        void runAction(
-                            "takeover",
-                            () => takeoverConversation(orgId, conversationId),
-                            false,
-                        )
-                    }
-                    onHandback={() => setDialog("handback")}
+                    actorName={actorName}
                     onClose={() => setDialog("close")}
                     onReopen={() =>
                         void runAction(

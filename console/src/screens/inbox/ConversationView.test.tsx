@@ -459,10 +459,10 @@ describe("conversation view", () => {
 
         expect(await screen.findByText("Start a conversation")).toBeInTheDocument();
         expect(screen.getByRole("heading", { level: 1, name: "Ana Paula" })).toBeInTheDocument();
-        expect(screen.queryByText("CONTROL & TRANSFER")).toBeNull();
+        expect(screen.queryByText("HANDLING")).toBeNull();
 
         await user.click(screen.getByRole("tab", { name: "Details" }));
-        expect(screen.getByText("CONTROL & TRANSFER")).toBeInTheDocument();
+        expect(screen.getByText("HANDLING")).toBeInTheDocument();
     });
 
     it("shows the assistant reply in streaming while the turn runs", async () => {

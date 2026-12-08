@@ -289,7 +289,7 @@ describe("Inbox workspace", () => {
             const panel = screen.getByRole("complementary", {
                 name: "Conversation details",
             });
-            expect(within(panel).getByText("CONTROL & TRANSFER")).toBeInTheDocument();
+            expect(within(panel).getByText("HANDLING")).toBeInTheDocument();
             expect(within(panel).getByText("CONTACT & CHANNEL")).toBeInTheDocument();
             expect(within(panel).getByText("CONTEXT & ATTACHMENTS")).toBeInTheDocument();
             expect(within(panel).getByLabelText("Department")).toBeInTheDocument();
