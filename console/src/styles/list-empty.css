@@ -142,7 +142,7 @@
     margin-top: var(--pop-spacing-xl);
 }
 
-.poph-list-empty__actions .sofa-button {
+.poph-list-empty__actions .sofa-button:not(.poph-button-mini) {
     min-height: var(--poph-list-empty-target);
     max-width: 100%;
     white-space: normal;

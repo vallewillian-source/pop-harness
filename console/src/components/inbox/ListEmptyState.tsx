@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { IconChevronRight, SofaButton } from "@sofacoding/sofa-ui";
+import { MiniButton } from "../../ui/MiniButton";
 import { InfoPopover } from "./InfoPopover";
 import "../../styles/list-empty.css";
 
@@ -136,6 +137,28 @@ function ListEmptySteps({
     );
 }
 
+function ActionButton({
+    mini,
+    variant,
+    onClick,
+    children,
+}: {
+    mini: boolean;
+    variant: "primary" | "secondary" | "subtle";
+    onClick: () => void;
+    children: ReactNode;
+}) {
+    return mini ? (
+        <MiniButton variant={variant} onClick={onClick}>
+            {children}
+        </MiniButton>
+    ) : (
+        <SofaButton variant={variant} size="md" onClick={onClick}>
+            {children}
+        </SofaButton>
+    );
+}
+
 export function ListEmptyState({
     tone,
     icon,
@@ -154,6 +177,7 @@ export function ListEmptyState({
 }: ListEmptyStateProps) {
     const titleId = useId();
     const prominent = tone !== "result";
+    const mini = tone !== "page";
     const hasActions = action !== undefined || secondaryAction !== undefined;
     const hasHints = hints !== undefined && hints.length > 0 && hintsLabel !== undefined;
     const hasOptions =
@@ -184,22 +208,22 @@ export function ListEmptyState({
                 {hasActions && (
                     <div className="poph-list-empty__actions">
                         {action !== undefined && (
-                            <SofaButton
+                            <ActionButton
+                                mini={mini}
                                 variant={prominent ? "primary" : "secondary"}
-                                size="md"
                                 onClick={action.onClick}
                             >
                                 {action.label}
-                            </SofaButton>
+                            </ActionButton>
                         )}
                         {secondaryAction !== undefined && (
-                            <SofaButton
+                            <ActionButton
+                                mini={mini}
                                 variant="subtle"
-                                size="md"
                                 onClick={secondaryAction.onClick}
                             >
                                 {secondaryAction.label}
-                            </SofaButton>
+                            </ActionButton>
                         )}
                     </div>
                 )}
