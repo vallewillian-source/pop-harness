@@ -7,7 +7,6 @@ import { SessionProvider } from "../../session/Session";
 import { ThemeProvider } from "../../ui/theme";
 import { FakeServer } from "../../testing/server";
 import { AccountSignup } from "./AccountSignup";
-import { SIGNUP_PLAN } from "./authForm";
 
 const ORGS = [{ id: "org_nova", name: "Teste Auth", slug: "teste-auth", status: "active" }];
 
@@ -93,9 +92,16 @@ describe("AccountSignup", () => {
             email: "ana@example.com",
             password: "uma senha longa",
             accept_terms: true,
-            plan_key: SIGNUP_PLAN,
         });
         expect(signup?.credentials).toBe("include");
+        // Plan and trial are not part of the signup: billing decides them later.
+        expect(Object.keys(signup?.body as object)).toEqual([
+            "organization_name",
+            "display_name",
+            "email",
+            "password",
+            "accept_terms",
+        ]);
 
         const recorded = JSON.parse(window.sessionStorage.getItem("poph-console.sessao") ?? "{}");
         expect(recorded.kind).toBe("human");

@@ -130,7 +130,6 @@ export type SignupPayload = {
     email: string;
     password: string;
     accept_terms: boolean;
-    plan_key?: string;
 };
 
 export async function signupWithPassword(payload: SignupPayload): Promise<HumanAuth> {

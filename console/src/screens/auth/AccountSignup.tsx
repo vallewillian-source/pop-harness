@@ -17,7 +17,6 @@ import {
 import {
     PLANS_URL,
     SIGNUP_ORDER,
-    SIGNUP_PLAN,
     firstInvalid,
     signupFailure,
     validateSignup,
@@ -89,7 +88,6 @@ export function AccountSignup() {
                 email: values.email.trim(),
                 password: values.password,
                 accept_terms: values.terms,
-                plan_key: SIGNUP_PLAN,
             });
             navigate(resolveDefaultOrgPath(session.orgs), { replace: true });
         } catch (error) {

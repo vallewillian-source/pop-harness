@@ -5,7 +5,6 @@ import { errorField } from "../../session/human";
 export const TERMS_URL = "https://popatende.com.br/terms/";
 export const PRIVACY_URL = "https://popatende.com.br/privacy/";
 export const PLANS_URL = "https://popatende.com.br/#pop-planos";
-export const SIGNUP_PLAN = "starter";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD = 8;
