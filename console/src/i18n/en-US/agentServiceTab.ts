@@ -3,7 +3,7 @@ export const agentServiceTab = {
     subtitle: "Where the assistant talks to customers. You can connect more than one.",
     channelWhatsapp: "WhatsApp",
     channelSite: "Site (web chat)",
-    channelElement: "Element",
+    channelElement: "Matrix",
     connected: "Connected",
     connectedWith: "Connected · {identifier}",
     disconnected: "Not connected",

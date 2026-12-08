@@ -201,7 +201,7 @@ describe("Channels screen empty state", () => {
         const connect = await screen.findByRole("button", { name: /Connect channel/ });
         expect(screen.queryByRole("region", { name: "Connect your first channel" })).toBeNull();
         fireEvent.click(connect);
-        expect(await screen.findByRole("menuitem", { name: /Element/ })).toBeInTheDocument();
+        expect(await screen.findByRole("menuitem", { name: /Matrix/ })).toBeInTheDocument();
         expect(screen.getByRole("menuitem", { name: /WhatsApp/ })).toBeInTheDocument();
     });
 

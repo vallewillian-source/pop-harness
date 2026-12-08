@@ -15,7 +15,7 @@ export const assistantsScreen = {
     filterChannelAll: "Todos",
     filterChannelWhatsapp: "WhatsApp",
     filterChannelSite: "Site",
-    filterChannelElement: "Element",
+    filterChannelElement: "Matrix",
     filterActiveOnly: "Somente ativos",
     tableLabel: "Lista de assistentes",
     columnAgent: "Assistente",

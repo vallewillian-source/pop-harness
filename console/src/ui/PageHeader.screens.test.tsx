@@ -179,7 +179,7 @@ describe("screen headers", () => {
         );
 
         expect(screen.getByText("2 channels")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Element details" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Matrix details" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Connect channel" })).toBeInTheDocument();
     });
 });

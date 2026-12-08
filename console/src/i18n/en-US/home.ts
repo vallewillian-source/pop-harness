@@ -82,7 +82,7 @@ export const home = {
     assistantLastTested: "Tested {when}",
     channelWhatsapp: "WhatsApp",
     channelSite: "Site",
-    channelElement: "Element",
+    channelElement: "Matrix",
     channelUnknown: "Channel",
     activityTitle: "Recent activity",
     activityTestTitle: "Test on {date}",

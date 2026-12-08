@@ -92,7 +92,7 @@ export const team = {
     usageDefault: "Default destination for new conversations reaching the assistant.",
     usageHandoff: "Destination when the assistant hands off to a person.",
     usageNotUser:
-        "It is not a login or permission: your team answers in WhatsApp or Element.",
+        "It is not a login or permission: your team answers in WhatsApp or Matrix.",
     activeLabel: "Department active in service",
     activeHint:
         "Inactive stops receiving new conversations and handoffs; the record stays.",

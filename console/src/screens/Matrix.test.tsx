@@ -165,7 +165,7 @@ describe("screen texts", () => {
         expect(valueFailures(0)).toBe("0 pending");
         expect(valueFailures(1)).toBe("1 pending");
         expect(textOrigin("auto")).toBe("Automatic (module)");
-        expect(textOrigin("linked")).toBe("Linked (Element)");
+        expect(textOrigin("linked")).toBe("Linked (Matrix)");
     });
 
     it("409 and 400 errors show the API instruction; the rest goes through the common translation", () => {
@@ -240,7 +240,7 @@ describe("module in this organization", () => {
         build();
 
         expect(
-            await screen.findByText(/sending to Element is piling up in the queue/),
+            await screen.findByText(/sending to Matrix is piling up in the queue/),
         ).toBeInTheDocument();
         expect(screen.getByText(/keep working normally, with no message loss/)).toBeInTheDocument();
         const before = server.callsFor("GET", PATH).filter((c) => !c.url.includes("/spaces")).length;
@@ -555,12 +555,12 @@ describe("spaces by department", () => {
         const dialog = await dialogOpened();
         await waitForModalFocus();
         expect(server.callsFor("DELETE", `${PATH}/spaces/dep_2`)).toHaveLength(0);
-        expect(within(dialog).getByText(/Nothing is deleted in Element/)).toBeInTheDocument();
+        expect(within(dialog).getByText(/Nothing is deleted in Matrix/)).toBeInTheDocument();
 
         await userEvent.click(within(dialog).getByRole("button", { name: "Disconnect space" }));
 
         await waitFor(() => expect(server.callsFor("DELETE", `${PATH}/spaces/dep_2`)).toHaveLength(1));
-        expect(await screen.findByText("Space disconnected. Nothing was deleted in Element.")).toBeInTheDocument();
+        expect(await screen.findByText("Space disconnected. Nothing was deleted in Matrix.")).toBeInTheDocument();
     });
 
     it("an archived department space appears marked, with no create button", async () => {
@@ -588,7 +588,7 @@ describe("Matrix labels", () => {
         expect(valueLag(1)).toBe("1 msg behind");
         expect(valueLag(142)).toBe("142 msgs behind");
         expect(valueFailures(2)).toBe("2 pending");
-        expect(textOrigin("linked")).toBe("Linked (Element)");
+        expect(textOrigin("linked")).toBe("Linked (Matrix)");
         expect(conflictMessage()).toBe("The state changed between reading and saving, try again.");
         expect(messageSpace(new ApiError(404, "x", "cru"), "the department")).toBe(
             "Could not find the department.",
@@ -658,7 +658,7 @@ describe("Matrix labels", () => {
 
         expect(
             await screen.findByText(
-                "Module disabled. Nothing was deleted: the rooms and spaces stay in Element.",
+                "Module disabled. Nothing was deleted: the rooms and spaces stay in Matrix.",
             ),
         ).toBeInTheDocument();
     });
@@ -669,7 +669,7 @@ describe("Matrix labels", () => {
         build();
 
         expect(
-            await screen.findByText(/sending to Element is piling up in the queue/),
+            await screen.findByText(/sending to Matrix is piling up in the queue/),
         ).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Try reconnecting" })).toBeInTheDocument();
     });

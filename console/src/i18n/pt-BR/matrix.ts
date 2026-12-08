@@ -1,7 +1,7 @@
 export const matrix = {
-    pageTitle: "Matrix (Element)",
+    pageTitle: "Matrix",
     pageDescription:
-        "How the mirror of the conversations in Element stands in this organization: whether the module is on, how much is left to mirror and the spaces of each department.",
+        "How the mirror of the conversations in Matrix stands in this organization: whether the module is on, how much is left to mirror and the spaces of each department.",
     refreshing: "Atualizando…",
     refresh: "Atualizar",
     saving: "Gravando…",
@@ -12,14 +12,14 @@ export const matrix = {
     lastUpdateFailed: "A última atualização falhou: {message} Mostrando o último resultado.",
     disabledTitle: "Módulo Matrix desativado para esta organização",
     disabledText:
-        "O espelhamento de conversas no Element está suspenso. Ao ligar o módulo, só o que chegar daí em diante é espelhado: o histórico anterior não é trazido (corte sem backfill).",
-    synapseTitle: "Falha de comunicação com o Synapse: o envio para o Element está acumulando fila",
+        "O espelhamento de conversas no Matrix está suspenso. Ao ligar o módulo, só o que chegar daí em diante é espelhado: o histórico anterior não é trazido (corte sem backfill).",
+    synapseTitle: "Falha de comunicação com o Synapse: o envio para o Matrix está acumulando fila",
     reconnect: "Tentar reconectar",
     synapseText:
         "O WhatsApp e o motor de IA continuam operando normalmente, sem perda de mensagens. O espelhamento será retomado automaticamente assim que o Synapse responder.",
     moduleEnabledNotice: "Módulo ligado. Só o que chegar daqui em diante é espelhado.",
     moduleDisabledNotice:
-        "Módulo desligado. Nada foi apagado: as salas e os espaços continuam no Element.",
+        "Módulo desligado. Nada foi apagado: as salas e os espaços continuam no Matrix.",
     indicatorModule: "Módulo na org",
     indicatorSynapse: "Servidor de chat (Synapse)",
     indicatorBacklog: "Atraso do cursor",
@@ -45,7 +45,7 @@ export const matrix = {
     noRecentFailure: "Nenhuma falha recente",
     sectionSpaces: "Espaços por departamento",
     spacesHelpBefore:
-        "Salas de atendimento são organizadas no espaço Matrix do respectivo departamento da conversa. Para usar um espaço que já existe no Element, use “Ligar existente” e informe o id (começa com ",
+        "Salas de atendimento são organizadas no espaço Matrix do respectivo departamento da conversa. Para usar um espaço que já existe no Matrix, use “Ligar existente” e informe o id (começa com ",
     spacesHelpBetween: ") ou o endereço (começa com ",
     spacesHelpAfter: ").",
     loadingSpacesLabel: "Carregando espaços por departamento",
@@ -58,12 +58,12 @@ export const matrix = {
     columnActions: "Ações",
     noActiveDepartment: "Nenhum departamento ativo",
     noActiveDepartmentText:
-        "Crie departamentos em Estrutura para que cada um tenha o seu espaço no Element.",
+        "Crie departamentos em Estrutura para que cada um tenha o seu espaço no Matrix.",
     spacesTableLabel: "Espaços por departamento",
     noSpaceLinked: "Nenhum espaço vinculado",
     noSpaceLinkHint: "Salas criadas sem agrupamento de espaço",
     originAuto: "Automático (módulo)",
-    originLinked: "Vinculado (Element)",
+    originLinked: "Vinculado (Matrix)",
     originNotConfigured: "Não configurado",
     statusActive: "Ativo",
     statusArchivedDepartment: "Departamento arquivado",
@@ -76,13 +76,13 @@ export const matrix = {
     linkExistingAria: "Ligar espaço existente ao departamento {name}",
     spaceCreated: "Espaço do departamento criado.",
     spaceLinked: "Espaço existente ligado ao departamento.",
-    spaceDisconnected: "Espaço desligado. Nada foi apagado no Element.",
+    spaceDisconnected: "Espaço desligado. Nada foi apagado no Matrix.",
     operationRuleTitle: "Regra de operação",
     operationRuleText:
         "A ação de desligar um espaço remove apenas o vínculo do departamento no Harness. A sala e o histórico permanecem intactos no Synapse.",
     linkModalTitle: "Ligar departamento a espaço existente",
     linkModalDescription:
-        "Vincule um espaço já existente no Element para organizar as salas deste departamento.",
+        "Vincule um espaço já existente no Matrix para organizar as salas deste departamento.",
     linkModalClose: "Fechar ligação de espaço existente",
     cancel: "Cancelar",
     linkSpaceAction: "Ligar espaço",
@@ -93,12 +93,12 @@ export const matrix = {
     spaceFieldPlaceholder: "#alias:servidor ou !id:servidor",
     confirmDisableTitle: "Desligar o módulo Matrix nesta organização?",
     confirmDisableText:
-        "O espelho para: o que chegar depois não aparece no Element até você religar. Nada é apagado: salas, espaços e conversas continuam como estão. Ao religar, só o que chegar daí em diante é espelhado.",
+        "O espelho para: o que chegar depois não aparece no Matrix até você religar. Nada é apagado: salas, espaços e conversas continuam como estão. Ao religar, só o que chegar daí em diante é espelhado.",
     confirmDisableClose: "Fechar confirmação de desligar o módulo",
     confirmDisconnectTitle: "Desligar o espaço de {department}?",
     confirmDisconnectTitleFallback: "Desligar espaço?",
     confirmDisconnectText:
-        "Nada é apagado no Element: o espaço e as salas continuam como estão, e nenhuma conversa é apagada. O módulo só deixa de usar esse espaço; na próxima alteração de conversa desse departamento ele volta a usá-lo.",
+        "Nada é apagado no Matrix: o espaço e as salas continuam como estão, e nenhuma conversa é apagada. O módulo só deixa de usar esse espaço; na próxima alteração de conversa desse departamento ele volta a usá-lo.",
     confirmDisconnectAction: "Desligar espaço",
     confirmDisconnectClose: "Fechar confirmação de desligar o espaço",
     departmentUnnamed: "departamento sem nome",

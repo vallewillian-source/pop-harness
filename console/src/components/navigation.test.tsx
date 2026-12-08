@@ -114,7 +114,7 @@ describe("navigation list", () => {
             "Turn inspection",
             "Test chat",
             "WhatsApp and channels",
-            "Matrix (Element)",
+            "Matrix",
             "Plugins and extensions",
             "Instance health",
         ]);
@@ -417,7 +417,7 @@ describe("items with no screen yet show 'coming soon'", () => {
             "Model and Jev",
             "Test chat",
             "Instance health",
-            "Matrix (Element)",
+            "Matrix",
         ]) {
             const button = screen.getByRole("button", { name: new RegExp(label.replace(/[()]/g, "\\$&")) });
             expect(button).toBeDisabled();

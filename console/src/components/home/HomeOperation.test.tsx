@@ -157,7 +157,7 @@ describe("HomeOperation", () => {
         );
         expect(within(channels as HTMLElement).getByText("4 of 4 connected")).toBeVisible();
         expect(
-            within(channels as HTMLElement).getByText("Site · Element · WhatsApp · Channel"),
+            within(channels as HTMLElement).getByText("Site · Matrix · WhatsApp · Channel"),
         ).toBeVisible();
     });
 

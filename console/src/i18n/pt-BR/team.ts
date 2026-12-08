@@ -92,7 +92,7 @@ export const team = {
     usageDefault: "Destino padrão das conversas novas que chegam ao assistente.",
     usageHandoff: "Destino quando o assistente transfere para uma pessoa.",
     usageNotUser:
-        "Não é login nem permissão: quem atende é a equipe no WhatsApp ou no Element.",
+        "Não é login nem permissão: quem atende é a equipe no WhatsApp ou no Matrix.",
     activeLabel: "Setor ativo no atendimento",
     activeHint:
         "Inativo deixa de receber conversas novas e transferências; o cadastro continua.",

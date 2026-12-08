@@ -105,7 +105,7 @@ export const inbox: Record<keyof typeof ptBRInbox, string> = {
     feedReconnectNow: "Reconnect now",
     channelWhatsapp: "WhatsApp",
     channelSite: "Site",
-    channelMatrix: "Element",
+    channelMatrix: "Matrix",
     relativeNow: "now",
     relativeMinutes: "{count} min ago",
     relativeHours: "{count} h ago",
