@@ -2,6 +2,7 @@ import {
     createContext,
     useCallback,
     useContext,
+    useLayoutEffect,
     useMemo,
     useState,
     type ReactNode,
@@ -11,16 +12,20 @@ import { Outlet, useMatch } from "react-router-dom";
 import { SofaIconButton, type SofaIconProps } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 import { matches, useMediaQuery } from "../../components/inbox/responsive";
+import { useAssistantDockOptional } from "../../components/shell/assistantDock";
 import { InboxList } from "./InboxList";
 import "../../styles/inbox-workspace.css";
 
 export const INBOX_PANEL_STORAGE_KEY = "poph-console.inbox-panel";
 
 type InboxPanelState = "open" | "closed";
+export type InboxPanelTab = "details" | "assistant";
 
 type InboxPanelContextValue = {
     open: boolean;
     drawer: boolean;
+    tab: InboxPanelTab;
+    setTab: (tab: InboxPanelTab) => void;
     openPanel: () => void;
     closePanel: () => void;
     togglePanel: () => void;
@@ -122,6 +127,8 @@ export function InboxWorkspaceEmpty() {
 export function InboxWorkspace() {
     const { translate: t } = useI18n();
     const [panel, setPanel] = useState<InboxPanelState>(initialPanelState);
+    const [tab, setTab] = useState<InboxPanelTab>("details");
+    const dock = useAssistantDockOptional();
     const [panelTarget, setPanelTarget] = useState<HTMLDivElement | null>(null);
     const drawer = useMediaQuery("(max-width: 1200px)");
     const stacked = useMediaQuery("(max-width: 768px)");
@@ -139,15 +146,28 @@ export function InboxWorkspace() {
         persistPanel(next);
     }, []);
 
+    // Only one panel on the right: on a conversation the shell's POP Bot moves into the
+    // panel's POP Bot tab (on load, and whenever the rail opens it here).
+    const dockOpen = dock?.open ?? false;
+    const closeDock = dock?.close;
+    useLayoutEffect(() => {
+        if (!selected || !dockOpen || closeDock === undefined) return;
+        closeDock();
+        setTab("assistant");
+        apply("open");
+    }, [selected, dockOpen, closeDock, apply]);
+
     const context = useMemo<InboxPanelContextValue>(
         () => ({
             open: panelOpen,
             drawer,
+            tab,
+            setTab,
             openPanel: () => apply("open"),
             closePanel: () => apply("closed"),
             togglePanel: () => apply(panel === "open" ? "closed" : "open"),
         }),
-        [apply, drawer, panel, panelOpen],
+        [apply, drawer, panel, panelOpen, tab],
     );
 
     const panelRef = useCallback((node: HTMLDivElement | null) => {

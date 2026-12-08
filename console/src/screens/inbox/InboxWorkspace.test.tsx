@@ -11,6 +11,7 @@ import { ConversationView } from "./ConversationView";
 import { InternalChat } from "./InternalChat";
 import { InternalInboxProvider } from "../../components/inbox/internalInbox";
 import { FakeServer } from "../../testing/server";
+import { AssistantDockContext } from "../../components/shell/assistantDock";
 
 vi.mock("../../session/Session", () => ({
     useSession: () => ({
@@ -143,8 +144,8 @@ function install(): FakeServer {
         .install();
 }
 
-function build(path: string) {
-    return render(
+function build(path: string, dock?: { open: boolean; close: () => void }) {
+    const tree = (
         <MemoryRouter initialEntries={[path]}>
             <Routes>
                 <Route
@@ -161,7 +162,12 @@ function build(path: string) {
                     <Route path="internal/:conversationId" element={<InternalChat />} />
                 </Route>
             </Routes>
-        </MemoryRouter>,
+        </MemoryRouter>
+    );
+    return render(
+        dock === undefined ? tree : (
+            <AssistantDockContext.Provider value={dock}>{tree}</AssistantDockContext.Provider>
+        ),
     );
 }
 
@@ -237,6 +243,31 @@ describe("Inbox workspace", () => {
         expect(within(list).getByText("Ana Paula")).toBeInTheDocument();
         expect(within(panel).getByText("Details")).toBeInTheDocument();
         expect(within(centre).getByText("What does the check-up cost?")).toBeInTheDocument();
+    });
+
+    it("moves an open POP Bot into the panel's POP Bot tab when a conversation loads", async () => {
+        window.localStorage.setItem(INBOX_PANEL_STORAGE_KEY, "closed");
+        install();
+        const close = vi.fn();
+        build(`/orgs/${ORG}/inbox/${CONVERSATION}`, { open: true, close });
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        expect(close).toHaveBeenCalled();
+        expect(workspace()).toHaveAttribute("data-panel", "open");
+        const panel = screen.getByRole("complementary", { name: "Conversation details" });
+        expect(within(panel).getByRole("tab", { name: "POP Bot" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+    });
+
+    it("leaves the POP Bot alone on the inbox index, where there is no panel", async () => {
+        install();
+        const close = vi.fn();
+        build(`/orgs/${ORG}/inbox`, { open: true, close });
+
+        await screen.findByText("Select a conversation");
+        expect(close).not.toHaveBeenCalled();
     });
 
     it("persists the panel toggle across a reload", async () => {

@@ -15,7 +15,7 @@ import { attachmentPath, type ConversationAttachment } from "../../api/conversat
 import type { InboxConversation } from "../../api/inbox";
 import type { Department } from "../../api/structure";
 import { useI18n } from "../../i18n";
-import { useInboxPanelOptional } from "../../screens/inbox/InboxWorkspace";
+import { useInboxPanelOptional, type InboxPanelTab } from "../../screens/inbox/InboxWorkspace";
 import { AssistantPanel, type AssistantPanelProps } from "../assistant";
 import { ownerKind, sameActor } from "./inboxData";
 import {
@@ -30,7 +30,7 @@ import {
 import { useConsoleAdvanced } from "../shell/mode";
 import "../../styles/inbox-panel.css";
 
-type RightTab = "details" | "assistant";
+type RightTab = InboxPanelTab;
 type ConversationOwner = ReturnType<typeof conversationOwner>;
 
 function attachmentUrl(
@@ -90,7 +90,9 @@ export function InboxRightPanel({
 }: InboxRightPanelProps) {
     const { translate: t, formatDate, formatTime } = useI18n();
     const panel = useInboxPanelOptional();
-    const [tab, setTab] = useState<RightTab>("details");
+    const [localTab, setLocalTab] = useState<RightTab>("details");
+    const tab = panel?.tab ?? localTab;
+    const setTab = panel?.setTab ?? setLocalTab;
     const [members, setMembers] = useState<string[]>([]);
     const [copied, setCopied] = useState(false);
     const advanced = useConsoleAdvanced();

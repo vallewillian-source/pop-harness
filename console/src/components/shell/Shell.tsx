@@ -27,6 +27,7 @@ import { BrandMark } from "../../ui/BrandMark";
 import { useUiConfig } from "../../ui/UiConfigProvider";
 import { AffordanceProvider, AffordanceRegistry, PauseController } from "../../assistant";
 import { AssistantPanel, routeIdForPath, scopeForPath } from "../assistant/AssistantPanel";
+import { AssistantDockContext, type AssistantDock } from "./assistantDock";
 import "../../styles/app-shell.css";
 import "../../styles/app-topbar.css";
 
@@ -95,6 +96,11 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const [shortcuts, setShortcuts] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
     const [assistantOpen, setAssistantOpen] = useState(false);
+    const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+    const assistantDock = useMemo<AssistantDock>(
+        () => ({ open: assistantOpen, close: closeAssistant }),
+        [assistantOpen, closeAssistant],
+    );
     const assistantRegistry = useRef(new AffordanceRegistry()).current;
     const assistantPause = useRef(new PauseController()).current;
     const menuButton = useRef<HTMLButtonElement>(null);
@@ -245,6 +251,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
 
     return (
         <AffordanceProvider registry={assistantRegistry} pause={assistantPause}>
+            <AssistantDockContext.Provider value={assistantDock}>
             <div className="poph-app">
                 <div className="poph-app__mobilebar">
                     <button
@@ -309,6 +316,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                     )}
                 </div>
             </div>
+            </AssistantDockContext.Provider>
             <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} />
             <DepartmentInviteModal
                 org={orgId}
