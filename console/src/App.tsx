@@ -19,6 +19,7 @@ import { Help } from "./screens/Help";
 import { resolveDefaultOrgPath, useSession, writeLastOrgId } from "./session/Session";
 import { externalLoginAddress } from "./session/externalLogin";
 import { useUiConfig } from "./ui/UiConfigProvider";
+import { useDocumentTitle } from "./ui/documentTitle";
 import { AdminOnly, OrgAdminOnly, OrgWriteOnly } from "./session/gate";
 import { AgentLayout } from "./screens/agents/AgentLayout";
 import { AgentSpeech } from "./screens/agents/AgentSpeech";
@@ -104,6 +105,7 @@ function LoginOrSignIn() {
 }
 
 export function App() {
+    useDocumentTitle();
     return (
         <Routes>
             <Route path="/login" element={<LoginOrSignIn />} />

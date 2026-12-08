@@ -6,7 +6,6 @@ const UiConfigReadyContext = createContext(true);
 
 function applyUiConfig(config: UiConfig): void {
     if (typeof document === "undefined") return;
-    document.title = `${config.product_name} — Console`;
     const style = document.documentElement.style;
     for (const [name, value] of Object.entries(config.theme)) {
         style.setProperty(`--pop-${name}`, value);
