@@ -1,6 +1,4 @@
 export const company = {
-    pageTitle: "Empresa",
-    eyebrow: "Organização · {org}",
     description: "Dados, inteligência artificial, acesso e backup desta empresa.",
     dismiss: "Fechar aviso",
     tabsLabel: "Seções da empresa",

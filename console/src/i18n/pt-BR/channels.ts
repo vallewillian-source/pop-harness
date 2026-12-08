@@ -1,8 +1,7 @@
 export const channels = {
-    pageTitle: "Canais",
-    pageDescription: "Por onde o seu atendimento entra e sai",
     connect: "Conectar WhatsApp",
     connectChannel: "Conectar canal",
+    connectShort: "Conectar",
     connectWhatsapp: "WhatsApp",
     connectSite: "Site (Chat web)",
     connectElementChannel: "Element",

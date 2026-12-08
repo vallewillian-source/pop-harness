@@ -9,6 +9,9 @@
     --poph-section-gap: 32px;
     --poph-header-gap: 12px;
     --poph-help-gap: 22px;
+    --poph-page-top: var(--poph-content-x);
+    --poph-page-x: var(--poph-content-x);
+    --poph-page-header-space: var(--pop-spacing-xl);
 
     --poph-page-title-size: var(--pop-font-size-display-sm);
     --poph-page-title-line: 28px;
@@ -208,4 +211,11 @@
 
 .poph-app__content > .poph-page {
     width: 100%;
+}
+
+@media (max-width: 900px) {
+    :root {
+        --poph-page-top: var(--pop-spacing-2xl);
+        --poph-page-x: var(--pop-spacing-xl);
+    }
 }

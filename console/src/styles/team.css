@@ -4,7 +4,7 @@
     width: 100%;
     max-width: calc(var(--poph-content-width) + var(--poph-content-x) * 2);
     margin: 0 auto;
-    padding: 28px var(--poph-content-x) 0;
+    padding: var(--poph-page-top) var(--poph-page-x) 0;
     color: var(--poph-text-primary);
 }
 
@@ -18,90 +18,6 @@
 .poph-team input[type="search"]::-webkit-search-decoration {
     -webkit-appearance: none;
     appearance: none;
-}
-
-.poph-team-head {
-    margin-bottom: 14px;
-    border-bottom: 1px solid var(--poph-line);
-}
-
-.poph-team-head__top {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 24px;
-    padding-bottom: 14px;
-}
-
-.poph-team-head__texts {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-}
-
-.poph-team-head__eyebrow {
-    margin: 0;
-    color: var(--poph-text-muted);
-    font-size: 10.5px;
-    font-weight: var(--poph-weight-bold);
-    line-height: 14px;
-    letter-spacing: 1.15px;
-    text-transform: uppercase;
-    white-space: nowrap;
-}
-
-.poph-team-head__titleline {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 28px;
-    min-width: 0;
-}
-
-.poph-team-head__title {
-    margin: 0;
-    color: var(--poph-text-primary);
-    font-size: 24px;
-    font-weight: var(--poph-weight-semibold);
-    line-height: 28px;
-    letter-spacing: -0.5px;
-}
-
-.poph-team-head__count.sofa-count-chip {
-    height: 22px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: var(--poph-radius-chip);
-    background: var(--poph-surface);
-    color: var(--poph-text-secondary);
-    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
-    font-size: 10px;
-    font-weight: var(--poph-weight-bold);
-    letter-spacing: 0.55px;
-}
-
-.poph-team-head__description {
-    margin: 0;
-    color: var(--poph-text-muted);
-    font-size: 12px;
-    line-height: 16px;
-}
-
-.poph-team-head__actions {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 8px;
-}
-
-.poph-team-head__new.sofa-button {
-    height: 36px;
-    padding: 0 16px;
-    border-radius: 10px;
-    gap: 8px;
-    font-size: 13px;
-    font-weight: var(--poph-weight-semibold);
 }
 
 .poph-team-notice {
@@ -140,7 +56,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 12px 0;
+    padding: 0 0 12px;
 }
 
 .poph-team-toolbar__left {
@@ -667,46 +583,12 @@
 }
 
 @media (max-width: 780px) {
-    .poph-team {
-        padding: 16px 16px 0;
-    }
-
-    .poph-team-head__top {
-        flex-direction: column;
-        gap: 12px;
-        padding-bottom: 0;
-    }
-
-    .poph-team-head__eyebrow,
-    .poph-team-head__description {
-        display: none;
-    }
-
-    .poph-team-head__titleline {
-        height: 32px;
-    }
-
-    .poph-team-head__title {
-        font-size: 26px;
-        line-height: 32px;
-    }
-
-    .poph-team-head__actions {
-        width: 100%;
-    }
-
-    .poph-team-head__new.sofa-button {
-        width: 100%;
-        height: 40px;
-        justify-content: center;
-    }
-
     .poph-team-banner--info {
         display: none;
     }
 
     .poph-team-toolbar {
-        padding: 12px 0 14px;
+        padding: 0 0 14px;
     }
 
     .poph-team-toolbar__left {

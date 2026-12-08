@@ -1,15 +1,11 @@
 export const catalog = {
-    eyebrow: "SUPPORT · {org}",
-    eyebrowFallback: "SUPPORT",
-    pageTitle: "Catalog",
-    productsDescription: "What you sell and how much it costs",
-    categoriesDescription:
-        "Categories group products and control what each assistant offers",
     tabProducts: "Products",
     tabCategories: "Categories",
     tabsLabel: "Catalog sections",
     newProduct: "New product",
     newCategory: "New category",
+    newProductShort: "New",
+    newCategoryShort: "New",
 
     productsBanner: "Assistants only share prices and conditions listed here.",
     categoriesBanner:

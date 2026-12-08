@@ -6,6 +6,7 @@ import {
 import type { Org } from "../../api/client";
 import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
+import { PageHeader } from "../../ui/PageHeader";
 import { statusLabelKey, statusTone, type CompanyTab } from "./companyData";
 
 export type CompanyHeaderProps = {
@@ -13,9 +14,11 @@ export type CompanyHeaderProps = {
     tab: CompanyTab;
     onChangeTab: (tab: CompanyTab) => void;
     admin: boolean;
+    /** Advanced mode shows the company slug next to the title. */
+    advanced: boolean;
 };
 
-export function CompanyHeader({ org, tab, onChangeTab, admin }: CompanyHeaderProps) {
+export function CompanyHeader({ org, tab, onChangeTab, admin, advanced }: CompanyHeaderProps) {
     const { translate: t } = useI18n();
     const tabs = [
         { id: "data", label: t("company.tabData") },
@@ -62,34 +65,31 @@ export function CompanyHeader({ org, tab, onChangeTab, admin }: CompanyHeaderPro
         onClick: () => onChangeTab("backup"),
     });
 
+    const inactive = org.status !== "active";
+    const meta =
+        advanced || inactive ? (
+            <>
+                {advanced && <SofaTag tier="quiet">{org.slug}</SofaTag>}
+                {inactive && (
+                    <SofaStatusIndicator tone={statusTone(org.status)}>
+                        {t(statusLabelKey(org.status))}
+                    </SofaStatusIndicator>
+                )}
+            </>
+        ) : undefined;
+
     return (
-        <header className="poph-co-head">
-            <div className="poph-co-head__top">
-                <div className="poph-co-head__texts">
-                    <p className="poph-co-head__eyebrow">
-                        {t("company.eyebrow", { org: org.name })}
-                    </p>
-                    <div className="poph-co-head__titleline">
-                        <h1 className="poph-co-head__title">{t("company.pageTitle")}</h1>
-                        <SofaTag tier="quiet" className="poph-co-head__slug">
-                            {org.slug}
-                        </SofaTag>
-                        <SofaStatusIndicator tone={statusTone(org.status)}>
-                            {t(statusLabelKey(org.status))}
-                        </SofaStatusIndicator>
-                    </div>
-                    <p className="poph-co-head__description">
-                        {t("company.description")}
-                    </p>
-                </div>
-            </div>
-            <SofaTabSwitcher
-                className="poph-co-tabs"
-                label={t("company.tabsLabel")}
-                value={tab}
-                onChange={(value) => onChangeTab(value as CompanyTab)}
-                tabs={tabs}
-            />
-        </header>
+        <PageHeader
+            title={t("shell.navCompany")}
+            meta={meta}
+            tabs={
+                <SofaTabSwitcher
+                    label={t("company.tabsLabel")}
+                    value={tab}
+                    onChange={(value) => onChangeTab(value as CompanyTab)}
+                    tabs={tabs}
+                />
+            }
+        />
     );
 }

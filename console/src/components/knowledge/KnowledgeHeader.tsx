@@ -1,34 +1,29 @@
 import {
-    IconChevronDown,
     IconFolder,
     IconPencil,
     IconPlus,
     IconUpload,
     SofaButton,
-    SofaCountChip,
     SofaMenu,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { PageHeader, PageHeaderButtonLabel } from "../../ui/PageHeader";
 import { IconGlobe } from "../shell/icons";
 
 export type KnowledgeHeaderProps = {
-    orgName: string;
     total: number;
     onUpload: () => void;
     onSite: () => void;
     onQuestion: () => void;
     onEmptyGroup: () => void;
-    onNewGroup: () => void;
 };
 
 export function KnowledgeHeader({
-    orgName,
     total,
     onUpload,
     onSite,
     onQuestion,
     onEmptyGroup,
-    onNewGroup,
 }: KnowledgeHeaderProps) {
     const { translate: t } = useI18n();
 
@@ -63,48 +58,25 @@ export function KnowledgeHeader({
                 },
             ]}
             trigger={
-                <SofaButton
-                    variant="primary"
-                    className="poph-klib-add"
-                    icon={<IconPlus size={14} aria-hidden="true" />}
-                >
-                    <span className="poph-klib-add__wide">{t("library.addKnowledge")}</span>
-                    <span className="poph-klib-add__short">{t("library.addShort")}</span>
-                    <IconChevronDown size={14} aria-hidden="true" />
+                <SofaButton variant="primary" icon={<IconPlus size={14} aria-hidden="true" />}>
+                    <PageHeaderButtonLabel
+                        label={t("library.addKnowledge")}
+                        short={t("library.addShort")}
+                        menu
+                    />
                 </SofaButton>
             }
         />
     );
 
     return (
-        <header className="poph-klib-head">
-            <div className="poph-klib-head__texts">
-                <p className="poph-klib-head__eyebrow">
-                    {t("library.eyebrow", { org: orgName })}
-                </p>
-                <div className="poph-klib-head__titleline">
-                    <h1 className="poph-klib-head__title">{t("library.pageTitle")}</h1>
-                    {total > 0 && (
-                        <SofaCountChip className="poph-klib-head__count">
-                            {total}
-                        </SofaCountChip>
-                    )}
-                </div>
-                <p className="poph-klib-head__description">
-                    {t("library.pageDescription")}
-                </p>
-            </div>
-            <div className="poph-klib-head__actions">
-                <SofaButton
-                    variant="secondary"
-                    className="poph-klib-head__group"
-                    onClick={onNewGroup}
-                >
-                    <IconPlus size={14} aria-hidden="true" />
-                    {t("library.newGroup")}
-                </SofaButton>
-                {addMenu}
-            </div>
-        </header>
+        <PageHeader
+            title={t("shell.navKnowledge")}
+            count={total}
+            countLabel={t(total === 1 ? "library.headerCountOne" : "library.headerCountMany", {
+                count: total,
+            })}
+            actions={addMenu}
+        />
     );
 }

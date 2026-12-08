@@ -18,12 +18,12 @@ const AGENT_TABS: Record<string, TranslationKey> = {
 
 const ORG_PAGES: Record<string, TranslationKey> = {
     inicio: "home.pageTitle",
-    empresa: "company.pageTitle",
+    empresa: "shell.navCompany",
     knowledge: "shell.navKnowledge",
-    ajuda: "helpCenter.pageTitle",
-    structure: "team.pageTitle",
-    equipe: "team.pageTitle",
-    products: "catalog.pageTitle",
+    ajuda: "shell.navHelp",
+    structure: "shell.navTeam",
+    equipe: "shell.navTeam",
+    products: "shell.navCatalog",
     operacao: "operation.pageTitle",
     diagnostico: "diagnostics.pageTitle",
     matrix: "element.pageTitle",
@@ -54,21 +54,21 @@ export function titlePartsFor(pathname: string): TitleParts {
                 : { page: "documentTitle.conversation", section: "inbox.pageTitle" };
         case "channels":
             if (rest[0] === "whatsapp") {
-                return { page: "documentTitle.connectWhatsapp", section: "channels.pageTitle" };
+                return { page: "documentTitle.connectWhatsapp", section: "shell.navChannels" };
             }
             if (rest[0] === "element") {
-                return { page: "element.pageTitle", section: "channels.pageTitle" };
+                return { page: "element.pageTitle", section: "shell.navChannels" };
             }
-            return { page: "channels.pageTitle" };
+            return { page: "shell.navChannels" };
         case "agents": {
-            if (rest[0] === undefined) return { page: "assistantsScreen.pageTitle" };
+            if (rest[0] === undefined) return { page: "shell.navAssistants" };
             if (rest[0] === "new") {
-                return { page: "documentTitle.newAssistant", section: "assistantsScreen.pageTitle" };
+                return { page: "documentTitle.newAssistant", section: "shell.navAssistants" };
             }
             const tab = rest[1] === undefined ? undefined : AGENT_TABS[rest[1]];
             return tab === undefined
-                ? { page: "documentTitle.assistant", section: "assistantsScreen.pageTitle" }
-                : { page: tab, section: "assistantsScreen.pageTitle" };
+                ? { page: "documentTitle.assistant", section: "shell.navAssistants" }
+                : { page: tab, section: "shell.navAssistants" };
         }
         default: {
             const page = ORG_PAGES[area];

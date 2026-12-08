@@ -3,7 +3,7 @@
     width: 100%;
     max-width: calc(var(--poph-content-width) + var(--poph-content-x) * 2);
     margin: 0 auto;
-    padding: var(--poph-content-x) var(--poph-content-x) 0;
+    padding: var(--poph-page-top) var(--poph-page-x) 0;
     display: flex;
     flex-direction: column;
     gap: var(--pop-spacing-xl);
@@ -28,47 +28,8 @@
     border: 0;
 }
 
-.poph-al-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--pop-spacing-xl);
-    min-width: 0;
-}
-
-.poph-al-head__titleline {
-    display: flex;
-    align-items: baseline;
-    gap: var(--pop-spacing-md);
-    min-width: 0;
-}
-
-.poph-al-head__title {
-    margin: 0;
-    overflow: hidden;
-    color: var(--poph-text-primary);
-    font-size: var(--poph-page-title-size);
-    font-weight: var(--poph-weight-semibold);
-    line-height: var(--poph-page-title-line);
-    letter-spacing: var(--poph-page-title-tracking);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.poph-al-head__count {
-    flex: none;
-    color: var(--poph-text-muted);
-    font-size: var(--pop-font-size-body-md);
-    font-weight: var(--poph-weight-regular);
-    line-height: var(--poph-page-title-line);
-}
-
-.poph-al-head__new.sofa-button {
-    flex: none;
-}
-
-.poph-al-head__new-short {
-    display: none;
+.poph-al > .poph-page-header {
+    margin-bottom: 0;
 }
 
 .poph-al-toolbar {
@@ -528,10 +489,6 @@
 
 
 @media (max-width: 900px) {
-    .poph-al {
-        padding: var(--pop-spacing-2xl) var(--pop-spacing-xl) 0;
-    }
-
     .poph-al-templates {
         flex-direction: column;
         width: 100%;
@@ -543,7 +500,6 @@
 }
 
 @media (max-width: 720px), (pointer: coarse) {
-    .poph-al-head__new.sofa-button,
     .poph-al-search .sofa-search-field__box,
     .poph-al .sofa-filter-chip {
         min-height: var(--poph-tap-target);
@@ -554,15 +510,5 @@
     .poph-al-search.sofa-search-field {
         flex-basis: 100%;
         max-width: none;
-    }
-}
-
-@media (max-width: 400px) {
-    .poph-al-head__new-full {
-        display: none;
-    }
-
-    .poph-al-head__new-short {
-        display: inline;
     }
 }

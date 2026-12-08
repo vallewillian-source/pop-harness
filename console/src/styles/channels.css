@@ -4,7 +4,7 @@
     width: 100%;
     max-width: calc(var(--poph-content-width) + var(--poph-content-x) * 2);
     margin: 0 auto;
-    padding: 28px var(--poph-content-x) 0;
+    padding: var(--poph-page-top) var(--poph-page-x) 0;
     color: var(--poph-text-primary);
 }
 
@@ -49,56 +49,6 @@
     color: var(--poph-text-muted);
     font-size: 12px;
     line-height: 16px;
-}
-
-.poph-ch-page-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--pop-spacing-xl);
-    min-width: 0;
-    margin-bottom: var(--pop-spacing-xl);
-}
-
-.poph-ch-page-head__titleline {
-    display: flex;
-    align-items: baseline;
-    gap: var(--pop-spacing-md);
-    min-width: 0;
-}
-
-.poph-ch-page-head__title {
-    margin: 0;
-    overflow: hidden;
-    color: var(--poph-text-primary);
-    font-size: var(--poph-page-title-size);
-    font-weight: var(--poph-weight-semibold);
-    line-height: var(--poph-page-title-line);
-    letter-spacing: var(--poph-page-title-tracking);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.poph-ch-page-head__count {
-    flex: none;
-    color: var(--poph-text-muted);
-    font-size: var(--pop-font-size-body-md);
-    font-weight: var(--poph-weight-regular);
-    line-height: var(--poph-page-title-line);
-}
-
-.poph-ch-page-head__actions {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--pop-spacing-md);
-}
-
-.poph-ch-page-head__connect.sofa-button,
-.poph-ch-page-head__advanced.sofa-button {
-    flex: none;
-    min-height: var(--poph-control-height);
-    border-radius: var(--pop-radius-md);
 }
 
 .poph-ch-head--wizard {
@@ -1398,10 +1348,6 @@
 }
 
 @media (max-width: 780px) {
-    .poph-ch {
-        padding: 20px 16px 0;
-    }
-
     .poph-ch-card.sofa-card {
         min-height: 0;
     }
@@ -1451,11 +1397,6 @@
 
     .poph-ch-el__actions {
         width: 100%;
-    }
-
-    .poph-ch-page-head__connect.sofa-button,
-    .poph-ch-page-head__advanced.sofa-button {
-        min-height: var(--poph-tap-target);
     }
 
     .poph-ch-cards,

@@ -1,10 +1,9 @@
 import { channels as ptBR_channels } from "../pt-BR/channels";
 
 export const channels: Record<keyof typeof ptBR_channels, string> = {
-    pageTitle: "Channels",
-    pageDescription: "Where your service comes in and goes out",
     connect: "Connect WhatsApp",
     connectChannel: "Connect channel",
+    connectShort: "Connect",
     connectWhatsapp: "WhatsApp",
     connectSite: "Website (Web chat)",
     connectElementChannel: "Element",

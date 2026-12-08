@@ -1,5 +1,4 @@
 export const assistantsScreen = {
-    pageTitle: "Assistants",
     headerCountOne: "1 assistant",
     headerCountMany: "{count} assistants",
     newAgentShort: "New",

@@ -10,7 +10,6 @@ import type { Agent } from "../../api/agents";
 import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 import { useConsoleMode } from "../../components/shell/mode";
-import { useSession } from "../../session/Session";
 import { TeamHeader } from "../../components/team/TeamHeader";
 import { TeamToolbar } from "../../components/team/TeamToolbar";
 import { TeamTable } from "../../components/team/TeamTable";
@@ -68,11 +67,9 @@ export function TeamScreen() {
     const navigate = useNavigate();
     const { translate: t } = useI18n();
     const { advanced } = useConsoleMode();
-    const { session } = useSession();
     const mobile = useIsMobile();
     const data = useTeamData(orgId);
 
-    const orgName = session?.orgs.find((org) => org.id === orgId)?.name ?? "";
     const base = `/orgs/${encodeURIComponent(orgId)}`;
 
     const [filters, setFilters] = useState<TeamFilters>(() =>
@@ -238,7 +235,7 @@ export function TeamScreen() {
 
     return (
         <main className={emptyView ? "poph-team poph-team--empty" : "poph-team"}>
-            <TeamHeader orgName={orgName} total={headerTotal} onNew={openNew} />
+            <TeamHeader total={headerTotal} onNew={openNew} />
 
             {notice !== null && (
                 <SofaBanner

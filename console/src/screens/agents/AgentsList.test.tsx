@@ -102,11 +102,9 @@ describe("assistants list header", () => {
         expect(headings).toHaveLength(1);
         expect(headings[0]).toHaveTextContent(/^Assistants$/);
 
-        const header = view.container.querySelector("header.poph-al-head") as HTMLElement;
+        const header = view.container.querySelector("header.poph-page-header") as HTMLElement;
         expect(header.querySelector("p")).toBeNull();
         expect(header.querySelectorAll("button")).toHaveLength(1);
-        expect(view.container.querySelector(".poph-al-head__eyebrow")).toBeNull();
-        expect(view.container.querySelector(".poph-al-head__description")).toBeNull();
         expect(view.container.querySelector(".poph-al-toolbar__count")).toBeNull();
     });
 
@@ -144,7 +142,7 @@ describe("assistants list header", () => {
     it("puts search and filters on their own row below the header", () => {
         const view = renderList();
 
-        const header = view.container.querySelector("header.poph-al-head") as HTMLElement;
+        const header = view.container.querySelector("header.poph-page-header") as HTMLElement;
         const toolbar = view.container.querySelector(".poph-al-toolbar") as HTMLElement;
         expect(header.contains(toolbar)).toBe(false);
         expect(within(toolbar).getByRole("searchbox")).toBeInTheDocument();
@@ -164,7 +162,7 @@ describe("assistants list header", () => {
         store.overview = overview([]);
         const view = renderList();
 
-        expect(view.container.querySelector(".poph-al-head__count")).toBeNull();
+        expect(view.container.querySelector(".poph-page-header__count")).toBeNull();
         expect(view.container.querySelector(".poph-al-toolbar")).toBeNull();
         expect(screen.getByText("No assistants yet")).toBeInTheDocument();
     });
