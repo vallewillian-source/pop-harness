@@ -12,6 +12,7 @@ mod tools;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
@@ -77,6 +78,7 @@ pub use tools::{
     UseTools, cut, offered, record_turn, summary_of_arguments,
 };
 
+use crate::risk;
 use crate::security::{self, ActionDecision, HistoryMessage, RedactionContext};
 
 const MESSAGE_READ_LIMIT: u32 = 200;
@@ -348,11 +350,30 @@ const OUTPUT_GUARD_CHOICES: [(GuardId, &str); 5] = [
 struct GuardRun {
     overrides: GuardOverrides,
     base: Option<JevState>,
+    risky_only: bool,
+    risky: AtomicBool,
 }
 
 impl GuardRun {
-    fn enabled(&self, id: GuardId) -> bool {
+    fn guards_allowed(&self) -> bool {
+        !self.risky_only || self.risky.load(Ordering::Relaxed)
+    }
+
+    fn flag_enabled(&self, id: GuardId) -> bool {
         self.overrides.flags.is_enabled(id)
+    }
+
+    fn enabled(&self, id: GuardId) -> bool {
+        self.guards_allowed() && self.flag_enabled(id)
+    }
+
+    fn mark_risky(&self) {
+        if !self.risky.swap(true, Ordering::Relaxed) {
+            tracing::debug!(
+                signal = "tool_marker",
+                "risk pre-filter marked the turn risky after a tool result"
+            );
+        }
     }
 }
 
@@ -925,6 +946,28 @@ impl TurnEngine {
         };
 
         let guard_overrides = GuardOverrides::from_json(&hot_agent.agent.jev_json);
+        let risky_only = guard_overrides
+            .as_ref()
+            .is_some_and(|overrides| overrides.risky_only);
+        let turns = tool_history::conversation_turns(&self.store, org, conversation_id);
+        let current_customer_message = group
+            .iter()
+            .filter(|message| message.role == Role::User)
+            .map(|message| message.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let group_start = recent_messages.len().saturating_sub(group.len());
+        let previous_customer_message = recent_messages[..group_start]
+            .iter()
+            .rev()
+            .find(|message| message.role == Role::User && message.direction == Direction::Inbound)
+            .map(|message| message.text.as_str());
+        let risk = risk::classify_turn(
+            &current_customer_message,
+            previous_customer_message,
+            &tool_history::tool_results(&turns),
+        );
+
         let guard_base = guard_overrides
             .as_ref()
             .filter(|overrides| !overrides.flags.none_enabled())
@@ -932,8 +975,13 @@ impl TurnEngine {
         let guard_run = GuardRun {
             overrides: guard_overrides.clone().unwrap_or_default(),
             base: guard_base.clone(),
+            risky_only,
+            risky: AtomicBool::new(risk.risky),
         };
         let pre_guard_future = guard_overrides.as_ref().and_then(|overrides| {
+            if overrides.risky_only && !risk.risky {
+                return None;
+            }
             self.start_guards(guard_base.clone(), overrides, GuardStage::PreModel)
         });
         let mut guard_trace = GuardTrace::default();
@@ -954,7 +1002,6 @@ impl TurnEngine {
         );
         let mut history: Vec<Message> = Vec::new();
         let mut images = ImageBudget::default();
-        let turns = tool_history::conversation_turns(&self.store, org, conversation_id);
         let available = u64::from(hot_agent.agent.max_context_tokens)
             .saturating_sub(history_assembly.tokens_estimate);
         let mut rebuilt = tool_history::plan(&turns, &history_assembly.messages, available);
@@ -1857,8 +1904,14 @@ impl TurnEngine {
         content: &str,
         trace: &mut GuardTrace,
     ) -> bool {
-        if !guard.enabled(GuardId::IndirectInjection) {
+        if !guard.flag_enabled(GuardId::IndirectInjection) {
             return false;
+        }
+        if !guard.guards_allowed() {
+            if !risk::text_has_signal(content) {
+                return false;
+            }
+            guard.mark_risky();
         }
         let Some(evaluator) = self.jev.as_ref().map(Arc::clone) else {
             return false;

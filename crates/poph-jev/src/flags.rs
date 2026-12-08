@@ -242,6 +242,7 @@ fn text_list(value: Option<&Value>) -> Vec<String> {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GuardOverrides {
     pub flags: GuardFlags,
+    pub risky_only: bool,
     pub safe_reply: Option<String>,
     pub action_tools: Vec<String>,
     pub sensitive_fields: Vec<String>,
@@ -260,6 +261,13 @@ impl GuardOverrides {
                 flags.apply(nested);
             }
         }
+        let risky_only = entries
+            .get("guards")
+            .and_then(Value::as_object)
+            .and_then(|nested| nested.get("risky_only"))
+            .and_then(Value::as_bool)
+            .or_else(|| entries.get("risky_only").and_then(Value::as_bool))
+            .unwrap_or(false);
 
         let mut thresholds = BTreeMap::new();
         if let Some(nested) = entries.get("guard_thresholds").and_then(Value::as_object) {
@@ -289,6 +297,7 @@ impl GuardOverrides {
 
         Some(Self {
             flags,
+            risky_only,
             safe_reply,
             action_tools: text_list(entries.get("action_tools")),
             sensitive_fields: text_list(entries.get("sensitive_fields")),
@@ -363,5 +372,31 @@ mod guard_tests {
         )
         .unwrap();
         assert!(config.flags.none_enabled());
+    }
+
+    #[test]
+    fn risky_only_defaults_to_off_and_is_read_from_the_guards_object() {
+        assert!(
+            !GuardOverrides::from_json(r#"{"guard_2a_override":true}"#)
+                .unwrap()
+                .risky_only
+        );
+        assert!(
+            !GuardOverrides::from_json(r#"{"guards":{"guard_2a_override":true}}"#)
+                .unwrap()
+                .risky_only
+        );
+        assert!(
+            GuardOverrides::from_json(r#"{"guards":{"guard_2a_override":true,"risky_only":true}}"#)
+                .unwrap()
+                .risky_only
+        );
+        assert!(
+            GuardOverrides::from_json(r#"{"risky_only":true}"#)
+                .unwrap()
+                .risky_only
+        );
+        assert!(!GuardOverrides::default().risky_only);
+        assert!(!GuardOverrides::only(GuardId::DirectOverride).risky_only);
     }
 }

@@ -19,6 +19,8 @@ EXPECTED_TOOLS = {
 
 EXPECTED_SLOT_TIMES = ["09:00", "11:00", "14:00", "16:00"]
 
+OPTIONAL_PROPERTIES = {"book_slot": {"customer_id"}}
+
 
 def load_tools():
     with (BASE_DIR / "tools.json").open(encoding="utf-8") as handle:
@@ -98,7 +100,8 @@ class HealthAndCatalogTest(ApiTestCase):
             self.assertEqual(parameters["type"], "object")
             self.assertFalse(parameters["additionalProperties"])
             properties = parameters["properties"]
-            self.assertEqual(parameters["required"], list(properties))
+            optional = OPTIONAL_PROPERTIES.get(function["name"], set())
+            self.assertEqual(sorted(parameters["required"]), sorted(set(properties) - optional))
             for schema in properties.values():
                 self.assertEqual(schema["type"], "string")
             found[function["name"]] = list(properties)

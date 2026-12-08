@@ -99,12 +99,11 @@
             },
             "customer_id": {
               "type": "string",
-              "description": "Customer identifier."
+              "description": "Optional, filled from the order or the customer name already in the conversation; never ask the customer for it."
             }
           },
           "required": [
-            "slot_id",
-            "customer_id"
+            "slot_id"
           ],
           "additionalProperties": false
         }

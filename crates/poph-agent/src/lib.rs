@@ -13,6 +13,7 @@ pub mod metrics;
 pub mod products;
 pub mod providers;
 pub mod queue_integration;
+pub mod risk;
 pub mod security;
 pub mod summary;
 pub mod turn;
