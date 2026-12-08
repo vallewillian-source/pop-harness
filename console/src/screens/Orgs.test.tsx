@@ -133,7 +133,7 @@ describe("Orgs translations", () => {
         expect(await screen.findByText("Old Market")).toBeInTheDocument();
         expect(screen.getByRole("heading", { level: 1, name: "Organizations" })).toBeInTheDocument();
                 expect(screen.getByRole("button", { name: /^All/ })).toHaveTextContent("All(1)");
-        expect(screen.getByText("Active agents")).toBeInTheDocument();
+        expect(screen.getByText("Active assistants")).toBeInTheDocument();
         expect(screen.getByText("Showing 1 of 1 organization")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Open →" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "New organization" })).toBeInTheDocument();
@@ -493,14 +493,14 @@ describe("Orgs", () => {
         );
     });
 
-    it("an agent query failure appears only on the Agents row", async () => {
+    it("an assistant query failure appears only on the Assistants row", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", [ACTIVE]);
         const server = new FakeServer();
         server
             .respond("GET", "/agents", {
                 status: 500,
-                body: { code: "internal", message: "could not list the agents", details: null },
+                body: { code: "internal", message: "could not list the assistants", details: null },
             })
             .respond("GET", "/admin/v1/orgs", {
                 status: 200,
@@ -513,7 +513,7 @@ describe("Orgs", () => {
         await user.click(await screen.findByText("old-market"));
         const drawer = await screen.findByRole("complementary");
 
-        expect(await within(drawer).findByText("could not load the agents")).toBeInTheDocument();
+        expect(await within(drawer).findByText("could not load the assistants")).toBeInTheDocument();
         expect(within(drawer).getByText("History retention")).toBeInTheDocument();
         expect(within(drawer).getByText("ID: org_1")).toBeInTheDocument();
         expect(within(drawer).getByRole("button", { name: "Open Organization →" })).toBeInTheDocument();
@@ -617,7 +617,7 @@ describe("Orgs · board 01 layout (CF-03b)", () => {
         return row;
     }
 
-    it("shows the active agent count, and '—' with an explanation when the instance does not report it", async () => {
+    it("shows the active assistant count, and '—' with an explanation when the instance does not report it", async () => {
         prepareSession("pophg_teste", "global", []);
         const withCount = org({ id: "org_1", name: "Old Market", slug: "old-market", agents_active_count: 3 });
         const noCount = org({ id: "org_2", name: "Patinhas Pet Shop", slug: "patinhas-petshop" });
@@ -625,9 +625,9 @@ describe("Orgs · board 01 layout (CF-03b)", () => {
 
         build();
 
-        expect(await screen.findByText("3 agents")).toBeInTheDocument();
+        expect(await screen.findByText("3 assistants")).toBeInTheDocument();
         const rowNoCount = rowOf("Patinhas Pet Shop");
-        expect(within(rowNoCount).getByTitle("The instance does not report the active agent count yet")).toHaveTextContent("—");
+        expect(within(rowNoCount).getByTitle("The instance does not report the active assistant count yet")).toHaveTextContent("—");
     });
 
     it("asks for the cluster list, shows each organization node and does not open one on another node", async () => {

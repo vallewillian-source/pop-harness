@@ -3,7 +3,7 @@ import { conversation as ptBRConversation } from "../pt-BR/conversation";
 export const conversation: Record<keyof typeof ptBRConversation, string> = {
     backToInbox: "Back to conversations",
     takeover: "Take over conversation",
-    handback: "Hand back to agent",
+    handback: "Hand back to assistant",
     assign: "Assign",
     close: "Close",
     reopen: "Reopen",
@@ -25,12 +25,12 @@ export const conversation: Record<keyof typeof ptBRConversation, string> = {
     stripQueuedBadge: "IN QUEUE",
     stripClosedTitle: "Conversation closed · Reopen to hand back to the AI or reply",
     bannerClosed: "This conversation is closed.",
-    authorAgentTag: "AI AGENT",
+    authorAgentTag: "AI ASSISTANT",
     authorHumanTag: "HUMAN ATTENDANT",
     authorSystemTag: "SYSTEM",
     unreadDivider: "New messages · {count}",
     composerPlaceholder: "Write your reply…",
-    composerAssumeHint: "Send and take over pauses the AI agent.",
+    composerAssumeHint: "Send and take over pauses the AI assistant.",
     composerHumanHint: "Replying as {name}.",
     attachFile: "Attach file",
     send: "Send",
@@ -74,7 +74,7 @@ export const conversation: Record<keyof typeof ptBRConversation, string> = {
     readOnlyHint: "You can read and mark as read, but you cannot reply.",
     systemTransferred: "{from} transferred to {to} · {time}",
     systemTakeover: "{name} took over (AI paused) · {time}",
-    systemHandback: "{name} handed back to the agent · {time}",
+    systemHandback: "{name} handed back to the assistant · {time}",
     systemClosed: "{name} closed the conversation · {time}",
     systemDeviceTakeover: "{name} took over from another device · {time}",
     authorClientTag: "CLIENT",
@@ -109,7 +109,7 @@ export const conversation: Record<keyof typeof ptBRConversation, string> = {
     closeConfirmTitle: "Close conversation",
     closeConfirmBody:
         "The conversation leaves the queue and the customer has no reply until someone reopens it.",
-    handbackConfirmTitle: "Hand back to the agent",
+    handbackConfirmTitle: "Hand back to the assistant",
     handbackConfirmBody:
-        "The AI agent replies to the next customer messages again.",
+        "The AI assistant replies to the next customer messages again.",
 };

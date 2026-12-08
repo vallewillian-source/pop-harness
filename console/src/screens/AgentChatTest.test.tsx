@@ -506,7 +506,7 @@ describe("conversa transferida", () => {
 });
 
 describe("estados", () => {
-    it("an agent read failure shows the error with try again", async () => {
+    it("an assistant read failure shows the error with try again", async () => {
         routes = routes.map((route) =>
             route.path === `/admin/v1/orgs/${ORG}/agents/${AGENT}`
                 ? { ...route, respond: () => error(500, "internal", "the server did not answer") }
@@ -638,7 +638,7 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
         URL.revokeObjectURL = releaseOriginal;
     });
 
-    it("View opens the image in data:, fetches with the session token and offers no action on the agent attachment", async () => {
+    it("View opens the image in data:, fetches with the session token and offers no action on the assistant attachment", async () => {
         setToken("token_da_sessao");
         const user = userEvent.setup();
         build();
@@ -760,7 +760,7 @@ describe("arquivos do cliente: ver e baixar (HR-46c)", () => {
     });
 });
 
-describe("files the agent sent in the turn (HR-46e)", () => {
+describe("files the assistant sent in the turn (HR-46e)", () => {
     const AGENT_PDF_PATH = `/admin/v1/orgs/${ORG}/agents/${AGENT}/files/arq_pdf/content`;
     const AGENT_PNG_PATH = `/admin/v1/orgs/${ORG}/agents/${AGENT}/files/arq_png/content`;
     const PATH_ONLY_AGENT = `/admin/v1/orgs/${ORG}/agents/${AGENT}/files/arq_none/content`;
@@ -881,12 +881,12 @@ describe("files the agent sent in the turn (HR-46e)", () => {
         URL.revokeObjectURL = releaseOriginal;
     });
 
-    it("shows the files in the agent turn and downloads from the library, with the token and the header name", async () => {
+    it("shows the files in the assistant turn and downloads from the library, with the token and the header name", async () => {
         setToken("token_da_sessao");
         const user = userEvent.setup();
         build();
 
-        const lists = await screen.findAllByRole("list", { name: "Files sent by the agent" });
+        const lists = await screen.findAllByRole("list", { name: "Files sent by the assistant" });
         expect(lists).toHaveLength(2);
         expect(within(lists[0]!).getAllByText("sent")).toHaveLength(2);
         expect(within(lists[1]!).getByText("failed to send")).toBeInTheDocument();
@@ -901,17 +901,17 @@ describe("files the agent sent in the turn (HR-46e)", () => {
         expect(screen.getByRole("button", { name: "View table.png" })).toBeInTheDocument();
     });
 
-    it("an image sent by the agent opens the preview with the sender text", async () => {
+    it("an image sent by the assistant opens the preview with the sender text", async () => {
         const user = userEvent.setup();
         build();
 
         await user.click(await screen.findByRole("button", { name: "View table.png" }));
-        const image = await screen.findByRole("img", { name: "Image sent by the agent: table.png" });
+        const image = await screen.findByRole("img", { name: "Image sent by the assistant: table.png" });
         expect(image.getAttribute("src")).toMatch(/^data:image\/png;base64,iVBORw0KGgo=$/);
         expect(calls("GET", AGENT_PNG_PATH)).toHaveLength(1);
     });
 
-    it("a failed send appears labeled, without hiding the download, in a turn with no agent text", async () => {
+    it("a failed send appears labeled, without hiding the download, in a turn with no assistant text", async () => {
         const user = userEvent.setup();
         build();
 
@@ -930,10 +930,10 @@ describe("files the agent sent in the turn (HR-46e)", () => {
         build();
 
         expect(await screen.findByText("I sent the files.")).toBeInTheDocument();
-        expect(screen.queryByRole("list", { name: "Files sent by the agent" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("list", { name: "Files sent by the assistant" })).not.toBeInTheDocument();
     });
 
-    it("404 on the agent file download shows the reason with Try again, without taking the conversation down", async () => {
+    it("404 on the assistant file download shows the reason with Try again, without taking the conversation down", async () => {
         pdfResponse = () => error(404, "not_found", "the content of this file is not available");
         const user = userEvent.setup();
         build();
@@ -949,7 +949,7 @@ describe("files the agent sent in the turn (HR-46e)", () => {
         expect(screen.queryByText("the content of this file is not available")).not.toBeInTheDocument();
     });
 
-    it("trocar de conversa solta a URL do download do arquivo do agente", async () => {
+    it("trocar de conversa solta a URL do download do arquivo do assistente", async () => {
         const user = userEvent.setup();
         build();
 

@@ -42,7 +42,7 @@ describe("limit and names", () => {
     });
 
     it("a known table gets the operator name; an unknown one keeps the technical name", () => {
-        expect(tableName("agents")).toBe("Agents");
+        expect(tableName("agents")).toBe("Assistants");
         expect(tableName("cart_items")).toBe("Cart items");
         expect(tableName("new_table")).toBe("new_table");
     });
@@ -165,7 +165,7 @@ describe("overwrite refusal (HR-48e-4)", () => {
     });
 
     it("an example becomes the table operator name; with no known table it stays as it came", () => {
-        expect(sampleText("agents: bia")).toBe("Agents: bia");
+        expect(sampleText("agents: bia")).toBe("Assistants: bia");
         expect(sampleText("product_categories: Pest control")).toBe("Product categories: Pest control");
         expect(sampleText("`new_table`: x")).toBe("new_table: x");
         expect(sampleText("no colon")).toBe("no colon");

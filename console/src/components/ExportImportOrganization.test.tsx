@@ -104,7 +104,7 @@ describe("backup in en-US", () => {
         expect(screen.getByText(/1 integration arrived without the secret/)).toBeInTheDocument();
         expect(screen.getByText("Search ready")).toBeInTheDocument();
         const table = screen.getByRole("table", { name: "Rows written per table" });
-        expect(within(table).getByText("Agents")).toBeInTheDocument();
+        expect(within(table).getByText("Assistants")).toBeInTheDocument();
         expect(within(table).getByText("Products")).toBeInTheDocument();
     });
 
@@ -134,10 +134,10 @@ describe("backup in en-US", () => {
         expect(within(alert).getByText("This import will overwrite what already exists")).toBeInTheDocument();
         expect(within(alert).getByText(/4 rows in this organization would be updated/)).toBeInTheDocument();
         const table = within(alert).getByRole("table", { name: "Rows that would be overwritten per table" });
-        expect(within(table).getByText("Agents")).toBeInTheDocument();
+        expect(within(table).getByText("Assistants")).toBeInTheDocument();
         const list = within(alert).getByRole("list", { name: "Examples of what would be overwritten" });
         const items = within(list).getAllByRole("listitem");
-        expect(items[0]).toHaveTextContent("Agents: bia");
+        expect(items[0]).toHaveTextContent("Assistants: bia");
         expect(items[1]).toHaveTextContent("Products: pest_control");
         expect(within(alert).getByRole("button", { name: "Overwrite and import" })).toBeEnabled();
     });
@@ -240,13 +240,13 @@ describe("import", () => {
         expect(dispatch?.raw).toBe(CONTENT_FILE);
 
         const table = screen.getByRole("table", { name: "Rows written per table" });
-        expect(within(table).getByText("Agents")).toBeInTheDocument();
+        expect(within(table).getByText("Assistants")).toBeInTheDocument();
         expect(within(table).getByText("Products")).toBeInTheDocument();
         expect(within(table).queryByText("Departments")).toBeNull();
 
         expect(screen.getByText("Secrets to type again")).toBeInTheDocument();
         expect(screen.getByText(/1 integration arrived without the secret/)).toBeInTheDocument();
-        expect(screen.getByText(/agent's Integrations tab/)).toBeInTheDocument();
+        expect(screen.getByText(/assistant's Integrations tab/)).toBeInTheDocument();
         expect(screen.getByText("Search ready")).toBeInTheDocument();
         expect(screen.queryByText("Imported, index pending")).toBeNull();
     });
@@ -449,12 +449,12 @@ describe("overwrite refusal (HR-48e-4)", () => {
         expect(within(alert).getByText(/Nothing was written/)).toBeInTheDocument();
 
         const table = within(alert).getByRole("table", { name: "Rows that would be overwritten per table" });
-        expect(within(table).getByText("Agents")).toBeInTheDocument();
+        expect(within(table).getByText("Assistants")).toBeInTheDocument();
         expect(within(table).getByText("Products")).toBeInTheDocument();
 
         const list = within(alert).getByRole("list", { name: "Examples of what would be overwritten" });
         const items = within(list).getAllByRole("listitem");
-        expect(items[0]).toHaveTextContent("Agents: bia");
+        expect(items[0]).toHaveTextContent("Assistants: bia");
         expect(items[1]).toHaveTextContent("Products: pest_control");
         expect(items[2]).toHaveTextContent("Product categories: Pest control");
 

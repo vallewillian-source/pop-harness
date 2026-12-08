@@ -76,7 +76,7 @@ function instructions(partial: Record<string, unknown> = {}) {
 function Shell() {
     return (
         <div>
-            <Link to={`/orgs/${ORG}/agents`}>Agents</Link>
+            <Link to={`/orgs/${ORG}/agents`}>Assistants</Link>
             <AgentInstructions />
         </div>
     );
@@ -87,7 +87,7 @@ function build() {
         <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/instructions`]}>
             <GuardChangesProvider>
                 <Routes>
-                    <Route path="/orgs/:orgId/agents" element={<div>Agents screen</div>} />
+                    <Route path="/orgs/:orgId/agents" element={<div>Assistants screen</div>} />
                     <Route
                         path="/orgs/:orgId/agents/:agentId/instructions"
                         element={<Shell />}
@@ -112,7 +112,7 @@ function serverWith(instructionsCurrent: unknown = instructions()) {
         .install();
 }
 
-describe("AgentInstructions", () => {
+describe("AssistantInstructions", () => {
     it("loads what is saved and shows the preview composed by the server", async () => {
         serverWith();
         build();
@@ -215,7 +215,7 @@ describe("AgentInstructions", () => {
         expect(server.callsFor("PATCH", "/instructions/current")).toHaveLength(0);
     });
 
-    it("creates the instructions when the agent still has none", async () => {
+    it("creates the instructions when the assistant still has none", async () => {
         const user = userEvent.setup();
         const server = new FakeServer()
             .respond(
@@ -290,30 +290,30 @@ describe("AgentInstructions", () => {
         await user.clear(field);
         await user.type(field, "Beatriz Lima");
 
-        await user.click(screen.getByRole("link", { name: "Agents" }));
+        await user.click(screen.getByRole("link", { name: "Assistants" }));
         const dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
         expect(dialog).toBeInTheDocument();
-        expect(screen.queryByText("Agents screen")).toBeNull();
+        expect(screen.queryByText("Assistants screen")).toBeNull();
 
         await waitForModalFocus();
         await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
         expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).toBeNull();
         expect(screen.getByDisplayValue("Beatriz Lima")).toBeInTheDocument();
 
-        await user.click(screen.getByRole("link", { name: "Agents" }));
+        await user.click(screen.getByRole("link", { name: "Assistants" }));
         const second = await screen.findByRole("dialog", { name: "Unsaved changes" });
         await waitForModalFocus();
         await user.click(within(second).getByRole("button", { name: "Discard changes" }));
 
-        expect(await screen.findByText("Agents screen")).toBeInTheDocument();
+        expect(await screen.findByText("Assistants screen")).toBeInTheDocument();
     });
 
-    it("uses the common agent header (name, status, slug, organization) and flat sections, with no card", async () => {
+    it("uses the common assistant header (name, status, slug, organization) and flat sections, with no card", async () => {
         serverWith();
         const { container } = build();
 
         expect(await screen.findByRole("heading", { level: 1, name: "Beatriz" })).toBeInTheDocument();
-        expect(await screen.findByText("Agent · Example Dentistry")).toBeInTheDocument();
+        expect(await screen.findByText("Assistant · Example Dentistry")).toBeInTheDocument();
         expect(screen.getByText("beatriz")).toBeInTheDocument();
         expect(screen.getByText("Active")).toBeInTheDocument();
         expect(screen.getByRole("region", { name: "Identity" })).toBeInTheDocument();

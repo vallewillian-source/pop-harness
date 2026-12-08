@@ -58,7 +58,7 @@ export const operation: Record<keyof typeof ptBR_operation, string> = {
     metricQueueTurns: "Turns waiting in the queue",
     metricOutbox: "Messages waiting to be sent",
     metricActiveConversations: "Conversations with an ongoing service",
-    metricLoadedAgents: "Agents loaded in memory",
+    metricLoadedAgents: "Assistants loaded in memory",
     metricProcessMemory: "Memory used by the process",
     metricChatDatabaseSize: "Conversations database size",
     metricSearchDatabaseSize: "Search index size",

@@ -59,7 +59,7 @@ function server({ agents = [AGENT_MATRIX], matrix = stateMatrix() }: Scenario = 
     const fake = new FakeServer();
     fake.respond("GET", "/agents", () =>
         agents === "erro"
-            ? { status: 500, body: { code: "internal", message: "could not list the agents", details: null } }
+            ? { status: 500, body: { code: "internal", message: "could not list the assistants", details: null } }
             : { status: 200, body: { items: agents, next_cursor: null } },
     );
     fake.respond("GET", "/matrix", () =>
@@ -211,15 +211,15 @@ describe("InspectorOrg · properties", () => {
     });
 });
 
-describe("InspectorOrg · linked agents", () => {
-    it("shows one card per agent, with model, status and link to the agent", async () => {
+describe("InspectorOrg · linked assistants", () => {
+    it("shows one card per assistant, with model, status and link to the assistant", async () => {
         server();
         const { drawer } = build();
 
         expect(await within(drawer).findByText("Matrix Attendant")).toBeInTheDocument();
         expect(within(drawer).getByText("gemini-3.8-flash · Active")).toBeInTheDocument();
-        expect(within(drawer).getByText("Linked agents")).toHaveTextContent(
-            "Linked agents (1)",
+        expect(within(drawer).getByText("Linked assistants")).toHaveTextContent(
+            "Linked assistants (1)",
         );
         expect(within(drawer).getByRole("link", { name: /Matrix Attendant/ })).toHaveAttribute(
             "href",
@@ -227,7 +227,7 @@ describe("InspectorOrg · linked agents", () => {
         );
     });
 
-    it("an agent with no model falls back to the server default, without inventing a model name", async () => {
+    it("an assistant with no model falls back to the server default, without inventing a model name", async () => {
         server({ agents: [{ ...AGENT_MATRIX, model: undefined, status: "inactive" }] });
         const { drawer } = build();
 
@@ -236,27 +236,27 @@ describe("InspectorOrg · linked agents", () => {
         ).toBeInTheDocument();
     });
 
-    it("an organization with no agent shows the honest empty state", async () => {
+    it("an organization with no assistant shows the honest empty state", async () => {
         server({ agents: [] });
         const { drawer } = build();
 
         expect(
-            await within(drawer).findByText("No agent registered in this organization."),
+            await within(drawer).findByText("No assistant registered in this organization."),
         ).toBeInTheDocument();
-        expect(within(drawer).getByText("Linked agents")).not.toHaveTextContent("(");
+        expect(within(drawer).getByText("Linked assistants")).not.toHaveTextContent("(");
     });
 
-    it("an agent listing failure appears only in the block, without taking the drawer down", async () => {
+    it("an assistant listing failure appears only in the block, without taking the drawer down", async () => {
         server({ agents: "erro" });
         const { drawer } = build();
 
-        const notice = await within(drawer).findByText("could not load the agents");
-        expect(notice).toHaveAttribute("title", "could not list the agents");
+        const notice = await within(drawer).findByText("could not load the assistants");
+        expect(notice).toHaveAttribute("title", "could not list the assistants");
         expect(within(drawer).getByText("30 days")).toBeInTheDocument();
         expect(await within(drawer).findByText("Connected")).toBeInTheDocument();
     });
 
-    it("with more than eight agents it shows eight cards and the link to see all", async () => {
+    it("with more than eight assistants it shows eight cards and the link to see all", async () => {
         const muitos = Array.from({ length: 10 }, (_, index) => ({
             ...AGENT_MATRIX,
             id: `agt_${index}`,
@@ -268,13 +268,13 @@ describe("InspectorOrg · linked agents", () => {
 
         expect(await within(drawer).findByText("Attendant 0")).toBeInTheDocument();
         expect(within(drawer).queryByText("Attendant 9")).not.toBeInTheDocument();
-        expect(within(drawer).getByText("See all 10 agents →")).toHaveAttribute(
+        expect(within(drawer).getByText("See all 10 assistants →")).toHaveAttribute(
             "href",
             `/orgs/${ORG.id}/agents`,
         );
     });
 
-    it("an organization on another node does not navigate to the agent", async () => {
+    it("an organization on another node does not navigate to the assistant", async () => {
         server();
         const { drawer } = build({
             no: { id: "node-2", situation: "ok" },
@@ -326,7 +326,7 @@ describe("InspectorOrg · action footer", () => {
 });
 
 describe("InspectorOrg · test command", () => {
-    it("uses the slug of the first active agent and copies to the clipboard", async () => {
+    it("uses the slug of the first active assistant and copies to the clipboard", async () => {
         server();
         const user = userEvent.setup();
         const write = vi.fn().mockResolvedValue(undefined);
@@ -345,7 +345,7 @@ describe("InspectorOrg · test command", () => {
         expect(await within(drawer).findByRole("status")).toHaveTextContent("Copied");
     });
 
-    it("with no active agent the command keeps the <agent> placeholder", async () => {
+    it("with no active assistant the command keeps the <agent> placeholder", async () => {
         server({ agents: [] });
         const { drawer } = build();
 
@@ -356,7 +356,7 @@ describe("InspectorOrg · test command", () => {
 });
 
 describe("InspectorOrg translations", () => {
-    it("shows the header, properties, dates and agents", async () => {
+    it("shows the header, properties, dates and assistants", async () => {
         server();
 
         render(
@@ -378,7 +378,7 @@ describe("InspectorOrg translations", () => {
         expect(within(drawer).getByText("30 days")).toBeInTheDocument();
         expect(within(drawer).getByText("Primary node")).toBeInTheDocument();
         expect(within(drawer).getAllByText(/^11\/23\/2026 at \d\d:\d\d [AP]M$/)).toHaveLength(2);
-        expect(within(drawer).getByText("Linked agents")).toHaveTextContent("Linked agents (1)");
+        expect(within(drawer).getByText("Linked assistants")).toHaveTextContent("Linked assistants (1)");
         expect(await within(drawer).findByText("gemini-3.8-flash · Active")).toBeInTheDocument();
         expect(within(drawer).getByRole("button", { name: "Open Organization →" })).toBeInTheDocument();
     });

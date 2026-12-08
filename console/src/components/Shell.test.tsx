@@ -137,7 +137,7 @@ describe("Console shell (HR-61)", () => {
         expect(await screen.findByRole("dialog", { name: "Console shortcuts" })).toBeInTheDocument();
     });
 
-    it("shows the agent count of the open organization, with a single request while navigating", async () => {
+    it("shows the assistant count of the open organization, with a single request while navigating", async () => {
         const user = userEvent.setup();
         prepareSession();
         const server = new FakeServer()
@@ -146,16 +146,16 @@ describe("Console shell (HR-61)", () => {
             .install();
         build("/orgs/org_1/structure");
 
-        const agents = screen.getByRole("link", { name: /Agents/ });
+        const agents = screen.getByRole("link", { name: /Assistants/ });
         await waitFor(() => expect(agents).toHaveTextContent("3"));
 
         await user.click(screen.getByRole("link", { name: /Products and catalog/ }));
-        await user.click(screen.getByRole("link", { name: /Agents/ }));
-        expect(screen.getByRole("link", { name: /Agents/ })).toHaveTextContent("3");
+        await user.click(screen.getByRole("link", { name: /Assistants/ }));
+        expect(screen.getByRole("link", { name: /Assistants/ })).toHaveTextContent("3");
         expect(server.callsFor("GET", "/admin/v1/orgs/org_1/agents")).toHaveLength(1);
     });
 
-    it("lists the organization agents in the menu, with no second request", async () => {
+    it("lists the organization assistants in the menu, with no second request", async () => {
         const user = userEvent.setup();
         prepareSession();
         const server = new FakeServer()
@@ -175,24 +175,24 @@ describe("Console shell (HR-61)", () => {
         expect(screen.getByTitle("Archived")).toHaveClass("poph-rail__agent-dot--idle");
 
         await user.click(screen.getByRole("link", { name: /Products and catalog/ }));
-        await user.click(screen.getByRole("link", { name: /Agents/ }));
+        await user.click(screen.getByRole("link", { name: /Assistants/ }));
         expect(screen.getByRole("link", { name: /Sales/ })).toBeInTheDocument();
         expect(server.callsFor("GET", "/admin/v1/orgs/org_1/agents")).toHaveLength(1);
     });
 
-    it("with no open organization, the Agents item has no counter and makes no request", () => {
+    it("with no open organization, the Assistants item has no counter and makes no request", () => {
         prepareSession();
         const server = new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH })
             .install();
         build("/orgs");
 
-        const agents = screen.getByRole("button", { name: /Agents/ });
+        const agents = screen.getByRole("button", { name: /Assistants/ });
         expect(agents).not.toHaveTextContent(/\d/);
         expect(server.callsFor("GET", "/agents")).toHaveLength(0);
     });
 
-    it("when the agent request fails, the item keeps no counter and the screen goes on", async () => {
+    it("when the assistant request fails, the item keeps no counter and the screen goes on", async () => {
         prepareSession();
         const server = new FakeServer()
             .respond("GET", "/healthz", { status: 200, body: HEALTH })
@@ -205,7 +205,7 @@ describe("Console shell (HR-61)", () => {
         );
         await new Promise((resolver) => setTimeout(resolver, 20));
 
-        expect(screen.getByRole("link", { name: /Agents/ })).not.toHaveTextContent(/\d/);
+        expect(screen.getByRole("link", { name: /Assistants/ })).not.toHaveTextContent(/\d/);
         expect(screen.getByText("Screen content")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Keyboard shortcuts" })).toBeInTheDocument();
     });

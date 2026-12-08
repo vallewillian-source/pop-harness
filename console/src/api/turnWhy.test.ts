@@ -332,7 +332,7 @@ describe("tool calls (HR-47c)", () => {
     });
 
     it("every refusal reason has a text, and an unknown reason shows as it came", () => {
-        expect(refusalReasonLabel("not_enabled")).toBe("tool not enabled for this agent");
+        expect(refusalReasonLabel("not_enabled")).toBe("tool not enabled for this assistant");
         expect(refusalReasonLabel("unknown")).toBe("unknown tool (the name does not exist in the system)");
         expect(refusalReasonLabel("argument_invalid")).toBe("invalid argument");
         expect(refusalReasonLabel("execution_error")).toBe("tool execution failed");
@@ -413,7 +413,7 @@ describe("state, origin and end labels", () => {
     });
 
     it("refusal reasons and tool durations", () => {
-        expect(refusalReasonLabel("not_enabled")).toBe("tool not enabled for this agent");
+        expect(refusalReasonLabel("not_enabled")).toBe("tool not enabled for this assistant");
         expect(refusalReasonLabel("argument_invalid")).toBe("invalid argument");
         expect(refusalReasonLabel(null)).toBe("reason not recorded");
         expect(formatToolDuration(null)).toBe("not recorded");

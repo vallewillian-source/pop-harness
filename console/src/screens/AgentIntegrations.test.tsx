@@ -341,7 +341,7 @@ describe("Integrations tab", () => {
         expect(screen.getByRole("button", { name: "Disconnect device" })).toBeInTheDocument();
         expect(screen.getByText("WhatsApp: pairing and connection")).toBeInTheDocument();
 
-        const table = screen.getByRole("table", { name: "Agent integrations" });
+        const table = screen.getByRole("table", { name: "Assistant integrations" });
         expect(within(table).getByRole("columnheader", { name: "Connection" })).toBeInTheDocument();
         expect(
             within(table).getByRole("button", { name: "Actions for whatsapp (int_1)" }),
@@ -354,7 +354,7 @@ describe("Integrations tab", () => {
         const { server } = serverWith([]);
         build();
 
-        expect(await screen.findByText("No integrations on this agent")).toBeInTheDocument();
+        expect(await screen.findByText("No integrations on this assistant")).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "Create first integration" }));
         const modal = await screen.findByRole("dialog");
@@ -472,7 +472,7 @@ describe("Integrations tab", () => {
         const deletion = server.callsFor("DELETE", `${LIST}/int_1`)[0]!;
         expect(deletion.url).not.toContain("force");
         expect(
-            await screen.findByText("No integrations on this agent"),
+            await screen.findByText("No integrations on this assistant"),
         ).toBeInTheDocument();
     });
 });
@@ -945,13 +945,13 @@ describe("WhatsApp panel (HR-44d)", () => {
         serverWith([integration({ id: "int_1", kind: "whatsapp", connection_state: "disconnected" })]);
         build();
 
-        expect(await screen.findByRole("table", { name: "Agent integrations" })).toBeInTheDocument();
+        expect(await screen.findByRole("table", { name: "Assistant integrations" })).toBeInTheDocument();
 
         act(() => {
             setLocale("en-US");
         });
 
-        expect(await screen.findByRole("table", { name: "Agent integrations" })).toBeInTheDocument();
+        expect(await screen.findByRole("table", { name: "Assistant integrations" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "New integration" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Connect / generate QR" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Check state" })).toBeInTheDocument();

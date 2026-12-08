@@ -52,7 +52,7 @@ export const agentAdvancedTab = {
     jsonClose: "Close",
     conflictTitle: "Outdated version",
     conflictMessage:
-        "Someone saved the agent before you{versionSuffix}. Review the values and save again.",
+        "Someone saved the assistant before you{versionSuffix}. Review the values and save again.",
     conflictVersionSuffix: " (now at version {version})",
     saveErrorTitle: "Could not save",
     saveErrorUnexpected: "Unexpected failure while saving the settings.",

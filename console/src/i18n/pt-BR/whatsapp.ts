@@ -50,7 +50,7 @@ export const whatsapp = {
     oldConversationsText:
         "O assistente só responde quem mandar mensagem depois da conexão.",
     connectedTitle: "WhatsApp conectado! · {phone}",
-    connectedText: "O aparelho já está pronto e vinculado à assistente {agent}.",
+    connectedText: "O aparelho já está pronto e vinculado ao assistente {agent}.",
     testTitle: "Faça um teste rápido antes de concluir",
     testDescription:
         "Envie uma mensagem para {phone} de outro celular ou envie um teste simulado abaixo.",

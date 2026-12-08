@@ -1,7 +1,7 @@
 export const conversation = {
     backToInbox: "Voltar para as conversas",
     takeover: "Assumir conversa",
-    handback: "Devolver ao agente",
+    handback: "Devolver ao assistente",
     assign: "Atribuir",
     close: "Encerrar",
     reopen: "Reabrir",
@@ -23,12 +23,12 @@ export const conversation = {
     stripQueuedBadge: "NA FILA",
     stripClosedTitle: "Conversa encerrada · Reabra para devolver à IA ou responder",
     bannerClosed: "Esta conversa está encerrada.",
-    authorAgentTag: "AGENTE IA",
+    authorAgentTag: "ASSISTENTE IA",
     authorHumanTag: "ATENDENTE HUMANO",
     authorSystemTag: "SISTEMA",
     unreadDivider: "Novas mensagens · {count}",
     composerPlaceholder: "Escreva sua resposta…",
-    composerAssumeHint: "Enviar e assumir pausa o agente de IA.",
+    composerAssumeHint: "Enviar e assumir pausa o assistente de IA.",
     composerHumanHint: "Respondendo como {name}.",
     attachFile: "Anexar arquivo",
     send: "Enviar",
@@ -72,7 +72,7 @@ export const conversation = {
     readOnlyHint: "Você pode ler e marcar como lida, mas não pode responder.",
     systemTransferred: "{from} transferiu para {to} · {time}",
     systemTakeover: "{name} assumiu (IA pausada) · {time}",
-    systemHandback: "{name} devolveu ao agente · {time}",
+    systemHandback: "{name} devolveu ao assistente · {time}",
     systemClosed: "{name} encerrou a conversa · {time}",
     systemDeviceTakeover: "{name} assumiu por outro dispositivo · {time}",
     authorClientTag: "CLIENTE",
@@ -107,7 +107,7 @@ export const conversation = {
     closeConfirmTitle: "Encerrar conversa",
     closeConfirmBody:
         "A conversa sai da fila e o cliente fica sem resposta até alguém reabrir.",
-    handbackConfirmTitle: "Devolver ao agente",
+    handbackConfirmTitle: "Devolver ao assistente",
     handbackConfirmBody:
-        "O agente de IA volta a responder as próximas mensagens do cliente.",
+        "O assistente de IA volta a responder as próximas mensagens do cliente.",
 } as const satisfies Record<string, string>;

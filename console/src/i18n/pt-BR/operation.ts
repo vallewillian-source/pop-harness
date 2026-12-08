@@ -56,7 +56,7 @@ export const operation = {
     metricQueueTurns: "Turnos esperando na fila",
     metricOutbox: "Mensagens esperando envio",
     metricActiveConversations: "Conversas com atendimento em curso",
-    metricLoadedAgents: "Agentes carregados na memória",
+    metricLoadedAgents: "Assistentes carregados na memória",
     metricProcessMemory: "Memória usada pelo processo",
     metricChatDatabaseSize: "Tamanho do banco de conversas",
     metricSearchDatabaseSize: "Tamanho da base de busca",

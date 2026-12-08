@@ -53,12 +53,12 @@ function refusalCart(items: number, carts: number) {
 }
 
 describe("DialogDeleteProduct", () => {
-    it("tells how many agents stop offering the product and only unlocks with the exact name", async () => {
+    it("tells how many assistants stop offering the product and only unlocks with the exact name", async () => {
         const user = userEvent.setup();
         build(2);
         await waitForModalFocus();
 
-        expect(screen.getByText(/2 agents offer this product/)).toBeInTheDocument();
+        expect(screen.getByText(/2 assistants offer this product/)).toBeInTheDocument();
         const confirm = screen.getByRole("button", { name: "Delete product" });
         expect(confirm).toBeDisabled();
 
@@ -70,14 +70,14 @@ describe("DialogDeleteProduct", () => {
         expect(confirm).toBeEnabled();
     });
 
-    it("with no agent offering it, says so instead of counting", async () => {
+    it("with no assistant offering it, says so instead of counting", async () => {
         build(0);
-        expect(await screen.findByText("No agent offers this product today.")).toBeInTheDocument();
+        expect(await screen.findByText("No assistant offers this product today.")).toBeInTheDocument();
     });
 
-    it("when the agent read failed, warns instead of loading forever", async () => {
+    it("when the assistant read failed, warns instead of loading forever", async () => {
         build(null);
-        expect(await screen.findByText(/Could not count the agents/)).toBeInTheDocument();
+        expect(await screen.findByText(/Could not count the assistants/)).toBeInTheDocument();
     });
 
     it("sends the DELETE without force, calls onDelete with the index warning and closes", async () => {

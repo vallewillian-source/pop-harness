@@ -419,10 +419,10 @@ describe("global search, version and instance state (CF-04)", () => {
     });
 });
 
-describe("agent view header (CF-10)", () => {
+describe("assistant view header (CF-10)", () => {
     const HEALTH_OK = { ...HEALTH, version: "0.1.0" };
 
-    it("the agent view search uses the contextual placeholder", () => {
+    it("the assistant view search uses the contextual placeholder", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -430,11 +430,11 @@ describe("agent view header (CF-10)", () => {
 
         expect(fieldSearch()).toHaveAttribute(
             "placeholder",
-            "Search instructions, parameters, or turns for this agent…",
+            "Search instructions, parameters, or turns for this assistant…",
         );
     });
 
-    it("the agent view search opens the agent tab through the real route", async () => {
+    it("the assistant view search opens the assistant tab through the real route", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
@@ -450,7 +450,7 @@ describe("agent view header (CF-10)", () => {
         );
     });
 
-    it("the agent view search lists the six tabs with a route", async () => {
+    it("the assistant view search lists the six tabs with a route", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
@@ -467,7 +467,7 @@ describe("agent view header (CF-10)", () => {
             expect.arrayContaining([
                 "Instructions & Prompts",
                 "Knowledge Base",
-                "Agent Files",
+                "Assistant Files",
                 "Routing & Skills",
                 "Model & Parameters (Jev)",
                 "Test Chat",
@@ -476,7 +476,7 @@ describe("agent view header (CF-10)", () => {
         expect(labels).not.toContain("Turn Inspection");
     });
 
-    it("outside the agent view the search stays global", () => {
+    it("outside the assistant view the search stays global", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -488,7 +488,7 @@ describe("agent view header (CF-10)", () => {
         );
     });
 
-    it("the organization search does not offer the agent tabs", async () => {
+    it("the organization search does not offer the assistant tabs", async () => {
         const user = userEvent.setup();
         prepareSession("pophg_teste", "global", THREE_ORGS);
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
@@ -500,7 +500,7 @@ describe("agent view header (CF-10)", () => {
         expect(screen.getByText("Nothing found for “knowledge”")).toBeInTheDocument();
     });
 
-    it("the chip shows the open agent model and the instance health", async () => {
+    it("the chip shows the open assistant model and the instance health", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
         publishAgentModel("agt_chip", "gemini-3.8-flash");
@@ -543,7 +543,7 @@ describe("agent view header (CF-10)", () => {
         expect(await screen.findByText("offline")).toBeInTheDocument();
     });
 
-    it("in the agent view the sign-out button appears with the text 'Sign out'", () => {
+    it("in the assistant view the sign-out button appears with the text 'Sign out'", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -553,7 +553,7 @@ describe("agent view header (CF-10)", () => {
         expect(within(button).getByText("Sign out")).toBeInTheDocument();
     });
 
-    it("outside the agent view the sign-out button stays icon only", () => {
+    it("outside the assistant view the sign-out button stays icon only", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -564,10 +564,10 @@ describe("agent view header (CF-10)", () => {
     });
 });
 
-describe("agent view header without the token badge and with a short trail (CF-11)", () => {
+describe("assistant view header without the token badge and with a short trail (CF-11)", () => {
     const HEALTH_OK = { ...HEALTH, version: "0.1.0" };
 
-    it("in the agent view the token badge goes away and the scope stays only in the chip hint", async () => {
+    it("in the assistant view the token badge goes away and the scope stays only in the chip hint", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -579,7 +579,7 @@ describe("agent view header without the token badge and with a short trail (CF-1
         expect(screen.getByTitle(/^Local :\d+ · Global token/)).toBeInTheDocument();
     });
 
-    it("in the agent view with an organization token the badge also goes away", async () => {
+    it("in the assistant view with an organization token the badge also goes away", async () => {
         prepareSession("poph_org_teste", "org");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -589,7 +589,7 @@ describe("agent view header without the token badge and with a short trail (CF-1
         expect(screen.queryByText("Org token")).not.toBeInTheDocument();
     });
 
-    it("outside the agent view the token badge stays", () => {
+    it("outside the assistant view the token badge stays", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -598,7 +598,7 @@ describe("agent view header without the token badge and with a short trail (CF-1
         expect(screen.getByText("Global token")).toBeInTheDocument();
     });
 
-    it("the agent view trail has three steps, without Organizations and without Agents", () => {
+    it("the assistant view trail has three steps, without Organizations and without Assistants", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -607,11 +607,11 @@ describe("agent view header without the token badge and with a short trail (CF-1
         const steps = [...document.querySelectorAll(".poph-topbar__step")];
         expect(steps.map((step) => step.textContent?.replace("/", "").trim())).toEqual([
             "Old Market",
-            "Agent",
+            "Assistant",
             "Instructions",
         ]);
         expect(screen.queryByText("Organizations")).not.toBeInTheDocument();
-        expect(screen.queryByText("Agents")).not.toBeInTheDocument();
+        expect(screen.queryByText("Assistants")).not.toBeInTheDocument();
     });
 
     it("in the organization assistants list the trail stays as it was", () => {
@@ -629,10 +629,10 @@ describe("agent view header without the token badge and with a short trail (CF-1
     });
 });
 
-describe("three-step agent trail at 1280 (CF-11 round 1)", () => {
+describe("three-step assistant trail at 1280 (CF-11 round 1)", () => {
     const HEALTH_OK = { ...HEALTH, version: "0.1.0" };
 
-    it("in the agent view the header and the trail carry the --agent mark", async () => {
+    it("in the assistant view the header and the trail carry the --agent mark", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
@@ -657,7 +657,7 @@ describe("three-step agent trail at 1280 (CF-11 round 1)", () => {
         );
     });
 
-    it("in the organization agent list the trail also stays without the mark", () => {
+    it("in the organization assistant list the trail also stays without the mark", () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 

@@ -154,7 +154,7 @@ describe("inbox right panel", () => {
         expect(screen.getByText("CONTROL & TRANSFER")).toBeInTheDocument();
         expect(screen.getByText("CONTACT & CHANNEL")).toBeInTheDocument();
         expect(screen.getByText("CONTEXT & ATTACHMENTS")).toBeInTheDocument();
-        expect(screen.getByText("AI AGENT · Bia")).toBeInTheDocument();
+        expect(screen.getByText("AI ASSISTANT · Bia")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Take over" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "End conversation" })).toBeInTheDocument();
         expect(screen.queryByText("TECHNICAL DATA & DELIVERY")).toBeNull();

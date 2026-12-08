@@ -48,11 +48,11 @@ export const agentAdvancedTab = {
     preservedKeys: "Preservadas: {keys}",
     jsonLink: "Ver JSON →",
     jsonTitle: "JSON do Jev",
-    jsonDescription: "Configuração do Jev que este agente salva hoje.",
+    jsonDescription: "Configuração do Jev que este assistente salva hoje.",
     jsonClose: "Fechar",
     conflictTitle: "Versão desatualizada",
     conflictMessage:
-        "Outra pessoa salvou o agente antes de você{versionSuffix}. Revise os valores e salve de novo.",
+        "Outra pessoa salvou o assistente antes de você{versionSuffix}. Revise os valores e salve de novo.",
     conflictVersionSuffix: " (agora na versão {version})",
     saveErrorTitle: "Não foi possível salvar",
     saveErrorUnexpected: "Falha inesperada ao salvar os ajustes.",

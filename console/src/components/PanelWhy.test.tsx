@@ -268,7 +268,7 @@ describe("tool calls (HR-47c, tool_calls)", () => {
         reason: "not_enabled",
         duration_ms: 0,
         arguments: '{"token":"[redacted]","product_id":"p-1"}',
-        result: "error: the tool `cart_add_item` is not enabled for this agent",
+        result: "error: the tool `cart_add_item` is not enabled for this assistant",
     };
 
     it("an executed call shows name, round, duration, arguments and result", async () => {
@@ -325,7 +325,7 @@ describe("tool calls (HR-47c, tool_calls)", () => {
 
         expect(within(dialog).getByText("Rejected, did not run")).toBeInTheDocument();
         expect(within(dialog).queryByText("Executed")).not.toBeInTheDocument();
-        expect(within(dialog).getByText(/Reason: tool not enabled for this agent/)).toBeInTheDocument();
+        expect(within(dialog).getByText(/Reason: tool not enabled for this assistant/)).toBeInTheDocument();
         expect(within(dialog).getByText("Error returned to the model")).toBeInTheDocument();
         expect(within(dialog).getByLabelText("Arguments of cart_add_item")).toHaveTextContent("[redacted]");
         expect(within(dialog).getByText("less than 1 ms")).toBeInTheDocument();
@@ -335,7 +335,7 @@ describe("tool calls (HR-47c, tool_calls)", () => {
 
     it("every refusal reason appears with the translated text", async () => {
         const reasons: Array<[string, string]> = [
-            ["not_enabled", "tool not enabled for this agent"],
+            ["not_enabled", "tool not enabled for this assistant"],
             ["unknown", "unknown tool (the name does not exist in the system)"],
             ["argument_invalid", "invalid argument"],
             ["execution_error", "tool execution failed"],

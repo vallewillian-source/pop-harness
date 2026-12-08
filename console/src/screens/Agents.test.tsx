@@ -124,8 +124,8 @@ function buildHeader() {
     );
 }
 
-describe("Agents", () => {
-    it("lists the organization agents with the default department resolved", async () => {
+describe("Assistants", () => {
+    it("lists the organization assistants with the default department resolved", async () => {
         serverWith([agent(), agent({ id: "ag_2", name: "Triage", slug: "triage", default_department_id: null })]);
         build();
 
@@ -136,12 +136,12 @@ describe("Agents", () => {
         expect(screen.getAllByRole("button", { name: "Open instructions" })).toHaveLength(2);
     });
 
-    it("the empty state says where to create an agent, without offering CRUD that does not exist yet", async () => {
+    it("the empty state says where to create an assistant, without offering CRUD that does not exist yet", async () => {
         serverWith([]);
         build();
 
-        expect(await screen.findByText("No agent in this organization")).toBeInTheDocument();
-        expect(screen.getByText(/poph agent create/)).toBeInTheDocument();
+        expect(await screen.findByText("No assistant in this organization")).toBeInTheDocument();
+        expect(screen.getByText(/poph assistant create/)).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "New assistant" })).toBeNull();
     });
 
@@ -159,14 +159,14 @@ describe("Agents", () => {
             .install();
         build();
 
-        expect(await screen.findByText("Could not load the agents")).toBeInTheDocument();
+        expect(await screen.findByText("Could not load the assistants")).toBeInTheDocument();
         fail = false;
         await user.click(screen.getByRole("button", { name: "Try again" }));
         await waitFor(() => expect(screen.getByText("Beatriz")).toBeInTheDocument());
     });
 });
 
-describe("AgentTabs (RL-09)", () => {
+describe("AssistantTabs (RL-09)", () => {
     it("shows the six tabs in the TASKS order and marks the active one", () => {
         buildTabs();
 
@@ -185,10 +185,10 @@ describe("AgentTabs (RL-09)", () => {
         const active = screen.getByRole("tab", { name: "Instructions" });
         expect(active).toHaveAttribute("aria-selected", "true");
         expect(active).toHaveAttribute("aria-current", "page");
-        expect(screen.getByRole("tablist", { name: "Agent sections" })).toBeInTheDocument();
+        expect(screen.getByRole("tablist", { name: "Assistant sections" })).toBeInTheDocument();
     });
 
-    it("each tab goes to the real agent route", async () => {
+    it("each tab goes to the real assistant route", async () => {
         const user = userEvent.setup();
         buildTabs();
 
@@ -232,17 +232,17 @@ describe("AgentTabs (RL-09)", () => {
     });
 });
 
-describe("AgentHeader (RL-09)", () => {
-    it("shows the organization, name, status and slug, and goes back to the agent list", async () => {
+describe("AssistantHeader (RL-09)", () => {
+    it("shows the organization, name, status and slug, and goes back to the assistant list", async () => {
         const user = userEvent.setup();
         buildHeader();
 
-        expect(screen.getByText("Agent · Example Dentistry")).toBeInTheDocument();
+        expect(screen.getByText("Assistant · Example Dentistry")).toBeInTheDocument();
         expect(screen.getByRole("heading", { name: "Beatriz" })).toBeInTheDocument();
         expect(screen.getByText("Active")).toBeInTheDocument();
         expect(screen.getByText("beatriz")).toBeInTheDocument();
 
-        await user.click(screen.getByRole("button", { name: "Back to agents" }));
+        await user.click(screen.getByRole("button", { name: "Back to assistants" }));
         expect(path()).toBe(`/orgs/${ORG}/agents`);
     });
 });

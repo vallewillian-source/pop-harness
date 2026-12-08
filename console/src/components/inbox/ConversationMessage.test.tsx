@@ -46,7 +46,7 @@ describe("conversation message", () => {
         expect(screen.getByText(/\d{2}:\d{2}/)).toBeInTheDocument();
     });
 
-    it("tags the agent reply and uses the agent name", () => {
+    it("tags the assistant reply and uses the assistant name", () => {
         build({
             id: "msg_2",
             direction: "out",
@@ -55,7 +55,7 @@ describe("conversation message", () => {
         });
 
         expect(screen.getByText("Bia")).toBeInTheDocument();
-        expect(screen.getByText("AI AGENT")).toBeInTheDocument();
+        expect(screen.getByText("AI ASSISTANT")).toBeInTheDocument();
         expect(screen.getByText("The check-up includes an electrocardiogram.")).toBeInTheDocument();
     });
 
@@ -118,14 +118,14 @@ describe("conversation message", () => {
         expect(screen.getByRole("separator")).toBeInTheDocument();
     });
 
-    it("marks the streaming agent reply with a caret and the tool step", () => {
+    it("marks the streaming assistant reply with a caret and the tool step", () => {
         render(
             <ul>
                 <StreamingMessage agentName="Bia" tools={["buscar_produto"]} />
             </ul>,
         );
 
-        expect(screen.getByText("AI AGENT")).toBeInTheDocument();
+        expect(screen.getByText("AI ASSISTANT")).toBeInTheDocument();
         expect(screen.getByText("Using buscar_produto…")).toBeInTheDocument();
         expect(screen.getByText("Replying")).toBeInTheDocument();
         expect(screen.getByText("▌")).toBeInTheDocument();
