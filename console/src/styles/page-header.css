@@ -127,4 +127,22 @@
     .poph-page-header__secondary.sofa-button {
         display: none;
     }
+
+    /*
+     * Phones: the full screen name must fit, never "Base de con…". The title
+     * steps down to the compact title size and the actions keep only their
+     * icons (+ and the menu chevron); the full label stays the accessible name.
+     */
+    .poph-page-header__title {
+        font-size: var(--pop-font-size-title-md);
+        line-height: var(--poph-page-title-line);
+    }
+
+    .poph-page-header__label-short {
+        display: none;
+    }
+
+    .poph-page-header__actions .sofa-button {
+        min-width: var(--poph-tap-target);
+    }
 }
