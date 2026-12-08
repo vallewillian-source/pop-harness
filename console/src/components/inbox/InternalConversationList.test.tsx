@@ -416,7 +416,7 @@ describe("InternalConversationList", () => {
         build();
 
         expect(await screen.findByRole("heading", { name: "Talk with your team" })).toBeInTheDocument();
-        expect(screen.getByText("Kinds of conversation")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "More information" })).toBeInTheDocument();
         const actions = screen.getAllByRole("button", { name: "New conversation" });
         expect(actions).toHaveLength(2);
         await userEvent.setup().click(actions[1]!);

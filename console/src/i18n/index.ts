@@ -63,7 +63,6 @@ export function translate(key: TranslationKey, params?: TranslationParams): stri
 function applyDocument(locale: Locale): void {
     if (typeof document === "undefined") return;
     document.documentElement.lang = locale;
-    document.title = translate("common.documentTitle");
 }
 
 export function setLocale(locale: Locale): void {

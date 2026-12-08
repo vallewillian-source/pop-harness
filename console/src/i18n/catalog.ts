@@ -42,6 +42,7 @@ import { agentFilesTab as ptBRAgentFilesTab } from "./pt-BR/agentFilesTab";
 import { agentTestTab as ptBRAgentTestTab } from "./pt-BR/agentTestTab";
 import { agentAdvancedTab as ptBRAgentAdvancedTab } from "./pt-BR/agentAdvancedTab";
 import { assistant as ptBRAssistant } from "./pt-BR/assistant";
+import { documentTitle as ptBRDocumentTitle } from "./pt-BR/documentTitle";
 import { agents as enUSAgents } from "./en-US/agents";
 import { inbox as enUSInbox } from "./en-US/inbox";
 import { conversation as enUSConversation } from "./en-US/conversation";
@@ -86,6 +87,7 @@ import { agentFilesTab as enUSAgentFilesTab } from "./en-US/agentFilesTab";
 import { agentTestTab as enUSAgentTestTab } from "./en-US/agentTestTab";
 import { agentAdvancedTab as enUSAgentAdvancedTab } from "./en-US/agentAdvancedTab";
 import { assistant as enUSAssistant } from "./en-US/assistant";
+import { documentTitle as enUSDocumentTitle } from "./en-US/documentTitle";
 import type { Locale } from "./types";
 
 export const ptBR = {
@@ -133,6 +135,7 @@ export const ptBR = {
     conversation: ptBRConversation,
     internal: ptBRInternal,
     pwa: ptBRPwa,
+    documentTitle: ptBRDocumentTitle,
 };
 
 export const enUS = {
@@ -180,6 +183,7 @@ export const enUS = {
     conversation: enUSConversation,
     internal: enUSInternal,
     pwa: enUSPwa,
+    documentTitle: enUSDocumentTitle,
 };
 
 export type Catalog = {

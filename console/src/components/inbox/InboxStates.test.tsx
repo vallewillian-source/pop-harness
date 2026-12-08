@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ApiError } from "../../api/client";
 import { setLocale } from "../../i18n";
+import { common as ptBRCommon } from "../../i18n/pt-BR/common";
 import { inbox as ptBRInbox } from "../../i18n/pt-BR/inbox";
 import { internal as ptBRInternal } from "../../i18n/pt-BR/internal";
 import {
@@ -40,7 +41,10 @@ describe("inbox states", () => {
                 "When a customer sends a message, the conversation shows up in this list right away. None has arrived yet.",
             ),
         ).toBeInTheDocument();
-        expect(screen.getAllByRole("term").map((term) => term.textContent)).toEqual([
+        expect(screen.queryByRole("term")).not.toBeInTheDocument();
+        fireEvent.mouseEnter(screen.getByRole("button", { name: "More information" }));
+        const popover = screen.getByRole("dialog", { name: "Who is answering" });
+        expect(within(popover).getAllByRole("term").map((term) => term.textContent)).toEqual([
             "With AI",
             "In queue",
             "With a person",
@@ -53,7 +57,7 @@ describe("inbox states", () => {
         render(<InboxWelcome />);
 
         expect(screen.getByText("Customer conversations land here")).toBeInTheDocument();
-        expect(screen.queryByRole("button")).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "See channels" })).not.toBeInTheDocument();
     });
 
     it("renders the mine empty state with the queue action", () => {
@@ -74,7 +78,9 @@ describe("inbox states", () => {
         render(<InternalWelcome onStart={onStart} />);
 
         expect(screen.getByRole("heading", { name: "Talk with your team" })).toBeInTheDocument();
-        expect(screen.getAllByRole("term").map((term) => term.textContent)).toEqual([
+        fireEvent.focus(screen.getByRole("button", { name: "More information" }));
+        const popover = screen.getByRole("dialog", { name: "Kinds of conversation" });
+        expect(within(popover).getAllByRole("term").map((term) => term.textContent)).toEqual([
             "Direct",
             "Groups",
         ]);
@@ -86,7 +92,7 @@ describe("inbox states", () => {
         render(<InternalWelcome />);
 
         expect(screen.getByText("Talk with your team")).toBeInTheDocument();
-        expect(screen.queryByRole("button")).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "New conversation" })).not.toBeInTheDocument();
     });
 
     it("renders the no results state with the clear action and no welcome hints", () => {
@@ -122,7 +128,12 @@ describe("inbox states", () => {
 
             expect(screen.getByText(ptBRInbox.welcomeTitle)).toBeInTheDocument();
             expect(screen.getByRole("button", { name: ptBRInbox.welcomeAction })).toBeInTheDocument();
+            const [inboxInfo, internalInfo] = screen.getAllByRole("button", {
+                name: ptBRCommon.moreInfo,
+            });
+            fireEvent.mouseEnter(inboxInfo!);
             expect(screen.getByText(ptBRInbox.welcomeHintsTitle)).toBeInTheDocument();
+            fireEvent.mouseEnter(internalInfo!);
             expect(screen.getByText(ptBRInternal.emptyTitle)).toBeInTheDocument();
             expect(
                 screen.getByRole("button", { name: ptBRInternal.newConversation }),

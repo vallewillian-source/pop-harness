@@ -31,7 +31,6 @@ describe("locale store", () => {
 
         expect(getLocale()).toBe("en-US");
         expect(document.documentElement.lang).toBe("en-US");
-        expect(document.title).toBe("POP Harness — Console");
         expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
     });
 
@@ -243,7 +242,7 @@ describe("catalog parity", () => {
     it("covers every catalog domain", async () => {
         const { ptBR } = await import("./catalog");
 
-        expect(Object.keys(ptBR)).toHaveLength(44);
+        expect(Object.keys(ptBR)).toHaveLength(45);
     });
 
     it("mirrors every domain without orphan or empty keys", async () => {

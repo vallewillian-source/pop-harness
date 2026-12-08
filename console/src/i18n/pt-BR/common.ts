@@ -1,9 +1,9 @@
 export const common = {
-    documentTitle: "POP Harness — Console",
     appName: "POP Harness",
     languageSwitcherLabel: "Idioma",
     languagePortuguese: "Português (Brasil)",
     languageEnglish: "Inglês (Estados Unidos)",
+    moreInfo: "Mais informações",
     loading: "Carregando…",
     save: "Salvar",
     cancel: "Cancelar",

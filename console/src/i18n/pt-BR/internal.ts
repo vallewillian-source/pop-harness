@@ -82,8 +82,7 @@ export const internal = {
     groupFallback: "Grupo",
     closeDialog: "Fechar",
     emptyTitle: "Converse com sua equipe",
-    emptyDescription:
-        "Suas conversas diretas e em grupo com colegas da empresa ficam aqui. Ninguém começou uma com você ainda.",
+    emptyDescription: "Suas conversas com colegas, diretas ou em grupo, aparecem aqui.",
     emptyHintsTitle: "Tipos de conversa",
     emptyHintDirectDescription: "Só você e um colega.",
     emptyHintGroupDescription: "Várias pessoas, como um setor inteiro.",

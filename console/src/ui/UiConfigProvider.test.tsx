@@ -61,7 +61,6 @@ describe("UiConfigProvider", () => {
         );
 
         expect(screen.getByTestId("product")).toHaveTextContent("Acme Ops");
-        expect(document.title).toBe("Acme Ops — Console");
         expect(document.documentElement.style.getPropertyValue("--pop-accent")).toBe(
             "#ff8800",
         );
@@ -79,7 +78,6 @@ describe("UiConfigProvider", () => {
         await waitFor(() =>
             expect(screen.getByTestId("product")).toHaveTextContent("Loaded Ops"),
         );
-        expect(document.title).toBe("Loaded Ops — Console");
         expect(document.documentElement.style.getPropertyValue("--pop-accent")).toBe(
             "#00aa88",
         );
@@ -88,7 +86,7 @@ describe("UiConfigProvider", () => {
         );
     });
 
-    it("sets the title and both CSS variable families without touching data-theme", async () => {
+    it("sets both CSS variable families without touching data-theme", async () => {
         document.documentElement.setAttribute("data-theme", "light");
         serve(CUSTOM);
 
@@ -102,7 +100,6 @@ describe("UiConfigProvider", () => {
             expect(screen.getByTestId("product")).toHaveTextContent("Acme Ops"),
         );
 
-        expect(document.title).toBe("Acme Ops — Console");
         expect(document.documentElement.style.getPropertyValue("--pop-accent")).toBe(
             "#ff8800",
         );
@@ -118,8 +115,7 @@ describe("UiConfigProvider", () => {
         expect(document.documentElement.getAttribute("data-theme")).toBe("light");
     });
 
-    it("leaves the title and the CSS variables as they are when the load returns the defaults", async () => {
-        document.title = "POP Harness — Console";
+    it("leaves the CSS variables as they are when the load returns the defaults", async () => {
         document.documentElement.style.setProperty("--pop-accent", "rgb(1, 2, 3)");
         const fetcher = vi.fn(async () => new Response("", { status: 404 }));
         vi.stubGlobal("fetch", fetcher);
@@ -136,7 +132,6 @@ describe("UiConfigProvider", () => {
             ),
         );
 
-        expect(document.title).toBe("POP Harness — Console");
         expect(document.documentElement.style.getPropertyValue("--pop-accent")).toBe(
             "rgb(1, 2, 3)",
         );

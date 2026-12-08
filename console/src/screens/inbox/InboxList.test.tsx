@@ -363,7 +363,7 @@ describe("Inbox list", () => {
         expect(
             await screen.findByRole("heading", { name: "Customer conversations land here" }),
         ).toBeInTheDocument();
-        expect(screen.getByText("Who is answering")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "More information" })).toBeInTheDocument();
         expect(screen.queryByText("No results")).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "See channels" })).not.toBeInTheDocument();
@@ -390,7 +390,7 @@ describe("Inbox list", () => {
 
         expect(await screen.findByText("No results")).toBeInTheDocument();
         expect(screen.getByText("No conversation found for “ana”.")).toBeInTheDocument();
-        expect(screen.queryByText("Who is answering")).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "More information" })).not.toBeInTheDocument();
 
         fireEvent.click(
             within(screen.getByRole("region", { name: "No results" })).getByRole("button", {

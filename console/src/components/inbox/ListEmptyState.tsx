@@ -1,5 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { IconChevronRight, SofaButton } from "@sofacoding/sofa-ui";
+import { MiniButton } from "../../ui/MiniButton";
+import { InfoPopover } from "./InfoPopover";
 import "../../styles/list-empty.css";
 
 export type ListEmptyTone = "welcome" | "result" | "page";
@@ -37,6 +39,7 @@ export type ListEmptyStateProps = {
     secondaryAction?: ListEmptyAction;
     note?: string;
     hintsTitle?: string;
+    hintsLabel?: string;
     hints?: readonly ListEmptyHint[];
     optionsTitle?: string;
     options?: readonly ListEmptyOption[];
@@ -134,6 +137,28 @@ function ListEmptySteps({
     );
 }
 
+function ActionButton({
+    mini,
+    variant,
+    onClick,
+    children,
+}: {
+    mini: boolean;
+    variant: "primary" | "secondary" | "subtle";
+    onClick: () => void;
+    children: ReactNode;
+}) {
+    return mini ? (
+        <MiniButton variant={variant} onClick={onClick}>
+            {children}
+        </MiniButton>
+    ) : (
+        <SofaButton variant={variant} size="md" onClick={onClick}>
+            {children}
+        </SofaButton>
+    );
+}
+
 export function ListEmptyState({
     tone,
     icon,
@@ -143,6 +168,7 @@ export function ListEmptyState({
     secondaryAction,
     note,
     hintsTitle,
+    hintsLabel,
     hints,
     optionsTitle,
     options,
@@ -150,10 +176,10 @@ export function ListEmptyState({
     steps,
 }: ListEmptyStateProps) {
     const titleId = useId();
-    const hintsId = useId();
     const prominent = tone !== "result";
+    const mini = tone !== "page";
     const hasActions = action !== undefined || secondaryAction !== undefined;
-    const hasHints = hints !== undefined && hints.length > 0;
+    const hasHints = hints !== undefined && hints.length > 0 && hintsLabel !== undefined;
     const hasOptions =
         optionsTitle !== undefined && options !== undefined && options.length > 0;
     const hasSteps = stepsTitle !== undefined && steps !== undefined && steps.length > 0;
@@ -171,55 +197,38 @@ export function ListEmptyState({
                     <h2 className="poph-list-empty__title" id={titleId}>
                         {title}
                     </h2>
-                    <p className="poph-list-empty__description">{description}</p>
+                    <p className="poph-list-empty__description">
+                        {description}
+                        {hasHints && (
+                            <InfoPopover label={hintsLabel} title={hintsTitle} items={hints} />
+                        )}
+                    </p>
                     {note !== undefined && <p className="poph-list-empty__note">{note}</p>}
                 </div>
                 {hasActions && (
                     <div className="poph-list-empty__actions">
                         {action !== undefined && (
-                            <SofaButton
+                            <ActionButton
+                                mini={mini}
                                 variant={prominent ? "primary" : "secondary"}
-                                size="md"
                                 onClick={action.onClick}
                             >
                                 {action.label}
-                            </SofaButton>
+                            </ActionButton>
                         )}
                         {secondaryAction !== undefined && (
-                            <SofaButton
+                            <ActionButton
+                                mini={mini}
                                 variant="subtle"
-                                size="md"
                                 onClick={secondaryAction.onClick}
                             >
                                 {secondaryAction.label}
-                            </SofaButton>
+                            </ActionButton>
                         )}
                     </div>
                 )}
                 {hasOptions && <ListEmptyOptions title={optionsTitle} options={options} />}
                 {hasSteps && <ListEmptySteps title={stepsTitle} steps={steps} />}
-                {hasHints && (
-                    <div className="poph-list-empty__hints">
-                        {hintsTitle !== undefined && (
-                            <p className="poph-list-empty__hints-title" id={hintsId}>
-                                {hintsTitle}
-                            </p>
-                        )}
-                        <dl
-                            className="poph-list-empty__hint-list"
-                            aria-labelledby={hintsTitle !== undefined ? hintsId : undefined}
-                        >
-                            {hints.map((hint) => (
-                                <div className="poph-list-empty__hint" key={hint.term}>
-                                    <dt className="poph-list-empty__hint-term">{hint.term}</dt>
-                                    <dd className="poph-list-empty__hint-description">
-                                        {hint.description}
-                                    </dd>
-                                </div>
-                            ))}
-                        </dl>
-                    </div>
-                )}
             </div>
         </section>
     );
