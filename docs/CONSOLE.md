@@ -1564,8 +1564,9 @@ channels screen; the Inbox itself never reads the Matrix module.
 
 - The list shows the internal conversations of the actor; each row renders `last_message.text` (the normalized
   preview, at most 160 characters) as the preview and `unread` as the badge, so a conversation that was never
-  opened already shows its last message. The opened thread overrides the preview, and a live event still shows
-  "New message" while the list request is pending; a row with messages never falls back to the meta line
+  opened already shows its last message. The opened thread overrides the preview, and a live event keeps the
+  current preview until the debounced refetch brings the new `last_message`; the generic "New message" marker
+  only appears while a conversation has no preview at all. A row with messages never falls back to the meta line
   ("Group · N participants").
 - The badge is seeded from the item's `unread`; internal events with `seq <= event_seq` are the history replayed
   by the feed and are ignored for the badge, the pending flag and the list refetch. A live event increments the
