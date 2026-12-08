@@ -387,13 +387,22 @@ function messageFrame(
     authorId = "user:leo",
     authorName = "Leo Mendes",
 ): Uint8Array {
+    const payload = {
+        conversation_id: conversationId,
+        channel: "internal",
+        message_id: messageId,
+        author_id: authorId,
+        author_name: authorName,
+        participants: ["user:me", "user:leo"],
+    };
     return encoder.encode(
         `id: ${id}\nevent: message.created\ndata: ${JSON.stringify({
-            channel: "internal",
+            seq: id,
+            org_id: "org_1",
             conversation_id: conversationId,
-            message_id: messageId,
-            author_id: authorId,
-            author_name: authorName,
+            kind: "message.created",
+            payload,
+            created_at: NOW + id,
         })}\n\n`,
     );
 }
@@ -633,7 +642,7 @@ describe("Internal chat", () => {
         expect(within(rowOf("conv_d")).queryByText("New message")).toBeNull();
     });
 
-    it("debounces the list refetch and counts a live message after the baseline", async () => {
+    it("debounces the list refetch and counts a live payload burst after the baseline", async () => {
         let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
         const stream = new ReadableStream<Uint8Array>({
             start(inner) {
@@ -649,13 +658,15 @@ describe("Internal chat", () => {
             controller?.enqueue(messageFrame(101, "conv_d", "msg_live_1"));
             controller?.enqueue(messageFrame(102, "conv_d", "msg_live_2"));
             controller?.enqueue(messageFrame(103, "conv_d", "msg_live_3"));
+            controller?.enqueue(messageFrame(104, "conv_d", "msg_live_4"));
+            controller?.enqueue(messageFrame(105, "conv_d", "msg_live_5"));
         });
 
         await act(async () => {
             vi.advanceTimersByTime(499);
         });
         expect(fake.callsFor("GET", "/internal-conversations?limit=200")).toHaveLength(1);
-        expect(within(rowOf("conv_d")).getByText("5")).toBeInTheDocument();
+        expect(within(rowOf("conv_d")).getByText("7")).toBeInTheDocument();
         expect(within(rowOf("conv_d")).getByText("New message")).toBeInTheDocument();
 
         await act(async () => {
@@ -666,7 +677,7 @@ describe("Internal chat", () => {
             vi.advanceTimersByTime(2_000);
         });
         expect(fake.callsFor("GET", "/internal-conversations?limit=200")).toHaveLength(2);
-        expect(within(rowOf("conv_d")).getByText("5")).toBeInTheDocument();
+        expect(within(rowOf("conv_d")).getByText("7")).toBeInTheDocument();
     });
 
     it("drops the unread badge when the conversation is opened", async () => {

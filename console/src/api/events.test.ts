@@ -11,8 +11,15 @@ import {
     type OrgEvent,
 } from "./events";
 import { FakeServer, textStream } from "../testing/server";
+import { isInternalEvent } from "../components/internal/internalData";
 
 const encoder = new TextEncoder();
+
+const REAL_INTERNAL_FRAME = [
+    "id: 42",
+    "event: message.created",
+    'data: {"seq":42,"org_id":"org_1","conversation_id":"conv_internal","kind":"message.created","payload":{"conversation_id":"conv_internal","channel":"internal","message_id":"msg_internal","author_id":"user:operador","author_name":"Operador Local","participants":["user:operador","user:me"]},"created_at":1760000000000}',
+].join("\n");
 
 function heldStream(chunks: string[], onCancel?: () => void): ReadableStream<Uint8Array> {
     return new ReadableStream<Uint8Array>({
@@ -70,6 +77,54 @@ describe("parseOrgEventFrame", () => {
 
     it("refuses a frame without a usable cursor", () => {
         expect(parseOrgEventFrame('id: abc\nevent: message.created\ndata: {"a":1}')).toBeNull();
+    });
+
+    it("exposes the fields nested under payload on the event data", () => {
+        const event = parseOrgEventFrame(REAL_INTERNAL_FRAME);
+
+        expect(event).not.toBeNull();
+        expect(isInternalEvent(event!)).toBe(true);
+        expect(event?.data["author_name"]).toBe("Operador Local");
+        expect(event?.data["author_id"]).toBe("user:operador");
+        expect(event?.data["channel"]).toBe("internal");
+        expect(event?.data["participants"]).toEqual(["user:operador", "user:me"]);
+        expect(event?.conversationId).toBe("conv_internal");
+        expect(event?.data["conversation_id"]).toBe("conv_internal");
+        expect(event?.data["seq"]).toBe(42);
+        expect(event?.data["kind"]).toBe("message.created");
+        expect(event?.data["created_at"]).toBe(1760000000000);
+    });
+
+    it("keeps the envelope when payload is absent or not a plain object", () => {
+        expect(
+            parseOrgEventFrame('id: 8\nevent: message.created\ndata: {"conversation_id":"conv_1"}')
+                ?.data,
+        ).toEqual({ conversation_id: "conv_1" });
+        expect(
+            parseOrgEventFrame(
+                'id: 8\nevent: message.created\ndata: {"conversation_id":"conv_1","payload":null}',
+            )?.data,
+        ).toEqual({ conversation_id: "conv_1", payload: null });
+        expect(
+            parseOrgEventFrame(
+                'id: 8\nevent: message.created\ndata: {"conversation_id":"conv_1","payload":"text"}',
+            )?.data,
+        ).toEqual({ conversation_id: "conv_1", payload: "text" });
+        expect(
+            parseOrgEventFrame(
+                'id: 8\nevent: message.created\ndata: {"conversation_id":"conv_1","payload":[1,2]}',
+            )?.data,
+        ).toEqual({ conversation_id: "conv_1", payload: [1, 2] });
+    });
+
+    it("never lets a payload key hide the envelope conversation id", () => {
+        const event = parseOrgEventFrame(
+            'id: 9\nevent: message.created\ndata: {"seq":9,"conversation_id":"conv_envelope","payload":{"conversation_id":"conv_payload","channel":"internal"}}',
+        );
+
+        expect(event?.conversationId).toBe("conv_envelope");
+        expect(event?.data["conversation_id"]).toBe("conv_envelope");
+        expect(event?.data["channel"]).toBe("internal");
     });
 });
 
