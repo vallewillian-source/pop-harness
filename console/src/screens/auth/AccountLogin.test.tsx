@@ -206,7 +206,11 @@ describe("AccountLogin", () => {
     });
 
     it("offers no installation token link when the server also accepts tokens", () => {
-        const config: UiConfig = { ...DEFAULT_UI_CONFIG, auth_mode: "token+external" };
+        const config: UiConfig = {
+            ...DEFAULT_UI_CONFIG,
+            auth_mode: "token+external",
+            pop_auth: true,
+        };
         render(
             <MemoryRouter initialEntries={["/login"]}>
                 <ThemeProvider>

@@ -60,9 +60,9 @@ export function SessionGate({ children }: { children: ReactNode }) {
     const { session, booting, externalLoginFailed } = useSession();
     const config = useUiConfig();
     const { pathname, search } = useLocation();
-    // In account mode the Console signs in against pop-auth itself, so the legacy
-    // external login redirect is never used.
-    const account = loginMode(config.auth_mode) === "account";
+    // In the POP Atende account mode the Console signs in against pop-auth itself, so the
+    // legacy external login redirect is never used; a generic provider keeps the handoff.
+    const account = loginMode(config) === "account";
     const external = account
         ? null
         : externalLoginAddress(config, window.location.origin, pathname, search);
@@ -113,7 +113,7 @@ function useAuthScreen(): "loading" | "session" | "account" | "token" {
     const ready = useUiConfigReady();
     if (session) return "session";
     if (booting || !ready) return "loading";
-    return loginMode(config.auth_mode);
+    return loginMode(config);
 }
 
 export function LoginOrSignIn() {
@@ -134,9 +134,9 @@ export function TokenSignIn() {
         return <Navigate to={resolveDefaultOrgPath(session.orgs)} replace />;
     }
     if (screen === "loading") return null;
-    // The token screen is for the standalone Harness only: in the account modes the
-    // Console signs in against pop-auth, even when the server also accepts tokens.
-    if (!showsTokenScreen(config.auth_mode)) return <Navigate to="/login" replace />;
+    // The token screen is for every installation outside the POP Atende account mode:
+    // the standalone Harness and a generic external provider.
+    if (!showsTokenScreen(config)) return <Navigate to="/login" replace />;
     return <TokenLogin />;
 }
 

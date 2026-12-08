@@ -71,7 +71,8 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
 [`CONFIGURATION.md`](CONFIGURATION.md#console-customization-ui); this section says what the Console does with them.
 
 - **Public route.** `GET /admin/v1/ui-config` needs no token and returns the resolved values: product name, logo,
-  external login, help card, theme and links. The response carries presentation values only, never a token, a key or
+  external login, help card, theme and links, plus the two authentication signals `auth_mode` and `pop_auth`. The
+  response carries presentation values only, never a token, a key or
   organization data. The shape is in
   [`API.md`](API.md#console-runtime-configuration-get-adminv1ui-config).
 - **Defaults.** Without `[ui]`, the Console behaves exactly as it does today: the product name `POP Harness`, no
@@ -93,15 +94,22 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
   fragment, validates the token through `GET /admin/v1/orgs?limit=200` (the same call as a typed token), keeps it in
   memory and `sessionStorage` and erases the fragment from the address. The token never goes to a server through the
   fragment, and no cookie shared across a parent domain is assumed. An invalid token shows the same error as a typed
-  one, and the fragment is erased too.
+  one, and the fragment is erased too. The handoff belongs to every installation that is not the POP Atende account
+  mode: `[auth].pop_auth = true` turns it off, even when `login_url` still points at an old frontend.
+- **POP Atende account mode.** `[auth].pop_auth = true` with `external` or `token+external` says that the issuer is
+  the POP Atende `pop-auth` service. Only then does the Console offer the account screens — `/login` with e-mail and
+  password, `/signup`, `/password/forgot` and `/password/reset` — against the pop-auth HTTP API, and only then does it
+  skip the handoff and hide the installation token form. A generic issuer keeps the legacy behaviour.
 - **Product text.** `product_name`, `help.text` and the link labels are product text: they are rendered verbatim and
   stay out of the Console translation catalogue, so switching language does not translate them.
 
 ## Authentication and scope
 
 - The same login screen accepts an **administrative token** (`pophg_…` global, `poph_…` org) or an
-  **external identity token** (JWT issued by the issuer configured in `[auth.external]`). There is no user
-  registration in the Console: the external identity is issued by the identity service.
+  **external identity token** (JWT issued by the issuer configured in `[auth.external]`). With
+  `[auth].pop_auth = true`, `/login` becomes the POP Atende account screen (e-mail and password against pop-auth)
+  and `/signup` creates the organization and its owner; without it there is no user registration in the Console:
+  the external identity is issued by the identity service.
 - The acceptance mode belongs to the server. `[auth].mode = "token"` (default) accepts only administrative
   tokens; `external` accepts only the issuer JWT (an administrative token answers `401`); `token+external`
   accepts both during migration. The configuration and the claims are in `docs/API.md`, section Authentication.

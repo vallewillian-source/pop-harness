@@ -41,6 +41,7 @@ runtime configuration is in [Console runtime configuration](#console-runtime-con
 mode = "token"            # default: single local user, administrative token
 # mode = "external"       # external JWT only; administrative tokens are refused
 # mode = "token+external" # migration: accepts both
+pop_auth = false          # true only when the external identity is the POP Atende pop-auth service
 
 [auth.external]
 issuer             = "https://auth.example.com"
@@ -68,6 +69,12 @@ service  = "write"
   installation migrates.
 - With `token+external`, an administrative token keeps the format and the scope it has in `token` mode.
 - `jwks_url` and `jwks_file` are exclusive; with neither, the server refuses the configuration.
+- `pop_auth` (default `false`) declares that the external identity of this installation is the POP Atende
+  `pop-auth` service. It is the explicit signal the Console needs before offering the account screens (login,
+  sign-up and password recovery) against the pop-auth HTTP API; an installation with any other issuer keeps the
+  `[ui].login_url` handoff and the installation token screen, whatever the mode. It requires `external` or
+  `token+external`: in `token` mode the server refuses the configuration. With `pop_auth` on, a legacy
+  `[ui].login_url` pointing at an old frontend is ignored by the Console.
 
 ### Administrative tokens (`token` and `token+external`)
 
@@ -273,7 +280,9 @@ The Console reads it at load to dress itself. The keys, defaults and validation 
   },
   "links": [
     { "label": "Plan and billing", "url": "https://example.com/billing" }
-  ]
+  ],
+  "auth_mode": "token",
+  "pop_auth": false
 }
 ```
 
@@ -288,6 +297,8 @@ The Console reads it at load to dress itself. The keys, defaults and validation 
 | `help.url` | string | empty or absolute `http(s)` URL; when set, the support card becomes an external link |
 | `theme` | object | one entry per token configured under `ui.theme`: the key is a SofaUI token name, the value a `#RGB`, `#RRGGBB` or `#RRGGBBAA` colour; a token without an entry keeps the SofaUI default |
 | `links` | array | items of `[[ui.links]]`, each with `label` (non-empty, up to 80 characters) and `url` (absolute `http(s)`) |
+| `auth_mode` | string | `[auth].mode` of the server: `token`, `external` or `token+external` |
+| `pop_auth` | boolean | `[auth].pop_auth` of the server: `true` when the external identity is the POP Atende pop-auth service |
 
 - Without `[ui]`, the response carries the defaults: `POP Harness`, empty `logo_url`, empty `login_url`,
   `return_to`, `token`, empty `help`, empty `theme` and empty `links`.
