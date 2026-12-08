@@ -1959,7 +1959,7 @@ the organization. Search tests also check the agent boundary within the organiza
 Two `GET` routes serve the private calendar service. They take no body, write nothing and leave the existing
 `sync_calendar` effect untouched: same payload, same delivery, same queue. Both authenticate with the external
 token of the organization (the organization comes from the `org_id` claim through `orgs.external_tenant_id`) and
-require the service scope `poph:calendar-context`, issued by pop-auth for the `pop-harness` audience.
+require the service scope `poph:calendar-context` for the `pop-harness` audience.
 
 | Method and path | Contract |
 | --- | --- |

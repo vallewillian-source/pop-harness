@@ -1,6 +1,6 @@
 #![doc = "Read-only context the private calendar service resolves for one Case: the owning agent, the human assignee of the conversation when one is verifiable, the effect sequence in the Case history and the organization agent catalog."]
 #![doc = ""]
-#![doc = "Both routes are `GET` and carry no body. They authenticate with the external token of the organization (there is no organization in the path) and require the service scope `poph:calendar-context`, issued by pop-auth and mapped to this audience. A token without a mapped organization, without the scope or of another organization answers `403`; a missing or invalid token answers `401`."]
+#![doc = "Both routes are `GET` and carry no body. They authenticate with the external token of the organization (there is no organization in the path) and require the service scope `poph:calendar-context`, mapped to this audience. A token without a mapped organization, without the scope or of another organization answers `403`; a missing or invalid token answers `401`."]
 #![doc = ""]
 #![doc = "`GET /v1/internal/calendars/context/{case_id}?effect_id=…` answers `404` for an unknown case, an unknown effect and an effect of another case or organization, so the caller cannot tell an effect of another organization from one that does not exist. The sequence is the highest `case_events.seq` of the Case that carries the effect key, and `0` while no event carries it."]
 use axum::extract::{Path, Query, State};
