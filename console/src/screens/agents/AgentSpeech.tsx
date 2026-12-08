@@ -368,7 +368,7 @@ export function AgentSpeech() {
     useAffordance({
         id: "agents.rules",
         kind: "list",
-        label: translate("agentSpeech.scopeTitle"),
+        label: translate("agentSpeech.rulesTitle"),
         total: draft.principles.length,
         items: draft.principles.map((principle) => principle.rule),
         visible: mode === "guided",

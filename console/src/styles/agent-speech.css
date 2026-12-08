@@ -172,6 +172,13 @@
     margin-bottom: 4px;
 }
 
+.poph-sp__empty {
+    margin: 0;
+    color: var(--poph-text-muted);
+    font-size: var(--pop-font-size-body-sm);
+    line-height: 16px;
+}
+
 .poph-sp__field-error {
     margin: 0;
     color: var(--poph-danger);
