@@ -24,6 +24,7 @@ pub enum Identity {
         name: Option<String>,
         org: Option<OrgId>,
         roles: Vec<String>,
+        scopes: Vec<String>,
         sid: Option<String>,
         auth_time: Option<i64>,
         platform: bool,
@@ -43,6 +44,13 @@ impl Identity {
 
     pub fn is_global(&self) -> bool {
         self.org().is_none()
+    }
+
+    pub fn has_scope(&self, scope: &str) -> bool {
+        match self {
+            Self::External { scopes, .. } => scopes.iter().any(|granted| granted == scope),
+            Self::Token { .. } => false,
+        }
     }
 
     pub fn require_org(&self, org: OrgId) -> Result<(), ApiError> {
@@ -239,6 +247,7 @@ async fn authenticate_external(value: &str, state: &ServerState) -> Result<Ident
         name,
         org,
         roles: claims.roles,
+        scopes: claims.scope,
         sid: claims.sid,
         auth_time: claims.auth_time,
         platform,

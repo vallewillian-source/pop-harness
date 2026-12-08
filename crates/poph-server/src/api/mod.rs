@@ -8,6 +8,7 @@ mod attachments;
 mod audit;
 mod authz;
 mod backup;
+mod calendar_context;
 mod cases;
 mod categories;
 mod cluster;
@@ -376,6 +377,7 @@ pub fn router(state: ServerState) -> Router {
         .merge(assistant_changes::routes())
         .merge(adapter_chat::routes())
         .merge(site_chat::routes())
+        .merge(calendar_context::routes())
         .merge(attachments::routes())
         .merge(internal_chat::routes())
         .merge(members::routes())

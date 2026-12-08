@@ -225,6 +225,25 @@ impl Cases<'_> {
         })
     }
 
+    pub fn effect_sequence(&self, org: OrgId, case: RecordId, key: &str) -> TransitionOutcome<i64> {
+        let text_org = org.to_string();
+        let text_case = case.to_string();
+        let key = key.to_owned();
+        self.0.read(move |conn| {
+            conn.query_row(
+                "SELECT COALESCE(MAX(seq), 0) FROM case_events
+                  WHERE org_id = ?1 AND case_id = ?2
+                    AND (idempotency_key = ?3
+                         OR (kind = 'effect_created'
+                             AND CASE WHEN json_valid(payload_json)
+                                      THEN json_extract(payload_json, '$.key') END = ?3))",
+                params![text_org, text_case, key],
+                |row| row.get(0),
+            )
+            .map_err(StoreError::from)
+        })
+    }
+
     pub fn close_without_conversation(
         &self,
         org: OrgId,

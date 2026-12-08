@@ -259,6 +259,25 @@ impl Agents<'_> {
         })
     }
 
+    pub fn catalog(&self, org: OrgId) -> TransitionOutcome<Vec<(AgentId, String)>> {
+        let text_org = org.to_string();
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(
+                "SELECT id, name FROM agents
+                  WHERE org_id = ?1 AND kind = 'customer'
+                  ORDER BY name, id",
+            )?;
+            let rows = statement.query_map(params![text_org], |row| {
+                Ok((column_id::<AgentId>(row, 0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut agents = Vec::new();
+            for row in rows {
+                agents.push(row?);
+            }
+            Ok(agents)
+        })
+    }
+
     pub fn names(
         &self,
         org: OrgId,

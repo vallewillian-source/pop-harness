@@ -3,11 +3,14 @@ use std::collections::BTreeMap;
 use axum::extract::{FromRequestParts, Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use poph_types::OrgId;
 use poph_types::config::AuthLevel;
 
 use crate::auth::Identity;
 use crate::error::ApiError;
 use crate::state::ServerState;
+
+pub const CALENDAR_CONTEXT_SCOPE: &str = "poph:calendar-context";
 
 pub(crate) async fn middleware(
     State(state): State<ServerState>,
@@ -23,6 +26,13 @@ pub(crate) async fn middleware(
         Err(error) => return error.into_response(),
     };
     if identity.is_external() {
+        if let Some(scope) = required_scope(parts.method.as_str(), parts.uri.path()) {
+            if !identity.has_scope(scope) {
+                return ApiError::forbidden("this identity's scopes do not allow this access")
+                    .into_response();
+            }
+            return next.run(Request::from_parts(parts, body)).await;
+        }
         let required = required_level(parts.method.as_str(), parts.uri.path());
         let allowed =
             level_of(&state, &identity).is_some_and(|level| rank(level) >= rank(required));
@@ -64,6 +74,32 @@ pub(crate) fn required_level(method: &str, path: &str) -> AuthLevel {
         return AuthLevel::Read;
     }
     AuthLevel::Write
+}
+
+pub(crate) fn required_scope(method: &str, path: &str) -> Option<&'static str> {
+    if method != "GET" {
+        return None;
+    }
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    let calendar = matches!(
+        segments.as_slice(),
+        ["v1", "internal", "calendars", "agents"]
+    ) || matches!(
+        segments.as_slice(),
+        ["v1", "internal", "calendars", "context", case] if !case.is_empty()
+    );
+    calendar.then_some(CALENDAR_CONTEXT_SCOPE)
+}
+
+pub(crate) fn calendar_org(identity: &Identity) -> Result<OrgId, ApiError> {
+    if !identity.has_scope(CALENDAR_CONTEXT_SCOPE) {
+        return Err(ApiError::forbidden(
+            "this identity's scopes do not include `poph:calendar-context`",
+        ));
+    }
+    identity.org().ok_or_else(|| {
+        ApiError::forbidden("this token carries no organization: the calendar reads need one")
+    })
 }
 
 fn is_personal_read_route(method: &str, path: &str) -> bool {
@@ -259,6 +295,74 @@ mod tests {
         assert_eq!(
             highest_level(&["viewer".to_owned(), "operator".to_owned()], &levels),
             Some(AuthLevel::Write)
+        );
+    }
+
+    #[test]
+    fn only_the_calendar_reads_ask_for_the_service_scope() {
+        assert_eq!(
+            required_scope("GET", "/v1/internal/calendars/agents"),
+            Some(CALENDAR_CONTEXT_SCOPE)
+        );
+        assert_eq!(
+            required_scope(
+                "GET",
+                "/v1/internal/calendars/context/019c2f4e-0000-7000-8000-000000000000"
+            ),
+            Some(CALENDAR_CONTEXT_SCOPE)
+        );
+        assert_eq!(
+            required_scope("GET", "/v1/internal/calendars/context/"),
+            None
+        );
+        assert_eq!(
+            required_scope("POST", "/v1/internal/calendars/agents"),
+            None
+        );
+        assert_eq!(required_scope("GET", "/admin/v1/orgs/abc/agents"), None);
+    }
+
+    fn external(scopes: &[&str], org: Option<OrgId>) -> Identity {
+        Identity::External {
+            issuer: "https://auth.example.test".to_owned(),
+            subject: "usr_0123456789abcdef".to_owned(),
+            name: None,
+            org,
+            roles: Vec::new(),
+            scopes: scopes.iter().map(|scope| (*scope).to_owned()).collect(),
+            sid: None,
+            auth_time: None,
+            platform: false,
+        }
+    }
+
+    #[test]
+    fn the_calendar_scope_needs_a_mapped_org() {
+        let org = OrgId::generate();
+        let allowed =
+            calendar_org(&external(&["poph:calendar-context"], Some(org))).expect("scope and org");
+        assert_eq!(allowed, org);
+        assert_eq!(
+            calendar_org(&external(&["poph:platform"], Some(org)))
+                .expect_err("other scope")
+                .status(),
+            axum::http::StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            calendar_org(&external(&["poph:calendar-context"], None))
+                .expect_err("no org")
+                .status(),
+            axum::http::StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            calendar_org(&Identity::Token {
+                token_id: None,
+                label: "global".to_owned(),
+                org: None,
+            })
+            .expect_err("token identity")
+            .status(),
+            axum::http::StatusCode::FORBIDDEN
         );
     }
 }
