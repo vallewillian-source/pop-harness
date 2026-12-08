@@ -10,6 +10,12 @@ export const MAX_RETRY_MS = 30_000;
 
 export type OrgEventData = Record<string, unknown>;
 
+const ENVELOPE_FIELDS = ["seq", "kind", "conversation_id", "created_at"] as const;
+
+function isPlainObject(value: unknown): value is OrgEventData {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 export type OrgEvent = {
     id: number;
     kind: string;
@@ -68,8 +74,15 @@ export function parseOrgEventFrame(frame: string): OrgEvent | null {
     if (raw.trim() !== "") {
         try {
             const parsed: unknown = JSON.parse(raw);
-            if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-                data = parsed as OrgEventData;
+            if (isPlainObject(parsed)) {
+                data = parsed;
+                const payload = parsed["payload"];
+                if (isPlainObject(payload)) {
+                    data = { ...parsed, ...payload };
+                    for (const field of ENVELOPE_FIELDS) {
+                        if (parsed[field] !== undefined) data[field] = parsed[field];
+                    }
+                }
             }
         } catch {
             data = {};
