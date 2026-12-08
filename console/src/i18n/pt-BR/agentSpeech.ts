@@ -33,6 +33,10 @@ export const agentSpeech = {
     freeBannerTitle: "Este assistente usa um texto único, escrito à mão.",
     freeDraftTitle: "Você está editando um texto único, escrito à mão.",
     freeBannerBody: "Você pode continuar editando abaixo ou converter para o modo guiado por seções.",
+    freeHiddenTitle: "Este assistente usa um texto escrito à mão.",
+    freeHiddenBody:
+        "Esse texto só é editado no Modo Avançado. Se você salvar o guiado abaixo, ele substitui o texto.",
+    freeHiddenAction: "Abrir no Modo Avançado",
     convertToGuided: "Converter para guiado",
     editorTitle: "Instruções completas (Markdown)",
     sourceOfTruthTag: "FONTE DA VERDADE",

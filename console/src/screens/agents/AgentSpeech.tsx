@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { SofaBanner, SofaConfirmDialog, SofaSegmentedPresets } from "@sofacoding/sofa-ui";
+import { SofaBanner, SofaButton, SofaConfirmDialog, SofaSegmentedPresets } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import {
     EMOJIS,
@@ -38,9 +38,13 @@ export function AgentSpeech() {
     const { translate } = useI18n();
     const { orgId, agentId, org, agent, instructions, replaceInstructions } = useAgentWorkspace();
     const guard = useGuardChanges();
-    const { advanced } = useConsoleMode();
+    const { advanced, setMode: setConsoleMode } = useConsoleMode();
 
-    const [mode, setMode] = useState<SpeechMode>(() => initialMode(instructions));
+    // Free text is an advanced tool: outside Advanced mode only the guided
+    // editor exists. The chosen mode is kept, so turning Advanced back on
+    // returns to it (with any free-text draft) untouched.
+    const [chosenMode, setMode] = useState<SpeechMode>(() => initialMode(instructions));
+    const mode: SpeechMode = advanced ? chosenMode : "guided";
     const [saved, setSaved] = useState<Structured>(() =>
         baseStructured(instructions, agent, org),
     );
@@ -232,6 +236,7 @@ export function AgentSpeech() {
         kind: "tab",
         label: translate("agentSpeech.modeGuided"),
         active: mode === "guided",
+        visible: advanced,
         onClick: () => requestMode("guided"),
     });
 
@@ -240,6 +245,7 @@ export function AgentSpeech() {
         kind: "tab",
         label: translate("agentSpeech.modeFree"),
         active: mode === "free",
+        visible: advanced,
         onClick: () => requestMode("free"),
     });
 
@@ -463,18 +469,41 @@ export function AgentSpeech() {
                 </SofaBanner>
             )}
 
-            <div className="poph-sp__mode">
-                <SofaSegmentedPresets
-                    items={modeItems}
-                    value={mode}
-                    onChange={requestMode}
-                    label={translate("agentSpeech.modeLabel")}
-                    className="poph-sp__mode-switch"
-                />
-                <span className="poph-sp__mode-note">
-                    {translate("agentSpeech.sourceOfTruth")}
-                </span>
-            </div>
+            {advanced ? (
+                <div className="poph-sp__mode">
+                    <SofaSegmentedPresets
+                        items={modeItems}
+                        value={mode}
+                        onChange={requestMode}
+                        label={translate("agentSpeech.modeLabel")}
+                        className="poph-sp__mode-switch"
+                    />
+                    <span className="poph-sp__mode-note">
+                        {translate("agentSpeech.sourceOfTruth")}
+                    </span>
+                </div>
+            ) : (
+                isFreeSource(instructions) && (
+                    <SofaBanner
+                        tone="warn"
+                        title={translate("agentSpeech.freeHiddenTitle")}
+                        className="poph-sp__notice"
+                        action={
+                            <SofaButton
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => setConsoleMode("advanced")}
+                            >
+                                {translate("agentSpeech.freeHiddenAction")}
+                            </SofaButton>
+                        }
+                    >
+                        <span className="poph-sp__banner-body">
+                            {translate("agentSpeech.freeHiddenBody")}
+                        </span>
+                    </SofaBanner>
+                )
+            )}
 
             {mode === "guided" ? (
                 <div className="poph-sp__grid">

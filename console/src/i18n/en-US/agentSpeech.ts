@@ -33,6 +33,10 @@ export const agentSpeech = {
     freeBannerTitle: "This assistant uses a single, hand-written text.",
     freeDraftTitle: "You are editing a single, hand-written text.",
     freeBannerBody: "Keep editing below, or convert it to guided sections.",
+    freeHiddenTitle: "This assistant uses a hand-written text.",
+    freeHiddenBody:
+        "That text is only edited in Advanced mode. Saving the guided form below replaces it.",
+    freeHiddenAction: "Open in Advanced mode",
     convertToGuided: "Convert to guided",
     editorTitle: "Full instructions (Markdown)",
     sourceOfTruthTag: "SOURCE OF TRUTH",
