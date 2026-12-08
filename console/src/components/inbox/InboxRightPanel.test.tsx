@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { InboxRightPanel, INBOX_PANEL_MODE_STORAGE_KEY } from "./InboxRightPanel";
+import { InboxRightPanel } from "./InboxRightPanel";
+import { ConsoleModeProvider } from "../shell/mode";
 import type { InboxConversation } from "../../api/inbox";
 import type { ConversationAbilities } from "./conversationData";
 import { FakeServer } from "../../testing/server";
@@ -107,6 +108,7 @@ function install(): FakeServer {
 
 function renderPanel(
     overrides: Partial<Parameters<typeof InboxRightPanel>[0]> = {},
+    wrapper?: typeof ConsoleModeProvider,
 ) {
     const handlers = {
         onTakeover: vi.fn(),
@@ -132,6 +134,7 @@ function renderPanel(
             {...handlers}
             {...overrides}
         />,
+        { wrapper },
     );
     return { view, handlers };
 }
@@ -174,32 +177,33 @@ describe("inbox right panel", () => {
         expect(handlers.onAssign).toHaveBeenCalledWith("user_2");
     });
 
-    it("adds the technical block in advanced mode and keeps the choice on reload", async () => {
-        const user = userEvent.setup();
+    it("has no mode switch of its own and hides the technical block in Essential", async () => {
         install();
-        const first = renderPanel({ lastOutboxState: "sent" });
+        renderPanel({ lastOutboxState: "sent" });
+        await screen.findByRole("option", { name: "user_2" });
 
-        await user.click(screen.getByRole("button", { name: "Panel mode" }));
-        expect(screen.getByRole("button", { name: "Panel mode" })).toHaveTextContent("Advanced");
+        expect(screen.queryByRole("button", { name: /mode|Essential|Advanced/i })).not.toBeInTheDocument();
+        expect(screen.queryByText("TECHNICAL DATA & DELIVERY")).not.toBeInTheDocument();
+    });
+
+    it("follows the Console's Advanced mode for the technical block", async () => {
+        install();
+        window.localStorage.setItem("poph-console.mode", "advanced");
+        renderPanel({ lastOutboxState: "sent" }, ConsoleModeProvider);
+        await screen.findByRole("option", { name: "user_2" });
+
         expect(screen.getByText("TECHNICAL DATA & DELIVERY")).toBeInTheDocument();
         expect(screen.getByText(CONVERSATION)).toBeInTheDocument();
         expect(screen.getByText("whatsapp")).toBeInTheDocument();
         expect(screen.getByText("sent")).toBeInTheDocument();
         expect(screen.getByText("42")).toBeInTheDocument();
-        expect(window.localStorage.getItem(INBOX_PANEL_MODE_STORAGE_KEY)).toBe("advanced");
-
-        first.view.unmount();
-        renderPanel({ lastOutboxState: "sent" });
-        expect(screen.getByRole("button", { name: "Panel mode" })).toHaveTextContent("Advanced");
-        expect(screen.getByText("TECHNICAL DATA & DELIVERY")).toBeInTheDocument();
     });
 
     it("says when a per-conversation outbox count is not available", async () => {
-        const user = userEvent.setup();
         install();
-        renderPanel({ lastOutboxState: null });
+        window.localStorage.setItem("poph-console.mode", "advanced");
+        renderPanel({ lastOutboxState: null }, ConsoleModeProvider);
 
-        await user.click(screen.getByRole("button", { name: "Panel mode" }));
         expect(screen.getByText("No per-conversation count in the API")).toBeInTheDocument();
     });
 

@@ -25,30 +25,11 @@ import {
     conversationOwner,
     type ConversationAbilities,
 } from "./conversationData";
+import { useConsoleAdvanced } from "../shell/mode";
 import "../../styles/inbox-panel.css";
 
-export const INBOX_PANEL_MODE_STORAGE_KEY = "poph-console.inbox-panel-mode";
-
-type PanelMode = "essential" | "advanced";
 type RightTab = "details" | "assistant";
 type ConversationOwner = ReturnType<typeof conversationOwner>;
-
-function readStoredMode(): PanelMode {
-    try {
-        const stored = globalThis.localStorage?.getItem(INBOX_PANEL_MODE_STORAGE_KEY);
-        return stored === "advanced" ? "advanced" : "essential";
-    } catch {
-        return "essential";
-    }
-}
-
-function persistMode(mode: PanelMode): void {
-    try {
-        globalThis.localStorage?.setItem(INBOX_PANEL_MODE_STORAGE_KEY, mode);
-    } catch {
-        return;
-    }
-}
 
 function attachmentUrl(
     orgId: string,
@@ -104,10 +85,9 @@ export function InboxRightPanel({
     const { translate: t, formatDate, formatTime } = useI18n();
     const panel = useInboxPanelOptional();
     const [tab, setTab] = useState<RightTab>("details");
-    const [mode, setMode] = useState<PanelMode>(readStoredMode);
     const [members, setMembers] = useState<string[]>([]);
     const [copied, setCopied] = useState(false);
-    const advanced = mode === "advanced";
+    const advanced = useConsoleAdvanced();
     const name = conversationName(conversation);
     const kind = ownerKind(conversation, actorId);
     const closed = owner === "closed";
@@ -166,12 +146,6 @@ export function InboxRightPanel({
         }
     };
 
-    const toggleMode = () => {
-        const next: PanelMode = advanced ? "essential" : "advanced";
-        persistMode(next);
-        setMode(next);
-    };
-
     const copyConversationId = async () => {
         try {
             const clipboard = globalThis.navigator?.clipboard;
@@ -189,7 +163,7 @@ export function InboxRightPanel({
     return (
         <aside
             className="poph-inbox-panel"
-            data-mode={mode}
+            data-mode={advanced ? "advanced" : "essential"}
             aria-label={t("conversation.rightTabDetails")}
         >
             <header className="poph-inbox-panel__head">
@@ -204,16 +178,6 @@ export function InboxRightPanel({
                     className="poph-inbox-panel__tabs"
                 />
                 <div className="poph-inbox-panel__controls">
-                    <SofaButton
-                        variant="subtle"
-                        size="sm"
-                        className={`poph-inbox-panel__mode${advanced ? " poph-inbox-panel__mode--advanced" : ""}`}
-                        aria-pressed={advanced}
-                        aria-label={t("conversation.panelModeLabel")}
-                        onClick={toggleMode}
-                    >
-                        {advanced ? t("conversation.advancedHint") : t("conversation.essentialHint")}
-                    </SofaButton>
                     {panel !== null && (
                         <SofaIconButton
                             size={28}
