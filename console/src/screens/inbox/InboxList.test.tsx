@@ -5,6 +5,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { InboxList } from "./InboxList";
 import { FakeServer, apiError, textStream, type Call } from "../../testing/server";
 
+const access = vi.hoisted(() => ({ canAdmin: false }));
+
 vi.mock("../../session/Session", () => ({
     useSession: () => ({
         session: {
@@ -22,7 +24,7 @@ vi.mock("../../session/Session", () => ({
             },
         },
         canWrite: true,
-        canAdmin: false,
+        canAdmin: access.canAdmin,
     }),
 }));
 
@@ -165,6 +167,7 @@ function build(path = "/orgs/org_1/inbox") {
                     path="/orgs/:orgId/inbox/:conversationId"
                     element={<p>Conversation opened</p>}
                 />
+                <Route path="/orgs/:orgId/channels" element={<p>Channels opened</p>} />
             </Routes>
         </MemoryRouter>,
     );
@@ -183,6 +186,7 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.unstubAllGlobals();
+    access.canAdmin = false;
 });
 
 describe("Inbox list", () => {
@@ -352,24 +356,50 @@ describe("Inbox list", () => {
         ).toBe(true);
     });
 
-    it("shows the empty state when the list has no conversation", async () => {
+    it("shows the welcome state when the organization has no conversation", async () => {
         installPage({ items: [], counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 }, next_cursor: null });
         build();
 
-        expect(await screen.findByText("No conversation found")).toBeInTheDocument();
+        expect(
+            await screen.findByRole("heading", { name: "Customer conversations land here" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText("Who is answering")).toBeInTheDocument();
+        expect(screen.queryByText("No results")).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "See channels" })).not.toBeInTheDocument();
+    });
+
+    it("sends an administrator from the welcome state to the channels", async () => {
+        access.canAdmin = true;
+        installPage({ items: [], counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 }, next_cursor: null });
+        build();
+
+        fireEvent.click(await screen.findByRole("button", { name: "See channels" }));
+
+        expect(await screen.findByText("Channels opened")).toBeInTheDocument();
     });
 
     it("offers to clear the filters when the empty result comes from a search", async () => {
         installPage({ items: [], next_cursor: null });
         build();
 
-        await screen.findByText("No conversation found");
+        await screen.findByText("Customer conversations land here");
         fireEvent.change(screen.getByLabelText("Search conversations"), {
             target: { value: "ana" },
         });
 
-        expect(await screen.findByText("Clear filters")).toBeInTheDocument();
+        expect(await screen.findByText("No results")).toBeInTheDocument();
+        expect(screen.getByText("No conversation found for “ana”.")).toBeInTheDocument();
+        expect(screen.queryByText("Who is answering")).not.toBeInTheDocument();
+
+        fireEvent.click(
+            within(screen.getByRole("region", { name: "No results" })).getByRole("button", {
+                name: "Clear filters",
+            }),
+        );
+
+        expect(await screen.findByText("Customer conversations land here")).toBeInTheDocument();
+        expect(screen.getByLabelText("Search conversations")).toHaveValue("");
     });
 
     it("shows the empty state with the queue action for mine", async () => {
@@ -381,7 +411,7 @@ describe("Inbox list", () => {
         });
         build();
 
-        await screen.findByText("No conversation found");
+        await screen.findByText("Customer conversations land here");
         await user.click(screen.getByRole("tab", { name: /With you/ }));
 
         await waitFor(() => {

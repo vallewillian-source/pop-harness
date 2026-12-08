@@ -1,8 +1,8 @@
 import {
-    IconMessage,
+    IconSearch,
+    IconUser,
     SofaBanner,
     SofaButton,
-    SofaEmptyState,
     SofaErrorState,
     SofaPermissionDenied,
     SofaSkeleton,
@@ -10,11 +10,10 @@ import {
 import { ApiError } from "../../api/client";
 import type { OrgEventsStatus } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
-import { IconInbox } from "../shell/icons";
+import { IconInbox, IconMessagesSquare } from "../shell/icons";
+import { ListEmptyState } from "./ListEmptyState";
 
 export const CONSOLE_MODE_STORAGE_KEY = "poph-console.mode";
-
-export type InboxEmptyVariant = "mine" | "filtered" | "internal";
 
 function advancedMode(): boolean {
     try {
@@ -109,47 +108,97 @@ export function InboxFeedBanner({
     );
 }
 
-export function InboxEmpty({
-    variant,
-    onAction,
-}: {
-    variant: InboxEmptyVariant;
-    onAction?: () => void;
-}) {
+export function InboxWelcome({ onSeeChannels }: { onSeeChannels?: () => void }) {
     const { translate: t } = useI18n();
-    const mine = variant === "mine";
-    const internal = variant === "internal";
-    const title = internal
-        ? t("internal.emptyTitle")
-        : mine
-          ? t("inbox.emptyTitle")
-          : t("inbox.emptyFilteredTitle");
-    const description = internal
-        ? t("internal.emptyDescription")
-        : mine
-          ? t("inbox.emptyDescription")
-          : t("inbox.emptyFilteredDescription");
-    const actionLabel = internal
-        ? t("internal.newConversation")
-        : mine
-          ? t("inbox.emptyAction")
-          : t("inbox.clearFilters");
     return (
-        <SofaEmptyState
-            icon={internal ? <IconMessage size={22} aria-hidden="true" /> : <IconInbox size={22} aria-hidden="true" />}
+        <ListEmptyState
+            tone="welcome"
+            icon={<IconInbox size={26} strokeWidth={1.5} />}
+            title={t("inbox.welcomeTitle")}
+            description={t("inbox.welcomeDescription")}
+            action={
+                onSeeChannels !== undefined
+                    ? { label: t("inbox.welcomeAction"), onClick: onSeeChannels }
+                    : undefined
+            }
+            hintsTitle={t("inbox.welcomeHintsTitle")}
+            hints={[
+                {
+                    term: t("inbox.welcomeHintAiTerm"),
+                    description: t("inbox.welcomeHintAiDescription"),
+                },
+                {
+                    term: t("inbox.welcomeHintQueueTerm"),
+                    description: t("inbox.welcomeHintQueueDescription"),
+                },
+                {
+                    term: t("inbox.welcomeHintHumanTerm"),
+                    description: t("inbox.welcomeHintHumanDescription"),
+                },
+            ]}
+        />
+    );
+}
+
+export function InboxMineEmpty({ onSeeQueue }: { onSeeQueue: () => void }) {
+    const { translate: t } = useI18n();
+    return (
+        <ListEmptyState
+            tone="result"
+            icon={<IconUser size={20} strokeWidth={1.5} />}
+            title={t("inbox.emptyTitle")}
+            description={t("inbox.emptyDescription")}
+            action={{ label: t("inbox.emptyAction"), onClick: onSeeQueue }}
+        />
+    );
+}
+
+export function InternalWelcome({ onStart }: { onStart?: () => void }) {
+    const { translate: t } = useI18n();
+    return (
+        <ListEmptyState
+            tone="welcome"
+            icon={<IconMessagesSquare size={26} strokeWidth={1.5} />}
+            title={t("internal.emptyTitle")}
+            description={t("internal.emptyDescription")}
+            action={
+                onStart !== undefined
+                    ? { label: t("internal.newConversation"), onClick: onStart }
+                    : undefined
+            }
+            hintsTitle={t("internal.emptyHintsTitle")}
+            hints={[
+                {
+                    term: t("internal.tabDirect"),
+                    description: t("internal.emptyHintDirectDescription"),
+                },
+                {
+                    term: t("internal.tabGroups"),
+                    description: t("internal.emptyHintGroupDescription"),
+                },
+            ]}
+        />
+    );
+}
+
+export function ListNoResults({
+    title,
+    description,
+    clearLabel,
+    onClear,
+}: {
+    title: string;
+    description: string;
+    clearLabel: string;
+    onClear: () => void;
+}) {
+    return (
+        <ListEmptyState
+            tone="result"
+            icon={<IconSearch size={20} strokeWidth={1.5} />}
             title={title}
             description={description}
-            action={
-                onAction !== undefined && actionLabel !== undefined ? (
-                    <SofaButton
-                        variant={internal || mine ? "primary" : "secondary"}
-                        size="sm"
-                        onClick={onAction}
-                    >
-                        {actionLabel}
-                    </SofaButton>
-                ) : undefined
-            }
+            action={{ label: clearLabel, onClick: onClear }}
         />
     );
 }
