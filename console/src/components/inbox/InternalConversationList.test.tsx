@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { InternalConversationList } from "./InternalConversationList";
-import { InternalInboxProvider } from "./internalInbox";
+import { INTERNAL_LIST_REFRESH_MS, InternalInboxProvider } from "./internalInbox";
 import { FakeServer } from "../../testing/server";
 import type { InternalConversation, InternalMessage } from "../../api/internalChat";
 
@@ -153,8 +153,12 @@ type ServerOptions = {
 };
 
 function install(page: unknown = DEFAULT_PAGE, options: ServerOptions = {}): FakeServer {
+    const listPage = typeof page === "function" ? (page as () => unknown) : () => page;
     const server = new FakeServer()
-        .respond("GET", "/internal-conversations?limit=200", { status: 200, body: page })
+        .respond("GET", "/internal-conversations?limit=200", () => ({
+            status: 200,
+            body: listPage(),
+        }))
         .respond("GET", "/members", {
             status: 200,
             body: {
@@ -220,6 +224,10 @@ function row(conversationId: string): HTMLElement {
     return element;
 }
 
+afterEach(() => {
+    vi.useRealTimers();
+});
+
 describe("InternalConversationList", () => {
     it("renders one-to-one and group rows with the member department", async () => {
         install();
@@ -284,7 +292,7 @@ describe("InternalConversationList", () => {
         expect(within(row("conv_s")).queryByText("Older from the thread")).toBeNull();
     });
 
-    it("keeps the live pending marker over the list preview", async () => {
+    it("keeps the list preview when a live message arrives for a closed conversation", async () => {
         let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
         const stream = new ReadableStream<Uint8Array>({
             start(inner) {
@@ -310,9 +318,74 @@ describe("InternalConversationList", () => {
         });
 
         await waitFor(() => {
-            expect(within(row("conv_p")).getByText("New message")).toBeInTheDocument();
+            expect(within(row("conv_p")).getByText("1")).toBeInTheDocument();
         });
-        expect(within(row("conv_p")).queryByText("Reception opens at eight")).toBeNull();
+        expect(within(row("conv_p")).getByText("Reception opens at eight")).toBeInTheDocument();
+        expect(within(row("conv_p")).getByText("Marina Server:")).toBeInTheDocument();
+        expect(within(row("conv_p")).queryByText("New message")).toBeNull();
+    });
+
+    it("shows the refetched preview after a live message", async () => {
+        let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(inner) {
+                controller = inner;
+            },
+        });
+        let page: { items: InternalConversation[]; next_cursor: null } = {
+            items: [PREVIEWED],
+            next_cursor: null,
+        };
+        const fake = install(() => page, { stream });
+        build();
+
+        expect(await screen.findByText("Reception opens at eight")).toBeInTheDocument();
+
+        vi.useFakeTimers();
+        await act(async () => {
+            controller?.enqueue(
+                new TextEncoder().encode(
+                    `id: 8\nevent: message.created\ndata: ${JSON.stringify({
+                        channel: "internal",
+                        conversation_id: "conv_p",
+                        message_id: "msg_refetch",
+                        author_id: "user:leo",
+                        author_name: "Leo Mendes",
+                    })}\n\n`,
+                ),
+            );
+        });
+
+        expect(within(row("conv_p")).getByText("Reception opens at eight")).toBeInTheDocument();
+        expect(within(row("conv_p")).queryByText("New message")).toBeNull();
+
+        page = {
+            items: [
+                {
+                    ...PREVIEWED,
+                    last_message: {
+                        id: "msg_refetch",
+                        author_id: "user:leo",
+                        author_name: "Leo Mendes",
+                        text: "Live from the feed",
+                        created_at: NOW + 5,
+                    },
+                },
+            ],
+            next_cursor: null,
+        };
+
+        await act(async () => {
+            vi.advanceTimersByTime(INTERNAL_LIST_REFRESH_MS);
+        });
+        await act(async () => {
+            vi.advanceTimersByTime(2_000);
+        });
+
+        expect(fake.callsFor("GET", "/internal-conversations?limit=200")).toHaveLength(2);
+        expect(within(row("conv_p")).getByText("Live from the feed")).toBeInTheDocument();
+        expect(within(row("conv_p")).getByText("Leo Mendes:")).toBeInTheDocument();
+        expect(within(row("conv_p")).queryByText("New message")).toBeNull();
     });
 
     it("filters by the colleague name", async () => {
