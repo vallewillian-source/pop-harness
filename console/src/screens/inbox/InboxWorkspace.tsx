@@ -148,8 +148,8 @@ export function InboxWorkspace() {
         persistPanel(next);
     }, []);
 
-    // Only one panel on the right: on a conversation the shell's POP Bot moves into the
-    // panel's POP Bot tab (on load, and whenever the rail opens it here).
+    // Only one panel on the right: on a conversation the shell's assistant moves into the
+    // panel's assistant tab (on load, and whenever the rail opens it here).
     const dockOpen = dock?.open ?? false;
     const closeDock = dock?.close;
     useLayoutEffect(() => {
@@ -159,8 +159,8 @@ export function InboxWorkspace() {
         apply("open");
     }, [selected, dockOpen, closeDock, apply]);
 
-    // And back: leaving the conversation while its POP Bot tab is in use (to the list,
-    // an internal chat or another screen) hands the POP Bot back to the shell.
+    // And back: leaving the conversation while its assistant tab is in use (to the list,
+    // an internal chat or another screen) hands the assistant back to the shell.
     const assistantActive = panelOpen && tab === "assistant";
     const showDock = dock?.show;
     const showDockRef = useRef(showDock);

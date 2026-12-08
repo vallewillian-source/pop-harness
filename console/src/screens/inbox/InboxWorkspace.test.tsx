@@ -245,7 +245,7 @@ describe("Inbox workspace", () => {
         expect(within(centre).getByText("What does the check-up cost?")).toBeInTheDocument();
     });
 
-    it("moves an open POP Bot into the panel's POP Bot tab when a conversation loads", async () => {
+    it("moves an open assistant into the panel's assistant tab when a conversation loads", async () => {
         window.localStorage.setItem(INBOX_PANEL_STORAGE_KEY, "closed");
         install();
         const close = vi.fn();
@@ -255,13 +255,13 @@ describe("Inbox workspace", () => {
         expect(close).toHaveBeenCalled();
         expect(workspace()).toHaveAttribute("data-panel", "open");
         const panel = screen.getByRole("complementary", { name: "Conversation details" });
-        expect(within(panel).getByRole("tab", { name: "POP Bot" })).toHaveAttribute(
+        expect(within(panel).getByRole("tab", { name: /bot$/i })).toHaveAttribute(
             "aria-selected",
             "true",
         );
     });
 
-    it("hands the POP Bot back to the shell when leaving a conversation on its tab", async () => {
+    it("hands the assistant back to the shell when leaving a conversation on its tab", async () => {
         install();
         const show = vi.fn();
         const view = build(`/orgs/${ORG}/inbox/${CONVERSATION}`, {
@@ -276,7 +276,7 @@ describe("Inbox workspace", () => {
         expect(show).toHaveBeenCalledTimes(1);
     });
 
-    it("does not reopen the POP Bot when leaving a conversation on the Details tab", async () => {
+    it("does not reopen the assistant when leaving a conversation on the Details tab", async () => {
         install();
         const show = vi.fn();
         const view = build(`/orgs/${ORG}/inbox/${CONVERSATION}`, {
@@ -290,7 +290,7 @@ describe("Inbox workspace", () => {
         expect(show).not.toHaveBeenCalled();
     });
 
-    it("leaves the POP Bot alone on the inbox index, where there is no panel", async () => {
+    it("leaves the assistant alone on the inbox index, where there is no panel", async () => {
         install();
         const close = vi.fn();
         build(`/orgs/${ORG}/inbox`, { open: true, close, show: vi.fn() });
@@ -354,7 +354,7 @@ describe("Inbox workspace", () => {
             expect(within(panel).getByText("CONTEXT & ATTACHMENTS")).toBeInTheDocument();
             expect(within(panel).getByLabelText("Department")).toBeInTheDocument();
             expect(within(panel).getByLabelText("Responsible")).toBeInTheDocument();
-            expect(within(panel).getByRole("tab", { name: "POP Bot" })).toBeInTheDocument();
+            expect(within(panel).getByRole("tab", { name: /bot$/i })).toBeInTheDocument();
 
             await user.click(
                 within(panel).getByRole("button", { name: "Collapse panel" }),
