@@ -150,7 +150,8 @@ async fn route_answers_without_token_and_with_an_administrative_token() {
             "token_param": "token",
             "help": { "text": "", "url": "" },
             "theme": {},
-            "links": []
+            "links": [],
+            "auth_mode": "token"
         }),
         "defaults of an absent [ui]"
     );
@@ -212,7 +213,8 @@ async fn route_publishes_the_configured_values() {
                 "url": "https://help.example.com"
             },
             "theme": { "accent": "#0af" },
-            "links": [{ "label": "Docs", "url": "https://docs.example.com" }]
+            "links": [{ "label": "Docs", "url": "https://docs.example.com" }],
+            "auth_mode": "token"
         })
     );
 }
