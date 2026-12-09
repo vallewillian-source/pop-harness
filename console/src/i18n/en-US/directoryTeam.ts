@@ -1,18 +1,18 @@
 export const directoryTeam = {
     sectionTitle: "Invite from the directory",
     sectionHint:
-        "Search the organization directory and invite one person at a time to this department.",
+        "Search the team directory and invite one person at a time to this department.",
     searchLabel: "Search people in the directory",
-    searchPlaceholder: "Search by name or e-mail",
+    searchPlaceholder: "Search by name",
     clearSearch: "Clear search",
     listLabel: "People in the directory",
     count: "{shown} of {total} people",
     loading: "Loading the directory",
     emptyTitle: "No person to invite",
     emptyBody:
-        "The directory has no active person to invite to this department. A person needs an account in the organization.",
+        "The team directory has no active person to invite to this department. A person needs an active account in the organization.",
     searchEmptyTitle: "No person matches this search",
-    searchEmptyBody: "Try another name or e-mail.",
+    searchEmptyBody: "Try another name.",
     errorTitle: "Could not load the directory",
     errorRetry: "Try again",
     deniedTitle: "Only a manager invites people",
@@ -20,7 +20,7 @@ export const directoryTeam = {
         "Your role in this organization cannot invite people to a department. Ask a manager to do it.",
     directoryDeniedTitle: "The directory denied access",
     directoryDeniedBody:
-        "Your account does not have permission to read the organization directory.",
+        "Your account does not have permission to read the team directory.",
     memberReason: "Already in this department",
     invitedReason: "Invitation pending",
     invite: "Invite to department",

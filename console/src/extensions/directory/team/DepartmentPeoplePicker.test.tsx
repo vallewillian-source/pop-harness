@@ -49,54 +49,16 @@ vi.mock("../../../ui/UiConfigProvider", () => ({
 
 const ORG = "org_1";
 const DEPARTMENT = { id: "dep_1", name: "Reception" };
-const DIRECTORY = {
-    organization_id: ORG,
-    members: [
-        {
-            id: "ana",
-            name: "Ana Souza",
-            email: "ana@example.com",
-            roles: ["viewer"],
-            status: "active",
-            version: "v1",
-        },
-        {
-            id: "bruno",
-            name: "Bruno Lima",
-            email: "bruno@example.com",
-            roles: ["manager", "operator"],
-            status: "active",
-            version: "v1",
-        },
-        {
-            id: "carla",
-            name: "Carla Member",
-            email: "carla@example.com",
-            roles: ["operator"],
-            status: "active",
-            version: "v1",
-        },
-        {
-            id: "davi",
-            name: "Davi Invited",
-            email: "davi@example.com",
-            roles: ["viewer"],
-            status: "active",
-            version: "v1",
-        },
-        {
-            id: "eva",
-            name: "Eva Inactive",
-            email: "eva@example.com",
-            roles: ["viewer"],
-            status: "inactive",
-            version: "v1",
-        },
+const TEAM = {
+    people: [
+        { id: "usr_ana", name: "Ana Souza" },
+        { id: "usr_bruno", name: "Bruno Lima" },
+        { id: "usr_carla", name: "Carla Member" },
+        { id: "usr_davi", name: "Davi Invited" },
     ],
-    invitations: [],
 };
 const MEMBERS = {
-    items: [{ department_id: DEPARTMENT.id, actor_ids: ["user:carla"] }],
+    items: [{ department_id: DEPARTMENT.id, actor_ids: ["user:usr_carla"] }],
     next_cursor: null,
 };
 const INVITES = {
@@ -105,8 +67,8 @@ const INVITES = {
             id: "inv_1",
             department_id: DEPARTMENT.id,
             department_name: DEPARTMENT.name,
-            actor_id: "user:davi",
-            invited_by: "user:marina",
+            actor_id: "user:usr_davi",
+            invited_by: "user:usr_marina",
             created_at: 1,
         },
     ],
@@ -115,14 +77,14 @@ const INVITES = {
 const INVITE_PATH = `/admin/v1/orgs/${ORG}/departments/${DEPARTMENT.id}/invites`;
 
 function directoryServer(options: {
-    directory?: () => { status: number; body?: unknown };
+    team?: () => { status: number; body?: unknown };
     invite?: () => { status: number; body?: unknown };
 } = {}) {
     const server = new FakeServer()
-        .respond("GET", "/v1/directory/members", () =>
-            options.directory === undefined
-                ? { status: 200, body: DIRECTORY }
-                : options.directory(),
+        .respond("GET", "/v1/directory/team", () =>
+            options.team === undefined
+                ? { status: 200, body: TEAM }
+                : options.team(),
         )
         .respond("GET", `/admin/v1/orgs/${ORG}/members`, {
             status: 200,
@@ -137,8 +99,8 @@ function directoryServer(options: {
                           id: "inv_2",
                           department_id: DEPARTMENT.id,
                           department_name: DEPARTMENT.name,
-                          actor_id: "user:ana",
-                          invited_by: "user:marina",
+                          actor_id: "user:usr_ana",
+                          invited_by: "user:usr_marina",
                           created_at: 2,
                       },
                   }
@@ -167,22 +129,41 @@ afterEach(() => {
 });
 
 describe("department people picker", () => {
-    it("lists only the active people of the directory with name, e-mail and roles", async () => {
+    it("reads the minimal team directory and shows name and avatar only", async () => {
         const fake = directoryServer();
         render(tree());
 
         expect(await screen.findByText("Ana Souza")).toBeInTheDocument();
-        expect(screen.getByText("ana@example.com")).toBeInTheDocument();
         expect(screen.getByText("Bruno Lima")).toBeInTheDocument();
-        expect(screen.getByText("bruno@example.com")).toBeInTheDocument();
-        expect(screen.getAllByText("VIEWER").length).toBeGreaterThan(0);
-        expect(screen.getByText("MANAGER")).toBeInTheDocument();
-        expect(screen.queryByText("Eva Inactive")).not.toBeInTheDocument();
-        expect(screen.queryByText("eva@example.com")).not.toBeInTheDocument();
-        expect(fake.callsFor("GET", "/v1/directory/members")).toHaveLength(1);
+        expect(screen.queryByText("Only a manager invites people")).not.toBeInTheDocument();
+        expect(screen.queryByText("ana@example.com")).not.toBeInTheDocument();
+        expect(screen.queryByText("VIEWER")).not.toBeInTheDocument();
+        expect(screen.queryByText("MANAGER")).not.toBeInTheDocument();
+        expect(screen.queryByText("OPERATOR")).not.toBeInTheDocument();
+        expect(screen.getAllByRole("radio")).toHaveLength(4);
+        const anaRow = screen.getByRole("radio", { name: /Ana Souza/ }).closest("li");
+        expect(anaRow).not.toBeNull();
+        expect(anaRow?.querySelector(".sofa-avatar")).not.toBeNull();
+        expect(fake.callsFor("GET", "/v1/directory/team")).toHaveLength(1);
+        expect(fake.callsFor("GET", "/v1/directory/members")).toHaveLength(0);
     });
 
-    it("searches by name and by e-mail and explains an empty search", async () => {
+    it.each(["manager", "admin", "owner"])(
+        "loads the team directory for %s",
+        async (role) => {
+            auth.current = { kind: "human", role: role, popAuth: true };
+            const fake = directoryServer();
+            render(tree());
+
+            expect(await screen.findByText("Ana Souza")).toBeInTheDocument();
+            expect(
+                screen.queryByText("Only a manager invites people"),
+            ).not.toBeInTheDocument();
+            expect(fake.callsFor("GET", "/v1/directory/team")).toHaveLength(1);
+        },
+    );
+
+    it("searches by name and explains an empty search without offering e-mail search", async () => {
         const user = userEvent.setup();
         directoryServer();
         render(tree());
@@ -195,9 +176,15 @@ describe("department people picker", () => {
         expect(screen.queryByText("Ana Souza")).not.toBeInTheDocument();
 
         await user.clear(search);
-        await user.type(search, "ana@example");
+        await user.type(search, "ana");
         expect(screen.getByText("Ana Souza")).toBeInTheDocument();
         expect(screen.queryByText("Bruno Lima")).not.toBeInTheDocument();
+
+        await user.clear(search);
+        await user.type(search, "ana@example.com");
+        expect(
+            screen.getByText("No person matches this search"),
+        ).toBeInTheDocument();
 
         await user.clear(search);
         await user.type(search, "zzz");
@@ -243,7 +230,7 @@ describe("department people picker", () => {
             expect(fake.callsFor("POST", "/departments/dep_1/invites")).toHaveLength(1),
         );
         expect(fake.callsFor("POST", "/departments/dep_1/invites")[0]?.body).toEqual({
-            actor_id: "user:ana",
+            actor_id: "user:usr_ana",
         });
         expect(
             await screen.findByText(
@@ -260,6 +247,26 @@ describe("department people picker", () => {
         expect(
             screen.getByRole("button", { name: "Invite to department" }),
         ).toBeDisabled();
+    });
+
+    it("selects a person with the keyboard inside the labelled group", async () => {
+        const user = userEvent.setup();
+        directoryServer();
+        render(tree());
+
+        const group = await screen.findByRole("group", {
+            name: /People in the directory/,
+        });
+        expect(group).toBeInTheDocument();
+
+        const ana = screen.getByRole("radio", { name: /Ana Souza/ });
+        ana.focus();
+        expect(ana).toHaveFocus();
+        await user.keyboard(" ");
+        expect(ana).toBeChecked();
+        expect(
+            screen.getByRole("button", { name: "Invite to department" }),
+        ).toBeEnabled();
     });
 
     it("disables the invite when the search hides the selected person", async () => {
@@ -335,44 +342,54 @@ describe("department people picker", () => {
         expect(screen.getByRole("radio", { name: /Bruno Lima/ })).toBeEnabled();
     });
 
-    it("shows the denied state for a role that cannot invite", async () => {
-        auth.current = { kind: "human", role: "viewer", popAuth: true };
-        const fake = directoryServer();
-        render(tree());
+    it.each(["viewer", "operator"])(
+        "shows the denied state for %s without calling the directory",
+        async (role) => {
+            auth.current = { kind: "human", role: role, popAuth: true };
+            const fake = directoryServer();
+            render(tree());
 
-        expect(
-            await screen.findByText("Only a manager invites people"),
-        ).toBeInTheDocument();
-        expect(screen.queryByRole("radio")).not.toBeInTheDocument();
-        expect(fake.callsFor("GET", "/v1/directory/members")).toHaveLength(0);
-    });
+            expect(
+                await screen.findByText("Only a manager invites people"),
+            ).toBeInTheDocument();
+            expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+            expect(fake.callsFor("GET", "/v1/directory/team")).toHaveLength(0);
+        },
+    );
 
     it("renders nothing when the runtime configuration is off so the drawer stays as today", async () => {
         auth.current = { kind: "human", role: "manager", popAuth: false };
         const fake = directoryServer();
         const { container } = render(tree());
 
-        await waitFor(() => expect(fake.callsFor("GET", "/v1/directory/members")).toHaveLength(0));
+        await waitFor(() =>
+            expect(fake.callsFor("GET", "/v1/directory/team")).toHaveLength(0),
+        );
         expect(container).toBeEmptyDOMElement();
     });
 
-    it("surfaces a directory denial", async () => {
+    it("surfaces a directory denial without the false denied for a manager", async () => {
         directoryServer({
-            directory: () => apiError(403, "forbidden", "the directory denied the read"),
+            team: () => apiError(403, "forbidden", "the directory denied the read"),
         });
         render(tree());
 
         expect(
             await screen.findByText("The directory denied access"),
         ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "Your account does not have permission to read the team directory.",
+            ),
+        ).toBeInTheDocument();
         expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     });
 
-    it("shows the empty directory state", async () => {
+    it("shows the empty team directory state", async () => {
         const fake = new FakeServer()
-            .respond("GET", "/v1/directory/members", {
+            .respond("GET", "/v1/directory/team", {
                 status: 200,
-                body: { organization_id: ORG, members: [], invitations: [] },
+                body: { people: [] },
             })
             .respond("GET", `/admin/v1/orgs/${ORG}/members`, {
                 status: 200,
@@ -383,19 +400,19 @@ describe("department people picker", () => {
         render(tree());
 
         expect(await screen.findByText("No person to invite")).toBeInTheDocument();
-        expect(fake.callsFor("GET", "/v1/directory/members")).toHaveLength(1);
+        expect(fake.callsFor("GET", "/v1/directory/team")).toHaveLength(1);
     });
 
     it("offers a retry after a directory failure", async () => {
         const user = userEvent.setup();
         let attempts = 0;
         directoryServer({
-            directory: () => {
+            team: () => {
                 attempts += 1;
                 if (attempts === 1) {
                     return apiError(500, "unavailable", "the directory is down");
                 }
-                return { status: 200, body: DIRECTORY };
+                return { status: 200, body: TEAM };
             },
         });
         render(tree());
