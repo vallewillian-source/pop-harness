@@ -8,14 +8,11 @@ import {
     AuthCard,
     AuthCardHead,
     FormAlert,
-    PrivacyLink,
     SecretInput,
-    TermsLink,
     controlProps,
     focusField,
 } from "./AuthLayout";
 import {
-    PLANS_URL,
     SIGNUP_ORDER,
     firstInvalid,
     signupFailure,
@@ -117,15 +114,6 @@ export function AccountSignup() {
                         <p className="poph-auth__plan-name">{translate("login.planEyebrow")}</p>
                         <p className="poph-auth__plan-price">{translate("login.planPrice")}</p>
                     </div>
-                    <a
-                        className="poph-auth__plan-change"
-                        href={PLANS_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label={translate("login.planChangeLabel")}
-                    >
-                        {translate("login.planChange")}
-                    </a>
                 </div>
                 <FormAlert message={banner} />
                 <form className="poph-auth__form" onSubmit={submit} noValidate>
@@ -231,8 +219,8 @@ export function AccountSignup() {
                             onChange={(event) => change("terms", event.target.checked)}
                             label={
                                 <>
-                                    {translate("login.termsLead")} <TermsLink /> {translate("login.termsJoin")}{" "}
-                                    <PrivacyLink />.
+                                    {translate("login.termsLead")} {translate("login.legalTerms")}{" "}
+                                    {translate("login.termsJoin")} {translate("login.legalPrivacy")}.
                                 </>
                             }
                         />

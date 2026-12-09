@@ -1186,8 +1186,8 @@ fn validate_auth(auth: &AuthConfig, admin: &AdminConfig) -> DomainResult<()> {
         return Err(invalid(
             "auth.pop_auth",
             "`pop_auth` needs `auth.mode` to be `external` or `token+external`: the account \
-             screens of the Console sign in against pop-auth, which an installation in `token` \
-             mode does not accept",
+             screens of the Console sign in against the external identity, which an installation \
+             in `token` mode does not accept",
         ));
     }
     if !auth.mode.uses_external() {

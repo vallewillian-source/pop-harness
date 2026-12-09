@@ -12,11 +12,10 @@ import { LanguageSwitcher } from "../../components/LanguageSwitcher";
 import { IconMoon, IconSun } from "../../components/shell/icons";
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
+import { useUiConfig } from "../../ui/UiConfigProvider";
 import { useTheme } from "../../ui/theme";
-import { PRIVACY_URL, TERMS_URL } from "./authForm";
 import "../../styles/auth.css";
 
-const ATENDE_LOGO = { dark: "/brand/pop-atende-lockup-dark.svg", light: "/brand/pop-atende-lockup-light.svg" };
 const HARNESS_LOGO = { dark: "/brand/pop-harness-lockup-dark.svg", light: "/brand/pop-harness-lockup-light.svg" };
 const ILLUSTRATION = {
     dark: "/brand/auth-illustration-dark.png",
@@ -67,58 +66,30 @@ const PITCH: Record<Pitch, { lead: TranslationKey; tail: TranslationKey; body: T
     },
 };
 
-function NewTabLink({ href, children }: { href: string; children: ReactNode }) {
-    const { translate } = useI18n();
-    return (
-        <a href={href} target="_blank" rel="noreferrer">
-            {children}
-            <span className="poph-auth__hidden"> {translate("login.opensInNewTab")}</span>
-        </a>
-    );
-}
-
-export function LegalLinks() {
-    const { translate } = useI18n();
-    return (
-        <>
-            <NewTabLink href={TERMS_URL}>{translate("login.legalTerms")}</NewTabLink>
-            <span aria-hidden="true"> · </span>
-            <NewTabLink href={PRIVACY_URL}>{translate("login.legalPrivacy")}</NewTabLink>
-        </>
-    );
-}
-
-export function TermsLink() {
-    const { translate } = useI18n();
-    return <NewTabLink href={TERMS_URL}>{translate("login.legalTerms")}</NewTabLink>;
-}
-
-export function PrivacyLink() {
-    const { translate } = useI18n();
-    return <NewTabLink href={PRIVACY_URL}>{translate("login.legalPrivacy")}</NewTabLink>;
+function BrandLogo({ source, alt, className }: { source: string; alt: string; className: string }) {
+    if (source !== "") return <img className={className} src={source} alt={alt} />;
+    return <ThemedImage source={HARNESS_LOGO} alt={alt} className={className} />;
 }
 
 export function AccountLayout({ pitch, children }: { pitch: Pitch; children: ReactNode }) {
     const { translate } = useI18n();
+    const config = useUiConfig();
     const copy = PITCH[pitch];
-    const brand = translate("login.brandName");
+    const brand = config.product_name;
     return (
         <div className="poph-auth poph-auth--account">
             <main className="poph-auth__main">
                 <div className="poph-auth__top">
-                    <ThemedImage source={ATENDE_LOGO} alt={brand} className="poph-auth__compact-logo" />
+                    <BrandLogo source={config.logo_url} alt={brand} className="poph-auth__compact-logo" />
                     <AuthPreferences />
                 </div>
                 <div className="poph-auth__center">{children}</div>
                 <footer className="poph-auth__legal">
                     <span>{translate("login.legalCompany")}</span>
-                    <nav aria-label={translate("login.legalLabel")} className="poph-auth__legal-links">
-                        <LegalLinks />
-                    </nav>
                 </footer>
             </main>
             <aside className="poph-auth__brand">
-                <ThemedImage source={ATENDE_LOGO} alt={brand} className="poph-auth__logo" />
+                <BrandLogo source={config.logo_url} alt={brand} className="poph-auth__logo" />
                 <div className="poph-auth__pitch">
                     <p className="poph-auth__headline">
                         {translate(copy.lead)}{" "}

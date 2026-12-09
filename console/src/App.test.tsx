@@ -224,7 +224,7 @@ describe("token route", () => {
         expect(screen.getByLabelText(translate("login.tokenInstallLabel"))).toBeInTheDocument();
     });
 
-    it("keeps the token form for the combined mode without pop-auth", async () => {
+    it("keeps the token form for the combined mode without the account mode", async () => {
         openTokenRoute({ ...DEFAULT_UI_CONFIG, auth_mode: "token+external" });
 
         expect(
@@ -238,7 +238,7 @@ describe("token route", () => {
 });
 
 describe("login mode", () => {
-    it("shows the account screen and never redirects to the legacy login when pop-auth is configured", async () => {
+    it("shows the account screen and never redirects to the legacy login when the account mode is configured", async () => {
         const location = stubLocation("https://console.example.com/orgs/org_1/agents?tab=routing");
         serve(ACCOUNT);
         build();
@@ -278,7 +278,7 @@ describe("login mode", () => {
         expect(screen.queryByLabelText(/^E-mail/)).toBeNull();
     });
 
-    it("offers no POP Atende sign-up to a generic external provider", async () => {
+    it("offers no sign-up to a generic external provider", async () => {
         serve(GENERIC_EXTERNAL);
         render(
             <MemoryRouter initialEntries={["/signup"]}>
@@ -304,7 +304,7 @@ describe("login mode", () => {
         ).toBeNull();
     });
 
-    it("keeps the POP Atende sign-up when the opt-in is on, even with a legacy login URL", async () => {
+    it("keeps the sign-up when the opt-in is on, even with a legacy login URL", async () => {
         serve(ACCOUNT);
         render(
             <MemoryRouter initialEntries={["/signup"]}>

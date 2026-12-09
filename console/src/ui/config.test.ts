@@ -60,7 +60,7 @@ describe("parseUiConfig", () => {
         });
     });
 
-    it("keeps the pop-auth flag off unless the server sends it as true", () => {
+    it("keeps the account flag off unless the server sends it as true", () => {
         expect(parseUiConfig({ pop_auth: true }).pop_auth).toBe(true);
         expect(parseUiConfig({ pop_auth: false }).pop_auth).toBe(false);
         expect(parseUiConfig({ pop_auth: "true" }).pop_auth).toBe(false);

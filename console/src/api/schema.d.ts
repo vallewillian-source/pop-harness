@@ -2955,7 +2955,7 @@ export interface components {
             login_url: string;
             /** @description Absolute `http(s)` address of the logo, or empty for the built-in one. */
             logo_url: string;
-            /** @description `[auth].pop_auth` of the server: the external identity is the POP Atende pop-auth service. */
+            /** @description `[auth].pop_auth` of the server: the external identity offers the account screens. */
             pop_auth: boolean;
             /** @description Product name shown by the Console. */
             product_name: string;

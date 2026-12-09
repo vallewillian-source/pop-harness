@@ -14,7 +14,7 @@ describe("usesExternalIdentity", () => {
 });
 
 describe("loginMode", () => {
-    it("shows the account screen when pop-auth backs the Console", () => {
+    it("shows the account screen when the account mode backs the Console", () => {
         expect(loginMode(account)).toBe("account");
         expect(loginMode(combined)).toBe("account");
     });
@@ -31,13 +31,13 @@ describe("loginMode", () => {
 });
 
 describe("showsTokenScreen", () => {
-    it("offers the installation token screen outside the POP Atende account mode", () => {
+    it("offers the installation token screen outside the account mode", () => {
         expect(showsTokenScreen(token)).toBe(true);
         expect(showsTokenScreen({ auth_mode: "external", pop_auth: false })).toBe(true);
         expect(showsTokenScreen({ auth_mode: "token+external", pop_auth: false })).toBe(true);
     });
 
-    it("hides it on the POP Atende account modes, even when the server also accepts tokens", () => {
+    it("hides it on the account modes, even when the server also accepts tokens", () => {
         expect(showsTokenScreen(account)).toBe(false);
         expect(showsTokenScreen(combined)).toBe(false);
     });

@@ -94,11 +94,11 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
   fragment, validates the token through `GET /admin/v1/orgs?limit=200` (the same call as a typed token), keeps it in
   memory and `sessionStorage` and erases the fragment from the address. The token never goes to a server through the
   fragment, and no cookie shared across a parent domain is assumed. An invalid token shows the same error as a typed
-  one, and the fragment is erased too. The handoff belongs to every installation that is not the POP Atende account
+  one, and the fragment is erased too. The handoff belongs to every installation that is not in the account
   mode: `[auth].pop_auth = true` turns it off, even when `login_url` still points at an old frontend.
-- **POP Atende account mode.** `[auth].pop_auth = true` with `external` or `token+external` says that the issuer is
-  the POP Atende `pop-auth` service. Only then does the Console offer the account screens — `/login` with e-mail and
-  password, `/signup`, `/password/forgot` and `/password/reset` — against the pop-auth HTTP API, and only then does it
+- **Account mode.** `[auth].pop_auth = true` with `external` or `token+external` says that the issuer is the
+  identity service that offers the account screens. Only then does the Console offer them — `/login` with e-mail and
+  password, `/signup`, `/password/forgot` and `/password/reset` — against the identity HTTP API, and only then does it
   skip the handoff and hide the installation token form. A generic issuer keeps the legacy behaviour.
 - **Product text.** `product_name`, `help.text` and the link labels are product text: they are rendered verbatim and
   stay out of the Console translation catalogue, so switching language does not translate them.
@@ -107,7 +107,7 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
 
 - The same login screen accepts an **administrative token** (`pophg_…` global, `poph_…` org) or an
   **external identity token** (JWT issued by the issuer configured in `[auth.external]`). With
-  `[auth].pop_auth = true`, `/login` becomes the POP Atende account screen (e-mail and password against pop-auth)
+  `[auth].pop_auth = true`, `/login` becomes the account screen (e-mail and password against the identity service)
   and `/signup` creates the organization and its owner; without it there is no user registration in the Console:
   the external identity is issued by the identity service.
 - The acceptance mode belongs to the server. `[auth].mode = "token"` (default) accepts only administrative

@@ -108,7 +108,7 @@ describe("AccountSignup", () => {
         expect(recorded.token).toBeUndefined();
     });
 
-    it("refuses different passwords before calling pop-auth", async () => {
+    it("refuses different passwords before calling the identity service", async () => {
         const server = new FakeServer().install();
         build();
 
@@ -136,7 +136,7 @@ describe("AccountSignup", () => {
         await waitFor(() => expect(server.callsFor("POST", "/v1/auth/signup")).toHaveLength(0));
     });
 
-    it("shows the e-mail in use on the field when pop-auth answers 409", async () => {
+    it("shows the e-mail in use on the field when the identity service answers 409", async () => {
         new FakeServer()
             .respond("POST", "/v1/auth/signup", {
                 status: 409,
@@ -182,7 +182,7 @@ describe("AccountSignup", () => {
         expect(await screen.findByText(translate("login.signupDisabled"))).toBeInTheDocument();
     });
 
-    it("marks the field pop-auth refused", async () => {
+    it("marks the field the identity service refused", async () => {
         new FakeServer()
             .respond("POST", "/v1/auth/signup", {
                 status: 400,

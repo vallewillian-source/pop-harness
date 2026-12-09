@@ -2,10 +2,6 @@ import { ApiError } from "../../api/client";
 import type { TranslationKey } from "../../i18n/catalog";
 import { errorField } from "../../session/human";
 
-export const TERMS_URL = "https://popatende.com.br/terms/";
-export const PRIVACY_URL = "https://popatende.com.br/privacy/";
-export const PLANS_URL = "https://popatende.com.br/#pop-planos";
-
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD = 8;
 const MAX_PASSWORD = 128;

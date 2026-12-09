@@ -29,7 +29,7 @@ pub struct UiConfigJson {
     pub links: Vec<UiLinkJson>,
     #[doc = " `[auth].mode` of the server: `token`, `external` or `token+external`."]
     pub auth_mode: String,
-    #[doc = " `[auth].pop_auth` of the server: the external identity is the POP Atende pop-auth service."]
+    #[doc = " `[auth].pop_auth` of the server: the external identity offers the account screens."]
     pub pop_auth: bool,
 }
 
