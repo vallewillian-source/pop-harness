@@ -24,7 +24,7 @@
     padding: 16px;
     overflow-y: auto;
     border-radius: var(--poph-radius-card);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-tst__new.sofa-button {
@@ -53,7 +53,7 @@
 
 .poph-tst__list-error-body {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
     overflow-wrap: anywhere;
@@ -61,7 +61,7 @@
 
 .poph-tst__list-empty {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
 }
@@ -85,7 +85,7 @@
     padding: 12px;
     border: 0;
     border-radius: var(--poph-radius-card);
-    background: var(--poph-bg);
+    background: var(--pop-surface-card-control, var(--poph-bg));
     color: inherit;
     font-family: inherit;
     text-align: left;
@@ -97,6 +97,10 @@
     background: var(--poph-surface-raised);
 }
 
+[data-theme="light"] .poph-tst__conversation:hover {
+    background: var(--pop-surface-hover);
+}
+
 .poph-tst__conversation:focus-visible {
     outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
@@ -105,6 +109,11 @@
 .poph-tst__conversation--active,
 .poph-tst__conversation--active:hover {
     background: var(--poph-surface-raised);
+}
+
+[data-theme="light"] .poph-tst__conversation--active,
+[data-theme="light"] .poph-tst__conversation--active:hover {
+    background: var(--pop-surface-hover);
 }
 
 .poph-tst__conversation-top {
@@ -128,7 +137,7 @@
 
 .poph-tst__conversation-time {
     flex: none;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     line-height: 14px;
     white-space: nowrap;
@@ -148,8 +157,8 @@
 .poph-tst__conversation-tag.sofa-tag {
     align-self: flex-start;
     margin-top: 2px;
-    background: var(--poph-surface-hover);
-    color: var(--poph-text-muted-strong);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
+    color: var(--pop-text-muted-card, var(--poph-text-muted-strong));
 }
 
 .poph-tst__more.sofa-button {
@@ -166,7 +175,7 @@
     min-width: 0;
     overflow: hidden;
     border-radius: var(--poph-radius-card);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-tst__chat-head {
@@ -218,7 +227,7 @@
 .poph-tst__chat-action .sofa-icon-button {
     height: 32px;
     border-radius: 10px;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
     color: var(--poph-text-primary);
     font-size: 13px;
     font-weight: var(--poph-weight-semibold);
@@ -277,7 +286,7 @@
 
 .poph-tst__empty {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
 }
@@ -308,14 +317,14 @@
     gap: 4px;
     max-width: 508px;
     padding: 10px 14px;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
 }
 
 .poph-tst__bubble--agent {
     gap: 6px;
     max-width: 580px;
     padding: 12px 16px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-tile, var(--poph-surface-raised));
 }
 
 .poph-tst__text {
@@ -328,14 +337,14 @@
 }
 
 .poph-tst__stamp {
-    color: var(--poph-text-muted-strong);
+    color: var(--pop-text-muted-card, var(--poph-text-muted-strong));
     font-size: 11px;
     line-height: 14px;
 }
 
 .poph-tst__event {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12.5px;
     line-height: 17px;
 }
@@ -366,14 +375,14 @@
 }
 
 .poph-tst__badge.sofa-tag {
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
 }
 
 .poph-tst__why.sofa-button {
     align-self: flex-start;
     height: 32px;
     border-radius: 10px;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
     color: var(--poph-text-primary);
     font-size: 13px;
     font-weight: var(--poph-weight-semibold);
@@ -449,7 +458,7 @@
     width: 36px;
     height: 36px;
     border-radius: 8px;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
     color: var(--poph-text-secondary);
 }
 
@@ -460,7 +469,7 @@
     height: 44px;
     padding: 12px 14px;
     border-radius: 10px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     font-size: 13px;
     line-height: 19px;
     overflow-y: auto;
@@ -490,7 +499,7 @@
     gap: 6px;
     padding: 4px 8px;
     border-radius: 8px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     color: var(--poph-text-secondary);
     font-size: 12px;
     line-height: 16px;
@@ -504,7 +513,7 @@
     padding: 0;
     border: 0;
     border-radius: 4px;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
     color: var(--poph-text-secondary);
     cursor: pointer;
 }

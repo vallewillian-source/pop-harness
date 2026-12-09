@@ -79,6 +79,10 @@
     min-width: 0;
 }
 
+.poph-av .poph-av__card.sofa-card {
+    background: var(--pop-surface-card, var(--pop-surface-raised));
+}
+
 .poph-av__card {
     min-width: 0;
 }
@@ -109,7 +113,7 @@
 
 .poph-av__provider {
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 15px;
     text-align: right;
@@ -185,7 +189,7 @@
     padding: 0 12px 0 10px;
     border: 0;
     border-radius: 8px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     color: var(--poph-text-primary);
     font-family: inherit;
     text-align: left;
@@ -193,7 +197,7 @@
 }
 
 .poph-av__gate:hover:not(:disabled) {
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-hover);
 }
 
 .poph-av__gate:focus-visible {
@@ -238,7 +242,7 @@
 
 .poph-av__preserved {
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 11px;
     line-height: 14px;
@@ -274,11 +278,27 @@
     padding: 12px;
     overflow: auto;
     border-radius: 10px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     color: var(--poph-text-secondary);
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 12px;
     line-height: 18px;
+}
+
+.poph-av .sofa-card .sofa-input.sofa-input,
+.poph-av .sofa-card .sofa-textarea.sofa-textarea,
+.poph-av .sofa-card .sofa-select.sofa-select,
+.poph-av .sofa-card .sofa-search-field__box,
+.poph-av .sofa-card .sofa-check__input:not(:checked),
+.poph-av .sofa-card .sofa-radio__input:not(:checked) {
+    background: var(--pop-surface-card-control, var(--pop-surface-glass));
+}
+
+.poph-av .sofa-card .sofa-input.sofa-input:hover:not(:disabled),
+.poph-av .sofa-card .sofa-textarea.sofa-textarea:hover:not(:disabled),
+.poph-av .sofa-card .sofa-select.sofa-select:hover:not(:disabled),
+.poph-av .sofa-card .sofa-search-field__box:hover {
+    background: var(--pop-surface-hover);
 }
 
 .poph-av__save.poph-ag-save {

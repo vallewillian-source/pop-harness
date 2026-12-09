@@ -15,7 +15,7 @@
 }
 
 .poph-knw .sofa-card {
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-knw .sofa-banner,
@@ -127,7 +127,7 @@
 
 .poph-knw__groups-label {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 10px;
     font-weight: var(--poph-weight-bold);
     line-height: 13px;
@@ -150,7 +150,7 @@
     padding: 14px;
     border: 0;
     border-radius: var(--poph-radius-card);
-    background: var(--poph-bg);
+    background: var(--pop-surface-card-control, var(--poph-bg));
     color: inherit;
     font-family: inherit;
     text-align: left;
@@ -162,6 +162,10 @@
     background: color-mix(in srgb, var(--poph-surface-raised) 55%, var(--poph-bg));
 }
 
+[data-theme="light"] .poph-knw__group:hover {
+    background: var(--pop-surface-hover);
+}
+
 .poph-knw__group:focus-visible {
     outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
@@ -169,6 +173,10 @@
 
 .poph-knw__group--selected {
     background: var(--poph-surface-raised);
+}
+
+[data-theme="light"] .poph-knw__group--selected {
+    background: var(--pop-surface-hover);
 }
 
 .poph-knw__group-top {
@@ -191,7 +199,7 @@
 
 .poph-knw__group-time {
     flex: none;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     line-height: 14px;
 }
@@ -203,7 +211,7 @@
 }
 
 .poph-knw__group-advanced {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 10.5px;
     line-height: 15px;
@@ -242,7 +250,7 @@
 
 .poph-knw__detail-description {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
 }
@@ -254,13 +262,17 @@
     gap: 6px;
 }
 
-.poph-knw__filter .sofa-search-field__box {
+.poph-knw__filter .sofa-search-field__box.sofa-search-field__box {
     border-radius: 10px;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
 }
 
 .poph-knw__filter .sofa-search-field__box:hover {
     background: var(--poph-line);
+}
+
+[data-theme="light"] .poph-knw__filter .sofa-search-field__box:hover {
+    background: var(--pop-surface-hover);
 }
 
 .poph-knw__snippets {
@@ -277,13 +289,13 @@
     min-height: 96px;
     padding: 14px;
     border-radius: 10px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     cursor: pointer;
     transition: background-color 120ms ease;
 }
 
 .poph-knw__snippet:hover {
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-hover);
 }
 
 .poph-knw__snippet:has(.poph-knw__snippet-open:focus-visible) {
@@ -346,7 +358,7 @@
 
 .poph-knw__snippet .sofa-tag {
     flex: none;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
     color: var(--poph-text-secondary);
 }
 
@@ -379,7 +391,7 @@
 
 .poph-knw__snippet-advanced {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 10.5px;
     line-height: 15px;
@@ -567,6 +579,20 @@
 
 .poph-knw__upload-state--failed {
     color: var(--poph-danger);
+}
+
+.poph-knw .sofa-card .sofa-input.sofa-input,
+.poph-knw .sofa-card .sofa-textarea.sofa-textarea,
+.poph-knw .sofa-card .sofa-select.sofa-select,
+.poph-knw .sofa-card .sofa-check__input:not(:checked),
+.poph-knw .sofa-card .sofa-radio__input:not(:checked) {
+    background: var(--pop-surface-card-control, var(--pop-surface-glass));
+}
+
+.poph-knw .sofa-card .sofa-input.sofa-input:hover:not(:disabled),
+.poph-knw .sofa-card .sofa-textarea.sofa-textarea:hover:not(:disabled),
+.poph-knw .sofa-card .sofa-select.sofa-select:hover:not(:disabled) {
+    background: var(--pop-surface-hover);
 }
 
 @media (max-width: 1180px) {

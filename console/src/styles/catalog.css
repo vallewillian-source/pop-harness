@@ -96,6 +96,35 @@
     margin-bottom: 36px;
 }
 
+.poph-cat .sofa-table.poph-cat-table {
+    background: var(--pop-surface-card, var(--pop-surface-raised));
+}
+
+.poph-cat .poph-cat-table .sofa-table__th {
+    background: var(--pop-surface-card-tile, var(--pop-neutral-fill));
+}
+
+.poph-cat-toolbar__search .sofa-search-field__box {
+    background: var(--pop-surface-panel-field, var(--pop-surface-glass));
+}
+
+.poph-cat .sofa-filter-chip {
+    background: var(--pop-surface-panel-chip, var(--pop-surface-raised));
+}
+
+.poph-cat .sofa-filter-chip:hover:not(.sofa-filter-chip--disabled) {
+    background: var(--pop-surface-hover);
+}
+
+.poph-cat-table .sofa-icon-button,
+.poph-cat-table .sofa-button--subtle {
+    background: var(--pop-surface-card-control, var(--pop-surface-raised));
+}
+
+.poph-cat-table .sofa-button--secondary {
+    background: var(--pop-surface-card-control, var(--pop-neutral-fill));
+}
+
 .poph-cat-cell {
     display: flex;
     flex-direction: column;
@@ -111,13 +140,13 @@
 }
 
 .poph-cat-cell__muted {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 15px;
 }
 
 .poph-cat-cell__mono {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 10.5px;
     line-height: 15px;
@@ -162,7 +191,7 @@
 }
 
 .poph-cat-table__hint {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     line-height: 16px;
 }
@@ -182,7 +211,7 @@
     height: 20px;
     padding: 0 7px;
     border-radius: 4px;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
     color: var(--poph-text-secondary);
     font-size: 10.5px;
     font-weight: var(--poph-weight-medium);
@@ -200,7 +229,7 @@
 .poph-cat-chip--more {
     padding: 0 2px;
     background: transparent;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
 }
 
 .poph-cat-chips .sofa-tag {
@@ -211,7 +240,7 @@
 
 .poph-cat-chips__count {
     margin-left: 2px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 10px;
     line-height: 16px;
@@ -225,7 +254,7 @@
 }
 
 .poph-cat-offer__via {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 10.5px;
     line-height: 16px;
     white-space: nowrap;
@@ -241,7 +270,7 @@
 .poph-cat-card {
     padding: 14px 15px 13px;
     border-radius: 12px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-cat-card__top {
@@ -261,7 +290,7 @@
 
 .poph-cat-card__count {
     flex: none;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     line-height: 16px;
 }
@@ -278,13 +307,13 @@
 }
 
 .poph-cat-card__price span {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-weight: var(--poph-weight-regular);
 }
 
 .poph-cat-card__description {
     margin: 6px 0 10px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 16px;
 }
@@ -304,7 +333,7 @@
 }
 
 .poph-cat-card__category {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     line-height: 15px;
 }
@@ -325,7 +354,7 @@
     margin-top: 18px;
     padding: 0;
     border-radius: 14px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
     overflow: hidden;
 }
 
@@ -355,7 +384,7 @@
 
 .poph-cat-state .sofa-state__description {
     max-width: 620px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12.5px;
     line-height: 18px;
 }
@@ -395,7 +424,7 @@
     gap: 15px;
     padding: 16px;
     border-radius: 14px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-cat-skeleton__row {
@@ -404,7 +433,7 @@
     gap: 28px;
     padding: 9px 12px;
     border-radius: 10px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
 }
 
 .poph-cat-drawer .sofa-drawer__body {

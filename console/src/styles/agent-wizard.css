@@ -69,7 +69,7 @@
     padding: 0;
     overflow: hidden;
     border-radius: var(--poph-radius-card);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
     list-style: none;
 }
 
@@ -115,8 +115,8 @@
     width: 22px;
     height: 22px;
     border-radius: 6px;
-    background: var(--poph-surface-hover);
-    color: var(--poph-text-muted);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, ui-monospace, monospace);
     font-size: 11px;
     font-weight: var(--poph-weight-bold);
@@ -135,7 +135,7 @@
 
 .poph-wz-stepper__label {
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 13px;
     font-weight: var(--poph-weight-regular);
     line-height: 17px;
@@ -168,6 +168,11 @@
     width: 720px;
     max-width: 100%;
     min-width: 0;
+}
+
+.poph-wz .poph-wz-card.sofa-card,
+.poph-wz .poph-wz-summary.sofa-card {
+    background: var(--pop-surface-card, var(--pop-surface-raised));
 }
 
 .poph-wz-card {
@@ -261,7 +266,7 @@
 
 .poph-wz-note {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
 }
@@ -300,7 +305,7 @@
     width: 36px;
     height: 36px;
     border-radius: 5px;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
     color: var(--poph-text-secondary);
     font-size: 14px;
     font-weight: var(--poph-weight-bold);
@@ -340,7 +345,7 @@
 }
 
 .poph-wz-avatar-row__hint {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
 }
@@ -382,7 +387,7 @@
     padding: 12px;
     border: 0;
     border-radius: var(--poph-radius-card);
-    background: var(--pop-surface-glass);
+    background: var(--pop-surface-card-control, var(--pop-surface-glass));
     color: inherit;
     font-family: inherit;
     text-align: left;
@@ -415,7 +420,7 @@
 
 .poph-wz-tpl__hint {
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 15px;
     text-overflow: ellipsis;
@@ -454,7 +459,7 @@
     padding: 0 12px;
     border: 1px solid var(--poph-line);
     border-radius: 10px;
-    background: var(--pop-surface-glass);
+    background: var(--pop-surface-card-control, var(--pop-surface-glass));
     color: var(--poph-text-primary);
     font-size: 12.5px;
     font-weight: var(--poph-weight-regular);
@@ -514,11 +519,11 @@
     min-height: 64px;
     padding-right: 16px;
     border-radius: 10px;
-    background: var(--pop-surface-glass);
+    background: var(--pop-surface-card-control, var(--pop-surface-glass));
 }
 
 .poph-wz-group--selected {
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-hover);
 }
 
 .poph-wz-group__check {
@@ -558,7 +563,7 @@
     margin: 0;
     padding: 18px 18px 28px;
     border-radius: 12px;
-    background: var(--pop-surface-glass);
+    background: var(--pop-surface-card-control, var(--pop-surface-glass));
 }
 
 .poph-wz-review__row {
@@ -573,7 +578,7 @@
 .poph-wz-review__label {
     flex: none;
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
 }
@@ -638,7 +643,7 @@
 
 .poph-wz-summary__title {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 10px;
     font-weight: var(--poph-weight-bold);
     line-height: 13px;
@@ -704,7 +709,7 @@
 .poph-wz-summary__label {
     flex: none;
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
 }
@@ -741,6 +746,22 @@
     color: var(--poph-text-secondary);
     font-size: 12px;
     line-height: 16px;
+}
+
+.poph-wz .sofa-card .sofa-input.sofa-input,
+.poph-wz .sofa-card .sofa-textarea.sofa-textarea,
+.poph-wz .sofa-card .sofa-select.sofa-select,
+.poph-wz .sofa-card .sofa-search-field__box,
+.poph-wz .sofa-card .sofa-check__input:not(:checked),
+.poph-wz .sofa-card .sofa-radio__input:not(:checked) {
+    background: var(--pop-surface-card-control, var(--pop-surface-glass));
+}
+
+.poph-wz .sofa-card .sofa-input.sofa-input:hover:not(:disabled),
+.poph-wz .sofa-card .sofa-textarea.sofa-textarea:hover:not(:disabled),
+.poph-wz .sofa-card .sofa-select.sofa-select:hover:not(:disabled),
+.poph-wz .sofa-card .sofa-search-field__box:hover {
+    background: var(--pop-surface-hover);
 }
 
 @media (max-width: 1200px) {
