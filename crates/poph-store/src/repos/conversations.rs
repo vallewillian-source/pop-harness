@@ -575,6 +575,9 @@ impl Conversations<'_> {
                     },
                 ));
             }
+            if let Some(assignee) = assignee.as_deref() {
+                super::actor_offboarding::require_active(conn, &text_org, assignee)?;
+            }
             conn.execute(
                 "UPDATE conversations
                     SET assignee_id = ?3, assigned_at = ?4,

@@ -12,6 +12,7 @@ use crate::error::ApiError;
 use crate::state::ServerState;
 
 pub const CALENDAR_CONTEXT_SCOPE: &str = "poph:calendar-context";
+pub const ACTOR_OFFBOARD_SCOPE: &str = "poph:actor-offboard";
 
 pub(crate) async fn middleware(
     State(state): State<ServerState>,
@@ -183,6 +184,9 @@ pub(crate) fn required_level(method: &str, path: &str) -> AuthLevel {
 }
 
 pub(crate) fn required_scope(method: &str, path: &str) -> Option<&'static str> {
+    if method == "POST" && path == "/v1/internal/actors/offboard" {
+        return Some(ACTOR_OFFBOARD_SCOPE);
+    }
     if !matches!(method, "GET" | "HEAD") {
         return None;
     }
@@ -195,6 +199,30 @@ pub(crate) fn required_scope(method: &str, path: &str) -> Option<&'static str> {
         ["v1", "internal", "calendars", "context", case] if !case.is_empty()
     );
     calendar.then_some(CALENDAR_CONTEXT_SCOPE)
+}
+
+pub(crate) fn offboarding_org(identity: &Identity) -> Result<OrgId, ApiError> {
+    let Identity::External {
+        roles, org, scopes, ..
+    } = identity
+    else {
+        return Err(ApiError::forbidden(
+            "actor offboarding requires an external service identity",
+        ));
+    };
+    if !roles.is_empty() {
+        return Err(ApiError::forbidden(
+            "actor offboarding requires a token without a role",
+        ));
+    }
+    if !scopes.iter().any(|scope| scope == ACTOR_OFFBOARD_SCOPE) {
+        return Err(ApiError::forbidden(
+            "this identity's scopes do not include `poph:actor-offboard`",
+        ));
+    }
+    org.ok_or_else(|| {
+        ApiError::forbidden("this token carries no organization: actor offboarding needs one")
+    })
 }
 
 pub(crate) fn calendar_org(identity: &Identity) -> Result<OrgId, ApiError> {
@@ -405,6 +433,23 @@ mod tests {
     }
 
     #[test]
+    fn only_the_offboarding_post_asks_for_the_offboarding_scope() {
+        assert_eq!(
+            required_scope("POST", "/v1/internal/actors/offboard"),
+            Some(ACTOR_OFFBOARD_SCOPE)
+        );
+        assert_eq!(
+            required_scope("POST", "/v1/internal/actors/offboard/"),
+            None
+        );
+        assert_eq!(required_scope("GET", "/v1/internal/actors/offboard"), None);
+        assert_eq!(
+            required_scope("POST", "/v1/internal/actors/offboard/extra"),
+            None
+        );
+    }
+
+    #[test]
     fn only_the_calendar_reads_ask_for_the_service_scope() {
         assert_eq!(
             required_scope("GET", "/v1/internal/calendars/agents"),
@@ -608,4 +653,42 @@ mod tests {
         assert!(flow_route("get", &flow_path("/flows")).is_none());
         assert!(flow_route("POST", &flow_path("/flows/authoring/project/")).is_none());
     }
+
+    #[test]
+    fn offboarding_needs_the_exact_scope_an_org_and_no_role() {
+        let org = OrgId::generate();
+        let mut identity = external(&[ACTOR_OFFBOARD_SCOPE], Some(org));
+        assert_eq!(offboarding_org(&identity).expect("scope and org"), org);
+        identity = external(&["poph:platform"], Some(org));
+        assert_eq!(
+            offboarding_org(&identity)
+                .expect_err("other scope")
+                .status(),
+            axum::http::StatusCode::FORBIDDEN
+        );
+        identity = external(&[ACTOR_OFFBOARD_SCOPE], None);
+        assert_eq!(
+            offboarding_org(&identity).expect_err("no org").status(),
+            axum::http::StatusCode::FORBIDDEN
+        );
+        let mut with_role = external(&[ACTOR_OFFBOARD_SCOPE], Some(org));
+        if let Identity::External { roles, .. } = &mut with_role {
+            roles.push("admin".to_owned());
+        }
+        assert_eq!(
+            offboarding_org(&with_role).expect_err("role").status(),
+            axum::http::StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            offboarding_org(&Identity::Token {
+                token_id: None,
+                label: "global".to_owned(),
+                org: None,
+            })
+            .expect_err("token identity")
+            .status(),
+            axum::http::StatusCode::FORBIDDEN
+        );
+    }
+
 }

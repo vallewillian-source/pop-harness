@@ -1,3 +1,4 @@
+mod actor_offboarding;
 mod adapter_chat;
 mod agent_flows;
 mod agents;
@@ -383,6 +384,7 @@ pub fn router(state: ServerState) -> Router {
         .merge(adapter_chat::routes())
         .merge(site_chat::routes())
         .merge(calendar_context::routes())
+        .merge(actor_offboarding::routes())
         .merge(attachments::routes())
         .merge(internal_chat::routes())
         .merge(members::routes())

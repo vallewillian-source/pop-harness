@@ -143,6 +143,9 @@ impl DepartmentMemberships<'_> {
                 &text_org,
                 &text_department,
             )?;
+            for actor in &for_write {
+                super::actor_offboarding::require_active(conn, &text_org, actor)?;
+            }
             conn.execute(
                 "DELETE FROM department_memberships WHERE org_id = ?1 AND department_id = ?2",
                 params![text_org, text_department],

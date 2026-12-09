@@ -109,6 +109,7 @@ impl DepartmentInvites<'_> {
                 &text_org,
                 &text_department,
             )?;
+            super::actor_offboarding::require_active(conn, &text_org, &actor)?;
             let member: Option<i64> = conn
                 .query_row(
                     "SELECT 1 FROM department_memberships

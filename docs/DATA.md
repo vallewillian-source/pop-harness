@@ -110,8 +110,8 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
   The migrations of the Flows and Cases module are `0012` and `0013`; `0024_english_stored_values` translates the
   stored values; `0026_english_columns` renames, in a database created by an older version, the last Portuguese
   columns to their English names, keeping the rows. `0027_inbox` adds the human-messaging tables and columns, and
-  the files already create the English names; `0033_actor_profiles` adds the actor profiles (§4); the next free
-  number is `0034`.
+  the files already create the English names; `0033_actor_profiles` adds the actor profiles (§4);
+  `0034_actor_offboarding` adds the offboarding state and receipts (§4); the next free number is `0035`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -294,6 +294,27 @@ other route writes a profile. The table feeds `participants[].display_name`, the
 `GET …/members` and the `author_name` of new internal messages; `last_message.author_name` is the stored author
 name of the message itself, which those writes take from the claim. The fallback chain is `actor_profiles` → the
 newest `messages.author_name` of the actor → the short id. Deleting the organization cascades its profiles.
+
+### Actor offboarding (migration `0034`)
+
+`0034_actor_offboarding` is additive and keeps the issuing cutoff of each actor per organization and the receipt
+of each offboarding event. The internal route the account service calls writes both tables in the same transaction that
+removes the actor's records; a replay of a committed `event_id` reads the receipt and writes nothing.
+
+| Change | What it holds |
+|---|---|
+| `actor_offboarding_state (org_id, actor_id, cutoff_at, inactive_at, updated_at)` | per actor and organization: the newest cutoff (Unix seconds) and the inactive marker, cleared by the first valid session whose `iat` reaches the cutoff |
+| `actor_offboarding_events (event_id, org_id, actor_id, cutoff_at, memberships_removed, invites_expired, push_removed, conversations_unassigned, created_at)` | one receipt per committed event; `event_id` is the primary key, so the same event is applied once |
+| `ix_actor_offboarding_events_actor` | `(org_id, actor_id, cutoff_at)`: reads the receipts of an actor |
+
+The route removes the `department_memberships`, the pending `department_invites` and the `push_subscriptions` of
+the actor in the tenant, and clears `assignee_id`/`assigned_at` of the conversations in `open` or `transferred`
+status. Status, department, summary and message history stay as they are. Each cleared assignment writes one
+`audit_log` row with `actor_kind = 'system'` and the existing `assign` action, plus `conversation.updated` and
+`assignment.changed` in `org_events`. While `inactive_at` is set, the repositories refuse a new invite, a
+replacement of department members and an assignment to that actor; the first external token with `iat` at or
+after `cutoff_at` clears the marker and keeps the cutoff for older tokens. A cutoff that does not advance the
+stored one is refused, so a late event never removes an association created after a newer cutoff.
 
 ### Conversation listing by customer and by activity (RP-02)
 
@@ -636,6 +657,7 @@ ones:
 | `internal_chat()` | `create`, `get`, `list_for`, `conversation_for`, `messages`, `post`, `add_participants`, `leave`, `remove_participant` |
 | `department_memberships()` | `list`, `departments_of`, `replace` |
 | `department_invites()` | `for_actor`, `for_department`, `find`, `create`, `accept`, `decline`, `revoke` |
+| `actor_offboarding()` | `state`, `cutoff_at`, `reactivate`, `apply` (state, removals, assignment release and receipt in one write) |
 | `push_subscriptions()` | `register` (upsert by endpoint), `remove`, `targets` |
 | `inbox()` | `receive` (New/Duplicated), `mark_processed`, `receive_with_message`, `count_pending`, `list_pending`, `list_open`, `defer`, `attempts`, `get` |
 | `outbox()` | `enqueue` (idempotent by turn+seq), `change_state`, `start_send`, `confirm_send`, `confirm_send_with_id`, `fail_send`, `count_by_state`, `list_pending`, `external_id`, `sent_with_external_id`, `list_files_of_conversation`, `get`, `delivery_received`, `receive_from_channel`, `receive_from_device`, `attachments` |
@@ -1104,7 +1126,25 @@ conversation `closed` with the Case closed in the same transaction.
 - **The failure wait belongs to the item**, not to the routine: `attempts` and `next_attempt_at` take the
   problematic item out of the front. No customer data: the `mxc`, the type and the short error code stay.
 
-### 12.10 Inbox (`org_events()`, `conversations().mark_read`, `internal_chat()` and `push_subscriptions()`)
+### 12.10 Actor offboarding (`actor_offboarding()`)
+
+- **One transaction, one receipt.** `apply` inserts the `event_id` receipt, advances the actor state, removes the
+  memberships, the pending invites and the push subscriptions, releases the assignments and records the audit and
+  the events in a single write; any failure rolls the whole offboarding back.
+- **The event id is the idempotency key.** A committed `event_id` answers the stored receipt without a second
+  write; the same id with another actor, tenant or cutoff is a conflict, and so is a cutoff that does not advance
+  the stored value. The stale check is what keeps a late event from removing a newer association.
+- **The cutoff is checked where the identity is verified.** Every protected route, including the SSE endpoints,
+  refuses a token whose `iat` is older than the actor cutoff; a token at or after the cutoff clears `inactive_at`
+  on its first use, which is how a new external session allows the actor to be invited, listed and assigned again.
+- **The writes of a removed actor wait for the new session.** Invite creation, department composition and
+  assignment check `inactive_at` inside the same write transaction, next to the change, so the single writer
+  serializes them with the offboarding itself.
+- **The assignment release is audited as system.** The row keeps its status, department, summary and messages; only
+  `assignee_id` and `assigned_at` are cleared, with one `assign` audit row (`actor_kind = 'system'`) and the two
+  organization events per conversation.
+
+### 12.11 Inbox (`org_events()`, `conversations().mark_read`, `internal_chat()` and `push_subscriptions()`)
 
 - **One write, one event.** Every writer that changes a conversation publishes its `org_events` row inside the same
   transaction; a rollback removes the event with the change, so the feed never misses or duplicates a change.
