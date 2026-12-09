@@ -35,6 +35,12 @@ export function titlePartsFor(pathname: string): TitleParts {
     const [first, orgId, area, ...rest] = segments;
 
     if (first === "login") return { page: "documentTitle.login" };
+    if (first === "signup") return { page: "documentTitle.signup" };
+    if (first === "password") {
+        return {
+            page: orgId === "reset" ? "documentTitle.passwordReset" : "documentTitle.passwordForgot",
+        };
+    }
     if (first === "inicio") return { page: "home.pageTitle" };
     if (first === "empresas" || (first === "orgs" && segments.length === 1)) {
         return { page: "companies.pageTitle" };

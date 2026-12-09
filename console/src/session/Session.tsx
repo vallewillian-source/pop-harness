@@ -33,7 +33,9 @@ import {
     loginWithPassword,
     logoutHumanSession,
     refreshHumanSession,
+    signupWithPassword,
     type HumanAuth,
+    type SignupPayload,
     type HumanUser,
 } from "./human";
 import { eraseFragment, readFragmentToken } from "./externalLogin";
@@ -65,7 +67,12 @@ type Context = {
     "canAdmin": boolean;
     "externalLoginFailed": boolean;
     "signIn": (token: string) => Promise<Session>;
-    "signInWithPassword": (email: string, password: string) => Promise<Session>;
+    "signInWithPassword": (
+        email: string,
+        password: string,
+        totpCode?: string,
+    ) => Promise<Session>;
+    "signUp": (payload: SignupPayload) => Promise<Session>;
     "signOut": () => void;
     "reloadOrgs": () => Promise<void>;
     "clearExpiryNotice": () => void;
@@ -292,15 +299,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
     }, []);
 
-    const signInWithPassword = useCallback(async (email: string, password: string) => {
-        const clean = email.trim();
-        if (!clean) {
-            throw new ApiError(400, "empty_email", translate("login.emptyEmail"));
-        }
-        if (password === "") {
-            throw new ApiError(400, "empty_password", translate("login.emptyPassword"));
-        }
-        const auth = await loginWithPassword(clean, password);
+    const adoptHuman = useCallback(async (auth: HumanAuth) => {
         setToken(auth.access_token);
         try {
             const orgs = await loadOrgs();
@@ -316,6 +315,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             throw error;
         }
     }, []);
+
+    const signInWithPassword = useCallback(async (email: string, password: string, totpCode?: string) => {
+        const clean = email.trim();
+        if (!clean) {
+            throw new ApiError(400, "empty_email", translate("login.emptyEmail"));
+        }
+        if (password === "") {
+            throw new ApiError(400, "empty_password", translate("login.emptyPassword"));
+        }
+        return adoptHuman(await loginWithPassword(clean, password, totpCode?.trim() || undefined));
+    }, [adoptHuman]);
+
+    const signUp = useCallback(
+        async (payload: SignupPayload) => adoptHuman(await signupWithPassword(payload)),
+        [adoptHuman],
+    );
 
     useEffect(() => {
         alive.current = true;
@@ -403,6 +418,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             "externalLoginFailed": externalLoginFailed,
             "signIn": signIn,
             "signInWithPassword": signInWithPassword,
+            "signUp": signUp,
             "signOut": signOut,
             "reloadOrgs": reloadOrgs,
             "clearExpiryNotice": clearExpiryNotice,
@@ -415,6 +431,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             level,
             signIn,
             signInWithPassword,
+            signUp,
             signOut,
             reloadOrgs,
             clearExpiryNotice,

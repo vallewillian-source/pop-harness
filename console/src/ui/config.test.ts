@@ -18,6 +18,8 @@ const FULL: UiConfig = {
         { label: "Plan and billing", url: "https://example.com/billing" },
         { label: "Status", url: "https://example.com/status" },
     ],
+    auth_mode: "external",
+    pop_auth: true,
 };
 
 afterEach(() => {
@@ -56,6 +58,13 @@ describe("parseUiConfig", () => {
             ...DEFAULT_UI_CONFIG,
             help: { text: "Need help?", url: "" },
         });
+    });
+
+    it("keeps the account flag off unless the server sends it as true", () => {
+        expect(parseUiConfig({ pop_auth: true }).pop_auth).toBe(true);
+        expect(parseUiConfig({ pop_auth: false }).pop_auth).toBe(false);
+        expect(parseUiConfig({ pop_auth: "true" }).pop_auth).toBe(false);
+        expect(parseUiConfig({}).pop_auth).toBe(false);
     });
 
     it("ignores wrongly typed fields and keeps valid ones", () => {

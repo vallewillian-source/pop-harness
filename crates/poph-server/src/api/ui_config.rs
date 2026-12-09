@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::State;
-use poph_types::config::{UiConfig, UiHelpConfig, UiLinkConfig};
+use poph_types::config::{AuthMode, UiConfig, UiHelpConfig, UiLinkConfig};
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -27,6 +27,10 @@ pub struct UiConfigJson {
     pub theme: BTreeMap<String, String>,
     #[doc = " Links rendered by the Console."]
     pub links: Vec<UiLinkJson>,
+    #[doc = " `[auth].mode` of the server: `token`, `external` or `token+external`."]
+    pub auth_mode: String,
+    #[doc = " `[auth].pop_auth` of the server: the external identity offers the account screens."]
+    pub pop_auth: bool,
 }
 
 #[doc = " Support text and address of the Console."]
@@ -58,7 +62,31 @@ impl From<&UiConfig> for UiConfigJson {
             help: UiHelpJson::from(&config.help),
             theme: config.theme.clone(),
             links: config.links.iter().map(UiLinkJson::from).collect(),
+            auth_mode: auth_mode_name(AuthMode::default()).to_owned(),
+            pop_auth: false,
         }
+    }
+}
+
+impl UiConfigJson {
+    #[must_use]
+    pub fn with_auth_mode(mut self, mode: AuthMode) -> Self {
+        auth_mode_name(mode).clone_into(&mut self.auth_mode);
+        self
+    }
+
+    #[must_use]
+    pub fn with_pop_auth(mut self, pop_auth: bool) -> Self {
+        self.pop_auth = pop_auth;
+        self
+    }
+}
+
+fn auth_mode_name(mode: AuthMode) -> &'static str {
+    match mode {
+        AuthMode::Token => "token",
+        AuthMode::External => "external",
+        AuthMode::TokenAndExternal => "token+external",
     }
 }
 
@@ -89,7 +117,11 @@ impl From<&UiLinkConfig> for UiLinkJson {
     responses((status = 200, description = "Resolved `[ui]` configuration of the Console", body = UiConfigJson))
 )]
 pub async fn show(State(state): State<ServerState>) -> Json<UiConfigJson> {
-    Json(UiConfigJson::from(&state.config.ui))
+    Json(
+        UiConfigJson::from(&state.config.ui)
+            .with_auth_mode(state.config.auth.mode)
+            .with_pop_auth(state.config.auth.pop_auth),
+    )
 }
 
 #[cfg(test)]
@@ -111,9 +143,36 @@ mod tests {
                 "token_param": "token",
                 "help": { "text": "", "url": "" },
                 "theme": {},
-                "links": []
+                "links": [],
+                "auth_mode": "token",
+                "pop_auth": false
             })
         );
+    }
+
+    #[test]
+    fn the_auth_mode_names_follow_the_configuration_values() {
+        use poph_types::config::AuthMode;
+        let base = UiConfigJson::from(&UiConfig::default());
+        assert_eq!(
+            base.clone().with_auth_mode(AuthMode::Token).auth_mode,
+            "token"
+        );
+        assert_eq!(
+            base.clone().with_auth_mode(AuthMode::External).auth_mode,
+            "external"
+        );
+        assert_eq!(
+            base.with_auth_mode(AuthMode::TokenAndExternal).auth_mode,
+            "token+external"
+        );
+    }
+
+    #[test]
+    fn the_pop_auth_flag_follows_the_configuration_value() {
+        let base = UiConfigJson::from(&UiConfig::default());
+        assert!(!base.pop_auth);
+        assert!(base.with_pop_auth(true).pop_auth);
     }
 
     #[test]

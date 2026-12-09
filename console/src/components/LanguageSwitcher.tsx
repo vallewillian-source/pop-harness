@@ -17,7 +17,7 @@ export function LanguageSwitcher() {
                 const active = locale === item;
                 const labelKey =
                     item === "pt-BR" ? "common.languagePortuguese" : "common.languageEnglish";
-                const accessibleLabel = translate(labelKey);
+                const accessibleLabel = `${LOCALES[item].short} — ${translate(labelKey)}`;
                 return (
                     <button
                         key={item}

@@ -12,6 +12,8 @@ const CUSTOM: UiConfig = {
     help: { text: "", url: "" },
     theme: { accent: "#ff8800", surface: "#101010" },
     links: [],
+    auth_mode: "token",
+    pop_auth: false,
 };
 
 const LOADED: UiConfig = {

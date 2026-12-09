@@ -11,6 +11,8 @@
       "url": ""
     },
     "theme": {},
-    "links": []
+    "links": [],
+    "auth_mode": "token",
+    "pop_auth": false
   }
 }

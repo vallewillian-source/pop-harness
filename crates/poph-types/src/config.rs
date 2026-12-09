@@ -266,6 +266,7 @@ pub struct GlobalTokenConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct AuthConfig {
     pub mode: AuthMode,
+    pub pop_auth: bool,
     pub external: ExternalAuthConfig,
 }
 
@@ -1181,6 +1182,14 @@ fn validate_admin(admin: &AdminConfig) -> DomainResult<()> {
 }
 
 fn validate_auth(auth: &AuthConfig, admin: &AdminConfig) -> DomainResult<()> {
+    if auth.pop_auth && !auth.mode.uses_external() {
+        return Err(invalid(
+            "auth.pop_auth",
+            "`pop_auth` needs `auth.mode` to be `external` or `token+external`: the account \
+             screens of the Console sign in against the external identity, which an installation \
+             in `token` mode does not accept",
+        ));
+    }
     if !auth.mode.uses_external() {
         return Ok(());
     }
@@ -2266,6 +2275,7 @@ mod tests {
     fn valid_external_auth() -> AuthConfig {
         AuthConfig {
             mode: AuthMode::External,
+            pop_auth: false,
             external: ExternalAuthConfig {
                 issuer: "https://auth.example.com".to_owned(),
                 audience: "pop-harness".to_owned(),
@@ -2451,6 +2461,53 @@ mod tests {
             }
             other => panic!("expected a validation error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn auth_pop_auth_is_off_by_default() {
+        let cfg = HarnessConfig::default();
+        assert!(!cfg.auth.pop_auth);
+        assert!(cfg.auth.is_default());
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn auth_pop_auth_is_accepted_by_the_modes_that_take_the_external_identity() {
+        let mut cfg = external_config();
+        cfg.auth.pop_auth = true;
+        assert_eq!(cfg.validate(), Ok(()));
+
+        let mut cfg = external_config();
+        cfg.auth.mode = AuthMode::TokenAndExternal;
+        cfg.auth.pop_auth = true;
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn auth_pop_auth_needs_a_mode_that_takes_the_external_identity() {
+        let mut cfg = HarnessConfig::default();
+        cfg.auth.pop_auth = true;
+        assert_auth_field(cfg, "auth.pop_auth");
+    }
+
+    #[test]
+    fn auth_pop_auth_reads_the_published_key() {
+        let cfg: HarnessConfig = serde_json::from_str(
+            r#"{
+                "auth": {
+                    "mode": "external",
+                    "pop_auth": true,
+                    "external": {
+                        "issuer": "https://auth.example.com",
+                        "audience": "pop-harness",
+                        "jwks_url": "https://auth.example.com/.well-known/jwks.json"
+                    }
+                }
+            }"#,
+        )
+        .expect("auth configuration");
+        assert!(cfg.auth.pop_auth);
+        assert_eq!(cfg.validate(), Ok(()));
     }
 
     fn ui_error(cfg: &HarnessConfig) -> (&'static str, String) {

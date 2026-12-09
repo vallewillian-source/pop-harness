@@ -15,7 +15,7 @@ import { useNavigate } from "react-router-dom";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { useTheme } from "../../ui/theme";
-import { IconCircleHelp } from "./icons";
+import { IconCircleHelp, IconMoon, IconSun } from "./icons";
 import { useConsoleMode } from "./mode";
 
 export type AccountMenuProps = {
@@ -32,24 +32,6 @@ function IconGlobe(props: SofaIconProps) {
             <circle cx="12" cy="12" r="9" />
             <path d="M12 3a14.5 14.5 0 0 0 0 18 14.5 14.5 0 0 0 0-18" />
             <path d="M3 12h18" />
-        </SofaIcon>
-    );
-}
-
-function IconSun(props: SofaIconProps) {
-    return (
-        <SofaIcon {...props}>
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41" />
-            <path d="M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-        </SofaIcon>
-    );
-}
-
-function IconMoon(props: SofaIconProps) {
-    return (
-        <SofaIcon {...props}>
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
         </SofaIcon>
     );
 }

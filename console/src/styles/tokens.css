@@ -13,6 +13,15 @@
     --poph-page-x: var(--poph-content-x);
     --poph-page-header-space: var(--pop-spacing-xl);
 
+    --poph-auth-brand-basis: 44%;
+    --poph-auth-panel: 420px;
+    --poph-auth-panel-narrow: 380px;
+    --poph-auth-copy: 44ch;
+    --poph-auth-logo-height: 26px;
+    --poph-auth-harness-logo-height: 34px;
+    --poph-auth-art: 460px;
+    --poph-auth-secret-pad: 40px;
+
     --poph-page-title-size: var(--pop-font-size-display-sm);
     --poph-page-title-line: 28px;
     --poph-page-title-tracking: -0.02em;
