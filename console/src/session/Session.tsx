@@ -73,6 +73,7 @@ type Context = {
         totpCode?: string,
     ) => Promise<Session>;
     "signUp": (payload: SignupPayload) => Promise<Session>;
+    "adoptHumanSession": (auth: HumanAuth) => Promise<Session>;
     "signOut": () => void;
     "reloadOrgs": () => Promise<void>;
     "clearExpiryNotice": () => void;
@@ -419,6 +420,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             "signIn": signIn,
             "signInWithPassword": signInWithPassword,
             "signUp": signUp,
+            "adoptHumanSession": adoptHuman,
             "signOut": signOut,
             "reloadOrgs": reloadOrgs,
             "clearExpiryNotice": clearExpiryNotice,
@@ -432,6 +434,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             signIn,
             signInWithPassword,
             signUp,
+            adoptHuman,
             signOut,
             reloadOrgs,
             clearExpiryNotice,
