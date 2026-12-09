@@ -155,23 +155,28 @@ delivery is done by a loop of the server. There are four types:
 | `message_to_customer(text)` | Fixed text to the customer | Output queue of the conversation. It waits for the conversation's turn to end, so as not to arrive before the agent's answer. |
 | `notify_whatsapp(to, message)` | Notice to another number (team) | WhatsApp integration of the Case's agent. It does not use the conversation queue. |
 | `forward(department)` | Transfers the conversation to the department by name | Transfer through the turn operation. The Case stays open and the agent stops answering. |
-| `sync_calendar(operation, ...)` | Creates, updates or removes the Case's event in the calendar | Effect queue of the flow (`flow_effects`), delivered by HTTP to the calendar service of A-04. The engine only resolves the variables and enqueues; it does not call CalDAV. |
+| `sync_calendar(operation, ...)` | Creates, updates or removes the Case's event in the calendar | Effect queue of the flow (`flow_effects`), delivered by HTTP to the calendar service configured for the organisation: the private **pop-calendar** service is the current target, and a deployment may still configure the legacy target. The engine only resolves the variables and enqueues; it does not call CalDAV. |
 
 **Calendar.** `sync_calendar` stores `operation` (`create`, `update`, `remove`), `start`, `end`, `title`,
 `location` and `executor` in the effect payload, with the optional ones as `null` when absent (schema version 1, an
 additive change). The deduplication key remains `<node>/<index>`, so one declaration produces one effect per
-execution. **Calendar delivery.** The loop sends each `sync_calendar` effect by `POST` to the address of the
-organisation's `[http_effects]` (see [CONFIGURATION.md](CONFIGURATION.md#flow-effect-http-delivery)), with
-`Idempotency-Key` equal to the effect id and a JSON body of up to 16 KiB: `context` (organisation, Case, execution,
-effect id, key `<node>/<index>` and flow), `operation` and, in `create` and `update`, `event` with `start`, and the
-optional `end`, `title`, `location` and `executor_id` when filled. In `remove` there is no `event`. The response
-status maps like this: `200`, `201` and `202` become `sent`; `408`, `425`, `429`, `5xx`, timeout and connection
-drop go back to `pending` with the same wait and the same attempt limit; any other `4xx` (and any status outside
-those) goes to `failed`. The stored reason is fixed and carries only the service's `error.code`, when it comes in
-`error.code`; the raw body and the credential are neither stored nor logged. Without an address, credential or with
-the credential missing in the environment, the effect stays `pending` and does not consume an attempt. Whoever
-decides whether the calendar changes is the cases service (pop-api), which checks organisation, Case and executor;
-the Harness only delivers.
+execution. **Calendar delivery.** The current target is the private **pop-calendar** service, which
+receives `POST /v1/effects` with `Authorization: Bearer <per-organization ingress secret>`; a deployment may
+still configure the legacy target. The loop sends each `sync_calendar` effect by `POST` to the
+address of the organisation's `[http_effects]` (see [CONFIGURATION.md](CONFIGURATION.md#flow-effect-http-delivery)),
+with `Idempotency-Key` equal to the effect id and a JSON body of up to 16 KiB: `context` (organisation, Case,
+execution, effect id, key `<node>/<index>` and flow), `operation` and, in `create` and `update`, `event` with
+`start`, and the optional `end`, `title`, `location` and `executor_id` when filled. In `remove` there is no `event`.
+The response status maps like this: `200`, `201` and `202` become `sent`; `408`, `425`, `429`, `5xx`, timeout and
+connection drop go back to `pending` with the same wait and the same attempt limit; any other `4xx` (and any status
+outside those) goes to `failed`. The stored reason is fixed and carries only the service's `error.code`, when it
+comes in `error.code`; the raw body and the credential are neither stored nor logged. Without an address,
+credential or with the credential missing in the environment, the effect stays `pending` and does not consume an
+attempt. Whoever decides whether the calendar changes is the calendar service configured for the organisation,
+and the Harness only delivers. When the target is `pop-calendar`, it reads the context of the Case through
+`GET /v1/internal/calendars/context/{case_id}?effect_id=…` (owning agent, human assignee and effect sequence) and
+`GET /v1/internal/calendars/agents` (agent catalog), both behind the service scope `poph:calendar-context` (see
+[API.md](API.md#calendar-context-for-the-private-calendar-service-cal-01)).
 
 **Writing and delivery.** The effects are written in the same transaction as the step transition. The delivery loop
 runs once per second, and only with the engine on.

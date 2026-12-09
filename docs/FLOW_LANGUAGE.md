@@ -486,7 +486,15 @@ An effect is what happens **outside** the flow: talking to the customer, warning
 | `message_to_customer` | `message_to_customer("text")` | sends fixed text to the customer, already interpolated | output queue of the conversation (`outbox`), after the turn answer; outside the turn, with a new `turn_id` |
 | `notify_whatsapp` | `notify_whatsapp(to = "5521999990000", message = "text")` | sends a message to **another number** (team) | the flow's own queue (`flow_effects`), because the `outbox` is per conversation |
 | `forward` | `forward("Logistics")` | transfers the conversation to the department (name in the org) | the same transfer operation of the turn; the Case **stays open** and the agent stops answering |
-| `sync_calendar` | `sync_calendar("create", start = "{agendamento.data}", end = "{agendamento.end}")` | creates, updates or removes the Case's event in the calendar | the flow's own queue (`flow_effects`), delivered by HTTP to the calendar service (A-04); the engine only interpolates and enqueues |
+| `sync_calendar` | `sync_calendar("create", start = "{agendamento.data}", end = "{agendamento.end}")` | creates, updates or removes the Case's event in the calendar | the flow's own queue (`flow_effects`), delivered by HTTP to the calendar service configured for the organization: the private **pop-calendar** service is the current target, and a deployment may still configure the legacy target; the engine only interpolates and enqueues |
+
+**Calendar delivery.** The effect goes to the calendar service declared for the organization in
+`[http_effects]` (see [CONFIGURATION.md](CONFIGURATION.md#flow-effect-http-delivery)). The private
+**pop-calendar** service is the current target and receives `POST /v1/effects` with
+`Authorization: Bearer <per-organization ingress secret>`; a deployment may still configure the legacy
+target. pop-calendar reads the Harness context through
+`GET /v1/internal/calendars/context/{case_id}?effect_id=…` and `GET /v1/internal/calendars/agents`,
+both behind the service scope `poph:calendar-context`.
 
 **You configure → what happens in the service**
 

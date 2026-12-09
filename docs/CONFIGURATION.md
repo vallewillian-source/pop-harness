@@ -189,9 +189,23 @@ someone reopens the conversation.
 
 Flow effects that go to an external service are declared per organization under
 `[http_effects."<organization UUID>".<effect kind>]`. The only kind delivered today is
-`sync_calendar`, which sends the calendar effect of a Case to the cases service. The kind
-`schedule_transition` is accepted in this section, but it has no producer and no delivery yet (PA-138b).
-Any other kind is a configuration error.
+`sync_calendar`, which sends the calendar effect of a Case to the calendar service configured for the
+organization: the private **pop-calendar** service is the current target and a deployment may still
+configure the legacy service. The kind `schedule_transition` is accepted in this section, but it has
+no producer and no delivery yet (PA-138b). Any other kind is a configuration error.
+
+In the dev stack, pop-calendar listens at `http://127.0.0.1:8094/v1/effects` and expects
+`Authorization: Bearer <per-organization ingress secret>`.
+
+~~~toml
+[http_effects."0199a11d-2000-7000-8000-000000000001".sync_calendar]
+url = "http://127.0.0.1:8094/v1/effects"
+authorization_env = "POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION"
+timeout_ms = 5000
+~~~
+
+Legacy target. The example below is the legacy endpoint, kept for a deployment that still configures it;
+pop-calendar is the current target.
 
 ~~~toml
 [http_effects."0199a11d-2000-7000-8000-000000000001".sync_calendar]
@@ -212,8 +226,11 @@ not a valid header value stops the server at startup. An unknown kind, a bad URL
 `timeout_ms` stops the configuration at startup, with the field named in the error.
 
 Every request is a `POST` with `Idempotency-Key` set to the effect ID, `Content-Type:
-application/json` and a body of at most 16 KiB. See [FLUXOS.md](FLOWS.md#4-effects) for the body
-and the status mapping.
+application/json` and a body of at most 16 KiB. See [FLOWS.md](FLOWS.md#4-effects) for the body
+and the status mapping. When the target is pop-calendar, it reads the Harness context through
+`GET /v1/internal/calendars/context/{case_id}?effect_id=…` and `GET /v1/internal/calendars/agents`,
+both behind the service scope `poph:calendar-context` (see
+[API.md](API.md#calendar-context-for-the-private-calendar-service-cal-01)).
 
 ### Console customization (`[ui]`)
 
