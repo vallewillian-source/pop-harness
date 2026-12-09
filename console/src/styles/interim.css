@@ -15,6 +15,10 @@
     min-width: 0;
 }
 
+.poph-interim .sofa-card {
+    background: var(--pop-surface-card, var(--pop-surface-raised));
+}
+
 .poph-interim__section {
     display: flex;
     flex-direction: column;
@@ -90,7 +94,7 @@
     display: -webkit-box;
     margin: 0;
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 15px;
     -webkit-box-orient: vertical;
@@ -103,7 +107,7 @@
     flex-wrap: wrap;
     gap: 6px;
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     line-height: 15px;
 }
@@ -157,7 +161,7 @@
 }
 
 .poph-interim__channel-phone {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 15px;
 }
@@ -181,7 +185,7 @@
     padding: 0 8px;
     border: 1px solid var(--poph-line);
     border-radius: var(--poph-radius-chip);
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     line-height: 1;
 }
@@ -191,7 +195,7 @@
     padding: 0 12px;
     border-color: var(--poph-line);
     border-radius: var(--poph-radius-control);
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     color: var(--poph-text-secondary);
     font-size: 11.5px;
     font-weight: var(--poph-weight-semibold);
@@ -211,7 +215,7 @@
     padding: 0 12px;
     border: 1px solid var(--poph-line);
     border-radius: var(--poph-radius-control);
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     color: var(--poph-text-secondary);
     font-size: 11.5px;
     font-weight: var(--poph-weight-semibold);
@@ -252,7 +256,7 @@
 .poph-interim__shortcut-icon {
     display: inline-flex;
     flex: none;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
 }
 
 .poph-interim__shortcut-text {
@@ -271,7 +275,7 @@
 }
 
 .poph-interim__shortcut-body {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 10.5px;
     line-height: 13px;
 }
@@ -354,7 +358,7 @@
     padding: 0 6px;
     border: none;
     border-radius: var(--poph-radius-chip);
-    background: var(--poph-line);
+    background: var(--pop-surface-panel-chip, var(--poph-line));
     color: var(--poph-text-secondary);
     font-family: inherit;
     font-size: 10px;
@@ -404,7 +408,7 @@
 }
 
 .poph-interim .sofa-state__description {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 16px;
 }

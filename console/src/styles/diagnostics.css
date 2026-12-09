@@ -99,7 +99,7 @@
 .poph-dg-panel {
     padding: 18px 20px;
     border-radius: 14px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-dg-panel__head {
@@ -140,7 +140,7 @@
 
 .poph-dg-muted {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 16px;
 }
@@ -154,7 +154,7 @@
 
 .poph-dg-mono {
     margin: 4px 0 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 10.5px;
     line-height: 15px;
@@ -181,7 +181,7 @@
 .poph-dg-check.sofa-card {
     padding: 13px 15px;
     border-radius: 12px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-dg-check__top {
@@ -193,7 +193,7 @@
 }
 
 .poph-dg-check__label {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 10px;
     font-weight: var(--poph-weight-bold);
     line-height: 14px;
@@ -221,7 +221,7 @@
 .poph-dg-check__detail {
     display: block;
     margin-top: 3px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 10.5px;
     line-height: 15px;
 }
@@ -251,7 +251,7 @@
 }
 
 .poph-dg-details dt {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 9.5px;
     font-weight: var(--poph-weight-bold);
     line-height: 13px;
@@ -286,6 +286,10 @@
 .poph-dg-metrics .sofa-metric__label {
     font-size: 9.5px;
     letter-spacing: 0.55px;
+}
+
+.poph-dg-metrics .sofa-metric__label {
+    color: var(--pop-text-muted-card, var(--pop-text-muted));
 }
 
 .poph-dg-metrics .sofa-metric__value {
@@ -339,7 +343,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 10.5px;
     line-height: 15px;
     overflow-wrap: anywhere;
@@ -349,7 +353,7 @@
     height: 19px;
     padding: 0 6px;
     border-radius: 4px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-panel-chip, var(--poph-surface-raised));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 9px;
     text-transform: none;
@@ -383,14 +387,14 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
 }
 
 .poph-dg-diff {
     overflow-x: auto;
     border-radius: 10px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card, var(--poph-surface-raised));
 }
 
 .poph-dg-diff__head,
@@ -401,8 +405,8 @@
 }
 
 .poph-dg-diff__head {
-    background: var(--poph-surface-hover);
-    color: var(--poph-text-muted-strong);
+    background: var(--pop-surface-card-tile, var(--poph-surface-hover));
+    color: var(--pop-text-muted-card, var(--poph-text-muted-strong));
     font-size: 9.5px;
     font-weight: var(--poph-weight-bold);
     letter-spacing: 0.55px;
@@ -440,7 +444,7 @@
     gap: 8px;
     padding: 9px 12px;
     border-radius: 10px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
 }
 
 .poph-dg-command code {
@@ -460,7 +464,7 @@
     padding: 0;
     overflow: hidden;
     border-radius: 14px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-dg-state .sofa-state {

@@ -103,6 +103,10 @@
     width: min(var(--poph-auth-panel-narrow), 100%);
 }
 
+.poph-auth--harness .poph-auth__card {
+    background: var(--pop-surface-card, var(--pop-surface-raised));
+}
+
 .poph-auth--harness .poph-auth__card-body {
     display: flex;
     flex-direction: column;
@@ -127,7 +131,7 @@
 
 .poph-auth--harness .poph-auth__subtitle {
     margin: 0;
-    color: var(--pop-text-muted);
+    color: var(--pop-text-muted-card, var(--pop-text-muted));
 }
 
 .poph-auth--harness .poph-auth__form {
@@ -158,7 +162,7 @@
 }
 
 :root[data-theme="light"] .poph-auth--account {
-    --poph-auth-tint: var(--pop-surface-hover);
+    --poph-auth-tint: var(--pop-surface-card-control, var(--pop-surface-hover));
 }
 
 .poph-auth--signup {
@@ -293,7 +297,7 @@
 }
 
 .poph-auth--account .poph-auth__eyebrow {
-    color: var(--pop-text-muted);
+    color: var(--pop-text-muted-card, var(--pop-text-muted));
     text-transform: uppercase;
 }
 
@@ -335,7 +339,7 @@
 }
 
 .poph-auth--login .poph-auth__subtitle {
-    color: var(--pop-text-muted);
+    color: var(--pop-text-muted-card, var(--pop-text-muted));
 }
 
 .poph-auth--signup .poph-auth__subtitle {
@@ -378,6 +382,10 @@
 .poph-auth--account .sofa-input.sofa-input {
     height: 36px;
     font-size: 14px;
+}
+
+.poph-auth .poph-auth__card :is(.sofa-input.sofa-input, .sofa-textarea.sofa-textarea, .sofa-select.sofa-select) {
+    background: var(--pop-surface-card-control, var(--pop-surface-glass));
 }
 
 .poph-auth--account .sofa-field__hint,
@@ -440,7 +448,7 @@
 }
 
 .poph-auth--account .poph-auth__switch {
-    color: var(--pop-text-muted);
+    color: var(--pop-text-muted-card, var(--pop-text-muted));
     font-size: 13px;
     text-align: center;
 }
@@ -515,7 +523,7 @@
 
 .poph-auth__group-title {
     margin-bottom: 8px;
-    color: var(--pop-text-muted);
+    color: var(--pop-text-muted-card, var(--pop-text-muted));
     font: 600 10px/14px var(--pop-font-sans);
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -597,7 +605,7 @@
         justify-content: center;
         height: 48px;
         border-radius: var(--pop-radius-md);
-        background: var(--pop-neutral-fill);
+        background: var(--pop-surface-card-control, var(--pop-neutral-fill));
         color: var(--pop-text-primary);
         font-size: 15px;
         font-weight: 650;
@@ -613,6 +621,11 @@
     .poph-auth--login .poph-auth__title {
         font-size: 30px;
     }
+}
+
+:root[data-theme="light"] .poph-auth--account::before,
+:root[data-theme="light"] .poph-auth--account .poph-auth__brand {
+    background: var(--pop-bg);
 }
 
 @media (min-width: 1080px) {
@@ -736,7 +749,7 @@
     .poph-auth--account .poph-auth__card {
         width: min(480px, 100%);
         border-radius: var(--poph-radius-card);
-        background: var(--pop-surface-raised);
+        background: var(--pop-surface-card, var(--pop-surface-raised));
     }
 
     .poph-auth--signup .poph-auth__card {

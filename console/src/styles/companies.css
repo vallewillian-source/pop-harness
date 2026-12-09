@@ -67,7 +67,7 @@
     padding: 0 8px;
     border: 0;
     border-radius: var(--poph-radius-chip);
-    background: var(--poph-surface);
+    background: var(--pop-surface-panel-chip, var(--poph-surface));
     color: var(--poph-text-secondary);
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 10px;
@@ -155,10 +155,18 @@
     border-radius: 8px;
 }
 
+.poph-cos-toolbar__search .sofa-search-field__box {
+    background: var(--pop-surface-panel-field, var(--pop-surface-glass));
+}
+
+.poph-cos-toolbar .sofa-filter-chip {
+    background: var(--pop-surface-panel-chip, var(--pop-surface-raised));
+}
+
 .poph-cos-table-wrap {
     overflow-x: auto;
     border-radius: 14px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-cos-table {
@@ -170,8 +178,8 @@
 .poph-cos-table th {
     height: 42px;
     padding: 0 16px;
-    background: var(--poph-surface-hover);
-    color: var(--poph-text-muted-strong);
+    background: var(--pop-surface-card-tile, var(--poph-surface-hover));
+    color: var(--pop-text-muted-card, var(--poph-text-muted-strong));
     font-size: 10px;
     font-weight: var(--poph-weight-bold);
     line-height: 13px;
@@ -213,8 +221,8 @@
     width: 30px;
     height: 30px;
     border-radius: 8px;
-    background: var(--poph-surface-hover);
-    color: var(--poph-text-muted);
+    background: var(--pop-surface-card-tile, var(--poph-surface-hover));
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
 }
 
 .poph-cos-cell__texts {
@@ -233,7 +241,7 @@
 }
 
 .poph-cos-mono {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 10.5px;
     line-height: 15px;
@@ -274,7 +282,7 @@
     padding: 0;
     overflow: hidden;
     border-radius: 14px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-cos-state .sofa-state {
@@ -302,7 +310,7 @@
 .poph-cos-card {
     padding: 14px 15px 13px;
     border-radius: 12px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
     cursor: pointer;
 }
 
@@ -334,7 +342,7 @@
     flex-wrap: wrap;
     gap: 4px 14px;
     margin-top: 10px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     line-height: 15px;
 }
