@@ -1,5 +1,6 @@
 use blake3 as _;
 
+pub mod authoring;
 pub mod cache;
 pub mod compiler;
 pub mod diagnostics;
@@ -12,6 +13,9 @@ pub mod prompt;
 pub mod rules;
 pub mod validator;
 
+pub use authoring::{
+    Anchor, AnchorKind, PROJECTION_VERSION, Projection, ProjectionStatus, ProjectionStop, project,
+};
 pub use cache::{
     DEFAULT_CAP_MB, ENTRY_FIXED_COST, MAX_BATCH_WAIT, Metrics, RevisionCache, RevisionKey,
     WEIGHT_FACTOR, entry_weight, sha256_of_source,

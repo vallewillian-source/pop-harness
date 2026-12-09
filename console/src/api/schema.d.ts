@@ -1308,6 +1308,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/flows/authoring/project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /flows/authoring/project`: projects the script without writing anything. Returns the exact source, its digest, the typed IR when valid, source anchors and structured diagnostics. */
+        post: operations["flows_authoring_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/flows/format": {
         parameters: {
             query?: never;
@@ -2366,6 +2383,109 @@ export interface components {
             sha256: string;
             /** Format: int64 */
             size_bytes: number;
+        };
+        /** @description Versioned projection of one flow script: exact source, digest, typed IR, anchors and diagnostics. */
+        FlowProjection: {
+            /** @description Recoverable source anchors of the declarations. */
+            anchors: components["schemas"]["FlowProjectionAnchor"][];
+            /** @description Diagnostics in source order. */
+            diagnostics: components["schemas"]["FlowProjectionDiagnostic"][];
+            /** @description SHA-256 of the exact source bytes. */
+            digest: string;
+            /** @description Typed IR when the script is valid; `null` when it is not. */
+            ir?: unknown;
+            /** @description Exact source received in the request. */
+            source: string;
+            /** @description `valid`, `invalid` or `stopped`. */
+            status: string;
+            stop?: components["schemas"]["FlowProjectionStop"] | null;
+            /**
+             * Format: int32
+             * @description Projection contract version.
+             */
+            version: number;
+        };
+        /** @description Recoverable source span of one projected declaration. */
+        FlowProjectionAnchor: {
+            /**
+             * Format: int32
+             * @description First column of the declaration (1-based, characters).
+             */
+            column: number;
+            /**
+             * Format: int32
+             * @description Byte after the last byte of the declaration in `source`.
+             */
+            end: number;
+            /**
+             * Format: int32
+             * @description Column after the declaration (1-based, characters).
+             */
+            end_column: number;
+            /**
+             * Format: int32
+             * @description Line after the declaration (1-based).
+             */
+            end_line: number;
+            /** @description Semantic identity of the declaration, empty when it has none. */
+            id: string;
+            /** @description Declaration kind: `flow`, `trigger`, `step`, `field`, `action`, `destination`, `decision`, `end` or `def`. */
+            kind: string;
+            /**
+             * Format: int32
+             * @description First line of the declaration (1-based).
+             */
+            line: number;
+            /** @description Editor path of the declaration, for example `steps[0].actions[1]`. */
+            path: string;
+            /**
+             * Format: int32
+             * @description First byte of the declaration in `source`.
+             */
+            start: number;
+        };
+        /** @description Body of `POST /flows/authoring/project`: the script to project. */
+        FlowProjectionData: {
+            /** @description Flow script text, kept byte for byte in the projection. */
+            source: string;
+        };
+        /** @description One projection diagnostic with its stable code, severity, position and editor path. */
+        FlowProjectionDiagnostic: {
+            /** @description Stable diagnostic code, for example `FLX15`. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Column of the excerpt (1-based, characters).
+             */
+            column?: number | null;
+            /**
+             * Format: int32
+             * @description Line of the excerpt (1-based).
+             */
+            line?: number | null;
+            /** @description Message that names the problem and suggests the fix. */
+            message: string;
+            /** @description Editor path of the innermost declaration that contains the excerpt. */
+            path?: string | null;
+            /** @description `error` or `warning`. */
+            severity: string;
+        };
+        /** @description Explicit boundary stop: the document was kept but cannot be projected. */
+        FlowProjectionStop: {
+            /**
+             * Format: int64
+             * @description Measured size of the input.
+             */
+            actual: number;
+            /** @description Stable diagnostic code of the boundary, for example `FLX02`. */
+            code: string;
+            /**
+             * Format: int64
+             * @description Configured limit that the input crossed.
+             */
+            limit: number;
+            /** @description What the boundary is and what to do next. */
+            message: string;
         };
         /** @description `/healthz` response. */
         HealthJson: {
@@ -7436,6 +7556,50 @@ export interface operations {
             };
             /** @description Script does not pass validation (`invalid_flow`), with the list of diagnostics; nothing is written */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    flows_authoring_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlowProjectionData"];
+            };
+        };
+        responses: {
+            /** @description Versioned projection: exact source, digest, nullable typed IR, source anchors and diagnostics; it writes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlowProjection"];
+                };
+            };
+            /** @description Body without `source` or with an unknown field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org of another token */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

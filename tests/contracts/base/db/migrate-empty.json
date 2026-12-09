@@ -120,11 +120,19 @@
       {
         "nome": "0031_drop_grouping_window",
         "versao": 31
+      },
+      {
+        "nome": "0032_department_invites",
+        "versao": 32
+      },
+      {
+        "nome": "0033_actor_profiles",
+        "versao": 33
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 31,
+    "version_after": 33,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

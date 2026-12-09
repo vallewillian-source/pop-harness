@@ -17,6 +17,7 @@ mod conversation_analytics;
 mod conversations;
 mod department_invites;
 mod departments;
+mod flow_authoring;
 mod flows;
 mod health;
 mod instructions;
@@ -93,6 +94,10 @@ pub fn router(state: ServerState) -> Router {
         .route(
             "/admin/v1/orgs/{org_id}/flows/validate",
             axum::routing::post(flows::validate_script),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/flows/authoring/project",
+            axum::routing::post(flow_authoring::project),
         )
         .route(
             "/admin/v1/orgs/{org_id}/flows/format",
@@ -585,6 +590,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         flows::validate_script, flows::list, flows::create, flows::show, flows::update,
         flows::delete, flows::publish, flows::list_revisions, flows::show_revision,
         flows::diff, flows::preview, flows::format,
+        flow_authoring::project,
         cases::list, cases::show, cases::events, cases::start_flow, cases::apply_action,
         cases::abandon, cases::close,
         push::key, push::subscribe, push::unsubscribe,
@@ -678,6 +684,11 @@ pub fn document() -> utoipa::openapi::OpenApi {
         conversation_analytics::ConversationReportJson, conversation_analytics::SummaryJson, conversation_analytics::DayJson, conversation_analytics::AgentJson, conversation_analytics::ChannelJson,
         analytics::OperationalSummaryJson,
         analytics::NodeCountJson,
+        flow_authoring::ProjectionData,
+        flow_authoring::ProjectionJson,
+        flow_authoring::AnchorJson,
+        flow_authoring::DiagnosticJson,
+        flow_authoring::StopJson,
         usage::TokenUsageJson, usage::AgentUsageJson, usage::DayUsageJson,
     )),
     tags(
