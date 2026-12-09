@@ -1,5 +1,5 @@
 
-import { StrictMode } from "react";
+import { StrictMode, useMemo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import "@sofacoding/sofa-ui/styles.css";
@@ -8,13 +8,29 @@ import "./main.css";
 import "./styles/relayout.css";
 import { App } from "./App";
 import { registerServiceWorker } from "./api/push";
-import { I18nProvider } from "./i18n";
-import { SessionProvider } from "./session/Session";
+import { I18nProvider, useLocale } from "./i18n";
+import { SessionProvider, useSession } from "./session/Session";
 import { ThemeProvider } from "./ui/theme";
 import { UiConfigProvider } from "./ui/UiConfigProvider";
 import { createExtensionRegistry, ExtensionProvider } from "./extensions/registry";
+import { registerDirectoryExtension } from "./extensions/directory";
 
-const consoleExtensions = createExtensionRegistry().build();
+function ConsoleExtensions({ children }: { children: ReactNode }) {
+    const locale = useLocale();
+    const { session } = useSession();
+    const registry = useMemo(
+        () => registerDirectoryExtension(createExtensionRegistry(), locale).build(),
+        [locale],
+    );
+    return (
+        <ExtensionProvider
+            registry={registry}
+            humanSession={session?.kind === "human"}
+        >
+            {children}
+        </ExtensionProvider>
+    );
+}
 
 const root = document.getElementById("root");
 if (!root) {
@@ -29,11 +45,11 @@ createRoot(root).render(
             <BrowserRouter>
                 <I18nProvider>
                     <UiConfigProvider>
-                        <ExtensionProvider registry={consoleExtensions}>
-                            <SessionProvider>
+                        <SessionProvider>
+                            <ConsoleExtensions>
                                 <App />
-                            </SessionProvider>
-                        </ExtensionProvider>
+                            </ConsoleExtensions>
+                        </SessionProvider>
                     </UiConfigProvider>
                 </I18nProvider>
             </BrowserRouter>

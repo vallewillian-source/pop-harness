@@ -54,11 +54,14 @@ function renderProvider(
     registry: ExtensionRegistry,
     config: UiConfig,
     children = <RegistryProbe />,
+    humanSession = true,
 ) {
     serveConfig(config);
     return render(
         <UiConfigProvider>
-            <ExtensionProvider registry={registry}>{children}</ExtensionProvider>
+            <ExtensionProvider registry={registry} humanSession={humanSession}>
+                {children}
+            </ExtensionProvider>
         </UiConfigProvider>,
     );
 }
@@ -164,7 +167,7 @@ describe("extension activation", () => {
 
         render(
             <UiConfigProvider>
-                <ExtensionProvider registry={sampleRegistry()}>
+                <ExtensionProvider registry={sampleRegistry()} humanSession>
                     <RegistryProbe />
                 </ExtensionProvider>
             </UiConfigProvider>,
@@ -208,6 +211,50 @@ describe("extension activation", () => {
 
         expect(await screen.findByText("ready:0:0:0")).toBeInTheDocument();
         expect(screen.queryByText("team slot body")).toBeNull();
+    });
+
+    it("keeps only the public routes active for a token-only session", async () => {
+        const registry = createExtensionRegistry()
+            .route({ path: "/invite", element: null, public: true })
+            .route({ path: "/orgs/:orgId/extensions/probe", element: null })
+            .companyTab({
+                id: "extension-users",
+                label: "Users",
+                element: null,
+                adminOnly: true,
+            })
+            .teamSlot({ id: "extension-team", element: null })
+            .build();
+
+        renderProvider(
+            registry,
+            { ...DEFAULT_UI_CONFIG, auth_mode: "token+external", pop_auth: true },
+            <RegistryProbe />,
+            false,
+        );
+
+        expect(await screen.findByText("ready:1:0:0")).toBeInTheDocument();
+    });
+
+    it("keeps the public route active when pop_auth is off", async () => {
+        const registry = createExtensionRegistry()
+            .route({ path: "/invite", element: null, public: true })
+            .companyTab({
+                id: "extension-users",
+                label: "Users",
+                element: null,
+                adminOnly: true,
+            })
+            .build();
+
+        renderProvider(
+            registry,
+            { ...DEFAULT_UI_CONFIG, pop_auth: false },
+            <RegistryProbe />,
+            true,
+        );
+
+        expect(await screen.findByText("ready:1:0:0")).toBeInTheDocument();
     });
 });
 
