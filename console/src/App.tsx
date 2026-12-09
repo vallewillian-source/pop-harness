@@ -44,7 +44,11 @@ import { InboxWorkspace, InboxWorkspaceEmpty } from "./screens/inbox/InboxWorksp
 import { ConversationView } from "./screens/inbox/ConversationView";
 import { InternalChat } from "./screens/inbox/InternalChat";
 import { InternalInboxProvider } from "./components/inbox/internalInbox";
-import { extensionRouteElements, useExtensions } from "./extensions/registry";
+import {
+    protectedExtensionRouteElements,
+    publicExtensionRouteElements,
+    useExtensions,
+} from "./extensions/registry";
 
 function RememberLastOrg() {
     const { session } = useSession();
@@ -179,6 +183,7 @@ export function App() {
                     </AccountOnly>
                 }
             />
+            {publicExtensionRouteElements(extensions.routes)}
             <Route element={<Protegido />}>
                 <Route path="/" element={<SessionHome />} />
                 <Route path="/inicio" element={<SessionHome />} />
@@ -309,7 +314,7 @@ export function App() {
                     path="/orgs/:orgId/agents/:agentId/integrations"
                     element={<IntegrationsRedirect />}
                 />
-                {extensionRouteElements(extensions.routes)}
+                {protectedExtensionRouteElements(extensions.routes)}
                 <Route path="*" element={<SessionHome />} />
             </Route>
         </Routes>

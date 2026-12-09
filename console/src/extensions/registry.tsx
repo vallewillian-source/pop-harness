@@ -2,6 +2,7 @@ import {
     createContext,
     Fragment,
     useContext,
+    useMemo,
     type ReactNode,
 } from "react";
 import { Navigate, Route, useParams } from "react-router-dom";
@@ -19,6 +20,7 @@ export type ExtensionRoute = {
     path: string;
     element: ReactNode;
     access?: ExtensionAccess;
+    public?: boolean;
 };
 
 export type ExtensionCompanyTab = {
@@ -132,15 +134,25 @@ const TeamDepartmentContext = createContext<ExtensionTeamDepartment | null>(null
 export function ExtensionProvider({
     registry = EMPTY_EXTENSION_REGISTRY,
     features = EMPTY_FEATURES,
+    humanSession = false,
     children,
 }: {
     registry?: ExtensionRegistry;
     features?: readonly string[];
+    humanSession?: boolean;
     children: ReactNode;
 }) {
     const config = useUiConfig();
     const ready = useUiConfigReady();
-    const active = ready && config.pop_auth ? registry : EMPTY_EXTENSION_REGISTRY;
+    const popAuth = config.pop_auth;
+    const active = useMemo(() => {
+        if (!ready) return EMPTY_EXTENSION_REGISTRY;
+        if (popAuth && humanSession) return registry;
+        return {
+            ...EMPTY_EXTENSION_REGISTRY,
+            routes: registry.routes.filter((route) => route.public === true),
+        };
+    }, [humanSession, popAuth, ready, registry]);
     return (
         <ExtensionContext.Provider value={active}>
             <ExtensionFeaturesContext.Provider value={features}>
@@ -170,6 +182,26 @@ export function extensionRouteElements(routes: readonly ExtensionRoute[]): React
             }
         />
     ));
+}
+
+export function protectedExtensionRouteElements(
+    routes: readonly ExtensionRoute[],
+): ReactNode {
+    return extensionRouteElements(routes.filter((route) => route.public !== true));
+}
+
+export function publicExtensionRouteElements(
+    routes: readonly ExtensionRoute[],
+): ReactNode {
+    return routes
+        .filter((route) => route.public === true)
+        .map((contribution) => (
+            <Route
+                key={contribution.path}
+                path={contribution.path}
+                element={contribution.element}
+            />
+        ));
 }
 
 export function ExtensionAccessGate({

@@ -1,18 +1,18 @@
 export const directoryTeam = {
     sectionTitle: "Convidar do diretório",
     sectionHint:
-        "Busque no diretório da organização e convide uma pessoa por vez para este setor.",
+        "Busque no diretório da equipe e convide uma pessoa por vez para este setor.",
     searchLabel: "Buscar pessoas no diretório",
-    searchPlaceholder: "Buscar por nome ou e-mail",
+    searchPlaceholder: "Buscar por nome",
     clearSearch: "Limpar busca",
     listLabel: "Pessoas no diretório",
     count: "{shown} de {total} pessoas",
     loading: "Carregando o diretório",
     emptyTitle: "Nenhuma pessoa para convidar",
     emptyBody:
-        "O diretório não tem pessoa ativa para convidar para este setor. A pessoa precisa ter conta na organização.",
+        "O diretório da equipe não tem pessoa ativa para convidar para este setor. A pessoa precisa ter conta ativa na organização.",
     searchEmptyTitle: "Nenhuma pessoa corresponde a esta busca",
-    searchEmptyBody: "Tente outro nome ou e-mail.",
+    searchEmptyBody: "Tente outro nome.",
     errorTitle: "Não foi possível carregar o diretório",
     errorRetry: "Tentar de novo",
     deniedTitle: "Só um gerente convida pessoas",
@@ -20,7 +20,7 @@ export const directoryTeam = {
         "Seu papel nesta organização não pode convidar pessoas para um setor. Peça a um gerente.",
     directoryDeniedTitle: "O diretório negou o acesso",
     directoryDeniedBody:
-        "Sua conta não tem permissão para ler o diretório da organização.",
+        "Sua conta não tem permissão para ler o diretório da equipe.",
     memberReason: "Já está neste setor",
     invitedReason: "Convite pendente",
     invite: "Convidar para o setor",

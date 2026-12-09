@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { App, LoginOrSignIn, SessionGate, TokenSignIn } from "./App";
 import { getToken, setToken } from "./api/client";
 import { translate } from "./i18n";
 import { SessionProvider } from "./session/Session";
-import { FakeServer } from "./testing/server";
+import type { HumanAuth } from "./session/human";
+import { FakeServer, apiError } from "./testing/server";
 import { stubLocation } from "./testing/location";
 import { DEFAULT_UI_CONFIG, type UiConfig } from "./ui/config";
 import { ThemeProvider } from "./ui/theme";
@@ -16,6 +18,7 @@ import {
     ExtensionProvider,
     type ExtensionRegistry,
 } from "./extensions/registry";
+import { createDirectoryExtension } from "./extensions/directory";
 
 vi.mock("./components/shell/Shell", async () => {
     const { ConsoleModeProvider } = await import("./components/shell/mode");
@@ -109,12 +112,19 @@ function prepareTokenSession(): void {
     );
 }
 
-function buildFullApp(path: string, registry: ExtensionRegistry | undefined) {
+function buildFullApp(
+    path: string,
+    registry: ExtensionRegistry | undefined,
+    humanSession = true,
+) {
     return render(
         <MemoryRouter initialEntries={[path]}>
             <ThemeProvider>
                 <UiConfigProvider>
-                    <ExtensionProvider registry={registry}>
+                    <ExtensionProvider
+                        registry={registry}
+                        humanSession={humanSession}
+                    >
                         <SessionProvider>
                             <App />
                         </SessionProvider>
@@ -162,6 +172,117 @@ function serveApp(config: UiConfig): FakeServer {
         .respond("POST", "/v1/auth/refresh", {
             status: 401,
             body: { error: "invalid authentication" },
+        })
+        .install();
+}
+
+function humanAuth(roles: string[] = ["admin"]): HumanAuth {
+    return {
+        access_token: "human_access",
+        token_type: "Bearer",
+        expires_in: 600,
+        user: {
+            id: "usr_admin",
+            email: "admin@example.com",
+            display_name: "Admin",
+            organizations: [
+                { org_id: ORG.id, name: ORG.name, roles },
+            ],
+        },
+    };
+}
+
+function serveHumanApp(
+    config: UiConfig,
+    roles: string[] = ["admin"],
+): FakeServer {
+    return new FakeServer()
+        .respond("GET", "/admin/v1/ui-config", { status: 200, body: config })
+        .respond("POST", "/v1/auth/refresh", {
+            status: 200,
+            body: humanAuth(roles),
+        })
+        .respond("GET", "/admin/v1/orgs/org_1", { status: 200, body: ORG })
+        .respond("GET", "/admin/v1/orgs", {
+            status: 200,
+            body: { items: [ORG], next_cursor: null },
+        })
+        .install();
+}
+
+const DIRECTORY_SNAPSHOT = {
+    organization_id: "org_1",
+    members: [
+        {
+            id: "usr_admin",
+            name: "Alice Admin",
+            email: "alice@example.com",
+            roles: ["admin"],
+            status: "active",
+            version: "1",
+        },
+        {
+            id: "usr_bob",
+            name: "Bob Lima",
+            email: "bob@example.com",
+            roles: ["operator"],
+            status: "active",
+            version: "1",
+        },
+    ],
+    invitations: [],
+};
+
+const DEPARTMENT_PAGE = {
+    items: [
+        {
+            id: "dep_1",
+            org_id: "org_1",
+            name: "Reception",
+            description: "First contact",
+            status: "active",
+            version: 1,
+            created_at: 1_700_000_000_000,
+            updated_at: 1_700_000_000_000,
+        },
+    ],
+    next_cursor: null,
+};
+
+function serveDirectoryApp(
+    config: UiConfig,
+    roles: string[] = ["admin"],
+): FakeServer {
+    return new FakeServer()
+        .respond("GET", "/admin/v1/ui-config", { status: 200, body: config })
+        .respond("POST", "/v1/auth/refresh", {
+            status: 200,
+            body: humanAuth(roles),
+        })
+        .respond("GET", "/v1/directory/members", {
+            status: 200,
+            body: DIRECTORY_SNAPSHOT,
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/departments/dep_1/invites", {
+            status: 200,
+            body: { invites: [] },
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/members", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/departments", {
+            status: 200,
+            body: DEPARTMENT_PAGE,
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/agents", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", "/admin/v1/orgs/org_1", { status: 200, body: ORG })
+        .respond("GET", "/admin/v1/orgs", {
+            status: 200,
+            body: { items: [ORG], next_cursor: null },
         })
         .install();
 }
@@ -432,7 +553,7 @@ describe("console extensions", () => {
             }),
         );
 
-        buildFullApp("/orgs/org_1/extensions/probe", probeRegistry());
+        buildFullApp("/orgs/org_1/extensions/probe", probeRegistry(), true);
 
         expect(screen.queryByText("extension probe")).toBeNull();
         expect(screen.queryByText(translate("companies.emptyTitle"))).toBeNull();
@@ -448,7 +569,7 @@ describe("console extensions", () => {
         prepareTokenSession();
         serve({ ...DEFAULT_UI_CONFIG, auth_mode: "token", pop_auth: false });
 
-        buildFullApp("/orgs/org_1/extensions/probe", probeRegistry());
+        buildFullApp("/orgs/org_1/extensions/probe", probeRegistry(), true);
 
         expect(
             await screen.findByText(translate("companies.emptyTitle")),
@@ -456,26 +577,192 @@ describe("console extensions", () => {
         expect(screen.queryByText("extension probe")).toBeNull();
     });
 
-    it("keeps a token-only session without any extension UI", async () => {
+    it("keeps a token-only session without any directory UI when pop_auth is on", async () => {
         prepareTokenSession();
-        serveApp({ ...DEFAULT_UI_CONFIG, auth_mode: "token", pop_auth: false });
+        serveDirectoryApp({ ...DEFAULT_UI_CONFIG, auth_mode: "token", pop_auth: true });
 
-        buildFullApp("/orgs/org_1/empresa", probeRegistry());
+        buildFullApp(
+            "/orgs/org_1/empresa",
+            createDirectoryExtension("en-US"),
+            false,
+        );
 
         expect(
             await screen.findByRole("tab", { name: translate("company.tabData") }),
         ).toBeInTheDocument();
-        expect(screen.queryByRole("tab", { name: "Users" })).toBeNull();
-        expect(screen.queryByText("extension company tab")).toBeNull();
+        expect(
+            screen.queryByRole("tab", { name: translate("directoryCompany.tabLabel") }),
+        ).toBeNull();
+        expect(screen.queryByText(translate("directoryCompany.title"))).toBeNull();
     });
 
-    it("renders a registered company tab and its panel when pop_auth is on", async () => {
+    it("keeps a token-only session out of the Users deep link", async () => {
         prepareTokenSession();
-        serveApp({ ...DEFAULT_UI_CONFIG, auth_mode: "token", pop_auth: true });
+        serveDirectoryApp({ ...DEFAULT_UI_CONFIG, auth_mode: "token", pop_auth: true });
 
-        buildFullApp("/orgs/org_1/empresa/extension-users", probeRegistry());
+        buildFullApp(
+            "/orgs/org_1/empresa/users",
+            createDirectoryExtension("en-US"),
+            false,
+        );
 
-        expect(await screen.findByText("extension company tab")).toBeInTheDocument();
-        expect(screen.getByRole("tab", { name: "Users" })).toBeInTheDocument();
+        expect(await screen.findByText(ORG.name)).toBeInTheDocument();
+        expect(screen.queryByText(translate("directoryCompany.title"))).toBeNull();
+        expect(
+            screen.queryByRole("tab", { name: translate("directoryCompany.tabLabel") }),
+        ).toBeNull();
+    });
+
+    it("keeps the directory out of a human session while pop_auth is off", async () => {
+        serveDirectoryApp(
+            { ...DEFAULT_UI_CONFIG, auth_mode: "external", pop_auth: false },
+            ["admin"],
+        );
+
+        buildFullApp(
+            "/orgs/org_1/empresa",
+            createDirectoryExtension("en-US"),
+            true,
+        );
+
+        expect(
+            await screen.findByRole("tab", { name: translate("company.tabData") }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole("tab", { name: translate("directoryCompany.tabLabel") }),
+        ).toBeNull();
+        expect(screen.queryByText(translate("directoryCompany.title"))).toBeNull();
+    });
+
+    it("places the Users tab right after Access for a human admin", async () => {
+        serveHumanApp({ ...DEFAULT_UI_CONFIG, auth_mode: "external", pop_auth: true });
+
+        buildFullApp(
+            "/orgs/org_1/empresa/dados",
+            createDirectoryExtension("en-US"),
+            true,
+        );
+
+        const tabs = await screen.findAllByRole("tab");
+        const labels = tabs.map((tab) => tab.textContent ?? "");
+        const access = labels.indexOf(translate("company.tabAccess"));
+        expect(access).toBeGreaterThanOrEqual(0);
+        expect(labels[access + 1]).toBe(translate("directoryCompany.tabLabel"));
+        expect(labels[access + 2]).toBe(translate("company.tabBackup"));
+    });
+
+    it("opens the Users tab by deep link for a human admin", async () => {
+        serveDirectoryApp({
+            ...DEFAULT_UI_CONFIG,
+            auth_mode: "external",
+            pop_auth: true,
+        });
+
+        buildFullApp(
+            "/orgs/org_1/empresa/users",
+            createDirectoryExtension("en-US"),
+            true,
+        );
+
+        expect(
+            await screen.findByRole("tab", {
+                name: translate("directoryCompany.tabLabel"),
+            }),
+        ).toBeInTheDocument();
+        expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
+        expect(await screen.findByText("Bob Lima")).toBeInTheDocument();
+    });
+
+    it("renders the public invitation route without a session", async () => {
+        window.history.replaceState(null, "", "/invite#invite_secret");
+        const server = serveApp({
+            ...DEFAULT_UI_CONFIG,
+            auth_mode: "external",
+            pop_auth: true,
+        });
+        server.respond("POST", "/v1/directory/invitations/preview", {
+            status: 200,
+            body: {
+                invitation: {
+                    organization: { id: "org_ext", name: "Aurora Clinic" },
+                    role: "admin",
+                    expires_at: "2030-01-01T12:00:00Z",
+                    email: "p***@example.com",
+                },
+            },
+        });
+
+        buildFullApp(
+            "/invite",
+            createDirectoryExtension("en-US"),
+            false,
+        );
+
+        expect(
+            await screen.findByRole("heading", {
+                level: 1,
+                name: "You were invited to Aurora Clinic",
+            }),
+        ).toBeInTheDocument();
+        expect(window.location.hash).toBe("");
+        expect(
+            screen.queryByRole("heading", {
+                level: 1,
+                name: translate("login.tokenScreenTitle"),
+            }),
+        ).toBeNull();
+    });
+
+    it("shows the disabled invitation screen when pop_auth is off", async () => {
+        window.history.replaceState(null, "", "/invite#invite_secret");
+        const server = serveApp({
+            ...DEFAULT_UI_CONFIG,
+            auth_mode: "external",
+            pop_auth: false,
+        });
+        server.respond(
+            "POST",
+            "/v1/directory/invitations/preview",
+            apiError(404, "invitation_disabled", "invitations are disabled"),
+        );
+
+        buildFullApp(
+            "/invite",
+            createDirectoryExtension("en-US"),
+            false,
+        );
+
+        expect(
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("directoryAccept.disabledTitle"),
+            }),
+        ).toBeInTheDocument();
+    });
+
+    it("renders the department picker in the Team drawer slot for a human manager", async () => {
+        serveDirectoryApp(
+            { ...DEFAULT_UI_CONFIG, auth_mode: "external", pop_auth: true },
+            ["manager"],
+        );
+
+        buildFullApp(
+            "/orgs/org_1/equipe",
+            createDirectoryExtension("en-US"),
+            true,
+        );
+
+        const user = userEvent.setup();
+        const edit = await screen.findByRole("button", {
+            name: translate("team.editDepartment"),
+        });
+        await user.click(edit);
+
+        expect(
+            await screen.findByText(
+                translate("directoryTeam.sectionTitle"),
+            ),
+        ).toBeInTheDocument();
+        expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
     });
 });
