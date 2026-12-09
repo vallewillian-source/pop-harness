@@ -20,7 +20,7 @@
     height: 28px;
     border: 1px solid var(--pop-line-strong);
     border-radius: var(--poph-radius-chip);
-    background: var(--pop-surface-raised);
+    background: var(--pop-surface-card-control, var(--pop-surface-raised));
     color: var(--pop-accent);
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 14px;

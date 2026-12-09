@@ -68,7 +68,7 @@
 }
 
 .poph-assistant__selector:hover {
-    background: var(--poph-surface);
+    background: var(--pop-surface-panel-field, var(--poph-surface));
 }
 
 .poph-assistant__selector:focus-visible {
@@ -185,11 +185,11 @@
 }
 
 .poph-assistant__history-item:hover {
-    background: var(--poph-surface);
+    background: var(--pop-surface-panel-field, var(--poph-surface));
 }
 
 .poph-assistant__history-item--active {
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-panel-active, var(--poph-surface-raised));
 }
 
 .poph-assistant__history-name {
@@ -249,7 +249,7 @@
     width: 40px;
     height: 40px;
     border-radius: 12px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card-tile, var(--poph-surface));
     color: var(--poph-accent);
     font-size: 18px;
 }
@@ -284,7 +284,7 @@
     max-width: 86%;
     padding: 9px 12px;
     border-radius: 14px 14px 4px 14px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card, var(--poph-surface-raised));
     color: var(--poph-text-primary);
     font-size: 13px;
     line-height: 1.5;
@@ -376,7 +376,7 @@
     gap: 2px;
     padding: 4px;
     border-radius: var(--poph-radius-card);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-assistant__resource {
@@ -395,7 +395,7 @@
 }
 
 .poph-assistant__resource:hover {
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
 }
 
 .poph-assistant__resource:focus-visible {
@@ -426,7 +426,7 @@
 
 .poph-assistant__resource-subtitle {
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -436,7 +436,7 @@
     flex: none;
     padding: 2px 6px;
     border-radius: var(--poph-radius-chip);
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     color: var(--poph-text-secondary);
     font-family: var(--pop-font-mono, monospace);
     font-size: 9.5px;
@@ -451,7 +451,7 @@
 
 .poph-assistant__resource-chevron {
     flex: none;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
 }
 
 .poph-assistant__message-actions {
@@ -475,7 +475,7 @@
 }
 
 .poph-assistant__action:hover {
-    background: var(--poph-surface);
+    background: var(--pop-surface-panel-field, var(--poph-surface));
     color: var(--poph-text-secondary);
 }
 
@@ -485,7 +485,7 @@
     gap: 4px;
     padding: 8px 10px;
     border-radius: var(--poph-radius-control);
-    background: var(--poph-surface);
+    background: var(--pop-surface-panel-field, var(--poph-surface));
 }
 
 .poph-assistant__activity-step {
@@ -505,7 +505,7 @@
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     color: var(--poph-text-muted);
     font-family: var(--pop-font-mono, monospace);
     font-size: 9px;
@@ -515,14 +515,14 @@
     margin: 0 auto;
     padding: 3px 8px;
     border-radius: var(--poph-radius-chip);
-    background: var(--poph-surface);
-    color: var(--poph-text-muted);
+    background: var(--pop-surface-panel-field, var(--poph-surface));
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
 }
 
 .poph-assistant__system--applied {
     background: var(--poph-hero-success-chip);
-    color: var(--poph-success);
+    color: var(--pop-success-text-card, var(--poph-success));
 }
 
 .poph-assistant__new-marker {
@@ -535,7 +535,7 @@
     padding: 4px 10px;
     border: 1px solid var(--poph-line-strong);
     border-radius: 999px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     color: var(--poph-text-secondary);
     font-size: 11px;
     cursor: pointer;
@@ -556,9 +556,9 @@
 
 .poph-assistant__chip {
     padding: 4px 9px;
-    border: 1px solid var(--poph-line);
+    border: 1px solid var(--pop-surface-panel-chip, var(--poph-line));
     border-radius: 999px;
-    background: transparent;
+    background: var(--pop-surface-panel-chip, transparent);
     color: var(--poph-text-secondary);
     font-size: 11.5px;
     cursor: pointer;
@@ -566,7 +566,7 @@
 
 .poph-assistant__chip:hover {
     border-color: var(--poph-line-strong);
-    background: var(--poph-surface);
+    background: var(--pop-surface-hover, var(--poph-surface));
 }
 
 .poph-assistant__chip:focus-visible {
@@ -583,7 +583,7 @@
     padding: var(--pop-spacing-md, 10px);
     border: 1px solid var(--poph-line);
     border-radius: var(--poph-radius-card);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-assistant__composer-queue {
@@ -601,7 +601,7 @@
     gap: 4px;
     padding: 2px 6px;
     border-radius: var(--poph-radius-chip);
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     color: var(--poph-text-secondary);
     font-size: 11px;
 }
@@ -629,7 +629,7 @@
 }
 
 .poph-assistant__field::placeholder {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
 }
 
 .poph-assistant__field:focus {
@@ -658,7 +658,7 @@
 }
 
 .poph-assistant__composer-notice {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
 }
 
 .poph-assistant__composer-error {
@@ -682,7 +682,7 @@
     margin: 0 var(--pop-spacing-lg, 14px) var(--pop-spacing-lg, 14px);
     padding: var(--pop-spacing-lg, 14px);
     border-radius: var(--poph-radius-card);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
     text-align: center;
 }
 
@@ -693,7 +693,7 @@
     margin: 0 var(--pop-spacing-lg, 14px) var(--pop-spacing-md, 10px);
     border: 1px solid var(--poph-line);
     border-radius: var(--poph-radius-card);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
     overflow: hidden;
 }
 
@@ -724,7 +724,7 @@
 }
 
 .poph-assistant__tray-review:hover {
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
 }
 
 .poph-assistant__tray-body {
@@ -740,7 +740,7 @@
     align-items: center;
     gap: 6px;
     padding-top: 8px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
 }
 
@@ -759,7 +759,7 @@
     gap: 5px;
     padding: 8px;
     border-radius: var(--poph-radius-control);
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
 }
 
 .poph-assistant__tray-item-head {
@@ -787,8 +787,8 @@
     flex: none;
     padding: 1px 5px;
     border-radius: var(--poph-radius-chip);
-    background: var(--poph-surface);
-    color: var(--poph-text-muted);
+    background: var(--pop-surface-panel-field, var(--poph-surface));
+    color: var(--pop-text-muted-card, var(--pop-text-muted));
     font-family: var(--pop-font-mono, monospace);
     font-size: 9px;
     font-weight: var(--poph-weight-bold);
@@ -810,7 +810,7 @@
 
 .poph-assistant__tray-applied {
     flex: none;
-    color: var(--poph-success);
+    color: var(--pop-success-text-card, var(--poph-success));
     font-size: 10.5px;
 }
 
@@ -845,7 +845,7 @@
     gap: 7px;
     padding: 10px;
     border-top: 1px solid var(--poph-line);
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
 }
 
 .poph-assistant__reauth-title {

@@ -86,7 +86,7 @@ a:focus-visible,
     height: 56px;
     padding: 0 var(--pop-spacing-xl, 16px);
     border-bottom: 1px solid var(--pop-accent, #f5a623);
-    background: var(--pop-surface-raised, #1c1f22);
+    background: var(--pop-surface-panel, var(--pop-surface-raised, #1c1f22));
 }
 
 .poph-topbar__trail {
