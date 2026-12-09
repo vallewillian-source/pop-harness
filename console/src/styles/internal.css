@@ -802,7 +802,7 @@
 
 .poph-internal-conv .poph-conv-msg--human .poph-conv-msg__card {
     border-color: var(--poph-line);
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card, var(--poph-surface-raised));
 }
 
 .poph-internal-conv .poph-conv-msg__tag {
