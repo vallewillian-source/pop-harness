@@ -780,3 +780,122 @@
         min-width: 560px;
     }
 }
+
+.poph-co-dir-person {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.poph-co-dir-person__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.poph-co-dir-person__email {
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
+    font-size: 11.5px;
+    line-height: 16px;
+    overflow-wrap: anywhere;
+}
+
+.poph-co-dir-roles,
+.poph-co-dir-departments {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.poph-co-dir-department {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 4px;
+    background: var(--pop-surface-panel-chip, var(--poph-surface));
+    color: var(--poph-text-secondary);
+    font-size: 9.5px;
+    font-weight: var(--poph-weight-bold);
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.poph-co-dir-department__initial {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
+    color: var(--poph-text-secondary);
+    font-size: 8.5px;
+    font-weight: var(--poph-weight-bold);
+}
+
+.poph-co-dir-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.poph-co-dir-actions .sofa-button {
+    height: 28px;
+    border-radius: 8px;
+}
+
+.poph-co-dir-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+}
+
+.poph-co-dir-footer .poph-co-panel__actions {
+    margin-left: auto;
+}
+
+.poph-co-dir-impact {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+}
+
+.poph-co-dir-impact > div {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.poph-co-dir-impact dt {
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
+    font-size: 10px;
+    font-weight: var(--poph-weight-bold);
+    line-height: 14px;
+    letter-spacing: 0.55px;
+    text-transform: uppercase;
+}
+
+.poph-co-dir-impact dd {
+    margin: 0;
+    color: var(--poph-text-secondary);
+    font-size: 12.5px;
+    line-height: 17px;
+}
+
+.poph-co-dir-table .sofa-table__table {
+    min-width: 760px;
+}

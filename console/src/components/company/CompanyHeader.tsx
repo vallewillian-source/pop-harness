@@ -32,19 +32,22 @@ export function CompanyHeader({
     extensionTabs = [],
 }: CompanyHeaderProps) {
     const { translate: t } = useI18n();
+    const extensionEntries = visibleCompanyTabs(extensionTabs, admin).map(
+        (extension) => ({
+            id: extension.id,
+            label: extension.label,
+        }),
+    );
     const tabs = [
         { id: "data", label: t("company.tabData") },
         { id: "ai", label: t("company.tabAi") },
         ...(admin
-            ? [
-                  { id: "access", label: t("company.tabAccess") },
-                  { id: "backup", label: t("company.tabBackup") },
-              ]
+            ? [{ id: "access", label: t("company.tabAccess") }]
             : []),
-        ...visibleCompanyTabs(extensionTabs, admin).map((extension) => ({
-            id: extension.id,
-            label: extension.label,
-        })),
+        ...extensionEntries,
+        ...(admin
+            ? [{ id: "backup", label: t("company.tabBackup") }]
+            : []),
     ];
 
     useAffordance({

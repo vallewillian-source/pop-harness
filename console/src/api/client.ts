@@ -163,7 +163,13 @@ function readBody(text: string): unknown {
 
 function responseError(response: Response, body: unknown, endSession: boolean): ApiError {
     const error = body as Partial<ResponseError> | undefined;
-    const code = typeof error?.code === "string" ? error.code : `http_${response.status}`;
+    const fallback = body as { error?: unknown } | undefined;
+    const code =
+        typeof error?.code === "string"
+            ? error.code
+            : typeof fallback?.error === "string" && fallback.error !== ""
+              ? fallback.error
+              : `http_${response.status}`;
     const status = response.status;
     const message =
         typeof error?.message === "string" && error.message
