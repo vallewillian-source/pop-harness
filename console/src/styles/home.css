@@ -57,7 +57,7 @@
     padding: 0 10px;
     border: 1px solid var(--poph-line);
     border-radius: var(--poph-radius-control);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card-control, var(--poph-surface));
     color: var(--poph-text-muted);
     font-size: 12px;
     line-height: 16px;
@@ -89,7 +89,7 @@
 
 .poph-hm__error {
     border-radius: var(--poph-radius-card);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-hm__grid {
@@ -106,6 +106,10 @@
     .poph-hm__grid {
         grid-template-columns: minmax(0, 760fr) minmax(0, 352fr);
     }
+}
+
+.poph-hm .sofa-card:not(.poph-hm-hero) {
+    background: var(--pop-surface-card, var(--pop-surface-raised));
 }
 
 .poph-hm-hero {
@@ -321,7 +325,7 @@
 }
 
 .poph-hm-operation__updated {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 11px;
     line-height: 14px;
@@ -441,7 +445,7 @@ a.poph-hm-metric--attention:hover {
 
 .poph-hm-metric__suffix {
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
     text-overflow: ellipsis;
@@ -455,7 +459,7 @@ a.poph-hm-metric--attention:hover {
 .poph-hm-metric__footer {
     overflow: hidden;
     height: 15px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 15px;
     text-overflow: ellipsis;
@@ -477,7 +481,7 @@ a.poph-hm-metric--attention:hover {
     flex: none;
     align-items: center;
     gap: 5px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     font-weight: var(--poph-weight-semibold);
     line-height: 14px;
@@ -485,7 +489,7 @@ a.poph-hm-metric--attention:hover {
 }
 
 .poph-hm-metric__status--online {
-    color: var(--poph-success);
+    color: var(--pop-success-text-card, var(--poph-success));
 }
 
 .poph-hm-steps {
@@ -519,7 +523,7 @@ a.poph-hm-metric--attention:hover {
 }
 
 .poph-hm-steps__count {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 16px;
 }
@@ -554,7 +558,7 @@ a.poph-hm-metric--attention:hover {
 }
 
 .poph-hm-step:hover {
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-hover, var(--poph-surface-raised));
 }
 
 .poph-hm-step--highlight {
@@ -631,7 +635,7 @@ a.poph-hm-metric--attention:hover {
     font-size: 11.5px;
     font-weight: var(--poph-weight-regular);
     line-height: 15px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -749,12 +753,12 @@ a.poph-hm-metric--attention:hover {
     padding: 0;
     border: 0;
     border-radius: var(--poph-hm-avatar-radius);
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
 }
 
 .poph-hm-agent .poph-hm-agent__avatar .sofa-avatar__inner {
     border-radius: var(--poph-hm-avatar-radius);
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
 }
 
 .poph-hm-agent .poph-hm-agent__avatar .sofa-avatar__initials {
@@ -806,7 +810,7 @@ a.poph-hm-metric--attention:hover {
 
 .poph-hm-agent__chevron {
     flex: none;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     transition: color 0.12s ease, transform 0.12s ease;
 }
 
@@ -818,7 +822,7 @@ a.poph-hm-metric--attention:hover {
 .poph-hm-agent__role {
     margin: 0;
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 15px;
     text-overflow: ellipsis;
@@ -866,7 +870,7 @@ a.poph-hm-metric--attention:hover {
 }
 
 .poph-hm-agent__sep {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
 }
@@ -964,7 +968,7 @@ a.poph-hm-metric--attention:hover {
 
 .poph-hm-agent__last {
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 15px;
     text-overflow: ellipsis;
@@ -1033,7 +1037,7 @@ a.poph-hm-metric--attention:hover {
 
 .poph-hm-assistant-slot:hover {
     border-color: var(--poph-line-strong);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-hm-assistant-slot:focus-visible {
@@ -1048,7 +1052,7 @@ a.poph-hm-metric--attention:hover {
     height: 36px;
     margin: 0;
     border-radius: var(--poph-hm-avatar-radius);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card-tile, var(--poph-surface));
     color: var(--poph-text-muted);
     line-height: 0;
 }
@@ -1075,7 +1079,7 @@ a.poph-hm-metric--attention:hover {
     padding: 0 12px;
     border: 1px solid transparent;
     border-radius: 8px;
-    background: var(--pop-neutral-fill);
+    background: var(--pop-surface-card-control, var(--pop-neutral-fill));
     color: var(--pop-text-primary);
     font-family: var(--pop-font-sans);
     font-size: 12px;
@@ -1135,7 +1139,7 @@ a.poph-hm-metric--attention:hover {
 }
 
 .poph-hm-activity__row:hover {
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-hover, var(--poph-surface-raised));
 }
 
 .poph-hm-activity__row:focus-visible {
@@ -1149,7 +1153,7 @@ a.poph-hm-metric--attention:hover {
     width: 26px;
     height: 26px;
     border-radius: var(--poph-radius-control);
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-tile, var(--poph-surface-raised));
     color: var(--poph-text-muted);
 }
 
@@ -1172,7 +1176,7 @@ a.poph-hm-metric--attention:hover {
 
 .poph-hm-activity__context {
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     line-height: 13px;
     text-overflow: ellipsis;
@@ -1189,7 +1193,7 @@ a.poph-hm-metric--attention:hover {
 
 .poph-hm-activity__time {
     flex: none;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 10px;
     line-height: 14px;
@@ -1220,7 +1224,7 @@ a.poph-hm-metric--attention:hover {
     width: 44px;
     height: 44px;
     border-radius: 10px;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-tile, var(--poph-surface-hover));
     color: var(--poph-text-secondary);
 }
 
@@ -1236,7 +1240,7 @@ a.poph-hm-metric--attention:hover {
     width: 100%;
     max-width: 260px;
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     font-weight: var(--poph-weight-regular);
     line-height: 15px;
@@ -1296,7 +1300,7 @@ a.poph-hm-metric--attention:hover {
     height: 92px;
     padding: 0 15px 0 16px;
     border-radius: var(--poph-radius-card);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
     color: inherit;
     text-decoration: none;
 }
@@ -1317,7 +1321,7 @@ a.poph-hm-metric--attention:hover {
     width: 32px;
     height: 32px;
     border-radius: var(--poph-radius-avatar-sm);
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-tile, var(--poph-surface-raised));
     color: var(--poph-text-muted);
 }
 
@@ -1341,7 +1345,7 @@ a.poph-hm-metric--attention:hover {
 
 .poph-hm-help__card-body {
     overflow: hidden;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 15px;
     text-overflow: ellipsis;
@@ -1381,7 +1385,7 @@ a.poph-hm-metric--attention:hover {
 
 .poph-hm-tip__body {
     margin: 6px 0 0;
-    color: var(--poph-text-soft);
+    color: var(--pop-text-muted-card, var(--poph-text-soft));
     font-size: 12.5px;
     line-height: 17px;
 }

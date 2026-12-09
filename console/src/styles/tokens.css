@@ -94,8 +94,8 @@
 
 [data-theme="light"] {
     --poph-bg: #ced5dc;
-    --poph-topbar-bg: #eceff2;
-    --poph-rail-bg: #dde2e7;
+    --poph-topbar-bg: #ced5dc;
+    --poph-rail-bg: #ced5dc;
     --poph-surface: #eceff2;
     --poph-surface-raised: #c6cdd5;
     --poph-surface-hover: #bbc3cc;
@@ -114,7 +114,7 @@
     --poph-accent-ink: #6e4806;
     --poph-accent-text: #16120a;
     --poph-success: #1f7a4a;
-    --poph-danger: #a8221b;
+    --poph-danger: #a61d1d;
 
     --poph-hero-success-bg: rgb(210, 232, 218);
     --poph-hero-success-title: #0b2e1c;
@@ -135,6 +135,15 @@
     --poph-step-seal-pending: #f2d9a6;
 
     --pop-bg: #ced5dc;
+    --pop-surface-panel: #ced5dc;
+    --pop-surface-card: #c2cad2;
+    --pop-surface-card-tile: #ced5dc;
+    --pop-surface-card-control: #dde2e7;
+    --pop-surface-panel-field: #c2cad2;
+    --pop-surface-panel-active: #c2cad2;
+    --pop-surface-panel-chip: #dde2e7;
+    --pop-text-muted-card: #434a52;
+    --pop-success-text-card: #0d5430;
     --pop-surface: #dde2e7;
     --pop-surface-raised: #eceff2;
     --pop-surface-glass: #c6cdd5;
@@ -157,7 +166,7 @@
     --pop-success: #1f7a4a;
     --pop-success-soft: rgb(210, 232, 218);
     --pop-success-line: #86b89b;
-    --pop-danger: #a8221b;
+    --pop-danger: #a61d1d;
     --pop-danger-soft: #f0d9db;
     --pop-danger-line: #d8a9af;
     --pop-danger-fill: #c24a4a;

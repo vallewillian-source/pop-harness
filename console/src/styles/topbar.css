@@ -9,7 +9,7 @@
     height: 56px;
     padding: 0 var(--pop-spacing-xl, 16px);
     border-bottom: 1px solid var(--pop-accent);
-    background: var(--pop-surface-raised);
+    background: var(--pop-surface-panel, var(--pop-surface-raised));
 }
 
 

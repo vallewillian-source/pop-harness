@@ -80,7 +80,7 @@
     gap: 8px;
     border: 1px solid var(--poph-line);
     border-radius: 6px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-panel-field, var(--poph-surface-raised));
 }
 
 .poph-gsearch:focus-within {
