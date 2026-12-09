@@ -111,7 +111,7 @@ const TOKENS = [
     {
         id: "tok_1",
         org_id: ORG,
-        label: "Integração site",
+        label: "Site integration",
         status: "active",
         created_at: NOW - 86_400_000,
         revoked_at: null,
@@ -119,7 +119,7 @@ const TOKENS = [
     {
         id: "tok_2",
         org_id: ORG,
-        label: "Automação antiga",
+        label: "Old automation",
         status: "revoked",
         created_at: NOW - 172_800_000,
         revoked_at: NOW - 3_600_000,
