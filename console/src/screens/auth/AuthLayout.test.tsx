@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
 import { ThemeProvider, THEME_STORAGE_KEY, type ConsoleTheme } from "../../ui/theme";
 import { UiConfigProvider } from "../../ui/UiConfigProvider";
+import { translate } from "../../i18n";
 import { AccountLayout, HarnessLayout, ThemedImage } from "./AuthLayout";
 
 const LOGO = { dark: "/brand/pop-harness-lockup-dark.svg", light: "/brand/pop-harness-lockup-light.svg" };
@@ -86,6 +87,36 @@ describe("themed artwork", () => {
             expect(logos).toHaveLength(2);
             expect(logos.every((img) => img.getAttribute("alt") === "Acme")).toBe(true);
         });
+        view.unmount();
+    });
+
+    it("shows the legal footer with the company and the two legal links", () => {
+        const view = renderWithTheme(
+            "dark",
+            <AccountLayout pitch="signup">
+                <p>form</p>
+            </AccountLayout>,
+        );
+
+        const footer = view.container.querySelector("footer.poph-auth__legal");
+        expect(footer).not.toBeNull();
+        expect(footer?.textContent).toContain(translate("login.legalCompany"));
+        const links = Array.from(footer?.querySelectorAll("a") ?? []).map((link) => link.textContent);
+        expect(links).toEqual([translate("login.legalTerms"), translate("login.legalPrivacy")]);
+        view.unmount();
+    });
+
+    it("keeps the pitch headline on the lines the catalogue gives it", () => {
+        const view = renderWithTheme(
+            "dark",
+            <AccountLayout pitch="signup">
+                <p>form</p>
+            </AccountLayout>,
+        );
+
+        expect(view.container.querySelectorAll(".poph-auth__headline br")).toHaveLength(
+            translate("login.brandSignupTitleLead").split("\n").length - 1,
+        );
         view.unmount();
     });
 

@@ -100,6 +100,17 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
   identity service that offers the account screens. Only then does the Console offer them — `/login` with e-mail and
   password, `/signup`, `/password/forgot` and `/password/reset` — against the identity HTTP API, and only then does it
   skip the handoff and hide the installation token form. A generic issuer keeps the legacy behaviour.
+- **Account screen layout.** The four account screens share the structure of the previous product login, measured
+  to within one pixel at 1920×1080, 1440×900, 1280×800, 1024×768, 768×1024 and 390×844. From 1080px up the screen is a
+  1440px block centred in the window: a 640px brand column and an 800px form column holding a 480px card (login: card
+  centred in a three-row grid, legal footer on the last row; sign-up: card at the top with the legal footer 28px
+  above the bottom edge). Below 1080px the brand column gives way to a mobile bar with the logo, the card loses its
+  fill and padding, and the legal footer follows the form; at 430px and below the login title shortens and "Create
+  account" becomes a full-width button. Cards and inputs have no border, so the card padding is 1px larger than the
+  previous bordered card's to keep the content boxes in place. The legal footer and the sign-up consent link to
+  "Terms of use" and "Privacy policy" with `#` targets until the pages exist. The theme and language switch sits in
+  the top corner of the brand column (of the mobile bar on narrow screens) and takes no part in the layout. The
+  password hint's second sentence shows from 1080px up, and the e-mail hint on sign-up only there too.
 - **Product text.** `product_name`, `help.text` and the link labels are product text: they are rendered verbatim and
   stay out of the Console translation catalogue, so switching language does not translate them.
 

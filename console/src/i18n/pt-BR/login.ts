@@ -25,7 +25,7 @@ export const login = {
     brandLoginTitleTail: "quando importa.",
     brandLoginBody:
         "A IA responde dúvidas, marca horário e passa para você as conversas que precisam de uma pessoa — com o resumo pronto.",
-    brandSignupTitleLead: "Comece com 14 dias de atendimento",
+    brandSignupTitleLead: "Comece com 14 dias\nde atendimento",
     brandSignupTitleTail: "automático.",
     brandSignupBody:
         "Crie a conta da sua empresa, conecte o WhatsApp que você já usa e comece a responder com IA no mesmo dia.",
@@ -38,6 +38,7 @@ export const login = {
     themeToLight: "Usar tema claro",
     accountEyebrow: "Acesso",
     accountTitle: "Entrar na sua conta",
+    accountTitleShort: "Entrar",
     accountSubtitle: "Use o acesso que você criou no cadastro.",
     accountEmailPlaceholder: "Seu e-mail",
     accountPasswordPlaceholder: "Sua senha",
@@ -68,7 +69,8 @@ export const login = {
     signupEmailPlaceholder: "voce@empresa.com",
     emailHint: "É com ele que você entra e recupera a senha.",
     signupPasswordPlaceholder: "8 caracteres ou mais",
-    passwordHint: "Mínimo de 8 caracteres. Uma frase longa funciona bem.",
+    passwordHint: "Mínimo de 8 caracteres.",
+    passwordHintMore: "Uma frase longa funciona bem.",
     confirmLabel: "Confirmar senha",
     confirmPlaceholder: "Repita a senha",
     showConfirm: "Mostrar confirmação da senha",

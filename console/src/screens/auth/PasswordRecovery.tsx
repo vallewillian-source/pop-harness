@@ -13,6 +13,7 @@ import {
     SecretInput,
     controlProps,
     focusField,
+    hintMore,
 } from "./AuthLayout";
 import { passwordFits, readResetToken, validEmail } from "./authForm";
 
@@ -71,26 +72,34 @@ export function PasswordForgot() {
                     <>
                         <FormAlert message={banner} />
                         <form className="poph-auth__form" onSubmit={submit} noValidate>
-                            <SofaField
-                                label={translate("login.emailLabel")}
-                                htmlFor="poph-forgot-email"
-                                error={error}
+                            <div className="poph-auth__fields">
+                                <SofaField
+                                    label={translate("login.emailLabel")}
+                                    htmlFor="poph-forgot-email"
+                                    error={error}
+                                >
+                                    {(control) => (
+                                        <SofaInput
+                                            {...controlProps(control)}
+                                            type="email"
+                                            inputMode="email"
+                                            value={email}
+                                            autoComplete="username"
+                                            autoFocus
+                                            spellCheck={false}
+                                            placeholder={translate("login.accountEmailPlaceholder")}
+                                            onChange={(event) => setEmail(event.target.value)}
+                                        />
+                                    )}
+                                </SofaField>
+                            </div>
+                            <SofaButton
+                                type="submit"
+                                variant="primary"
+                                fullWidth
+                                loading={sending}
+                                className="poph-auth__submit"
                             >
-                                {(control) => (
-                                    <SofaInput
-                                        {...controlProps(control)}
-                                        type="email"
-                                        inputMode="email"
-                                        value={email}
-                                        autoComplete="username"
-                                        autoFocus
-                                        spellCheck={false}
-                                        placeholder={translate("login.accountEmailPlaceholder")}
-                                        onChange={(event) => setEmail(event.target.value)}
-                                    />
-                                )}
-                            </SofaField>
-                            <SofaButton type="submit" variant="primary" fullWidth loading={sending}>
                                 {translate("login.forgotSubmit")}
                             </SofaButton>
                         </form>
@@ -162,43 +171,53 @@ export function PasswordReset() {
                     <>
                         <FormAlert message={banner} />
                         <form className="poph-auth__form" onSubmit={submit} noValidate>
-                            <SofaField
-                                label={translate("login.newPasswordLabel")}
-                                hint={translate("login.passwordHint")}
-                                htmlFor="poph-reset-password"
-                                error={errors.password}
+                            <div className="poph-auth__fields">
+                                <div className="poph-auth__hint-more" style={hintMore(translate("login.passwordHintMore"))}>
+                                    <SofaField
+                                        label={translate("login.newPasswordLabel")}
+                                        hint={translate("login.passwordHint")}
+                                        htmlFor="poph-reset-password"
+                                        error={errors.password}
+                                    >
+                                        {(control) => (
+                                            <SecretInput
+                                                control={control}
+                                                value={password}
+                                                onChange={setPassword}
+                                                autoComplete="new-password"
+                                                autoFocus
+                                                placeholder={translate("login.signupPasswordPlaceholder")}
+                                                showLabel={translate("login.showPassword")}
+                                                hideLabel={translate("login.hidePassword")}
+                                            />
+                                        )}
+                                    </SofaField>
+                                </div>
+                                <SofaField
+                                    label={translate("login.confirmLabel")}
+                                    htmlFor="poph-reset-confirm"
+                                    error={errors.confirm}
+                                >
+                                    {(control) => (
+                                        <SecretInput
+                                            control={control}
+                                            value={confirm}
+                                            onChange={setConfirm}
+                                            autoComplete="new-password"
+                                            placeholder={translate("login.confirmPlaceholder")}
+                                            showLabel={translate("login.showConfirm")}
+                                            hideLabel={translate("login.hideConfirm")}
+                                        />
+                                    )}
+                                </SofaField>
+                            </div>
+                            <SofaButton
+                                type="submit"
+                                variant="primary"
+                                fullWidth
+                                loading={sending}
+                                className="poph-auth__submit"
                             >
-                                {(control) => (
-                                    <SecretInput
-                                        control={control}
-                                        value={password}
-                                        onChange={setPassword}
-                                        autoComplete="new-password"
-                                        autoFocus
-                                        placeholder={translate("login.signupPasswordPlaceholder")}
-                                        showLabel={translate("login.showPassword")}
-                                        hideLabel={translate("login.hidePassword")}
-                                    />
-                                )}
-                            </SofaField>
-                            <SofaField
-                                label={translate("login.confirmLabel")}
-                                htmlFor="poph-reset-confirm"
-                                error={errors.confirm}
-                            >
-                                {(control) => (
-                                    <SecretInput
-                                        control={control}
-                                        value={confirm}
-                                        onChange={setConfirm}
-                                        autoComplete="new-password"
-                                        placeholder={translate("login.confirmPlaceholder")}
-                                        showLabel={translate("login.showConfirm")}
-                                        hideLabel={translate("login.hideConfirm")}
-                                    />
-                                )}
-                            </SofaField>
-                            <SofaButton type="submit" variant="primary" fullWidth loading={sending}>
                                 {translate("login.resetSubmit")}
                             </SofaButton>
                         </form>

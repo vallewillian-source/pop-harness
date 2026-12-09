@@ -84,77 +84,89 @@ export function AccountLogin() {
                     titleId="poph-auth-title"
                     eyebrow={translate("login.accountEyebrow")}
                     title={translate("login.accountTitle")}
+                    shortTitle={translate("login.accountTitleShort")}
                     subtitle={translate("login.accountSubtitle")}
                 />
                 {notice !== null && banner === null && <FormAlert tone="warn" message={notice} />}
                 <FormAlert message={banner} />
                 <form className="poph-auth__form" onSubmit={submit} noValidate>
-                    <SofaField
-                        label={translate("login.emailLabel")}
-                        htmlFor={FIELD_IDS.email}
-                        error={fieldError("email")}
-                    >
-                        {(control) => (
-                            <SofaInput
-                                {...controlProps(control)}
-                                type="email"
-                                inputMode="email"
-                                value={email}
-                                autoComplete="username"
-                                autoFocus
-                                spellCheck={false}
-                                placeholder={translate("login.accountEmailPlaceholder")}
-                                onChange={(event) => setEmail(event.target.value)}
-                            />
-                        )}
-                    </SofaField>
-                    <div className="poph-auth__field">
+                    <div className="poph-auth__fields">
                         <SofaField
-                            label={translate("login.passwordLabel")}
-                            htmlFor={FIELD_IDS.password}
-                            error={fieldError("password")}
-                        >
-                            {(control) => (
-                                <SecretInput
-                                    control={control}
-                                    value={password}
-                                    onChange={setPassword}
-                                    autoComplete="current-password"
-                                    placeholder={translate("login.accountPasswordPlaceholder")}
-                                    showLabel={translate("login.showPassword")}
-                                    hideLabel={translate("login.hidePassword")}
-                                />
-                            )}
-                        </SofaField>
-                        <Link className="poph-auth__field-action" to="/password/forgot">
-                            {translate("login.forgotLink")}
-                        </Link>
-                    </div>
-                    {needsTotp && (
-                        <SofaField
-                            label={translate("login.totpLabel")}
-                            hint={translate("login.totpHint")}
-                            htmlFor={FIELD_IDS.totp}
-                            error={fieldError("totp")}
+                            label={translate("login.emailLabel")}
+                            htmlFor={FIELD_IDS.email}
+                            error={fieldError("email")}
                         >
                             {(control) => (
                                 <SofaInput
                                     {...controlProps(control)}
-                                    value={totp}
-                                    inputMode="numeric"
-                                    autoComplete="one-time-code"
-                                    maxLength={10}
-                                    onChange={(event) => setTotp(event.target.value)}
+                                    type="email"
+                                    inputMode="email"
+                                    value={email}
+                                    autoComplete="username"
+                                    autoFocus
+                                    spellCheck={false}
+                                    placeholder={translate("login.accountEmailPlaceholder")}
+                                    onChange={(event) => setEmail(event.target.value)}
                                 />
                             )}
                         </SofaField>
-                    )}
-                    <SofaButton type="submit" variant="primary" fullWidth loading={sending}>
+                        <div className="poph-auth__password">
+                            <SofaField
+                                label={translate("login.passwordLabel")}
+                                htmlFor={FIELD_IDS.password}
+                                error={fieldError("password")}
+                            >
+                                {(control) => (
+                                    <SecretInput
+                                        control={control}
+                                        value={password}
+                                        onChange={setPassword}
+                                        autoComplete="current-password"
+                                        placeholder={translate("login.accountPasswordPlaceholder")}
+                                        showLabel={translate("login.showPassword")}
+                                        hideLabel={translate("login.hidePassword")}
+                                    />
+                                )}
+                            </SofaField>
+                            <Link className="poph-auth__field-action" to="/password/forgot">
+                                {translate("login.forgotLink")}
+                            </Link>
+                        </div>
+                        {needsTotp && (
+                            <SofaField
+                                label={translate("login.totpLabel")}
+                                hint={translate("login.totpHint")}
+                                htmlFor={FIELD_IDS.totp}
+                                error={fieldError("totp")}
+                            >
+                                {(control) => (
+                                    <SofaInput
+                                        {...controlProps(control)}
+                                        value={totp}
+                                        inputMode="numeric"
+                                        autoComplete="one-time-code"
+                                        maxLength={10}
+                                        onChange={(event) => setTotp(event.target.value)}
+                                    />
+                                )}
+                            </SofaField>
+                        )}
+                    </div>
+                    <SofaButton
+                        type="submit"
+                        variant="primary"
+                        fullWidth
+                        loading={sending}
+                        className="poph-auth__submit"
+                    >
                         {translate("login.accountSubmit")}
                     </SofaButton>
                 </form>
                 <p className="poph-auth__switch">
-                    {translate("login.noAccount")} <Link to="/signup">{translate("login.createAccount")}</Link>
+                    <span>{translate("login.noAccount")} </span>
+                    <Link className="poph-auth__switch-link" to="/signup">
+                        {translate("login.createAccount")}
+                    </Link>
                 </p>
             </AuthCard>
         </AccountLayout>
