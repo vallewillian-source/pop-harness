@@ -29,7 +29,7 @@
 
 .poph-ag__avatar .sofa-avatar__inner {
     border-radius: 5px;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
 }
 
 .poph-ag__avatar .sofa-avatar__initials {
@@ -90,7 +90,7 @@
 
 .poph-ag__actions .poph-ag__more.sofa-icon-button {
     border-radius: 8px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card-control, var(--poph-surface));
 }
 
 .poph-ag__error {
@@ -132,7 +132,7 @@
     margin-top: 24px;
     padding: 0 20px;
     border-radius: var(--poph-radius-card);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-ag-save__state {

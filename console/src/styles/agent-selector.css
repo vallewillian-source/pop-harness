@@ -55,7 +55,7 @@
     box-sizing: border-box;
     border: 1px solid var(--pop-line);
     border-radius: var(--pop-radius-sm, 6px);
-    background: var(--pop-surface-glass);
+    background: var(--pop-surface-panel-field, var(--pop-surface-glass));
     color: var(--pop-text-primary);
     font-family: var(--pop-font-sans);
     text-align: left;
