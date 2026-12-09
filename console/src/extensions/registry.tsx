@@ -33,6 +33,14 @@ export type ExtensionTeamSlot = {
     element: ReactNode;
 };
 
+export type ExtensionTeamDepartment = {
+    orgId: string;
+    department: {
+        id: string;
+        name: string;
+    };
+};
+
 export type ExtensionRegistry = {
     routes: readonly ExtensionRoute[];
     companyTabs: readonly ExtensionCompanyTab[];
@@ -119,6 +127,7 @@ export function createExtensionRegistry(): ExtensionRegistryBuilder {
 const ExtensionContext = createContext<ExtensionRegistry>(EMPTY_EXTENSION_REGISTRY);
 const EMPTY_FEATURES: readonly string[] = [];
 const ExtensionFeaturesContext = createContext<readonly string[]>(EMPTY_FEATURES);
+const TeamDepartmentContext = createContext<ExtensionTeamDepartment | null>(null);
 
 export function ExtensionProvider({
     registry = EMPTY_EXTENSION_REGISTRY,
@@ -195,6 +204,24 @@ export function visibleCompanyTabs(
     admin: boolean,
 ): ExtensionCompanyTab[] {
     return tabs.filter((tab) => admin || !tab.adminOnly);
+}
+
+export function ExtensionTeamDepartmentProvider({
+    value,
+    children,
+}: {
+    value: ExtensionTeamDepartment | null;
+    children: ReactNode;
+}) {
+    return (
+        <TeamDepartmentContext.Provider value={value}>
+            {children}
+        </TeamDepartmentContext.Provider>
+    );
+}
+
+export function useExtensionTeamDepartment(): ExtensionTeamDepartment | null {
+    return useContext(TeamDepartmentContext);
 }
 
 export function ExtensionTeamSlots() {

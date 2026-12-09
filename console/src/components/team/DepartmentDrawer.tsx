@@ -21,7 +21,10 @@ import {
     type Department,
 } from "../../api/structure";
 import { useI18n } from "../../i18n";
-import { ExtensionTeamSlots } from "../../extensions/registry";
+import {
+    ExtensionTeamDepartmentProvider,
+    ExtensionTeamSlots,
+} from "../../extensions/registry";
 import { departmentAgents, departmentRoles } from "./teamData";
 
 const NAME_LIMIT = 120;
@@ -98,6 +101,14 @@ export function DepartmentDrawer({
         if (current === null || agents === null) return [];
         return departmentAgents(agents, current.id);
     }, [current, agents]);
+
+    const teamDepartment = useMemo(
+        () =>
+            current === null
+                ? null
+                : { orgId, department: { id: current.id, name: current.name } },
+        [current, orgId],
+    );
 
     function validate(): boolean {
         const found: Errors = {};
@@ -449,7 +460,11 @@ export function DepartmentDrawer({
                     </SofaCard>
                 )}
 
-                {editing && <ExtensionTeamSlots />}
+                {editing && (
+                    <ExtensionTeamDepartmentProvider value={teamDepartment}>
+                        <ExtensionTeamSlots />
+                    </ExtensionTeamDepartmentProvider>
+                )}
 
                 {advanced && editing && current !== null && (
                     <section className="poph-team-form__section">

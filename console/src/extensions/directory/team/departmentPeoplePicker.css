@@ -1,0 +1,176 @@
+.poph-team-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.poph-team-picker__hint {
+    margin: 0;
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
+    font-size: 11px;
+    line-height: 15px;
+}
+
+.poph-team-picker__loading {
+    padding: 4px 0;
+}
+
+.poph-team-picker .sofa-banner {
+    padding: 10px 12px;
+    border-radius: 10px;
+}
+
+.poph-team-picker__group {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.poph-team-picker__group-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    margin-bottom: 6px;
+    padding: 0;
+    color: var(--poph-text-secondary);
+    font-size: 10.5px;
+    font-weight: var(--poph-weight-bold);
+    line-height: 14px;
+    letter-spacing: 1.1px;
+    text-transform: uppercase;
+}
+
+.poph-team-picker__count {
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
+    font-size: 10.5px;
+    font-weight: var(--poph-weight-regular);
+    line-height: 14px;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+}
+
+.poph-team-picker__list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 264px;
+    margin: 0;
+    padding: 2px;
+    overflow-y: auto;
+    list-style: none;
+    scrollbar-color: var(--pop-scrollbar-thumb, var(--poph-line-strong)) transparent;
+}
+
+.poph-team-picker__option.sofa-radio {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 7px 8px;
+    border-radius: 8px;
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
+}
+
+.poph-team-picker__option.sofa-radio:hover {
+    background: var(--pop-surface-panel-active, var(--poph-surface-hover));
+}
+
+.poph-team-picker__option.sofa-radio:has(.sofa-radio__input:checked) {
+    background: var(--pop-surface-panel-active, var(--poph-surface-hover));
+}
+
+.poph-team-picker__option.sofa-radio:focus-within {
+    box-shadow: var(--pop-focus-ring);
+}
+
+.poph-team-picker__option .sofa-radio__text {
+    flex: 1;
+    min-width: 0;
+}
+
+.poph-team-picker__option .sofa-radio__text > span {
+    display: block;
+    min-width: 0;
+}
+
+.poph-team-picker__person {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 9px;
+    min-width: 0;
+}
+
+.poph-team-picker__texts {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.poph-team-picker__name {
+    color: var(--poph-text-primary);
+    font-size: 12.5px;
+    font-weight: var(--poph-weight-semibold);
+    line-height: 17px;
+    overflow-wrap: anywhere;
+}
+
+.poph-team-picker__email {
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
+    font-size: 10.5px;
+    line-height: 14px;
+    overflow-wrap: anywhere;
+}
+
+.poph-team-picker__roles {
+    display: inline-flex;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-left: auto;
+}
+
+.poph-team-picker__reason {
+    flex-basis: 100%;
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
+    font-size: 10.5px;
+    font-style: italic;
+    line-height: 14px;
+}
+
+.poph-team-picker__footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.poph-team-picker__footer .sofa-button {
+    height: 32px;
+    border-radius: 8px;
+}
+
+@media (max-width: 560px) {
+    .poph-team-picker__roles {
+        justify-content: flex-start;
+        margin-left: 0;
+    }
+
+    .poph-team-picker__list {
+        max-height: none;
+    }
+
+    .poph-team-picker__footer .sofa-button {
+        width: 100%;
+        justify-content: center;
+    }
+}

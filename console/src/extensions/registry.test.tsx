@@ -5,7 +5,9 @@ import { UiConfigProvider, useUiConfigReady } from "../ui/UiConfigProvider";
 import {
     createExtensionRegistry,
     ExtensionProvider,
+    ExtensionTeamDepartmentProvider,
     ExtensionTeamSlots,
+    useExtensionTeamDepartment,
     useExtensions,
     type ExtensionRegistry,
 } from "./registry";
@@ -24,6 +26,17 @@ function SlotProbe() {
             <RegistryProbe />
             <ExtensionTeamSlots />
         </>
+    );
+}
+
+function DepartmentProbe() {
+    const team = useExtensionTeamDepartment();
+    return (
+        <p>
+            {team === null
+                ? "no department"
+                : `${team.orgId}:${team.department.id}:${team.department.name}`}
+        </p>
     );
 }
 
@@ -195,5 +208,44 @@ describe("extension activation", () => {
 
         expect(await screen.findByText("ready:0:0:0")).toBeInTheDocument();
         expect(screen.queryByText("team slot body")).toBeNull();
+    });
+});
+
+describe("extension team department context", () => {
+    it("hands the active department to a team slot that asks for it", async () => {
+        const registry = createExtensionRegistry()
+            .teamSlot({ id: "extension-team", element: <DepartmentProbe /> })
+            .build();
+
+        renderProvider(
+            registry,
+            { ...DEFAULT_UI_CONFIG, pop_auth: true },
+            <ExtensionTeamDepartmentProvider
+                value={{
+                    orgId: "org_1",
+                    department: { id: "dep_1", name: "Reception" },
+                }}
+            >
+                <ExtensionTeamSlots />
+            </ExtensionTeamDepartmentProvider>,
+        );
+
+        expect(
+            await screen.findByText("org_1:dep_1:Reception"),
+        ).toBeInTheDocument();
+    });
+
+    it("keeps a slot that ignores the context working without a provider", async () => {
+        const registry = createExtensionRegistry()
+            .teamSlot({ id: "extension-team", element: <DepartmentProbe /> })
+            .build();
+
+        renderProvider(
+            registry,
+            { ...DEFAULT_UI_CONFIG, pop_auth: true },
+            <ExtensionTeamSlots />,
+        );
+
+        expect(await screen.findByText("no department")).toBeInTheDocument();
     });
 });
