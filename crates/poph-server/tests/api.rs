@@ -3810,6 +3810,7 @@ async fn org_isolation_covers_all_published_operations() {
         ),
         ("post", "/admin/v1/orgs/{org_id}/flows/validate"),
         ("post", "/admin/v1/orgs/{org_id}/flows/format"),
+        ("post", "/admin/v1/orgs/{org_id}/flows/authoring/project"),
         ("get", "/admin/v1/orgs/{org_id}/flows"),
         ("post", "/admin/v1/orgs/{org_id}/flows"),
         ("get", "/admin/v1/orgs/{org_id}/flows/{flow_id}"),
