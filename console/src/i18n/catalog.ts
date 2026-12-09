@@ -22,6 +22,9 @@ import { shell as ptBRShell } from "./pt-BR/shell";
 import { structure as ptBRStructure } from "./pt-BR/structure";
 import { team as ptBRTeam } from "./pt-BR/team";
 import { company as ptBRCompany } from "./pt-BR/company";
+import { directoryAccept as ptBRDirectoryAccept } from "./pt-BR/directoryAccept";
+import { directoryCompany as ptBRDirectoryCompany } from "./pt-BR/directoryCompany";
+import { directoryTeam as ptBRDirectoryTeam } from "./pt-BR/directoryTeam";
 import { diagnostics as ptBRDiagnostics } from "./pt-BR/diagnostics";
 import { companies as ptBRCompanies } from "./pt-BR/companies";
 import { testChat as ptBRTestChat } from "./pt-BR/testChat";
@@ -67,6 +70,9 @@ import { shell as enUSShell } from "./en-US/shell";
 import { structure as enUSStructure } from "./en-US/structure";
 import { team as enUSTeam } from "./en-US/team";
 import { company as enUSCompany } from "./en-US/company";
+import { directoryAccept as enUSDirectoryAccept } from "./en-US/directoryAccept";
+import { directoryCompany as enUSDirectoryCompany } from "./en-US/directoryCompany";
+import { directoryTeam as enUSDirectoryTeam } from "./en-US/directoryTeam";
 import { diagnostics as enUSDiagnostics } from "./en-US/diagnostics";
 import { companies as enUSCompanies } from "./en-US/companies";
 import { testChat as enUSTestChat } from "./en-US/testChat";
@@ -101,6 +107,9 @@ export const ptBR = {
     structure: ptBRStructure,
     team: ptBRTeam,
     company: ptBRCompany,
+    directoryCompany: ptBRDirectoryCompany,
+    directoryAccept: ptBRDirectoryAccept,
+    directoryTeam: ptBRDirectoryTeam,
     diagnostics: ptBRDiagnostics,
     companies: ptBRCompanies,
     products: ptBRProducts,
@@ -149,6 +158,9 @@ export const enUS = {
     structure: enUSStructure,
     team: enUSTeam,
     company: enUSCompany,
+    directoryCompany: enUSDirectoryCompany,
+    directoryAccept: enUSDirectoryAccept,
+    directoryTeam: enUSDirectoryTeam,
     diagnostics: enUSDiagnostics,
     companies: enUSCompanies,
     products: enUSProducts,

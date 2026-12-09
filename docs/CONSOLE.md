@@ -1616,6 +1616,48 @@ channels screen; the Inbox itself never reads the Matrix module.
   screen is the only place that mentions the optional Matrix/Element integration, and it reads the org state with
   `connected: null` when the instance has no module.
 
+## Directory extension (USERS-11)
+
+People management is a self-contained Console extension under `console/src/extensions/directory/`.
+The core does not import the screens: `main.tsx` builds the registry through `registerDirectoryExtension`
+and hands it to `ExtensionProvider`, which decides whether the extension is active at runtime.
+
+**Activation.** The protected contributions exist only when `GET /admin/v1/ui-config` returns
+`pop_auth: true` **and** the session is human (`session.kind === "human"`). With `pop_auth: false`, with a
+local administrative token, or while the runtime config is still loading, the Company tab, the Users deep
+link and the Team drawer slot are not registered; the rest of the Console behaves as before. The Users tab
+is `adminOnly`, so it follows the same Admin/Owner rule as Access; the Team picker follows the existing
+manager-level department permission.
+
+**Contributions**
+
+| Kind | Path or id | Element |
+|---|---|---|
+| Public route | `/invite` | `AcceptInvitationScreen` |
+| Company tab | `users` | `UsersTab`, rendered at `/orgs/:orgId/empresa/users`, right after Access |
+| Team drawer slot | `directory-people` | `DepartmentPeoplePicker`, inside the department drawer while editing |
+
+The Company tab label comes from the active locale (`directoryCompany.tabLabel`): the registry is rebuilt
+when the language changes, so the tab switches between the English and Portuguese labels in place.
+
+**Public invitation route.** `/invite` is the Console path behind `POP_AUTH_PUBLIC_INVITE_URL`. The e-mail
+link is `<base>#<token>`: the screen reads the token from the fragment, erases it from the address, and
+validates it server-side through `/v1/directory/invitations/preview`. The route is registered with
+`public: true` and mounted outside `SessionGate`, so it renders without a session and never redirects to
+the login when the link opens. When the flag is off, the directory API refuses the invitation and the
+screen shows its disabled state; it does not read directory data. A local token session also keeps the
+protected directory UI, deep link and drawer slot out.
+
+**Language catalogs.** The three feature dictionaries are registered as domains in both locales:
+`directoryCompany`, `directoryAccept` and `directoryTeam`, in `console/src/i18n/{en-US,pt-BR}/`. Their
+keys are mirrored by the catalog parity test, and the shared `translate("directory….key")` path works like
+the other domains.
+
+**Proof.** `console/src/App.test.tsx` covers the deferred flag load, flag off, a token-only session with
+`pop_auth: true`, the human admin tab order (Users right after Access), the Users deep link, the public
+`/invite` route with and without the flag, and the Team drawer slot for a human manager.
+`console/src/extensions/registry.test.tsx` covers the public-only registry left for a token-only session.
+
 ## Rules of the API layer, session and tests
 
 Rules that used to be in the comments of `console/src/api`, `console/src/session`, `console/src/i18n`,
@@ -1867,14 +1909,14 @@ translated — the Rust server, the CLI, log lines and free-form server messages
 |---|---|
 | `console/src/i18n/types.ts` | `Locale`, `TranslationParams`, `I18n` and the formatter signatures |
 | `console/src/i18n/index.ts` | Locale store (`useSyncExternalStore`), `getLocale`, `setLocale`, `translate`, `useI18n`, `useLocale`, `I18nProvider`, `LOCALES` |
-| `console/src/i18n/catalog.ts` | Aggregates the 18 domains, builds `flatCatalogs` and the `TranslationKey` type (`domain.name`) |
+| `console/src/i18n/catalog.ts` | Aggregates the 48 domains, builds `flatCatalogs` and the `TranslationKey` type (`domain.name`) |
 | `console/src/i18n/format.ts` | `formatDate`, `formatDateTime`, `formatTime`, `formatNumber`, `formatCurrency` on the active locale |
 | `console/src/i18n/pt-BR/<domain>.ts` | Source of truth for the keys of a domain |
 | `console/src/i18n/en-US/<domain>.ts` | English values, typed as `Record<keyof typeof ptBR<Domain>, string>` |
 
 Domains: `common`, `client`, `shell`, `login`, `orgs`, `navigation`, `agents`, `structure`,
 `products`, `operation`, `matrix`, `instructions`, `routing`, `knowledge`, `files`, `modelJev`,
-`integrations`, `testChat`.
+`integrations`, `testChat`, `directoryCompany`, `directoryAccept`, `directoryTeam`.
 
 ### Persistence and default
 
