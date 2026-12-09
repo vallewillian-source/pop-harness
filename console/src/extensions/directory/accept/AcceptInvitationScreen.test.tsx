@@ -221,6 +221,37 @@ describe("AcceptInvitationScreen", () => {
         expect(accept?.headers["authorization"]).toBe("Bearer human_access");
     });
 
+    it("keeps the form usable when the acceptance is rate limited and retries safely", async () => {
+        address("#invite_secret");
+        let acceptCalls = 0;
+        const server = new FakeServer();
+        serveRefresh(server, humanAuth("human_access"));
+        serveOrgs(server);
+        servePreview(server);
+        server.respond("POST", "/v1/directory/invitations/accept", () => {
+            acceptCalls += 1;
+            return acceptCalls === 1
+                ? { status: 429, body: { code: "rate_limited", message: "slow down" } }
+                : { status: 200, body: humanAuth("accepted_access") };
+        });
+        server.install();
+        build();
+
+        await screen.findByRole("heading", { level: 1, name: "You are already signed in" });
+        await userEvent.click(
+            screen.getByRole("button", { name: "Accept invitation and enter" }),
+        );
+        expect(
+            await screen.findByText("Too many attempts in a row. Wait a minute and try again."),
+        ).toBeInTheDocument();
+        await userEvent.click(
+            screen.getByRole("button", { name: "Accept invitation and enter" }),
+        );
+
+        expect(await screen.findByText("organization home org_harness")).toBeInTheDocument();
+        expect(acceptCalls).toBe(2);
+    });
+
     it("resumes the acceptance through the MFA flow when the session needs it", async () => {
         address("#invite_secret");
         let acceptCalls = 0;
