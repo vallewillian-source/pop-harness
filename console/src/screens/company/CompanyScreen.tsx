@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { SofaButton, SofaCard, SofaErrorState, SofaSkeleton } from "@sofacoding/sofa-ui";
 import type { Org } from "../../api/client";
 import { getOrg } from "../../api/orgs";
 import { useI18n } from "../../i18n";
 import { useConsoleMode } from "../../components/shell/mode";
 import { useSession } from "../../session/Session";
+import { useExtensions } from "../../extensions/registry";
 import { CompanyHeader } from "../../components/company/CompanyHeader";
 import { CompanyDataTab } from "../../components/company/CompanyDataTab";
 import { CompanyAiTab } from "../../components/company/CompanyAiTab";
@@ -21,12 +22,19 @@ const TAB_SEGMENT: Record<CompanyTab, string> = {
     backup: "backup",
 };
 
-export function CompanyScreen({ tab }: { tab: CompanyTab }) {
+export function CompanyScreen({
+    tab,
+    extensionTab,
+}: {
+    tab: CompanyTab;
+    extensionTab?: string;
+}) {
     const { orgId = "" } = useParams();
     const navigate = useNavigate();
     const { translate: t } = useI18n();
     const { advanced } = useConsoleMode();
     const { reloadOrgs, canAdmin, canWrite } = useSession();
+    const { companyTabs } = useExtensions();
 
     const [org, setOrg] = useState<Org | null>(null);
     const [loading, setLoading] = useState(true);
@@ -53,8 +61,13 @@ export function CompanyScreen({ tab }: { tab: CompanyTab }) {
         void load();
     }, [load]);
 
-    const changeTab = (next: CompanyTab) => {
-        navigate(`/orgs/${encodeURIComponent(orgId)}/empresa/${TAB_SEGMENT[next]}`);
+    const changeTab = (next: string) => {
+        const segment = (TAB_SEGMENT as Record<string, string>)[next];
+        navigate(
+            `/orgs/${encodeURIComponent(orgId)}/empresa/${
+                segment ?? encodeURIComponent(next)
+            }`,
+        );
     };
 
     const onSaved = (saved: Org) => {
@@ -66,6 +79,12 @@ export function CompanyScreen({ tab }: { tab: CompanyTab }) {
         void reloadOrgs();
         navigate("/orgs", { replace: true });
     };
+
+    const extension =
+        extensionTab === undefined
+            ? undefined
+            : companyTabs.find((candidate) => candidate.id === extensionTab);
+    const activeTab = extensionTab ?? tab;
 
     if (loading && org === null) {
         return (
@@ -108,16 +127,21 @@ export function CompanyScreen({ tab }: { tab: CompanyTab }) {
         );
     }
 
+    if (extensionTab !== undefined && extension === undefined) {
+        return <Navigate to={`/orgs/${encodeURIComponent(orgId)}/inicio`} replace />;
+    }
+
     return (
         <main className="poph-co">
             <CompanyHeader
                 org={org}
-                tab={tab}
+                tab={activeTab}
                 onChangeTab={changeTab}
                 admin={canAdmin}
                 advanced={advanced}
+                extensionTabs={companyTabs}
             />
-            {tab === "data" && (
+            {extensionTab === undefined && tab === "data" && (
                 <CompanyDataTab
                     org={org}
                     advanced={advanced}
@@ -126,9 +150,16 @@ export function CompanyScreen({ tab }: { tab: CompanyTab }) {
                     onDeleted={onDeleted}
                 />
             )}
-            {tab === "ai" && <CompanyAiTab org={org} advanced={advanced} />}
-            {tab === "access" && <CompanyAccessTab org={org} advanced={advanced} />}
-            {tab === "backup" && <CompanyBackupTab org={org} />}
+            {extensionTab === undefined && tab === "ai" && (
+                <CompanyAiTab org={org} advanced={advanced} />
+            )}
+            {extensionTab === undefined && tab === "access" && (
+                <CompanyAccessTab org={org} advanced={advanced} />
+            )}
+            {extensionTab === undefined && tab === "backup" && (
+                <CompanyBackupTab org={org} />
+            )}
+            {extension !== undefined && <>{extension.element}</>}
         </main>
     );
 }

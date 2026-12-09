@@ -7,18 +7,30 @@ import type { Org } from "../../api/client";
 import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 import { PageHeader } from "../../ui/PageHeader";
-import { statusLabelKey, statusTone, type CompanyTab } from "./companyData";
+import {
+    visibleCompanyTabs,
+    type ExtensionCompanyTab,
+} from "../../extensions/registry";
+import { statusLabelKey, statusTone } from "./companyData";
 
 export type CompanyHeaderProps = {
     org: Org;
-    tab: CompanyTab;
-    onChangeTab: (tab: CompanyTab) => void;
+    tab: string;
+    onChangeTab: (tab: string) => void;
     admin: boolean;
     /** Advanced mode shows the company slug next to the title. */
     advanced: boolean;
+    extensionTabs?: readonly ExtensionCompanyTab[];
 };
 
-export function CompanyHeader({ org, tab, onChangeTab, admin, advanced }: CompanyHeaderProps) {
+export function CompanyHeader({
+    org,
+    tab,
+    onChangeTab,
+    admin,
+    advanced,
+    extensionTabs = [],
+}: CompanyHeaderProps) {
     const { translate: t } = useI18n();
     const tabs = [
         { id: "data", label: t("company.tabData") },
@@ -29,6 +41,10 @@ export function CompanyHeader({ org, tab, onChangeTab, admin, advanced }: Compan
                   { id: "backup", label: t("company.tabBackup") },
               ]
             : []),
+        ...visibleCompanyTabs(extensionTabs, admin).map((extension) => ({
+            id: extension.id,
+            label: extension.label,
+        })),
     ];
 
     useAffordance({
@@ -86,7 +102,7 @@ export function CompanyHeader({ org, tab, onChangeTab, admin, advanced }: Compan
                 <SofaTabSwitcher
                     label={t("company.tabsLabel")}
                     value={tab}
-                    onChange={(value) => onChangeTab(value as CompanyTab)}
+                    onChange={(value) => onChangeTab(value)}
                     tabs={tabs}
                 />
             }

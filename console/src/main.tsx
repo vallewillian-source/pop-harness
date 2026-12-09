@@ -12,6 +12,9 @@ import { I18nProvider } from "./i18n";
 import { SessionProvider } from "./session/Session";
 import { ThemeProvider } from "./ui/theme";
 import { UiConfigProvider } from "./ui/UiConfigProvider";
+import { createExtensionRegistry, ExtensionProvider } from "./extensions/registry";
+
+const consoleExtensions = createExtensionRegistry().build();
 
 const root = document.getElementById("root");
 if (!root) {
@@ -26,9 +29,11 @@ createRoot(root).render(
             <BrowserRouter>
                 <I18nProvider>
                     <UiConfigProvider>
-                        <SessionProvider>
-                            <App />
-                        </SessionProvider>
+                        <ExtensionProvider registry={consoleExtensions}>
+                            <SessionProvider>
+                                <App />
+                            </SessionProvider>
+                        </ExtensionProvider>
                     </UiConfigProvider>
                 </I18nProvider>
             </BrowserRouter>

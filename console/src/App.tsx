@@ -44,6 +44,7 @@ import { InboxWorkspace, InboxWorkspaceEmpty } from "./screens/inbox/InboxWorksp
 import { ConversationView } from "./screens/inbox/ConversationView";
 import { InternalChat } from "./screens/inbox/InternalChat";
 import { InternalInboxProvider } from "./components/inbox/internalInbox";
+import { extensionRouteElements, useExtensions } from "./extensions/registry";
 
 function RememberLastOrg() {
     const { session } = useSession();
@@ -149,6 +150,7 @@ function AccountOnly({ children }: { children: ReactNode }) {
 
 export function App() {
     useDocumentTitle();
+    const extensions = useExtensions();
     return (
         <Routes>
             <Route path="/login" element={<LoginOrSignIn />} />
@@ -220,6 +222,21 @@ export function App() {
                         </OrgAdminOnly>
                     }
                 />
+                {extensions.companyTabs.map((tab) => (
+                    <Route
+                        key={`company-tab:${tab.id}`}
+                        path={`/orgs/:orgId/empresa/${tab.id}`}
+                        element={
+                            tab.adminOnly ? (
+                                <OrgAdminOnly>
+                                    <CompanyScreen tab="data" extensionTab={tab.id} />
+                                </OrgAdminOnly>
+                            ) : (
+                                <CompanyScreen tab="data" extensionTab={tab.id} />
+                            )
+                        }
+                    />
+                ))}
                 <Route path="/orgs/:orgId/knowledge" element={<KnowledgeScreen />} />
                 <Route
                     path="/orgs/:orgId/inbox"
@@ -292,6 +309,7 @@ export function App() {
                     path="/orgs/:orgId/agents/:agentId/integrations"
                     element={<IntegrationsRedirect />}
                 />
+                {extensionRouteElements(extensions.routes)}
                 <Route path="*" element={<SessionHome />} />
             </Route>
         </Routes>
