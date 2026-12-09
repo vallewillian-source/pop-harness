@@ -15,7 +15,6 @@ import {
     SofaRadio,
     SofaSearchField,
     SofaSkeleton,
-    SofaTag,
 } from "@sofacoding/sofa-ui";
 import { ApiError, request } from "../../../api/client";
 import {
@@ -36,16 +35,14 @@ import { directoryTeam as directoryTeamPtBr } from "../../../i18n/pt-BR/director
 import "./departmentPeoplePicker.css";
 
 const MANAGER_ROLES = new Set(["manager", "admin", "owner"]);
-const ROLE_ORDER = ["viewer", "operator", "manager", "admin", "owner"];
 const MEMBER_PAGE_LIMIT = 200;
 const MEMBER_PAGE_MAX = 20;
+const TEAM_PATH = "/v1/directory/team";
 const EMPTY_IDS: ReadonlySet<string> = new Set<string>();
 
 type Person = {
     id: string;
     name: string;
-    email: string;
-    roles: string[];
 };
 
 type LoadState =
@@ -84,43 +81,21 @@ function fold(value: string): string {
 }
 
 function readPeople(snapshot: unknown): Person[] {
-    const members = (snapshot as { members?: unknown } | null | undefined)?.members;
-    if (!Array.isArray(members)) return [];
-    const people: Person[] = [];
+    const people = (snapshot as { people?: unknown } | null | undefined)?.people;
+    if (!Array.isArray(people)) return [];
+    const rows: Person[] = [];
     const seen = new Set<string>();
-    for (const entry of members) {
+    for (const entry of people) {
         if (entry === null || typeof entry !== "object") continue;
         const row = entry as Record<string, unknown>;
         const id = typeof row.id === "string" ? row.id.trim() : "";
         if (id === "" || seen.has(id)) continue;
-        const status = typeof row.status === "string" ? row.status.toLowerCase() : "active";
-        if (status !== "active") continue;
-        const email = typeof row.email === "string" ? row.email.trim() : "";
         const rawName = typeof row.name === "string" ? row.name.trim() : "";
-        const name = rawName !== "" ? rawName : email !== "" ? email : id;
-        const roles = Array.isArray(row.roles)
-            ? row.roles.filter((role): role is string => typeof role === "string" && role !== "")
-            : [];
+        const name = rawName !== "" ? rawName : id;
         seen.add(id);
-        people.push({ id, name, email, roles });
+        rows.push({ id, name });
     }
-    return people;
-}
-
-function orderedRoles(roles: string[]): string[] {
-    return [...roles].sort((left, right) => roleRank(left) - roleRank(right));
-}
-
-function roleRank(role: string): number {
-    const index = ROLE_ORDER.indexOf(role.toLowerCase());
-    return index === -1 ? ROLE_ORDER.length : index;
-}
-
-function roleTier(role: string): "strong" | "default" | "quiet" {
-    const normalized = role.toLowerCase();
-    if (normalized === "owner" || normalized === "admin") return "strong";
-    if (normalized === "viewer") return "quiet";
-    return "default";
+    return rows;
 }
 
 function actorIdOf(person: Person): string {
@@ -201,7 +176,7 @@ export function DepartmentPeoplePicker() {
         setState({ kind: "loading" });
         void (async () => {
             try {
-                const snapshot = await request<unknown>("/v1/directory/members");
+                const snapshot = await request<unknown>(TEAM_PATH);
                 if (!active) return;
                 const people = readPeople(snapshot);
                 let members: Set<string>;
@@ -247,11 +222,7 @@ export function DepartmentPeoplePicker() {
         if (state.kind !== "ready") return [];
         const needle = fold(query.trim());
         if (needle === "") return state.people;
-        return state.people.filter(
-            (person) =>
-                fold(person.name).includes(needle) ||
-                fold(person.email).includes(needle),
-        );
+        return state.people.filter((person) => fold(person.name).includes(needle));
     }, [state, query]);
 
     const selected =
@@ -414,7 +385,6 @@ export function DepartmentPeoplePicker() {
                                         : invitedIds.has(actorId)
                                           ? translate("invitedReason")
                                           : null;
-                                    const roles = orderedRoles(person.roles);
                                     return (
                                         <li key={person.id}>
                                             <SofaRadio
@@ -436,24 +406,7 @@ export function DepartmentPeoplePicker() {
                                                             <span className="poph-team-picker__name">
                                                                 {person.name}
                                                             </span>
-                                                            {person.email !== "" && (
-                                                                <span className="poph-team-picker__email">
-                                                                    {person.email}
-                                                                </span>
-                                                            )}
                                                         </span>
-                                                        {roles.length > 0 && (
-                                                            <span className="poph-team-picker__roles">
-                                                                {roles.map((role) => (
-                                                                    <SofaTag
-                                                                        key={role}
-                                                                        tier={roleTier(role)}
-                                                                    >
-                                                                        {role.toUpperCase()}
-                                                                    </SofaTag>
-                                                                ))}
-                                                            </span>
-                                                        )}
                                                         {reason !== null && (
                                                             <span className="poph-team-picker__reason">
                                                                 {reason}
