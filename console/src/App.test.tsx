@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { App, LoginOrSignIn, SessionGate, TokenSignIn } from "./App";
 import { getToken, setToken } from "./api/client";
@@ -10,6 +11,20 @@ import { stubLocation } from "./testing/location";
 import { DEFAULT_UI_CONFIG, type UiConfig } from "./ui/config";
 import { ThemeProvider } from "./ui/theme";
 import { UiConfigProvider } from "./ui/UiConfigProvider";
+import {
+    createExtensionRegistry,
+    ExtensionProvider,
+    type ExtensionRegistry,
+} from "./extensions/registry";
+
+vi.mock("./components/shell/Shell", async () => {
+    const { ConsoleModeProvider } = await import("./components/shell/mode");
+    return {
+        Shell: ({ children }: { children: ReactNode }) => (
+            <ConsoleModeProvider>{children}</ConsoleModeProvider>
+        ),
+    };
+});
 
 const EXTERNAL: UiConfig = {
     ...DEFAULT_UI_CONFIG,
@@ -77,6 +92,78 @@ function build() {
             </ThemeProvider>
         </MemoryRouter>,
     );
+}
+
+function prepareTokenSession(): void {
+    window.sessionStorage.setItem(
+        "poph-console.sessao",
+        JSON.stringify({
+            token: "poph_token",
+            scope: "org",
+            orgs: [],
+            kind: "token",
+            role: null,
+            level: "admin",
+            user: null,
+        }),
+    );
+}
+
+function buildFullApp(path: string, registry: ExtensionRegistry | undefined) {
+    return render(
+        <MemoryRouter initialEntries={[path]}>
+            <ThemeProvider>
+                <UiConfigProvider>
+                    <ExtensionProvider registry={registry}>
+                        <SessionProvider>
+                            <App />
+                        </SessionProvider>
+                    </ExtensionProvider>
+                </UiConfigProvider>
+            </ThemeProvider>
+        </MemoryRouter>,
+    );
+}
+
+function probeRegistry(): ExtensionRegistry {
+    return createExtensionRegistry()
+        .route({
+            path: "/orgs/:orgId/extensions/probe",
+            element: <p>extension probe</p>,
+        })
+        .companyTab({
+            id: "extension-users",
+            label: "Users",
+            element: <p>extension company tab</p>,
+            adminOnly: false,
+        })
+        .build();
+}
+
+const ORG = {
+    id: "org_1",
+    name: "Old Market",
+    slug: "old-market",
+    status: "active",
+    version: 1,
+    created_at: 1700000000,
+    updated_at: 1700000000,
+    config: {},
+};
+
+function serveApp(config: UiConfig): FakeServer {
+    return new FakeServer()
+        .respond("GET", "/admin/v1/ui-config", { status: 200, body: config })
+        .respond("GET", "/admin/v1/orgs/org_1", { status: 200, body: ORG })
+        .respond("GET", "/admin/v1/orgs", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("POST", "/v1/auth/refresh", {
+            status: 401,
+            body: { error: "invalid authentication" },
+        })
+        .install();
 }
 
 afterEach(() => {
@@ -324,5 +411,71 @@ describe("login mode", () => {
                 name: translate("login.signupTitle"),
             }),
         ).toBeInTheDocument();
+    });
+});
+
+describe("console extensions", () => {
+    it("does not mount an extension route until the runtime config resolves", async () => {
+        prepareTokenSession();
+        let release: () => void = () => undefined;
+        const pending = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => {
+                await pending;
+                return {
+                    ok: true,
+                    json: async () => ({ ...DEFAULT_UI_CONFIG, pop_auth: true }),
+                };
+            }),
+        );
+
+        buildFullApp("/orgs/org_1/extensions/probe", probeRegistry());
+
+        expect(screen.queryByText("extension probe")).toBeNull();
+        expect(screen.queryByText(translate("companies.emptyTitle"))).toBeNull();
+
+        act(() => {
+            release();
+        });
+
+        expect(await screen.findByText("extension probe")).toBeInTheDocument();
+    });
+
+    it("falls back to the missing-route behavior for a direct extension link when the flag is off", async () => {
+        prepareTokenSession();
+        serve({ ...DEFAULT_UI_CONFIG, auth_mode: "token", pop_auth: false });
+
+        buildFullApp("/orgs/org_1/extensions/probe", probeRegistry());
+
+        expect(
+            await screen.findByText(translate("companies.emptyTitle")),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("extension probe")).toBeNull();
+    });
+
+    it("keeps a token-only session without any extension UI", async () => {
+        prepareTokenSession();
+        serveApp({ ...DEFAULT_UI_CONFIG, auth_mode: "token", pop_auth: false });
+
+        buildFullApp("/orgs/org_1/empresa", probeRegistry());
+
+        expect(
+            await screen.findByRole("tab", { name: translate("company.tabData") }),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("tab", { name: "Users" })).toBeNull();
+        expect(screen.queryByText("extension company tab")).toBeNull();
+    });
+
+    it("renders a registered company tab and its panel when pop_auth is on", async () => {
+        prepareTokenSession();
+        serveApp({ ...DEFAULT_UI_CONFIG, auth_mode: "token", pop_auth: true });
+
+        buildFullApp("/orgs/org_1/empresa/extension-users", probeRegistry());
+
+        expect(await screen.findByText("extension company tab")).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: "Users" })).toBeInTheDocument();
     });
 });

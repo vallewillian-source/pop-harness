@@ -21,6 +21,7 @@ import {
     type Department,
 } from "../../api/structure";
 import { useI18n } from "../../i18n";
+import { ExtensionTeamSlots } from "../../extensions/registry";
 import { departmentAgents, departmentRoles } from "./teamData";
 
 const NAME_LIMIT = 120;
@@ -447,6 +448,8 @@ export function DepartmentDrawer({
                         )}
                     </SofaCard>
                 )}
+
+                {editing && <ExtensionTeamSlots />}
 
                 {advanced && editing && current !== null && (
                     <section className="poph-team-form__section">
