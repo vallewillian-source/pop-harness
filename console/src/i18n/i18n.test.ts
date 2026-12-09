@@ -193,7 +193,9 @@ describe("mounted shell", () => {
         expect(screen.getByRole("button", { name: "Sign out of Console" })).toBeInTheDocument();
 
         await user.click(
-            screen.getByRole("button", { name: translate("common.languagePortuguese") }),
+            screen.getByRole("button", {
+                name: `PT — ${translate("common.languagePortuguese")}`,
+            }),
         );
 
         expect(screen.getByText(translate("navigation.groupSystem"))).toBeInTheDocument();
@@ -205,7 +207,7 @@ describe("mounted shell", () => {
         expect(document.documentElement.lang).toBe("pt-BR");
 
         await user.click(
-            screen.getByRole("button", { name: translate("common.languageEnglish") }),
+            screen.getByRole("button", { name: `EN — ${translate("common.languageEnglish")}` }),
         );
 
         expect(screen.getByText("SYSTEM")).toBeInTheDocument();

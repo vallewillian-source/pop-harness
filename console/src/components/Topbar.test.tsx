@@ -677,7 +677,9 @@ describe("Topbar labels", () => {
 
         build("/orgs", { dirty: true });
 
-        await user.click(screen.getByRole("button", { name: "English (United States)" }));
+        await user.click(
+            screen.getByRole("button", { name: "EN — English (United States)" }),
+        );
 
         expect(screen.getByText("Global token")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Sign out of Console" })).toBeInTheDocument();

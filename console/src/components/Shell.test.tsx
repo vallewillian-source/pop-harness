@@ -216,7 +216,7 @@ describe("Console shell (HR-61)", () => {
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH }).install();
         build("/orgs");
 
-        await user.click(screen.getByRole("button", { name: "English (United States)" }));
+        await user.click(screen.getByRole("button", { name: "EN — English (United States)" }));
         await user.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
 
         expect(

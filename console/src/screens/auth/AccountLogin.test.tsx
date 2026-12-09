@@ -237,7 +237,9 @@ describe("AccountLogin", () => {
         build();
 
         await userEvent.click(
-            screen.getByRole("button", { name: translate("common.languagePortuguese") }),
+            screen.getByRole("button", {
+                name: `PT — ${translate("common.languagePortuguese")}`,
+            }),
         );
 
         expect(document.documentElement.lang).toBe("pt-BR");
