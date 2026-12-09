@@ -8,9 +8,12 @@ import {
     AuthCard,
     AuthCardHead,
     FormAlert,
+    PrivacyLink,
     SecretInput,
+    TermsLink,
     controlProps,
     focusField,
+    hintMore,
 } from "./AuthLayout";
 import {
     SIGNUP_ORDER,
@@ -111,14 +114,16 @@ export function AccountSignup() {
                 />
                 <div className="poph-auth__plan" role="note">
                     <div className="poph-auth__plan-text">
-                        <p className="poph-auth__plan-name">{translate("login.planEyebrow")}</p>
-                        <p className="poph-auth__plan-price">{translate("login.planPrice")}</p>
+                        <span className="poph-auth__plan-name">{translate("login.planEyebrow")}</span>
+                        <div className="poph-auth__plan-price">{translate("login.planPrice")}</div>
                     </div>
                 </div>
                 <FormAlert message={banner} />
                 <form className="poph-auth__form" onSubmit={submit} noValidate>
-                    <fieldset className="poph-auth__group">
-                        <legend className="poph-auth__group-title">{translate("login.sectionCompany")}</legend>
+                    <div className="poph-auth__group" role="group" aria-labelledby="poph-signup-company">
+                        <div id="poph-signup-company" className="poph-auth__group-title">
+                            {translate("login.sectionCompany")}
+                        </div>
                         <SofaField
                             label={translate("login.orgNameLabel")}
                             htmlFor={FIELD_IDS.orgName}
@@ -136,9 +141,11 @@ export function AccountSignup() {
                                 />
                             )}
                         </SofaField>
-                    </fieldset>
-                    <fieldset className="poph-auth__group">
-                        <legend className="poph-auth__group-title">{translate("login.sectionAccess")}</legend>
+                    </div>
+                    <div className="poph-auth__group poph-auth__group--access" role="group" aria-labelledby="poph-signup-access">
+                        <div id="poph-signup-access" className="poph-auth__group-title">
+                            {translate("login.sectionAccess")}
+                        </div>
                         <SofaField
                             label={translate("login.nameLabel")}
                             htmlFor={FIELD_IDS.name}
@@ -157,6 +164,7 @@ export function AccountSignup() {
                         </SofaField>
                         <SofaField
                             label={translate("login.emailLabel")}
+                            className="poph-auth__field--email"
                             hint={translate("login.emailHint")}
                             htmlFor={FIELD_IDS.email}
                             error={fieldError("email")}
@@ -174,24 +182,26 @@ export function AccountSignup() {
                                 />
                             )}
                         </SofaField>
-                        <SofaField
-                            label={translate("login.passwordLabel")}
-                            hint={translate("login.passwordHint")}
-                            htmlFor={FIELD_IDS.password}
-                            error={fieldError("password")}
-                        >
-                            {(control) => (
-                                <SecretInput
-                                    control={control}
-                                    value={values.password}
-                                    onChange={(value) => change("password", value)}
-                                    autoComplete="new-password"
-                                    placeholder={translate("login.signupPasswordPlaceholder")}
-                                    showLabel={translate("login.showPassword")}
-                                    hideLabel={translate("login.hidePassword")}
-                                />
-                            )}
-                        </SofaField>
+                        <div className="poph-auth__hint-more" style={hintMore(translate("login.passwordHintMore"))}>
+                            <SofaField
+                                label={translate("login.passwordLabel")}
+                                hint={translate("login.passwordHint")}
+                                htmlFor={FIELD_IDS.password}
+                                error={fieldError("password")}
+                            >
+                                {(control) => (
+                                    <SecretInput
+                                        control={control}
+                                        value={values.password}
+                                        onChange={(value) => change("password", value)}
+                                        autoComplete="new-password"
+                                        placeholder={translate("login.signupPasswordPlaceholder")}
+                                        showLabel={translate("login.showPassword")}
+                                        hideLabel={translate("login.hidePassword")}
+                                    />
+                                )}
+                            </SofaField>
+                        </div>
                         <SofaField
                             label={translate("login.confirmLabel")}
                             htmlFor={FIELD_IDS.confirm}
@@ -209,7 +219,7 @@ export function AccountSignup() {
                                 />
                             )}
                         </SofaField>
-                    </fieldset>
+                    </div>
                     <div className="poph-auth__terms">
                         <SofaCheckbox
                             id={FIELD_IDS.terms}
@@ -219,8 +229,8 @@ export function AccountSignup() {
                             onChange={(event) => change("terms", event.target.checked)}
                             label={
                                 <>
-                                    {translate("login.termsLead")} {translate("login.legalTerms")}{" "}
-                                    {translate("login.termsJoin")} {translate("login.legalPrivacy")}.
+                                    {translate("login.termsLead")} <TermsLink /> {translate("login.termsJoin")}{" "}
+                                    <PrivacyLink />.
                                 </>
                             }
                         />
@@ -230,7 +240,13 @@ export function AccountSignup() {
                             </p>
                         )}
                     </div>
-                    <SofaButton type="submit" variant="primary" fullWidth loading={sending}>
+                    <SofaButton
+                        type="submit"
+                        variant="primary"
+                        fullWidth
+                        loading={sending}
+                        className="poph-auth__submit"
+                    >
                         {translate("login.signupSubmit")}
                     </SofaButton>
                 </form>

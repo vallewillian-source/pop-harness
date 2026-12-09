@@ -108,6 +108,19 @@ describe("AccountSignup", () => {
         expect(recorded.token).toBeUndefined();
     });
 
+    it("links the terms and the privacy policy in the consent and keeps the hint sentences apart", () => {
+        const view = build();
+
+        const consent = screen.getByRole("checkbox").closest("label");
+        expect(Array.from(consent?.querySelectorAll("a") ?? []).map((link) => link.textContent)).toEqual([
+            translate("login.legalTerms"),
+            translate("login.legalPrivacy"),
+        ]);
+        expect(screen.getByText(translate("login.passwordHint"))).toBeInTheDocument();
+        const wrapper = view.container.querySelector<HTMLElement>(".poph-auth__hint-more");
+        expect(wrapper?.style.getPropertyValue("--poph-hint-more")).toContain(translate("login.passwordHintMore"));
+    });
+
     it("refuses different passwords before calling the identity service", async () => {
         const server = new FakeServer().install();
         build();

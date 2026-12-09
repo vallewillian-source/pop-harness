@@ -89,6 +89,18 @@ describe("AccountLogin", () => {
         ).toBeInTheDocument();
     });
 
+    it("carries the short title for narrow screens without changing the heading name", () => {
+        const view = build();
+
+        const heading = screen.getByRole("heading", { level: 1 });
+        expect(heading.querySelector(".poph-auth__title-full")?.textContent).toBe(translate("login.accountTitle"));
+        expect(heading.querySelector(".poph-auth__title-short")?.textContent).toBe(
+            translate("login.accountTitleShort"),
+        );
+        expect(heading).toHaveAccessibleName(translate("login.accountTitle"));
+        expect(view.container.querySelectorAll("a[href='/signup']")).toHaveLength(1);
+    });
+
     it("toggles the password visibility", async () => {
         build();
 
