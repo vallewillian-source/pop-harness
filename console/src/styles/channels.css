@@ -73,7 +73,7 @@
 .poph-ch-card.sofa-card {
     min-height: 332px;
     border-radius: 14px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-ch-card > .sofa-card__body {
@@ -85,7 +85,7 @@
 }
 
 .poph-ch-card--muted {
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-ch-card__top {
@@ -102,8 +102,8 @@
     width: 40px;
     height: 40px;
     border-radius: 10px;
-    color: var(--poph-text-muted);
-    background: var(--poph-surface-hover);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
+    background: var(--pop-surface-card-tile, var(--poph-surface-hover));
 }
 
 .poph-ch-card__icon--whatsapp {
@@ -145,7 +145,7 @@
     gap: 8px;
     padding: 14px;
     border-radius: 10px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
 }
 
 .poph-ch-detail--danger {
@@ -161,7 +161,7 @@
 }
 
 .poph-ch-detail__label {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
 }
@@ -189,7 +189,7 @@
     padding: 0 7px 0 8px;
     border: 0;
     border-radius: 6px;
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-panel-chip, var(--poph-surface-hover));
     color: var(--poph-text-primary);
     font-family: inherit;
     font-size: 11.5px;
@@ -198,7 +198,7 @@
 }
 
 .poph-ch-agent:hover {
-    background: var(--poph-line);
+    background: var(--pop-surface-hover, var(--poph-line));
 }
 
 .poph-ch-agent__dot {
@@ -222,7 +222,7 @@
     min-height: 56px;
     padding: 8px 12px;
     border-radius: 10px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
 }
 
 .poph-ch-card__connection-info {
@@ -252,7 +252,7 @@
 
 .poph-ch-card__hint {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 17px;
 }
@@ -269,13 +269,22 @@
     border-radius: 10px;
 }
 
+.poph-ch-card .sofa-tag,
+.poph-ch-adv__summary .sofa-tag {
+    background: var(--pop-surface-panel-chip, var(--pop-neutral-fill));
+}
+
+.poph-ch-el__table .sofa-tag {
+    background: var(--pop-surface-panel-chip, var(--pop-surface-raised));
+}
+
 .poph-ch-card__panel {
     display: flex;
     flex-direction: column;
     gap: 6px;
     padding: 14px;
     border-radius: 10px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
 }
 
 .poph-ch-card__panel--empty {
@@ -320,7 +329,7 @@
 
 .poph-ch-card__empty-body {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 17px;
 }
@@ -345,6 +354,7 @@
 .poph-ch-how__card.sofa-card {
     min-height: 114px;
     border-radius: 14px;
+    background: var(--pop-surface-card, var(--pop-surface-raised));
 }
 
 .poph-ch-how__card > .sofa-card__body {
@@ -380,6 +390,7 @@
     min-height: 50px;
     border-radius: 14px;
     margin-bottom: 16px;
+    background: var(--pop-surface-card, var(--pop-surface-raised));
 }
 
 .poph-ch-adv__summary > .sofa-card__body {
@@ -430,7 +441,7 @@
 .poph-ch-adv__card.sofa-card {
     min-height: 136px;
     border-radius: 14px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-ch-adv__card > .sofa-card__body {
@@ -487,17 +498,18 @@
 .poph-ch-el__table.sofa-table {
     border-radius: 14px;
     overflow: hidden;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
 }
 
 .poph-ch-tech .sofa-table__head,
 .poph-ch-el__table .sofa-table__head {
-    background: var(--poph-surface-hover);
+    background: var(--pop-surface-card-tile, var(--poph-surface-hover));
 }
 
 .poph-ch-tech th,
 .poph-ch-el__table th {
-    color: var(--poph-text-muted);
+    background: var(--pop-surface-card-tile, var(--pop-neutral-fill));
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 10px;
     font-weight: var(--poph-weight-bold);
     letter-spacing: 0.55px;
@@ -517,7 +529,7 @@
 }
 
 .poph-ch-tech__id {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 11px;
     line-height: 14px;
@@ -556,7 +568,7 @@
 
 .poph-ch-tech__empty p {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
 }
 
@@ -575,6 +587,7 @@
     height: 56px;
     margin-bottom: 18px;
     border-radius: 14px;
+    background: var(--pop-surface-card, var(--pop-surface-raised));
 }
 
 .poph-ch-wiz__stepper > .sofa-card__body {
@@ -615,8 +628,8 @@
     width: 22px;
     height: 22px;
     border-radius: 50%;
-    background: var(--poph-surface-hover);
-    color: var(--poph-text-muted);
+    background: var(--pop-surface-card-control, var(--poph-surface-hover));
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     font-weight: var(--poph-weight-bold);
 }
@@ -632,7 +645,7 @@
 }
 
 .poph-ch-wiz__step-label {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 13px;
     line-height: 17px;
     white-space: nowrap;
@@ -646,6 +659,7 @@
 .poph-ch-wiz__card.sofa-card {
     min-height: 514px;
     border-radius: 14px;
+    background: var(--pop-surface-card, var(--pop-surface-raised));
 }
 
 .poph-ch-wiz__card > .sofa-card__body {
@@ -691,7 +705,7 @@
     padding: 16px;
     border: 1px solid transparent;
     border-radius: 14px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
     color: inherit;
     font-family: inherit;
     text-align: left;
@@ -797,7 +811,7 @@
 
 .poph-ch-wiz__error-hint {
     margin-top: 4px;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
     line-height: 16px;
 }
@@ -835,7 +849,7 @@
     gap: 8px;
     padding: 12px;
     border-radius: 10px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
 }
 
 .poph-ch-wiz__pairing-title {
@@ -866,7 +880,7 @@
 }
 
 .poph-ch-wiz__pairing-hint {
-    color: var(--poph-text-muted) !important;
+    color: var(--pop-text-muted-card, var(--poph-text-muted)) !important;
     font-size: 11.5px !important;
     line-height: 15px !important;
 }
@@ -878,6 +892,7 @@
 .poph-ch-wiz__summary.sofa-card {
     min-height: 514px;
     border-radius: 14px;
+    background: var(--pop-surface-card, var(--pop-surface-raised));
 }
 
 .poph-ch-wiz__summary > .sofa-card__body {
@@ -889,7 +904,7 @@
 
 .poph-ch-wiz__eyebrow {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 10px;
     font-weight: var(--poph-weight-bold);
     letter-spacing: 0.8px;
@@ -910,7 +925,7 @@
 
 .poph-ch-wiz__summary-meta {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
     line-height: 16px;
 }
@@ -930,7 +945,7 @@
 }
 
 .poph-ch-wiz__summary-row span {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12px;
 }
 
@@ -961,14 +976,14 @@
     gap: 10px;
     padding: 16px;
     border-radius: 12px;
-    background: var(--poph-surface-raised);
+    background: var(--pop-surface-card, var(--poph-surface-raised));
 }
 
 .poph-ch-wiz__testboard--empty {
     min-height: 166px;
     align-items: center;
     justify-content: center;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12.5px;
     text-align: center;
 }
@@ -981,7 +996,7 @@
 }
 
 .poph-ch-wiz__test-when {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;
 }
 
@@ -998,7 +1013,7 @@
 }
 
 .poph-ch-wiz__bubble--in {
-    background: var(--poph-surface);
+    background: var(--pop-surface-card-control, var(--poph-surface));
 }
 
 .poph-ch-wiz__bubble--out {
@@ -1019,6 +1034,10 @@
     color: var(--poph-text-muted);
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 11px;
+}
+
+.poph-ch-wiz .sofa-input.sofa-input {
+    background: var(--pop-surface-card-control, var(--pop-surface-glass));
 }
 
 .poph-ch-drawer {
@@ -1256,6 +1275,7 @@
 .poph-ch-el__indicator.sofa-card {
     min-height: 92px;
     border-radius: 14px;
+    background: var(--pop-surface-card, var(--pop-surface-raised));
 }
 
 .poph-ch-el__indicator > .sofa-card__body {
@@ -1267,7 +1287,7 @@
 
 .poph-ch-el__indicator-label {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 10px;
     font-weight: var(--poph-weight-bold);
     letter-spacing: 0.6px;
@@ -1276,7 +1296,7 @@
 
 .poph-ch-el__indicator-detail {
     margin: 0;
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11px;
     line-height: 14px;
     overflow: hidden;
@@ -1303,14 +1323,14 @@
 }
 
 .poph-ch-el__room {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
     font-size: 11px;
     line-height: 14px;
 }
 
 .poph-ch-el__no-space {
-    color: var(--poph-text-muted);
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 12.5px;
 }
 
