@@ -1,7 +1,3 @@
-/* Auth screens: POP Atende account mode (login, signup, password recovery) and the
-   standalone POP Harness token mode. Borderless by contract: surfaces separate the
-   page, the card and the inputs; every value comes from a Console/SofaUI token. */
-
 .poph-auth {
     display: grid;
     grid-template-columns: minmax(0, var(--poph-auth-brand-basis)) minmax(0, 1fr);
@@ -18,8 +14,6 @@
     grid-template-columns: minmax(0, 1fr);
 }
 
-/* Themed artwork: `ThemedImage` renders only the variant of the active theme. */
-
 .poph-auth__hidden {
     position: absolute;
     width: 1px;
@@ -31,7 +25,6 @@
     white-space: nowrap;
 }
 
-/* Brand panel: kept first in the DOM order after the form, painted on the left. */
 .poph-auth__brand {
     order: -1;
     display: flex;
@@ -98,7 +91,6 @@
     font-size: var(--pop-font-size-body-sm);
 }
 
-/* Form column */
 .poph-auth__main {
     display: flex;
     flex-direction: column;
@@ -348,8 +340,6 @@
     gap: var(--pop-spacing-xs);
 }
 
-/* Below the breakpoint the brand panel goes away and the logo moves to the top of
-   the form column. */
 @media (max-width: 1024px) {
     .poph-auth {
         grid-template-columns: minmax(0, 1fr);

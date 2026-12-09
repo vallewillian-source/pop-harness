@@ -60,8 +60,6 @@ export function SessionGate({ children }: { children: ReactNode }) {
     const { session, booting, externalLoginFailed } = useSession();
     const config = useUiConfig();
     const { pathname, search } = useLocation();
-    // In the POP Atende account mode the Console signs in against pop-auth itself, so the
-    // legacy external login redirect is never used; a generic provider keeps the handoff.
     const account = loginMode(config) === "account";
     const external = account
         ? null
@@ -134,8 +132,6 @@ export function TokenSignIn() {
         return <Navigate to={resolveDefaultOrgPath(session.orgs)} replace />;
     }
     if (screen === "loading") return null;
-    // The token screen is for every installation outside the POP Atende account mode:
-    // the standalone Harness and a generic external provider.
     if (!showsTokenScreen(config)) return <Navigate to="/login" replace />;
     return <TokenLogin />;
 }

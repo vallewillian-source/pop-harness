@@ -13,7 +13,6 @@
     --poph-page-x: var(--poph-content-x);
     --poph-page-header-space: var(--pop-spacing-xl);
 
-    /* Auth screens: account mode (POP Atende) and standalone token mode. */
     --poph-auth-brand-basis: 44%;
     --poph-auth-panel: 420px;
     --poph-auth-panel-narrow: 380px;

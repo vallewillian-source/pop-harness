@@ -266,10 +266,6 @@ pub struct GlobalTokenConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct AuthConfig {
     pub mode: AuthMode,
-    /// `true` when the external identity of this installation is the POP Atende `pop-auth`
-    /// service. It is the explicit signal that lets the Console offer the account screens
-    /// (login, sign-up and password recovery) against the pop-auth HTTP API; a generic
-    /// issuer keeps the `[ui].login_url` handoff and the installation token screen.
     pub pop_auth: bool,
     pub external: ExternalAuthConfig,
 }

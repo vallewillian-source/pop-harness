@@ -40,8 +40,6 @@ describe("themed artwork", () => {
         }
     });
 
-    // One image per layout slot, never one per theme: the stylesheet only decides
-    // which slot is visible, so a second variant can never sit side by side.
     it("renders one image per slot in the account layout", () => {
         for (const theme of THEMES) {
             const view = renderWithTheme(

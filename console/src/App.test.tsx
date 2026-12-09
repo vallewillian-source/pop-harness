@@ -17,13 +17,11 @@ const EXTERNAL: UiConfig = {
     return_param: "return_to",
 };
 
-// A generic external provider: another issuer, no pop-auth integration.
 const GENERIC_EXTERNAL: UiConfig = {
     ...EXTERNAL,
     auth_mode: "external",
 };
 
-// The POP Atende installation, still carrying the legacy login URL of the old frontend.
 const ACCOUNT: UiConfig = {
     ...EXTERNAL,
     auth_mode: "external",

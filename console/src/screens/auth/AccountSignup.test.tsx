@@ -94,7 +94,6 @@ describe("AccountSignup", () => {
             accept_terms: true,
         });
         expect(signup?.credentials).toBe("include");
-        // Plan and trial are not part of the signup: billing decides them later.
         expect(Object.keys(signup?.body as object)).toEqual([
             "organization_name",
             "display_name",
