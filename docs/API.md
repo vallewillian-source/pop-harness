@@ -148,6 +148,8 @@ A service scope is independent of the role levels. It grants only the routes tha
 level of a role, and a role does not grant a scope. `poph:calendar-context` is the scope of the internal calendar
 reads (`/v1/internal/calendars/…`): the token must carry it and its `org_id` claim must resolve to an organization,
 otherwise those routes answer `403`. They are not under `/admin/v1` and take no organization in the path.
+`popflow:editor` is the delegated POP Flow editor credential; it narrows an external token to the routes of
+[the Flow scope](#flow-scope-for-the-pop-flow-editor-pf-06).
 
 ### Errors
 
@@ -1983,3 +1985,41 @@ forwarding map routes paths that carry an organization, and these do not.
 
 Both answer `401` without a valid token and `403` without the scope or without a mapped organization. They answer
 `GET` and `HEAD` (a `HEAD` runs the same read with no body); any other method is `405`.
+
+## Flow scope for the POP Flow editor (PF-06)
+
+`popflow:editor` is the delegated scope the POP Flow editor carries on its external token, for the
+`pop-harness` audience. The token is accepted like any other external identity, but while it carries the scope it
+reaches only the exact method/path matrix below, inside the organization its `org_id` claim resolves to. It also
+needs the admin level from `[auth.external.levels]`: a role mapped below `admin` answers `403`, and the
+`platform` scope flag never widens the matrix. The platform identity in the token is not used to authorize the
+flow routes.
+
+The matrix is relative to `/admin/v1/orgs/{org_id}`. `GET /admin/v1/orgs` is the only unqualified route and
+returns the organization mapped to the tenant of the claim.
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| `GET` | `/flows` | Catalogue of the organization |
+| `GET` | `/flows/{flow_id}` | One flow |
+| `GET` | `/flows/{flow_id}/revisions` | Revisions, bounded |
+| `GET` | `/flows/{flow_id}/revisions/{number}` | One revision |
+| `GET` | `/flows/{flow_id}/diff` | Diff between revisions |
+| `GET` | `/flows/{flow_id}/runs` | Runs, bounded |
+| `GET` | `/flows/{flow_id}/runs/{run_id}` | One run |
+| `GET` | `/agents` | Agents of the organization |
+| `GET` | `/departments` | Departments of the organization |
+| `GET`, `PUT` | `/agents/{agent_id}/flows` | Flow grants of one agent |
+| `POST` | `/flows/authoring/project` | PF-01 source projection |
+| `POST` | `/flows/authoring/lower` | Source lowering |
+| `POST` | `/flows/authoring/simulate` | Bounded simulation |
+| `POST` | `/flows/format` | Canonical source formatting |
+| `POST` | `/flow-publications` | Publication submission |
+| `GET` | `/flow-publications/{operation_id}` | Publication receipt |
+| `PATCH` | `/flow-publications/status/{flow_id}` | Activation status |
+
+A `HEAD` is accepted where `GET` is. Every other method, every other path, another organization in the path and
+every platform or Case mutation route answers `403`. The path is matched in its exact normalized shape: a
+trailing or doubled separator, a `.` or `..` segment, a percent-encoded segment or a backslash is refused rather
+than rewritten into the matrix. Existing administrative tokens and external tokens without `popflow:editor` keep
+their current levels. The audit row of an allowed write keeps the human actor `user:<sub>` of the claim.
