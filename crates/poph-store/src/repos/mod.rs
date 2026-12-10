@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use crate::error::StoreError;
 use crate::model::Status;
 
+mod actor_offboarding;
 mod actor_profiles;
 mod adapter_chat;
 mod agents;
@@ -40,6 +41,7 @@ mod turns;
 mod usage;
 pub use usage::{AgentUsage, DayUsage, TokenUsage, Usage};
 
+pub use actor_offboarding::{ActorOffboarding, ActorOffboardingReceipt, OffboardingState};
 pub use actor_profiles::ActorProfiles;
 pub use adapter_chat::{
     AdapterChat, AdapterConversation, AdapterEvent, AdapterMessage, AdapterSubmission, AdapterTurn,

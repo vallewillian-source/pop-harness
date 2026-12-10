@@ -222,6 +222,10 @@ impl Store {
         Orgs(self)
     }
 
+    pub fn actor_offboarding(&self) -> ActorOffboarding<'_> {
+        ActorOffboarding(self)
+    }
+
     pub fn actor_profiles(&self) -> ActorProfiles<'_> {
         ActorProfiles(self)
     }

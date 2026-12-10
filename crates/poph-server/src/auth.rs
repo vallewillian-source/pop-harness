@@ -231,6 +231,26 @@ async fn authenticate_external(value: &str, state: &ServerState) -> Result<Ident
         }
         None => None,
     };
+    if let Some(org) = org {
+        let actor_id = format!("user:{}", claims.sub);
+        if let Some(offboarding) = state
+            .store
+            .actor_offboarding()
+            .state(org, &actor_id)
+            .map_err(ApiError::from)?
+        {
+            if claims.iat < offboarding.cutoff_at {
+                return Err(ApiError::unauthorized());
+            }
+            if offboarding.inactive_at.is_some() {
+                state
+                    .store
+                    .actor_offboarding()
+                    .reactivate(org, &actor_id, claims.iat)
+                    .map_err(ApiError::from)?;
+            }
+        }
+    }
     let platform_scopes = &state.config.auth.external.platform_scopes;
     let platform = claims
         .scope
