@@ -1685,21 +1685,30 @@ denial, never a silent disabled state. The rail item and `/orgs/:orgId/flows` ex
 tenant capability are compatible. The module bundle is imported only when the route renders.
 
 **Host ABI.** `mount(element, host)` returns `{ update(nextHost), unmount() }`. The host gives the module the
-active POP Auth tenant as `orgId`, plus locale, theme, route, capability, navigation, the shared assistant slot and
-one request callback. Navigation stays on the Harness organization route `/orgs/:orgId/flows` and
-`/orgs/:orgId/flows/:draftId?panel=…&block=…`, while every module request uses the tenant. The callback prefixes
-`/v1/pop-flow`, injects the Flow credential, refuses absolute URLs, other tenants and methods outside `GET`, `POST`,
-`PUT` and `PATCH`, and renews the credential once after `401` only while the renewed credential keeps the same
-tenant. The credential never enters the DOM or a configuration value.
+active POP Auth tenant as `orgId`, plus locale, theme, route, capability, navigation, the shared assistant slot,
+one request callback and the optional focus mode. Navigation stays on the Harness organization route
+`/orgs/:orgId/flows` and `/orgs/:orgId/flows/:draftId?panel=…&block=…`, while every module request uses the
+tenant. The callback prefixes `/v1/pop-flow`, injects the Flow credential, refuses absolute URLs, other tenants
+and methods outside `GET`, `POST`, `PUT` and `PATCH`, and renews the credential once after `401` only while the
+renewed credential keeps the same tenant. The credential never enters the DOM or a configuration value.
 
 **Containment.** Manifest failures, wrong MIME, incompatible ABI, denied capability, exchange denial and mount
 errors render a localized state inside the Console shell; a deep link does not redirect to the home screen. The
 unavailable state exposes the typed reason (`TENANT_MISMATCH`, `TENANT_DENIED`, `UPSTREAM_DENIED` and the existing
 codes) in `data-pop-flow-reason`. The module unmounts on organization switch and logout, the previous organization
 credential is discarded, and the contextual slot closes the assistant panel while the module holds it and restores
-it on release. `console/src/extensions/popFlow.test.tsx` covers the flag off, the exchange and tenant capability
-gate, the typed tenant denial, the tenant divergence, lazy loading, deep links, wrong MIME, incompatible ABI,
-organization switch, logout, request scoping, stale-tenant renewal and the assistant slot.
+it on release.
+
+**Focus mode.** `host.focusMode.claim()` returns the release that gives the content width back. While a claim is
+held the rail renders collapsed and the module keeps the whole content width, with the topbar, the footer and the
+rest of the shell untouched; the rail itself stops toggling. The Console keeps the count of claims, so two claims
+need two releases, a repeated release is a no-op, and the module leaving the route releases whatever it left
+behind. The rail comes back to the state it had before the claim — expanded stays expanded, collapsed stays
+collapsed — and the forced state never writes `poph-console.rail`; the member is optional, so a module that never
+claims it, or a module disabled or unavailable, changes no layout. `console/src/extensions/popFlow.test.tsx`
+covers the flag off, the exchange and tenant capability gate, the typed tenant denial, the tenant divergence,
+lazy loading, deep links, wrong MIME, incompatible ABI, organization switch, logout, request scoping,
+stale-tenant renewal, the assistant slot and the focus-mode claim and release.
 
 `console/src/extensions/registry.test.tsx` covers the public-only registry left for a token-only session.
 

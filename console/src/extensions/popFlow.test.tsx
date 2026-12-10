@@ -1,9 +1,11 @@
-import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setToken } from "../api/client";
 import { AssistantDockContext, type AssistantDock } from "../components/shell/assistantDock";
 import { AppSidebarRail } from "../components/shell/AppSidebarRail";
+import { FocusModeProvider } from "../components/shell/focusMode";
 import { ConsoleModeProvider } from "../components/shell/mode";
 import { GuardChangesProvider } from "../components/GuardChanges";
 import { setLocale } from "../i18n";
@@ -224,6 +226,90 @@ function fakeModule() {
         host: () => host,
         element: () => element,
     };
+}
+
+function focusModule() {
+    const update = vi.fn<(nextHost: PopFlowHost) => void>();
+    const unmount = vi.fn<() => void>();
+    let host: PopFlowHost | null = null;
+    let release: (() => void) | null = null;
+    const loader = vi.fn(async (): Promise<LoadedPopFlowModule> => ({
+        mount(_element: HTMLElement, nextHost: PopFlowHost) {
+            host = nextHost;
+            release = nextHost.focusMode?.claim() ?? null;
+            return { update, unmount } satisfies PopFlowModuleHandle;
+        },
+    }));
+    return {
+        loader,
+        update,
+        unmount,
+        host: () => host,
+        release: () => release,
+    };
+}
+
+function LeaveRoute() {
+    const navigate = useNavigate();
+    return (
+        <button type="button" onClick={() => navigate(`/orgs/${ORG}/inicio`)}>
+            Leave the editor
+        </button>
+    );
+}
+
+function focusTree(
+    moduleLoader: (entry: string) => Promise<LoadedPopFlowModule>,
+    path: string,
+) {
+    return (
+        <UiConfigProvider initialConfig={CONFIG}>
+            <ThemeProvider>
+                <MemoryRouter initialEntries={[path]}>
+                    <ConsoleModeProvider>
+                        <GuardChangesProvider>
+                            <FocusModeProvider>
+                                <PopFlowProvider orgId={ORG} moduleLoader={moduleLoader}>
+                                    <AppSidebarRail
+                                        orgId={ORG}
+                                        counts={{ agents: 0, knowledge: 0, channels: 0 }}
+                                        onOpenShortcuts={() => undefined}
+                                    />
+                                    <LeaveRoute />
+                                    <Routes>
+                                        <Route
+                                            path="/orgs/:orgId/flows"
+                                            element={<PopFlowScreen />}
+                                        />
+                                        <Route
+                                            path="/orgs/:orgId/flows/*"
+                                            element={<PopFlowScreen />}
+                                        />
+                                        <Route
+                                            path="/orgs/:orgId/inicio"
+                                            element={<p>Home route</p>}
+                                        />
+                                    </Routes>
+                                </PopFlowProvider>
+                            </FocusModeProvider>
+                        </GuardChangesProvider>
+                    </ConsoleModeProvider>
+                </MemoryRouter>
+            </ThemeProvider>
+        </UiConfigProvider>
+    );
+}
+
+function rail() {
+    return screen.getByRole("navigation", { name: "Console navigation" });
+}
+
+function expandButton() {
+    return screen.getByRole("button", { name: "Expand panel" });
+}
+
+function findExpandButton() {
+    return screen.queryByRole("button", { name: "Expand panel" });
 }
 
 beforeEach(() => {
@@ -618,6 +704,144 @@ describe("POP Flow lazy load and host ABI", () => {
         const other = server.callsFor("GET", `/v1/pop-flow/orgs/${OTHER_TENANT}/capabilities`);
         expect(other[0]?.headers["authorization"]).toBe(`Bearer ${flowToken(OTHER_TENANT)}`);
         expect(server.callsFor("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`)).toHaveLength(1);
+    });
+});
+
+describe("POP Flow focus mode", () => {
+    it("collapses the rail while the module holds the claim and restores it on release", async () => {
+        defaultServer().install();
+        const module = focusModule();
+        render(focusTree(module.loader, `/orgs/${ORG}/flows/draft_1`));
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        expect(rail()).toHaveClass("poph-navrail--collapsed");
+        expect(expandButton()).toBeDisabled();
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("expanded");
+
+        act(() => module.release()?.());
+
+        await waitFor(() => {
+            expect(rail()).not.toHaveClass("poph-navrail--collapsed");
+        });
+        expect(findExpandButton()).toBeNull();
+        expect(screen.getByRole("button", { name: "Collapse panel" })).toBeEnabled();
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("expanded");
+    });
+
+    it("returns an already collapsed rail to the same collapsed state", async () => {
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        defaultServer().install();
+        const module = focusModule();
+        render(focusTree(module.loader, `/orgs/${ORG}/flows/draft_1`));
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        expect(rail()).toHaveClass("poph-navrail--collapsed");
+        expect(expandButton()).toBeDisabled();
+
+        act(() => module.release()?.());
+
+        await waitFor(() => {
+            expect(expandButton()).toBeEnabled();
+        });
+        expect(rail()).toHaveClass("poph-navrail--collapsed");
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("collapsed");
+    });
+
+    it("keeps the rail collapsed until the last claim is released and tolerates a repeated release", async () => {
+        defaultServer().install();
+        const module = focusModule();
+        render(focusTree(module.loader, `/orgs/${ORG}/flows/draft_1`));
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        const first = module.release();
+        let second: (() => void) | null = null;
+        act(() => {
+            second = module.host()?.focusMode?.claim() ?? null;
+        });
+        expect(second).not.toBeNull();
+
+        act(() => {
+            first?.();
+            first?.();
+        });
+        expect(rail()).toHaveClass("poph-navrail--collapsed");
+
+        act(() => second?.());
+        await waitFor(() => {
+            expect(rail()).not.toHaveClass("poph-navrail--collapsed");
+        });
+
+        act(() => second?.());
+        expect(rail()).not.toHaveClass("poph-navrail--collapsed");
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("expanded");
+    });
+
+    it("restores the rail when the module leaves the route without releasing its claim", async () => {
+        const user = userEvent.setup();
+        defaultServer().install();
+        const module = focusModule();
+        render(focusTree(module.loader, `/orgs/${ORG}/flows/draft_1`));
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        expect(rail()).toHaveClass("poph-navrail--collapsed");
+
+        await user.click(screen.getByRole("button", { name: "Leave the editor" }));
+
+        await waitFor(() => {
+            expect(module.unmount).toHaveBeenCalledTimes(1);
+        });
+        await waitFor(() => {
+            expect(screen.getByText("Home route")).toBeInTheDocument();
+        });
+        expect(rail()).not.toHaveClass("poph-navrail--collapsed");
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("expanded");
+    });
+
+    it("leaves the rail untouched when the module never claims focus mode", async () => {
+        defaultServer().install();
+        const module = fakeModule();
+        render(focusTree(module.loader, `/orgs/${ORG}/flows/draft_1`));
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        expect(module.host()?.focusMode?.claim).toEqual(expect.any(Function));
+        expect(rail()).not.toHaveClass("poph-navrail--collapsed");
+        expect(findExpandButton()).toBeNull();
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("expanded");
+    });
+
+    it("leaves the rail untouched when the module is unavailable", async () => {
+        new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", json(CONFIG))
+            .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
+            .respond("POST", "/v1/auth/flow-access", json({ access_token: FLOW_TOKEN, expires_in: 60 }))
+            .respond(
+                "GET",
+                `/v1/pop-flow/orgs/${TENANT}/capabilities`,
+                json(capability(TENANT, "disabled", null)),
+            )
+            .install();
+        const module = focusModule();
+        render(focusTree(module.loader, `/orgs/${ORG}/flows/draft_1`));
+
+        await waitFor(() => {
+            expect(
+                screen.getByText("POP Flow is not available for this organization."),
+            ).toBeInTheDocument();
+        });
+        expect(module.loader).not.toHaveBeenCalled();
+        expect(module.host()).toBeNull();
+        expect(rail()).not.toHaveClass("poph-navrail--collapsed");
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("expanded");
     });
 });
 

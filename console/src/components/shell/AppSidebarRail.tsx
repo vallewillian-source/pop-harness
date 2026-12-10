@@ -26,6 +26,7 @@ import type { TranslationKey } from "../../i18n/catalog";
 import { useSession } from "../../session/Session";
 import { useUiConfig } from "../../ui/UiConfigProvider";
 import { usePopFlow } from "../../extensions/popFlow";
+import { useFocusModeOptional } from "./focusMode";
 import { GlobalSearch } from "./GlobalSearch";
 import { IconBotOutline, IconChevronsUpDown } from "./icons";
 import { SidebarAccount } from "./SidebarAccount";
@@ -417,10 +418,14 @@ export function AppSidebarRail({
     const navigate = useNavigate();
     const ui = useUiConfig();
     const popFlow = usePopFlow();
+    const focusMode = useFocusModeOptional();
     const [rail, setRail] = useState<RailState>(initialRailState);
     const [focusSearch, setFocusSearch] = useState(false);
     const searchHost = useRef<HTMLDivElement>(null);
-    const collapsed = rail === "collapsed";
+    const focused = focusMode?.active === true;
+    const focusedRef = useRef(focused);
+    focusedRef.current = focused;
+    const collapsed = focused || rail === "collapsed";
     const operatorView =
         session?.kind === "human" &&
         (session.role === "operator" || session.role === "service");
@@ -456,6 +461,7 @@ export function AppSidebarRail({
 
     useEffect(() => {
         const onPress = (event: KeyboardEvent) => {
+            if (focusedRef.current) return;
             if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return;
             if (event.key.toLowerCase() !== "d") return;
             event.preventDefault();
@@ -470,6 +476,7 @@ export function AppSidebarRail({
     }, []);
 
     function toggleRail() {
+        if (focused) return;
         setRail((current) => {
             const next: RailState = current === "expanded" ? "collapsed" : "expanded";
             persistRailState(next);
@@ -478,6 +485,7 @@ export function AppSidebarRail({
     }
 
     function openSearch() {
+        if (focused) return;
         if (collapsed) {
             persistRailState("expanded");
             setRail("expanded");
@@ -524,6 +532,7 @@ export function AppSidebarRail({
                 className="poph-navrail__expand"
                 aria-label={translate("navigation.expandPanel")}
                 aria-expanded={false}
+                disabled={focused}
                 onClick={toggleRail}
             >
                 <IconPanelLeft size={16} />
@@ -532,6 +541,7 @@ export function AppSidebarRail({
                 type="button"
                 className="poph-navrail__search-button"
                 aria-label={translate("shell.searchLabel")}
+                disabled={focused}
                 onClick={openSearch}
             >
                 <IconSearch size={16} />

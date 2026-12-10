@@ -13,6 +13,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { SofaButton } from "@sofacoding/sofa-ui";
 import { getToken } from "../api/client";
 import { useAssistantDockOptional } from "../components/shell/assistantDock";
+import { useFocusModeClaim } from "../components/shell/focusMode";
 import { useI18n } from "../i18n";
 import { useSession } from "../session/Session";
 import { loginMode } from "../session/loginMode";
@@ -95,6 +96,10 @@ export type PopFlowBotSlot = {
     claim(): () => void;
 };
 
+export type PopFlowFocusMode = {
+    claim(): () => void;
+};
+
 export type PopFlowHost = {
     readonly orgId: string;
     readonly locale: PopFlowLocale;
@@ -104,6 +109,7 @@ export type PopFlowHost = {
     navigate(to: PopFlowRoute): void;
     readonly request: PopFlowRequestFn;
     readonly botSlot?: PopFlowBotSlot;
+    readonly focusMode?: PopFlowFocusMode;
     requestAccess?(): void;
 };
 
@@ -901,12 +907,14 @@ export function PopFlowScreen() {
     const { locale, translate } = useI18n();
     const { theme } = useTheme();
     const dock = useAssistantDockOptional();
+    const claimFocus = useFocusModeClaim();
     const popFlow = usePopFlow();
     const [loadError, setLoadError] = useState(false);
     const [loadAttempt, setLoadAttempt] = useState(0);
     const [mounted, setMounted] = useState(false);
     const mountElement = useRef<HTMLDivElement>(null);
     const handle = useRef<PopFlowModuleHandle | null>(null);
+    const focusReleases = useRef<Set<() => void>>(new Set());
     const dockRef = useRef(dock);
     dockRef.current = dock;
     const route = useMemo(
@@ -930,6 +938,23 @@ export function PopFlowScreen() {
         }),
         [],
     );
+    const focusMode = useMemo<PopFlowFocusMode>(
+        () => ({
+            claim() {
+                const release = claimFocus();
+                let released = false;
+                const finish = () => {
+                    if (released) return;
+                    released = true;
+                    focusReleases.current.delete(finish);
+                    release();
+                };
+                focusReleases.current.add(finish);
+                return finish;
+            },
+        }),
+        [claimFocus],
+    );
     const hostOrg = popFlow.tenant ?? orgId;
     const host = useMemo<PopFlowHost>(
         () => ({
@@ -947,9 +972,11 @@ export function PopFlowScreen() {
             },
             request: popFlow.request,
             botSlot,
+            focusMode,
         }),
         [
             botSlot,
+            focusMode,
             hostOrg,
             locale,
             navigate,
@@ -993,6 +1020,9 @@ export function PopFlowScreen() {
             active = false;
             handle.current?.unmount();
             handle.current = null;
+            const outstanding = Array.from(focusReleases.current);
+            focusReleases.current.clear();
+            for (const release of outstanding) release();
         };
     }, [loadAttempt, popFlow.entry, popFlow.moduleLoader, popFlow.status]);
 
