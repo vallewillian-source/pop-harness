@@ -31,3 +31,15 @@
 [data-theme="light"] .sofa-state__icon {
     background: var(--pop-surface-card-tile);
 }
+
+[data-theme="light"] :where(.sofa-icon-button, .sofa-button--subtle, .sofa-tag, .sofa-type-chip, .sofa-count-chip, .sofa-filter-chip) {
+    box-shadow: inset 0 0 0 1px var(--pop-line);
+}
+
+[data-theme="light"] :where(.sofa-card, .sofa-modal, .sofa-drawer, .sofa-menu, .sofa-panel, .sofa-popover, .sofa-table, .sofa-toast, .sofa-tooltip, .poph-conv-head, .poph-conv-composer, .poph-conv-item__row, .poph-conv-msg__card, .poph-conv-strip, .poph-assistant__resources, .poph-assistant__composer, .poph-inbox-filter__panel, .poph-co-panel, .poph-tst__chat, .poph-cos-table-wrap, .poph-al-table, .poph-internal-participants__item) :where(.sofa-icon-button, .sofa-button--subtle, .sofa-tag, .sofa-type-chip, .sofa-count-chip, .sofa-filter-chip) {
+    box-shadow: none;
+}
+
+[data-theme="light"] .poph-navrail__count {
+    box-shadow: none;
+}

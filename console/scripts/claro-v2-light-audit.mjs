@@ -15,13 +15,13 @@ import {
     stabilize,
 } from "./claro-v2-fixtures.mjs";
 
-const THRESHOLD = { hex: "#dde2e7", luminance: 0.7553, lstar: 89.6 };
+const THRESHOLD = { hex: "#ced5dc", luminance: 0.6588, lstar: 84.9 };
 
 const PALETTE = {
     panel: "#ced5dc",
     card: "#c2cad2",
     tile: "#ced5dc",
-    control: "#dde2e7",
+    control: "#ced5dc",
     hover: "#bbc3cc",
     line: "#a9b3be",
 };
@@ -62,6 +62,22 @@ const ALLOWLIST = [
     {
         colors: ["#d9e3f7"],
         reason: "Status information surface (pop/info-soft): the informational banner tint; the light role contract defines no information surface value.",
+    },
+    {
+        colors: ["#f2d9a6"],
+        reason: "Status attention surface (poph/hero-warning-seal, poph/hero-warning-chip, poph/step-seal-pending, pop/accent-soft): the queued and attention tint; it carries the waiting state and is not a neutral control fill.",
+    },
+    {
+        colors: ["#bfe0cc"],
+        reason: "Status success surface (poph/hero-success-seal, poph/hero-success-chip, poph/step-seal-success): the live and done tint; it carries the success state and is not a neutral control fill.",
+    },
+    {
+        colors: ["#c6e4d2"],
+        reason: "Status success action (poph/hero-success-button): the secondary action button inside the success hero; the fill carries the success state.",
+    },
+    {
+        colors: ["#eedcbb"],
+        reason: "Status warning surface (pop/warn-soft): the warning banner and queue owner tint; it carries meaning and the light role contract defines no warning surface value.",
     },
 ];
 
@@ -120,7 +136,7 @@ function isTooLight(color) {
 }
 
 function auditPage() {
-    const THRESHOLD_LUMINANCE = 0.7553;
+    const THRESHOLD_LUMINANCE = 0.6588;
     const results = [];
     const effects = new Map();
     let elements = 0;

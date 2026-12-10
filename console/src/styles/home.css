@@ -1657,3 +1657,7 @@ a.poph-hm-metric--attention:hover {
         border-top: 0;
     }
 }
+
+[data-theme="light"] .poph-hm-assistant-slot__action {
+    box-shadow: inset 0 0 0 1px var(--pop-line);
+}

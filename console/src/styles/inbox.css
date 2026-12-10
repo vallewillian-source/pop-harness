@@ -1001,3 +1001,7 @@
         --poph-content-width: 1440px;
     }
 }
+
+[data-theme="light"] .poph-conv-item__badge--group {
+    box-shadow: inset 0 0 0 1px var(--pop-line);
+}

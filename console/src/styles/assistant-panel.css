@@ -898,3 +898,7 @@
     display: flex;
     gap: 6px;
 }
+
+[data-theme="light"] .poph-assistant__chip:not(:hover) {
+    border-color: var(--pop-line);
+}
