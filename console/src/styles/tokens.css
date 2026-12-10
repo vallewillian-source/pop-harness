@@ -96,7 +96,7 @@
     --poph-bg: #ced5dc;
     --poph-topbar-bg: #ced5dc;
     --poph-rail-bg: #ced5dc;
-    --poph-surface: #eceff2;
+    --poph-surface: #ced5dc;
     --poph-surface-raised: #c6cdd5;
     --poph-surface-hover: #bbc3cc;
     --poph-rail-hover: #d1d7dd;
@@ -144,8 +144,8 @@
     --pop-surface-panel-chip: #dde2e7;
     --pop-text-muted-card: #434a52;
     --pop-success-text-card: #0d5430;
-    --pop-surface: #dde2e7;
-    --pop-surface-raised: #eceff2;
+    --pop-surface: #ced5dc;
+    --pop-surface-raised: #c2cad2;
     --pop-surface-glass: #c6cdd5;
     --pop-surface-hover: #bbc3cc;
     --pop-shell: #dde2e7;

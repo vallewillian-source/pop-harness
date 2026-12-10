@@ -183,7 +183,7 @@
     padding: var(--pop-spacing-md, 8px) var(--pop-spacing-lg, 12px);
     border: 1px solid var(--pop-line);
     border-radius: var(--pop-radius-sm, 6px);
-    background: var(--pop-surface);
+    background: var(--pop-surface-card-control, var(--pop-surface));
 }
 
 .poph-matrix__department-chosen strong {

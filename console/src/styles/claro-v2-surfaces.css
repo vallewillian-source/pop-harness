@@ -1,0 +1,33 @@
+[data-theme="light"] :where(.sofa-icon-button, .sofa-button--subtle) {
+    background: var(--pop-surface-card-control);
+}
+
+[data-theme="light"] :where(.sofa-card, .sofa-modal) .sofa-icon-button,
+[data-theme="light"] :where(.sofa-card, .sofa-modal) .sofa-button--subtle {
+    background: var(--pop-surface-card-control);
+}
+
+[data-theme="light"] :where(.sofa-tag, .sofa-type-chip, .sofa-count-chip) {
+    background: var(--pop-surface-card-control);
+}
+
+[data-theme="light"] :where(.sofa-filter-chip):not(.sofa-filter-toggle) {
+    background: var(--pop-surface-card-control);
+}
+
+[data-theme="light"] .sofa-drawer,
+[data-theme="light"] .sofa-drawer__header {
+    background: var(--pop-surface-card);
+}
+
+[data-theme="light"] .sofa-avatar {
+    background: var(--pop-surface-card-control);
+}
+
+[data-theme="light"] .sofa-avatar__status {
+    border-color: var(--pop-surface-card-control);
+}
+
+[data-theme="light"] .sofa-state__icon {
+    background: var(--pop-surface-card-tile);
+}

@@ -35,7 +35,7 @@
     padding: 0 56px 0 30px;
     border: 1px solid var(--pop-line-strong);
     border-radius: var(--pop-radius-md, 6px);
-    background: var(--pop-surface);
+    background: var(--pop-surface-card-control, var(--pop-surface));
     color: var(--pop-text-primary);
     font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
     font-size: 12px;

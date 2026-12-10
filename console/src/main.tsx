@@ -7,6 +7,7 @@ import "./styles/tokens.css";
 import "./main.css";
 import "./styles/relayout.css";
 import { App } from "./App";
+import "./styles/claro-v2-surfaces.css";
 import { registerServiceWorker } from "./api/push";
 import { I18nProvider, useLocale } from "./i18n";
 import { SessionProvider, useSession } from "./session/Session";

@@ -619,7 +619,7 @@
     align-items: flex-start;
     padding: 12px;
     border-radius: var(--poph-radius-card);
-    background: var(--poph-surface);
+    background: var(--pop-surface-card-tile, var(--poph-surface));
 }
 
 .poph-tst__why-error-title {

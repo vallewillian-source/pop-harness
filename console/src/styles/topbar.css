@@ -169,7 +169,7 @@
 }
 
 .poph-lang__btn[aria-pressed="true"] {
-    background: var(--pop-surface-raised);
+    background: var(--pop-surface-card-control, var(--pop-surface-raised));
     color: var(--poph-accent-ink);
 }
 

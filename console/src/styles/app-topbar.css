@@ -152,7 +152,7 @@
     padding: 4px;
     border: 1px solid var(--poph-line);
     border-radius: 6px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
     box-shadow: var(--pop-shadow-floating);
 }
 
@@ -220,7 +220,7 @@
     padding: 8px;
     border: 1px solid var(--poph-line);
     border-radius: 6px;
-    background: var(--poph-surface);
+    background: var(--pop-surface-card, var(--poph-surface));
     color: var(--poph-text-secondary);
     font-size: 11.5px;
     line-height: 1.4;
