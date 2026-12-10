@@ -1925,6 +1925,10 @@ async fn all_openapi_writes_require_audit_coverage() {
         ),
         (
             "post".to_owned(),
+            "/admin/v1/orgs/{org_id}/flows/authoring/lower".to_owned(),
+        ),
+        (
+            "post".to_owned(),
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/read".to_owned(),
         ),
         (
@@ -3811,6 +3815,7 @@ async fn org_isolation_covers_all_published_operations() {
         ("post", "/admin/v1/orgs/{org_id}/flows/validate"),
         ("post", "/admin/v1/orgs/{org_id}/flows/format"),
         ("post", "/admin/v1/orgs/{org_id}/flows/authoring/project"),
+        ("post", "/admin/v1/orgs/{org_id}/flows/authoring/lower"),
         ("get", "/admin/v1/orgs/{org_id}/flows"),
         ("post", "/admin/v1/orgs/{org_id}/flows"),
         ("get", "/admin/v1/orgs/{org_id}/flows/{flow_id}"),
@@ -4999,7 +5004,8 @@ async fn api_docs_cover_all_published_routes() {
 
         let so_calcula = line.route.ends_with("/flows/validate")
             || line.route.ends_with("/flows/format")
-            || line.route.ends_with("/flows/authoring/project");
+            || line.route.ends_with("/flows/authoring/project")
+            || line.route.ends_with("/flows/authoring/lower");
         let audit_exempt = ROUTES_WITHOUT_ORG_AUDIT
             .iter()
             .any(|(method, route)| *method == line.method && *route == line.route);

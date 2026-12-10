@@ -583,6 +583,71 @@ fn fits(text: &str, column: usize) -> bool {
     column + text.chars().count() <= WIDTH
 }
 
+pub(crate) fn emit_flow(ir: &Ir) -> String {
+    body(&flow_value(ir))
+}
+
+pub(crate) fn emit_trigger(trigger: &Trigger) -> String {
+    body(&trigger_value(trigger))
+}
+
+pub(crate) fn emit_step(step: &Step) -> String {
+    body(&stage_value(step))
+}
+
+pub(crate) fn emit_field(field: &Field) -> String {
+    body(&field_value(field))
+}
+
+pub(crate) fn emit_action(action: &Action) -> String {
+    body(&action_value(action))
+}
+
+pub(crate) fn emit_decision(decision: &Decision) -> String {
+    body(&decision_value(decision))
+}
+
+pub(crate) fn emit_effect(effect: &Effect) -> String {
+    body(&effect_value(effect))
+}
+
+pub(crate) fn emit_rule(rule: &Rule) -> String {
+    body(&rule_value(rule))
+}
+
+pub(crate) fn emit_destination(destination: &Destination) -> String {
+    body(&destination_value(destination))
+}
+
+pub(crate) fn emit_end(end: &crate::ir::End) -> String {
+    body(&end_value(&end.id, end.result.as_deref(), end.ends_service))
+}
+
+pub(crate) fn emit_text(text: &str) -> String {
+    quoted_text(text)
+}
+
+pub(crate) fn emit_text_list(items: &[String]) -> String {
+    value_in_one_line(&text_list(items))
+}
+
+pub(crate) fn emit_actor_list(actors: &[ActionActor]) -> String {
+    value_in_one_line(&list(
+        actors
+            .iter()
+            .map(|actor| literal(actor.as_text()))
+            .collect(),
+    ))
+}
+
+pub(crate) fn emit_field_kind(kind: poph_types::FieldKind) -> String {
+    quoted_text(kind.as_text())
+}
+
+pub(crate) fn emit_bool(value: bool) -> String {
+    value_in_one_line(&boolean(value))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

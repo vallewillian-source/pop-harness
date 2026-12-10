@@ -101,6 +101,10 @@ pub fn router(state: ServerState) -> Router {
             axum::routing::post(flow_authoring::project),
         )
         .route(
+            "/admin/v1/orgs/{org_id}/flows/authoring/lower",
+            axum::routing::post(flow_authoring::lower),
+        )
+        .route(
             "/admin/v1/orgs/{org_id}/flows/format",
             axum::routing::post(flows::format),
         )
@@ -593,6 +597,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         flows::delete, flows::publish, flows::list_revisions, flows::show_revision,
         flows::diff, flows::preview, flows::format,
         flow_authoring::project,
+        flow_authoring::lower,
         cases::list, cases::show, cases::events, cases::start_flow, cases::apply_action,
         cases::abandon, cases::close,
         push::key, push::subscribe, push::unsubscribe,
@@ -689,8 +694,15 @@ pub fn document() -> utoipa::openapi::OpenApi {
         flow_authoring::ProjectionData,
         flow_authoring::ProjectionJson,
         flow_authoring::AnchorJson,
+        flow_authoring::SpanJson,
         flow_authoring::DiagnosticJson,
         flow_authoring::StopJson,
+        flow_authoring::LoweringData,
+        flow_authoring::LoweringJson,
+        flow_authoring::LowerEditJson,
+        flow_authoring::LowerOpJson,
+        flow_authoring::LowerIssueJson,
+        flow_authoring::LowerSemanticJson,
         usage::TokenUsageJson, usage::AgentUsageJson, usage::DayUsageJson,
     )),
     tags(

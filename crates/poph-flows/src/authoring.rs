@@ -5,6 +5,16 @@ use crate::compiler::{Limits, compile_with_anchors};
 use crate::diagnostics::Diagnostic;
 use crate::ir::Ir;
 
+pub mod lower;
+pub mod serialize;
+pub mod spans;
+
+pub use lower::{
+    EditOp, LOWERING_VERSION, LowerEdit, LowerIssue, LowerRequest, LowerStatus, Lowered,
+    SemanticEquality, lower,
+};
+pub use spans::{SourceSpan, SpanKind};
+
 pub const PROJECTION_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -84,6 +94,7 @@ pub struct Projection {
     pub source: String,
     pub ir: Option<Ir>,
     pub anchors: Vec<Anchor>,
+    pub spans: Vec<SourceSpan>,
     pub diagnostics: Vec<Diagnostic>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop: Option<ProjectionStop>,
@@ -127,8 +138,13 @@ pub fn project(source: &str, limits: &Limits) -> Projection {
     let (compiled, mut anchors) = compile_with_anchors(source, limits);
     anchors.sort_by_key(|anchor| (anchor.start, anchor.end));
     let stopped = source.len() > limits.max_source_bytes;
+    let index = if stopped { None } else { spans::index(source) };
+    let source_spans = index
+        .as_ref()
+        .map(|index| index.spans(source))
+        .unwrap_or_default();
     let mut diagnostics = compiled.diagnostics;
-    attach_editor_paths(source, &anchors, &mut diagnostics);
+    attach_editor_paths(source, index.as_ref(), &anchors, &mut diagnostics);
     let status = if stopped {
         ProjectionStatus::Stopped
     } else if compiled.ir.is_some() && !diagnostics.iter().any(Diagnostic::is_error) {
@@ -153,16 +169,22 @@ pub fn project(source: &str, limits: &Limits) -> Projection {
         source: source.to_owned(),
         ir: compiled.ir,
         anchors,
+        spans: source_spans,
         diagnostics,
         stop,
     }
 }
 
-fn attach_editor_paths(source: &str, anchors: &[Anchor], diagnostics: &mut [Diagnostic]) {
-    if anchors.is_empty() {
+fn attach_editor_paths(
+    source: &str,
+    index: Option<&spans::SpanIndex>,
+    anchors: &[Anchor],
+    diagnostics: &mut [Diagnostic],
+) {
+    if anchors.is_empty() && index.is_none() {
         return;
     }
-    let starts = line_starts(source);
+    let starts = spans::line_starts(source);
     for diagnostic in diagnostics {
         if diagnostic.path.is_some() {
             continue;
@@ -170,43 +192,19 @@ fn attach_editor_paths(source: &str, anchors: &[Anchor], diagnostics: &mut [Diag
         let (Some(line), Some(column)) = (diagnostic.line, diagnostic.column) else {
             continue;
         };
-        let Some(offset) = offset_of(&starts, source, line, column) else {
+        let Some(offset) = spans::offset_of(&starts, source, line, column) else {
             continue;
         };
+        if let Some(index) = index
+            && let Some(node) = index.innermost(offset as u32)
+        {
+            diagnostic.path = Some(node.path.clone());
+            continue;
+        }
         if let Some(anchor) = innermost(anchors, offset) {
             diagnostic.path = Some(anchor.path.clone());
         }
     }
-}
-
-fn line_starts(source: &str) -> Vec<usize> {
-    let mut starts = vec![0];
-    for (index, byte) in source.bytes().enumerate() {
-        if byte == b'\n' {
-            starts.push(index + 1);
-        }
-    }
-    starts
-}
-
-fn offset_of(starts: &[usize], source: &str, line: u32, column: u32) -> Option<usize> {
-    let index = (line as usize).checked_sub(1)?;
-    let start = *starts.get(index)?;
-    let end = starts.get(index + 1).copied().unwrap_or(source.len());
-    let text = source.get(start..end)?;
-    if column <= 1 {
-        return Some(start);
-    }
-    let mut offset = start;
-    let mut current = 1u32;
-    for character in text.chars() {
-        if current == column {
-            return Some(offset);
-        }
-        offset += character.len_utf8();
-        current += 1;
-    }
-    (current == column).then_some(offset)
 }
 
 fn innermost(anchors: &[Anchor], offset: usize) -> Option<&Anchor> {
