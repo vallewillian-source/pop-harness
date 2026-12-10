@@ -28,6 +28,7 @@ import { useUiConfig } from "../../ui/UiConfigProvider";
 import { AffordanceProvider, AffordanceRegistry, PauseController } from "../../assistant";
 import { AssistantPanel, routeIdForPath, scopeForPath } from "../assistant/AssistantPanel";
 import { AssistantDockContext, type AssistantDock } from "./assistantDock";
+import { FocusModeProvider } from "./focusMode";
 import { PopFlowProvider } from "../../extensions/popFlow";
 import "../../styles/app-shell.css";
 import "../../styles/app-topbar.css";
@@ -418,14 +419,16 @@ export function Shell({ children }: { children: ReactNode }) {
         pathname === "/orgs" || pathname === "/orgs/" || pathname === "/empresas";
 
     return (
-        <ConsoleModeProvider>
-            {globalRoute ? (
-                <GlobalShell>{children}</GlobalShell>
-            ) : orgId === "" ? (
-                <LegacyShell>{children}</LegacyShell>
-            ) : (
-                <AppShell orgId={orgId}>{children}</AppShell>
-            )}
-        </ConsoleModeProvider>
+        <FocusModeProvider>
+            <ConsoleModeProvider>
+                {globalRoute ? (
+                    <GlobalShell>{children}</GlobalShell>
+                ) : orgId === "" ? (
+                    <LegacyShell>{children}</LegacyShell>
+                ) : (
+                    <AppShell orgId={orgId}>{children}</AppShell>
+                )}
+            </ConsoleModeProvider>
+        </FocusModeProvider>
     );
 }
