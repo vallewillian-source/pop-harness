@@ -29,6 +29,11 @@ vi.mock("../../session/Session", () => ({
 }));
 
 const NOW = Date.now();
+const TODAY_START = (() => {
+    const day = new Date(NOW);
+    day.setHours(0, 0, 0, 0);
+    return day.getTime();
+})();
 const ORG = "org_1";
 
 const DEPARTMENTS = {
@@ -106,8 +111,8 @@ const CLOSED_TODAY = conversation({
     client_name: "Marcos Closed",
     status: "closed",
     closed_by_name: "Marina Souza",
-    last_message_at: NOW - 30 * 60_000,
-    last_message: { text: "Thanks", at: NOW - 30 * 60_000, origin: "client", author_name: null },
+    last_message_at: TODAY_START,
+    last_message: { text: "Thanks", at: TODAY_START, origin: "client", author_name: null },
 });
 
 const CLOSED_YESTERDAY = conversation({

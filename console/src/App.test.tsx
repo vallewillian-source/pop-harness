@@ -233,6 +233,13 @@ const DIRECTORY_SNAPSHOT = {
     invitations: [],
 };
 
+const TEAM_SNAPSHOT = {
+    people: [
+        { id: "usr_admin", name: "Alice Admin" },
+        { id: "usr_bob", name: "Bob Lima" },
+    ],
+};
+
 const DEPARTMENT_PAGE = {
     items: [
         {
@@ -262,6 +269,10 @@ function serveDirectoryApp(
         .respond("GET", "/v1/directory/members", {
             status: 200,
             body: DIRECTORY_SNAPSHOT,
+        })
+        .respond("GET", "/v1/directory/team", {
+            status: 200,
+            body: TEAM_SNAPSHOT,
         })
         .respond("GET", "/admin/v1/orgs/org_1/departments/dep_1/invites", {
             status: 200,
