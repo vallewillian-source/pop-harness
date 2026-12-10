@@ -542,6 +542,7 @@ Columns:
 | Flows (script) | POST | `/admin/v1/orgs/{org_id}/flows/format` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Flows (authoring) | POST | `/admin/v1/orgs/{org_id}/flows/authoring/project` | exception: only the POP Flow editor calls it (PF-01) | n/a | n/a | yes |
 | Flows (authoring) | POST | `/admin/v1/orgs/{org_id}/flows/authoring/lower` | exception: only the POP Flow editor calls it (PF-05) | n/a | n/a | yes |
+| Flows (authoring) | POST | `/admin/v1/orgs/{org_id}/flows/authoring/simulate` | exception: only the POP Flow editor calls it (PF-13) | n/a | n/a | yes |
 | Flows | GET | `/admin/v1/orgs/{org_id}/flows` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Flows | POST | `/admin/v1/orgs/{org_id}/flows` | exception: CLI comes in FX-31 | n/a | yes | yes |
 | Flows | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}` | exception: CLI comes in FX-31 | n/a | n/a | yes |
@@ -552,6 +553,8 @@ Columns:
 | Flow revisions | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions/{number}` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Flow revisions | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}/diff` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Flow revisions | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}/preview` | exception: CLI comes in FX-31 | n/a | n/a | yes |
+| Flow runs | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}/runs` | exception: authored API only; no CLI equivalent | n/a | n/a | yes |
+| Flow runs | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}/runs/{run_id}` | exception: authored API only; no CLI equivalent | n/a | n/a | yes |
 | Flow publications | POST | `/admin/v1/orgs/{org_id}/flow-publications` | exception: authored API only; the CLI publishes through `poph flow publish` | yes | yes | yes |
 | Flow publications | GET | `/admin/v1/orgs/{org_id}/flow-publications/{operation_id}` | exception: authored API only; the CLI reads revisions through `poph flow show` | n/a | n/a | yes |
 | Flow publications | PATCH | `/admin/v1/orgs/{org_id}/flow-publications/status/{flow_id}` | exception: authored API only; the CLI changes the status through `poph flow` | yes | yes | yes |
@@ -1640,6 +1643,7 @@ agent"). The CLI has no commands for this yet: they enter in FX-31.
 | `POST …/flows/format` | Returns the script in canonical form (`{"source"}`). Script that does not compile: `422 invalid_flow` |
 | `POST …/flows/authoring/project` | Projects the script (`{"source"}`) without writing anything. Returns `version` (projection contract), `status` (`valid`, `invalid` or `stopped`), `digest` (SHA-256 of the exact source), `source`, the typed `ir` (`null` when invalid), the `anchors` (`path`, `kind`, `id` and byte/line/column span of each declaration), the `spans` (`path`, `kind` and byte/line/column span of every authorable node) and the `diagnostics` (code, severity, message, line, column and editor path). A script over the source limit answers `200` with `status: stopped` and the `stop` block, keeping the source and the digest |
 | `POST …/flows/authoring/lower` | Applies visual edits without writing anything. Takes a kept `source` with its `digest` and ordered `edits` (`set`, `insert`, `remove`, `move`, `rename`), or a fresh typed `document` with `schema_version` 1. Returns `status` (`valid`, `invalid`, `rejected` or `stopped`), the candidate `source` and `digest`, the typed `ir` when valid, `spans`, `anchors`, `diagnostics`, structured `issues` and the `semantic_equality` proof. A stale digest is `409 base_digest_mismatch`; unknown schemas and documents that are not the IR are `400`. A rejected edit returns the unchanged base source |
+| `POST …/flows/authoring/simulate` | Runs a bounded typed conversation against a draft without writing anything. Body: `source`, `digest` (mismatch is `409`), up to 50 typed `actions` and an optional `stop` block. Returns the typed `timeline`, `visited` ids, `missing` fields, `candidates`, synthesized `output`, effect intents and the final `state`; the context is always synthetic. It writes no Case, execution, effect or delivery record |
 | `GET …/flows` | List of the org, `?status=active\|inactive`, `?limit`, `?cursor` (`items`, `next_cursor`) |
 | `POST …/flows` | Creates the flow from the script, `{"source", "publish"}`. `publish` default `false` (draft only); with `true`, publishes revision 1 in the same call. `201` with `draft_source` and `revision` (`null` without publishing) |
 | `GET …/flows/{flow_id}` | Detail: flow, `draft_source` and `revision` (summary of the revision in force today; `null` if it never published) |
@@ -1650,6 +1654,8 @@ agent"). The CLI has no commands for this yet: they enter in FX-31.
 | `GET …/flows/{flow_id}/revisions/{number}` | One revision, with the published text, the IR, the hash and the resolutions |
 | `GET …/flows/{flow_id}/diff?of=&to=` | Sentences of what changed between two revisions and, for each one, `active_runs` (how many services are in it now) |
 | `GET …/flows/{flow_id}/preview?step=` | The prompt block the agent would see in that step (default: the start step), with the revision used |
+| `GET …/flows/{flow_id}/runs` | Recent executions of one flow, newest first and bounded to 50 per page. `?status=active\|completed\|abandoned\|failed`, `?revision=` (revision id or number), `?limit`, `?cursor` (`items`, `next_cursor`). Only rows whose `(organization, flow, revision)` link resolves are returned, and that exact revision supplies the number and the graph used to validate `current_node`. A cursor from another flow or tenant answers `400`; a revision of another flow answers `404` |
+| `GET …/flows/{flow_id}/runs/{run_id}` | One run with its Case, flow, exact immutable revision (id, number and source hash), state and timestamps, the visited step/action/decision ids, and bounded pages of the redacted timeline and of the typed effect outcomes (`?limit`, `?event_cursor`, `?effect_cursor`; `events` and `effects` each carry `items` and `next_cursor`). Every graph id and effect key/kind is checked against the immutable revision; `current_node` and effect keys without a declaration are omitted, as is every `actor_ref`. It projects only enumerated safe fields: no field values, freeform result or reason, effect payload or recipient, external peer or unverified identifier. Events and effects are read by organization, Case and execution; a run of another flow or organization answers `404` |
 
 Rules:
 
@@ -1664,7 +1670,10 @@ Rules:
   same transaction as the revision.
 
 Proofs: `crates/poph-server/tests/flows_api.rs` (validate, format, create, isolation, publish with the refusals,
-revision 2 with 1 identical, diff with the count of active services, deletion with `force`, cap).
+revision 2 with 1 identical, diff with the count of active services, deletion with `force`, cap),
+`crates/poph-server/tests/pop_flow_simulation.rs` (bounded simulation, no writes) and
+`crates/poph-server/tests/pop_flow_runs.rs` (stable descending pages, status and revision filters, exact revision,
+redaction, tenant and run/flow mismatch).
 
 ### Authored publication (PF-12)
 

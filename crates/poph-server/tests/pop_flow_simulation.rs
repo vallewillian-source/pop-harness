@@ -796,8 +796,8 @@ async fn isolated_handler_keeps_existing_records_identical_with_all_effects() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn isolated_handler_stays_unmounted_in_the_full_router() {
-    let scenario = Scenario::new("unmounted").await;
+async fn isolated_handler_is_mounted_in_the_full_router() {
+    let scenario = Scenario::new("mounted").await;
     let (base, _shutdown) = serve(poph_server::api::router(scenario.state.clone())).await;
     wait_until_ready(&base).await;
 
@@ -809,7 +809,8 @@ async fn isolated_handler_stays_unmounted_in_the_full_router() {
             Some(scenario.body(json!([]))),
         )
         .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["context"]["synthetic"], true);
 
     let (status, body) = scenario
         .ask(

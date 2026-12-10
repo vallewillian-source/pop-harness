@@ -74,6 +74,14 @@ are `case_opened`, `flow_started`, `step_entered`, `fields_filled`, `action_exec
 steps, the answered fields and the events (`cases_invariant.rs`, `events_leave_in_order_and_paginate_by_seq`). The
 full history of each Case is checked in the end-to-end proof (`flows_e2e.rs`).
 
+**History by flow.** `GET …/flows/{flow_id}/runs` pages the executions of one flow newest first, with optional
+status and revision filters and a cursor bound to that flow; a row whose revision does not belong to the flow is
+not returned. `GET …/flows/{flow_id}/runs/{run_id}` pins the immutable revision the run started with, validates
+every graph id, effect key and effect kind against that revision, and returns bounded event and effect pages with
+their own deterministic cursors (`limit`, `event_cursor`, `effect_cursor`). It returns no field values, freeform
+result or reason, effect payload or recipient, external peer or unverified identifier (`actor_ref` is omitted),
+and a run of another flow or organization answers `404` (`pop_flow_runs.rs`).
+
 **Who closed it.** The column `closed_by` accepts `customer`, `agent`, `attendant`, `admin`, `flow`, `system`
 and `migration`. Each path above writes its own value; there is no test covering each value separately.
 

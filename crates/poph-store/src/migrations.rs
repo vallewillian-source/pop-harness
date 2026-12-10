@@ -182,6 +182,11 @@ pub const HARNESS_MIGRATIONS: &[Migration] = &[
         name: "0035_pop_flow_publications",
         sql: include_str!("../migrations/harness/0035_pop_flow_publications.sql"),
     },
+    Migration {
+        version: 36,
+        name: "0036_pop_flow_run_index",
+        sql: include_str!("../migrations/harness/0036_pop_flow_run_index.sql"),
+    },
 ];
 
 pub const RAG_MIGRATIONS: &[Migration] = &[];

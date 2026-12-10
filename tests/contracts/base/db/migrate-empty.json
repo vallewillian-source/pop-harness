@@ -136,11 +136,15 @@
       {
         "nome": "0035_pop_flow_publications",
         "versao": 35
+      },
+      {
+        "nome": "0036_pop_flow_run_index",
+        "versao": 36
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 35,
+    "version_after": 36,
     "version_before": 0
   },
   "ja_estava_em_dia": false,
