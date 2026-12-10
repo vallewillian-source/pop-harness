@@ -483,6 +483,7 @@ mod tests {
             scopes: scopes.iter().map(|scope| (*scope).to_owned()).collect(),
             sid: None,
             auth_time: None,
+            issued_at: 0,
             platform: false,
         }
     }

@@ -849,8 +849,11 @@ no signing key in the server is `404`.
 `Last-Event-ID` (header) are cursors, and the stream resumes after the greater of the two. The kinds are
 `message.created`, `conversation.updated`, `assignment.changed` and `read.updated`; the data is
 `{seq, org_id, conversation_id, kind, payload, created_at}`. The feed applies the visibility of the actor, sends a
-keep-alive every 15 seconds and answers `422` for an invalid cursor. It is scoped to the instance: the connection
-drops when the instance that owns it restarts.
+keep-alive every 15 seconds and answers `422` for an invalid cursor. An open stream also ends when the external
+actor that opened it was offboarded: every poll tick reads that actor's cutoff once, and when the token's `iat` is
+older than the stored cutoff the server closes the connection before delivering an event appended after the cut;
+reconnecting answers `401`. It is scoped to the instance: the connection drops when the instance that owns it
+restarts.
 
 ### Members and internal chat
 
