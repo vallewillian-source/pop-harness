@@ -226,7 +226,10 @@ Each frame carries the monotonic `seq` in `id:` and the kind in `event:`; the da
 
 `after` (query) and `Last-Event-ID` (header) are cursors; the stream resumes after the greater of the
 two. The server polls the log every 200 ms and sends a keep-alive comment every 15 seconds. The feed
-is scoped to the organization and to the visibility of the actor, and an invalid cursor is `422`. The
+is scoped to the organization and to the visibility of the actor, and an invalid cursor is `422`. An
+open stream also ends when the external actor that opened it was offboarded: each poll reads that
+actor's cutoff once and, when the token's `iat` is older than the stored cutoff, closes the connection
+before delivering an event appended after the cut; reconnecting answers `401`. The
 cluster has no event bus: the stream belongs to the instance that owns the connection and drops when
 that instance restarts (the cursor lets the client recover what it missed).
 

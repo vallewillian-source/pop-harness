@@ -16,7 +16,7 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
     Agent, Conversation, Direction, NewAgent, NewConversation, NewDepartment, NewMessage, NewOrg,
-    NewPushSubscription, Org, Origin, Role, Store,
+    NewOrgEvent, NewPushSubscription, Org, Origin, Role, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, OrgId};
@@ -518,6 +518,21 @@ impl SseClient {
                 .expect("stream data");
             self.buffer.extend_from_slice(&chunk);
         }
+    }
+
+    async fn ends_within(&mut self, limit: Duration) -> bool {
+        let wait = async {
+            loop {
+                if self.buffer.windows(2).any(|pair| pair == b"\n\n") {
+                    return false;
+                }
+                match self.stream.next().await {
+                    Some(Ok(chunk)) => self.buffer.extend_from_slice(&chunk),
+                    Some(Err(_)) | None => return true,
+                }
+            }
+        };
+        tokio::time::timeout(limit, wait).await.unwrap_or(false)
     }
 }
 
@@ -1301,4 +1316,60 @@ async fn connected_event_stream_receives_the_system_unassignment() {
         assert_eq!(event["payload"]["status"], json!("open"));
         assert_eq!(event["payload"]["assignee_id"], Value::Null);
     }
+}
+
+#[tokio::test]
+async fn an_open_event_stream_ends_when_the_actor_is_offboarded() {
+    let scenario = Scenario::new("open-stream").await;
+    let org = scenario.org.clone();
+    let department = scenario.department(&org, "Support");
+    let agent = scenario.agent(&org, "support");
+    let conversation = scenario.conversation(&org, agent.id, "5511", Some(department));
+    scenario.assign(&org, &conversation, ACTOR);
+    let issued_at = now_seconds() - 10;
+    let token = scenario.actor_token_at(issued_at);
+    let delivered = scenario.latest_event();
+    let mut feed = connect(&scenario.base, &token, org.id, delivered).await;
+
+    let (status, body) = scenario
+        .offboard(
+            &scenario.offboard_token(now_seconds()),
+            "event-open-stream",
+            ACTOR,
+            &rfc3339(issued_at + 5),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let late = scenario
+        .store
+        .org_events()
+        .record(
+            org.id,
+            NewOrgEvent {
+                conversation_id: None,
+                kind: "read.updated",
+                payload: json!({ "marker": "after-the-cut" }).to_string(),
+            },
+        )
+        .expect("records the event after the cutoff");
+    assert!(
+        late.seq > delivered,
+        "the recorded event is newer than the stream cursor"
+    );
+    assert!(
+        feed.ends_within(Duration::from_secs(2)).await,
+        "the server ends the stream without delivering the event after the cutoff"
+    );
+
+    let reopened = Client::new()
+        .get(format!(
+            "{}/admin/v1/orgs/{}/events?after={}",
+            scenario.base, org.id, late.seq
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("reconnect");
+    assert_eq!(reopened.status(), StatusCode::UNAUTHORIZED);
 }

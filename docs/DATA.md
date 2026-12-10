@@ -1137,6 +1137,9 @@ conversation `closed` with the Case closed in the same transaction.
 - **The cutoff is checked where the identity is verified.** Every protected route, including the SSE endpoints,
   refuses a token whose `iat` is older than the actor cutoff; a token at or after the cutoff clears `inactive_at`
   on its first use, which is how a new external session allows the actor to be invited, listed and assigned again.
+  An SSE stream already open is closed by the server on the next poll tick: `org_events` reads the cutoff of the
+  connection's actor once per tick and ends the stream when the token's `iat` is behind the stored value, before
+  delivering an event appended after the cut; the reconnect is refused with `401` by the same rule.
 - **The writes of a removed actor wait for the new session.** Invite creation, department composition and
   assignment check `inactive_at` inside the same write transaction, next to the change, so the single writer
   serializes them with the offboarding itself.

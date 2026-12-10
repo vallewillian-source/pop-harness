@@ -27,6 +27,7 @@ pub enum Identity {
         scopes: Vec<String>,
         sid: Option<String>,
         auth_time: Option<i64>,
+        issued_at: i64,
         platform: bool,
     },
 }
@@ -101,6 +102,13 @@ impl Identity {
     pub fn auth_time(&self) -> Option<i64> {
         match self {
             Self::External { auth_time, .. } => *auth_time,
+            Self::Token { .. } => None,
+        }
+    }
+
+    pub fn issued_at(&self) -> Option<i64> {
+        match self {
+            Self::External { issued_at, .. } => Some(*issued_at),
             Self::Token { .. } => None,
         }
     }
@@ -270,6 +278,7 @@ async fn authenticate_external(value: &str, state: &ServerState) -> Result<Ident
         scopes: claims.scope,
         sid: claims.sid,
         auth_time: claims.auth_time,
+        issued_at: claims.iat,
         platform,
     })
 }

@@ -4,6 +4,8 @@
 #![doc = ""]
 #![doc = "`after` (query) and `Last-Event-ID` (header) are cursors: the stream resumes after the greater of the two, so a reconnection delivers what was missed without repeating a delivered event. The stream polls the append-only log while it is open, sends a keep-alive comment every 15 seconds and ends when the client disconnects."]
 #![doc = ""]
+#![doc = "The feed also ends when the actor that opened it was offboarded: every poll tick reads the actor's cutoff from `actor_offboarding_state` once (never once per event) and closes the stream when the identity's `iat` is older than the stored cutoff, before any event appended after the cut is delivered. A reconnect with the same token answers `401` because the authentication applies the same rule."]
+#![doc = ""]
 #![doc = "The feed is scoped to the organization in the path and to the visibility of the authenticated actor: an org token and an identity at the `admin` level see every event of the org; any other actor sees events of conversations assigned to it, of conversations in a department it belongs to and of internal conversations it participates in. Events without a conversation are visible to the whole organization. An identity from another organization receives `403` before the stream opens."]
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -90,6 +92,39 @@ fn viewer(state: &ServerState, identity: &Identity) -> Option<String> {
     }
 }
 
+#[derive(Debug, Clone)]
+struct Offboarding {
+    org: OrgId,
+    actor_id: String,
+    issued_at: i64,
+}
+
+fn offboarding_of(identity: &Identity, org: OrgId) -> Option<Offboarding> {
+    identity.issued_at().map(|issued_at| Offboarding {
+        org,
+        actor_id: identity.actor_id(),
+        issued_at,
+    })
+}
+
+fn revoked(state: &ServerState, offboarding: Option<&Offboarding>) -> bool {
+    let Some(offboarding) = offboarding else {
+        return false;
+    };
+    match state
+        .store
+        .actor_offboarding()
+        .cutoff_at(offboarding.org, &offboarding.actor_id)
+    {
+        Ok(Some(cutoff_at)) => offboarding.issued_at < cutoff_at,
+        Ok(None) => false,
+        Err(error) => {
+            tracing::error!(%error, "failed to read the actor offboarding cutoff");
+            true
+        }
+    }
+}
+
 #[utoipa::path(operation_id = "org_events", get, path="/admin/v1/orgs/{org_id}/events", tag="conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("after"=Option<i64>, Query), ("Last-Event-ID"=Option<String>, Header)), responses((status=200, description="Organization events over SSE", body=String, content_type="text/event-stream"), (status=403, description="Identity from another organization", body=crate::ErrorResponse), (status=422, description="Invalid cursor", body=crate::ErrorResponse)))]
 pub async fn events(
     State(state): State<ServerState>,
@@ -111,6 +146,7 @@ pub async fn events(
         .transpose()?;
     let after = after.max(cursor(last_event_id, "Last-Event-ID")?);
     let viewer = viewer(&state, &identity);
+    let offboarding = offboarding_of(&identity, org);
     let initial = state.store.org_events().list_visible_since(
         org,
         viewer.as_deref(),
@@ -118,13 +154,20 @@ pub async fn events(
         LIMIT_PAGE,
     )?;
     let stream = stream::unfold(
-        (state, org, viewer, VecDeque::from(initial), after),
-        move |(state, org, viewer, mut buffer, mut after)| async move {
+        (
+            state,
+            org,
+            viewer,
+            offboarding,
+            VecDeque::from(initial),
+            after,
+        ),
+        move |(state, org, viewer, offboarding, mut buffer, mut after)| async move {
             loop {
                 if let Some(item) = buffer.pop_front() {
                     after = item.seq;
                     let event = encode(item);
-                    return Some((event, (state, org, viewer, buffer, after)));
+                    return Some((event, (state, org, viewer, offboarding, buffer, after)));
                 }
                 tokio::time::sleep(POLL_INTERVAL).await;
                 let page = match state.store.org_events().list_visible_since(
@@ -139,6 +182,9 @@ pub async fn events(
                         return None;
                     }
                 };
+                if revoked(&state, offboarding.as_ref()) {
+                    return None;
+                }
                 if !page.is_empty() {
                     buffer.extend(page);
                 }
