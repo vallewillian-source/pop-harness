@@ -9,9 +9,10 @@ use poph_flows::authoring::{
     project as project_source,
 };
 use poph_flows::compiler::Limits;
-use poph_types::OrgId;
+use poph_flows::simulation as flow_simulation;
+use poph_types::{ActionActor, OrgId};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use utoipa::ToSchema;
 
 use super::orgs::OrgPath;
@@ -513,6 +514,589 @@ pub async fn lower(
         }
     }
     Ok(Json(LoweringJson::from(lowered)))
+}
+
+#[doc = " One typed action of a simulated conversation: the step action, who performs it and the fields recorded."]
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SimulationActionData {
+    #[doc = " Action id of the current step."]
+    pub action: String,
+    #[doc = " `agent` (default) or `attendant`."]
+    #[serde(default)]
+    pub actor: Option<String>,
+    #[doc = " Field values recorded by the action, by field id of the current step."]
+    #[serde(default)]
+    pub fields: Option<Value>,
+}
+
+#[doc = " Explicit stop block: the trace stops there instead of running every action."]
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SimulationStopData {
+    #[doc = " Step, decision or end id where the partial trace stops."]
+    pub node: String,
+}
+
+#[doc = " Body of `POST /flows/authoring/simulate`: the draft source plus its digest and the bounded typed conversation."]
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = FlowSimulationData)]
+pub struct SimulationData {
+    #[doc = " Flow script text kept byte for byte."]
+    pub source: String,
+    #[doc = " SHA-256 of the exact source; a mismatch returns 409."]
+    pub digest: String,
+    #[doc = " Ordered user transitions, at most 50 per call."]
+    #[serde(default)]
+    pub actions: Vec<SimulationActionData>,
+    #[doc = " Optional stop block that turns the trace into a partial one."]
+    #[serde(default)]
+    pub stop: Option<SimulationStopData>,
+}
+
+#[doc = " One effect returned as an intent, with the text already interpolated and nothing dispatched."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = FlowSimulationEffectIntent)]
+pub struct EffectIntentJson {
+    #[doc = " Stable key of the effect in the transition."]
+    pub key: String,
+    #[doc = " Step or action node that declared the effect."]
+    pub node: String,
+    #[doc = " Zero-based position of the effect in the declaration."]
+    pub index: usize,
+    #[doc = " `message_to_customer`, `notify_whatsapp`, `forward` or `sync_calendar`."]
+    pub kind: String,
+    #[doc = " Resolved typed effect; its `kind` repeats the discriminator."]
+    pub effect: Value,
+}
+
+impl From<flow_simulation::EffectIntent> for EffectIntentJson {
+    fn from(intent: flow_simulation::EffectIntent) -> Self {
+        let kind = intent.kind().to_owned();
+        Self {
+            key: intent.key,
+            node: intent.node,
+            index: intent.index,
+            kind,
+            effect: serde_json::to_value(&intent.effect).unwrap_or(Value::Null),
+        }
+    }
+}
+
+#[doc = " One typed entry of the simulated timeline."]
+#[derive(Debug, Default, Clone, Serialize, ToSchema)]
+#[schema(as = FlowSimulationStep)]
+pub struct SimulationStepJson {
+    #[doc = " `step_entered`, `decision_resolved`, `action_executed`, `fields_filled`, `step_completed`, `effect_created`, `execution_completed` or `execution_failed`."]
+    pub kind: String,
+    #[doc = " Step, decision or end id the entry belongs to."]
+    pub node: String,
+    #[doc = " Action id, when the entry is an executed or completed action."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    #[doc = " `agent` or `attendant` that executed the action."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actor: Option<String>,
+    #[doc = " Destination id the action or decision moved to."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+    #[doc = " Result of the decision."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<bool>,
+    #[doc = " Fields recorded by the action, by field id."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Value>,
+    #[doc = " `true` when the action waited for another actor."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partial: Option<bool>,
+    #[doc = " Actors still awaited in the step."]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<String>,
+    #[doc = " Result text of the reached end."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    #[doc = " Why the execution failed."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[doc = " Whether the end also closes the service."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends_service: Option<bool>,
+    #[doc = " Effect intent of an `effect_created` entry."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<EffectIntentJson>,
+}
+
+impl SimulationStepJson {
+    fn at(kind: &str, node: String) -> Self {
+        Self {
+            kind: kind.to_owned(),
+            node,
+            ..Self::default()
+        }
+    }
+}
+
+impl From<flow_simulation::TimelineEntry> for SimulationStepJson {
+    fn from(entry: flow_simulation::TimelineEntry) -> Self {
+        use flow_simulation::TimelineEntry as Entry;
+        match entry {
+            Entry::StepEntered { step } => Self::at("step_entered", step),
+            Entry::DecisionResolved {
+                decision,
+                result,
+                destination,
+            } => Self {
+                kind: "decision_resolved".to_owned(),
+                node: decision,
+                destination: Some(destination),
+                result: Some(result),
+                ..Self::default()
+            },
+            Entry::ActionExecuted {
+                step,
+                action,
+                actor,
+                destination,
+                partial,
+                waiting,
+            } => Self {
+                kind: "action_executed".to_owned(),
+                node: step,
+                action: Some(action),
+                actor: Some(actor.as_text().to_owned()),
+                destination: Some(destination),
+                partial: Some(partial),
+                waiting: waiting
+                    .iter()
+                    .map(|actor| actor.as_text().to_owned())
+                    .collect(),
+                ..Self::default()
+            },
+            Entry::FieldsFilled { step, fields } => Self {
+                kind: "fields_filled".to_owned(),
+                node: step,
+                fields: Some(Value::Object(fields)),
+                ..Self::default()
+            },
+            Entry::StepCompleted { step, action } => Self {
+                kind: "step_completed".to_owned(),
+                node: step,
+                action: Some(action),
+                ..Self::default()
+            },
+            Entry::EffectCreated { effect } => Self {
+                kind: "effect_created".to_owned(),
+                node: effect.node.clone(),
+                effect: Some(EffectIntentJson::from(effect)),
+                ..Self::default()
+            },
+            Entry::ExecutionCompleted {
+                end,
+                outcome,
+                ends_service,
+            } => Self {
+                kind: "execution_completed".to_owned(),
+                node: end,
+                outcome,
+                ends_service: Some(ends_service),
+                ..Self::default()
+            },
+            Entry::ExecutionFailed { node, reason } => Self {
+                kind: "execution_failed".to_owned(),
+                node,
+                reason: Some(reason),
+                ..Self::default()
+            },
+        }
+    }
+}
+
+#[doc = " One required field that the current step still misses."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = FlowSimulationMissingField)]
+pub struct MissingFieldJson {
+    #[doc = " Step that declares the field."]
+    pub step: String,
+    #[doc = " Field id."]
+    pub field: String,
+    #[doc = " Label the agent uses to ask for it."]
+    pub label: String,
+    #[doc = " `text`, `number`, `data`, `boolean`, `option` or `attachment`."]
+    pub kind: String,
+    #[doc = " Accepted options of an option field."]
+    pub options: Vec<String>,
+    #[doc = " Author help of the field."]
+    pub help: Option<String>,
+}
+
+impl From<flow_simulation::MissingField> for MissingFieldJson {
+    fn from(field: flow_simulation::MissingField) -> Self {
+        Self {
+            step: field.step,
+            field: field.field,
+            label: field.label,
+            kind: field.kind.as_text().to_owned(),
+            options: field.options,
+            help: field.help,
+        }
+    }
+}
+
+#[doc = " One action the current step offers, with its actor and the fields it still misses."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = FlowSimulationCandidate)]
+pub struct CandidateActionJson {
+    #[doc = " Action id."]
+    pub id: String,
+    #[doc = " Readable label."]
+    pub label: String,
+    #[doc = " `agent`, `attendant` or `null` for any actor of the step."]
+    pub actor: Option<String>,
+    #[doc = " Field ids the action requires."]
+    pub requires: Vec<String>,
+    #[doc = " Required fields still empty."]
+    pub missing: Vec<String>,
+}
+
+impl From<flow_simulation::CandidateAction> for CandidateActionJson {
+    fn from(candidate: flow_simulation::CandidateAction) -> Self {
+        Self {
+            id: candidate.id,
+            label: candidate.label,
+            actor: candidate.actor.map(|actor| actor.as_text().to_owned()),
+            requires: candidate.requires,
+            missing: candidate.missing,
+        }
+    }
+}
+
+#[doc = " Final state of the simulated execution, with the synthetic data it holds."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = FlowSimulationState)]
+pub struct SimulationStateJson {
+    #[doc = " `active`, `completed`, `abandoned` or `failed`."]
+    pub status: String,
+    #[doc = " Current step, decision or end id."]
+    pub node: String,
+    #[doc = " `step`, `decision` or `end`."]
+    pub node_kind: String,
+    #[doc = " Actors still awaited in the current step."]
+    pub waiting: Vec<String>,
+    #[doc = " Result text when the execution completed."]
+    pub result: Option<String>,
+    #[doc = " Reason when the execution failed."]
+    pub reason: Option<String>,
+    #[doc = " Data recorded by the simulated actions, by step."]
+    pub data: Value,
+}
+
+impl From<flow_simulation::SimulationState> for SimulationStateJson {
+    fn from(state: flow_simulation::SimulationState) -> Self {
+        Self {
+            status: state.status.as_text().to_owned(),
+            node: state.node,
+            node_kind: state.node_kind,
+            waiting: state
+                .waiting
+                .iter()
+                .map(|actor| actor.as_text().to_owned())
+                .collect(),
+            result: state.result,
+            reason: state.reason,
+            data: Value::Object(state.data),
+        }
+    }
+}
+
+#[doc = " Typed failure of the simulated execution, such as a rule timeout or a decision cycle."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = FlowSimulationFailure)]
+pub struct SimulationFailureJson {
+    #[doc = " Stable code: `rule_timeout`, `rule_limit`, `decision_cycle`, `decision_budget` or `execution_failed`."]
+    pub code: String,
+    #[doc = " Message of the engine that stopped the execution."]
+    pub message: String,
+}
+
+#[doc = " Synthetic context used to interpolate `{case.id}` and `{client.peer}`; no real Case or conversation is read."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = FlowSimulationContext)]
+pub struct SimulationContextJson {
+    #[doc = " Value interpolated for `{case.id}`, always synthetic."]
+    pub case_id: String,
+    #[doc = " Value interpolated for `{client.peer}`, always synthetic."]
+    pub client_peer: String,
+    #[doc = " Always `true`: the trace context is not production data."]
+    pub synthetic: bool,
+}
+
+#[doc = " Outcome of the requested stop block: reached, still pending or outside the path the trace took."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = FlowSimulationStop)]
+pub struct SimulationStopJson {
+    #[doc = " Step, decision or end id the stop block named."]
+    pub node: String,
+    #[doc = " `reached`, `pending` or `outside_path`."]
+    pub status: String,
+    #[doc = " `step`, `decision` or `end` when the block was reached."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[doc = " Decision result when the block stopped on a decision."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<bool>,
+    #[doc = " Decision branch when the block stopped on a decision."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+}
+
+impl From<flow_simulation::SimulationStopResult> for SimulationStopJson {
+    fn from(stop: flow_simulation::SimulationStopResult) -> Self {
+        Self {
+            node: stop.node,
+            status: match stop.status {
+                flow_simulation::SimulationStopStatus::Reached => "reached",
+                flow_simulation::SimulationStopStatus::Pending => "pending",
+                flow_simulation::SimulationStopStatus::OutsidePath => "outside_path",
+            }
+            .to_owned(),
+            kind: stop.kind,
+            result: stop.result,
+            destination: stop.destination,
+        }
+    }
+}
+
+#[doc = " Revision-independent result of one bounded simulation: typed timeline, visited ids, missing data, candidate actions, synthesized output and effect intents."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = FlowSimulation)]
+pub struct SimulationJson {
+    #[doc = " Simulation contract version."]
+    pub version: u32,
+    #[doc = " SHA-256 of the exact source the trace ran against."]
+    pub digest: String,
+    #[doc = " `completed`, `failed`, `abandoned`, `waiting`, `paused` or `stopped`."]
+    pub status: String,
+    #[doc = " Typed entries in engine order."]
+    pub timeline: Vec<SimulationStepJson>,
+    #[doc = " Step, decision and end ids the trace reached, in order."]
+    pub visited: Vec<String>,
+    #[doc = " Required fields of the current step still empty."]
+    pub missing: Vec<MissingFieldJson>,
+    #[doc = " Actions of the current step."]
+    pub candidates: Vec<CandidateActionJson>,
+    #[doc = " Text of the most recent customer message the flow synthesized, interpolated with the synthetic trace context."]
+    pub output: Option<String>,
+    #[doc = " Every effect of the trace as an intent, in order."]
+    pub effects: Vec<EffectIntentJson>,
+    #[doc = " Number of user transitions applied."]
+    pub transitions: usize,
+    #[doc = " Present when the execution failed."]
+    pub failure: Option<SimulationFailureJson>,
+    #[doc = " Outcome of the requested stop block, when the request had one."]
+    pub stop: Option<SimulationStopJson>,
+    #[doc = " Synthetic context used to interpolate `{case.id}` and `{client.peer}`."]
+    pub context: SimulationContextJson,
+    #[doc = " Final state of the simulated execution."]
+    pub state: SimulationStateJson,
+}
+
+impl From<flow_simulation::Simulation> for SimulationJson {
+    fn from(simulation: flow_simulation::Simulation) -> Self {
+        Self {
+            version: simulation.version,
+            digest: simulation.digest,
+            status: status_text(&simulation.status).to_owned(),
+            timeline: simulation
+                .timeline
+                .into_iter()
+                .map(SimulationStepJson::from)
+                .collect(),
+            visited: simulation.visited,
+            missing: simulation
+                .missing
+                .into_iter()
+                .map(MissingFieldJson::from)
+                .collect(),
+            candidates: simulation
+                .candidates
+                .into_iter()
+                .map(CandidateActionJson::from)
+                .collect(),
+            output: simulation.output,
+            effects: simulation
+                .effects
+                .into_iter()
+                .map(EffectIntentJson::from)
+                .collect(),
+            transitions: simulation.transitions,
+            failure: simulation.failure.map(|failure| SimulationFailureJson {
+                code: failure.code,
+                message: failure.message,
+            }),
+            stop: simulation.stop.map(SimulationStopJson::from),
+            context: SimulationContextJson {
+                case_id: simulation.context.case_id,
+                client_peer: simulation.context.client_peer,
+                synthetic: simulation.context.synthetic,
+            },
+            state: SimulationStateJson::from(simulation.state),
+        }
+    }
+}
+
+fn status_text(status: &flow_simulation::SimulationStatus) -> &'static str {
+    match status {
+        flow_simulation::SimulationStatus::Completed => "completed",
+        flow_simulation::SimulationStatus::Failed => "failed",
+        flow_simulation::SimulationStatus::Abandoned => "abandoned",
+        flow_simulation::SimulationStatus::Waiting => "waiting",
+        flow_simulation::SimulationStatus::Paused => "paused",
+        flow_simulation::SimulationStatus::Stopped => "stopped",
+    }
+}
+
+fn simulation_action(
+    data: SimulationActionData,
+) -> Result<flow_simulation::SimulationAction, ApiError> {
+    let actor = match data.actor.as_deref() {
+        None => None,
+        Some(text) => Some(
+            ActionActor::from_text(text)
+                .map_err(|error| ApiError::validation("actor", error.to_string()))?,
+        ),
+    };
+    let fields = match data.fields {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(fields)) => fields,
+        Some(_) => {
+            return Err(ApiError::validation(
+                "fields",
+                "send an object from field id to typed value",
+            ));
+        }
+    };
+    Ok(flow_simulation::SimulationAction {
+        action: data.action,
+        actor,
+        fields,
+    })
+}
+
+fn simulation_error(error: flow_simulation::SimulationError) -> ApiError {
+    match &error {
+        flow_simulation::SimulationError::DigestMismatch { current, .. } => ApiError::new(
+            StatusCode::CONFLICT,
+            "base_digest_mismatch",
+            error.message(),
+        )
+        .with_details(json!({ "current_digest": current })),
+        flow_simulation::SimulationError::InvalidSource { diagnostics } => {
+            ApiError::new(StatusCode::BAD_REQUEST, "invalid_source", error.message())
+                .with_details(json!({ "diagnostics": diagnostics }))
+        }
+        flow_simulation::SimulationError::TooManyTransitions { requested, limit } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "too_many_transitions",
+            error.message(),
+        )
+        .with_details(json!({ "requested": requested, "limit": limit })),
+        flow_simulation::SimulationError::StepBudgetExceeded { limit, node } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "step_budget_exceeded",
+            error.message(),
+        )
+        .with_details(json!({ "node": node, "limit": limit })),
+        flow_simulation::SimulationError::DataBudgetExceeded { limit } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "data_budget_exceeded",
+            error.message(),
+        )
+        .with_details(json!({ "limit": limit })),
+        flow_simulation::SimulationError::OutputBudgetExceeded { limit } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "output_budget_exceeded",
+            error.message(),
+        )
+        .with_details(json!({ "limit": limit })),
+        flow_simulation::SimulationError::TimeBudgetExceeded { limit_ms } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "time_budget_exceeded",
+            error.message(),
+        )
+        .with_details(json!({ "limit_ms": limit_ms })),
+        flow_simulation::SimulationError::UnknownStop { node } => {
+            ApiError::new(StatusCode::BAD_REQUEST, "unknown_stop", error.message())
+                .with_details(json!({ "node": node }))
+        }
+        _ => ApiError::new(StatusCode::BAD_REQUEST, error.code(), error.message()),
+    }
+}
+
+#[doc = " `POST /flows/authoring/simulate`: runs a bounded typed conversation against the draft source and returns a revision-independent trace with the synthetic context it interpolated. It writes nothing: no Case, queue, effect or delivery state changes, and the synchronous work runs off the HTTP executor under a bounded admission."]
+#[utoipa::path(
+    post,
+    path = "/admin/v1/orgs/{org_id}/flows/authoring/simulate",
+    tag = "flows",
+    operation_id = "flows_authoring_simulate",
+    security(("bearer" = [])),
+    params(
+        ("org_id" = String, Path),
+    ),
+    request_body = SimulationData,
+    responses(
+        (status = 200, description = "Revision-independent trace with typed timeline, visited ids, missing data, candidate actions, synthesized output, effect intents, stop outcome and synthetic context; it writes nothing", body = SimulationJson),
+        (status = 400, description = "Unknown field, invalid actor, unknown stop or a source that does not compile", body = crate::error::ErrorResponse),
+        (status = 403, description = "Org of another token", body = crate::error::ErrorResponse),
+        (status = 409, description = "The supplied digest does not match the source", body = crate::error::ErrorResponse),
+        (status = 422, description = "Transition, node, data, output or total time budget crossed", body = crate::error::ErrorResponse),
+        (status = 429, description = "The per-server simulation admission is full", body = crate::error::ErrorResponse),
+    )
+)]
+pub async fn simulate(
+    State(state): State<ServerState>,
+    identity: Identity,
+    Path(path): Path<OrgPath>,
+    body: Result<Json<SimulationData>, JsonRejection>,
+) -> Result<Json<SimulationJson>, ApiError> {
+    let org = parse_path_id::<OrgId>(&path.org_id)?;
+    identity.require_org(org)?;
+    let Json(data) = body.map_err(|_| {
+        ApiError::invalid(
+            "invalid JSON body: send {\"source\": \"<flow script>\", \"digest\": \"<sha256>\", \"actions\": [...]}",
+        )
+    })?;
+    let actions = data
+        .actions
+        .into_iter()
+        .map(simulation_action)
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    let request = flow_simulation::SimulationRequest {
+        source: data.source,
+        digest: data.digest,
+        actions,
+        stop: data
+            .stop
+            .map(|stop| flow_simulation::SimulationStop { node: stop.node }),
+    };
+    let options = flow_simulation::SimulationOptions::from_config(&state.config.flows);
+    let admission = state.simulation_admission();
+    let _permit = admission.try_acquire_owned().map_err(|_| {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "simulation_busy",
+            "another simulation is already running on this server; retry when it finishes",
+        )
+    })?;
+    let simulation =
+        tokio::task::spawn_blocking(move || flow_simulation::simulate(&request, &options))
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "the simulation worker did not finish");
+                ApiError::internal()
+            })?
+            .map_err(simulation_error)?;
+    Ok(Json(SimulationJson::from(simulation)))
 }
 
 #[cfg(test)]

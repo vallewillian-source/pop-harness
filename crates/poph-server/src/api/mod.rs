@@ -18,7 +18,7 @@ mod conversation_analytics;
 mod conversations;
 mod department_invites;
 mod departments;
-mod flow_authoring;
+pub mod flow_authoring;
 mod flow_publication;
 mod flows;
 mod health;
