@@ -3,7 +3,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -14,6 +14,9 @@ use thiserror::Error;
 
 pub const DEFAULT_CLOCK_SKEW_SECONDS: u64 = 60;
 pub const DEFAULT_JWKS_MIN_REFRESH_INTERVAL_SECONDS: u64 = 30;
+pub const FLOW_SCOPE: &str = "popflow:editor";
+pub const FLOW_AUDIENCE: &str = "pop-flow";
+pub const FLOW_HARNESS_AUDIENCE: &str = "pop-harness";
 
 const ED25519_KEY_LENGTH: usize = 32;
 const JWKS_TIMEOUT_SECONDS: u64 = 10;
@@ -118,6 +121,63 @@ pub enum ExternalAuthError {
     JwksUnavailable(String),
     #[error("jwks invalid: {0}")]
     JwksInvalid(String),
+    #[error("flow credential audience is incomplete")]
+    FlowAudienceMismatch,
+    #[error("flow credential carries scopes beyond the flow scope")]
+    FlowScopeMismatch,
+    #[error("flow credential principal is not a person")]
+    FlowPrincipalNotHuman,
+    #[error("flow credential has no session")]
+    FlowSessionMissing,
+    #[error("flow credential has no mapped tenant")]
+    FlowTenantMissing,
+}
+
+impl ExternalClaims {
+    pub fn carries_flow_scope(&self) -> bool {
+        self.scope.iter().any(|scope| scope == FLOW_SCOPE)
+    }
+
+    pub fn validate_flow_profile(&self, now: i64) -> Result<(), ExternalAuthError> {
+        let claims_audience = |wanted: &str| self.aud.iter().any(|value| value == wanted);
+        if self.aud.len() != 2
+            || !claims_audience(FLOW_AUDIENCE)
+            || !claims_audience(FLOW_HARNESS_AUDIENCE)
+        {
+            return Err(ExternalAuthError::FlowAudienceMismatch);
+        }
+        if self.scope.len() != 1 || self.scope[0] != FLOW_SCOPE {
+            return Err(ExternalAuthError::FlowScopeMismatch);
+        }
+        if !is_human_subject(&self.sub) {
+            return Err(ExternalAuthError::FlowPrincipalNotHuman);
+        }
+        match self.sid.as_deref() {
+            Some(session) if !session.trim().is_empty() => {}
+            _ => return Err(ExternalAuthError::FlowSessionMissing),
+        }
+        match self.org_id.as_deref() {
+            Some(tenant) if !tenant.trim().is_empty() => {}
+            _ => return Err(ExternalAuthError::FlowTenantMissing),
+        }
+        if self.exp <= now {
+            return Err(ExternalAuthError::Expired);
+        }
+        Ok(())
+    }
+}
+
+fn is_human_subject(subject: &str) -> bool {
+    subject
+        .strip_prefix("usr_")
+        .is_some_and(|id| !id.is_empty() && !id.chars().any(char::is_whitespace))
+}
+
+fn now_seconds() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 #[derive(Clone, Default)]
@@ -303,9 +363,13 @@ impl ExternalJwtVerifier {
         let kid = header.kid.ok_or(ExternalAuthError::MissingKeyId)?;
         let key = self.resolve_key(&kid).await?;
         let validation = self.validation();
-        decode::<ExternalClaims>(token, &key, &validation)
+        let claims = decode::<ExternalClaims>(token, &key, &validation)
             .map(|data| data.claims)
-            .map_err(map_decode_error)
+            .map_err(map_decode_error)?;
+        if claims.carries_flow_scope() {
+            claims.validate_flow_profile(now_seconds())?;
+        }
+        Ok(claims)
     }
 
     fn validation(&self) -> Validation {
@@ -819,6 +883,181 @@ mod tests {
         assert_eq!(
             verifier(&provider).verify(&token).await.unwrap_err(),
             ExternalAuthError::UnsupportedAlgorithm
+        );
+    }
+
+    fn flow_config() -> ExternalAuthConfig {
+        ExternalAuthConfig::new(ISSUER, FLOW_HARNESS_AUDIENCE)
+    }
+
+    fn flow_claims() -> Value {
+        let issued_at = now();
+        json!({
+            "iss": ISSUER,
+            "aud": [FLOW_HARNESS_AUDIENCE, FLOW_AUDIENCE],
+            "sub": "usr_0123456789abcdef",
+            "org_id": "org_00ff",
+            "roles": ["admin"],
+            "scope": [FLOW_SCOPE],
+            "sid": "sid_01",
+            "amr": ["pwd"],
+            "jti": "jti_01",
+            "iat": issued_at,
+            "nbf": issued_at - 30,
+            "exp": issued_at + 300
+        })
+    }
+
+    fn flow_verifier(provider: &Arc<TestJwksProvider>) -> ExternalJwtVerifier {
+        ExternalJwtVerifier::new(flow_config(), provider.clone())
+    }
+
+    #[tokio::test]
+    async fn accepts_a_complete_flow_credential() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &public)])));
+
+        let verified = flow_verifier(&provider)
+            .verify(&sign("key-1", &key, &flow_claims()))
+            .await
+            .unwrap();
+
+        assert_eq!(verified.scope, vec![FLOW_SCOPE.to_owned()]);
+        assert_eq!(verified.sid.as_deref(), Some("sid_01"));
+        assert_eq!(verified.org_id.as_deref(), Some("org_00ff"));
+    }
+
+    #[tokio::test]
+    async fn rejects_a_flow_credential_without_both_audiences() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &public)])));
+        let mut claims = flow_claims();
+        claims["aud"] = json!([FLOW_HARNESS_AUDIENCE]);
+
+        assert_eq!(
+            flow_verifier(&provider)
+                .verify(&sign("key-1", &key, &claims))
+                .await
+                .unwrap_err(),
+            ExternalAuthError::FlowAudienceMismatch
+        );
+
+        claims["aud"] = json!([FLOW_AUDIENCE]);
+        assert_eq!(
+            flow_verifier(&provider)
+                .verify(&sign("key-1", &key, &claims))
+                .await
+                .unwrap_err(),
+            ExternalAuthError::AudienceMismatch
+        );
+
+        claims["aud"] = json!([FLOW_HARNESS_AUDIENCE, FLOW_AUDIENCE, "another-service"]);
+        assert_eq!(
+            flow_verifier(&provider)
+                .verify(&sign("key-1", &key, &claims))
+                .await
+                .unwrap_err(),
+            ExternalAuthError::FlowAudienceMismatch
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_a_flow_credential_with_other_scopes() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &public)])));
+        let mut claims = flow_claims();
+        claims["scope"] = json!([FLOW_SCOPE, "poph:platform"]);
+
+        assert_eq!(
+            flow_verifier(&provider)
+                .verify(&sign("key-1", &key, &claims))
+                .await
+                .unwrap_err(),
+            ExternalAuthError::FlowScopeMismatch
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_a_flow_credential_without_a_live_session() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &public)])));
+        let mut claims = flow_claims();
+        claims.as_object_mut().unwrap().remove("sid");
+
+        assert_eq!(
+            flow_verifier(&provider)
+                .verify(&sign("key-1", &key, &claims))
+                .await
+                .unwrap_err(),
+            ExternalAuthError::FlowSessionMissing
+        );
+
+        claims["sid"] = json!("  ");
+        assert_eq!(
+            flow_verifier(&provider)
+                .verify(&sign("key-1", &key, &claims))
+                .await
+                .unwrap_err(),
+            ExternalAuthError::FlowSessionMissing
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_a_service_principal_with_the_flow_scope() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &public)])));
+        let mut claims = flow_claims();
+        claims["sub"] = json!("client:abc123");
+        claims["amr"] = json!(["client_secret"]);
+
+        assert_eq!(
+            flow_verifier(&provider)
+                .verify(&sign("key-1", &key, &claims))
+                .await
+                .unwrap_err(),
+            ExternalAuthError::FlowPrincipalNotHuman
+        );
+
+        claims["sub"] = json!("usr_");
+        assert_eq!(
+            flow_verifier(&provider)
+                .verify(&sign("key-1", &key, &claims))
+                .await
+                .unwrap_err(),
+            ExternalAuthError::FlowPrincipalNotHuman
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_a_flow_credential_without_a_tenant() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &public)])));
+        let mut claims = flow_claims();
+        claims.as_object_mut().unwrap().remove("org_id");
+
+        assert_eq!(
+            flow_verifier(&provider)
+                .verify(&sign("key-1", &key, &claims))
+                .await
+                .unwrap_err(),
+            ExternalAuthError::FlowTenantMissing
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_a_flow_credential_expired_inside_the_clock_skew() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::new(jwks(&[("key-1", &public)])));
+        let mut claims = flow_claims();
+        claims["exp"] = json!(now() - 10);
+        claims["nbf"] = json!(now() - 120);
+
+        assert_eq!(
+            flow_verifier(&provider)
+                .verify(&sign("key-1", &key, &claims))
+                .await
+                .unwrap_err(),
+            ExternalAuthError::Expired
         );
     }
 

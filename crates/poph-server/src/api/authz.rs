@@ -7,6 +7,7 @@ use poph_types::OrgId;
 use poph_types::config::AuthLevel;
 
 use crate::auth::Identity;
+use crate::auth_external::FLOW_SCOPE;
 use crate::error::ApiError;
 use crate::state::ServerState;
 
@@ -26,6 +27,14 @@ pub(crate) async fn middleware(
         Err(error) => return error.into_response(),
     };
     if identity.is_external() {
+        if identity.has_scope(FLOW_SCOPE) {
+            if let Err(error) =
+                admit_flow(&state, &identity, parts.method.as_str(), parts.uri.path())
+            {
+                return error.into_response();
+            }
+            return next.run(Request::from_parts(parts, body)).await;
+        }
         if let Some(scope) = required_scope(parts.method.as_str(), parts.uri.path()) {
             if !identity.has_scope(scope) {
                 return ApiError::forbidden("this identity's scopes do not allow this access")
@@ -42,6 +51,103 @@ pub(crate) async fn middleware(
         }
     }
     next.run(Request::from_parts(parts, body)).await
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FlowTarget<'a> {
+    org: Option<&'a str>,
+}
+
+fn admit_flow(
+    state: &ServerState,
+    identity: &Identity,
+    method: &str,
+    path: &str,
+) -> Result<(), ApiError> {
+    let target = flow_route(method, path)
+        .ok_or_else(|| ApiError::forbidden("this flow credential is not allowed on this route"))?;
+    let own_org = identity
+        .org()
+        .ok_or_else(|| ApiError::forbidden("this flow credential has no mapped organization"))?
+        .to_string();
+    if let Some(requested) = target.org
+        && requested != own_org.as_str()
+    {
+        return Err(ApiError::forbidden(
+            "this flow credential acts only in its own organization",
+        ));
+    }
+    if !flow_admin(state, identity) {
+        return Err(ApiError::forbidden(
+            "this flow credential needs the admin role in its mapped organization",
+        ));
+    }
+    Ok(())
+}
+
+fn flow_admin(state: &ServerState, identity: &Identity) -> bool {
+    match identity {
+        Identity::External { roles, .. } => {
+            highest_level(roles, &state.config.auth.external.levels)
+                .is_some_and(|level| rank(level) >= rank(AuthLevel::Admin))
+        }
+        Identity::Token { .. } => false,
+    }
+}
+
+fn flow_route<'a>(method: &str, path: &'a str) -> Option<FlowTarget<'a>> {
+    let segments = flow_segments(path)?;
+    match segments.as_slice() {
+        ["admin", "v1", "orgs"] if is_get_method(method) => Some(FlowTarget { org: None }),
+        ["admin", "v1", "orgs", org, tail @ ..] if flow_tail_allowed(method, tail) => {
+            Some(FlowTarget { org: Some(org) })
+        }
+        _ => None,
+    }
+}
+
+fn flow_segments(path: &str) -> Option<Vec<&str>> {
+    let rest = path.strip_prefix('/')?;
+    if rest.is_empty() {
+        return None;
+    }
+    let segments: Vec<&str> = rest.split('/').collect();
+    let normalized = segments.iter().all(|segment| {
+        !segment.is_empty()
+            && *segment != "."
+            && *segment != ".."
+            && !segment.contains('%')
+            && !segment.contains('\\')
+    });
+    normalized.then_some(segments)
+}
+
+fn flow_tail_allowed(method: &str, tail: &[&str]) -> bool {
+    let get = is_get_method(method);
+    match tail {
+        ["flows"] => get,
+        ["flows", "format"] => method == "POST",
+        ["flows", flow] if !flow.is_empty() => get,
+        ["flows", flow, "revisions"] if !flow.is_empty() => get,
+        ["flows", flow, "revisions", number] if !flow.is_empty() && !number.is_empty() => get,
+        ["flows", flow, "diff"] if !flow.is_empty() => get,
+        ["flows", flow, "runs"] if !flow.is_empty() => get,
+        ["flows", flow, "runs", run] if !flow.is_empty() && !run.is_empty() => get,
+        ["agents"] => get,
+        ["departments"] => get,
+        ["agents", agent, "flows"] if !agent.is_empty() => get || method == "PUT",
+        ["flows", "authoring", "project"] => method == "POST",
+        ["flows", "authoring", "lower"] => method == "POST",
+        ["flows", "authoring", "simulate"] => method == "POST",
+        ["flow-publications"] => method == "POST",
+        ["flow-publications", operation] if !operation.is_empty() => get,
+        ["flow-publications", "status", flow] if !flow.is_empty() => method == "PATCH",
+        _ => false,
+    }
+}
+
+fn is_get_method(method: &str) -> bool {
+    method == "GET"
 }
 
 pub(crate) fn level_of(state: &ServerState, identity: &Identity) -> Option<AuthLevel> {
@@ -364,5 +470,142 @@ mod tests {
             .status(),
             axum::http::StatusCode::FORBIDDEN
         );
+    }
+
+    const FLOW_ORG: &str = "019c2f4e-0000-7000-8000-000000000000";
+
+    fn flow_path(tail: &str) -> String {
+        format!("/admin/v1/orgs/{FLOW_ORG}{tail}")
+    }
+
+    #[test]
+    fn flow_matrix_admits_only_the_contracted_routes() {
+        for (method, tail) in [
+            ("GET", "/flows"),
+            ("GET", "/flows/019c2f4e-0000-7000-8000-000000000001"),
+            (
+                "GET",
+                "/flows/019c2f4e-0000-7000-8000-000000000001/revisions",
+            ),
+            (
+                "GET",
+                "/flows/019c2f4e-0000-7000-8000-000000000001/revisions/3",
+            ),
+            ("GET", "/flows/019c2f4e-0000-7000-8000-000000000001/diff"),
+            ("GET", "/flows/019c2f4e-0000-7000-8000-000000000001/runs"),
+            (
+                "GET",
+                "/flows/019c2f4e-0000-7000-8000-000000000001/runs/run-1",
+            ),
+            ("GET", "/agents"),
+            ("GET", "/departments"),
+            ("GET", "/agents/019c2f4e-0000-7000-8000-000000000002/flows"),
+            ("PUT", "/agents/019c2f4e-0000-7000-8000-000000000002/flows"),
+            ("POST", "/flows/authoring/project"),
+            ("POST", "/flows/authoring/lower"),
+            ("POST", "/flows/authoring/simulate"),
+            ("POST", "/flows/format"),
+            ("POST", "/flow-publications"),
+            ("GET", "/flow-publications/operation-1"),
+            (
+                "PATCH",
+                "/flow-publications/status/019c2f4e-0000-7000-8000-000000000001",
+            ),
+        ] {
+            assert!(
+                flow_route(method, &flow_path(tail)).is_some(),
+                "{method} {tail} must be inside the flow matrix"
+            );
+        }
+        assert_eq!(
+            flow_route("GET", "/admin/v1/orgs"),
+            Some(FlowTarget { org: None })
+        );
+        assert_eq!(
+            flow_route("GET", &flow_path("/flows")),
+            Some(FlowTarget {
+                org: Some(FLOW_ORG)
+            })
+        );
+    }
+
+    #[test]
+    fn flow_matrix_denies_platform_unrelated_case_and_mutating_routes() {
+        for (method, path) in [
+            ("POST", "/admin/v1/orgs".to_owned()),
+            ("POST", "/admin/v1/cluster/reload".to_owned()),
+            ("HEAD", "/admin/v1/orgs".to_owned()),
+            ("HEAD", flow_path("/flows")),
+            ("DELETE", flow_path("")),
+            ("GET", flow_path("/cases")),
+            ("GET", flow_path("/cases/case-1")),
+            ("POST", flow_path("/cases/case-1/flow-runs")),
+            ("POST", flow_path("/cases/case-1/flow-runs/run-1/actions")),
+            ("POST", flow_path("/cases/case-1/flow-runs/run-1/abandon")),
+            ("POST", flow_path("/cases/case-1/close")),
+            ("POST", flow_path("/flows")),
+            (
+                "PATCH",
+                flow_path("/flows/019c2f4e-0000-7000-8000-000000000001"),
+            ),
+            (
+                "DELETE",
+                flow_path("/flows/019c2f4e-0000-7000-8000-000000000001"),
+            ),
+            (
+                "POST",
+                flow_path("/flows/019c2f4e-0000-7000-8000-000000000001/publish"),
+            ),
+            ("POST", flow_path("/flows/validate")),
+            (
+                "GET",
+                flow_path("/flows/019c2f4e-0000-7000-8000-000000000001/preview"),
+            ),
+            ("GET", flow_path("/tokens")),
+            ("POST", flow_path("/tokens")),
+            ("GET", flow_path("/backup")),
+            (
+                "GET",
+                flow_path("/agents/019c2f4e-0000-7000-8000-000000000002"),
+            ),
+            (
+                "POST",
+                flow_path("/agents/019c2f4e-0000-7000-8000-000000000002/flows"),
+            ),
+            ("GET", flow_path("/products")),
+            ("GET", "/admin/v1/ui-config".to_owned()),
+        ] {
+            assert!(
+                flow_route(method, &path).is_none(),
+                "{method} {path} must stay outside the flow matrix"
+            );
+        }
+    }
+
+    #[test]
+    fn flow_matrix_rejects_other_path_shapes() {
+        for shape in [
+            format!("{}/", flow_path("/flows")),
+            flow_path("/flows/"),
+            flow_path("/flows/."),
+            flow_path("/flows/.."),
+            flow_path("/cases/../flows"),
+            flow_path("/flows/../cases"),
+            format!("/admin//v1/orgs/{FLOW_ORG}/flows"),
+            format!("/admin/v1/orgs/{FLOW_ORG}//flows"),
+            format!("/admin/v1/orgs//{FLOW_ORG}/flows"),
+            format!("/admin/v1/orgs/{FLOW_ORG}/%66lows"),
+            format!("/admin/v1/orgs/{FLOW_ORG}/fl%6Fws"),
+            format!("/admin\\v1\\orgs\\{FLOW_ORG}\\flows"),
+            format!("admin/v1/orgs/{FLOW_ORG}/flows"),
+            format!("/admin/v1/orgs/{FLOW_ORG}/flows?x=1"),
+        ] {
+            assert!(
+                flow_route("GET", &shape).is_none(),
+                "{shape} must not be normalized into the flow matrix"
+            );
+        }
+        assert!(flow_route("get", &flow_path("/flows")).is_none());
+        assert!(flow_route("POST", &flow_path("/flows/authoring/project/")).is_none());
     }
 }
