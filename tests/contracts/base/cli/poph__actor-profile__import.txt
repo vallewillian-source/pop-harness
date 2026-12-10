@@ -1,0 +1,12 @@
+Imports the member names of one org from a members JSON exported by the identity service (one-time backfill)
+
+Usage: poph actor-profile import [OPTIONS] --file <FILE>
+
+Options:
+      --config <FILE>  TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --file <FILE>    JSON file with the members response (`{"members":[{"user_id","display_name"}]}`)
+      --dry-run        Only reports what would change. Writes nothing
+      --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --json           JSON output (stable format)
+      --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help           Print help

@@ -8,6 +8,7 @@ use starlark::syntax::ast::{
     Clause, DefP, Expr, Parameter, Stmt,
 };
 
+use crate::authoring::{Anchor, AnchorKind};
 use crate::diagnostics::{Code, Diagnostic};
 use crate::ir::{
     Action, Decision, Def, Destination, Effect, End, Field, Flow, Ir, Rule, SCHEMA_VERSION, Step,
@@ -55,7 +56,7 @@ struct Item<'a> {
 #[derive(Clone)]
 enum RawDestination {
     Target { id: String, pos: Pos },
-    End { end: End, pos: Pos },
+    End { end: End, pos: Pos, span: Span },
     Invalid,
 }
 
@@ -131,9 +132,13 @@ struct Form<'a> {
     pos_defs: BTreeMap<String, Pos>,
     effects: Vec<CollectedEffect>,
     uses: BTreeMap<String, FieldUses>,
+    anchors: Vec<Anchor>,
 }
 
-pub(crate) fn compile(source: &str, module: &AstModule) -> (Option<Ir>, Vec<Diagnostic>) {
+pub(crate) fn compile(
+    source: &str,
+    module: &AstModule,
+) -> (Option<Ir>, Vec<Diagnostic>, Vec<Anchor>) {
     let um = Pos { line: 1, column: 1 };
     let mut form = Form {
         source,
@@ -153,10 +158,11 @@ pub(crate) fn compile(source: &str, module: &AstModule) -> (Option<Ir>, Vec<Diag
         pos_defs: BTreeMap::new(),
         effects: Vec::new(),
         uses: BTreeMap::new(),
+        anchors: Vec::new(),
     };
     form.collect_top();
     let ir = form.close();
-    (ir, form.diags)
+    (ir, form.diags, form.anchors)
 }
 
 impl<'a> Form<'a> {
@@ -166,6 +172,21 @@ impl<'a> Form<'a> {
             line: resolvido.begin.line as u32 + 1,
             column: resolvido.begin.column as u32 + 1,
         }
+    }
+
+    fn anchor(&mut self, path: String, kind: AnchorKind, id: String, span: Span) {
+        let resolved = self.module.file_span(span).resolve_span();
+        self.anchors.push(Anchor {
+            path,
+            kind,
+            id,
+            start: span.begin().get(),
+            end: span.end().get(),
+            line: resolved.begin.line as u32 + 1,
+            column: resolved.begin.column as u32 + 1,
+            end_line: resolved.end.line as u32 + 1,
+            end_column: resolved.end.column as u32 + 1,
+        });
     }
 
     fn error(&mut self, code: Code, message: impl Into<String>, pos: Pos) {
@@ -214,9 +235,9 @@ impl<'a> Form<'a> {
                         }
                     };
                     match name.as_str() {
-                        "flow" => self.collect_flow(args, pos),
-                        "step" => self.collect_step(args, pos),
-                        "decision" => self.collect_decision(args, pos),
+                        "flow" => self.collect_flow(args, pos, item.span),
+                        "step" => self.collect_step(args, pos, item.span),
+                        "decision" => self.collect_decision(args, pos, item.span),
                         other => self.error(
                             Code::InvalidTopLevel,
                             format!(
@@ -286,7 +307,7 @@ impl<'a> Form<'a> {
         items
     }
 
-    fn collect_flow(&mut self, args: ArgsAst<'a>, pos: Pos) {
+    fn collect_flow(&mut self, args: ArgsAst<'a>, pos: Pos, span: Span) {
         if self.flow.is_some() {
             self.error(
                 Code::MissingFlow,
@@ -325,8 +346,10 @@ impl<'a> Form<'a> {
             let trigger_pos = self.pos(expr.span);
             self.collect_trigger(expr, trigger_pos);
         }
+        let flow_id = id.clone().unwrap_or_default();
+        self.anchor("flow".to_owned(), AnchorKind::Flow, flow_id.clone(), span);
         self.flow = Some(Flow {
-            id: id.unwrap_or_default(),
+            id: flow_id,
             name: name.unwrap_or_default(),
             description,
         });
@@ -398,9 +421,16 @@ impl<'a> Form<'a> {
             not_when: not_when_text,
             examples,
         });
+        self.anchor(
+            "trigger".to_owned(),
+            AnchorKind::Trigger,
+            String::new(),
+            expr.span,
+        );
     }
 
-    fn collect_step(&mut self, args: ArgsAst<'a>, pos: Pos) {
+    fn collect_step(&mut self, args: ArgsAst<'a>, pos: Pos, span: Span) {
+        let step_index = self.steps.len();
         let items = self.items_of(args, "`step`", pos);
         let mut reader = Reader::new("`step`", pos, ARGS_STEP, items);
         let id = reader.text(self, "id");
@@ -481,11 +511,11 @@ impl<'a> Form<'a> {
         self.uses.insert(id.clone(), FieldUses::default());
 
         let (fields, fields_pos) = match fields_expr {
-            Some(expr) => self.collect_fields(expr, &id),
+            Some(expr) => self.collect_fields(expr, &id, step_index),
             None => (Vec::new(), BTreeMap::new()),
         };
         let actions = match actions_expr {
-            Some(expr) => self.collect_actions(expr, &id, &fields, &acting_actors),
+            Some(expr) => self.collect_actions(expr, &id, &fields, &acting_actors, step_index),
             None => Vec::new(),
         };
         let mut on_enter = Vec::new();
@@ -520,6 +550,12 @@ impl<'a> Form<'a> {
         }
 
         let index = self.steps.len();
+        self.anchor(
+            format!("steps[{step_index}]"),
+            AnchorKind::Step,
+            id.clone(),
+            span,
+        );
         self.idx_steps.insert(id.clone(), index);
         self.steps.push(CollectedStep {
             step: Step {
@@ -545,6 +581,7 @@ impl<'a> Form<'a> {
         &mut self,
         expr: &'a AstExpr,
         step: &str,
+        step_index: usize,
     ) -> (Vec<Field>, BTreeMap<String, Pos>) {
         let mut fields = Vec::new();
         let mut positions = BTreeMap::new();
@@ -673,6 +710,12 @@ impl<'a> Form<'a> {
                 continue;
             }
             positions.insert(id.clone(), pos_id);
+            self.anchor(
+                format!("steps[{step_index}].fields[{}]", fields.len()),
+                AnchorKind::Field,
+                id.clone(),
+                item.span,
+            );
             fields.push(Field {
                 id,
                 label: label.unwrap_or_default(),
@@ -691,6 +734,7 @@ impl<'a> Form<'a> {
         step: &str,
         fields: &[Field],
         actors: &[ActionActor],
+        step_index: usize,
     ) -> Vec<RawAction> {
         let mut actions = Vec::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -825,6 +869,21 @@ impl<'a> Form<'a> {
             }
             if !follows {
                 continue;
+            }
+            let action_index = actions.len();
+            self.anchor(
+                format!("steps[{step_index}].actions[{action_index}]"),
+                AnchorKind::Action,
+                id.clone(),
+                item.span,
+            );
+            if let Some(expr) = goes_to {
+                self.anchor(
+                    format!("steps[{step_index}].actions[{action_index}].goes_to"),
+                    AnchorKind::Destination,
+                    destination_id(&destination),
+                    expr.span,
+                );
             }
             actions.push(RawAction {
                 action: Action {
@@ -1109,7 +1168,7 @@ impl<'a> Form<'a> {
         }
     }
 
-    fn collect_decision(&mut self, args: ArgsAst<'a>, pos: Pos) {
+    fn collect_decision(&mut self, args: ArgsAst<'a>, pos: Pos, span: Span) {
         let items = self.items_of(args, "`decision`", pos);
         let mut reader = Reader::new("`decision`", pos, ARGS_DECISION, items);
         let id = reader.text(self, "id");
@@ -1176,6 +1235,12 @@ impl<'a> Form<'a> {
         };
 
         let index = self.decisions.len();
+        self.anchor(
+            format!("decisions[{index}]"),
+            AnchorKind::Decision,
+            id.clone(),
+            span,
+        );
         self.idx_decisions.insert(id.clone(), index);
         self.decisions.push(CollectedDecision {
             id,
@@ -1378,6 +1443,7 @@ impl<'a> Form<'a> {
                         ends_service,
                     },
                     pos,
+                    span: expr.span,
                 }
             }
             _ => {
@@ -1439,6 +1505,12 @@ impl<'a> Form<'a> {
             .map(|excerpt| excerpt.trim_end().to_owned())
             .unwrap_or_default();
         self.pos_defs.insert(name.clone(), pos);
+        self.anchor(
+            format!("defs[{}]", self.defs.len()),
+            AnchorKind::Def,
+            name.clone(),
+            Span::new(item.span.begin(), def.body.span.end().max(item.span.end())),
+        );
         self.defs.push(Def { name, source });
     }
 
@@ -1661,7 +1733,7 @@ impl<'a> Form<'a> {
                     Destination::Step { id }
                 }
             }
-            RawDestination::End { end, pos } => {
+            RawDestination::End { end, pos, span } => {
                 match self.ends_pos.get(&end.id).copied() {
                     Some(previous_pos) => {
                         let previous = self.ends.iter().find(|f| f.id == end.id).cloned();
@@ -1678,6 +1750,12 @@ impl<'a> Form<'a> {
                     }
                     None => {
                         self.ends_pos.insert(end.id.clone(), pos);
+                        self.anchor(
+                            format!("ends[{}]", self.ends.len()),
+                            AnchorKind::End,
+                            end.id.clone(),
+                            span,
+                        );
                         self.ends.push(end.clone());
                     }
                 }
@@ -2379,11 +2457,20 @@ fn clone_raw(raw: &RawDestination) -> RawDestination {
             id: id.clone(),
             pos: *pos,
         },
-        RawDestination::End { end, pos } => RawDestination::End {
+        RawDestination::End { end, pos, span } => RawDestination::End {
             end: end.clone(),
             pos: *pos,
+            span: *span,
         },
         RawDestination::Invalid => RawDestination::Invalid,
+    }
+}
+
+fn destination_id(raw: &RawDestination) -> String {
+    match raw {
+        RawDestination::Target { id, .. } => id.clone(),
+        RawDestination::End { end, .. } => end.id.clone(),
+        RawDestination::Invalid => String::new(),
     }
 }
 

@@ -824,6 +824,9 @@
       },
       "DepartmentCountJson": {
         "properties": {
+          "activity": {
+            "type": "boolean"
+          },
           "department_id": {
             "type": "string"
           },
@@ -836,12 +839,19 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "waiting": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
           "department_id",
           "open",
-          "unread"
+          "unread",
+          "waiting",
+          "activity"
         ],
         "type": "object"
       },
@@ -856,6 +866,63 @@
         },
         "required": [
           "departments"
+        ],
+        "type": "object"
+      },
+      "DepartmentInviteBody": {
+        "properties": {
+          "actor_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id"
+        ],
+        "type": "object"
+      },
+      "DepartmentInviteJson": {
+        "properties": {
+          "actor_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "department_id": {
+            "type": "string"
+          },
+          "department_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "invited_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "department_id",
+          "department_name",
+          "actor_id",
+          "invited_by",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "DepartmentInviteListJson": {
+        "properties": {
+          "invites": {
+            "items": {
+              "$ref": "#/components/schemas/DepartmentInviteJson"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "invites"
         ],
         "type": "object"
       },
@@ -1046,6 +1113,225 @@
           "size_bytes",
           "sha256",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "FlowProjection": {
+        "description": "Versioned projection of one flow script: exact source, digest, typed IR, anchors and diagnostics.",
+        "properties": {
+          "anchors": {
+            "description": "Recoverable source anchors of the declarations.",
+            "items": {
+              "$ref": "#/components/schemas/FlowProjectionAnchor"
+            },
+            "type": "array"
+          },
+          "diagnostics": {
+            "description": "Diagnostics in source order.",
+            "items": {
+              "$ref": "#/components/schemas/FlowProjectionDiagnostic"
+            },
+            "type": "array"
+          },
+          "digest": {
+            "description": "SHA-256 of the exact source bytes.",
+            "type": "string"
+          },
+          "ir": {
+            "description": "Typed IR when the script is valid; `null` when it is not."
+          },
+          "source": {
+            "description": "Exact source received in the request.",
+            "type": "string"
+          },
+          "status": {
+            "description": "`valid`, `invalid` or `stopped`.",
+            "type": "string"
+          },
+          "stop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FlowProjectionStop",
+                "description": "Present only when a boundary stopped the projection."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "description": "Projection contract version.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "status",
+          "digest",
+          "source",
+          "anchors",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "FlowProjectionAnchor": {
+        "description": "Recoverable source span of one projected declaration.",
+        "properties": {
+          "column": {
+            "description": "First column of the declaration (1-based, characters).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "end": {
+            "description": "Byte after the last byte of the declaration in `source`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "end_column": {
+            "description": "Column after the declaration (1-based, characters).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "end_line": {
+            "description": "Line after the declaration (1-based).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Semantic identity of the declaration, empty when it has none.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Declaration kind: `flow`, `trigger`, `step`, `field`, `action`, `destination`, `decision`, `end` or `def`.",
+            "type": "string"
+          },
+          "line": {
+            "description": "First line of the declaration (1-based).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "Editor path of the declaration, for example `steps[0].actions[1]`.",
+            "type": "string"
+          },
+          "start": {
+            "description": "First byte of the declaration in `source`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "id",
+          "start",
+          "end",
+          "line",
+          "column",
+          "end_line",
+          "end_column"
+        ],
+        "type": "object"
+      },
+      "FlowProjectionData": {
+        "additionalProperties": false,
+        "description": "Body of `POST /flows/authoring/project`: the script to project.",
+        "properties": {
+          "source": {
+            "description": "Flow script text, kept byte for byte in the projection.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
+      "FlowProjectionDiagnostic": {
+        "description": "One projection diagnostic with its stable code, severity, position and editor path.",
+        "properties": {
+          "code": {
+            "description": "Stable diagnostic code, for example `FLX15`.",
+            "type": "string"
+          },
+          "column": {
+            "description": "Column of the excerpt (1-based, characters).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "line": {
+            "description": "Line of the excerpt (1-based).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "Message that names the problem and suggests the fix.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Editor path of the innermost declaration that contains the excerpt.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "severity": {
+            "description": "`error` or `warning`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "type": "object"
+      },
+      "FlowProjectionStop": {
+        "description": "Explicit boundary stop: the document was kept but cannot be projected.",
+        "properties": {
+          "actual": {
+            "description": "Measured size of the input.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "code": {
+            "description": "Stable diagnostic code of the boundary, for example `FLX02`.",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Configured limit that the input crossed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "message": {
+            "description": "What the boundary is and what to do next.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "actual",
+          "limit"
         ],
         "type": "object"
       },
@@ -1781,6 +2067,175 @@
         ],
         "type": "object"
       },
+      "OperationAgentCountJson": {
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "name",
+          "count"
+        ],
+        "type": "object"
+      },
+      "OperationAiJson": {
+        "properties": {
+          "by_agent": {
+            "items": {
+              "$ref": "#/components/schemas/OperationAgentCountJson"
+            },
+            "type": "array"
+          },
+          "count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "by_agent"
+        ],
+        "type": "object"
+      },
+      "OperationChannelJson": {
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "online": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "channel",
+          "connected",
+          "online"
+        ],
+        "type": "object"
+      },
+      "OperationChannelsJson": {
+        "properties": {
+          "connected": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OperationChannelJson"
+            },
+            "type": "array"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "total": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connected",
+          "total",
+          "online",
+          "items"
+        ],
+        "type": "object"
+      },
+      "OperationQueueJson": {
+        "properties": {
+          "count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "department_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "department_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oldest_waiting_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "OperationSnapshotJson": {
+        "properties": {
+          "ai": {
+            "$ref": "#/components/schemas/OperationAiJson"
+          },
+          "channels": {
+            "$ref": "#/components/schemas/OperationChannelsJson"
+          },
+          "generated_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/OperationQueueJson"
+          },
+          "team": {
+            "$ref": "#/components/schemas/OperationTeamJson"
+          }
+        },
+        "required": [
+          "queue",
+          "ai",
+          "team",
+          "channels",
+          "generated_at"
+        ],
+        "type": "object"
+      },
+      "OperationTeamJson": {
+        "properties": {
+          "count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mine": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "mine"
+        ],
+        "type": "object"
+      },
       "OperationalSummaryJson": {
         "properties": {
           "active_flow_nodes": {
@@ -2426,6 +2881,10 @@
       "UiConfigJson": {
         "description": "Resolved `[ui]` configuration of the Console.",
         "properties": {
+          "auth_mode": {
+            "description": "`[auth].mode` of the server: `token`, `external` or `token+external`.",
+            "type": "string"
+          },
           "help": {
             "$ref": "#/components/schemas/UiHelpJson",
             "description": "Support text and address."
@@ -2444,6 +2903,10 @@
           "logo_url": {
             "description": "Absolute `http(s)` address of the logo, or empty for the built-in one.",
             "type": "string"
+          },
+          "pop_auth": {
+            "description": "`[auth].pop_auth` of the server: the external identity offers the account screens.",
+            "type": "boolean"
           },
           "product_name": {
             "description": "Product name shown by the Console.",
@@ -2476,7 +2939,9 @@
           "token_param",
           "help",
           "theme",
-          "links"
+          "links",
+          "auth_mode",
+          "pop_auth"
         ],
         "type": "object"
       },
@@ -9085,6 +9550,175 @@
         ]
       }
     },
+    "/admin/v1/orgs/{org_id}/department-invites": {
+      "get": {
+        "operationId": "department_invites_mine",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentInviteListJson"
+                }
+              }
+            },
+            "description": "Pending invites of the current actor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Identity of another org"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "department-invites"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/department-invites/{invite_id}/accept": {
+      "post": {
+        "operationId": "department_invites_accept",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentInviteJson"
+                }
+              }
+            },
+            "description": "Invite accepted and membership created"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The identity was not invited or belongs to another org"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invite not found in the org"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "department-invites"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/department-invites/{invite_id}/decline": {
+      "post": {
+        "operationId": "department_invites_decline",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Invite declined and removed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The identity was not invited or belongs to another org"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invite not found in the org"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "department-invites"
+        ]
+      }
+    },
     "/admin/v1/orgs/{org_id}/departments": {
       "get": {
         "operationId": "departments_list",
@@ -9383,6 +10017,224 @@
         ]
       }
     },
+    "/admin/v1/orgs/{org_id}/departments/{department_id}/invites": {
+      "get": {
+        "operationId": "department_invites_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentInviteListJson"
+                }
+              }
+            },
+            "description": "Pending invites of the department"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Identity does not manage the department or belongs to another org"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Department not found in the org"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "department-invites"
+        ]
+      },
+      "post": {
+        "operationId": "department_invites_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentInviteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentInviteJson"
+                }
+              }
+            },
+            "description": "Invite created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body or actor id"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Identity does not manage the department or belongs to another org"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Department not found in the org"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The actor already has a pending invite or is already a member"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "department-invites"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/departments/{department_id}/invites/{invite_id}": {
+      "delete": {
+        "operationId": "department_invites_revoke",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Invite revoked"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Identity does not manage the department or belongs to another org"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Department or invite not found in the org"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "department-invites"
+        ]
+      }
+    },
     "/admin/v1/orgs/{org_id}/departments/{department_id}/members": {
       "put": {
         "operationId": "department_members_replace",
@@ -9671,6 +10523,72 @@
           }
         ],
         "summary": "`POST /flows`: creates the flow from the script; `publish: true` publishes revision 1 with it.",
+        "tags": [
+          "flows"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/flows/authoring/project": {
+      "post": {
+        "operationId": "flows_authoring_project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlowProjectionData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowProjection"
+                }
+              }
+            },
+            "description": "Versioned projection: exact source, digest, nullable typed IR, source anchors and diagnostics; it writes nothing"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Body without `source` or with an unknown field"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`POST /flows/authoring/project`: projects the script without writing anything. Returns the exact source, its digest, the typed IR when valid, source anchors and structured diagnostics.",
         "tags": [
           "flows"
         ]
@@ -12100,6 +13018,51 @@
         ]
       }
     },
+    "/admin/v1/orgs/{org_id}/operation": {
+      "get": {
+        "operationId": "conversations_operation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationSnapshotJson"
+                }
+              }
+            },
+            "description": "Operation snapshot: queue, AI, team and channels"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Organization not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/admin/v1/orgs/{org_id}/products": {
       "get": {
         "operationId": "products_list",
@@ -13395,6 +14358,10 @@
     {
       "description": "Departments",
       "name": "departments"
+    },
+    {
+      "description": "Pending invites to a department, accepted or declined by the invited actor",
+      "name": "department-invites"
     },
     {
       "description": "Console test chat (SSE and attachments)",

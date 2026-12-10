@@ -523,6 +523,7 @@ Columns:
 | Matrix spaces | DELETE | `/admin/v1/orgs/{org_id}/matrix/spaces/{department_id}` | yes | n/a | yes | yes |
 | Flows (script) | POST | `/admin/v1/orgs/{org_id}/flows/validate` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Flows (script) | POST | `/admin/v1/orgs/{org_id}/flows/format` | exception: CLI comes in FX-31 | n/a | n/a | yes |
+| Flows (authoring) | POST | `/admin/v1/orgs/{org_id}/flows/authoring/project` | exception: only the POP Flow editor calls it (PF-01) | n/a | n/a | yes |
 | Flows | GET | `/admin/v1/orgs/{org_id}/flows` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Flows | POST | `/admin/v1/orgs/{org_id}/flows` | exception: CLI comes in FX-31 | n/a | yes | yes |
 | Flows | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}` | exception: CLI comes in FX-31 | n/a | n/a | yes |
@@ -1613,6 +1614,7 @@ agent"). The CLI has no commands for this yet: they enter in FX-31.
 | --- | --- |
 | `POST …/flows/validate` | Compiles the script (`{"source": "…"}`) and returns `valid`, the IR, the `diagnostics` (code, severity, message, line and column) and the department `resolutions`. It writes nothing. A script with an error comes out as `200` with `valid: false`: validating does not refuse |
 | `POST …/flows/format` | Returns the script in canonical form (`{"source"}`). Script that does not compile: `422 invalid_flow` |
+| `POST …/flows/authoring/project` | Projects the script (`{"source"}`) without writing anything. Returns `version` (projection contract), `status` (`valid`, `invalid` or `stopped`), `digest` (SHA-256 of the exact source), `source`, the typed `ir` (`null` when invalid), the `anchors` (`path`, `kind`, `id` and byte/line/column span of each declaration) and the `diagnostics` (code, severity, message, line, column and editor path). A script over the source limit answers `200` with `status: stopped` and the `stop` block, keeping the source and the digest |
 | `GET …/flows` | List of the org, `?status=active\|inactive`, `?limit`, `?cursor` (`items`, `next_cursor`) |
 | `POST …/flows` | Creates the flow from the script, `{"source", "publish"}`. `publish` default `false` (draft only); with `true`, publishes revision 1 in the same call. `201` with `draft_source` and `revision` (`null` without publishing) |
 | `GET …/flows/{flow_id}` | Detail: flow, `draft_source` and `revision` (summary of the revision in force today; `null` if it never published) |

@@ -4,6 +4,7 @@ pub(crate) mod form;
 
 use poph_types::config::FlowsConfig;
 
+use crate::authoring::Anchor;
 use crate::diagnostics::{Code, Diagnostic};
 use crate::ir::Ir;
 use crate::language::{StarlarkLimits, load_module, parse_ast};
@@ -99,6 +100,10 @@ impl LoadFailure {
 }
 
 pub fn compile(source: &str, limits: &Limits) -> Compiled {
+    compile_with_anchors(source, limits).0
+}
+
+pub fn compile_with_anchors(source: &str, limits: &Limits) -> (Compiled, Vec<Anchor>) {
     let mut diagnostics = Vec::new();
 
     if source.len() > limits.max_source_bytes {
@@ -113,24 +118,30 @@ pub fn compile(source: &str, limits: &Limits) -> Compiled {
             1,
             1,
         ));
-        return Compiled {
-            ir: None,
-            diagnostics,
-        };
+        return (
+            Compiled {
+                ir: None,
+                diagnostics,
+            },
+            Vec::new(),
+        );
     }
 
     let module = match parse_ast(source, "flow.star") {
         Ok(module) => module,
         Err(error) => {
             diagnostics.push(parse_diagnostic(&error));
-            return Compiled {
-                ir: None,
-                diagnostics,
-            };
+            return (
+                Compiled {
+                    ir: None,
+                    diagnostics,
+                },
+                Vec::new(),
+            );
         }
     };
 
-    let (ir, mut form_diagnostics) = form::compile(source, &module);
+    let (ir, mut form_diagnostics, anchors) = form::compile(source, &module);
     diagnostics.append(&mut form_diagnostics);
 
     let ir = match ir {
@@ -154,13 +165,16 @@ pub fn compile(source: &str, limits: &Limits) -> Compiled {
         && let Err(error) = load_module(source, "flow.star", &limits.starlark())
     {
         diagnostics.push(load_diagnostic(&error));
-        return Compiled {
-            ir: None,
-            diagnostics,
-        };
+        return (
+            Compiled {
+                ir: None,
+                diagnostics,
+            },
+            anchors,
+        );
     }
 
-    Compiled { ir, diagnostics }
+    (Compiled { ir, diagnostics }, anchors)
 }
 
 pub fn load(stored_ir: &Ir, source: &str, limits: &Limits) -> Result<Ir, LoadFailure> {

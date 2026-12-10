@@ -1054,6 +1054,11 @@ fn cases() -> Vec<IsolationCase> {
             "/admin/v1/orgs/{org_id}/flows/format",
             Json(r#"{"source":"Invadido"}"#),
         ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/flows/authoring/project",
+            Json(r#"{"source":"flow(id = \"intruder\")"}"#),
+        ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/flows", Empty),
         isolation_case(
             "post",
