@@ -1116,6 +1116,195 @@
         ],
         "type": "object"
       },
+      "FlowLowering": {
+        "description": "Result of lowering: candidate source, digest, typed IR when valid, spans, diagnostics, issues and semantic equality.",
+        "properties": {
+          "anchors": {
+            "description": "Declaration anchors of the returned source.",
+            "items": {
+              "$ref": "#/components/schemas/FlowProjectionAnchor"
+            },
+            "type": "array"
+          },
+          "applied": {
+            "description": "Editor paths that the request applied, in request order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "base_digest": {
+            "description": "SHA-256 of the base source that the edits were applied to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "diagnostics": {
+            "description": "Diagnostics of the returned source, with editor paths where they localize.",
+            "items": {
+              "$ref": "#/components/schemas/FlowProjectionDiagnostic"
+            },
+            "type": "array"
+          },
+          "digest": {
+            "description": "SHA-256 of the returned source.",
+            "type": "string"
+          },
+          "ir": {
+            "description": "Typed IR when the candidate is valid."
+          },
+          "issues": {
+            "description": "Structured issues for unsafe, unknown or ambiguous edits.",
+            "items": {
+              "$ref": "#/components/schemas/FlowLoweringIssue"
+            },
+            "type": "array"
+          },
+          "semantic_equality": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FlowLoweringSemantic",
+                "description": "Semantic equality when the candidate is valid."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "description": "Candidate source; a rejected edit returns the unchanged base source.",
+            "type": "string"
+          },
+          "spans": {
+            "description": "Every authorable node span of the returned source.",
+            "items": {
+              "$ref": "#/components/schemas/FlowSourceSpan"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "`valid`, `invalid`, `rejected` or `stopped`.",
+            "type": "string"
+          },
+          "stop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FlowProjectionStop",
+                "description": "Present only when a boundary stopped the candidate."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "description": "Lowering contract version.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "status",
+          "digest",
+          "source",
+          "anchors",
+          "spans",
+          "diagnostics",
+          "issues",
+          "applied"
+        ],
+        "type": "object"
+      },
+      "FlowLoweringData": {
+        "additionalProperties": false,
+        "description": "Body of `POST /flows/authoring/lower`: a kept source and digest with edits, or a fresh typed document.",
+        "properties": {
+          "digest": {
+            "description": "SHA-256 of the base source; a mismatch returns 409.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "document": {
+            "description": "Fresh typed graph: the IR document with `schema_version` 1; exclusive with `source`."
+          },
+          "edits": {
+            "description": "Ordered visual edits; keep one structural command per request.",
+            "items": {
+              "$ref": "#/components/schemas/LowerEditJson"
+            },
+            "type": "array"
+          },
+          "source": {
+            "description": "Base source kept byte for byte; required together with `digest`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "FlowLoweringIssue": {
+        "description": "One structured lowering issue that says why an edit is unsafe or incomplete.",
+        "properties": {
+          "code": {
+            "description": "Stable issue code, for example `unknown_path` or `semantic_divergence`.",
+            "type": "string"
+          },
+          "edit": {
+            "description": "Zero-based position of the edit in the request.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "Message that names the problem and what to do next.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Editor path the issue belongs to, when the request had one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "FlowLoweringSemantic": {
+        "description": "Semantic equality check between the compiled source and the edited typed document.",
+        "properties": {
+          "actual_digest": {
+            "description": "SHA-256 of the IR compiled from the returned source.",
+            "type": "string"
+          },
+          "equal": {
+            "description": "Whether the compiled IR equals the edited document.",
+            "type": "boolean"
+          },
+          "expected_digest": {
+            "description": "SHA-256 of the edited document JSON.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "equal",
+          "expected_digest",
+          "actual_digest"
+        ],
+        "type": "object"
+      },
       "FlowProjection": {
         "description": "Versioned projection of one flow script: exact source, digest, typed IR, anchors and diagnostics.",
         "properties": {
@@ -1143,6 +1332,13 @@
           "source": {
             "description": "Exact source received in the request.",
             "type": "string"
+          },
+          "spans": {
+            "description": "Byte and position span of every authorable node, including values, lists, effects, rules and destinations.",
+            "items": {
+              "$ref": "#/components/schemas/FlowSourceSpan"
+            },
+            "type": "array"
           },
           "status": {
             "description": "`valid`, `invalid` or `stopped`.",
@@ -1172,6 +1368,7 @@
           "digest",
           "source",
           "anchors",
+          "spans",
           "diagnostics"
         ],
         "type": "object"
@@ -1332,6 +1529,66 @@
           "message",
           "actual",
           "limit"
+        ],
+        "type": "object"
+      },
+      "FlowSourceSpan": {
+        "description": "Byte and position span of one authorable node.",
+        "properties": {
+          "column": {
+            "description": "First column of the node (1-based, characters).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "end": {
+            "description": "Byte after the last byte of the node in `source`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "end_column": {
+            "description": "Column after the node (1-based, characters).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "end_line": {
+            "description": "Line after the node (1-based).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "description": "Node kind: `flow`, `trigger`, `step`, `field`, `action`, `effect`, `rule`, `decision`, `destination`, `end`, `def`, `text`, `number`, `bool`, `list` or `value`.",
+            "type": "string"
+          },
+          "line": {
+            "description": "First line of the node (1-based).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "Editor path of the node, for example `steps[0].actions[1].effects[0].text`.",
+            "type": "string"
+          },
+          "start": {
+            "description": "First byte of the node in `source`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "start",
+          "end",
+          "line",
+          "column",
+          "end_line",
+          "end_column"
         ],
         "type": "object"
       },
@@ -1934,6 +2191,64 @@
           "items"
         ],
         "type": "object"
+      },
+      "LowerEditJson": {
+        "additionalProperties": false,
+        "description": "One visual edit applied to the typed graph or to the kept source.",
+        "properties": {
+          "id": {
+            "description": "New id for `rename`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "index": {
+            "description": "Position for `insert`, source index for `move`, ignored otherwise.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "op": {
+            "$ref": "#/components/schemas/LowerOpJson",
+            "description": "Edit operation."
+          },
+          "path": {
+            "description": "Canonical editor path, for example `steps[0].actions[1].goes_to`.",
+            "type": "string"
+          },
+          "to": {
+            "description": "Target position for `move`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "value": {
+            "description": "Typed value for `set` and `insert`."
+          }
+        },
+        "required": [
+          "op",
+          "path"
+        ],
+        "type": "object"
+      },
+      "LowerOpJson": {
+        "description": "Operation of one lowering edit: `set`, `insert`, `remove`, `move` or `rename`.",
+        "enum": [
+          "set",
+          "insert",
+          "remove",
+          "move",
+          "rename"
+        ],
+        "type": "string"
       },
       "MatrixStateJson": {
         "description": "How the module is in an org.",
@@ -10523,6 +10838,82 @@
           }
         ],
         "summary": "`POST /flows`: creates the flow from the script; `publish: true` publishes revision 1 with it.",
+        "tags": [
+          "flows"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/flows/authoring/lower": {
+      "post": {
+        "operationId": "flows_authoring_lower",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlowLoweringData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowLowering"
+                }
+              }
+            },
+            "description": "Candidate source, digest, nullable typed IR, spans, diagnostics, structured issues and semantic equality; it writes nothing"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown field, unknown schema or a document that is not the typed IR"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The supplied digest does not match the base source"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`POST /flows/authoring/lower`: applies visual edits to a kept source or serializes a fresh typed graph, then compiles the candidate and proves semantic equality. It writes nothing.",
         "tags": [
           "flows"
         ]

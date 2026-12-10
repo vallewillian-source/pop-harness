@@ -1308,6 +1308,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/flows/authoring/lower": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /flows/authoring/lower`: applies visual edits to a kept source or serializes a fresh typed graph, then compiles the candidate and proves semantic equality. It writes nothing. */
+        post: operations["flows_authoring_lower"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/flows/authoring/project": {
         parameters: {
             query?: never;
@@ -2384,6 +2401,67 @@ export interface components {
             /** Format: int64 */
             size_bytes: number;
         };
+        /** @description Result of lowering: candidate source, digest, typed IR when valid, spans, diagnostics, issues and semantic equality. */
+        FlowLowering: {
+            /** @description Declaration anchors of the returned source. */
+            anchors: components["schemas"]["FlowProjectionAnchor"][];
+            /** @description Editor paths that the request applied, in request order. */
+            applied: string[];
+            /** @description SHA-256 of the base source that the edits were applied to. */
+            base_digest?: string | null;
+            /** @description Diagnostics of the returned source, with editor paths where they localize. */
+            diagnostics: components["schemas"]["FlowProjectionDiagnostic"][];
+            /** @description SHA-256 of the returned source. */
+            digest: string;
+            /** @description Typed IR when the candidate is valid. */
+            ir?: unknown;
+            /** @description Structured issues for unsafe, unknown or ambiguous edits. */
+            issues: components["schemas"]["FlowLoweringIssue"][];
+            semantic_equality?: components["schemas"]["FlowLoweringSemantic"] | null;
+            /** @description Candidate source; a rejected edit returns the unchanged base source. */
+            source: string;
+            /** @description Every authorable node span of the returned source. */
+            spans: components["schemas"]["FlowSourceSpan"][];
+            /** @description `valid`, `invalid`, `rejected` or `stopped`. */
+            status: string;
+            stop?: components["schemas"]["FlowProjectionStop"] | null;
+            /**
+             * Format: int32
+             * @description Lowering contract version.
+             */
+            version: number;
+        };
+        /** @description Body of `POST /flows/authoring/lower`: a kept source and digest with edits, or a fresh typed document. */
+        FlowLoweringData: {
+            /** @description SHA-256 of the base source; a mismatch returns 409. */
+            digest?: string | null;
+            /** @description Fresh typed graph: the IR document with `schema_version` 1; exclusive with `source`. */
+            document?: unknown;
+            /** @description Ordered visual edits; keep one structural command per request. */
+            edits?: components["schemas"]["LowerEditJson"][];
+            /** @description Base source kept byte for byte; required together with `digest`. */
+            source?: string | null;
+        };
+        /** @description One structured lowering issue that says why an edit is unsafe or incomplete. */
+        FlowLoweringIssue: {
+            /** @description Stable issue code, for example `unknown_path` or `semantic_divergence`. */
+            code: string;
+            /** @description Zero-based position of the edit in the request. */
+            edit?: number | null;
+            /** @description Message that names the problem and what to do next. */
+            message: string;
+            /** @description Editor path the issue belongs to, when the request had one. */
+            path?: string | null;
+        };
+        /** @description Semantic equality check between the compiled source and the edited typed document. */
+        FlowLoweringSemantic: {
+            /** @description SHA-256 of the IR compiled from the returned source. */
+            actual_digest: string;
+            /** @description Whether the compiled IR equals the edited document. */
+            equal: boolean;
+            /** @description SHA-256 of the edited document JSON. */
+            expected_digest: string;
+        };
         /** @description Versioned projection of one flow script: exact source, digest, typed IR, anchors and diagnostics. */
         FlowProjection: {
             /** @description Recoverable source anchors of the declarations. */
@@ -2396,6 +2474,8 @@ export interface components {
             ir?: unknown;
             /** @description Exact source received in the request. */
             source: string;
+            /** @description Byte and position span of every authorable node, including values, lists, effects, rules and destinations. */
+            spans: components["schemas"]["FlowSourceSpan"][];
             /** @description `valid`, `invalid` or `stopped`. */
             status: string;
             stop?: components["schemas"]["FlowProjectionStop"] | null;
@@ -2486,6 +2566,43 @@ export interface components {
             limit: number;
             /** @description What the boundary is and what to do next. */
             message: string;
+        };
+        /** @description Byte and position span of one authorable node. */
+        FlowSourceSpan: {
+            /**
+             * Format: int32
+             * @description First column of the node (1-based, characters).
+             */
+            column: number;
+            /**
+             * Format: int32
+             * @description Byte after the last byte of the node in `source`.
+             */
+            end: number;
+            /**
+             * Format: int32
+             * @description Column after the node (1-based, characters).
+             */
+            end_column: number;
+            /**
+             * Format: int32
+             * @description Line after the node (1-based).
+             */
+            end_line: number;
+            /** @description Node kind: `flow`, `trigger`, `step`, `field`, `action`, `effect`, `rule`, `decision`, `destination`, `end`, `def`, `text`, `number`, `bool`, `list` or `value`. */
+            kind: string;
+            /**
+             * Format: int32
+             * @description First line of the node (1-based).
+             */
+            line: number;
+            /** @description Editor path of the node, for example `steps[0].actions[1].effects[0].text`. */
+            path: string;
+            /**
+             * Format: int32
+             * @description First byte of the node in `source`.
+             */
+            start: number;
         };
         /** @description `/healthz` response. */
         HealthJson: {
@@ -2720,6 +2837,32 @@ export interface components {
             /** @description Cursor for the next page; `null` when this is the last one. */
             next_cursor?: string | null;
         };
+        /** @description One visual edit applied to the typed graph or to the kept source. */
+        LowerEditJson: {
+            /** @description New id for `rename`. */
+            id?: string | null;
+            /**
+             * Format: int32
+             * @description Position for `insert`, source index for `move`, ignored otherwise.
+             */
+            index?: number | null;
+            /** @description Edit operation. */
+            op: components["schemas"]["LowerOpJson"];
+            /** @description Canonical editor path, for example `steps[0].actions[1].goes_to`. */
+            path: string;
+            /**
+             * Format: int32
+             * @description Target position for `move`.
+             */
+            to?: number | null;
+            /** @description Typed value for `set` and `insert`. */
+            value?: unknown;
+        };
+        /**
+         * @description Operation of one lowering edit: `set`, `insert`, `remove`, `move` or `rename`.
+         * @enum {string}
+         */
+        LowerOpJson: "set" | "insert" | "remove" | "move" | "rename";
         /** @description How the module is in an org. */
         MatrixStateJson: {
             /** @description What is still missing from the mirror in this org. */
@@ -7556,6 +7699,59 @@ export interface operations {
             };
             /** @description Script does not pass validation (`invalid_flow`), with the list of diagnostics; nothing is written */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    flows_authoring_lower: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlowLoweringData"];
+            };
+        };
+        responses: {
+            /** @description Candidate source, digest, nullable typed IR, spans, diagnostics, structured issues and semantic equality; it writes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlowLowering"];
+                };
+            };
+            /** @description Unknown field, unknown schema or a document that is not the typed IR */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org of another token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The supplied digest does not match the base source */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
