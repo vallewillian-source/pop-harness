@@ -1290,6 +1290,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/flow-publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /flow-publications`: publishes the reviewed source as a new revision, creating the flow when `create` is set. The receipt, the revision, the catalogue metadata and the audit are committed once, in one transaction. */
+        post: operations["flow_publications_publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/flow-publications/status/{flow_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** `PATCH /flow-publications/status/{flow_id}`: switches the flow between `active` and `inactive` and nothing else. */
+        patch: operations["flow_publications_status"];
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/flow-publications/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /flow-publications/{operation_id}`: the stored receipt of one operation of this actor in this org. A replay answers the same receipt byte for byte. */
+        get: operations["flow_publications_receipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/flows": {
         parameters: {
             query?: never;
@@ -2566,6 +2617,26 @@ export interface components {
             limit: number;
             /** @description What the boundary is and what to do next. */
             message: string;
+        };
+        /** @description Body of `PATCH /flow-publications/status/{flow_id}`: the activation status only. */
+        FlowPublicationStatus: {
+            /** @description `active` or `inactive`. */
+            status: string;
+        };
+        /** @description Body of `POST /flow-publications`: the stable operation key, the reviewed source with its digest, and either the existing flow or the explicit creation intent. */
+        FlowPublicationSubmission: {
+            /** @description `true` creates the flow from the script; an update sends `flow_id` instead. */
+            create?: boolean;
+            /** @description SHA-256 of the reviewed source, 64 hexadecimal characters. */
+            digest: string;
+            /** @description Existing flow UUID that receives the new revision. */
+            flow_id?: string | null;
+            /** @description Stable operation UUID chosen by the author. A replay with the same key and input returns the stored receipt. */
+            operation_id: string;
+            /** @description Unique script slug required by creation; it must equal the `id` of the script. */
+            slug?: string | null;
+            /** @description Reviewed script text, byte for byte. */
+            source: string;
         };
         /** @description Byte and position span of one authorable node. */
         FlowSourceSpan: {
@@ -7619,6 +7690,233 @@ export interface operations {
             };
             /** @description Invalid cursor */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    flow_publications_publish: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Current version of the flow; required when `flow_id` is sent */
+                "If-Match"?: string | null;
+            };
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlowPublicationSubmission"];
+            };
+        };
+        responses: {
+            /** @description Exact replay of an operation that already published: the stored receipt comes back and nothing is written again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description New revision published: the stable receipt carries the outcome, the flow, the immutable revision, the digest, the actor and the warnings */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Invalid body, unknown field, malformed operation key or digest, or an invalid creation intent */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org of another token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Flow does not exist or belongs to another org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The reviewed source changes the flow slug, the operation key was reused with a different input (`publication_key_reused`), or the digest does not match the source (`digest_mismatch`); nothing is written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Flow version differs from the current one; nothing is written */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Script does not pass validation (`invalid_flow`), with the list of diagnostics; nothing is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Missing `If-Match` on an update */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    flow_publications_status: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Current version of the flow, as read before */
+                "If-Match": string;
+            };
+            path: {
+                org_id: string;
+                flow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlowPublicationStatus"];
+            };
+        };
+        responses: {
+            /** @description Status changed: `flow_id`, `status` and the new flow `version` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Invalid body or a status other than `active` and `inactive` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org of another token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Flow does not exist or belongs to another org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Flow version differs from the current one; nothing is written */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Missing `If-Match` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    flow_publications_receipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                /** @description Stable operation UUID sent on publication */
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stored receipt: outcome, flow, revision, digest, actor and warnings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Operation key that is not a UUID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org of another token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No publication of this actor in this org carries that operation key */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -143,6 +143,32 @@ impl From<FlowError> for ApiError {
                 ApiError::validation("source", "the script is empty: there is nothing to publish")
             }
             FlowError::InvalidScript(diagnostic) => flow_refusal(&diagnostic),
+            FlowError::DigestMismatch { expected, found } => ApiError::new(
+                StatusCode::CONFLICT,
+                "digest_mismatch",
+                "the reviewed digest does not match the sent source: nothing was written",
+            )
+            .with_details(json!({ "reviewed": expected, "sent": found })),
+            FlowError::SlugMismatch { declared, script } => ApiError::validation(
+                "slug",
+                format!("the declared slug `{declared}` does not match the `id` of the script (`{script}`)"),
+            ),
+            FlowError::SlugChanged {
+                flow_id,
+                expected,
+                found,
+            } => ApiError::new(
+                StatusCode::CONFLICT,
+                "flow_slug_changed",
+                "the reviewed source changes the slug of the flow: nothing was written",
+            )
+            .with_details(json!({ "flow_id": flow_id, "expected": expected, "found": found })),
+            FlowError::PublicationKeyReused { operation_id } => ApiError::new(
+                StatusCode::CONFLICT,
+                "publication_key_reused",
+                "the operation key was already used with a different reviewed input: nothing was written",
+            )
+            .with_details(json!({ "operation_id": operation_id })),
             FlowError::MissingRevision => ApiError::new(
                 StatusCode::CONFLICT,
                 "flow_not_published",

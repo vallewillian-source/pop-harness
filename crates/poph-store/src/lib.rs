@@ -322,6 +322,10 @@ impl Store {
         Revisions(self)
     }
 
+    pub fn flow_publications(&self) -> FlowPublications<'_> {
+        FlowPublications(self)
+    }
+
     pub fn executions(&self) -> Executions<'_> {
         Executions(self)
     }

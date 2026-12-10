@@ -975,6 +975,47 @@ pub struct RevisionPublication {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlowPublication {
+    pub id: String,
+    pub org_id: OrgId,
+    pub actor_key: String,
+    pub actor_kind: String,
+    pub actor_id: Option<String>,
+    pub operation_id: String,
+    pub flow_id: FlowId,
+    pub revision_id: RevisionId,
+    pub revision_number: u64,
+    pub source_sha256: String,
+    pub request_digest: String,
+    pub outcome: String,
+    pub receipt_json: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PublicationTarget {
+    Create { slug: String },
+    Update { flow_id: FlowId, expected: u64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewFlowPublication {
+    pub operation_id: String,
+    pub request_digest: String,
+    pub source: String,
+    pub source_sha256: String,
+    pub definition_json: String,
+    pub schema_version: u32,
+    pub resolutions_json: String,
+    pub warnings_json: String,
+    pub name: String,
+    pub description: String,
+    pub actor_kind: String,
+    pub actor_id: Option<String>,
+    pub target: PublicationTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Execution {
     pub id: ExecutionId,
     pub org_id: OrgId,

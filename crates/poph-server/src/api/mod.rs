@@ -19,6 +19,7 @@ mod conversations;
 mod department_invites;
 mod departments;
 mod flow_authoring;
+mod flow_publication;
 mod flows;
 mod health;
 mod instructions;
@@ -103,6 +104,18 @@ pub fn router(state: ServerState) -> Router {
         .route(
             "/admin/v1/orgs/{org_id}/flows/authoring/lower",
             axum::routing::post(flow_authoring::lower),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/flow-publications",
+            axum::routing::post(flow_publication::publish),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/flow-publications/status/{flow_id}",
+            axum::routing::patch(flow_publication::status),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/flow-publications/{operation_id}",
+            get(flow_publication::receipt),
         )
         .route(
             "/admin/v1/orgs/{org_id}/flows/format",
@@ -598,6 +611,9 @@ pub fn document() -> utoipa::openapi::OpenApi {
         flows::diff, flows::preview, flows::format,
         flow_authoring::project,
         flow_authoring::lower,
+        flow_publication::publish,
+        flow_publication::receipt,
+        flow_publication::status,
         cases::list, cases::show, cases::events, cases::start_flow, cases::apply_action,
         cases::abandon, cases::close,
         push::key, push::subscribe, push::unsubscribe,
@@ -703,6 +719,8 @@ pub fn document() -> utoipa::openapi::OpenApi {
         flow_authoring::LowerOpJson,
         flow_authoring::LowerIssueJson,
         flow_authoring::LowerSemanticJson,
+        flow_publication::Submission,
+        flow_publication::StatusData,
         usage::TokenUsageJson, usage::AgentUsageJson, usage::DayUsageJson,
     )),
     tags(

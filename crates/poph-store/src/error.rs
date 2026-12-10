@@ -21,6 +21,14 @@ pub enum StoreError {
 
     #[error("internal storage error: {0}")]
     Internal(String),
+
+    #[error(
+        "publication operation {operation_id} was already used with a different reviewed input"
+    )]
+    PublicationKeyReused { operation_id: String },
+
+    #[error("the organization already has {current} flows and the cap is {cap}")]
+    FlowLimitPerOrg { current: u64, cap: u64 },
 }
 
 impl StoreError {

@@ -1532,6 +1532,62 @@
         ],
         "type": "object"
       },
+      "FlowPublicationStatus": {
+        "additionalProperties": false,
+        "description": "Body of `PATCH /flow-publications/status/{flow_id}`: the activation status only.",
+        "properties": {
+          "status": {
+            "description": "`active` or `inactive`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "FlowPublicationSubmission": {
+        "additionalProperties": false,
+        "description": "Body of `POST /flow-publications`: the stable operation key, the reviewed source with its digest, and either the existing flow or the explicit creation intent.",
+        "properties": {
+          "create": {
+            "description": "`true` creates the flow from the script; an update sends `flow_id` instead.",
+            "type": "boolean"
+          },
+          "digest": {
+            "description": "SHA-256 of the reviewed source, 64 hexadecimal characters.",
+            "type": "string"
+          },
+          "flow_id": {
+            "description": "Existing flow UUID that receives the new revision.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operation_id": {
+            "description": "Stable operation UUID chosen by the author. A replay with the same key and input returns the stored receipt.",
+            "type": "string"
+          },
+          "slug": {
+            "description": "Unique script slug required by creation; it must equal the `id` of the script.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "Reviewed script text, byte for byte.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "digest",
+          "source"
+        ],
+        "type": "object"
+      },
       "FlowSourceSpan": {
         "description": "Byte and position span of one authorable node.",
         "properties": {
@@ -10708,6 +10764,324 @@
         ],
         "tags": [
           "conversations"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/flow-publications": {
+      "post": {
+        "operationId": "flow_publications_publish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Current version of the flow; required when `flow_id` is sent",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlowPublicationSubmission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Exact replay of an operation that already published: the stored receipt comes back and nothing is written again"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "New revision published: the stable receipt carries the outcome, the flow, the immutable revision, the digest, the actor and the warnings"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body, unknown field, malformed operation key or digest, or an invalid creation intent"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flow does not exist or belongs to another org"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The reviewed source changes the flow slug, the operation key was reused with a different input (`publication_key_reused`), or the digest does not match the source (`digest_mismatch`); nothing is written"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flow version differs from the current one; nothing is written"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Script does not pass validation (`invalid_flow`), with the list of diagnostics; nothing is written"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing `If-Match` on an update"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`POST /flow-publications`: publishes the reviewed source as a new revision, creating the flow when `create` is set. The receipt, the revision, the catalogue metadata and the audit are committed once, in one transaction.",
+        "tags": [
+          "flows"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/flow-publications/status/{flow_id}": {
+      "patch": {
+        "operationId": "flow_publications_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "flow_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Current version of the flow, as read before",
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlowPublicationStatus"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Status changed: `flow_id`, `status` and the new flow `version`"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body or a status other than `active` and `inactive`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flow does not exist or belongs to another org"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flow version differs from the current one; nothing is written"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing `If-Match`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`PATCH /flow-publications/status/{flow_id}`: switches the flow between `active` and `inactive` and nothing else.",
+        "tags": [
+          "flows"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/flow-publications/{operation_id}": {
+      "get": {
+        "operationId": "flow_publications_receipt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable operation UUID sent on publication",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Stored receipt: outcome, flow, revision, digest, actor and warnings"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Operation key that is not a UUID"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No publication of this actor in this org carries that operation key"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`GET /flow-publications/{operation_id}`: the stored receipt of one operation of this actor in this org. A replay answers the same receipt byte for byte.",
+        "tags": [
+          "flows"
         ]
       }
     },

@@ -1,5 +1,6 @@
 use poph_types::{
-    AgentId, DomainError, EventActor, ExecutionId, ExecutionStatus, FlowId, OrgId, RecordEventKind,
+    AgentId, AuditId, DomainError, EventActor, ExecutionId, ExecutionStatus, FlowId, OrgId,
+    RecordEventKind,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -7,7 +8,9 @@ use super::cases::register_event_conn;
 use super::{belongs, column_id, column_status, column_u64, conflict_or_missing};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
-use crate::model::{Flow, FlowChange, FlowFilter, NewFlow, NewRecordEvent, Page, Status};
+use crate::model::{
+    Flow, FlowChange, FlowFilter, NewAuditEntry, NewFlow, NewRecordEvent, Page, Status,
+};
 
 pub const CAP_FLOWS_BY_AGENT: u32 = 20;
 
@@ -54,16 +57,71 @@ impl Flows<'_> {
     pub fn get(&self, org: OrgId, id: FlowId) -> TransitionOutcome<Flow> {
         let text_org = org.to_string();
         let text_id = id.to_string();
-        let located = self.0.read(move |conn| {
-            conn.query_row(
-                &format!("SELECT {COLUMNS} FROM flows WHERE org_id = ?1 AND id = ?2"),
-                params![text_org, text_id],
-                row,
-            )
-            .optional()
-            .map_err(StoreError::from)
-        })?;
+        let located = self
+            .0
+            .read(move |conn| read_flow(conn, &text_org, &text_id))?;
         super::require(located, "flow", &id.to_string())
+    }
+
+    pub fn update_status_audited(
+        &self,
+        org: OrgId,
+        id: FlowId,
+        expected: u64,
+        status: Status,
+        audit: NewAuditEntry,
+    ) -> TransitionOutcome<Flow> {
+        if status == Status::Archived {
+            return Err(StoreError::Domain(DomainError::Validation {
+                field: "status",
+                reason: "the flow is either `active` or `inactive`".to_owned(),
+            }));
+        }
+        let now = self.0.now();
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let expected_i64 = expected as i64;
+        self.0.write(move |conn| {
+            let changed = conn
+                .execute(
+                    "UPDATE flows
+                        SET status = ?3,
+                            version = version + 1
+                      WHERE org_id = ?1 AND id = ?2 AND version = ?4",
+                    params![text_org, text_id, status.as_text(), expected_i64],
+                )
+                .map_err(|error| StoreError::from_write("status", error))?;
+            if changed == 0 {
+                return Err(conflict_or_missing(
+                    conn, "flows", "flow", &text_id, &text_org, expected,
+                ));
+            }
+            conn.execute(
+                "INSERT INTO audit_log
+                    (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
+                     created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    AuditId::generate().to_string(),
+                    text_org,
+                    audit.actor_kind,
+                    audit.actor_id,
+                    audit.action,
+                    audit.entity,
+                    audit.entity_id,
+                    audit.detail_json,
+                    now
+                ],
+            )
+            .map_err(|error| {
+                StoreError::from_write_with("actor_kind", &[("actor_kind", "actor_kind")], error)
+            })?;
+            read_flow(conn, &text_org, &text_id)?.ok_or_else(|| {
+                StoreError::Internal(
+                    "the flow was written and did not come back on read".to_owned(),
+                )
+            })
+        })
     }
 
     pub fn by_slug(&self, org: OrgId, slug: &str) -> TransitionOutcome<Option<Flow>> {
@@ -403,7 +461,17 @@ impl Flows<'_> {
     }
 }
 
-fn validate_slug(slug: &str) -> TransitionOutcome<()> {
+fn read_flow(conn: &Connection, org: &str, id: &str) -> TransitionOutcome<Option<Flow>> {
+    conn.query_row(
+        &format!("SELECT {COLUMNS} FROM flows WHERE org_id = ?1 AND id = ?2"),
+        params![org, id],
+        row,
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+pub(crate) fn validate_slug(slug: &str) -> TransitionOutcome<()> {
     let size = slug.chars().count();
     let mut characters = slug.chars();
     let valid = (2..=64).contains(&size)
@@ -424,7 +492,7 @@ fn validate_slug(slug: &str) -> TransitionOutcome<()> {
     }
 }
 
-fn validate_name(name: &str) -> TransitionOutcome<()> {
+pub(crate) fn validate_name(name: &str) -> TransitionOutcome<()> {
     if name.trim().is_empty() {
         return Err(StoreError::Domain(DomainError::Validation {
             field: "name",
