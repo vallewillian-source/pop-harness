@@ -12,6 +12,7 @@ use poph_flows::{Compiled, Ir, Limits, LoadFailure, RevisionCache, RevisionKey, 
 use poph_store::Store;
 use poph_types::config::{AuthMode, ExternalAuthConfig};
 use poph_types::{BaseMetrics, ConversationId, HarnessConfig, OrgId, Registry, Secret};
+use tokio::sync::Semaphore;
 
 use crate::auth_external::{ExternalAuthConfig as ExternalVerifierConfig, ExternalJwtVerifier};
 use crate::cipher::CipherKey;
@@ -86,11 +87,14 @@ pub struct ServerState {
     pub push: Option<Arc<crate::push_service::PushService>>,
     pub media_signing_key: Option<Arc<Secret>>,
     flow_metrics: Option<Arc<FlowMetrics>>,
+    simulation_admission: Arc<Semaphore>,
     cluster: Arc<RwLock<LiveCluster>>,
     seen_nonces: Arc<Mutex<HashMap<String, Instant>>>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
+
+pub const SIMULATION_CONCURRENCY: usize = 2;
 
 pub const MEDIA_SIGNING_KEY_VAR: &str = "POPH_MEDIA_SIGNING_KEY";
 
@@ -226,11 +230,16 @@ impl ServerState {
             push,
             media_signing_key,
             flow_metrics,
+            simulation_admission: Arc::new(Semaphore::new(SIMULATION_CONCURRENCY)),
         })
     }
 
     pub fn flow_metrics(&self) -> Option<Arc<FlowMetrics>> {
         self.flow_metrics.clone()
+    }
+
+    pub fn simulation_admission(&self) -> Arc<Semaphore> {
+        Arc::clone(&self.simulation_admission)
     }
 
     pub fn compile_flow(&self, source: &str) -> Compiled {

@@ -3,7 +3,7 @@ use std::time::Duration;
 use poph_flows::ir::Effect;
 use poph_flows::{
     SimulationAction, SimulationError, SimulationOptions, SimulationRequest, SimulationStatus,
-    TimelineEntry, simulate,
+    SimulationStop, SimulationStopStatus, TimelineEntry, simulate,
 };
 use poph_types::ActionActor;
 use poph_types::ExecutionStatus;
@@ -183,6 +183,7 @@ const TIMEOUT: &str = r#"flow(
 step(
     id = "ask",
     name = "Ask",
+    on_enter = [message_to_customer("Checking the rule.")],
     actions = [action("check", "Check", goes_to = "classify")],
 )
 
@@ -201,9 +202,28 @@ step(
 
 def slow(data):
     total = 0
-    for index in range(1000000):
+    for index in range(200000):
         total = total + index
     return total > 0
+"#;
+
+const CONTEXT: &str = r#"flow(
+    id = "context_flow",
+    name = "Context flow",
+    start = "ask",
+    trigger = trigger(
+        when = "The customer wants the synthetic context.",
+        not_when = "The customer wants production data.",
+        examples = ["show the context"],
+    ),
+)
+
+step(
+    id = "ask",
+    name = "Ask",
+    on_enter = [message_to_customer("Case {case.id} from {client.peer}.")],
+    actions = [action("go", "Go", goes_to = end("finished", result = "Context shown"))],
+)
 "#;
 
 fn by(name: &str) -> SimulationAction {
@@ -516,12 +536,49 @@ fn loop_returns_to_the_same_step_and_the_node_budget_is_a_typed_error() {
 }
 
 #[test]
-fn more_transitions_than_the_hard_limit_is_a_typed_error() {
+fn fifty_transitions_run_and_fifty_one_are_refused_in_a_simple_loop() {
+    let accepted = run(LOOP, (0..50).map(|_| by("again")).collect());
+    assert_eq!(accepted.transitions, 50);
+    assert_eq!(accepted.status, SimulationStatus::Paused);
+
     let actions = (0..51).map(|_| by("again")).collect();
     let error = simulate(&trace(LOOP, actions), &SimulationOptions::default())
         .expect_err("51 transitions are more than the limit");
     assert_eq!(error.code(), "too_many_transitions");
     assert!(error.message().contains("50"), "{error:?}");
+}
+
+#[test]
+fn an_effect_over_the_output_budget_is_a_typed_error() {
+    let options = SimulationOptions {
+        max_output_bytes: 64,
+        ..SimulationOptions::default()
+    };
+    let error = simulate(
+        &trace(
+            EFFECTS,
+            vec![with_fields("everything", json!({ "name": "Ana" }))],
+        ),
+        &options,
+    )
+    .expect_err("the expanded trace passes the output budget");
+    assert_eq!(error.code(), "output_budget_exceeded");
+}
+
+#[test]
+fn the_total_time_budget_is_a_typed_error() {
+    let options = SimulationOptions {
+        rule_limits: poph_flows::RuleLimits {
+            deadline: Duration::from_secs(1),
+            max_ticks: 50_000_000,
+            ..poph_flows::RuleLimits::default()
+        },
+        max_total_time: Duration::from_millis(1),
+        ..SimulationOptions::default()
+    };
+    let error = simulate(&trace(TIMEOUT, vec![by("check"), by("done")]), &options)
+        .expect_err("the slow rule passes the total budget");
+    assert_eq!(error.code(), "time_budget_exceeded");
 }
 
 #[test]
@@ -534,11 +591,12 @@ fn a_slow_rule_hits_the_custom_timeout_and_is_reported_as_a_failed_trace() {
         },
         ..SimulationOptions::default()
     };
-    let simulation = simulate(&trace(TIMEOUT, vec![by("check")]), &options)
+    let simulation = simulate(&trace(TIMEOUT, vec![by("check"), by("done")]), &options)
         .expect("the timeout is a trace outcome");
     assert_eq!(simulation.status, SimulationStatus::Failed);
     assert_eq!(simulation.state.status, ExecutionStatus::Failed);
     assert_eq!(simulation.state.node, "classify");
+    assert_eq!(simulation.transitions, 1);
     let failure = simulation.failure.expect("the trace carries the failure");
     assert_eq!(failure.code, "rule_timeout");
     assert!(
@@ -551,18 +609,52 @@ fn a_slow_rule_hits_the_custom_timeout_and_is_reported_as_a_failed_trace() {
             .iter()
             .any(|entry| matches!(entry, TimelineEntry::ExecutionFailed { .. }))
     );
+    assert_eq!(
+        simulation
+            .effects
+            .iter()
+            .map(|intent| intent.kind())
+            .collect::<Vec<_>>(),
+        vec!["message_to_customer"]
+    );
+    assert!(!simulation.timeline.iter().any(|entry| matches!(
+        entry,
+        TimelineEntry::ActionExecuted { action, .. } if action == "done"
+    )));
 }
 
 #[test]
-fn stop_block_returns_partial_traces_with_missing_data_and_candidate_actions() {
+fn synthetic_context_is_identified_and_interpolated_in_an_effect() {
+    let simulation = run(CONTEXT, vec![by("go")]);
+    assert_eq!(simulation.status, SimulationStatus::Completed);
+    assert!(simulation.context.synthetic);
+    assert_eq!(simulation.context.case_id, "simulation-case");
+    assert_eq!(simulation.context.client_peer, "simulation-client");
+    assert_eq!(
+        simulation.output.as_deref(),
+        Some("Case simulation-case from simulation-client.")
+    );
+    match &simulation.effects[0].effect {
+        Effect::MessageToCustomer { text } => {
+            assert_eq!(text, "Case simulation-case from simulation-client.")
+        }
+        other => panic!("unexpected effect {other:?}"),
+    }
+}
+
+#[test]
+fn stop_block_returns_partial_traces_and_marks_steps_ends_and_decisions() {
     let mut request = trace(GUIDED, vec![by("begin")]);
-    request.stop = Some(poph_flows::SimulationStop {
+    request.stop = Some(SimulationStop {
         node: "collect".to_owned(),
     });
     let simulation = simulate(&request, &SimulationOptions::default()).expect("the trace stops");
     assert_eq!(simulation.status, SimulationStatus::Stopped);
     assert_eq!(simulation.transitions, 1);
     assert_eq!(simulation.state.node, "collect");
+    let stop = simulation.stop.expect("the stop block is reported");
+    assert_eq!(stop.status, SimulationStopStatus::Reached);
+    assert_eq!(stop.kind.as_deref(), Some("step"));
     let missing: Vec<&str> = simulation
         .missing
         .iter()
@@ -576,7 +668,7 @@ fn stop_block_returns_partial_traces_with_missing_data_and_candidate_actions() {
     assert_eq!(simulation.candidates[0].missing, vec!["address".to_owned()]);
 
     let mut at_start = trace(GUIDED, Vec::new());
-    at_start.stop = Some(poph_flows::SimulationStop {
+    at_start.stop = Some(SimulationStop {
         node: "opening".to_owned(),
     });
     let simulation =
@@ -585,34 +677,123 @@ fn stop_block_returns_partial_traces_with_missing_data_and_candidate_actions() {
     assert_eq!(simulation.transitions, 0);
     assert_eq!(simulation.effects.len(), 1);
     assert_eq!(simulation.candidates[0].id, "begin");
+    assert_eq!(
+        simulation.stop.expect("stop").status,
+        SimulationStopStatus::Reached
+    );
 
     let mut at_end = trace(
         EFFECTS,
         vec![with_fields("everything", json!({ "name": "Ana" }))],
     );
-    at_end.stop = Some(poph_flows::SimulationStop {
+    at_end.stop = Some(SimulationStop {
         node: "finished".to_owned(),
     });
     let simulation = simulate(&at_end, &SimulationOptions::default()).expect("stops at the end");
     assert_eq!(simulation.status, SimulationStatus::Stopped);
     assert_eq!(simulation.state.status, ExecutionStatus::Completed);
     assert!(simulation.failure.is_none());
+    let stop = simulation.stop.expect("stop");
+    assert_eq!(stop.status, SimulationStopStatus::Reached);
+    assert_eq!(stop.kind.as_deref(), Some("end"));
 
     let mut unknown = trace(GUIDED, Vec::new());
-    unknown.stop = Some(poph_flows::SimulationStop {
+    unknown.stop = Some(SimulationStop {
         node: "ghost".to_owned(),
     });
     let error = simulate(&unknown, &SimulationOptions::default()).expect_err("unknown stop");
     assert_eq!(error.code(), "unknown_stop");
+}
 
-    let mut decision_stop = trace(GUIDED, vec![by("begin")]);
-    decision_stop.stop = Some(poph_flows::SimulationStop {
+#[test]
+fn stop_on_a_decision_keeps_its_result_and_branch_and_drops_later_events() {
+    let mut request = trace(
+        GUIDED,
+        vec![
+            by("begin"),
+            with_fields(
+                "recorded",
+                json!({"address": "4 Fourth Street", "period": "morning", "urgent": true}),
+            ),
+        ],
+    );
+    request.stop = Some(SimulationStop {
         node: "classify".to_owned(),
     });
-    let error = simulate(&decision_stop, &SimulationOptions::default())
-        .expect_err("decision is not a stop");
-    assert_eq!(error.code(), "unknown_stop");
-    assert!(error.message().contains("step or an end"), "{error:?}");
+    let simulation = simulate(&request, &SimulationOptions::default()).expect("the trace stops");
+    assert_eq!(simulation.status, SimulationStatus::Stopped);
+    assert_eq!(simulation.transitions, 2);
+    assert_eq!(simulation.state.node, "classify");
+    assert_eq!(simulation.state.node_kind, "decision");
+    assert_eq!(simulation.state.status, ExecutionStatus::Active);
+    assert!(simulation.failure.is_none());
+    let stop = simulation.stop.expect("stop");
+    assert_eq!(stop.status, SimulationStopStatus::Reached);
+    assert_eq!(stop.kind.as_deref(), Some("decision"));
+    assert_eq!(stop.result, Some(true));
+    assert_eq!(stop.destination.as_deref(), Some("scheduled"));
+
+    let last = simulation.timeline.last().expect("timeline");
+    assert!(matches!(
+        last,
+        TimelineEntry::DecisionResolved {
+            decision,
+            result: true,
+            destination,
+        } if decision == "classify" && destination == "scheduled"
+    ));
+    assert!(!simulation.timeline.iter().any(|entry| matches!(
+        entry,
+        TimelineEntry::StepEntered { step } if step == "scheduled"
+    )));
+    assert_eq!(
+        simulation
+            .effects
+            .iter()
+            .map(|intent| intent.kind())
+            .collect::<Vec<_>>(),
+        vec![
+            "message_to_customer",
+            "message_to_customer",
+            "notify_whatsapp"
+        ]
+    );
+    assert!(!simulation.visited.contains(&"scheduled".to_owned()));
+}
+
+#[test]
+fn stop_on_the_opposite_branch_is_reported_as_outside_the_path() {
+    let mut request = trace(
+        GUIDED,
+        vec![
+            by("begin"),
+            with_fields(
+                "recorded",
+                json!({"address": "5 Fifth Street", "period": "afternoon", "urgent": true, "visits": 1}),
+            ),
+            by("waiting"),
+        ],
+    );
+    request.stop = Some(SimulationStop {
+        node: "scheduled".to_owned(),
+    });
+    let simulation = simulate(&request, &SimulationOptions::default()).expect("the trace runs");
+    assert_eq!(simulation.status, SimulationStatus::Completed);
+    assert_eq!(simulation.state.node, "visit_queued");
+    let stop = simulation.stop.expect("stop");
+    assert_eq!(stop.status, SimulationStopStatus::OutsidePath);
+    assert!(stop.kind.is_none());
+    assert!(stop.result.is_none());
+    assert!(stop.destination.is_none());
+
+    let mut pending = trace(GUIDED, vec![by("begin")]);
+    pending.stop = Some(SimulationStop {
+        node: "scheduled".to_owned(),
+    });
+    let simulation = simulate(&pending, &SimulationOptions::default()).expect("partial trace");
+    assert_eq!(simulation.status, SimulationStatus::Paused);
+    let stop = simulation.stop.expect("stop");
+    assert_eq!(stop.status, SimulationStopStatus::Pending);
 }
 
 #[test]

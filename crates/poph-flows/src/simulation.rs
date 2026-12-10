@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -16,6 +17,10 @@ pub const SIMULATION_VERSION: u32 = 1;
 pub const MAX_TRANSITIONS: usize = 50;
 pub const MAX_SIMULATION_NODES: usize = 200;
 pub const MAX_DATA_BYTES: usize = 65_536;
+pub const MAX_OUTPUT_BYTES: usize = 262_144;
+pub const MAX_TOTAL_TIME: Duration = Duration::from_secs(5);
+pub const SYNTHETIC_CASE_ID: &str = "simulation-case";
+pub const SYNTHETIC_CLIENT_PEER: &str = "simulation-client";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SimulationRequest {
@@ -50,6 +55,30 @@ pub enum SimulationStatus {
     Waiting,
     Paused,
     Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SimulationStopStatus {
+    Reached,
+    Pending,
+    OutsidePath,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimulationStopResult {
+    pub node: String,
+    pub status: SimulationStopStatus,
+    pub kind: Option<String>,
+    pub result: Option<bool>,
+    pub destination: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimulationContext {
+    pub case_id: String,
+    pub client_peer: String,
+    pub synthetic: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +185,8 @@ pub struct Simulation {
     pub effects: Vec<EffectIntent>,
     pub transitions: usize,
     pub failure: Option<SimulationFailure>,
+    pub stop: Option<SimulationStopResult>,
+    pub context: SimulationContext,
     pub state: SimulationState,
 }
 
@@ -178,6 +209,12 @@ pub enum SimulationError {
     },
     DataBudgetExceeded {
         limit: usize,
+    },
+    OutputBudgetExceeded {
+        limit: usize,
+    },
+    TimeBudgetExceeded {
+        limit_ms: u64,
     },
     UnknownStop {
         node: String,
@@ -206,6 +243,8 @@ impl SimulationError {
             Self::TooManyTransitions { .. } => "too_many_transitions",
             Self::StepBudgetExceeded { .. } => "step_budget_exceeded",
             Self::DataBudgetExceeded { .. } => "data_budget_exceeded",
+            Self::OutputBudgetExceeded { .. } => "output_budget_exceeded",
+            Self::TimeBudgetExceeded { .. } => "time_budget_exceeded",
             Self::UnknownStop { .. } => "unknown_stop",
             Self::RulesUnavailable { .. } => "rules_unavailable",
             Self::InvalidStructure { .. } => "invalid_structure",
@@ -233,8 +272,14 @@ impl SimulationError {
             Self::DataBudgetExceeded { limit } => {
                 format!("the typed input passed the execution data budget of {limit} bytes")
             }
+            Self::OutputBudgetExceeded { limit } => {
+                format!("the expanded trace passed the output budget of {limit} bytes")
+            }
+            Self::TimeBudgetExceeded { limit_ms } => {
+                format!("the simulation passed the total time budget of {limit_ms} ms")
+            }
             Self::UnknownStop { node } => {
-                format!("the stop node `{node}` is not a step or an end of the flow structure")
+                format!("the stop node `{node}` does not exist in the flow structure")
             }
             Self::RulesUnavailable { message } => {
                 format!("the flow rules do not load: {message}")
@@ -259,7 +304,11 @@ pub struct SimulationOptions {
     pub max_transitions: usize,
     pub max_nodes: usize,
     pub max_data_bytes: usize,
+    pub max_output_bytes: usize,
+    pub max_total_time: Duration,
     pub max_decision_jumps: usize,
+    pub case_id: String,
+    pub client_peer: String,
 }
 
 impl Default for SimulationOptions {
@@ -270,7 +319,11 @@ impl Default for SimulationOptions {
             max_transitions: MAX_TRANSITIONS,
             max_nodes: MAX_SIMULATION_NODES,
             max_data_bytes: MAX_DATA_BYTES,
+            max_output_bytes: MAX_OUTPUT_BYTES,
+            max_total_time: MAX_TOTAL_TIME,
             max_decision_jumps: MAX_DECISION_HOPS,
+            case_id: SYNTHETIC_CASE_ID.to_owned(),
+            client_peer: SYNTHETIC_CLIENT_PEER.to_owned(),
         }
     }
 }
@@ -292,6 +345,8 @@ pub fn simulate(
     request: &SimulationRequest,
     options: &SimulationOptions,
 ) -> Result<Simulation, SimulationError> {
+    let started = Instant::now();
+    charge_time(started, options)?;
     let current = sha256_of_source(&request.source);
     if request.digest != current {
         return Err(SimulationError::DigestMismatch {
@@ -310,8 +365,8 @@ pub fn simulate(
     let Some(ir) = ir else {
         return Err(SimulationError::InvalidSource { diagnostics });
     };
-    let stop = match request.stop.as_ref() {
-        Some(block) if !stop_exists(&ir, &block.node) => {
+    let stop_target = match request.stop.as_ref() {
+        Some(block) if !node_exists(&ir, &block.node) => {
             return Err(SimulationError::UnknownStop {
                 node: block.node.clone(),
             });
@@ -331,33 +386,41 @@ pub fn simulate(
             message: error.to_string(),
         })?
     };
-    let context = Context::new(&evaluator).with_jump_limit(options.max_decision_jumps);
+    let context = Context::new(&evaluator)
+        .with_case(&options.case_id)
+        .with_client(&options.client_peer)
+        .with_jump_limit(options.max_decision_jumps);
     let mut state = engine::start(&ir).map_err(invalid_structure)?;
     let mut budget = 0usize;
     let mut timeline: Vec<TimelineEntry> = Vec::new();
     let mut effects: Vec<EffectIntent> = Vec::new();
+    let mut output_bytes = 0usize;
     let mut waiting: Vec<ActionActor> = Vec::new();
     let mut applied = 0usize;
     let mut rule_error = false;
 
     let start = state.current_node.id().to_owned();
     charge(&mut budget, options.max_nodes, &start)?;
-    timeline.push(TimelineEntry::StepEntered {
+    let mut initial = vec![TimelineEntry::StepEntered {
         step: start.clone(),
-    });
+    }];
     let entered =
         engine::entry_effects(&ir, &start, &state.data, &context).map_err(invalid_structure)?;
     for produced in entered {
         let intent = intent_of(produced);
-        timeline.push(TimelineEntry::EffectCreated {
+        initial.push(TimelineEntry::EffectCreated {
             effect: intent.clone(),
         });
         effects.push(intent);
     }
+    charge_output(&mut output_bytes, options.max_output_bytes, &initial)?;
+    timeline.extend(initial);
 
-    let mut stopped = stop.as_deref() == Some(start.as_str());
+    let mut stopped =
+        (stop_target.as_deref() == Some(start.as_str())).then(|| reached_step(&start));
 
-    while !stopped && applied < request.actions.len() {
+    while stopped.is_none() && applied < request.actions.len() {
+        charge_time(started, options)?;
         if state.status != ExecutionStatus::Active {
             return Err(SimulationError::UnexpectedAction {
                 action: request.actions[applied].action.clone(),
@@ -366,6 +429,7 @@ pub fn simulate(
         }
         let action = &request.actions[applied];
         let actor = action.actor.unwrap_or(ActionActor::Agent);
+        charge_data(&state, &action.fields, options.max_data_bytes)?;
         let outcome = engine::execute_action(
             &ir,
             &state,
@@ -380,54 +444,47 @@ pub fn simulate(
             message: error.to_string(),
         })?;
         applied += 1;
-        rule_error = outcome.rule_error;
-        waiting = outcome.waiting.clone();
-        state = outcome.new_state;
-        let mut produced: HashMap<String, ProducedEffect> = outcome
-            .effects
-            .into_iter()
-            .map(|effect| (effect.key.clone(), effect))
-            .collect();
-        for event in &outcome.events {
-            if event.kind == RecordEventKind::EffectCreated {
-                if let Some(key) = event.payload.get("key").and_then(Json::as_str)
-                    && let Some(produced) = produced.remove(key)
-                {
-                    let intent = intent_of(produced);
-                    timeline.push(TimelineEntry::EffectCreated {
-                        effect: intent.clone(),
-                    });
-                    effects.push(intent);
-                }
-                continue;
-            }
-            if let Some(entry) = entry_of_event(event, actor) {
-                if let Some(node) = timeline_node(&entry).map(str::to_owned) {
-                    charge(&mut budget, options.max_nodes, &node)?;
-                }
-                timeline.push(entry);
+        let action_trace = action_trace_of(outcome, actor, stop_target.as_deref());
+        state = action_trace.state;
+        waiting = action_trace.waiting;
+        rule_error = action_trace.rule_error;
+        for entry in &action_trace.entries {
+            if let Some(node) = timeline_node(entry) {
+                charge(&mut budget, options.max_nodes, node)?;
             }
         }
-        let bytes = serde_json::to_vec(&state.data)
-            .map(|data| data.len())
-            .unwrap_or(0);
-        if bytes > options.max_data_bytes {
-            return Err(SimulationError::DataBudgetExceeded {
-                limit: options.max_data_bytes,
-            });
+        charge_output(
+            &mut output_bytes,
+            options.max_output_bytes,
+            &action_trace.entries,
+        )?;
+        for entry in action_trace.entries {
+            timeline.push(entry);
         }
-        if let Some(node) = stop.as_deref()
-            && state.current_node.id() == node
+        for effect in action_trace.effects {
+            effects.push(effect);
+        }
+        if let Some(checkpoint) = action_trace.checkpoint {
+            stopped = Some(checkpoint);
+            break;
+        }
+        if state.status == ExecutionStatus::Failed {
+            break;
+        }
+        if let Some(target) = stop_target.as_deref()
+            && target == state.current_node.id()
             && matches!(
                 state.status,
                 ExecutionStatus::Active | ExecutionStatus::Completed
             )
         {
-            stopped = true;
+            stopped = Some(reached_destination(target, &state.current_node));
+            break;
         }
+        charge_time(started, options)?;
     }
 
-    let status = if stopped {
+    let status = if stopped.is_some() {
         SimulationStatus::Stopped
     } else {
         match state.status {
@@ -443,11 +500,24 @@ pub fn simulate(
             }
         }
     };
-    let failure = if !stopped && state.status == ExecutionStatus::Failed {
+    let failure = if stopped.is_none() && state.status == ExecutionStatus::Failed {
         Some(failure_of(&state, rule_error))
     } else {
         None
     };
+    let stop = stop_target.map(|node| {
+        stopped.unwrap_or_else(|| SimulationStopResult {
+            node,
+            status: if state.status == ExecutionStatus::Active {
+                SimulationStopStatus::Pending
+            } else {
+                SimulationStopStatus::OutsidePath
+            },
+            kind: None,
+            result: None,
+            destination: None,
+        })
+    });
     let (missing, candidates) = match step_of(&ir, &state) {
         Some(step) if state.status == ExecutionStatus::Active => (
             missing_of(step, &state.data),
@@ -469,6 +539,12 @@ pub fn simulate(
         effects,
         transitions: applied,
         failure,
+        stop,
+        context: SimulationContext {
+            case_id: options.case_id.clone(),
+            client_peer: options.client_peer.clone(),
+            synthetic: true,
+        },
         state: SimulationState {
             status: state.status,
             node: state.current_node.id().to_owned(),
@@ -481,6 +557,114 @@ pub fn simulate(
     })
 }
 
+struct ActionTrace {
+    state: State,
+    entries: Vec<TimelineEntry>,
+    effects: Vec<EffectIntent>,
+    waiting: Vec<ActionActor>,
+    rule_error: bool,
+    checkpoint: Option<SimulationStopResult>,
+}
+
+fn action_trace_of(
+    outcome: engine::TransitionOutcome,
+    actor: ActionActor,
+    stop: Option<&str>,
+) -> ActionTrace {
+    let mut state = outcome.new_state;
+    let mut produced: HashMap<String, ProducedEffect> = outcome
+        .effects
+        .into_iter()
+        .map(|effect| (effect.key.clone(), effect))
+        .collect();
+    let mut entries: Vec<TimelineEntry> = Vec::new();
+    let mut effects: Vec<EffectIntent> = Vec::new();
+    let mut checkpoint = None;
+    for event in &outcome.events {
+        if event.kind == RecordEventKind::EffectCreated {
+            if let Some(key) = event.payload.get("key").and_then(Json::as_str)
+                && let Some(produced) = produced.remove(key)
+            {
+                let intent = intent_of(produced);
+                entries.push(TimelineEntry::EffectCreated {
+                    effect: intent.clone(),
+                });
+                effects.push(intent);
+            }
+            continue;
+        }
+        let Some(entry) = entry_of_event(event, actor) else {
+            continue;
+        };
+        let resolution = match (&entry, stop) {
+            (
+                TimelineEntry::DecisionResolved {
+                    decision,
+                    result,
+                    destination,
+                },
+                Some(target),
+            ) if decision == target => Some((decision.clone(), *result, destination.clone())),
+            _ => None,
+        };
+        entries.push(entry);
+        if let Some((decision, result, destination)) = resolution {
+            state.current_node = Destination::Decision {
+                id: decision.clone(),
+            };
+            state.status = ExecutionStatus::Active;
+            state.result = None;
+            state.reason = None;
+            state.actors_who_acted.clear();
+            checkpoint = Some(SimulationStopResult {
+                node: decision,
+                status: SimulationStopStatus::Reached,
+                kind: Some("decision".to_owned()),
+                result: Some(result),
+                destination: Some(destination),
+            });
+            break;
+        }
+    }
+    let checkpointed = checkpoint.is_some();
+    ActionTrace {
+        state,
+        entries,
+        effects,
+        waiting: if checkpointed {
+            Vec::new()
+        } else {
+            outcome.waiting
+        },
+        rule_error: if checkpointed {
+            false
+        } else {
+            outcome.rule_error
+        },
+        checkpoint,
+    }
+}
+
+fn reached_step(step: &str) -> SimulationStopResult {
+    SimulationStopResult {
+        node: step.to_owned(),
+        status: SimulationStopStatus::Reached,
+        kind: Some("step".to_owned()),
+        result: None,
+        destination: None,
+    }
+}
+
+fn reached_destination(node: &str, destination: &Destination) -> SimulationStopResult {
+    SimulationStopResult {
+        node: node.to_owned(),
+        status: SimulationStopStatus::Reached,
+        kind: Some(node_kind(destination).to_owned()),
+        result: None,
+        destination: None,
+    }
+}
+
 fn charge(budget: &mut usize, limit: usize, node: &str) -> Result<(), SimulationError> {
     *budget += 1;
     if *budget > limit {
@@ -488,6 +672,43 @@ fn charge(budget: &mut usize, limit: usize, node: &str) -> Result<(), Simulation
             limit,
             node: node.to_owned(),
         });
+    }
+    Ok(())
+}
+
+fn charge_time(started: Instant, options: &SimulationOptions) -> Result<(), SimulationError> {
+    if started.elapsed() > options.max_total_time {
+        return Err(SimulationError::TimeBudgetExceeded {
+            limit_ms: u64::try_from(options.max_total_time.as_millis()).unwrap_or(u64::MAX),
+        });
+    }
+    Ok(())
+}
+
+fn charge_data(state: &State, fields: &Fields, limit: usize) -> Result<(), SimulationError> {
+    let stored = serde_json::to_vec(&state.data)
+        .map(|data| data.len())
+        .unwrap_or(usize::MAX);
+    let incoming = serde_json::to_vec(fields)
+        .map(|data| data.len())
+        .unwrap_or(usize::MAX);
+    if stored.saturating_add(incoming) > limit {
+        return Err(SimulationError::DataBudgetExceeded { limit });
+    }
+    Ok(())
+}
+
+fn charge_output(
+    used: &mut usize,
+    limit: usize,
+    entries: &[TimelineEntry],
+) -> Result<(), SimulationError> {
+    let added = serde_json::to_vec(entries)
+        .map(|entry| entry.len())
+        .unwrap_or(usize::MAX);
+    *used = used.saturating_add(added);
+    if *used > limit {
+        return Err(SimulationError::OutputBudgetExceeded { limit });
     }
     Ok(())
 }
@@ -507,8 +728,10 @@ fn intent_of(effect: ProducedEffect) -> EffectIntent {
     }
 }
 
-fn stop_exists(ir: &Ir, node: &str) -> bool {
-    ir.steps.iter().any(|step| step.id == node) || ir.ends.iter().any(|end| end.id == node)
+fn node_exists(ir: &Ir, node: &str) -> bool {
+    ir.steps.iter().any(|step| step.id == node)
+        || ir.decisions.iter().any(|decision| decision.id == node)
+        || ir.ends.iter().any(|end| end.id == node)
 }
 
 fn node_kind(destination: &Destination) -> &'static str {

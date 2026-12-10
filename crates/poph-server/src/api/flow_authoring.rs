@@ -534,7 +534,7 @@ pub struct SimulationActionData {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SimulationStopData {
-    #[doc = " Step or end id where the partial trace stops."]
+    #[doc = " Step, decision or end id where the partial trace stops."]
     pub node: String,
 }
 
@@ -819,6 +819,54 @@ pub struct SimulationFailureJson {
     pub message: String,
 }
 
+#[doc = " Synthetic context used to interpolate `{case.id}` and `{client.peer}`; no real Case or conversation is read."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = FlowSimulationContext)]
+pub struct SimulationContextJson {
+    #[doc = " Value interpolated for `{case.id}`, always synthetic."]
+    pub case_id: String,
+    #[doc = " Value interpolated for `{client.peer}`, always synthetic."]
+    pub client_peer: String,
+    #[doc = " Always `true`: the trace context is not production data."]
+    pub synthetic: bool,
+}
+
+#[doc = " Outcome of the requested stop block: reached, still pending or outside the path the trace took."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = FlowSimulationStop)]
+pub struct SimulationStopJson {
+    #[doc = " Step, decision or end id the stop block named."]
+    pub node: String,
+    #[doc = " `reached`, `pending` or `outside_path`."]
+    pub status: String,
+    #[doc = " `step`, `decision` or `end` when the block was reached."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[doc = " Decision result when the block stopped on a decision."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<bool>,
+    #[doc = " Decision branch when the block stopped on a decision."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+}
+
+impl From<flow_simulation::SimulationStopResult> for SimulationStopJson {
+    fn from(stop: flow_simulation::SimulationStopResult) -> Self {
+        Self {
+            node: stop.node,
+            status: match stop.status {
+                flow_simulation::SimulationStopStatus::Reached => "reached",
+                flow_simulation::SimulationStopStatus::Pending => "pending",
+                flow_simulation::SimulationStopStatus::OutsidePath => "outside_path",
+            }
+            .to_owned(),
+            kind: stop.kind,
+            result: stop.result,
+            destination: stop.destination,
+        }
+    }
+}
+
 #[doc = " Revision-independent result of one bounded simulation: typed timeline, visited ids, missing data, candidate actions, synthesized output and effect intents."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[schema(as = FlowSimulation)]
@@ -837,7 +885,7 @@ pub struct SimulationJson {
     pub missing: Vec<MissingFieldJson>,
     #[doc = " Actions of the current step."]
     pub candidates: Vec<CandidateActionJson>,
-    #[doc = " Text of the most recent customer message the flow synthesized."]
+    #[doc = " Text of the most recent customer message the flow synthesized, interpolated with the synthetic trace context."]
     pub output: Option<String>,
     #[doc = " Every effect of the trace as an intent, in order."]
     pub effects: Vec<EffectIntentJson>,
@@ -845,6 +893,10 @@ pub struct SimulationJson {
     pub transitions: usize,
     #[doc = " Present when the execution failed."]
     pub failure: Option<SimulationFailureJson>,
+    #[doc = " Outcome of the requested stop block, when the request had one."]
+    pub stop: Option<SimulationStopJson>,
+    #[doc = " Synthetic context used to interpolate `{case.id}` and `{client.peer}`."]
+    pub context: SimulationContextJson,
     #[doc = " Final state of the simulated execution."]
     pub state: SimulationStateJson,
 }
@@ -882,6 +934,12 @@ impl From<flow_simulation::Simulation> for SimulationJson {
                 code: failure.code,
                 message: failure.message,
             }),
+            stop: simulation.stop.map(SimulationStopJson::from),
+            context: SimulationContextJson {
+                case_id: simulation.context.case_id,
+                client_peer: simulation.context.client_peer,
+                synthetic: simulation.context.synthetic,
+            },
             state: SimulationStateJson::from(simulation.state),
         }
     }
@@ -955,6 +1013,18 @@ fn simulation_error(error: flow_simulation::SimulationError) -> ApiError {
             error.message(),
         )
         .with_details(json!({ "limit": limit })),
+        flow_simulation::SimulationError::OutputBudgetExceeded { limit } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "output_budget_exceeded",
+            error.message(),
+        )
+        .with_details(json!({ "limit": limit })),
+        flow_simulation::SimulationError::TimeBudgetExceeded { limit_ms } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "time_budget_exceeded",
+            error.message(),
+        )
+        .with_details(json!({ "limit_ms": limit_ms })),
         flow_simulation::SimulationError::UnknownStop { node } => {
             ApiError::new(StatusCode::BAD_REQUEST, "unknown_stop", error.message())
                 .with_details(json!({ "node": node }))
@@ -963,7 +1033,7 @@ fn simulation_error(error: flow_simulation::SimulationError) -> ApiError {
     }
 }
 
-#[doc = " `POST /flows/authoring/simulate`: runs a bounded typed conversation against the draft source and returns a revision-independent trace. It writes nothing: no Case, queue, effect or delivery state changes."]
+#[doc = " `POST /flows/authoring/simulate`: runs a bounded typed conversation against the draft source and returns a revision-independent trace with the synthetic context it interpolated. It writes nothing: no Case, queue, effect or delivery state changes, and the synchronous work runs off the HTTP executor under a bounded admission."]
 #[utoipa::path(
     post,
     path = "/admin/v1/orgs/{org_id}/flows/authoring/simulate",
@@ -975,11 +1045,12 @@ fn simulation_error(error: flow_simulation::SimulationError) -> ApiError {
     ),
     request_body = SimulationData,
     responses(
-        (status = 200, description = "Revision-independent trace with typed timeline, visited ids, missing data, candidate actions, synthesized output and effect intents; it writes nothing", body = SimulationJson),
+        (status = 200, description = "Revision-independent trace with typed timeline, visited ids, missing data, candidate actions, synthesized output, effect intents, stop outcome and synthetic context; it writes nothing", body = SimulationJson),
         (status = 400, description = "Unknown field, invalid actor, unknown stop or a source that does not compile", body = crate::error::ErrorResponse),
         (status = 403, description = "Org of another token", body = crate::error::ErrorResponse),
         (status = 409, description = "The supplied digest does not match the source", body = crate::error::ErrorResponse),
-        (status = 422, description = "Transition, node or data budget crossed", body = crate::error::ErrorResponse),
+        (status = 422, description = "Transition, node, data, output or total time budget crossed", body = crate::error::ErrorResponse),
+        (status = 429, description = "The per-server simulation admission is full", body = crate::error::ErrorResponse),
     )
 )]
 pub async fn simulate(
@@ -1009,7 +1080,22 @@ pub async fn simulate(
             .map(|stop| flow_simulation::SimulationStop { node: stop.node }),
     };
     let options = flow_simulation::SimulationOptions::from_config(&state.config.flows);
-    let simulation = flow_simulation::simulate(&request, &options).map_err(simulation_error)?;
+    let admission = state.simulation_admission();
+    let _permit = admission.try_acquire_owned().map_err(|_| {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "simulation_busy",
+            "another simulation is already running on this server; retry when it finishes",
+        )
+    })?;
+    let simulation =
+        tokio::task::spawn_blocking(move || flow_simulation::simulate(&request, &options))
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "the simulation worker did not finish");
+                ApiError::internal()
+            })?
+            .map_err(simulation_error)?;
     Ok(Json(SimulationJson::from(simulation)))
 }
 
