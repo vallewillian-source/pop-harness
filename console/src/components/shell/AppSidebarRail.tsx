@@ -105,14 +105,10 @@ function IconExternal(props: SofaIconProps) {
     );
 }
 
-function BrandSeal({ logoUrl }: { logoUrl: string }) {
+function BrandSeal() {
     return (
         <span className="poph-navrail__brand" aria-hidden="true">
-            <img
-                className="poph-navrail__brand-image"
-                src={logoUrl === "" ? DEFAULT_BRAND : logoUrl}
-                alt=""
-            />
+            <img className="poph-navrail__brand-image" src={DEFAULT_BRAND} alt="" />
         </span>
     );
 }
@@ -461,7 +457,7 @@ export function AppSidebarRail({
 
     const identity = (
         <>
-            <BrandSeal logoUrl={ui.logo_url} />
+            <BrandSeal />
             <span className="poph-navrail__company-text">
                 <span className="poph-navrail__company-name">{orgName}</span>
                 <span className="poph-navrail__company-product">{ui.product_name}</span>
@@ -476,7 +472,7 @@ export function AppSidebarRail({
 
     const head = collapsed ? (
         <div className="poph-navrail__head">
-            <BrandSeal logoUrl={ui.logo_url} />
+            <BrandSeal />
             <button
                 type="button"
                 className="poph-navrail__expand"
