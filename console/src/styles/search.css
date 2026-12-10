@@ -195,3 +195,242 @@
     width: calc(100% + 2px);
     max-width: calc(100vw - 24px);
 }
+
+.poph-cmdpal__backdrop {
+    box-sizing: border-box;
+    position: fixed;
+    inset: 0;
+    z-index: 1250;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 13vh 16px 16px;
+    background: color-mix(in srgb, var(--poph-bg) 62%, transparent);
+    animation: poph-cmdpal-fade 120ms ease-out;
+}
+
+.poph-cmdpal {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    width: min(640px, calc(100vw - 32px));
+    max-height: 60vh;
+    overflow: hidden;
+    border: 1px solid var(--poph-line-strong);
+    border-radius: var(--poph-radius-card, 14px);
+    background: var(--pop-surface-card, var(--poph-surface-raised));
+    box-shadow: var(--pop-shadow-floating);
+    color: var(--poph-text-primary);
+    animation: poph-cmdpal-rise 140ms ease-out;
+}
+
+.poph-cmdpal__head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--poph-line);
+}
+
+.poph-cmdpal__head:focus-within {
+    box-shadow: inset 0 0 0 2px var(--poph-accent-ink);
+}
+
+.poph-cmdpal__icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--poph-text-muted);
+}
+
+.poph-cmdpal__field {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--poph-text-primary);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 20px;
+}
+
+.poph-cmdpal__field:focus {
+    outline: none;
+}
+
+.poph-cmdpal__field::placeholder {
+    color: var(--poph-text-muted);
+}
+
+.poph-cmdpal__shortcut {
+    box-sizing: border-box;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    height: 20px;
+    padding: 0 6px;
+    border: 1px solid var(--poph-line);
+    border-radius: var(--poph-radius-chip, 4px);
+    background: transparent;
+    color: var(--poph-text-muted);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 10px;
+    font-weight: var(--poph-weight-regular);
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.poph-cmdpal__list {
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--poph-line) transparent;
+    padding: 6px;
+}
+
+.poph-cmdpal__group {
+    padding: 8px 10px 4px;
+    color: var(--poph-text-muted);
+    font-size: 10px;
+    font-weight: var(--poph-weight-bold);
+    line-height: 1;
+    letter-spacing: 0.055em;
+    text-transform: uppercase;
+}
+
+.poph-cmdpal__option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 36px;
+    padding: 0 10px;
+    gap: 12px;
+    border-radius: var(--poph-radius-control, 6px);
+    color: var(--poph-text-secondary);
+    font-size: 13px;
+    line-height: 1.2;
+    cursor: pointer;
+}
+
+.poph-cmdpal__option:hover,
+.poph-cmdpal__option--active {
+    background: var(--poph-surface-hover);
+    color: var(--poph-text-primary);
+}
+
+.poph-cmdpal__option-label {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.poph-cmdpal__option-detail {
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    color: var(--poph-text-muted);
+    font-size: 11px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.poph-cmdpal__empty {
+    margin: 0;
+    padding: 10px;
+    color: var(--poph-text-secondary);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.poph-cmdpal__notice {
+    box-sizing: border-box;
+    margin: 0 6px 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--poph-line);
+    border-radius: var(--poph-radius-control, 6px);
+    background: var(--poph-surface-raised);
+    color: var(--poph-text-secondary);
+    font-size: 11.5px;
+    line-height: 1.4;
+}
+
+.poph-cmdpal__foot {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 8px 14px;
+    border-top: 1px solid var(--poph-line);
+    color: var(--poph-text-muted);
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.poph-cmdpal__hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.poph-cmdpal__hint kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border: 1px solid var(--poph-line);
+    border-radius: var(--poph-radius-chip, 4px);
+    color: var(--poph-text-secondary);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 10px;
+    line-height: 1;
+}
+
+@keyframes poph-cmdpal-fade {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes poph-cmdpal-rise {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .poph-cmdpal__backdrop,
+    .poph-cmdpal {
+        animation: none;
+    }
+}
+
+@media (max-width: 720px) {
+    .poph-cmdpal__backdrop {
+        padding-top: 8vh;
+    }
+
+    .poph-cmdpal {
+        max-height: 72vh;
+    }
+
+    .poph-cmdpal__foot {
+        display: none;
+    }
+}
