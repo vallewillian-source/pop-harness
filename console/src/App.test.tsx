@@ -263,6 +263,15 @@ function serveDirectoryApp(
             status: 200,
             body: DIRECTORY_SNAPSHOT,
         })
+        .respond("GET", "/v1/directory/team", {
+            status: 200,
+            body: {
+                people: DIRECTORY_SNAPSHOT.members.map((member) => ({
+                    id: member.id,
+                    name: member.name,
+                })),
+            },
+        })
         .respond("GET", "/admin/v1/orgs/org_1/departments/dep_1/invites", {
             status: 200,
             body: { invites: [] },
