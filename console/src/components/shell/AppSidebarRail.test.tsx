@@ -152,7 +152,6 @@ describe("AppSidebarRail panel", () => {
             "Knowledge base",
             "Channels",
             "Catalog",
-            "Team",
             "Company",
             "Help",
         ]);
@@ -664,5 +663,119 @@ describe("AppSidebarRail panel", () => {
         expect(
             screen.queryByRole("button", { name: "New department" }),
         ).not.toBeInTheDocument();
+    });
+
+    it("keeps the team entry and the users route out of the open source rail", () => {
+        state.canAdmin = true;
+        build();
+
+        expect(screen.queryByRole("link", { name: "Team" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: /Team/ })).not.toBeInTheDocument();
+        expect(screen.queryByText("MANAGEMENT")).toBeInTheDocument();
+    });
+
+    it("shows the team entry on the users route for a human admin in the account mode", () => {
+        state.canAdmin = true;
+        build({ ...DEFAULT_UI_CONFIG, pop_auth: true });
+
+        const team = screen.getByRole("link", { name: "Team" });
+        expect(team).toHaveAttribute("href", "/orgs/org_1/usuarios");
+        expect(team).not.toHaveAttribute("aria-current");
+        expect(team.querySelector(".poph-navrail__seal svg")).not.toBeNull();
+    });
+
+    it("keeps the team entry out without the admin permission or a human session", () => {
+        state.canAdmin = false;
+        const manager = build({ ...DEFAULT_UI_CONFIG, pop_auth: true });
+        expect(screen.queryByRole("link", { name: "Team" })).not.toBeInTheDocument();
+        manager.unmount();
+
+        state.canAdmin = true;
+        state.session = { ...state.session, kind: "token", user: null };
+        build({ ...DEFAULT_UI_CONFIG, pop_auth: true });
+        expect(screen.queryByRole("link", { name: "Team" })).not.toBeInTheDocument();
+    });
+
+    it("marks the team entry active on the users route", () => {
+        state.canAdmin = true;
+        build(
+            { ...DEFAULT_UI_CONFIG, pop_auth: true },
+            0,
+            () => undefined,
+            [],
+            "/orgs/org_1/usuarios",
+        );
+
+        expect(screen.getByRole("link", { name: "Team" })).toHaveAttribute(
+            "aria-current",
+            "page",
+        );
+    });
+
+    it("renders a centered view-all link after the departments with the departments route", () => {
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_reception", name: "Reception", open: 3 },
+        ]);
+
+        const viewAll = screen.getByRole("link", { name: "View all" });
+        expect(viewAll).toHaveAttribute("href", "/orgs/org_1/departamentos");
+        expect(viewAll).toHaveClass("poph-navrail__viewall");
+        expect(
+            viewAll.compareDocumentPosition(
+                screen.getByRole("link", { name: /^Reception/ }),
+            ),
+        ).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+        expect(screen.queryByRole("link", { name: "Departments" })).not.toBeInTheDocument();
+    });
+
+    it("keeps the view-all link for an admin without departments", () => {
+        state.canAdmin = true;
+        build(
+            DEFAULT_UI_CONFIG,
+            0,
+            () => undefined,
+            [],
+            "/orgs/org_1/inicio",
+            false,
+            undefined,
+            vi.fn(),
+        );
+
+        expect(screen.getByRole("link", { name: "View all" })).toHaveAttribute(
+            "href",
+            "/orgs/org_1/departamentos",
+        );
+    });
+
+    it("marks the view-all link active on the departments route", () => {
+        build(
+            DEFAULT_UI_CONFIG,
+            0,
+            () => undefined,
+            [{ id: "dep_reception", name: "Reception", open: 3 }],
+            "/orgs/org_1/departamentos",
+        );
+
+        expect(screen.getByRole("link", { name: "View all" })).toHaveAttribute(
+            "aria-current",
+            "page",
+        );
+    });
+
+    it("keeps the view-all link reachable and labeled in the collapsed rail", () => {
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        build(
+            DEFAULT_UI_CONFIG,
+            0,
+            () => undefined,
+            [{ id: "dep_reception", name: "Reception", open: 3 }],
+        );
+
+        const viewAll = screen.getByRole("link", { name: "View all" });
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
+        expect(viewAll).toHaveAttribute("href", "/orgs/org_1/departamentos");
+        expect(viewAll).toHaveClass("poph-navrail__viewall");
+        expect(viewAll.querySelector(".poph-navrail__viewall-text")).toBeNull();
+        expect(viewAll.querySelector("svg")).not.toBeNull();
     });
 });

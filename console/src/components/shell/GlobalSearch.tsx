@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useLocation } from "react-router-dom";
 import { IconSearch } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { useSession } from "../../session/Session";
+import { useUiConfig } from "../../ui/UiConfigProvider";
 import { useGuardChanges } from "../GuardChanges";
 import { ITEMS_COCKPIT_AGENT } from "../navigation";
 import {
@@ -12,7 +14,12 @@ import {
     type OptionSearch,
     type ScreenSearchable,
 } from "../search";
-import { SHELL_NAV, SHELL_NAV_ADVANCED, type ShellNavId } from "./nav";
+import {
+    allowedShellNav,
+    SHELL_NAV,
+    SHELL_NAV_ADVANCED,
+    type ShellNavId,
+} from "./nav";
 import { useConsoleMode } from "./mode";
 import { textShortcut } from "../../ui/shortcut";
 import "../../styles/search.css";
@@ -34,7 +41,8 @@ const NAV_KEYWORDS: Record<ShellNavId, string[]> = {
     knowledge: ["knowledge", "base", "passages"],
     channels: ["whatsapp", "channels", "channel", "site", "connect"],
     catalog: ["catalog", "products", "categories"],
-    team: ["team", "departments", "service"],
+    departments: ["departments", "team", "service"],
+    users: ["users", "team", "people", "roles"],
     company: ["company", "data", "access", "backup", "keys"],
     help: ["help", "glossary", "shortcuts"],
     diagnostics: ["diagnostics", "operation", "health", "plugins"],
@@ -61,9 +69,15 @@ function screensFor(
     orgId: string,
     agentId: string | null,
     advanced: boolean,
+    admin: boolean,
+    popAuth: boolean,
     translate: ReturnType<typeof useI18n>["translate"],
 ): ScreenSearchable[] {
-    const items = advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : [...SHELL_NAV];
+    const items = allowedShellNav(
+        advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : [...SHELL_NAV],
+        admin,
+        popAuth,
+    );
     const screens: ScreenSearchable[] = items
         .filter((item) => item.toggle === undefined)
         .map((item) => ({
@@ -88,13 +102,22 @@ export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchPr
     const { pathname } = useLocation();
     const guard = useGuardChanges();
     const { advanced } = useConsoleMode();
+    const { session, canAdmin } = useSession();
+    const ui = useUiConfig();
     const field = useRef<HTMLInputElement>(null);
     const idBase = useId();
     const [term, setTerm] = useState("");
     const [opened, setOpened] = useState(false);
     const [index, setIndex] = useState(0);
     const [notice, setNotice] = useState("");
-    const screens = screensFor(orgId, agentFromPath(pathname), advanced, translate);
+    const screens = screensFor(
+        orgId,
+        agentFromPath(pathname),
+        advanced,
+        canAdmin,
+        ui.pop_auth && session?.kind === "human",
+        translate,
+    );
     const options: OptionSearch[] = searchEverything(
         term,
         orgs.map((org) => ({ id: org.id, name: org.name, slug: org.slug ?? "" })),
