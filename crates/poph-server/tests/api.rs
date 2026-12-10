@@ -1853,6 +1853,11 @@ async fn all_openapi_writes_require_audit_coverage() {
         ("patch", "/admin/v1/orgs/{org_id}/flows/{flow_id}"),
         ("delete", "/admin/v1/orgs/{org_id}/flows/{flow_id}"),
         ("post", "/admin/v1/orgs/{org_id}/flows/{flow_id}/publish"),
+        ("post", "/admin/v1/orgs/{org_id}/flow-publications"),
+        (
+            "patch",
+            "/admin/v1/orgs/{org_id}/flow-publications/status/{flow_id}",
+        ),
         ("post", "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs"),
         ("post", "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/actions"),
         ("post", "/admin/v1/orgs/{org_id}/cases/{case_id}/flow-runs/{run_id}/abandon"),
@@ -3822,6 +3827,15 @@ async fn org_isolation_covers_all_published_operations() {
         ("patch", "/admin/v1/orgs/{org_id}/flows/{flow_id}"),
         ("delete", "/admin/v1/orgs/{org_id}/flows/{flow_id}"),
         ("post", "/admin/v1/orgs/{org_id}/flows/{flow_id}/publish"),
+        ("post", "/admin/v1/orgs/{org_id}/flow-publications"),
+        (
+            "get",
+            "/admin/v1/orgs/{org_id}/flow-publications/{operation_id}",
+        ),
+        (
+            "patch",
+            "/admin/v1/orgs/{org_id}/flow-publications/status/{flow_id}",
+        ),
         ("get", "/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions"),
         (
             "get",
@@ -4987,6 +5001,7 @@ async fn api_docs_cover_all_published_routes() {
             || line.route.ends_with("/whatsapp/disconnect")
             || (line.method == "put" && line.route.ends_with("/matrix"))
             || (line.method == "put" && line.route.ends_with("/agents/{agent_id}/flows"))
+            || (line.method == "post" && line.route.ends_with("/flow-publications"))
             || line.route.ends_with("/flows/{flow_id}/publish")
             || (line.method == "post" && line.route.ends_with("/flow-runs"))
             || line.route.ends_with("/flow-runs/{run_id}/actions")

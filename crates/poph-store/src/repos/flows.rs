@@ -403,7 +403,7 @@ impl Flows<'_> {
     }
 }
 
-fn validate_slug(slug: &str) -> TransitionOutcome<()> {
+pub(crate) fn validate_slug(slug: &str) -> TransitionOutcome<()> {
     let size = slug.chars().count();
     let mut characters = slug.chars();
     let valid = (2..=64).contains(&size)
@@ -424,7 +424,7 @@ fn validate_slug(slug: &str) -> TransitionOutcome<()> {
     }
 }
 
-fn validate_name(name: &str) -> TransitionOutcome<()> {
+pub(crate) fn validate_name(name: &str) -> TransitionOutcome<()> {
     if name.trim().is_empty() {
         return Err(StoreError::Domain(DomainError::Validation {
             field: "name",

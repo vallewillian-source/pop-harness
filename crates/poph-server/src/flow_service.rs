@@ -3,12 +3,13 @@ use std::sync::Arc;
 
 use poph_flows::{
     Compiled, Department, Ir, Limits, RevisionKey, compile, diff, format_with, resolve_departments,
-    stage_block, validate,
+    sha256_of_source, stage_block, validate,
 };
 
 pub use poph_flows::{Change, Diagnostic, Resolution, RevisionCache};
 use poph_store::{
-    Flow, FlowRevision, NewAuditEntry, NewFlow, Page, RevisionPublication, Store, StoreError,
+    Flow, FlowPublication, FlowRevision, NewAuditEntry, NewFlow, NewFlowPublication, Page,
+    PublicationTarget, RevisionPublication, Store, StoreError,
 };
 use poph_types::{DomainError, FlowId, HarnessConfig, OrgId};
 use serde_json::{Value, json};
@@ -46,6 +47,22 @@ pub enum FlowError {
     },
     EmptyScript,
     InvalidScript(Vec<Diagnostic>),
+    DigestMismatch {
+        expected: String,
+        found: String,
+    },
+    SlugMismatch {
+        declared: String,
+        script: String,
+    },
+    SlugChanged {
+        flow_id: String,
+        expected: String,
+        found: String,
+    },
+    PublicationKeyReused {
+        operation_id: String,
+    },
     MissingRevision,
     DivergentIr(&'static str),
     Internal,
@@ -58,7 +75,12 @@ pub enum FlowError {
 
 impl From<StoreError> for FlowError {
     fn from(error: StoreError) -> Self {
-        Self::Database(error)
+        match error {
+            StoreError::PublicationKeyReused { operation_id } => {
+                Self::PublicationKeyReused { operation_id }
+            }
+            other => Self::Database(other),
+        }
     }
 }
 
@@ -79,6 +101,26 @@ impl fmt::Display for FlowError {
                     "the script does not pass validation: {errors} error(s) to fix; nothing was written"
                 )
             }
+            Self::DigestMismatch { expected, found } => write!(
+                f,
+                "the reviewed digest does not match the sent source: reviewed {expected}, sent {found}; nothing was written"
+            ),
+            Self::SlugMismatch { declared, script } => write!(
+                f,
+                "the declared slug `{declared}` does not match the `id` of the script (`{script}`)"
+            ),
+            Self::SlugChanged {
+                flow_id,
+                expected,
+                found,
+            } => write!(
+                f,
+                "the script changes the slug of flow {flow_id}: it is `{expected}` and the script declares `{found}`; nothing was written"
+            ),
+            Self::PublicationKeyReused { operation_id } => write!(
+                f,
+                "the operation key {operation_id} was already used with a different reviewed input; nothing was written"
+            ),
             Self::MissingRevision => write!(
                 f,
                 "the flow has no published revision yet: publish the draft first"
@@ -120,6 +162,23 @@ pub struct Publication {
     pub revision: FlowRevision,
     pub warnings: Vec<Diagnostic>,
     pub flow_version: u64,
+}
+
+#[derive(Debug)]
+pub struct AuthoredRequest {
+    pub operation_id: String,
+    pub digest: String,
+    pub source: String,
+    pub create: bool,
+    pub slug: Option<String>,
+    pub flow_id: Option<FlowId>,
+    pub expected: Option<u64>,
+}
+
+#[derive(Debug)]
+pub struct AuthoredPublication {
+    pub publication: FlowPublication,
+    pub replayed: bool,
 }
 
 #[derive(Debug)]
@@ -321,6 +380,116 @@ impl<'a> FlowOperations<'a> {
             revision,
             warnings,
             flow_version,
+        })
+    }
+
+    pub fn publish_authored(
+        &self,
+        org: OrgId,
+        request: AuthoredRequest,
+        actor: &Actor,
+    ) -> Result<AuthoredPublication, FlowError> {
+        if request.source.trim().is_empty() {
+            return Err(FlowError::EmptyScript);
+        }
+        let source_sha256 = sha256_of_source(&request.source);
+        if !request.digest.eq_ignore_ascii_case(&source_sha256) {
+            return Err(FlowError::DigestMismatch {
+                expected: request.digest.clone(),
+                found: source_sha256,
+            });
+        }
+        let compiled = self.compile(&request.source);
+        if compiled.has_error() {
+            return Err(FlowError::InvalidScript(compiled.diagnostics));
+        }
+        let Some(ir) = compiled.ir else {
+            tracing::error!("the compiler returned a script without error and without IR");
+            return Err(FlowError::Internal);
+        };
+        let ir_errors: Vec<Diagnostic> =
+            validate(&ir).into_iter().filter(|d| d.is_error()).collect();
+        if !ir_errors.is_empty() {
+            return Err(FlowError::InvalidScript(ir_errors));
+        }
+        let target = if request.create {
+            let declared = request.slug.clone().unwrap_or_default();
+            if declared != ir.flow.id {
+                return Err(FlowError::SlugMismatch {
+                    declared,
+                    script: ir.flow.id.clone(),
+                });
+            }
+            let today = self.store.flows().count_rows(org)?;
+            if today >= self.max_flows_per_org {
+                return Err(FlowError::FlowLimit {
+                    current: today,
+                    cap: self.max_flows_per_org,
+                });
+            }
+            PublicationTarget::Create {
+                slug: ir.flow.id.clone(),
+            }
+        } else {
+            let flow_id = request.flow_id.ok_or(FlowError::Internal)?;
+            let flow = self.store.flows().get(org, flow_id)?;
+            if flow.slug != ir.flow.id {
+                return Err(FlowError::SlugChanged {
+                    flow_id: flow_id.to_string(),
+                    expected: flow.slug,
+                    found: ir.flow.id.clone(),
+                });
+            }
+            let expected = request.expected.ok_or(FlowError::Internal)?;
+            PublicationTarget::Update { flow_id, expected }
+        };
+        let (resolutions, department_warnings) = resolve_departments(&ir, &self.departments(org)?);
+        let definition_json = serde_json::to_string(&ir).map_err(|error| {
+            tracing::error!(error = %error, "the compiled IR does not serialize");
+            FlowError::Internal
+        })?;
+        let resolutions_json = serde_json::to_string(&json!({ "departments": resolutions }))
+            .map_err(|_| FlowError::Internal)?;
+        let mut warnings: Vec<Diagnostic> = compiled
+            .diagnostics
+            .into_iter()
+            .filter(|d| !d.is_error())
+            .collect();
+        warnings.extend(department_warnings);
+        let warnings_json = serde_json::to_string(&warnings).map_err(|error| {
+            tracing::error!(error = %error, "the publication warnings do not serialize");
+            FlowError::Internal
+        })?;
+        let request_digest = sha256_of_source(
+            &json!({
+                "create": request.create,
+                "flow_id": request.flow_id.map(|id| id.to_string()),
+                "slug": request.slug,
+                "source": request.source,
+            })
+            .to_string(),
+        );
+        let outcome = self.store.flow_publications().publish(
+            org,
+            NewFlowPublication {
+                operation_id: request.operation_id,
+                request_digest,
+                source: request.source,
+                source_sha256,
+                definition_json,
+                schema_version: ir.schema_version,
+                resolutions_json,
+                warnings_json,
+                name: ir.flow.name.clone(),
+                description: ir.flow.description.clone().unwrap_or_default(),
+                actor_kind: actor.kind.clone(),
+                actor_id: actor.id.clone(),
+                target,
+            },
+        )?;
+        Ok(AuthoredPublication {
+            publication: outcome.publication,
+            replayed: outcome.replayed,
         })
     }
 

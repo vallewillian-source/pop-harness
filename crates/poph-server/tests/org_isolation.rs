@@ -354,6 +354,7 @@ impl Org {
             ("id", self.site.clone()),
             ("turn_id", self.site_turn.clone()),
             ("subscription_id", self.token_id.clone()),
+            ("operation_id", self.token_id.clone()),
             ("kind", "sms".to_owned()),
         ];
         if !self.thread_id.is_empty() {
@@ -1078,6 +1079,23 @@ fn cases() -> Vec<IsolationCase> {
         isolation_case("get", &format!("{FL}/revisions/{{number}}"), Empty),
         isolation_case("get", &format!("{FL}/diff"), Empty),
         isolation_case("get", &format!("{FL}/preview"), Empty),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/flow-publications",
+            Json(
+                r#"{"operation_id":"019c2f4e-0000-7000-8000-000000000001","digest":"0000000000000000000000000000000000000000000000000000000000000000","source":"flow(id = \"intruder\")","create":true,"slug":"intruder"}"#,
+            ),
+        ),
+        isolation_case(
+            "get",
+            "/admin/v1/orgs/{org_id}/flow-publications/{operation_id}",
+            Empty,
+        ),
+        isolation_case(
+            "patch",
+            "/admin/v1/orgs/{org_id}/flow-publications/status/{flow_id}",
+            Json(r#"{"status":"inactive"}"#),
+        ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/cases", Empty),
         isolation_case("get", FI, Empty),
         isolation_case("get", &format!("{FI}/events"), Empty),
@@ -1407,6 +1425,9 @@ fn expected_control(method: &str, model: &str) -> Option<u16> {
     }
     if model.ends_with("/site-conversations/{id}/turns/{turn_id}") {
         return None;
+    }
+    if model.ends_with("/flow-publications/{operation_id}") {
+        return Some(404);
     }
     if model.contains("/adapter-conversations/{id}") {
         return Some(404);

@@ -552,6 +552,9 @@ Columns:
 | Flow revisions | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}/revisions/{number}` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Flow revisions | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}/diff` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Flow revisions | GET | `/admin/v1/orgs/{org_id}/flows/{flow_id}/preview` | exception: CLI comes in FX-31 | n/a | n/a | yes |
+| Flow publications | POST | `/admin/v1/orgs/{org_id}/flow-publications` | exception: authored API only; the CLI publishes through `poph flow publish` | yes | yes | yes |
+| Flow publications | GET | `/admin/v1/orgs/{org_id}/flow-publications/{operation_id}` | exception: authored API only; the CLI reads revisions through `poph flow show` | n/a | n/a | yes |
+| Flow publications | PATCH | `/admin/v1/orgs/{org_id}/flow-publications/status/{flow_id}` | exception: authored API only; the CLI changes the status through `poph flow` | yes | yes | yes |
 | Cases | GET | `/admin/v1/orgs/{org_id}/cases` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Cases | GET | `/admin/v1/orgs/{org_id}/cases/{case_id}` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Cases | GET | `/admin/v1/orgs/{org_id}/cases/{case_id}/events` | exception: CLI comes in FX-31 | n/a | n/a | yes |
@@ -1662,6 +1665,39 @@ Rules:
 
 Proofs: `crates/poph-server/tests/flows_api.rs` (validate, format, create, isolation, publish with the refusals,
 revision 2 with 1 identical, diff with the count of active services, deletion with `force`, cap).
+
+### Authored publication (PF-12)
+
+The POP Flow editor does not call `POST …/flows/{flow_id}/publish`: it submits the reviewed draft, with its
+stable operation key, through the authored family below. All three routes are under
+`/admin/v1/orgs/{org_id}` and take the same authorization as the rest of the flow routes.
+
+| Route | What it does |
+| --- | --- |
+| `POST …/flow-publications` | Publishes the reviewed source. Body: `operation_id` (stable UUID chosen by the author), `digest` (SHA-256 of `source`, 64 hexadecimal characters) and `source`, plus either `flow_id` (an update, with `If-Match` carrying the flow version) or `create: true` with the unique `slug` of the script. Returns `201` with the stored receipt; an exact replay with the same key and input returns `200` and the same receipt byte for byte |
+| `GET …/flow-publications/{operation_id}` | The stored receipt of that operation, scoped to the organization and to the actor that made it: another actor or another organization gets `404` |
+| `PATCH …/flow-publications/status/{flow_id}` | Requires `If-Match`. Body `{"status": "active"}` or `{"status": "inactive"}`: changes the activation status and nothing else |
+
+The receipt carries `operation_id`, `outcome` (`created` or `updated`), `flow` (id, slug, name, description,
+status, version and current revision), `revision` (immutable summary: id, number, schema version, source hash,
+publication time and author), `digest`, `actor` and `warnings`.
+
+Rules:
+
+- The receipt, the revision, the catalogue metadata (name and description from the reviewed script), the flow
+  version and a single `flow_publish` audit row are committed in one transaction. Creation is explicit: without
+  `flow_id` and without `create: true` the request answers `400`.
+- Replaying the same operation key with the same payload yields one revision and one audit event. Reusing the key
+  with a different payload answers `409 publication_key_reused`; a `digest` that does not match `source` answers
+  `409 digest_mismatch`. Both write nothing.
+- An update whose script changes the flow `slug` answers `409 flow_slug_changed`; nothing is written.
+- Two genuine publications from the same version fence on the flow version: one wins and the other takes `412`,
+  with no leftover revision.
+- An execution keeps the revision it started with: publishing a new revision does not move active Cases.
+- The status mutation writes the `flow_update` audit row and nothing else.
+
+Proofs: `crates/poph-server/tests/pop_flow_publication.rs` (creation, replay, key reuse, digest mismatch,
+concurrent fence, changed slug, active Case pinned to its revision, status-only mutation and actor/tenant scope).
 
 ## Cases: reading and human actions (FX-29 and FX-30)
 

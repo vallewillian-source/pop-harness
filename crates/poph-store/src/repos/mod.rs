@@ -21,6 +21,7 @@ mod department_memberships;
 mod departments;
 mod effects;
 mod executions;
+mod flow_publications;
 mod flows;
 mod instructions;
 mod internal_chat;
@@ -65,6 +66,7 @@ pub use department_memberships::{DepartmentMembers, DepartmentMemberships};
 pub use departments::Departments;
 pub use effects::Effects;
 pub use executions::{Executions, LIMIT_EXECUTIONS};
+pub use flow_publications::{FlowPublications, PublicationOutcome, actor_key};
 pub use flows::{CAP_FLOWS_BY_AGENT, Flows, REASON_EXCLUSION_FLOW};
 pub use instructions::InstructionsRepo;
 pub use internal_chat::{
