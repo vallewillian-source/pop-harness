@@ -11,6 +11,7 @@ pub mod ir;
 pub mod language;
 pub mod prompt;
 pub mod rules;
+pub mod simulation;
 pub mod validator;
 
 pub use authoring::{
@@ -31,4 +32,10 @@ pub use formatter::{FormatFailure, WIDTH, format, format_with, print};
 pub use ir::Ir;
 pub use prompt::{BLOCK_CAP, render_block, stage_block};
 pub use rules::{Data, RuleError, RuleEvaluator, RuleLimits, evaluate, snapshot_from_json};
+pub use simulation::{
+    CandidateAction, EffectIntent, MAX_DATA_BYTES, MAX_SIMULATION_NODES, MAX_TRANSITIONS,
+    MissingField, SIMULATION_VERSION, Simulation, SimulationAction, SimulationError,
+    SimulationFailure, SimulationOptions, SimulationRequest, SimulationState, SimulationStatus,
+    SimulationStop, TimelineEntry, simulate,
+};
 pub use validator::{Department, MAX_NODES, Resolution, resolve_departments, validate};
