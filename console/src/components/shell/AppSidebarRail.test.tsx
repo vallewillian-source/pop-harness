@@ -431,22 +431,36 @@ describe("AppSidebarRail panel", () => {
         expect(tip()).toHaveTextContent("7 unread");
     });
 
-    it("draws the brand avatar from the configured logo with the bundled seal as default", () => {
+    it("draws the bundled square seal instead of the configured logo", () => {
         const custom = build({
             ...DEFAULT_UI_CONFIG,
             logo_url: "https://cdn.example.com/brand.png",
         });
         expect(document.querySelector(".poph-navrail__brand-image")).toHaveAttribute(
             "src",
-            "https://cdn.example.com/brand.png",
+            "/brand/pop-atende-seal.png",
         );
+        expect(
+            document.querySelector('img[src="https://cdn.example.com/brand.png"]'),
+        ).toBeNull();
         custom.unmount();
+    });
 
-        build();
+    it("keeps the square seal in the collapsed rail", () => {
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        build({
+            ...DEFAULT_UI_CONFIG,
+            logo_url: "https://cdn.example.com/brand.png",
+        });
+
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
         expect(document.querySelector(".poph-navrail__brand-image")).toHaveAttribute(
             "src",
             "/brand/pop-atende-seal.png",
         );
+        expect(
+            document.querySelector('img[src="https://cdn.example.com/brand.png"]'),
+        ).toBeNull();
     });
 
     it("keeps the footer to the assistant toggle and the account card", () => {
