@@ -156,7 +156,9 @@ an account is removed from a tenant. The token must be an external identity sign
 the `pop-harness` audience, carry that exact scope, carry no role and carry an `org_id` claim that resolves to the
 organization; admin tokens, ordinary roles and other scopes answer `403`, and a token whose `iat` is older than
 the actor's issuing cutoff answers `401` on every protected route, including the SSE endpoints. The body is only
-`event_id`, `actor_id` and `cutoff` (RFC3339); the tenant comes only from the claim. Repeating a committed
+`event_id`, `actor_id` and `cutoff` (RFC3339); the tenant comes only from the claim, and a fractional
+`cutoff` is rounded up to the next whole second, so a token issued in the same second is already older
+than the cut. Repeating a committed
 `event_id` answers the stored receipt with `applied: false`, and an `event_id` reused with another payload or a
 cutoff that does not advance the stored cutoff answers `409`. The route is internal to the cluster and is not
 part of the public Console gateway.

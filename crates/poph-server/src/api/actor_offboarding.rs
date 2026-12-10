@@ -122,6 +122,7 @@ fn parse_rfc3339(text: &str) -> Option<i64> {
     {
         return None;
     }
+    let rounds_up = fraction.is_some_and(|fraction| fraction.bytes().any(|byte| byte != b'0'));
     let second: u32 = second_text.parse().ok()?;
     if clock_parts.next().is_some() || hour > 23 || minute > 59 || second > 60 {
         return None;
@@ -130,6 +131,11 @@ fn parse_rfc3339(text: &str) -> Option<i64> {
     let seconds_of_day = i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second);
     let epoch = days.checked_mul(SECONDS_PER_DAY)?;
     let epoch = epoch.checked_add(seconds_of_day)? - offset;
+    let epoch = if rounds_up {
+        epoch.checked_add(1)?
+    } else {
+        epoch
+    };
     (epoch >= 0).then_some(epoch)
 }
 
@@ -185,10 +191,13 @@ mod tests {
     #[test]
     fn parses_utc_offsets_and_fractions() {
         assert_eq!(parse_rfc3339("1970-01-01T00:00:00Z"), Some(0));
-        assert_eq!(parse_rfc3339("1970-01-01T00:00:00.250Z"), Some(0));
+        assert_eq!(parse_rfc3339("1970-01-01T00:00:00.000Z"), Some(0));
+        assert_eq!(parse_rfc3339("1970-01-01T00:00:00.250Z"), Some(1));
+        assert_eq!(parse_rfc3339("1970-01-01T00:00:00.999999Z"), Some(1));
         assert_eq!(parse_rfc3339("1970-01-01T02:00:00+02:00"), Some(0));
         assert_eq!(parse_rfc3339("1969-12-31T23:00:00-01:00"), Some(0));
         assert_eq!(parse_rfc3339("2024-02-29T12:34:56Z"), Some(1_709_210_096));
+        assert_eq!(parse_rfc3339("2024-02-29T12:34:56.5Z"), Some(1_709_210_097));
     }
 
     #[test]

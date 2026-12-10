@@ -986,6 +986,62 @@ async fn old_tokens_are_denied_and_a_new_session_clears_the_inactive_marker() {
 }
 
 #[tokio::test]
+async fn fractional_cutoff_rounds_up_and_denies_the_floor_second() {
+    let scenario = Scenario::new("fraction").await;
+    let org = scenario.org.clone();
+    let floor = now_seconds() - 100;
+    let cutoff = format!("{}.500Z", rfc3339(floor).trim_end_matches('Z'));
+    let (status, body) = scenario
+        .offboard(
+            &scenario.offboard_token(now_seconds()),
+            "event-fraction",
+            ACTOR,
+            &cutoff,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["cutoff_at"], json!(floor + 1));
+
+    let floor_token = scenario.actor_token_at(floor);
+    let (status, body) = scenario
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{}/agents", org.id),
+            &floor_token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    let state = scenario
+        .store
+        .actor_offboarding()
+        .state(org.id, ACTOR)
+        .expect("state")
+        .expect("offboarding state");
+    assert_eq!(state.cutoff_at, floor + 1);
+    assert!(state.inactive_at.is_some());
+
+    let fresh = scenario.actor_token_at(floor + 1);
+    let (status, body) = scenario
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{}/agents", org.id),
+            &fresh,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let state = scenario
+        .store
+        .actor_offboarding()
+        .state(org.id, ACTOR)
+        .expect("state")
+        .expect("offboarding state");
+    assert_eq!(state.cutoff_at, floor + 1);
+    assert_eq!(state.inactive_at, None);
+}
+
+#[tokio::test]
 async fn a_stale_event_never_removes_a_new_association() {
     let scenario = Scenario::new("stale").await;
     let org = scenario.org.clone();

@@ -690,5 +690,4 @@ mod tests {
             axum::http::StatusCode::FORBIDDEN
         );
     }
-
 }
