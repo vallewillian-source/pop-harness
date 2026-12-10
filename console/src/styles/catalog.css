@@ -389,20 +389,6 @@
     line-height: 18px;
 }
 
-.poph-cat-state__actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 0 24px 44px;
-}
-
-.poph-cat-state__actions .sofa-button {
-    height: 36px;
-    border-radius: 9px;
-}
-
 .poph-cat-skeleton {
     display: flex;
     flex-direction: column;
@@ -637,16 +623,6 @@
     .poph-cat-state .sofa-state__title {
         font-size: 15px;
         line-height: 21px;
-    }
-
-    .poph-cat-state__actions {
-        padding: 0 18px 32px;
-        flex-direction: column;
-    }
-
-    .poph-cat-state__actions .sofa-button {
-        width: 100%;
-        justify-content: center;
     }
 
     .poph-cat-form__grid--2,

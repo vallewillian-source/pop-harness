@@ -2,9 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
     IconChevronLeft,
-    IconPlus,
     IconSearch,
-    IconUpload,
     SofaBanner,
     SofaButton,
     SofaCard,
@@ -23,7 +21,7 @@ import {
 import { useI18n } from "../../i18n";
 import { useConsoleMode } from "../../components/shell/mode";
 import { useSession } from "../../session/Session";
-import { IconBookOpen, IconGlobe } from "../../components/shell/icons";
+import { IconBookOpen, IconCircleHelp, IconSparkles } from "../../components/shell/icons";
 import { KnowledgeHeader } from "../../components/knowledge/KnowledgeHeader";
 import { KnowledgeToolbar } from "../../components/knowledge/KnowledgeToolbar";
 import { GroupListPanel, GroupListSkeleton } from "../../components/knowledge/GroupListPanel";
@@ -48,6 +46,10 @@ import {
     type KnowledgeRow,
     type LibraryFilters,
 } from "../../components/knowledge/libraryData";
+import {
+    ListEmptyState,
+    type ListEmptyOption,
+} from "../../components/inbox/ListEmptyState";
 import "../../styles/knowledge-library.css";
 
 type Notice = {
@@ -419,6 +421,42 @@ export function KnowledgeScreen() {
             ? t("library.filterEmptyBody", { agent: usageAgent.name })
             : t("library.filterEmptyBodyPlain");
 
+    const suggestionOptions: ListEmptyOption[] = [
+        {
+            id: "policies",
+            icon: <IconBookOpen size={20} strokeWidth={1.5} />,
+            name: t("library.suggestionPoliciesTitle"),
+            description: t("library.suggestionPoliciesBody"),
+            onSelect: () =>
+                openNewGroup({
+                    name: t("library.suggestionPoliciesTitle"),
+                    description: t("library.suggestionPoliciesBody"),
+                }),
+        },
+        {
+            id: "prices",
+            icon: <IconSparkles size={20} strokeWidth={1.5} />,
+            name: t("library.suggestionPricesTitle"),
+            description: t("library.suggestionPricesBody"),
+            onSelect: () =>
+                openNewGroup({
+                    name: t("library.suggestionPricesTitle"),
+                    description: t("library.suggestionPricesBody"),
+                }),
+        },
+        {
+            id: "faq",
+            icon: <IconCircleHelp size={20} strokeWidth={1.5} />,
+            name: t("library.suggestionFaqTitle"),
+            description: t("library.suggestionFaqBody"),
+            onSelect: () =>
+                openNewGroup({
+                    name: t("library.suggestionFaqTitle"),
+                    description: t("library.suggestionFaqBody"),
+                }),
+        },
+    ];
+
     if (loading && rows.length === 0) {
         return (
             <div className="poph-klib">
@@ -484,70 +522,31 @@ export function KnowledgeScreen() {
             )}
 
             {error === null && rows.length === 0 && (
-                <SofaCard padding="none" className="poph-klib-empty">
-                    <div className="poph-klib-empty__icon">
-                        <IconBookOpen size={22} aria-hidden="true" />
-                    </div>
-                    <h2 className="poph-klib-empty__title">{t("library.emptyTitle")}</h2>
-                    <p className="poph-klib-empty__body">{t("library.emptyBody")}</p>
-                    <div className="poph-klib-empty__actions">
+                <ListEmptyState
+                    tone="page"
+                    icon={<IconBookOpen size={28} strokeWidth={1.5} />}
+                    title={t("library.emptyTitle")}
+                    description={t("library.emptyBody")}
+                    action={{
+                        label: t("library.emptyUpload"),
+                        onClick: () => setUploadOpen(true),
+                    }}
+                    secondaryAction={{
+                        label: t("library.emptySite"),
+                        onClick: () => setSiteOpen(true),
+                    }}
+                    actions={
                         <SofaButton
-                            variant="primary"
-                            icon={<IconUpload size={14} aria-hidden="true" />}
-                            onClick={() => setUploadOpen(true)}
-                        >
-                            {t("library.emptyUpload")}
-                        </SofaButton>
-                        <SofaButton
-                            variant="secondary"
-                            icon={<IconGlobe size={14} aria-hidden="true" />}
-                            onClick={() => setSiteOpen(true)}
-                        >
-                            {t("library.emptySite")}
-                        </SofaButton>
-                        <SofaButton
-                            variant="secondary"
+                            variant="subtle"
+                            size="md"
                             onClick={() => openNewSnippet(null)}
                         >
                             {t("library.emptyQuestion")}
                         </SofaButton>
-                    </div>
-                    <div className="poph-klib-empty__suggestions">
-                        {[
-                            {
-                                title: t("library.suggestionPoliciesTitle"),
-                                body: t("library.suggestionPoliciesBody"),
-                            },
-                            {
-                                title: t("library.suggestionPricesTitle"),
-                                body: t("library.suggestionPricesBody"),
-                            },
-                            {
-                                title: t("library.suggestionFaqTitle"),
-                                body: t("library.suggestionFaqBody"),
-                            },
-                        ].map((suggestion) => (
-                            <button
-                                key={suggestion.title}
-                                type="button"
-                                className="poph-klib-empty__suggestion"
-                                onClick={() =>
-                                    openNewGroup({
-                                        name: suggestion.title,
-                                        description: suggestion.body,
-                                    })
-                                }
-                            >
-                                <span className="poph-klib-empty__suggestion-title">
-                                    {suggestion.title}
-                                </span>
-                                <span className="poph-klib-empty__suggestion-body">
-                                    {suggestion.body}
-                                </span>
-                            </button>
-                        ))}
-                    </div>
-                </SofaCard>
+                    }
+                    optionsTitle={t("library.emptySuggestionsTitle")}
+                    options={suggestionOptions}
+                />
             )}
 
             {error === null && rows.length > 0 && (
@@ -608,37 +607,33 @@ export function KnowledgeScreen() {
                     )}
 
                     {filtered.length === 0 ? (
-                        <SofaCard padding="none" className="poph-klib-empty">
-                            <div className="poph-klib-empty__icon">
-                                <IconSearch size={22} aria-hidden="true" />
-                            </div>
-                            <h2 className="poph-klib-empty__title">
-                                {filters.search !== ""
+                        <ListEmptyState
+                            tone="result"
+                            icon={<IconSearch size={20} strokeWidth={1.5} />}
+                            title={
+                                filters.search !== ""
                                     ? t("library.filterEmptyTitle", {
                                           term: filters.search,
                                       })
-                                    : t("library.filterEmptyTitleNoTerm")}
-                            </h2>
-                            <p className="poph-klib-empty__body">{emptyBody}</p>
-                            <div className="poph-klib-empty__actions">
-                                <SofaButton variant="primary" onClick={clearFilters}>
-                                    {t("library.clearFilters")}
-                                </SofaButton>
-                                {filters.search !== "" && (
-                                    <SofaButton
-                                        variant="secondary"
-                                        icon={<IconPlus size={14} aria-hidden="true" />}
-                                        onClick={() =>
-                                            openNewSnippet(null, filters.search)
-                                        }
-                                    >
-                                        {t("library.newSnippetOn", {
-                                            term: filters.search,
-                                        })}
-                                    </SofaButton>
-                                )}
-                            </div>
-                        </SofaCard>
+                                    : t("library.filterEmptyTitleNoTerm")
+                            }
+                            description={emptyBody}
+                            action={{
+                                label: t("library.clearFilters"),
+                                onClick: clearFilters,
+                            }}
+                            secondaryAction={
+                                filters.search !== ""
+                                    ? {
+                                          label: t("library.newSnippetOn", {
+                                              term: filters.search,
+                                          }),
+                                          onClick: () =>
+                                              openNewSnippet(null, filters.search),
+                                      }
+                                    : undefined
+                            }
+                        />
                     ) : effectiveView === "table" ? (
                         <GroupsTable
                             orgId={orgId}

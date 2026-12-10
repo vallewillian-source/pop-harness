@@ -105,6 +105,7 @@ export const library = {
     emptyUpload: "Upload first file",
     emptySite: "Paste a site link",
     emptyQuestion: "Write an answer",
+    emptySuggestionsTitle: "Start from an example",
     suggestionPoliciesTitle: "Policies and hours",
     suggestionPoliciesBody: "Opening hours, address and cancellation",
     suggestionPricesTitle: "Prices and insurance",

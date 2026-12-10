@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { IconPlus, IconClose, SofaBanner, SofaButton } from "@sofacoding/sofa-ui";
+import { IconPlus, SofaBanner, SofaButton } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import { updateProduct, type Product } from "../../api/products";
 import type { Category } from "../../api/structure";
@@ -400,65 +400,45 @@ export function CatalogScreen({ tab }: { tab: CatalogTab }) {
                             <CatalogEmpty
                                 kind={noCategories ? "no-category" : "products"}
                                 search=""
-                                actions={
-                                    noCategories ? (
-                                        <>
-                                            <SofaButton
-                                                variant="primary"
-                                                icon={
-                                                    <IconPlus size={14} aria-hidden="true" />
-                                                }
-                                                onClick={openNewCategory}
-                                            >
-                                                {t("catalog.noCategoryBannerAction")}
-                                            </SofaButton>
-                                            <SofaButton
-                                                variant="secondary"
-                                                onClick={() => changeTab("categories")}
-                                            >
-                                                {t("catalog.emptyNoCategorySecondary")}
-                                            </SofaButton>
-                                        </>
-                                    ) : (
-                                        <SofaButton
-                                            variant="primary"
-                                            icon={<IconPlus size={14} aria-hidden="true" />}
-                                            onClick={openNewProduct}
-                                        >
-                                            {t("catalog.emptyProductsAction")}
-                                        </SofaButton>
-                                    )
+                                action={
+                                    noCategories
+                                        ? {
+                                              label: t("catalog.noCategoryBannerAction"),
+                                              onClick: openNewCategory,
+                                          }
+                                        : {
+                                              label: t("catalog.emptyProductsAction"),
+                                              onClick: openNewProduct,
+                                          }
+                                }
+                                secondaryAction={
+                                    noCategories
+                                        ? {
+                                              label: t("catalog.emptyNoCategorySecondary"),
+                                              onClick: () => changeTab("categories"),
+                                          }
+                                        : undefined
                                 }
                             />
                         ) : !hasProducts ? (
                             <CatalogEmpty
                                 kind="filtered-products"
                                 search={productFilters.search}
-                                actions={
-                                    <>
-                                        <SofaButton
-                                            variant="primary"
-                                            icon={<IconClose size={14} aria-hidden="true" />}
-                                            onClick={clearProductFilters}
-                                        >
-                                            {t("catalog.clearFilters")}
-                                        </SofaButton>
-                                        <SofaButton
-                                            variant="secondary"
-                                            icon={<IconPlus size={14} aria-hidden="true" />}
-                                            onClick={() => {
-                                                setInitialName(productFilters.search);
-                                                setEditingProduct(null);
-                                                setDuplicate(null);
-                                                setProductOpen(true);
-                                            }}
-                                        >
-                                            {t("catalog.newProductNamed", {
-                                                search: productFilters.search,
-                                            })}
-                                        </SofaButton>
-                                    </>
-                                }
+                                action={{
+                                    label: t("catalog.clearFilters"),
+                                    onClick: clearProductFilters,
+                                }}
+                                secondaryAction={{
+                                    label: t("catalog.newProductNamed", {
+                                        search: productFilters.search,
+                                    }),
+                                    onClick: () => {
+                                        setInitialName(productFilters.search);
+                                        setEditingProduct(null);
+                                        setDuplicate(null);
+                                        setProductOpen(true);
+                                    },
+                                }}
                             />
                         ) : mobile ? (
                             <ProductCards rows={productRows} onOpen={openEditProduct} />
@@ -480,29 +460,19 @@ export function CatalogScreen({ tab }: { tab: CatalogTab }) {
                         <CatalogEmpty
                             kind="categories"
                             search=""
-                            actions={
-                                <SofaButton
-                                    variant="primary"
-                                    icon={<IconPlus size={14} aria-hidden="true" />}
-                                    onClick={openNewCategory}
-                                >
-                                    {t("catalog.emptyCategoriesAction")}
-                                </SofaButton>
-                            }
+                            action={{
+                                label: t("catalog.emptyCategoriesAction"),
+                                onClick: openNewCategory,
+                            }}
                         />
                     ) : !hasCategories ? (
                         <CatalogEmpty
                             kind="filtered-categories"
                             search={categoryFilters.search}
-                            actions={
-                                <SofaButton
-                                    variant="primary"
-                                    icon={<IconClose size={14} aria-hidden="true" />}
-                                    onClick={clearCategoryFilters}
-                                >
-                                    {t("catalog.clearFilters")}
-                                </SofaButton>
-                            }
+                            action={{
+                                label: t("catalog.clearFilters"),
+                                onClick: clearCategoryFilters,
+                            }}
                         />
                     ) : mobile ? (
                         <CategoryCards rows={categoryRows} onOpen={openEditCategory} />
