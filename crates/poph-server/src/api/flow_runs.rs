@@ -1,9 +1,15 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use axum::{
     Json,
     extract::{Path, Query, State},
 };
+use poph_flows::Ir;
+use poph_flows::ir::Effect;
 use poph_store::{FlowEffect, FlowRun, RecordEvent, RunFilter};
-use poph_types::{ExecutionId, ExecutionStatus, FlowId, OrgId, RecordEventKind, RevisionId};
+use poph_types::{
+    EffectId, ExecutionId, ExecutionStatus, FlowId, OrgId, RecordEventKind, RevisionId,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -38,6 +44,13 @@ pub struct RunsQuery {
     revision: Option<String>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct RunDetailQuery {
+    limit: Option<u32>,
+    event_cursor: Option<String>,
+    effect_cursor: Option<String>,
+}
+
 #[doc = " One run of a flow as it appears in the recent list."]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[schema(as = FlowRunSummary)]
@@ -50,12 +63,12 @@ pub struct RunSummaryJson {
     pub case_id: String,
     #[doc = " Exact immutable revision the run started on."]
     pub revision_id: String,
-    #[doc = " Number of that revision, when the revision row still exists."]
-    pub revision_number: Option<u64>,
+    #[doc = " Number of that revision."]
+    pub revision_number: u64,
     #[doc = " `active`, `completed`, `abandoned` or `failed`."]
     pub status: String,
-    #[doc = " Current step, decision or end id."]
-    pub current_node: String,
+    #[doc = " Current step, decision or end id, only when the immutable revision declares it."]
+    pub current_node: Option<String>,
     #[doc = " Start instant, in milliseconds since 1970."]
     pub started_at: i64,
     #[doc = " Completion instant; `null` while the run is active."]
@@ -122,20 +135,18 @@ pub struct RunEventJson {
     pub kind: String,
     #[doc = " `agent`, `attendant`, `system`, `jev` or `admin`."]
     pub actor_kind: String,
-    #[doc = " Internal reference of the actor."]
-    pub actor_ref: Option<String>,
     #[doc = " When the event was recorded, in milliseconds since 1970."]
     pub created_at: i64,
-    #[doc = " Step, decision or end id the event reached."]
+    #[doc = " Step, decision or end id declared by the exact revision."]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
-    #[doc = " Action id, when the event belongs to an action."]
+    #[doc = " Action id declared by the step of the exact revision."]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
-    #[doc = " Decision id, when the event resolved a decision."]
+    #[doc = " Decision id declared by the exact revision."]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision: Option<String>,
-    #[doc = " Destination id the action or decision moved to."]
+    #[doc = " Destination id declared by the exact revision."]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub destination: Option<String>,
     #[doc = " Decision result, when the event resolved a decision."]
@@ -171,8 +182,12 @@ pub struct RunVisitedJson {
 #[schema(as = FlowRunEffect)]
 pub struct RunEffectJson {
     pub id: String,
-    pub key: String,
-    pub kind: String,
+    #[doc = " Effect key, only when the exact revision declares it."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[doc = " Effect kind, only when it matches the declaration of the exact revision."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     pub state: String,
     pub attempts: u32,
     pub sent_at: Option<i64>,
@@ -196,8 +211,8 @@ pub struct RunDetailJson {
     pub flow: RunFlowJson,
     pub revision: RunRevisionJson,
     pub visited: RunVisitedJson,
-    pub events: Vec<RunEventJson>,
-    pub effects: Vec<RunEffectJson>,
+    pub events: ListJson<RunEventJson>,
+    pub effects: ListJson<RunEffectJson>,
     pub links: RunLinksJson,
 }
 
@@ -254,11 +269,14 @@ pub async fn list(
         },
     )?;
     let next_cursor = next_cursor(&runs, limit, |run| run.execution.id.to_string());
-    let items: Vec<RunSummaryJson> = runs.iter().map(summary).collect();
+    let items: Vec<RunSummaryJson> = runs
+        .iter()
+        .map(|run| summary(run, &graph_of(&run.definition_json)))
+        .collect();
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[doc = " `GET /flows/{flow_id}/runs/{run_id}`: one run of the flow with its Case, flow, exact revision, state, visited ids, redacted timeline and typed effect outcomes."]
+#[doc = " `GET /flows/{flow_id}/runs/{run_id}`: one run of the flow with its Case, flow, exact revision, state, visited ids, bounded redacted timeline and typed effect outcomes."]
 #[utoipa::path(
     get,
     path = "/admin/v1/orgs/{org_id}/flows/{flow_id}/runs/{run_id}",
@@ -269,9 +287,13 @@ pub async fn list(
         ("org_id" = String, Path),
         ("flow_id" = String, Path),
         ("run_id" = String, Path),
+        ("limit" = Option<u32>, Query, description = "Events and effects per page, from 1 to 50; default 50"),
+        ("event_cursor" = Option<String>, Query, description = "`next_cursor` of the previous event page (the last `seq`)"),
+        ("effect_cursor" = Option<String>, Query, description = "`next_cursor` of the previous effect page (the last effect id)"),
     ),
     responses(
-        (status = 200, description = "Run with the exact revision, the visited ids, the redacted timeline and the typed effect outcomes", body = RunDetailJson),
+        (status = 200, description = "Run with the exact revision, the visited ids, the bounded redacted timeline and the typed effect outcomes", body = RunDetailJson),
+        (status = 400, description = "Invalid `limit`, `event_cursor` or `effect_cursor`", body = crate::error::ErrorResponse),
         (status = 404, description = "Flow, run or revision does not exist, or the run belongs to another flow or org", body = crate::error::ErrorResponse),
     )
 )]
@@ -279,6 +301,7 @@ pub async fn show(
     State(state): State<ServerState>,
     identity: Identity,
     Path(path): Path<RunPath>,
+    Query(query): Query<RunDetailQuery>,
 ) -> Result<Json<RunDetailJson>, ApiError> {
     let org = parse_path_id::<OrgId>(&path.org_id)?;
     identity.require_org(org)?;
@@ -297,15 +320,38 @@ pub async fn show(
         ));
     }
     let case = state.store.cases().get(org, execution.case_id)?;
-    let events = state.store.cases().events_of_execution(org, execution.id)?;
-    let effects = state.store.executions().effects(org, execution.id)?;
-    let (events, visited) = project_events(&events);
+    let graph = graph_of(&revision.definition_json);
+    let limit = query.limit.unwrap_or(LIMIT_DEFAULT).clamp(1, LIMIT_MAXIMUM);
+    let event_after = event_cursor(query.event_cursor.as_deref())?;
+    let effect_after = effect_cursor(query.effect_cursor.as_deref())?;
+    let events =
+        state
+            .store
+            .cases()
+            .events_of_execution(org, case.id, execution.id, event_after, limit)?;
+    let effects =
+        state
+            .store
+            .executions()
+            .effects_page(org, case.id, execution.id, effect_after, limit)?;
+    let (projected, visited) = project_events(&events, &graph);
+    let event_next = if events.len() == limit as usize {
+        events.last().map(|event| event.seq.to_string())
+    } else {
+        None
+    };
+    let effect_next = if effects.len() == limit as usize {
+        effects.last().map(|effect| effect.id.to_string())
+    } else {
+        None
+    };
     let run = FlowRun {
-        revision_number: Some(revision.number),
+        revision_number: revision.number,
+        definition_json: revision.definition_json.clone(),
         execution,
     };
     Ok(Json(RunDetailJson {
-        run: summary(&run),
+        run: summary(&run, &graph),
         case: RunCaseJson {
             id: case.id.to_string(),
             status: case.status.as_text().to_owned(),
@@ -327,8 +373,17 @@ pub async fn show(
             published_at: revision.published_at,
         },
         visited,
-        events,
-        effects: effects.iter().map(effect_json).collect(),
+        events: ListJson {
+            items: projected,
+            next_cursor: event_next,
+        },
+        effects: ListJson {
+            items: effects
+                .iter()
+                .map(|effect| effect_json(effect, &graph))
+                .collect(),
+            next_cursor: effect_next,
+        },
         links: RunLinksJson {
             case: format!("/admin/v1/orgs/{org}/cases/{}", case.id),
         },
@@ -345,7 +400,33 @@ fn execution_id(text: &str) -> Result<ExecutionId, ApiError> {
     })
 }
 
-fn summary(run: &FlowRun) -> RunSummaryJson {
+fn event_cursor(text: Option<&str>) -> Result<Option<i64>, ApiError> {
+    match text.map(str::trim).filter(|text| !text.is_empty()) {
+        None => Ok(None),
+        Some(value) => value
+            .parse::<i64>()
+            .ok()
+            .filter(|value| *value >= 0)
+            .map(Some)
+            .ok_or_else(|| {
+                ApiError::validation("event_cursor", "use the `next_cursor` of the previous page")
+            }),
+    }
+}
+
+fn effect_cursor(text: Option<&str>) -> Result<Option<EffectId>, ApiError> {
+    match text.map(str::trim).filter(|text| !text.is_empty()) {
+        None => Ok(None),
+        Some(value) => value.parse::<EffectId>().map(Some).map_err(|_| {
+            ApiError::validation(
+                "effect_cursor",
+                "use the `next_cursor` of the previous page",
+            )
+        }),
+    }
+}
+
+fn summary(run: &FlowRun, graph: &RevisionGraph) -> RunSummaryJson {
     let execution = &run.execution;
     RunSummaryJson {
         id: execution.id.to_string(),
@@ -354,18 +435,21 @@ fn summary(run: &FlowRun) -> RunSummaryJson {
         revision_id: execution.revision_id.to_string(),
         revision_number: run.revision_number,
         status: execution.status.as_text().to_owned(),
-        current_node: execution.current_node.clone(),
+        current_node: graph.node(Some(execution.current_node.clone())),
         started_at: execution.started_at,
         completed_at: execution.finished_at,
         version: execution.version,
     }
 }
 
-fn effect_json(effect: &FlowEffect) -> RunEffectJson {
+fn effect_json(effect: &FlowEffect, graph: &RevisionGraph) -> RunEffectJson {
+    let declared = graph.effect(&effect.key, Some(&effect.kind));
     RunEffectJson {
         id: effect.id.to_string(),
-        key: effect.key.clone(),
-        kind: effect.kind.clone(),
+        key: declared
+            .as_ref()
+            .map(|(node, index, _)| format!("{node}/{index}")),
+        kind: declared.map(|(_, _, kind)| kind.to_owned()),
         state: effect.state.as_text().to_owned(),
         attempts: effect.attempts,
         sent_at: effect.sent_at,
@@ -407,11 +491,18 @@ fn revision_filter(
     Ok(Some(revision.id))
 }
 
-fn project_events(events: &[RecordEvent]) -> (Vec<RunEventJson>, RunVisitedJson) {
+fn graph_of(definition_json: &str) -> RevisionGraph {
+    RevisionGraph::from_definition(definition_json).unwrap_or_default()
+}
+
+fn project_events(
+    events: &[RecordEvent],
+    graph: &RevisionGraph,
+) -> (Vec<RunEventJson>, RunVisitedJson) {
     let mut timeline = Vec::with_capacity(events.len());
     let mut visited = RunVisitedJson::default();
     for event in events {
-        let entry = project_event(event);
+        let entry = project_event(event, graph);
         if event.kind == RecordEventKind::StepEntered
             && let Some(node) = entry.node.as_ref()
             && !visited.steps.contains(node)
@@ -440,66 +531,61 @@ fn project_events(events: &[RecordEvent]) -> (Vec<RunEventJson>, RunVisitedJson)
     (timeline, visited)
 }
 
-fn project_event(event: &RecordEvent) -> RunEventJson {
+fn project_event(event: &RecordEvent, graph: &RevisionGraph) -> RunEventJson {
     let payload: Value = serde_json::from_str(&event.payload_json).unwrap_or(Value::Null);
     let mut entry = RunEventJson {
         seq: event.seq,
         kind: event.kind.as_text().to_owned(),
         actor_kind: event.actor_kind.as_text().to_owned(),
-        actor_ref: event.actor_ref.clone(),
         created_at: event.created_at,
         ..RunEventJson::default()
     };
     match event.kind {
         RecordEventKind::FlowStarted | RecordEventKind::StepEntered => {
-            entry.node = text_of(&payload, "step");
+            entry.node = graph.step(text_of(&payload, "step"));
         }
         RecordEventKind::FieldsFilled => {
-            entry.node = text_of(&payload, "step");
+            entry.node = graph.step(text_of(&payload, "step"));
         }
         RecordEventKind::ActionExecuted => {
-            entry.node = text_of(&payload, "step");
-            entry.action = text_of(&payload, "action");
-            entry.destination = destination_of(&payload);
+            if let (Some(step), Some(action)) = (
+                graph.step(text_of(&payload, "step")),
+                text_of(&payload, "action"),
+            ) && graph.has_action(&step, &action)
+            {
+                entry.node = Some(step);
+                entry.action = Some(action);
+            }
+            entry.destination = destination_of(&payload, graph);
         }
         RecordEventKind::StepCompleted => {
-            entry.node = text_of(&payload, "step");
-            entry.action = text_of(&payload, "action");
+            if let (Some(step), Some(action)) = (
+                graph.step(text_of(&payload, "step")),
+                text_of(&payload, "action"),
+            ) && graph.has_action(&step, &action)
+            {
+                entry.node = Some(step);
+                entry.action = Some(action);
+            }
         }
         RecordEventKind::DecisionResolved => {
-            entry.node = text_of(&payload, "decision");
-            entry.decision = text_of(&payload, "decision");
-            entry.destination = destination_of(&payload);
+            entry.node = graph.decision(text_of(&payload, "decision"));
+            entry.decision = entry.node.clone();
+            entry.destination = destination_of(&payload, graph);
             entry.result = payload.get("result").and_then(Value::as_bool);
         }
-        RecordEventKind::EffectCreated => {
-            entry.effect = Some(RunEventEffectJson {
-                key: text_of(&payload, "key"),
-                kind: text_of(&payload, "kind"),
-                node: text_of(&payload, "node"),
-                ..RunEventEffectJson::default()
-            });
-        }
-        RecordEventKind::EffectSent
+        RecordEventKind::EffectCreated
+        | RecordEventKind::EffectSent
         | RecordEventKind::EffectFailed
         | RecordEventKind::ServiceTransferred => {
-            entry.effect = Some(RunEventEffectJson {
-                id: text_of(&payload, "effect"),
-                key: text_of(&payload, "key"),
-                kind: text_of(&payload, "kind"),
-                attempt: payload
-                    .get("attempt")
-                    .and_then(Value::as_u64)
-                    .and_then(|value| u32::try_from(value).ok()),
-                ..RunEventEffectJson::default()
-            });
+            entry.effect = effect_ref(&payload, graph);
         }
         RecordEventKind::ExecutionCompleted => {
-            entry.node = text_of(&payload, "end");
+            entry.node = graph.end(text_of(&payload, "end"));
             entry.closes_service = payload.get("closes_service").and_then(Value::as_bool);
         }
         RecordEventKind::ExecutionFailed => {
-            entry.node = text_of(&payload, "no");
+            entry.node = graph.node(text_of(&payload, "no"));
         }
         RecordEventKind::ExecutionAbandoned
         | RecordEventKind::RecordOpened
@@ -508,25 +594,146 @@ fn project_event(event: &RecordEvent) -> RunEventJson {
     entry
 }
 
+fn effect_ref(payload: &Value, graph: &RevisionGraph) -> Option<RunEventEffectJson> {
+    let key = text_of(payload, "key")?;
+    let expected = text_of(payload, "kind")?;
+    let (node, index, kind) = graph.effect(&key, Some(&expected))?;
+    let id = text_of(payload, "effect").filter(|text| text.parse::<EffectId>().is_ok());
+    Some(RunEventEffectJson {
+        id,
+        key: Some(format!("{node}/{index}")),
+        kind: Some(kind.to_owned()),
+        node: Some(node),
+        attempt: payload
+            .get("attempt")
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok()),
+    })
+}
+
+fn destination_of(payload: &Value, graph: &RevisionGraph) -> Option<String> {
+    let id = match payload.get("destination")? {
+        Value::String(id) => id.clone(),
+        Value::Object(destination) => destination
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)?,
+        _ => return None,
+    };
+    graph.node(Some(id))
+}
+
 fn text_of(payload: &Value, key: &str) -> Option<String> {
     payload.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
-fn destination_of(payload: &Value) -> Option<String> {
-    match payload.get("destination")? {
-        Value::String(id) => Some(id.clone()),
-        Value::Object(destination) => destination
-            .get("id")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        _ => None,
+#[derive(Debug, Default)]
+struct RevisionGraph {
+    nodes: BTreeSet<String>,
+    steps: BTreeSet<String>,
+    decisions: BTreeSet<String>,
+    ends: BTreeSet<String>,
+    actions: BTreeMap<String, BTreeSet<String>>,
+    effects: BTreeMap<String, Vec<&'static str>>,
+}
+
+impl RevisionGraph {
+    fn from_definition(definition_json: &str) -> Option<Self> {
+        let ir = Ir::from_json(definition_json).ok()?;
+        let mut graph = Self::default();
+        for step in &ir.steps {
+            graph.steps.insert(step.id.clone());
+            graph.nodes.insert(step.id.clone());
+            graph.actions.insert(
+                step.id.clone(),
+                step.actions
+                    .iter()
+                    .map(|action| action.id.clone())
+                    .collect(),
+            );
+            graph.effects.insert(
+                format!("step:{}", step.id),
+                step.on_enter.iter().map(Effect::kind).collect(),
+            );
+            for action in &step.actions {
+                graph.effects.insert(
+                    format!("action:{}.{}", step.id, action.id),
+                    action.effects.iter().map(Effect::kind).collect(),
+                );
+            }
+        }
+        for decision in &ir.decisions {
+            graph.decisions.insert(decision.id.clone());
+            graph.nodes.insert(decision.id.clone());
+        }
+        for end in &ir.ends {
+            graph.ends.insert(end.id.clone());
+            graph.nodes.insert(end.id.clone());
+        }
+        Some(graph)
+    }
+
+    fn node(&self, id: Option<String>) -> Option<String> {
+        let id = id?;
+        self.nodes.contains(&id).then_some(id)
+    }
+
+    fn step(&self, id: Option<String>) -> Option<String> {
+        let id = id?;
+        self.steps.contains(&id).then_some(id)
+    }
+
+    fn decision(&self, id: Option<String>) -> Option<String> {
+        let id = id?;
+        self.decisions.contains(&id).then_some(id)
+    }
+
+    fn end(&self, id: Option<String>) -> Option<String> {
+        let id = id?;
+        self.ends.contains(&id).then_some(id)
+    }
+
+    fn has_action(&self, step: &str, action: &str) -> bool {
+        self.actions
+            .get(step)
+            .is_some_and(|actions| actions.contains(action))
+    }
+
+    fn effect(&self, key: &str, expected: Option<&str>) -> Option<(String, usize, &'static str)> {
+        let (node, index) = key.rsplit_once('/')?;
+        let index = index.parse::<usize>().ok()?;
+        let kind = *self.effects.get(node)?.get(index)?;
+        if expected.is_some_and(|expected| expected != kind) {
+            return None;
+        }
+        Some((node.to_owned(), index, kind))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use poph_types::{EventActor, RecordEventId, RecordId};
+    use poph_types::{EventActor, OrgId, RecordEventId, RecordId};
+
+    const SCRIPT: &str = r#"flow(
+    id = "graph",
+    name = "Graph",
+    start = "collect",
+    trigger = trigger(when = "a", not_when = "b", examples = ["c"]),
+)
+
+step(
+    id = "collect",
+    name = "Collect",
+    on_enter = [message_to_customer("Hello")],
+    actions = [action("confirm", "Confirm", goes_to = end("done", result = "Done"))],
+)
+"#;
+
+    fn graph() -> RevisionGraph {
+        let compiled = poph_flows::compile(SCRIPT, &poph_flows::Limits::default());
+        RevisionGraph::from_definition(&compiled.ir.expect("IR").to_json()).expect("graph")
+    }
 
     fn event(kind: RecordEventKind, payload: &str) -> RecordEvent {
         RecordEvent {
@@ -537,7 +744,7 @@ mod tests {
             seq: 1,
             kind,
             actor_kind: EventActor::Agent,
-            actor_ref: Some("agent-1".to_owned()),
+            actor_ref: Some("subject-1".to_owned()),
             payload_json: payload.to_owned(),
             idempotency_key: None,
             created_at: 10,
@@ -549,19 +756,22 @@ mod tests {
     }
 
     #[test]
-    fn action_projects_only_enumerated_fields() {
-        let projected = project_event(&event(
-            RecordEventKind::ActionExecuted,
-            &serde_json::json!({
-                "step": "collect",
-                "action": "confirm",
-                "destination": { "kind": "end", "id": "done", "result": "customer text" },
-                "partial": false,
-                "waiting": [],
-                "extra": "customer text",
-            })
-            .to_string(),
-        ));
+    fn action_projects_only_enumerated_and_verified_fields() {
+        let projected = project_event(
+            &event(
+                RecordEventKind::ActionExecuted,
+                &serde_json::json!({
+                    "step": "collect",
+                    "action": "confirm",
+                    "destination": { "kind": "end", "id": "done", "result": "customer text" },
+                    "partial": false,
+                    "waiting": [],
+                    "extra": "customer text",
+                })
+                .to_string(),
+            ),
+            &graph(),
+        );
         let value = serde_json::to_value(&projected).expect("json");
         assert_eq!(
             keys(&value),
@@ -569,7 +779,6 @@ mod tests {
                 "seq",
                 "kind",
                 "actor_kind",
-                "actor_ref",
                 "created_at",
                 "node",
                 "action",
@@ -580,12 +789,79 @@ mod tests {
         assert_eq!(value["action"], "confirm");
         assert_eq!(value["destination"], "done");
         assert!(!value.to_string().contains("customer text"));
+        assert!(!value.to_string().contains("subject-1"));
+    }
+
+    #[test]
+    fn unknown_graph_ids_and_effect_references_are_dropped() {
+        let projected = project_event(
+            &event(
+                RecordEventKind::ActionExecuted,
+                &serde_json::json!({
+                    "step": "synthetic text",
+                    "action": "synthetic text",
+                    "destination": { "kind": "step", "id": "synthetic text" },
+                })
+                .to_string(),
+            ),
+            &graph(),
+        );
+        let value = serde_json::to_value(&projected).expect("json");
+        assert!(value.get("node").is_none());
+        assert!(value.get("action").is_none());
+        assert!(value.get("destination").is_none());
+
+        let invalid = project_event(
+            &event(
+                RecordEventKind::EffectCreated,
+                &serde_json::json!({
+                    "key": "step:synthetic/0",
+                    "kind": "message_to_customer",
+                    "node": "synthetic",
+                })
+                .to_string(),
+            ),
+            &graph(),
+        );
+        assert!(invalid.effect.is_none());
+
+        let wrong_kind = project_event(
+            &event(
+                RecordEventKind::EffectCreated,
+                &serde_json::json!({
+                    "key": "step:collect/0",
+                    "kind": "forward",
+                    "node": "step:collect",
+                })
+                .to_string(),
+            ),
+            &graph(),
+        );
+        assert!(wrong_kind.effect.is_none());
+
+        let valid = project_event(
+            &event(
+                RecordEventKind::EffectCreated,
+                &serde_json::json!({
+                    "key": "step:collect/0",
+                    "kind": "message_to_customer",
+                    "node": "step:collect",
+                })
+                .to_string(),
+            ),
+            &graph(),
+        );
+        assert_eq!(
+            valid.effect.and_then(|effect| effect.kind),
+            Some("message_to_customer".to_owned())
+        );
     }
 
     #[test]
     fn missing_or_malformed_payload_tolerates_older_records() {
         for payload in ["{}", "[]", "not json", "null"] {
-            let projected = project_event(&event(RecordEventKind::ActionExecuted, payload));
+            let projected =
+                project_event(&event(RecordEventKind::ActionExecuted, payload), &graph());
             let value = serde_json::to_value(&projected).expect("json");
             assert_eq!(value["kind"], "action_executed");
             assert!(value.get("node").is_none());
@@ -602,30 +878,30 @@ mod tests {
         );
         let failed = event(
             RecordEventKind::ExecutionFailed,
-            &serde_json::json!({ "no": "check", "reason": "customer text" }).to_string(),
+            &serde_json::json!({ "no": "collect", "reason": "customer text" }).to_string(),
         );
         let sent = event(
             RecordEventKind::EffectSent,
             &serde_json::json!({
-                "effect": "effect-1",
-                "key": "step:ask/0",
+                "effect": "019c2f4e-0000-7000-8000-000000000001",
+                "key": "step:collect/0",
                 "kind": "message_to_customer",
                 "attempt": 1,
                 "detail": "customer text",
             })
             .to_string(),
         );
-        let (timeline, _) = project_events(&[completed, failed, sent]);
+        let (timeline, _) = project_events(&[completed, failed, sent], &graph());
         let text = serde_json::to_string(&timeline).expect("json");
         assert!(!text.contains("customer text"));
         assert_eq!(timeline[0].node.as_deref(), Some("done"));
-        assert_eq!(timeline[1].node.as_deref(), Some("check"));
+        assert_eq!(timeline[1].node.as_deref(), Some("collect"));
         assert_eq!(
             timeline[2]
                 .effect
                 .as_ref()
                 .and_then(|effect| effect.key.as_deref()),
-            Some("step:ask/0")
+            Some("step:collect/0")
         );
     }
 }

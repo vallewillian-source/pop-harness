@@ -1035,7 +1035,8 @@ pub struct Execution {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlowRun {
     pub execution: Execution,
-    pub revision_number: Option<u64>,
+    pub revision_number: u64,
+    pub definition_json: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

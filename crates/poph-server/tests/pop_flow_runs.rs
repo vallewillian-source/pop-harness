@@ -14,8 +14,8 @@ use poph_store::{
     TransitionEvent, TransitionExtras,
 };
 use poph_types::{
-    EventActor, ExecutionId, ExecutionStatus, FlowId, HarnessConfig, OrgId, RecordEventKind,
-    RecordId, RevisionId,
+    EffectId, EventActor, ExecutionId, ExecutionStatus, FlowId, HarnessConfig, OrgId,
+    RecordEventKind, RecordId, RevisionId,
 };
 use rand_core::OsRng;
 use reqwest::{Client, Method, StatusCode};
@@ -53,7 +53,7 @@ decision(
 const SCRIPT_V2: &str = r#"flow(
     id = "runs_flow",
     name = "Runs flow",
-    start = "collect",
+    start = "gather",
     trigger = trigger(
         when = "The customer wants to follow the runs flow.",
         not_when = "The customer wants another flow.",
@@ -62,19 +62,19 @@ const SCRIPT_V2: &str = r#"flow(
 )
 
 step(
-    id = "collect",
-    name = "Collect the name",
+    id = "gather",
+    name = "Gather the name",
     fields = [field("name", "Name", required = True)],
     actions = [
-        action("confirm", "Confirm", requires = ["name"], goes_to = "check"),
+        action("approve", "Approve", requires = ["name"], goes_to = "review"),
     ],
 )
 
 decision(
-    id = "check",
-    condition = equal("collect.name", "Ana"),
-    then = end("done", result = "Accepted"),
-    otherwise = end("refused", result = "Refused"),
+    id = "review",
+    condition = equal("gather.name", "Ana"),
+    then = end("accepted", result = "Accepted"),
+    otherwise = end("rejected", result = "Refused"),
 )
 "#;
 
@@ -119,6 +119,7 @@ fn definition(source: &str) -> (String, u32) {
 struct Seeded {
     org: OrgId,
     token: String,
+    agent: poph_types::AgentId,
     other_org: OrgId,
     other_token: String,
     flow: FlowId,
@@ -127,6 +128,7 @@ struct Seeded {
     revision_v2: RevisionId,
     other_revision: RevisionId,
     case_b: RecordId,
+    case_c: RecordId,
     run_a: ExecutionId,
     run_b: ExecutionId,
     run_c: ExecutionId,
@@ -136,6 +138,7 @@ struct Seeded {
 struct Scenario {
     base: String,
     client: Client,
+    store: Arc<Store>,
     seeded: Seeded,
     _directory: PathBuf,
     _shutdown: oneshot::Sender<()>,
@@ -223,6 +226,7 @@ impl Scenario {
             case_a,
             flow,
             revision_v1,
+            "collect",
             "CUSTOMER-JEV-CHOICE",
             Vec::new(),
         );
@@ -233,9 +237,10 @@ impl Scenario {
             case_b,
             flow,
             revision_v2,
+            "gather",
             "CUSTOMER-JEV-CHOICE",
             vec![TransitionEffect {
-                key: "step:collect/0".to_owned(),
+                key: "step:gather/0".to_owned(),
                 kind: "message_to_customer".to_owned(),
                 payload_json: json!({
                     "text": "CUSTOMER-EFFECT-TEXT",
@@ -253,6 +258,7 @@ impl Scenario {
             case_c,
             flow,
             revision_v1,
+            "collect",
             "CUSTOMER-JEV-CHOICE",
             Vec::new(),
         );
@@ -265,6 +271,7 @@ impl Scenario {
             case_other,
             other_flow,
             other_revision,
+            "ask",
             "CUSTOMER-JEV-CHOICE",
             Vec::new(),
         );
@@ -279,11 +286,31 @@ impl Scenario {
                     kind: RecordEventKind::ActionExecuted,
                     actor_kind: EventActor::Agent,
                     actor_ref: Some("legacy-agent"),
-                    payload_json: "{}".to_owned(),
+                    payload_json: json!({
+                        "step": "CUSTOMER-FIELD-VALUE",
+                        "action": "CUSTOMER-FIELD-VALUE",
+                        "destination": "CUSTOMER-FIELD-VALUE",
+                    })
+                    .to_string(),
                     idempotency_key: Some("legacy-event"),
                 },
             )
             .expect("legacy event");
+        store
+            .cases()
+            .register_event(
+                org.id,
+                case_b,
+                NewRecordEvent {
+                    execution_id: Some(run_b),
+                    kind: RecordEventKind::StepEntered,
+                    actor_kind: EventActor::System,
+                    actor_ref: Some("legacy-agent"),
+                    payload_json: json!({ "step": "CUSTOMER-FIELD-VALUE" }).to_string(),
+                    idempotency_key: Some("legacy-step-event"),
+                },
+            )
+            .expect("legacy step event");
 
         let app = poph_server::api::router(state.clone());
         let (base, shutdown) = serve(app).await;
@@ -295,9 +322,11 @@ impl Scenario {
                 .timeout(Duration::from_secs(20))
                 .build()
                 .expect("HTTP client"),
+            store,
             seeded: Seeded {
                 org: org.id,
                 token,
+                agent: agent.id,
                 other_org: other_org.id,
                 other_token,
                 flow,
@@ -306,6 +335,7 @@ impl Scenario {
                 revision_v2,
                 other_revision,
                 case_b,
+                case_c,
                 run_a,
                 run_b,
                 run_c,
@@ -467,12 +497,14 @@ fn new_case(store: &Store, org: OrgId, agent: poph_types::AgentId, peer: &str) -
         .id
 }
 
+#[allow(clippy::too_many_arguments)]
 fn start_run(
     store: &Store,
     org: OrgId,
     case: RecordId,
     flow: FlowId,
     revision: RevisionId,
+    initial_node: &str,
     jev_choice: &str,
     inbound_effects: Vec<TransitionEffect>,
 ) -> ExecutionId {
@@ -492,7 +524,7 @@ fn start_run(
                 }),
                 initial_state: ExecutionState {
                     status: ExecutionStatus::Active,
-                    current_node: "collect".to_owned(),
+                    current_node: initial_node.to_owned(),
                     data_json: "{}".to_owned(),
                     acting_actors: Vec::new(),
                     result: None,
@@ -519,8 +551,8 @@ fn finish_completed(store: &Store, org: OrgId, run: ExecutionId, case: RecordId)
             &FlowTransition {
                 new_state: ExecutionState {
                     status: ExecutionStatus::Completed,
-                    current_node: "done".to_owned(),
-                    data_json: json!({ "collect": { "name": "CUSTOMER-FIELD-VALUE" } }).to_string(),
+                    current_node: "accepted".to_owned(),
+                    data_json: json!({ "gather": { "name": "CUSTOMER-FIELD-VALUE" } }).to_string(),
                     acting_actors: Vec::new(),
                     result: Some("CUSTOMER-RESULT".to_owned()),
                     reason: None,
@@ -529,13 +561,13 @@ fn finish_completed(store: &Store, org: OrgId, run: ExecutionId, case: RecordId)
                     TransitionEvent {
                         kind: RecordEventKind::StepEntered,
                         actor_kind: EventActor::System,
-                        payload_json: json!({ "step": "collect" }).to_string(),
+                        payload_json: json!({ "step": "gather" }).to_string(),
                     },
                     TransitionEvent {
                         kind: RecordEventKind::FieldsFilled,
                         actor_kind: EventActor::Agent,
                         payload_json: json!({
-                            "step": "collect",
+                            "step": "gather",
                             "fields": { "name": "CUSTOMER-FIELD-VALUE" },
                         })
                         .to_string(),
@@ -544,9 +576,9 @@ fn finish_completed(store: &Store, org: OrgId, run: ExecutionId, case: RecordId)
                         kind: RecordEventKind::ActionExecuted,
                         actor_kind: EventActor::Agent,
                         payload_json: json!({
-                            "step": "collect",
-                            "action": "confirm",
-                            "destination": { "kind": "decision", "id": "check" },
+                            "step": "gather",
+                            "action": "approve",
+                            "destination": { "kind": "decision", "id": "review" },
                             "partial": false,
                             "waiting": [],
                         })
@@ -555,17 +587,17 @@ fn finish_completed(store: &Store, org: OrgId, run: ExecutionId, case: RecordId)
                     TransitionEvent {
                         kind: RecordEventKind::StepCompleted,
                         actor_kind: EventActor::System,
-                        payload_json: json!({ "step": "collect", "action": "confirm" }).to_string(),
+                        payload_json: json!({ "step": "gather", "action": "approve" }).to_string(),
                     },
                     TransitionEvent {
                         kind: RecordEventKind::DecisionResolved,
                         actor_kind: EventActor::System,
                         payload_json: json!({
-                            "decision": "check",
+                            "decision": "review",
                             "result": true,
                             "destination": {
                                 "kind": "end",
-                                "id": "done",
+                                "id": "accepted",
                                 "result": "CUSTOMER-RESULT",
                                 "ends_service": false,
                             },
@@ -576,8 +608,8 @@ fn finish_completed(store: &Store, org: OrgId, run: ExecutionId, case: RecordId)
                         kind: RecordEventKind::EffectFailed,
                         actor_kind: EventActor::System,
                         payload_json: json!({
-                            "effect": "effect-1",
-                            "key": "action:collect.confirm/0",
+                            "effect": "019c2f4e-0000-7000-8000-000000000001",
+                            "key": "action:gather.approve/0",
                             "kind": "message_to_customer",
                             "attempt": 1,
                             "detail": "CUSTOMER-EFFECT-REASON",
@@ -588,7 +620,7 @@ fn finish_completed(store: &Store, org: OrgId, run: ExecutionId, case: RecordId)
                         kind: RecordEventKind::ExecutionCompleted,
                         actor_kind: EventActor::System,
                         payload_json: json!({
-                            "end": "done",
+                            "end": "accepted",
                             "result": "CUSTOMER-RESULT",
                             "closes_service": false,
                         })
@@ -596,7 +628,7 @@ fn finish_completed(store: &Store, org: OrgId, run: ExecutionId, case: RecordId)
                     },
                 ],
                 effects: vec![TransitionEffect {
-                    key: "action:collect.confirm/0".to_owned(),
+                    key: "action:gather.approve/0".to_owned(),
                     kind: "message_to_customer".to_owned(),
                     payload_json: json!({
                         "text": "CUSTOMER-EFFECT-TEXT",
@@ -877,38 +909,36 @@ async fn run_detail_pins_the_exact_revision_and_redacts_freeform_fields() {
             scenario.seeded.org, scenario.seeded.case_b
         )
     );
-    assert_eq!(body["visited"]["steps"], json!(["collect"]));
+    assert_eq!(body["visited"]["steps"], json!(["gather"]));
     assert_eq!(
         body["visited"]["actions"],
-        json!([{ "step": "collect", "action": "confirm" }])
+        json!([{ "step": "gather", "action": "approve" }])
     );
-    assert_eq!(body["visited"]["decisions"], json!(["check"]));
+    assert_eq!(body["visited"]["decisions"], json!(["review"]));
+    assert!(body["events"]["next_cursor"].is_null());
+    assert!(body["effects"]["next_cursor"].is_null());
 
-    let effects = body["effects"].as_array().expect("effects");
+    let effects = body["effects"]["items"].as_array().expect("effects");
     assert!(!effects.is_empty());
     for effect in effects {
         let object = effect.as_object().expect("effect object");
-        for key in [
-            "id",
-            "key",
-            "kind",
-            "state",
-            "attempts",
-            "sent_at",
-            "created_at",
-        ] {
+        for key in ["id", "state", "attempts", "sent_at", "created_at"] {
             assert!(object.contains_key(key), "effect misses `{key}`: {effect}");
+        }
+        for key in ["key", "kind"] {
+            if let Some(value) = object.get(key) {
+                assert!(value.is_string(), "effect field `{key}` is not text");
+            }
         }
         assert!(object.get("payload").is_none());
         assert!(object.get("last_error").is_none());
     }
 
-    let events = body["events"].as_array().expect("events");
+    let events = body["events"]["items"].as_array().expect("events");
     let safe = [
         "seq",
         "kind",
         "actor_kind",
-        "actor_ref",
         "created_at",
         "node",
         "action",
@@ -939,22 +969,22 @@ async fn run_detail_pins_the_exact_revision_and_redacts_freeform_fields() {
         events
             .iter()
             .any(|event| event["kind"] == "decision_resolved"
-                && event["node"] == "check"
-                && event["destination"] == "done"
+                && event["node"] == "review"
+                && event["destination"] == "accepted"
                 && event["result"] == true)
     );
     assert!(
         events
             .iter()
-            .any(|event| event["kind"] == "execution_completed" && event["node"] == "done")
+            .any(|event| event["kind"] == "execution_completed" && event["node"] == "accepted")
     );
     assert!(events.iter().any(|event| event["kind"] == "action_executed"
-        && event["node"] == "collect"
-        && event["action"] == "confirm"));
+        && event["node"] == "gather"
+        && event["action"] == "approve"));
     assert!(
         events
             .iter()
-            .any(|event| event["kind"] == "flow_started" && event["node"] == "collect")
+            .any(|event| event["kind"] == "flow_started" && event["node"] == "gather")
     );
     assert_eq!(
         events
@@ -977,7 +1007,7 @@ async fn run_detail_pins_the_exact_revision_and_redacts_freeform_fields() {
     assert_eq!(body["run"]["status"], "failed");
     assert!(!text.contains("CUSTOMER-FAILURE-REASON"));
     assert!(
-        body["events"]
+        body["events"]["items"]
             .as_array()
             .expect("failed events")
             .iter()
@@ -1043,6 +1073,370 @@ async fn tenant_and_run_flow_mismatch_fail_closed() {
         .get(&scenario.path(&cursor_other), Some(&scenario.seeded.token))
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body_text}");
+
+    let foreign_agent = scenario
+        .store
+        .agents()
+        .create(
+            scenario.seeded.other_org,
+            NewAgent {
+                name: "Foreign agent".to_owned(),
+                slug: "foreign-agent".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("foreign agent");
+    let (foreign_flow, foreign_revision) = single_revision_flow(
+        &scenario.store,
+        scenario.seeded.other_org,
+        "tenant_flow",
+        SCRIPT_OTHER,
+    );
+    scenario
+        .store
+        .flows()
+        .release(scenario.seeded.other_org, foreign_agent.id, foreign_flow)
+        .expect("foreign grant");
+    let foreign_case = new_case(
+        &scenario.store,
+        scenario.seeded.other_org,
+        foreign_agent.id,
+        "peer-foreign",
+    );
+    let foreign_run = start_run(
+        &scenario.store,
+        scenario.seeded.other_org,
+        foreign_case,
+        foreign_flow,
+        foreign_revision,
+        "ask",
+        "CUSTOMER-JEV-CHOICE",
+        vec![TransitionEffect {
+            key: "step:ask/0".to_owned(),
+            kind: "message_to_customer".to_owned(),
+            payload_json: json!({ "text": "CUSTOMER-EFFECT-TEXT" }).to_string(),
+        }],
+    );
+    let foreign_cursor = format!("{tail}?cursor={foreign_run}");
+    let (status, body_text, _) = scenario
+        .get(
+            &scenario.path(&foreign_cursor),
+            Some(&scenario.seeded.token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body_text}");
+
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("test database");
+    connection
+        .execute(
+            "INSERT INTO case_events
+                (id, org_id, case_id, execution_id, seq, kind, actor_kind, actor_ref,
+                 payload_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, 9000, 'step_entered', 'system', NULL, ?5, 9000)",
+            rusqlite::params![
+                poph_types::RecordEventId::generate().to_string(),
+                scenario.seeded.other_org.to_string(),
+                foreign_case.to_string(),
+                foreign_run.to_string(),
+                json!({ "step": "ask" }).to_string(),
+            ],
+        )
+        .expect("foreign event");
+    let event_cursor = format!(
+        "/flows/{}/runs/{}?event_cursor=9000",
+        scenario.seeded.flow, scenario.seeded.run_b
+    );
+    let (status, body_text, _) = scenario
+        .get(&scenario.path(&event_cursor), Some(&scenario.seeded.token))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body_text}");
+
+    let foreign_effect = scenario
+        .store
+        .executions()
+        .effects(scenario.seeded.other_org, foreign_run)
+        .expect("foreign effects")
+        .into_iter()
+        .next()
+        .expect("foreign effect")
+        .id;
+    let effect_cursor = format!(
+        "/flows/{}/runs/{}?effect_cursor={foreign_effect}",
+        scenario.seeded.flow, scenario.seeded.run_b
+    );
+    let (status, body_text, _) = scenario
+        .get(&scenario.path(&effect_cursor), Some(&scenario.seeded.token))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body_text}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn long_run_pages_events_and_effects_deterministically() {
+    let scenario = Scenario::new("paging").await;
+    let org = scenario.seeded.org;
+    let case = scenario.seeded.case_b;
+    let run = scenario.seeded.run_b;
+    for index in 0..60 {
+        scenario
+            .store
+            .cases()
+            .register_event(
+                org,
+                case,
+                NewRecordEvent {
+                    execution_id: Some(run),
+                    kind: RecordEventKind::StepEntered,
+                    actor_kind: EventActor::System,
+                    actor_ref: None,
+                    payload_json: json!({ "step": "gather" }).to_string(),
+                    idempotency_key: Some(&format!("extra-{index}")),
+                },
+            )
+            .expect("extra event");
+    }
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("test database");
+    for index in 0..55 {
+        connection
+            .execute(
+                "INSERT INTO flow_effects
+                    (id, org_id, case_id, execution_id, key, kind, payload_json, state,
+                     attempts, last_error, next_attempt_at, sent_at, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'message_to_customer', ?6, 'pending', 0, NULL,
+                         NULL, NULL, ?7)",
+                rusqlite::params![
+                    EffectId::generate().to_string(),
+                    org.to_string(),
+                    case.to_string(),
+                    run.to_string(),
+                    format!("legacy:{index}"),
+                    json!({ "text": "CUSTOMER-EFFECT-TEXT" }).to_string(),
+                    10_000 + i64::from(index),
+                ],
+            )
+            .expect("extra effect");
+    }
+
+    let tail = format!(
+        "/flows/{}/runs/{}?limit=50",
+        scenario.seeded.flow, scenario.seeded.run_b
+    );
+    let (status, text, first) = scenario
+        .get(&scenario.path(&tail), Some(&scenario.seeded.token))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(
+        first["events"]["items"].as_array().expect("events").len(),
+        50
+    );
+    assert_eq!(
+        first["effects"]["items"].as_array().expect("effects").len(),
+        50
+    );
+    let event_cursor = first["events"]["next_cursor"]
+        .as_str()
+        .expect("event cursor")
+        .to_owned();
+    let effect_cursor = first["effects"]["next_cursor"]
+        .as_str()
+        .expect("effect cursor")
+        .to_owned();
+    let (_, _, again) = scenario
+        .get(&scenario.path(&tail), Some(&scenario.seeded.token))
+        .await;
+    assert_eq!(first["events"], again["events"]);
+    assert_eq!(first["effects"], again["effects"]);
+
+    let (status, text, second) = scenario
+        .get(
+            &scenario.path(&format!("{tail}&event_cursor={event_cursor}")),
+            Some(&scenario.seeded.token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let first_events = first["events"]["items"].as_array().expect("first events");
+    let second_events = second["events"]["items"].as_array().expect("second events");
+    assert_eq!(first_events.len() + second_events.len(), 71);
+    assert!(second["events"]["next_cursor"].is_null());
+    let mut last_seq = 0;
+    for event in first_events.iter().chain(second_events.iter()) {
+        let seq = event["seq"].as_i64().expect("seq");
+        assert!(seq > last_seq, "event pages are not sequential");
+        last_seq = seq;
+    }
+
+    let (status, text, second) = scenario
+        .get(
+            &scenario.path(&format!("{tail}&effect_cursor={effect_cursor}")),
+            Some(&scenario.seeded.token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let first_effects = first["effects"]["items"].as_array().expect("first effects");
+    let second_effects = second["effects"]["items"]
+        .as_array()
+        .expect("second effects");
+    assert_eq!(first_effects.len() + second_effects.len(), 57);
+    assert!(second["effects"]["next_cursor"].is_null());
+    let mut ids = std::collections::BTreeSet::new();
+    for effect in first_effects.iter().chain(second_effects.iter()) {
+        assert!(ids.insert(effect["id"].as_str().expect("effect id")));
+        if let Some(key) = effect["key"].as_str() {
+            assert!(
+                !key.starts_with("legacy:"),
+                "unverified key `{key}` escaped"
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn records_of_another_case_and_revision_are_not_read() {
+    let scenario = Scenario::new("consistency").await;
+    let org = scenario.seeded.org;
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("test database");
+    connection
+        .execute(
+            "INSERT INTO case_events
+                (id, org_id, case_id, execution_id, seq, kind, actor_kind, actor_ref,
+                 payload_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, 9001, 'step_entered', 'system', NULL, ?5, 9001)",
+            rusqlite::params![
+                poph_types::RecordEventId::generate().to_string(),
+                org.to_string(),
+                scenario.seeded.case_c.to_string(),
+                scenario.seeded.run_b.to_string(),
+                json!({ "step": "gather" }).to_string(),
+            ],
+        )
+        .expect("divergent event");
+    let divergent_effect = EffectId::generate().to_string();
+    connection
+        .execute(
+            "INSERT INTO flow_effects
+                (id, org_id, case_id, execution_id, key, kind, payload_json, state,
+                 attempts, last_error, next_attempt_at, sent_at, created_at)
+             VALUES (?1, ?2, ?3, ?4, 'divergent:0', 'message_to_customer', ?5, 'sent', 0,
+                     NULL, NULL, 9999, 9999)",
+            rusqlite::params![
+                divergent_effect,
+                org.to_string(),
+                scenario.seeded.case_c.to_string(),
+                scenario.seeded.run_b.to_string(),
+                json!({ "text": "CUSTOMER-EFFECT-TEXT" }).to_string(),
+            ],
+        )
+        .expect("divergent effect");
+    connection
+        .execute(
+            "UPDATE flow_executions SET current_node = 'CUSTOMER-FIELD-VALUE' WHERE id = ?1",
+            rusqlite::params![scenario.seeded.run_c.to_string()],
+        )
+        .expect("synthetic current node");
+
+    let (status, text, detail) = scenario
+        .get(
+            &scenario.path(&format!(
+                "/flows/{}/runs/{}",
+                scenario.seeded.flow, scenario.seeded.run_b
+            )),
+            Some(&scenario.seeded.token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert!(!text.contains("DIVERGENT-EFFECT"));
+    assert!(
+        detail["events"]["items"]
+            .as_array()
+            .expect("events")
+            .iter()
+            .all(|event| event["seq"] != 9001)
+    );
+    assert!(
+        detail["effects"]["items"]
+            .as_array()
+            .expect("effects")
+            .iter()
+            .all(|effect| effect["id"] != divergent_effect)
+    );
+
+    let (status, text, detail) = scenario
+        .get(
+            &scenario.path(&format!(
+                "/flows/{}/runs/{}",
+                scenario.seeded.flow, scenario.seeded.run_c
+            )),
+            Some(&scenario.seeded.token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert!(detail["run"]["current_node"].is_null());
+    assert!(!text.contains("CUSTOMER-FIELD-VALUE"));
+
+    let (status, _, list) = scenario
+        .get(
+            &scenario.path(&format!("/flows/{}/runs", scenario.seeded.flow)),
+            Some(&scenario.seeded.token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let failed = list["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|item| item["id"] == scenario.seeded.run_c.to_string())
+        .expect("failed run in the list");
+    assert!(failed["current_node"].is_null());
+
+    let case_d = new_case(
+        &scenario.store,
+        org,
+        scenario.seeded.agent,
+        "peer-consistency",
+    );
+    let inconsistent = ExecutionId::generate();
+    connection
+        .execute(
+            "INSERT INTO flow_executions
+                (id, org_id, case_id, flow_id, revision_id, status, current_node, data_json,
+                 result, end_reason, started_at, completed_at, version)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'completed', 'accepted', '{}', NULL, NULL, 5000,
+                     5001, 1)",
+            rusqlite::params![
+                inconsistent.to_string(),
+                org.to_string(),
+                case_d.to_string(),
+                scenario.seeded.flow.to_string(),
+                scenario.seeded.other_revision.to_string(),
+            ],
+        )
+        .expect("inconsistent execution");
+    let (status, _, list) = scenario
+        .get(
+            &scenario.path(&format!("/flows/{}/runs", scenario.seeded.flow)),
+            Some(&scenario.seeded.token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        list["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .all(|item| item["id"] != inconsistent.to_string())
+    );
+    let (status, text, _) = scenario
+        .get(
+            &scenario.path(&format!(
+                "/flows/{}/runs/{inconsistent}",
+                scenario.seeded.flow
+            )),
+            Some(&scenario.seeded.token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{text}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

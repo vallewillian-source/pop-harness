@@ -1577,7 +1577,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** `GET /flows/{flow_id}/runs/{run_id}`: one run of the flow with its Case, flow, exact revision, state, visited ids, redacted timeline and typed effect outcomes. */
+        /** `GET /flows/{flow_id}/runs/{run_id}`: one run of the flow with its Case, flow, exact revision, state, visited ids, bounded redacted timeline and typed effect outcomes. */
         get: operations["flows_runs_show"];
         put?: never;
         post?: never;
@@ -2702,8 +2702,8 @@ export interface components {
         /** @description One run with its redacted timeline, pinned to the exact immutable revision. */
         FlowRunDetail: {
             case: components["schemas"]["FlowRunCase"];
-            effects: components["schemas"]["FlowRunEffect"][];
-            events: components["schemas"]["FlowRunEvent"][];
+            effects: components["schemas"]["ListJson_FlowRunEffect"];
+            events: components["schemas"]["ListJson_FlowRunEvent"];
             flow: components["schemas"]["FlowRunFlow"];
             links: components["schemas"]["FlowRunLinks"];
             revision: components["schemas"]["FlowRunRevision"];
@@ -2717,20 +2717,20 @@ export interface components {
             /** Format: int64 */
             created_at: number;
             id: string;
-            key: string;
-            kind: string;
+            /** @description Effect key, only when the exact revision declares it. */
+            key?: string | null;
+            /** @description Effect kind, only when it matches the declaration of the exact revision. */
+            kind?: string | null;
             /** Format: int64 */
             sent_at?: number | null;
             state: string;
         };
         /** @description One redacted entry of the stored execution timeline. */
         FlowRunEvent: {
-            /** @description Action id, when the event belongs to an action. */
+            /** @description Action id declared by the step of the exact revision. */
             action?: string | null;
             /** @description `agent`, `attendant`, `system`, `jev` or `admin`. */
             actor_kind: string;
-            /** @description Internal reference of the actor. */
-            actor_ref?: string | null;
             /** @description Whether the reached end also closes the service. */
             closes_service?: boolean | null;
             /**
@@ -2738,14 +2738,14 @@ export interface components {
              * @description When the event was recorded, in milliseconds since 1970.
              */
             created_at: number;
-            /** @description Decision id, when the event resolved a decision. */
+            /** @description Decision id declared by the exact revision. */
             decision?: string | null;
-            /** @description Destination id the action or decision moved to. */
+            /** @description Destination id declared by the exact revision. */
             destination?: string | null;
             effect?: components["schemas"]["FlowRunEventEffect"] | null;
             /** @description Stable event kind, for example `step_entered` or `decision_resolved`. */
             kind: string;
-            /** @description Step, decision or end id the event reached. */
+            /** @description Step, decision or end id declared by the exact revision. */
             node?: string | null;
             /** @description Decision result, when the event resolved a decision. */
             result?: boolean | null;
@@ -2796,8 +2796,8 @@ export interface components {
              * @description Completion instant; `null` while the run is active.
              */
             completed_at?: number | null;
-            /** @description Current step, decision or end id. */
-            current_node: string;
+            /** @description Current step, decision or end id, only when the immutable revision declares it. */
+            current_node?: string | null;
             /** @description Flow the run belongs to. */
             flow_id: string;
             /** @description Execution id. */
@@ -2806,9 +2806,9 @@ export interface components {
             revision_id: string;
             /**
              * Format: int64
-             * @description Number of that revision, when the revision row still exists.
+             * @description Number of that revision.
              */
-            revision_number?: number | null;
+            revision_number: number;
             /**
              * Format: int64
              * @description Start instant, in milliseconds since 1970.
@@ -3178,6 +3178,61 @@ export interface components {
             next_cursor?: string | null;
         };
         /** @description Page of results. */
+        ListJson_FlowRunEffect: {
+            /** @description The records of this page. */
+            items: {
+                /** Format: int32 */
+                attempts: number;
+                /** Format: int64 */
+                created_at: number;
+                id: string;
+                /** @description Effect key, only when the exact revision declares it. */
+                key?: string | null;
+                /** @description Effect kind, only when it matches the declaration of the exact revision. */
+                kind?: string | null;
+                /** Format: int64 */
+                sent_at?: number | null;
+                state: string;
+            }[];
+            /** @description Cursor for the next page; `null` when this is the last one. */
+            next_cursor?: string | null;
+        };
+        /** @description Page of results. */
+        ListJson_FlowRunEvent: {
+            /** @description The records of this page. */
+            items: {
+                /** @description Action id declared by the step of the exact revision. */
+                action?: string | null;
+                /** @description `agent`, `attendant`, `system`, `jev` or `admin`. */
+                actor_kind: string;
+                /** @description Whether the reached end also closes the service. */
+                closes_service?: boolean | null;
+                /**
+                 * Format: int64
+                 * @description When the event was recorded, in milliseconds since 1970.
+                 */
+                created_at: number;
+                /** @description Decision id declared by the exact revision. */
+                decision?: string | null;
+                /** @description Destination id declared by the exact revision. */
+                destination?: string | null;
+                effect?: components["schemas"]["FlowRunEventEffect"] | null;
+                /** @description Stable event kind, for example `step_entered` or `decision_resolved`. */
+                kind: string;
+                /** @description Step, decision or end id declared by the exact revision. */
+                node?: string | null;
+                /** @description Decision result, when the event resolved a decision. */
+                result?: boolean | null;
+                /**
+                 * Format: int64
+                 * @description Case event sequence.
+                 */
+                seq: number;
+            }[];
+            /** @description Cursor for the next page; `null` when this is the last one. */
+            next_cursor?: string | null;
+        };
+        /** @description Page of results. */
         ListJson_FlowRunSummary: {
             /** @description The records of this page. */
             items: {
@@ -3188,8 +3243,8 @@ export interface components {
                  * @description Completion instant; `null` while the run is active.
                  */
                 completed_at?: number | null;
-                /** @description Current step, decision or end id. */
-                current_node: string;
+                /** @description Current step, decision or end id, only when the immutable revision declares it. */
+                current_node?: string | null;
                 /** @description Flow the run belongs to. */
                 flow_id: string;
                 /** @description Execution id. */
@@ -3198,9 +3253,9 @@ export interface components {
                 revision_id: string;
                 /**
                  * Format: int64
-                 * @description Number of that revision, when the revision row still exists.
+                 * @description Number of that revision.
                  */
-                revision_number?: number | null;
+                revision_number: number;
                 /**
                  * Format: int64
                  * @description Start instant, in milliseconds since 1970.
@@ -9127,7 +9182,14 @@ export interface operations {
     };
     flows_runs_show: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Events and effects per page, from 1 to 50; default 50 */
+                limit?: number;
+                /** @description `next_cursor` of the previous event page (the last `seq`) */
+                event_cursor?: string;
+                /** @description `next_cursor` of the previous effect page (the last effect id) */
+                effect_cursor?: string;
+            };
             header?: never;
             path: {
                 org_id: string;
@@ -9138,13 +9200,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Run with the exact revision, the visited ids, the redacted timeline and the typed effect outcomes */
+            /** @description Run with the exact revision, the visited ids, the bounded redacted timeline and the typed effect outcomes */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["FlowRunDetail"];
+                };
+            };
+            /** @description Invalid `limit`, `event_cursor` or `effect_cursor` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Flow, run or revision does not exist, or the run belongs to another flow or org */

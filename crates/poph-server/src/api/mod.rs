@@ -761,6 +761,8 @@ pub fn document() -> utoipa::openapi::OpenApi {
         flow_runs::RunLinksJson,
         flow_runs::RunDetailJson,
         pagination::ListJson<flow_runs::RunSummaryJson>,
+        pagination::ListJson<flow_runs::RunEventJson>,
+        pagination::ListJson<flow_runs::RunEffectJson>,
         usage::TokenUsageJson, usage::AgentUsageJson, usage::DayUsageJson,
     )),
     tags(

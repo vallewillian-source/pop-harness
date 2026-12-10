@@ -24,6 +24,9 @@ const COLUMNS: &str = "id, org_id, case_id, flow_id, revision_id, status, curren
 const COLUMNS_STEP: &str = "id, org_id, execution_id, node_id, [order], status, data_json,
     actors_that_acted_json, entered_at, finished_at";
 
+const COLUMNS_RUN: &str = "e.id, e.org_id, e.case_id, e.flow_id, e.revision_id, e.status,
+    e.current_node, e.data_json, e.result, e.end_reason, e.started_at, e.completed_at, e.version";
+
 pub(crate) const COLUMNS_EFFECT: &str =
     "id, org_id, case_id, execution_id, key, kind, payload_json, state,
     attempts, last_error, next_attempt_at, sent_at, created_at";
@@ -772,17 +775,19 @@ impl Executions<'_> {
             }
             let mut statement = conn
                 .prepare(&format!(
-                    "SELECT {COLUMNS},
-                            (SELECT r.number FROM flow_revisions r
-                              WHERE r.org_id = ?1 AND r.id = flow_executions.revision_id
-                                AND r.flow_id = flow_executions.flow_id)
-                       FROM flow_executions
-                      WHERE org_id = ?1 AND flow_id = ?2
-                        AND (?3 IS NULL OR status = ?3)
-                        AND (?4 IS NULL OR revision_id = ?4)
-                        AND (?5 IS NULL OR started_at < ?5
-                             OR (started_at = ?5 AND id < ?6))
-                      ORDER BY started_at DESC, id DESC LIMIT ?7"
+                    "SELECT {COLUMNS_RUN}, r.number, r.definition_json
+                       FROM flow_executions e
+                       JOIN flow_revisions r
+                         ON r.org_id = e.org_id
+                        AND r.id = e.revision_id
+                        AND r.flow_id = e.flow_id
+                      WHERE e.org_id = ?1 AND e.flow_id = ?2
+                        AND (?3 IS NULL OR e.status = ?3)
+                        AND (?4 IS NULL OR e.revision_id = ?4)
+                        AND (?5 IS NULL OR e.started_at < ?5
+                             OR (e.started_at = ?5 AND e.id < ?6))
+                      ORDER BY e.started_at DESC, e.id DESC
+                      LIMIT ?7"
                 ))
                 .map_err(StoreError::from)?;
             let rows = statement
@@ -798,10 +803,11 @@ impl Executions<'_> {
                     ],
                     |row| {
                         let execution = execution_row(row)?;
-                        let number: Option<i64> = row.get(13)?;
+                        let number: i64 = row.get(13)?;
                         Ok(FlowRun {
                             execution,
-                            revision_number: number.and_then(|n| u64::try_from(n).ok()),
+                            revision_number: u64::try_from(number).unwrap_or(0),
+                            definition_json: row.get(14)?,
                         })
                     },
                 )
@@ -857,6 +863,75 @@ impl Executions<'_> {
                 .map_err(StoreError::from)?;
             let rows = statement
                 .query_map(params![text_org, text_execution], effect_row)
+                .map_err(StoreError::from)?;
+            let mut effects = Vec::new();
+            for row in rows {
+                effects.push(row.map_err(StoreError::from)?);
+            }
+            Ok(effects)
+        })
+    }
+
+    pub fn effects_page(
+        &self,
+        org: OrgId,
+        case: RecordId,
+        execution: ExecutionId,
+        after: Option<EffectId>,
+        limit: u32,
+    ) -> TransitionOutcome<Vec<FlowEffect>> {
+        let run = self.get(org, execution)?;
+        if run.case_id != case {
+            return Err(not_found("flow execution", &execution.to_string()));
+        }
+        let text_org = org.to_string();
+        let text_case = case.to_string();
+        let text_execution = execution.to_string();
+        let after_text = after.map(|id| id.to_string());
+        let limit = i64::from(limit.clamp(1, 50));
+        self.0.read(move |conn| {
+            let mut cursor_created: Option<i64> = None;
+            let mut cursor_id: Option<String> = None;
+            if let Some(after) = after_text.as_deref() {
+                let found: Option<(i64, String)> = conn
+                    .query_row(
+                        "SELECT created_at, id FROM flow_effects
+                          WHERE org_id = ?1 AND case_id = ?2 AND execution_id = ?3 AND id = ?4",
+                        params![text_org, text_case, text_execution, after],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()
+                    .map_err(StoreError::from)?;
+                let Some((created, id)) = found else {
+                    return Err(StoreError::Domain(DomainError::Validation {
+                        field: "effect_cursor",
+                        reason: "the cursor does not belong to this run".to_owned(),
+                    }));
+                };
+                cursor_created = Some(created);
+                cursor_id = Some(id);
+            }
+            let mut statement = conn
+                .prepare(&format!(
+                    "SELECT {COLUMNS_EFFECT} FROM flow_effects
+                      WHERE org_id = ?1 AND case_id = ?2 AND execution_id = ?3
+                        AND (?4 IS NULL OR created_at > ?4
+                             OR (created_at = ?4 AND id > ?5))
+                      ORDER BY created_at, id LIMIT ?6"
+                ))
+                .map_err(StoreError::from)?;
+            let rows = statement
+                .query_map(
+                    params![
+                        text_org,
+                        text_case,
+                        text_execution,
+                        cursor_created,
+                        cursor_id,
+                        limit
+                    ],
+                    effect_row,
+                )
                 .map_err(StoreError::from)?;
             let mut effects = Vec::new();
             for row in rows {

@@ -228,19 +228,46 @@ impl Cases<'_> {
     pub fn events_of_execution(
         &self,
         org: OrgId,
+        case: RecordId,
         execution: ExecutionId,
+        after: Option<i64>,
+        limit: u32,
     ) -> TransitionOutcome<Vec<RecordEvent>> {
         let text_org = org.to_string();
+        let text_case = case.to_string();
         let text_execution = execution.to_string();
+        let limit = i64::from(limit.clamp(1, 50));
         self.0.read(move |conn| {
+            if let Some(after) = after {
+                let known: Option<i64> = conn
+                    .query_row(
+                        "SELECT 1 FROM case_events
+                          WHERE org_id = ?1 AND case_id = ?2 AND execution_id = ?3 AND seq = ?4",
+                        params![text_org, text_case, text_execution, after],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(StoreError::from)?;
+                if known.is_none() {
+                    return Err(StoreError::Domain(poph_types::DomainError::Validation {
+                        field: "event_cursor",
+                        reason: "the cursor does not belong to this run".to_owned(),
+                    }));
+                }
+            }
             let mut statement = conn
                 .prepare(&format!(
                     "SELECT {COLUMNS_EVENT} FROM case_events
-                      WHERE org_id = ?1 AND execution_id = ?2 ORDER BY seq"
+                      WHERE org_id = ?1 AND case_id = ?2 AND execution_id = ?3
+                        AND (?4 IS NULL OR seq > ?4)
+                      ORDER BY seq LIMIT ?5"
                 ))
                 .map_err(StoreError::from)?;
             let rows = statement
-                .query_map(params![text_org, text_execution], event_row)
+                .query_map(
+                    params![text_org, text_case, text_execution, after, limit],
+                    event_row,
+                )
                 .map_err(StoreError::from)?;
             let mut events = Vec::new();
             for row in rows {
