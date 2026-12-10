@@ -38,6 +38,8 @@ import {
     POP_FLOW_NAV_ITEM,
     SHELL_NAV,
     SHELL_NAV_ADVANCED,
+    shellRoute,
+    visibleShellNav,
     type ShellNavDepartment,
     type ShellNavItem,
 } from "./nav";
@@ -91,6 +93,14 @@ function IconPanelRight(props: SofaIconProps) {
             <rect x="3" y="4" width="18" height="16" rx="2" />
             <path d="M15 4v16" />
             <path d="m9 9 3 3-3 3" />
+        </SofaIcon>
+    );
+}
+
+function IconChevronRight(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props}>
+            <path d="m9 6 6 6-6 6" />
         </SofaIcon>
     );
 }
@@ -342,6 +352,39 @@ function RailLink({
     );
 }
 
+function ViewAllLink({
+    orgId,
+    pathname,
+    collapsed,
+}: {
+    orgId: string;
+    pathname: string;
+    collapsed: boolean;
+}) {
+    const { translate } = useI18n();
+    const label = translate("shell.viewAllDepartments");
+    const target = shellRoute("departments", orgId);
+    const active = pathname === target || pathname.startsWith(`${target}/`);
+    return (
+        <Link
+            to={target}
+            className={
+                active
+                    ? "poph-navrail__viewall poph-navrail__viewall--active"
+                    : "poph-navrail__viewall"
+            }
+            aria-label={label}
+            aria-current={active ? "page" : undefined}
+        >
+            {collapsed ? (
+                <IconChevronRight size={12} aria-hidden="true" />
+            ) : (
+                <span className="poph-navrail__viewall-text">{label}</span>
+            )}
+        </Link>
+    );
+}
+
 export type AppSidebarRailProps = {
     orgId: string;
     counts: HomeCounts;
@@ -381,9 +424,12 @@ export function AppSidebarRail({
     const operatorView =
         session?.kind === "human" &&
         (session.role === "operator" || session.role === "service");
-    const navigation = allowedShellNav(
-        advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : SHELL_NAV,
-        canAdmin,
+    const navigation = visibleShellNav(
+        allowedShellNav(
+            advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : SHELL_NAV,
+            canAdmin,
+            ui.pop_auth && session?.kind === "human",
+        ),
     )
         .filter((item) => !operatorView || item.section !== 3)
         .concat(popFlow.available ? [POP_FLOW_NAV_ITEM] : []);
@@ -575,7 +621,10 @@ export function AppSidebarRail({
         >
             {items.map((item, index) => {
                 const previous = items[index - 1];
+                const next = items[index + 1];
                 const divider = previous !== undefined && previous.section !== item.section;
+                const departmentsEnd =
+                    item.section === 2 && (next === undefined || next.section !== 2);
                 const headingVariant: "departments" | "management" | "advanced" | null =
                     !divider
                         ? null
@@ -624,6 +673,11 @@ export function AppSidebarRail({
                         {syntheticDepartments && (
                             <>
                                 {headingNode("departments")}
+                                <ViewAllLink
+                                    orgId={orgId}
+                                    pathname={pathname}
+                                    collapsed={collapsed}
+                                />
                                 <div className="poph-navrail__divider" aria-hidden="true" />
                             </>
                         )}
@@ -638,6 +692,13 @@ export function AppSidebarRail({
                             collapsed={collapsed}
                             onOpenInvite={onOpenInvite}
                         />
+                        {departmentsEnd && (
+                            <ViewAllLink
+                                orgId={orgId}
+                                pathname={pathname}
+                                collapsed={collapsed}
+                            />
+                        )}
                     </Fragment>
                 );
             })}

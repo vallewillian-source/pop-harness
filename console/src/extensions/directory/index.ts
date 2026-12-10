@@ -12,7 +12,6 @@ import {
     type ExtensionRegistryBuilder,
 } from "../registry";
 import { AcceptInvitationScreen } from "./accept/AcceptInvitationScreen";
-import { DIRECTORY_USERS_TAB_ID, UsersTab } from "./company/UsersTab";
 import { DepartmentPeoplePicker } from "./team/DepartmentPeoplePicker";
 
 export const DIRECTORY_INVITE_ROUTE = "/invite";
@@ -39,19 +38,13 @@ export const DIRECTORY_DICTIONARIES: Record<Locale, DirectoryDictionaries> = {
 
 export function registerDirectoryExtension(
     builder: ExtensionRegistryBuilder,
-    locale: Locale,
+    _locale: Locale,
 ): ExtensionRegistryBuilder {
     return builder
         .route({
             path: DIRECTORY_INVITE_ROUTE,
             element: createElement(AcceptInvitationScreen),
             public: true,
-        })
-        .companyTab({
-            id: DIRECTORY_USERS_TAB_ID,
-            label: DIRECTORY_DICTIONARIES[locale].company["tabLabel"] ?? "",
-            element: createElement(UsersTab),
-            adminOnly: true,
         })
         .teamSlot({
             id: DIRECTORY_TEAM_SLOT_ID,

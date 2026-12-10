@@ -20,7 +20,7 @@ export function TeamHeader({ total, onNew }: TeamHeaderProps) {
 
     return (
         <PageHeader
-            title={t("shell.navTeam")}
+            title={t("shell.navDepartments")}
             count={total}
             countLabel={t(total === 1 ? "team.headerCountOne" : "team.headerCountMany", {
                 count: total,

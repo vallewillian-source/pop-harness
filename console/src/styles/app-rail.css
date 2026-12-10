@@ -431,6 +431,62 @@
     background: var(--poph-text-muted);
 }
 
+.poph-navrail__viewall {
+    box-sizing: border-box;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--poph-text-muted);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: var(--poph-weight-regular);
+    line-height: 14px;
+    letter-spacing: 0.2px;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+        background-color 0.12s ease,
+        color 0.12s ease;
+}
+
+.poph-navrail__viewall:hover {
+    background: var(--poph-rail-hover);
+    color: var(--poph-text-secondary);
+}
+
+.poph-navrail__viewall:focus-visible {
+    outline: 2px solid var(--poph-accent-ink);
+    outline-offset: -2px;
+}
+
+.poph-navrail__viewall--active,
+.poph-navrail__viewall--active:hover {
+    color: var(--poph-accent-ink);
+    font-weight: var(--poph-weight-semibold);
+}
+
+.poph-navrail__viewall-text {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.poph-navrail--collapsed .poph-navrail__viewall {
+    width: 40px;
+    height: 32px;
+    margin: 0 auto;
+    padding: 0;
+}
+
 .poph-navrail--collapsed .poph-navrail__item {
     width: 40px;
     height: 40px;

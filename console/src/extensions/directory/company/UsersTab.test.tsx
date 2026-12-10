@@ -182,12 +182,9 @@ function serve(world: World): FakeServer {
 
 function mount() {
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/empresa/${DIRECTORY_USERS_TAB_ID}`]}>
+        <MemoryRouter initialEntries={[`/orgs/${ORG}/usuarios`]}>
             <Routes>
-                <Route
-                    path={`/orgs/:orgId/empresa/${DIRECTORY_USERS_TAB_ID}`}
-                    element={<UsersTab />}
-                />
+                <Route path="/orgs/:orgId/usuarios" element={<UsersTab />} />
             </Routes>
         </MemoryRouter>,
     );

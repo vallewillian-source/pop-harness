@@ -271,7 +271,7 @@ export function ConversationView() {
                 navigate(`${base}/channels`);
                 return;
             case "team":
-                navigate(`${base}/equipe`);
+                navigate(`${base}/departamentos`);
                 return;
             case "products":
                 navigate(`${base}/products`);

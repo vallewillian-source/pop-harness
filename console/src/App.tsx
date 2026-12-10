@@ -36,6 +36,7 @@ import { PasswordForgot, PasswordReset } from "./screens/auth/PasswordRecovery";
 import { TokenLogin } from "./screens/auth/TokenLogin";
 import { loginMode, showsTokenScreen } from "./session/loginMode";
 import { TeamScreen } from "./screens/team/TeamScreen";
+import { UsersScreen } from "./screens/users/UsersScreen";
 import { CatalogScreen } from "./screens/catalog/CatalogScreen";
 import { CompanyScreen } from "./screens/company/CompanyScreen";
 import { DiagnosticsScreen } from "./screens/diagnostics/DiagnosticsScreen";
@@ -108,6 +109,27 @@ function IntegrationsRedirect() {
 function MatrixRedirect() {
     const { orgId = "" } = useParams();
     return <Navigate to={`/orgs/${encodeURIComponent(orgId)}/channels/element`} replace />;
+}
+
+function DepartmentsRedirect() {
+    const { orgId = "" } = useParams();
+    return <Navigate to={`/orgs/${encodeURIComponent(orgId)}/departamentos`} replace />;
+}
+
+function UsersRedirect() {
+    const { orgId = "" } = useParams();
+    return <Navigate to={`/orgs/${encodeURIComponent(orgId)}/usuarios`} replace />;
+}
+
+function UsersGate({ children }: { children: ReactNode }) {
+    const config = useUiConfig();
+    const { session, booting, canAdmin } = useSession();
+    const { orgId = "" } = useParams();
+    if (booting && session === null) return null;
+    if (!config.pop_auth || session?.kind !== "human" || !canAdmin) {
+        return <Navigate to={`/orgs/${encodeURIComponent(orgId)}/inicio`} replace />;
+    }
+    return <>{children}</>;
 }
 
 function useAuthScreen(): "loading" | "session" | "account" | "token" {
@@ -227,6 +249,7 @@ export function App() {
                         </OrgAdminOnly>
                     }
                 />
+                <Route path="/orgs/:orgId/empresa/users" element={<UsersRedirect />} />
                 {extensions.companyTabs.map((tab) => (
                     <Route
                         key={`company-tab:${tab.id}`}
@@ -263,8 +286,17 @@ export function App() {
                 />
                 <Route path="/orgs/:orgId/channels/element" element={<ElementMatrix />} />
                 <Route path="/orgs/:orgId/ajuda" element={<Help />} />
-                <Route path="/orgs/:orgId/structure" element={<TeamScreen />} />
-                <Route path="/orgs/:orgId/equipe" element={<TeamScreen />} />
+                <Route path="/orgs/:orgId/departamentos" element={<TeamScreen />} />
+                <Route
+                    path="/orgs/:orgId/usuarios"
+                    element={
+                        <UsersGate>
+                            <UsersScreen />
+                        </UsersGate>
+                    }
+                />
+                <Route path="/orgs/:orgId/structure" element={<DepartmentsRedirect />} />
+                <Route path="/orgs/:orgId/equipe" element={<DepartmentsRedirect />} />
                 <Route
                     path="/orgs/:orgId/products"
                     element={<CatalogScreen tab="products" />}

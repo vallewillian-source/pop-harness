@@ -607,21 +607,24 @@ describe("console extensions", () => {
         expect(screen.queryByText(translate("directoryCompany.title"))).toBeNull();
     });
 
-    it("keeps a token-only session out of the Users deep link", async () => {
+    it("sends a token-only session out of the Users deep link", async () => {
         prepareTokenSession();
         serveDirectoryApp({ ...DEFAULT_UI_CONFIG, auth_mode: "token", pop_auth: true });
 
         buildFullApp(
-            "/orgs/org_1/empresa/users",
+            "/orgs/org_1/usuarios",
             createDirectoryExtension("en-US"),
             false,
         );
 
-        expect(await screen.findByText(ORG.name)).toBeInTheDocument();
-        expect(screen.queryByText(translate("directoryCompany.title"))).toBeNull();
         expect(
-            screen.queryByRole("tab", { name: translate("directoryCompany.tabLabel") }),
-        ).toBeNull();
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("home.pageTitle"),
+            }),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(translate("directoryCompany.title"))).toBeNull();
+        expect(screen.queryByText("Alice Admin")).toBeNull();
     });
 
     it("keeps the directory out of a human session while pop_auth is off", async () => {
@@ -645,7 +648,7 @@ describe("console extensions", () => {
         expect(screen.queryByText(translate("directoryCompany.title"))).toBeNull();
     });
 
-    it("places the Users tab right after Access for a human admin", async () => {
+    it("keeps the Users tab out of the company screen for a human admin", async () => {
         serveHumanApp({ ...DEFAULT_UI_CONFIG, auth_mode: "external", pop_auth: true });
 
         buildFullApp(
@@ -655,14 +658,38 @@ describe("console extensions", () => {
         );
 
         const tabs = await screen.findAllByRole("tab");
-        const labels = tabs.map((tab) => tab.textContent ?? "");
-        const access = labels.indexOf(translate("company.tabAccess"));
-        expect(access).toBeGreaterThanOrEqual(0);
-        expect(labels[access + 1]).toBe(translate("directoryCompany.tabLabel"));
-        expect(labels[access + 2]).toBe(translate("company.tabBackup"));
+        expect(tabs.map((tab) => tab.textContent)).toEqual([
+            translate("company.tabData"),
+            translate("company.tabAi"),
+            translate("company.tabAccess"),
+            translate("company.tabBackup"),
+        ]);
     });
 
-    it("opens the Users tab by deep link for a human admin", async () => {
+    it("opens the Users screen by deep link for a human admin", async () => {
+        serveDirectoryApp({
+            ...DEFAULT_UI_CONFIG,
+            auth_mode: "external",
+            pop_auth: true,
+        });
+
+        buildFullApp(
+            "/orgs/org_1/usuarios",
+            createDirectoryExtension("en-US"),
+            true,
+        );
+
+        expect(
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("shell.navTeam"),
+            }),
+        ).toBeInTheDocument();
+        expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
+        expect(await screen.findByText("Bob Lima")).toBeInTheDocument();
+    });
+
+    it("sends the company users path to the Users screen for a human admin", async () => {
         serveDirectoryApp({
             ...DEFAULT_UI_CONFIG,
             auth_mode: "external",
@@ -676,12 +703,52 @@ describe("console extensions", () => {
         );
 
         expect(
-            await screen.findByRole("tab", {
-                name: translate("directoryCompany.tabLabel"),
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("shell.navTeam"),
             }),
         ).toBeInTheDocument();
         expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
-        expect(await screen.findByText("Bob Lima")).toBeInTheDocument();
+    });
+
+    it("sends the legacy team routes to the departments screen", async () => {
+        serveDirectoryApp({
+            ...DEFAULT_UI_CONFIG,
+            auth_mode: "external",
+            pop_auth: true,
+        });
+
+        const legacy = buildFullApp(
+            "/orgs/org_1/equipe",
+            createDirectoryExtension("en-US"),
+            true,
+        );
+
+        expect(
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("shell.navDepartments"),
+            }),
+        ).toBeInTheDocument();
+        legacy.unmount();
+
+        serveDirectoryApp({
+            ...DEFAULT_UI_CONFIG,
+            auth_mode: "external",
+            pop_auth: true,
+        });
+        buildFullApp(
+            "/orgs/org_1/structure",
+            createDirectoryExtension("en-US"),
+            true,
+        );
+
+        expect(
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("shell.navDepartments"),
+            }),
+        ).toBeInTheDocument();
     });
 
     it("renders the public invitation route without a session", async () => {
@@ -758,7 +825,7 @@ describe("console extensions", () => {
         );
 
         buildFullApp(
-            "/orgs/org_1/equipe",
+            "/orgs/org_1/departamentos",
             createDirectoryExtension("en-US"),
             true,
         );

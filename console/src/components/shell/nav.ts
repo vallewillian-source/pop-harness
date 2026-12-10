@@ -27,7 +27,8 @@ export type ShellNavId =
     | "knowledge"
     | "channels"
     | "catalog"
-    | "team"
+    | "departments"
+    | "users"
     | "company"
     | "help"
     | "diagnostics"
@@ -54,7 +55,9 @@ export type ShellNavItem = {
     section: ShellNavSection;
     counter?: ShellNavCounter;
     exact?: boolean;
+    hidden?: boolean;
     requiresAdmin?: boolean;
+    requiresPopAuth?: boolean;
     toggle?: "assistant";
     seal?: string;
     departmentId?: string;
@@ -128,8 +131,17 @@ export type ShellRouteId = Exclude<ShellNavId, `department:${string}`>;
 export function allowedShellNav(
     items: readonly ShellNavItem[],
     admin: boolean,
+    popAuth = false,
 ): ShellNavItem[] {
-    return items.filter((item) => item.requiresAdmin !== true || admin);
+    return items.filter(
+        (item) =>
+            (item.requiresAdmin !== true || admin) &&
+            (item.requiresPopAuth !== true || popAuth),
+    );
+}
+
+export function visibleShellNav(items: readonly ShellNavItem[]): ShellNavItem[] {
+    return items.filter((item) => item.hidden !== true);
 }
 
 export function shellRoute(id: ShellRouteId, orgId: string): string {
@@ -151,8 +163,10 @@ export function shellRoute(id: ShellRouteId, orgId: string): string {
             return `${base}/channels`;
         case "catalog":
             return `${base}/products`;
-        case "team":
-            return `${base}/equipe`;
+        case "departments":
+            return `${base}/departamentos`;
+        case "users":
+            return `${base}/usuarios`;
         case "company":
             return `${base}/empresa`;
         case "help":
@@ -226,12 +240,22 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         section: 3,
     },
     {
-        id: "team",
+        id: "departments",
+        labelKey: "shell.navDepartments",
+        icon: IconUsers,
+        route: (orgId) => shellRoute("departments", orgId),
+        section: 3,
+        hidden: true,
+    },
+    {
+        id: "users",
         labelKey: "shell.navTeam",
         seal: "membros",
         icon: IconUsers,
-        route: (orgId) => shellRoute("team", orgId),
+        route: (orgId) => shellRoute("users", orgId),
         section: 3,
+        requiresAdmin: true,
+        requiresPopAuth: true,
     },
     {
         id: "company",
@@ -298,17 +322,19 @@ export function isShellNavActive(
         const internal = shellRoute("internal", orgId);
         if (pathname === internal || pathname.startsWith(`${internal}/`)) return false;
     }
-    const legacy =
-        item.id === "team"
-            ? `/orgs/${encodeURIComponent(orgId)}/structure`
+    const legacySegments =
+        item.id === "departments"
+            ? ["structure", "equipe"]
             : item.id === "diagnostics"
-              ? `/orgs/${encodeURIComponent(orgId)}/operacao`
-              : null;
+              ? ["operacao"]
+              : [];
     if (item.exact) {
         return pathname === target || pathname === `/orgs/${encodeURIComponent(orgId)}`;
     }
-    if (legacy !== null && (pathname === legacy || pathname.startsWith(`${legacy}/`))) {
-        return true;
-    }
+    const legacy = legacySegments.some((segment) => {
+        const path = `/orgs/${encodeURIComponent(orgId)}/${segment}`;
+        return pathname === path || pathname.startsWith(`${path}/`);
+    });
+    if (legacy) return true;
     return pathname === target || pathname.startsWith(`${target}/`);
 }

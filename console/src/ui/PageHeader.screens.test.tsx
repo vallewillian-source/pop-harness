@@ -80,7 +80,7 @@ describe("screen headers", () => {
                         />,
                     ),
             ],
-            ["Equipe", () => render(<TeamHeader total={0} onNew={vi.fn()} />)],
+            ["Departamentos", () => render(<TeamHeader total={0} onNew={vi.fn()} />)],
             [
                 "Empresa",
                 () =>

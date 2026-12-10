@@ -47,6 +47,8 @@ const ROUTE_BY_PREFIX: ReadonlyArray<{ prefix: string; route: string }> = [
     { prefix: "knowledge", route: "knowledge" },
     { prefix: "channels", route: "channels" },
     { prefix: "products", route: "products" },
+    { prefix: "departamentos", route: "team" },
+    { prefix: "usuarios", route: "team" },
     { prefix: "equipe", route: "team" },
     { prefix: "empresa", route: "company" },
     { prefix: "ajuda", route: "help" },

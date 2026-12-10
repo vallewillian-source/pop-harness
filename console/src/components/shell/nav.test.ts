@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { IconUsers } from "@sofacoding/sofa-ui";
 import {
+    allowedShellNav,
     departmentNavItems,
     isShellNavActive,
     POP_FLOW_NAV_ITEM,
     shellRoute,
     SHELL_NAV,
     SHELL_NAV_ADVANCED,
+    visibleShellNav,
 } from "./nav";
 
-const TEAM = SHELL_NAV.find((item) => item.id === "team");
+const DEPARTMENTS = SHELL_NAV.find((item) => item.id === "departments");
+const USERS = SHELL_NAV.find((item) => item.id === "users");
 const DIAGNOSTICS = SHELL_NAV_ADVANCED.find((item) => item.id === "diagnostics");
 const INBOX = SHELL_NAV.find((item) => item.id === "inbox");
 
@@ -36,16 +40,34 @@ describe("shell navigation", () => {
         expect(isShellNavActive(internal, "/orgs/org_1/inbox", "org_1")).toBe(false);
     });
 
-    it("points the team item to the new route", () => {
-        expect(shellRoute("team", "org_1")).toBe("/orgs/org_1/equipe");
+    it("points the departments item to the new route and keeps it out of the sidebar", () => {
+        expect(shellRoute("departments", "org_1")).toBe("/orgs/org_1/departamentos");
+        expect(DEPARTMENTS).toBeDefined();
+        if (DEPARTMENTS === undefined) return;
+        expect(DEPARTMENTS.hidden).toBe(true);
+        expect(visibleShellNav(SHELL_NAV).some((item) => item.id === "departments")).toBe(false);
     });
 
-    it("keeps the legacy structure route active", () => {
-        expect(TEAM).toBeDefined();
-        if (TEAM === undefined) return;
-        expect(isShellNavActive(TEAM, "/orgs/org_1/structure", "org_1")).toBe(true);
-        expect(isShellNavActive(TEAM, "/orgs/org_1/equipe", "org_1")).toBe(true);
-        expect(isShellNavActive(TEAM, "/orgs/org_1/agents", "org_1")).toBe(false);
+    it("points the users item to the account screen with the team label and icon", () => {
+        expect(shellRoute("users", "org_1")).toBe("/orgs/org_1/usuarios");
+        expect(USERS).toBeDefined();
+        if (USERS === undefined) return;
+        expect(USERS.labelKey).toBe("shell.navTeam");
+        expect(USERS.icon).toBe(IconUsers);
+        expect(USERS.seal).toBe("membros");
+        expect(USERS.section).toBe(3);
+        expect(USERS.requiresAdmin).toBe(true);
+        expect(USERS.requiresPopAuth).toBe(true);
+        expect(USERS.hidden).not.toBe(true);
+    });
+
+    it("keeps the legacy structure routes active on the departments item", () => {
+        expect(DEPARTMENTS).toBeDefined();
+        if (DEPARTMENTS === undefined) return;
+        expect(isShellNavActive(DEPARTMENTS, "/orgs/org_1/structure", "org_1")).toBe(true);
+        expect(isShellNavActive(DEPARTMENTS, "/orgs/org_1/equipe", "org_1")).toBe(true);
+        expect(isShellNavActive(DEPARTMENTS, "/orgs/org_1/departamentos", "org_1")).toBe(true);
+        expect(isShellNavActive(DEPARTMENTS, "/orgs/org_1/agents", "org_1")).toBe(false);
     });
 
     it("points diagnostics to the new route and keeps the legacy one active", () => {
@@ -70,6 +92,33 @@ describe("shell navigation", () => {
     });
 });
 
+describe("shell navigation access", () => {
+    it("shows the users item only with an admin in the account mode", () => {
+        const ids = (items: { id: string }[]) => items.map((item) => item.id);
+
+        expect(ids(allowedShellNav(SHELL_NAV, true, true))).toContain("users");
+        expect(ids(allowedShellNav(SHELL_NAV, true, false))).not.toContain("users");
+        expect(ids(allowedShellNav(SHELL_NAV, false, true))).not.toContain("users");
+        expect(ids(allowedShellNav(SHELL_NAV, false, false))).not.toContain("users");
+    });
+
+    it("keeps the hidden departments item through the access filter", () => {
+        expect(allowedShellNav(SHELL_NAV, false, false).map((item) => item.id)).toContain(
+            "departments",
+        );
+        expect(visibleShellNav(SHELL_NAV).map((item) => item.id)).not.toContain("departments");
+    });
+
+    it("filters the admin-only advanced item", () => {
+        const all = [...SHELL_NAV, ...SHELL_NAV_ADVANCED];
+
+        expect(allowedShellNav(all, false, true).map((item) => item.id)).not.toContain(
+            "diagnostics",
+        );
+        expect(allowedShellNav(all, true, true).map((item) => item.id)).toContain("diagnostics");
+    });
+});
+
 describe("shell navigation panel groups", () => {
     it("keeps the panel order and the management group", () => {
         expect(SHELL_NAV.map((item) => item.id)).toEqual([
@@ -80,22 +129,28 @@ describe("shell navigation panel groups", () => {
             "knowledge",
             "channels",
             "catalog",
-            "team",
+            "departments",
+            "users",
             "company",
             "help",
             "assistant",
         ]);
         expect(SHELL_NAV.filter((item) => item.section === 3).map((item) => item.id)).toEqual([
             "catalog",
-            "team",
+            "departments",
+            "users",
             "company",
             "help",
         ]);
         expect(SHELL_NAV[SHELL_NAV.length - 1]?.toggle).toBe("assistant");
     });
 
-    it("maps every page item to its menu seal", () => {
-        expect(SHELL_NAV.filter((item) => item.toggle === undefined).map((item) => item.seal)).toEqual([
+    it("maps every visible page item to its menu seal", () => {
+        expect(
+            visibleShellNav(SHELL_NAV)
+                .filter((item) => item.toggle === undefined)
+                .map((item) => item.seal),
+        ).toEqual([
             "inicio",
             "conversas",
             "internas",
