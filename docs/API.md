@@ -1988,8 +1988,8 @@ Both answer `401` without a valid token and `403` without the scope or without a
 
 ## Flow scope for the POP Flow editor (PF-06)
 
-`popflow:editor` is the delegated scope the POP Flow editor carries on the external credential minted by the
-pop-auth human session. The verifier accepts it as a Flow credential only when the signed claims match that
+`popflow:editor` is the delegated scope the POP Flow editor carries on the external credential minted from a
+human session. The verifier accepts it as a Flow credential only when the signed claims match that
 profile exactly: the two audiences `pop-flow` and `pop-harness` and no other, `popflow:editor` as the only scope,
 a human subject (`usr_…`), a non-empty `sid`, an `org_id` that resolves to an organization, and an `exp` still in
 the future **without the clock-skew tolerance**. A credential missing any of those answers `401` before any route is

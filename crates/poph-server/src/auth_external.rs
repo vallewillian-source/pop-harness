@@ -951,7 +951,7 @@ mod tests {
             ExternalAuthError::AudienceMismatch
         );
 
-        claims["aud"] = json!([FLOW_HARNESS_AUDIENCE, FLOW_AUDIENCE, "pop-api"]);
+        claims["aud"] = json!([FLOW_HARNESS_AUDIENCE, FLOW_AUDIENCE, "another-service"]);
         assert_eq!(
             flow_verifier(&provider)
                 .verify(&sign("key-1", &key, &claims))

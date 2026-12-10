@@ -724,7 +724,7 @@ async fn flow_credential_must_match_the_human_session_profile() {
                 Some("tenant-a"),
                 &["admin"],
                 &[FLOW_SCOPE],
-                &[AUDIENCE, FLOW_AUDIENCE, "pop-api"],
+                &[AUDIENCE, FLOW_AUDIENCE, "another-service"],
                 SUBJECT,
                 Some(SESSION),
                 300,
