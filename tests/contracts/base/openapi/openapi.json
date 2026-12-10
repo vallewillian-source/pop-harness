@@ -1588,6 +1588,925 @@
         ],
         "type": "object"
       },
+      "FlowRunCase": {
+        "description": "Case summary attached to a run; the id is the normal authorized Case destination.",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "closed_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "channel",
+          "opened_at"
+        ],
+        "type": "object"
+      },
+      "FlowRunDetail": {
+        "description": "One run with its redacted timeline, pinned to the exact immutable revision.",
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/FlowRunCase"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/FlowRunEffect"
+            },
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/FlowRunEvent"
+            },
+            "type": "array"
+          },
+          "flow": {
+            "$ref": "#/components/schemas/FlowRunFlow"
+          },
+          "links": {
+            "$ref": "#/components/schemas/FlowRunLinks"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/FlowRunRevision"
+          },
+          "run": {
+            "$ref": "#/components/schemas/FlowRunSummary"
+          },
+          "visited": {
+            "$ref": "#/components/schemas/FlowRunVisited"
+          }
+        },
+        "required": [
+          "run",
+          "case",
+          "flow",
+          "revision",
+          "visited",
+          "events",
+          "effects",
+          "links"
+        ],
+        "type": "object"
+      },
+      "FlowRunEffect": {
+        "description": "Typed effect outcome of a run; the payload, the recipient and the last error stay out.",
+        "properties": {
+          "attempts": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "sent_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "kind",
+          "state",
+          "attempts",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "FlowRunEvent": {
+        "description": "One redacted entry of the stored execution timeline.",
+        "properties": {
+          "action": {
+            "description": "Action id, when the event belongs to an action.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor_kind": {
+            "description": "`agent`, `attendant`, `system`, `jev` or `admin`.",
+            "type": "string"
+          },
+          "actor_ref": {
+            "description": "Internal reference of the actor.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closes_service": {
+            "description": "Whether the reached end also closes the service.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "created_at": {
+            "description": "When the event was recorded, in milliseconds since 1970.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "decision": {
+            "description": "Decision id, when the event resolved a decision.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "destination": {
+            "description": "Destination id the action or decision moved to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effect": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FlowRunEventEffect",
+                "description": "Effect reference, without recipient or payload."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "description": "Stable event kind, for example `step_entered` or `decision_resolved`.",
+            "type": "string"
+          },
+          "node": {
+            "description": "Step, decision or end id the event reached.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "description": "Decision result, when the event resolved a decision.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "seq": {
+            "description": "Case event sequence.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "kind",
+          "actor_kind",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "FlowRunEventEffect": {
+        "description": "Effect reference projected from a timeline entry; the recipient and the payload stay out.",
+        "properties": {
+          "attempt": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "FlowRunFlow": {
+        "description": "Flow summary attached to a run.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "status"
+        ],
+        "type": "object"
+      },
+      "FlowRunLinks": {
+        "description": "Authorized destinations attached to a run.",
+        "properties": {
+          "case": {
+            "description": "Normal Case route of this tenant.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case"
+        ],
+        "type": "object"
+      },
+      "FlowRunRevision": {
+        "description": "Exact immutable revision the run started on.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "published_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "schema_version": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source_sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "source_sha256",
+          "schema_version",
+          "published_at"
+        ],
+        "type": "object"
+      },
+      "FlowRunSummary": {
+        "description": "One run of a flow as it appears in the recent list.",
+        "properties": {
+          "case_id": {
+            "description": "Case the run belongs to.",
+            "type": "string"
+          },
+          "completed_at": {
+            "description": "Completion instant; `null` while the run is active.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "current_node": {
+            "description": "Current step, decision or end id.",
+            "type": "string"
+          },
+          "flow_id": {
+            "description": "Flow the run belongs to.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Execution id.",
+            "type": "string"
+          },
+          "revision_id": {
+            "description": "Exact immutable revision the run started on.",
+            "type": "string"
+          },
+          "revision_number": {
+            "description": "Number of that revision, when the revision row still exists.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "started_at": {
+            "description": "Start instant, in milliseconds since 1970.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "`active`, `completed`, `abandoned` or `failed`.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Optimistic version of the execution row.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "flow_id",
+          "case_id",
+          "revision_id",
+          "status",
+          "current_node",
+          "started_at",
+          "version"
+        ],
+        "type": "object"
+      },
+      "FlowRunVisited": {
+        "description": "Step, action and decision ids the run visited, in first-visit order.",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/FlowRunVisitedAction"
+            },
+            "type": "array"
+          },
+          "decisions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps",
+          "actions",
+          "decisions"
+        ],
+        "type": "object"
+      },
+      "FlowRunVisitedAction": {
+        "description": "A visited action, with the step that declared it.",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "action"
+        ],
+        "type": "object"
+      },
+      "FlowSimulation": {
+        "description": "Revision-independent result of one bounded simulation: typed timeline, visited ids, missing data, candidate actions, synthesized output and effect intents.",
+        "properties": {
+          "candidates": {
+            "description": "Actions of the current step.",
+            "items": {
+              "$ref": "#/components/schemas/FlowSimulationCandidate"
+            },
+            "type": "array"
+          },
+          "context": {
+            "$ref": "#/components/schemas/FlowSimulationContext",
+            "description": "Synthetic context used to interpolate `{case.id}` and `{client.peer}`."
+          },
+          "digest": {
+            "description": "SHA-256 of the exact source the trace ran against.",
+            "type": "string"
+          },
+          "effects": {
+            "description": "Every effect of the trace as an intent, in order.",
+            "items": {
+              "$ref": "#/components/schemas/FlowSimulationEffectIntent"
+            },
+            "type": "array"
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FlowSimulationFailure",
+                "description": "Present when the execution failed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "description": "Required fields of the current step still empty.",
+            "items": {
+              "$ref": "#/components/schemas/FlowSimulationMissingField"
+            },
+            "type": "array"
+          },
+          "output": {
+            "description": "Text of the most recent customer message the flow synthesized, interpolated with the synthetic trace context.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/FlowSimulationState",
+            "description": "Final state of the simulated execution."
+          },
+          "status": {
+            "description": "`completed`, `failed`, `abandoned`, `waiting`, `paused` or `stopped`.",
+            "type": "string"
+          },
+          "stop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FlowSimulationStop",
+                "description": "Outcome of the requested stop block, when the request had one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeline": {
+            "description": "Typed entries in engine order.",
+            "items": {
+              "$ref": "#/components/schemas/FlowSimulationStep"
+            },
+            "type": "array"
+          },
+          "transitions": {
+            "description": "Number of user transitions applied.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "description": "Simulation contract version.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "visited": {
+            "description": "Step, decision and end ids the trace reached, in order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "digest",
+          "status",
+          "timeline",
+          "visited",
+          "missing",
+          "candidates",
+          "effects",
+          "transitions",
+          "context",
+          "state"
+        ],
+        "type": "object"
+      },
+      "FlowSimulationCandidate": {
+        "description": "One action the current step offers, with its actor and the fields it still misses.",
+        "properties": {
+          "actor": {
+            "description": "`agent`, `attendant` or `null` for any actor of the step.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Action id.",
+            "type": "string"
+          },
+          "label": {
+            "description": "Readable label.",
+            "type": "string"
+          },
+          "missing": {
+            "description": "Required fields still empty.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "requires": {
+            "description": "Field ids the action requires.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "requires",
+          "missing"
+        ],
+        "type": "object"
+      },
+      "FlowSimulationContext": {
+        "description": "Synthetic context used to interpolate `{case.id}` and `{client.peer}`; no real Case or conversation is read.",
+        "properties": {
+          "case_id": {
+            "description": "Value interpolated for `{case.id}`, always synthetic.",
+            "type": "string"
+          },
+          "client_peer": {
+            "description": "Value interpolated for `{client.peer}`, always synthetic.",
+            "type": "string"
+          },
+          "synthetic": {
+            "description": "Always `true`: the trace context is not production data.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "case_id",
+          "client_peer",
+          "synthetic"
+        ],
+        "type": "object"
+      },
+      "FlowSimulationData": {
+        "additionalProperties": false,
+        "description": "Body of `POST /flows/authoring/simulate`: the draft source plus its digest and the bounded typed conversation.",
+        "properties": {
+          "actions": {
+            "description": "Ordered user transitions, at most 50 per call.",
+            "items": {
+              "$ref": "#/components/schemas/SimulationActionData"
+            },
+            "type": "array"
+          },
+          "digest": {
+            "description": "SHA-256 of the exact source; a mismatch returns 409.",
+            "type": "string"
+          },
+          "source": {
+            "description": "Flow script text kept byte for byte.",
+            "type": "string"
+          },
+          "stop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SimulationStopData",
+                "description": "Optional stop block that turns the trace into a partial one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "digest"
+        ],
+        "type": "object"
+      },
+      "FlowSimulationEffectIntent": {
+        "description": "One effect returned as an intent, with the text already interpolated and nothing dispatched.",
+        "properties": {
+          "effect": {
+            "description": "Resolved typed effect; its `kind` repeats the discriminator."
+          },
+          "index": {
+            "description": "Zero-based position of the effect in the declaration.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "key": {
+            "description": "Stable key of the effect in the transition.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`message_to_customer`, `notify_whatsapp`, `forward` or `sync_calendar`.",
+            "type": "string"
+          },
+          "node": {
+            "description": "Step or action node that declared the effect.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "node",
+          "index",
+          "kind",
+          "effect"
+        ],
+        "type": "object"
+      },
+      "FlowSimulationFailure": {
+        "description": "Typed failure of the simulated execution, such as a rule timeout or a decision cycle.",
+        "properties": {
+          "code": {
+            "description": "Stable code: `rule_timeout`, `rule_limit`, `decision_cycle`, `decision_budget` or `execution_failed`.",
+            "type": "string"
+          },
+          "message": {
+            "description": "Message of the engine that stopped the execution.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "FlowSimulationMissingField": {
+        "description": "One required field that the current step still misses.",
+        "properties": {
+          "field": {
+            "description": "Field id.",
+            "type": "string"
+          },
+          "help": {
+            "description": "Author help of the field.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`text`, `number`, `data`, `boolean`, `option` or `attachment`.",
+            "type": "string"
+          },
+          "label": {
+            "description": "Label the agent uses to ask for it.",
+            "type": "string"
+          },
+          "options": {
+            "description": "Accepted options of an option field.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "step": {
+            "description": "Step that declares the field.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "field",
+          "label",
+          "kind",
+          "options"
+        ],
+        "type": "object"
+      },
+      "FlowSimulationState": {
+        "description": "Final state of the simulated execution, with the synthetic data it holds.",
+        "properties": {
+          "data": {
+            "description": "Data recorded by the simulated actions, by step."
+          },
+          "node": {
+            "description": "Current step, decision or end id.",
+            "type": "string"
+          },
+          "node_kind": {
+            "description": "`step`, `decision` or `end`.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Reason when the execution failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "description": "Result text when the execution completed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "`active`, `completed`, `abandoned` or `failed`.",
+            "type": "string"
+          },
+          "waiting": {
+            "description": "Actors still awaited in the current step.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "node",
+          "node_kind",
+          "waiting",
+          "data"
+        ],
+        "type": "object"
+      },
+      "FlowSimulationStep": {
+        "description": "One typed entry of the simulated timeline.",
+        "properties": {
+          "action": {
+            "description": "Action id, when the entry is an executed or completed action.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor": {
+            "description": "`agent` or `attendant` that executed the action.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "destination": {
+            "description": "Destination id the action or decision moved to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effect": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FlowSimulationEffectIntent",
+                "description": "Effect intent of an `effect_created` entry."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ends_service": {
+            "description": "Whether the end also closes the service.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "fields": {
+            "description": "Fields recorded by the action, by field id."
+          },
+          "kind": {
+            "description": "`step_entered`, `decision_resolved`, `action_executed`, `fields_filled`, `step_completed`, `effect_created`, `execution_completed` or `execution_failed`.",
+            "type": "string"
+          },
+          "node": {
+            "description": "Step, decision or end id the entry belongs to.",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "Result text of the reached end.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "partial": {
+            "description": "`true` when the action waited for another actor.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why the execution failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "description": "Result of the decision.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "waiting": {
+            "description": "Actors still awaited in the step.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "node"
+        ],
+        "type": "object"
+      },
+      "FlowSimulationStop": {
+        "description": "Outcome of the requested stop block: reached, still pending or outside the path the trace took.",
+        "properties": {
+          "destination": {
+            "description": "Decision branch when the block stopped on a decision.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`step`, `decision` or `end` when the block was reached.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node": {
+            "description": "Step, decision or end id the stop block named.",
+            "type": "string"
+          },
+          "result": {
+            "description": "Decision result when the block stopped on a decision.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "`reached`, `pending` or `outside_path`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "status"
+        ],
+        "type": "object"
+      },
       "FlowSourceSpan": {
         "description": "Byte and position span of one authorable node.",
         "properties": {
@@ -2053,6 +2972,94 @@
                 "size_bytes",
                 "sha256",
                 "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Cursor for the next page; `null` when this is the last one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ListJson_FlowRunSummary": {
+        "description": "Page of results.",
+        "properties": {
+          "items": {
+            "description": "The records of this page.",
+            "items": {
+              "description": "One run of a flow as it appears in the recent list.",
+              "properties": {
+                "case_id": {
+                  "description": "Case the run belongs to.",
+                  "type": "string"
+                },
+                "completed_at": {
+                  "description": "Completion instant; `null` while the run is active.",
+                  "format": "int64",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "current_node": {
+                  "description": "Current step, decision or end id.",
+                  "type": "string"
+                },
+                "flow_id": {
+                  "description": "Flow the run belongs to.",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Execution id.",
+                  "type": "string"
+                },
+                "revision_id": {
+                  "description": "Exact immutable revision the run started on.",
+                  "type": "string"
+                },
+                "revision_number": {
+                  "description": "Number of that revision, when the revision row still exists.",
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "started_at": {
+                  "description": "Start instant, in milliseconds since 1970.",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "status": {
+                  "description": "`active`, `completed`, `abandoned` or `failed`.",
+                  "type": "string"
+                },
+                "version": {
+                  "description": "Optimistic version of the execution row.",
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "flow_id",
+                "case_id",
+                "revision_id",
+                "status",
+                "current_node",
+                "started_at",
+                "version"
               ],
               "type": "object"
             },
@@ -2883,6 +3890,44 @@
         },
         "required": [
           "source"
+        ],
+        "type": "object"
+      },
+      "SimulationActionData": {
+        "additionalProperties": false,
+        "description": "One typed action of a simulated conversation: the step action, who performs it and the fields recorded.",
+        "properties": {
+          "action": {
+            "description": "Action id of the current step.",
+            "type": "string"
+          },
+          "actor": {
+            "description": "`agent` (default) or `attendant`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fields": {
+            "description": "Field values recorded by the action, by field id of the current step."
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "SimulationStopData": {
+        "additionalProperties": false,
+        "description": "Explicit stop block: the trace stops there instead of running every action.",
+        "properties": {
+          "node": {
+            "description": "Step, decision or end id where the partial trace stops.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node"
         ],
         "type": "object"
       },
@@ -11364,6 +12409,102 @@
         ]
       }
     },
+    "/admin/v1/orgs/{org_id}/flows/authoring/simulate": {
+      "post": {
+        "operationId": "flows_authoring_simulate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlowSimulationData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowSimulation"
+                }
+              }
+            },
+            "description": "Revision-independent trace with typed timeline, visited ids, missing data, candidate actions, synthesized output, effect intents, stop outcome and synthetic context; it writes nothing"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown field, invalid actor, unknown stop or a source that does not compile"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The supplied digest does not match the source"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Transition, node, data, output or total time budget crossed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The per-server simulation admission is full"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`POST /flows/authoring/simulate`: runs a bounded typed conversation against the draft source and returns a revision-independent trace with the synthetic context it interpolated. It writes nothing: no Case, queue, effect or delivery state changes, and the synchronous work runs off the HTTP executor under a bounded admission.",
+        "tags": [
+          "flows"
+        ]
+      }
+    },
     "/admin/v1/orgs/{org_id}/flows/format": {
       "post": {
         "operationId": "flows_format",
@@ -12141,6 +13282,170 @@
           }
         ],
         "summary": "`GET /flows/{flow_id}/revisions/{number}`: one revision, with the text and the IR.",
+        "tags": [
+          "flows"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/flows/{flow_id}/runs": {
+      "get": {
+        "operationId": "flows_runs_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "flow_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`active`, `completed`, `abandoned` or `failed`",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact revision id or revision number",
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "From 1 to 50; default 50",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`next_cursor` of the previous page",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListJson_FlowRunSummary"
+                }
+              }
+            },
+            "description": "Runs in descending start time and id order: `items` and `next_cursor`"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid `status`, `revision`, `limit` or `cursor`"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flow or revision does not exist or belongs to another org"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`GET /flows/{flow_id}/runs`: recent executions of one flow, newest first, with a bounded cursor and optional status and revision filters. It returns identifiers and typed outcomes only.",
+        "tags": [
+          "flows"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/flows/{flow_id}/runs/{run_id}": {
+      "get": {
+        "operationId": "flows_runs_show",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "flow_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowRunDetail"
+                }
+              }
+            },
+            "description": "Run with the exact revision, the visited ids, the redacted timeline and the typed effect outcomes"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flow, run or revision does not exist, or the run belongs to another flow or org"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`GET /flows/{flow_id}/runs/{run_id}`: one run of the flow with its Case, flow, exact revision, state, visited ids, redacted timeline and typed effect outcomes.",
         "tags": [
           "flows"
         ]

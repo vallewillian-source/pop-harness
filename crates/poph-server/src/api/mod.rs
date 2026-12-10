@@ -20,6 +20,7 @@ mod department_invites;
 mod departments;
 pub mod flow_authoring;
 mod flow_publication;
+mod flow_runs;
 mod flows;
 mod health;
 mod instructions;
@@ -106,6 +107,10 @@ pub fn router(state: ServerState) -> Router {
             axum::routing::post(flow_authoring::lower),
         )
         .route(
+            "/admin/v1/orgs/{org_id}/flows/authoring/simulate",
+            axum::routing::post(flow_authoring::simulate),
+        )
+        .route(
             "/admin/v1/orgs/{org_id}/flow-publications",
             axum::routing::post(flow_publication::publish),
         )
@@ -150,6 +155,14 @@ pub fn router(state: ServerState) -> Router {
         .route(
             "/admin/v1/orgs/{org_id}/flows/{flow_id}/preview",
             get(flows::preview),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/flows/{flow_id}/runs",
+            get(flow_runs::list),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/flows/{flow_id}/runs/{run_id}",
+            get(flow_runs::show),
         )
         .route("/admin/v1/orgs/{org_id}/cases", get(cases::list))
         .route(
@@ -611,6 +624,9 @@ pub fn document() -> utoipa::openapi::OpenApi {
         flows::diff, flows::preview, flows::format,
         flow_authoring::project,
         flow_authoring::lower,
+        flow_authoring::simulate,
+        flow_runs::list,
+        flow_runs::show,
         flow_publication::publish,
         flow_publication::receipt,
         flow_publication::status,
@@ -721,6 +737,30 @@ pub fn document() -> utoipa::openapi::OpenApi {
         flow_authoring::LowerSemanticJson,
         flow_publication::Submission,
         flow_publication::StatusData,
+        flow_authoring::SimulationData,
+        flow_authoring::SimulationActionData,
+        flow_authoring::SimulationStopData,
+        flow_authoring::SimulationJson,
+        flow_authoring::SimulationStepJson,
+        flow_authoring::SimulationStateJson,
+        flow_authoring::SimulationFailureJson,
+        flow_authoring::SimulationContextJson,
+        flow_authoring::SimulationStopJson,
+        flow_authoring::EffectIntentJson,
+        flow_authoring::MissingFieldJson,
+        flow_authoring::CandidateActionJson,
+        flow_runs::RunSummaryJson,
+        flow_runs::RunCaseJson,
+        flow_runs::RunFlowJson,
+        flow_runs::RunRevisionJson,
+        flow_runs::RunEventJson,
+        flow_runs::RunEventEffectJson,
+        flow_runs::RunVisitedJson,
+        flow_runs::RunVisitedActionJson,
+        flow_runs::RunEffectJson,
+        flow_runs::RunLinksJson,
+        flow_runs::RunDetailJson,
+        pagination::ListJson<flow_runs::RunSummaryJson>,
         usage::TokenUsageJson, usage::AgentUsageJson, usage::DayUsageJson,
     )),
     tags(

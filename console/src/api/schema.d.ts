@@ -1393,6 +1393,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/flows/authoring/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /flows/authoring/simulate`: runs a bounded typed conversation against the draft source and returns a revision-independent trace with the synthetic context it interpolated. It writes nothing: no Case, queue, effect or delivery state changes, and the synchronous work runs off the HTTP executor under a bounded admission. */
+        post: operations["flows_authoring_simulate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/flows/format": {
         parameters: {
             query?: never;
@@ -1528,6 +1545,40 @@ export interface paths {
         };
         /** `GET /flows/{flow_id}/revisions/{number}`: one revision, with the text and the IR. */
         get: operations["flows_show_revision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/flows/{flow_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /flows/{flow_id}/runs`: recent executions of one flow, newest first, with a bounded cursor and optional status and revision filters. It returns identifiers and typed outcomes only. */
+        get: operations["flows_runs_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/flows/{flow_id}/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /flows/{flow_id}/runs/{run_id}`: one run of the flow with its Case, flow, exact revision, state, visited ids, redacted timeline and typed effect outcomes. */
+        get: operations["flows_runs_show"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2638,6 +2689,307 @@ export interface components {
             /** @description Reviewed script text, byte for byte. */
             source: string;
         };
+        /** @description Case summary attached to a run; the id is the normal authorized Case destination. */
+        FlowRunCase: {
+            channel: string;
+            /** Format: int64 */
+            closed_at?: number | null;
+            id: string;
+            /** Format: int64 */
+            opened_at: number;
+            status: string;
+        };
+        /** @description One run with its redacted timeline, pinned to the exact immutable revision. */
+        FlowRunDetail: {
+            case: components["schemas"]["FlowRunCase"];
+            effects: components["schemas"]["FlowRunEffect"][];
+            events: components["schemas"]["FlowRunEvent"][];
+            flow: components["schemas"]["FlowRunFlow"];
+            links: components["schemas"]["FlowRunLinks"];
+            revision: components["schemas"]["FlowRunRevision"];
+            run: components["schemas"]["FlowRunSummary"];
+            visited: components["schemas"]["FlowRunVisited"];
+        };
+        /** @description Typed effect outcome of a run; the payload, the recipient and the last error stay out. */
+        FlowRunEffect: {
+            /** Format: int32 */
+            attempts: number;
+            /** Format: int64 */
+            created_at: number;
+            id: string;
+            key: string;
+            kind: string;
+            /** Format: int64 */
+            sent_at?: number | null;
+            state: string;
+        };
+        /** @description One redacted entry of the stored execution timeline. */
+        FlowRunEvent: {
+            /** @description Action id, when the event belongs to an action. */
+            action?: string | null;
+            /** @description `agent`, `attendant`, `system`, `jev` or `admin`. */
+            actor_kind: string;
+            /** @description Internal reference of the actor. */
+            actor_ref?: string | null;
+            /** @description Whether the reached end also closes the service. */
+            closes_service?: boolean | null;
+            /**
+             * Format: int64
+             * @description When the event was recorded, in milliseconds since 1970.
+             */
+            created_at: number;
+            /** @description Decision id, when the event resolved a decision. */
+            decision?: string | null;
+            /** @description Destination id the action or decision moved to. */
+            destination?: string | null;
+            effect?: components["schemas"]["FlowRunEventEffect"] | null;
+            /** @description Stable event kind, for example `step_entered` or `decision_resolved`. */
+            kind: string;
+            /** @description Step, decision or end id the event reached. */
+            node?: string | null;
+            /** @description Decision result, when the event resolved a decision. */
+            result?: boolean | null;
+            /**
+             * Format: int64
+             * @description Case event sequence.
+             */
+            seq: number;
+        };
+        /** @description Effect reference projected from a timeline entry; the recipient and the payload stay out. */
+        FlowRunEventEffect: {
+            /** Format: int32 */
+            attempt?: number | null;
+            id?: string | null;
+            key?: string | null;
+            kind?: string | null;
+            node?: string | null;
+        };
+        /** @description Flow summary attached to a run. */
+        FlowRunFlow: {
+            id: string;
+            name: string;
+            slug: string;
+            status: string;
+        };
+        /** @description Authorized destinations attached to a run. */
+        FlowRunLinks: {
+            /** @description Normal Case route of this tenant. */
+            case: string;
+        };
+        /** @description Exact immutable revision the run started on. */
+        FlowRunRevision: {
+            id: string;
+            /** Format: int64 */
+            number: number;
+            /** Format: int64 */
+            published_at: number;
+            /** Format: int32 */
+            schema_version: number;
+            source_sha256: string;
+        };
+        /** @description One run of a flow as it appears in the recent list. */
+        FlowRunSummary: {
+            /** @description Case the run belongs to. */
+            case_id: string;
+            /**
+             * Format: int64
+             * @description Completion instant; `null` while the run is active.
+             */
+            completed_at?: number | null;
+            /** @description Current step, decision or end id. */
+            current_node: string;
+            /** @description Flow the run belongs to. */
+            flow_id: string;
+            /** @description Execution id. */
+            id: string;
+            /** @description Exact immutable revision the run started on. */
+            revision_id: string;
+            /**
+             * Format: int64
+             * @description Number of that revision, when the revision row still exists.
+             */
+            revision_number?: number | null;
+            /**
+             * Format: int64
+             * @description Start instant, in milliseconds since 1970.
+             */
+            started_at: number;
+            /** @description `active`, `completed`, `abandoned` or `failed`. */
+            status: string;
+            /**
+             * Format: int64
+             * @description Optimistic version of the execution row.
+             */
+            version: number;
+        };
+        /** @description Step, action and decision ids the run visited, in first-visit order. */
+        FlowRunVisited: {
+            actions: components["schemas"]["FlowRunVisitedAction"][];
+            decisions: string[];
+            steps: string[];
+        };
+        /** @description A visited action, with the step that declared it. */
+        FlowRunVisitedAction: {
+            action: string;
+            step: string;
+        };
+        /** @description Revision-independent result of one bounded simulation: typed timeline, visited ids, missing data, candidate actions, synthesized output and effect intents. */
+        FlowSimulation: {
+            /** @description Actions of the current step. */
+            candidates: components["schemas"]["FlowSimulationCandidate"][];
+            /** @description Synthetic context used to interpolate `{case.id}` and `{client.peer}`. */
+            context: components["schemas"]["FlowSimulationContext"];
+            /** @description SHA-256 of the exact source the trace ran against. */
+            digest: string;
+            /** @description Every effect of the trace as an intent, in order. */
+            effects: components["schemas"]["FlowSimulationEffectIntent"][];
+            failure?: components["schemas"]["FlowSimulationFailure"] | null;
+            /** @description Required fields of the current step still empty. */
+            missing: components["schemas"]["FlowSimulationMissingField"][];
+            /** @description Text of the most recent customer message the flow synthesized, interpolated with the synthetic trace context. */
+            output?: string | null;
+            /** @description Final state of the simulated execution. */
+            state: components["schemas"]["FlowSimulationState"];
+            /** @description `completed`, `failed`, `abandoned`, `waiting`, `paused` or `stopped`. */
+            status: string;
+            stop?: components["schemas"]["FlowSimulationStop"] | null;
+            /** @description Typed entries in engine order. */
+            timeline: components["schemas"]["FlowSimulationStep"][];
+            /** @description Number of user transitions applied. */
+            transitions: number;
+            /**
+             * Format: int32
+             * @description Simulation contract version.
+             */
+            version: number;
+            /** @description Step, decision and end ids the trace reached, in order. */
+            visited: string[];
+        };
+        /** @description One action the current step offers, with its actor and the fields it still misses. */
+        FlowSimulationCandidate: {
+            /** @description `agent`, `attendant` or `null` for any actor of the step. */
+            actor?: string | null;
+            /** @description Action id. */
+            id: string;
+            /** @description Readable label. */
+            label: string;
+            /** @description Required fields still empty. */
+            missing: string[];
+            /** @description Field ids the action requires. */
+            requires: string[];
+        };
+        /** @description Synthetic context used to interpolate `{case.id}` and `{client.peer}`; no real Case or conversation is read. */
+        FlowSimulationContext: {
+            /** @description Value interpolated for `{case.id}`, always synthetic. */
+            case_id: string;
+            /** @description Value interpolated for `{client.peer}`, always synthetic. */
+            client_peer: string;
+            /** @description Always `true`: the trace context is not production data. */
+            synthetic: boolean;
+        };
+        /** @description Body of `POST /flows/authoring/simulate`: the draft source plus its digest and the bounded typed conversation. */
+        FlowSimulationData: {
+            /** @description Ordered user transitions, at most 50 per call. */
+            actions?: components["schemas"]["SimulationActionData"][];
+            /** @description SHA-256 of the exact source; a mismatch returns 409. */
+            digest: string;
+            /** @description Flow script text kept byte for byte. */
+            source: string;
+            stop?: components["schemas"]["SimulationStopData"] | null;
+        };
+        /** @description One effect returned as an intent, with the text already interpolated and nothing dispatched. */
+        FlowSimulationEffectIntent: {
+            /** @description Resolved typed effect; its `kind` repeats the discriminator. */
+            effect: unknown;
+            /** @description Zero-based position of the effect in the declaration. */
+            index: number;
+            /** @description Stable key of the effect in the transition. */
+            key: string;
+            /** @description `message_to_customer`, `notify_whatsapp`, `forward` or `sync_calendar`. */
+            kind: string;
+            /** @description Step or action node that declared the effect. */
+            node: string;
+        };
+        /** @description Typed failure of the simulated execution, such as a rule timeout or a decision cycle. */
+        FlowSimulationFailure: {
+            /** @description Stable code: `rule_timeout`, `rule_limit`, `decision_cycle`, `decision_budget` or `execution_failed`. */
+            code: string;
+            /** @description Message of the engine that stopped the execution. */
+            message: string;
+        };
+        /** @description One required field that the current step still misses. */
+        FlowSimulationMissingField: {
+            /** @description Field id. */
+            field: string;
+            /** @description Author help of the field. */
+            help?: string | null;
+            /** @description `text`, `number`, `data`, `boolean`, `option` or `attachment`. */
+            kind: string;
+            /** @description Label the agent uses to ask for it. */
+            label: string;
+            /** @description Accepted options of an option field. */
+            options: string[];
+            /** @description Step that declares the field. */
+            step: string;
+        };
+        /** @description Final state of the simulated execution, with the synthetic data it holds. */
+        FlowSimulationState: {
+            /** @description Data recorded by the simulated actions, by step. */
+            data: unknown;
+            /** @description Current step, decision or end id. */
+            node: string;
+            /** @description `step`, `decision` or `end`. */
+            node_kind: string;
+            /** @description Reason when the execution failed. */
+            reason?: string | null;
+            /** @description Result text when the execution completed. */
+            result?: string | null;
+            /** @description `active`, `completed`, `abandoned` or `failed`. */
+            status: string;
+            /** @description Actors still awaited in the current step. */
+            waiting: string[];
+        };
+        /** @description One typed entry of the simulated timeline. */
+        FlowSimulationStep: {
+            /** @description Action id, when the entry is an executed or completed action. */
+            action?: string | null;
+            /** @description `agent` or `attendant` that executed the action. */
+            actor?: string | null;
+            /** @description Destination id the action or decision moved to. */
+            destination?: string | null;
+            effect?: components["schemas"]["FlowSimulationEffectIntent"] | null;
+            /** @description Whether the end also closes the service. */
+            ends_service?: boolean | null;
+            /** @description Fields recorded by the action, by field id. */
+            fields?: unknown;
+            /** @description `step_entered`, `decision_resolved`, `action_executed`, `fields_filled`, `step_completed`, `effect_created`, `execution_completed` or `execution_failed`. */
+            kind: string;
+            /** @description Step, decision or end id the entry belongs to. */
+            node: string;
+            /** @description Result text of the reached end. */
+            outcome?: string | null;
+            /** @description `true` when the action waited for another actor. */
+            partial?: boolean | null;
+            /** @description Why the execution failed. */
+            reason?: string | null;
+            /** @description Result of the decision. */
+            result?: boolean | null;
+            /** @description Actors still awaited in the step. */
+            waiting?: string[];
+        };
+        /** @description Outcome of the requested stop block: reached, still pending or outside the path the trace took. */
+        FlowSimulationStop: {
+            /** @description Decision branch when the block stopped on a decision. */
+            destination?: string | null;
+            /** @description `step`, `decision` or `end` when the block was reached. */
+            kind?: string | null;
+            /** @description Step, decision or end id the stop block named. */
+            node: string;
+            /** @description Decision result when the block stopped on a decision. */
+            result?: boolean | null;
+            /** @description `reached`, `pending` or `outside_path`. */
+            status: string;
+        };
         /** @description Byte and position span of one authorable node. */
         FlowSourceSpan: {
             /**
@@ -2821,6 +3173,46 @@ export interface components {
                 sha256: string;
                 /** Format: int64 */
                 size_bytes: number;
+            }[];
+            /** @description Cursor for the next page; `null` when this is the last one. */
+            next_cursor?: string | null;
+        };
+        /** @description Page of results. */
+        ListJson_FlowRunSummary: {
+            /** @description The records of this page. */
+            items: {
+                /** @description Case the run belongs to. */
+                case_id: string;
+                /**
+                 * Format: int64
+                 * @description Completion instant; `null` while the run is active.
+                 */
+                completed_at?: number | null;
+                /** @description Current step, decision or end id. */
+                current_node: string;
+                /** @description Flow the run belongs to. */
+                flow_id: string;
+                /** @description Execution id. */
+                id: string;
+                /** @description Exact immutable revision the run started on. */
+                revision_id: string;
+                /**
+                 * Format: int64
+                 * @description Number of that revision, when the revision row still exists.
+                 */
+                revision_number?: number | null;
+                /**
+                 * Format: int64
+                 * @description Start instant, in milliseconds since 1970.
+                 */
+                started_at: number;
+                /** @description `active`, `completed`, `abandoned` or `failed`. */
+                status: string;
+                /**
+                 * Format: int64
+                 * @description Optimistic version of the execution row.
+                 */
+                version: number;
             }[];
             /** @description Cursor for the next page; `null` when this is the last one. */
             next_cursor?: string | null;
@@ -3146,6 +3538,20 @@ export interface components {
         ScriptData: {
             /** @description Flow script text. */
             source: string;
+        };
+        /** @description One typed action of a simulated conversation: the step action, who performs it and the fields recorded. */
+        SimulationActionData: {
+            /** @description Action id of the current step. */
+            action: string;
+            /** @description `agent` (default) or `attendant`. */
+            actor?: string | null;
+            /** @description Field values recorded by the action, by field id of the current step. */
+            fields?: unknown;
+        };
+        /** @description Explicit stop block: the trace stops there instead of running every action. */
+        SimulationStopData: {
+            /** @description Step, decision or end id where the partial trace stops. */
+            node: string;
         };
         SlaReportJson: {
             age_buckets: components["schemas"]["AgeBucket"][];
@@ -8105,6 +8511,77 @@ export interface operations {
             };
         };
     };
+    flows_authoring_simulate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlowSimulationData"];
+            };
+        };
+        responses: {
+            /** @description Revision-independent trace with typed timeline, visited ids, missing data, candidate actions, synthesized output, effect intents, stop outcome and synthetic context; it writes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlowSimulation"];
+                };
+            };
+            /** @description Unknown field, invalid actor, unknown stop or a source that does not compile */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org of another token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The supplied digest does not match the source */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Transition, node, data, output or total time budget crossed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The per-server simulation admission is full */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     flows_format: {
         parameters: {
             query?: never;
@@ -8588,6 +9065,89 @@ export interface operations {
                 };
             };
             /** @description Revision does not exist or flow belongs to another org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    flows_runs_list: {
+        parameters: {
+            query?: {
+                /** @description `active`, `completed`, `abandoned` or `failed` */
+                status?: string;
+                /** @description Exact revision id or revision number */
+                revision?: string;
+                /** @description From 1 to 50; default 50 */
+                limit?: number;
+                /** @description `next_cursor` of the previous page */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+                flow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Runs in descending start time and id order: `items` and `next_cursor` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListJson_FlowRunSummary"];
+                };
+            };
+            /** @description Invalid `status`, `revision`, `limit` or `cursor` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Flow or revision does not exist or belongs to another org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    flows_runs_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                flow_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Run with the exact revision, the visited ids, the redacted timeline and the typed effect outcomes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlowRunDetail"];
+                };
+            };
+            /** @description Flow, run or revision does not exist, or the run belongs to another flow or org */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -225,6 +225,31 @@ impl Cases<'_> {
         })
     }
 
+    pub fn events_of_execution(
+        &self,
+        org: OrgId,
+        execution: ExecutionId,
+    ) -> TransitionOutcome<Vec<RecordEvent>> {
+        let text_org = org.to_string();
+        let text_execution = execution.to_string();
+        self.0.read(move |conn| {
+            let mut statement = conn
+                .prepare(&format!(
+                    "SELECT {COLUMNS_EVENT} FROM case_events
+                      WHERE org_id = ?1 AND execution_id = ?2 ORDER BY seq"
+                ))
+                .map_err(StoreError::from)?;
+            let rows = statement
+                .query_map(params![text_org, text_execution], event_row)
+                .map_err(StoreError::from)?;
+            let mut events = Vec::new();
+            for row in rows {
+                events.push(row.map_err(StoreError::from)?);
+            }
+            Ok(events)
+        })
+    }
+
     pub fn effect_sequence(
         &self,
         org: OrgId,

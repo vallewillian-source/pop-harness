@@ -1033,6 +1033,18 @@ pub struct Execution {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlowRun {
+    pub execution: Execution,
+    pub revision_number: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunFilter {
+    pub status: Option<ExecutionStatus>,
+    pub revision: Option<RevisionId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecutionStep {
     pub id: String,
     pub org_id: OrgId,

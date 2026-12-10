@@ -1065,6 +1065,13 @@ fn cases() -> Vec<IsolationCase> {
             "/admin/v1/orgs/{org_id}/flows/authoring/lower",
             Json(r#"{"document":{"schema_version":1}}"#),
         ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/flows/authoring/simulate",
+            Json(
+                r#"{"source":"flow(id = \"intruder\")","digest":"0000000000000000000000000000000000000000000000000000000000000000"}"#,
+            ),
+        ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/flows", Empty),
         isolation_case(
             "post",
@@ -1079,6 +1086,8 @@ fn cases() -> Vec<IsolationCase> {
         isolation_case("get", &format!("{FL}/revisions/{{number}}"), Empty),
         isolation_case("get", &format!("{FL}/diff"), Empty),
         isolation_case("get", &format!("{FL}/preview"), Empty),
+        isolation_case("get", &format!("{FL}/runs"), Empty),
+        isolation_case("get", &format!("{FL}/runs/{{run_id}}"), Empty),
         isolation_case(
             "post",
             "/admin/v1/orgs/{org_id}/flow-publications",
