@@ -31,6 +31,8 @@ pub struct UiConfigJson {
     pub auth_mode: String,
     #[doc = " `[auth].pop_auth` of the server: the external identity offers the account screens."]
     pub pop_auth: bool,
+    #[doc = " `[ui].pop_flow`: the Console mounts the opt-in POP Flow extension."]
+    pub pop_flow: bool,
 }
 
 #[doc = " Support text and address of the Console."]
@@ -64,6 +66,7 @@ impl From<&UiConfig> for UiConfigJson {
             links: config.links.iter().map(UiLinkJson::from).collect(),
             auth_mode: auth_mode_name(AuthMode::default()).to_owned(),
             pop_auth: false,
+            pop_flow: config.pop_flow,
         }
     }
 }
@@ -145,7 +148,8 @@ mod tests {
                 "theme": {},
                 "links": [],
                 "auth_mode": "token",
-                "pop_auth": false
+                "pop_auth": false,
+                "pop_flow": false
             })
         );
     }
@@ -176,6 +180,14 @@ mod tests {
     }
 
     #[test]
+    fn the_pop_flow_flag_follows_the_configuration_value() {
+        let mut config = UiConfig::default();
+        assert!(!UiConfigJson::from(&config).pop_flow);
+        config.pop_flow = true;
+        assert!(UiConfigJson::from(&config).pop_flow);
+    }
+
+    #[test]
     fn every_configured_value_reaches_the_response() {
         let config = UiConfig {
             product_name: "POP Atende".to_owned(),
@@ -194,6 +206,7 @@ mod tests {
                 label: "Docs".to_owned(),
                 url: "https://docs.example.com".to_owned(),
             }],
+            pop_flow: true,
         };
         let body = UiConfigJson::from(&config);
         assert_eq!(body.product_name, "POP Atende");
@@ -211,6 +224,7 @@ mod tests {
                 url: "https://docs.example.com".to_owned(),
             }]
         );
+        assert!(body.pop_flow);
     }
 
     #[test]

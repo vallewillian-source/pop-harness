@@ -20,6 +20,7 @@ const FULL: UiConfig = {
     ],
     auth_mode: "external",
     pop_auth: true,
+    pop_flow: true,
 };
 
 afterEach(() => {
@@ -65,6 +66,13 @@ describe("parseUiConfig", () => {
         expect(parseUiConfig({ pop_auth: false }).pop_auth).toBe(false);
         expect(parseUiConfig({ pop_auth: "true" }).pop_auth).toBe(false);
         expect(parseUiConfig({}).pop_auth).toBe(false);
+    });
+
+    it("keeps the POP Flow flag off unless the server sends it as true", () => {
+        expect(parseUiConfig({ pop_flow: true }).pop_flow).toBe(true);
+        expect(parseUiConfig({ pop_flow: false }).pop_flow).toBe(false);
+        expect(parseUiConfig({ pop_flow: "true" }).pop_flow).toBe(false);
+        expect(parseUiConfig({}).pop_flow).toBe(false);
     });
 
     it("ignores wrongly typed fields and keeps valid ones", () => {

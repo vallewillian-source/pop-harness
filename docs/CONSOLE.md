@@ -111,6 +111,18 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
   "Terms of use" and "Privacy policy" with `#` targets until the pages exist. The theme and language switch sits in
   the top corner of the brand column (of the mobile bar on narrow screens) and takes no part in the layout. The
   password hint's second sentence shows from 1080px up, and the e-mail hint on sign-up only there too.
+- **POP Flow extension.** `[ui].pop_flow` turns on the optional POP Flow module without making it part of the
+  Console build. With the flag off the Console performs no discovery request and renders neither the rail item nor
+  the route. With it on, an account-mode session for the active organization fetches
+  `/_pop-flow/manifest.json` with a bounded timeout, validates the ABI and the immutable same-origin entry,
+  exchanges the human session at `/v1/auth/flow-access` and asks
+  `/v1/pop-flow/orgs/{org_id}/capabilities` with the scoped credential. The rail item and the
+  `/orgs/:orgId/flows` route appear only for an enabled organization with a compatible manifest; the module bundle
+  itself is imported only when the route is rendered. The Flow credential stays in memory, is renewed when it
+  expires, is discarded on organization switch and logout, and reaches the module only through the host request
+  callback, which refuses other origins, other tenants and methods outside `GET`, `POST`, `PUT` and `PATCH`.
+  Manifest, MIME, ABI, capability and mount failures render a contained state inside the Console shell; the assistant
+  panel is closed while an editor panel claims the contextual slot and restored when it releases it.
 - **Product text.** `product_name`, `help.text` and the link labels are product text: they are rendered verbatim and
   stay out of the Console translation catalogue, so switching language does not translate them.
 
@@ -1656,6 +1668,33 @@ the other domains.
 **Proof.** `console/src/App.test.tsx` covers the deferred flag load, flag off, a token-only session with
 `pop_auth: true`, the human admin tab order (Users right after Access), the Users deep link, the public
 `/invite` route with and without the flag, and the Team drawer slot for a human manager.
+
+## POP Flow extension (PF-09)
+
+POP Flow is a separately built React module served from `/_pop-flow/`; the Console never bundles it. The
+opt-in flag is `[ui].pop_flow` and reaches the Console through `GET /admin/v1/ui-config` as `pop_flow`.
+
+**Activation.** The flag off is the default and means no manifest request, no account exchange, no capability
+request and no rail item. The flag on still requires an account-mode human session and an organization in the
+session. The Console then fetches the uncached manifest, validates `abi: 1`, the build id and a same-origin entry
+below `/_pop-flow/assets/` ending in `.js`, exchanges the human session at `/v1/auth/flow-access` and asks the
+active tenant capability. The rail item and `/orgs/:orgId/flows` exist only when the manifest and the tenant
+capability are compatible. The module bundle is imported only when the route renders.
+
+**Host ABI.** `mount(element, host)` returns `{ update(nextHost), unmount() }`. The host gives the module the
+active organization, locale, theme, route, capability, navigation, the shared assistant slot and one request
+callback. Navigation stays on `/orgs/:orgId/flows` and `/orgs/:orgId/flows/:draftId?panel=…&block=…`. The
+callback prefixes `/v1/pop-flow`, injects the Flow credential, refuses absolute URLs, other tenants and methods
+outside `GET`, `POST`, `PUT` and `PATCH`, and renews the credential once after `401`. The credential never enters
+the DOM or a configuration value.
+
+**Containment.** Manifest failures, wrong MIME, incompatible ABI, denied capability, exchange denial and mount
+errors render a localized state inside the Console shell; a deep link does not redirect to the home screen. The
+module unmounts on organization switch and logout, the previous organization credential is discarded, and the
+contextual slot closes the assistant panel while the module holds it and restores it on release.
+`console/src/extensions/popFlow.test.tsx` covers the flag off, the exchange and capability gate, lazy loading,
+deep links, wrong MIME, incompatible ABI, request scoping and the assistant slot.
+
 `console/src/extensions/registry.test.tsx` covers the public-only registry left for a token-only session.
 
 ## Rules of the API layer, session and tests

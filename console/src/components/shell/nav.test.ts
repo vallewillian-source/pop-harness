@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     departmentNavItems,
     isShellNavActive,
+    POP_FLOW_NAV_ITEM,
     shellRoute,
     SHELL_NAV,
     SHELL_NAV_ADVANCED,
@@ -54,6 +55,18 @@ describe("shell navigation", () => {
         expect(isShellNavActive(DIAGNOSTICS, "/orgs/org_1/diagnostico", "org_1")).toBe(true);
         expect(isShellNavActive(DIAGNOSTICS, "/orgs/org_1/operacao", "org_1")).toBe(true);
         expect(isShellNavActive(DIAGNOSTICS, "/orgs/org_1/agents", "org_1")).toBe(false);
+    });
+
+    it("keeps the opt-in POP Flow item out of the static rail and active on its routes", () => {
+        expect(shellRoute("flows", "org_1")).toBe("/orgs/org_1/flows");
+        expect(SHELL_NAV.some((item) => item.id === "flows")).toBe(false);
+        expect(POP_FLOW_NAV_ITEM.id).toBe("flows");
+        expect(POP_FLOW_NAV_ITEM.route("org_1")).toBe("/orgs/org_1/flows");
+        expect(isShellNavActive(POP_FLOW_NAV_ITEM, "/orgs/org_1/flows", "org_1")).toBe(true);
+        expect(
+            isShellNavActive(POP_FLOW_NAV_ITEM, "/orgs/org_1/flows/draft_1", "org_1"),
+        ).toBe(true);
+        expect(isShellNavActive(POP_FLOW_NAV_ITEM, "/orgs/org_1/agents", "org_1")).toBe(false);
     });
 });
 

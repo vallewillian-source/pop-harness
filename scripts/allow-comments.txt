@@ -8,6 +8,7 @@
 *.py	shebang		first line of the script: the kernel needs the shebang to run it
 *	directive	noqa		flake8/ruff directive; removing it makes the linter reject the line
 *	directive	shellcheck disable=	shellcheck directive; removing it makes the linter reject the dynamic source
+console/src/extensions/popFlow.tsx	directive	@vite-ignore	Vite needs the directive to keep the runtime module URL out of the Console bundle graph
 scripts/clean-cache.sh	data	lines:2-30	the usage block is read by usage() with sed on line 43; it is data, not a comment
 console/gen-api.sh	data	lines:2-16	usage block read by the --help option itself with sed on line 28; it is data, not a comment
 tests/flows/examples/schedule_visit.star	data	lines:1-2	published flow-language example: the header comment is part of the sample text users read

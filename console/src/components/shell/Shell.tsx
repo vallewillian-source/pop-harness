@@ -28,6 +28,7 @@ import { useUiConfig } from "../../ui/UiConfigProvider";
 import { AffordanceProvider, AffordanceRegistry, PauseController } from "../../assistant";
 import { AssistantPanel, routeIdForPath, scopeForPath } from "../assistant/AssistantPanel";
 import { AssistantDockContext, type AssistantDock } from "./assistantDock";
+import { PopFlowProvider } from "../../extensions/popFlow";
 import "../../styles/app-shell.css";
 import "../../styles/app-topbar.css";
 
@@ -251,9 +252,10 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     };
 
     return (
-        <AffordanceProvider registry={assistantRegistry} pause={assistantPause}>
-            <AssistantDockContext.Provider value={assistantDock}>
-            <div className="poph-app">
+        <PopFlowProvider orgId={orgId}>
+            <AffordanceProvider registry={assistantRegistry} pause={assistantPause}>
+                <AssistantDockContext.Provider value={assistantDock}>
+                    <div className="poph-app">
                 <div className="poph-app__mobilebar">
                     <button
                         ref={menuButton}
@@ -343,6 +345,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                 }}
             />
         </AffordanceProvider>
+        </PopFlowProvider>
     );
 }
 

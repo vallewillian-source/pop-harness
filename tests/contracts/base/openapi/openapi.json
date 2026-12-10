@@ -3223,6 +3223,10 @@
             "description": "`[auth].pop_auth` of the server: the external identity offers the account screens.",
             "type": "boolean"
           },
+          "pop_flow": {
+            "description": "`[ui].pop_flow`: the Console mounts the opt-in POP Flow extension.",
+            "type": "boolean"
+          },
           "product_name": {
             "description": "Product name shown by the Console.",
             "type": "string"
@@ -3256,7 +3260,8 @@
           "theme",
           "links",
           "auth_mode",
-          "pop_auth"
+          "pop_auth",
+          "pop_flow"
         ],
         "type": "object"
       },

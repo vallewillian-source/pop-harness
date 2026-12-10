@@ -154,7 +154,8 @@ async fn route_answers_without_token_and_with_an_administrative_token() {
             "theme": {},
             "links": [],
             "auth_mode": "token",
-            "pop_auth": false
+            "pop_auth": false,
+            "pop_flow": false
         }),
         "defaults of an absent [ui]"
     );
@@ -191,6 +192,7 @@ async fn route_publishes_the_configured_values() {
                 label: "Docs".to_owned(),
                 url: "https://docs.example.com".to_owned(),
             }],
+            pop_flow: true,
         };
     })
     .await;
@@ -218,7 +220,8 @@ async fn route_publishes_the_configured_values() {
             "theme": { "accent": "#0af" },
             "links": [{ "label": "Docs", "url": "https://docs.example.com" }],
             "auth_mode": "token",
-            "pop_auth": false
+            "pop_auth": false,
+            "pop_flow": true
         })
     );
 }

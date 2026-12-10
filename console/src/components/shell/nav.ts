@@ -3,6 +3,7 @@ import {
     IconBarChart,
     IconBuilding,
     IconUsers,
+    IconWorkflow,
     type SofaIconProps,
 } from "@sofacoding/sofa-ui";
 import type { TranslationKey } from "../../i18n/catalog";
@@ -30,6 +31,7 @@ export type ShellNavId =
     | "company"
     | "help"
     | "diagnostics"
+    | "flows"
     | `department:${string}`;
 
 export type ShellNavCounter = "inbox" | "agents" | "knowledge" | "channels";
@@ -157,6 +159,8 @@ export function shellRoute(id: ShellRouteId, orgId: string): string {
             return `${base}/ajuda`;
         case "diagnostics":
             return `${base}/diagnostico`;
+        case "flows":
+            return `${base}/flows`;
     }
 }
 
@@ -266,6 +270,14 @@ export const SHELL_NAV_ADVANCED: readonly ShellNavItem[] = [
         requiresAdmin: true,
     },
 ];
+
+export const POP_FLOW_NAV_ITEM: ShellNavItem = {
+    id: "flows",
+    labelKey: "navigation.popFlow",
+    icon: IconWorkflow,
+    route: (orgId) => shellRoute("flows", orgId),
+    section: 1,
+};
 
 export function isShellNavActive(
     item: ShellNavItem,

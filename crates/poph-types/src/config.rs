@@ -211,6 +211,7 @@ pub struct UiConfig {
     pub theme: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<UiLinkConfig>,
+    pub pop_flow: bool,
 }
 
 impl Default for UiConfig {
@@ -224,6 +225,7 @@ impl Default for UiConfig {
             help: UiHelpConfig::default(),
             theme: BTreeMap::new(),
             links: Vec::new(),
+            pop_flow: false,
         }
     }
 }
@@ -2536,7 +2538,8 @@ mod tests {
             "links": [
                 { "label": "Docs", "url": "https://docs.example.com" },
                 { "label": "Plain text", "url": "" }
-            ]
+            ],
+            "pop_flow": true
         }
     }"##;
 
@@ -2552,6 +2555,7 @@ mod tests {
         assert_eq!(cfg.ui.help, UiHelpConfig::default());
         assert!(cfg.ui.theme.is_empty());
         assert!(cfg.ui.links.is_empty());
+        assert!(!cfg.ui.pop_flow);
         assert_eq!(cfg.validate(), Ok(()));
         let json = serde_json::to_string(&cfg).expect("serialize");
         assert!(!json.contains("\"ui\":"), "json: {json}");
@@ -2571,6 +2575,7 @@ mod tests {
         assert_eq!(cfg.ui.theme.get("accent"), Some(&"#0af".to_owned()));
         assert_eq!(cfg.ui.links.len(), 2);
         assert_eq!(cfg.ui.links[0].label, "Docs");
+        assert!(cfg.ui.pop_flow);
         assert_eq!(cfg.validate(), Ok(()));
         let json = serde_json::to_string(&cfg).expect("serialize");
         assert!(json.contains("\"ui\":"), "json: {json}");
@@ -2586,6 +2591,19 @@ mod tests {
         assert_eq!(cfg.ui.return_param, "return_to");
         assert_eq!(cfg.ui.token_param, "token");
         assert_eq!(cfg.ui.help, UiHelpConfig::default());
+        assert!(!cfg.ui.pop_flow);
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_pop_flow_is_off_by_default_and_reads_the_published_key() {
+        let cfg: HarnessConfig = serde_json::from_str(r#"{"ui": {"pop_flow": true}}"#).expect("ui");
+        assert!(cfg.ui.pop_flow);
+        assert_eq!(cfg.validate(), Ok(()));
+
+        let cfg: HarnessConfig =
+            serde_json::from_str(r#"{"ui": {"pop_flow": false}}"#).expect("ui");
+        assert!(!cfg.ui.pop_flow);
         assert_eq!(cfg.validate(), Ok(()));
     }
 

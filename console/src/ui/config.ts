@@ -23,6 +23,7 @@ export type UiConfig = {
     links: UiLinkConfig[];
     auth_mode: AuthMode;
     pop_auth: boolean;
+    pop_flow: boolean;
 };
 
 const UI_CONFIG_ENDPOINT = "/admin/v1/ui-config";
@@ -39,6 +40,7 @@ export const DEFAULT_UI_CONFIG: UiConfig = {
     links: [],
     auth_mode: "token",
     pop_auth: false,
+    pop_flow: false,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -97,6 +99,7 @@ export function parseUiConfig(value: unknown): UiConfig {
             links: [],
             auth_mode: DEFAULT_UI_CONFIG.auth_mode,
             pop_auth: DEFAULT_UI_CONFIG.pop_auth,
+            pop_flow: DEFAULT_UI_CONFIG.pop_flow,
         };
     }
     return {
@@ -110,6 +113,7 @@ export function parseUiConfig(value: unknown): UiConfig {
         links: readLinks(value["links"]),
         auth_mode: readAuthMode(value["auth_mode"]),
         pop_auth: readFlag(value["pop_auth"]),
+        pop_flow: readFlag(value["pop_flow"]),
     };
 }
 

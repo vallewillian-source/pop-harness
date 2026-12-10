@@ -25,6 +25,7 @@ import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
 import { useSession } from "../../session/Session";
 import { useUiConfig } from "../../ui/UiConfigProvider";
+import { usePopFlow } from "../../extensions/popFlow";
 import { GlobalSearch } from "./GlobalSearch";
 import { IconBotOutline, IconChevronsUpDown } from "./icons";
 import { SidebarAccount } from "./SidebarAccount";
@@ -34,6 +35,7 @@ import {
     allowedShellNav,
     departmentNavItems,
     isShellNavActive,
+    POP_FLOW_NAV_ITEM,
     SHELL_NAV,
     SHELL_NAV_ADVANCED,
     type ShellNavDepartment,
@@ -375,6 +377,7 @@ export function AppSidebarRail({
     const { pathname, search: locationSearch } = useLocation();
     const navigate = useNavigate();
     const ui = useUiConfig();
+    const popFlow = usePopFlow();
     const [rail, setRail] = useState<RailState>(initialRailState);
     const [focusSearch, setFocusSearch] = useState(false);
     const searchHost = useRef<HTMLDivElement>(null);
@@ -385,7 +388,9 @@ export function AppSidebarRail({
     const navigation = allowedShellNav(
         advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : SHELL_NAV,
         canAdmin,
-    ).filter((item) => !operatorView || item.section !== 3);
+    )
+        .filter((item) => !operatorView || item.section !== 3)
+        .concat(popFlow.available ? [POP_FLOW_NAV_ITEM] : []);
     const assistant = navigation.find((item) => item.toggle === "assistant");
     const assistantLabel =
         assistant?.label ??

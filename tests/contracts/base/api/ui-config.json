@@ -13,6 +13,7 @@
     "theme": {},
     "links": [],
     "auth_mode": "token",
-    "pop_auth": false
+    "pop_auth": false,
+    "pop_flow": false
   }
 }
