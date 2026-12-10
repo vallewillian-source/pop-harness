@@ -38,6 +38,7 @@ const NAV_KEYWORDS: Record<ShellNavId, string[]> = {
     company: ["company", "data", "access", "backup", "keys"],
     help: ["help", "glossary", "shortcuts"],
     diagnostics: ["diagnostics", "operation", "health", "plugins"],
+    flows: ["pop flow", "flows", "editor", "authoring"],
 };
 
 function agentFromPath(pathname: string): string | null {

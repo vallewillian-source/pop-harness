@@ -254,6 +254,11 @@ them when it loads. The effect of each key on the screen is in [`CONSOLE.md`](CO
   A token that is not set keeps the SofaUI default.
 - `links` adds external links to the Console. `label` cannot be empty and holds up to 80 characters; `url` is an
   absolute `http(s)` URL.
+- `pop_flow` (default `false`) turns on the opt-in POP Flow Console extension. With the flag off the Console
+  performs no POP Flow discovery request and renders neither the rail item nor the route. With it on, an
+  account-mode session discovers the module manifest, exchanges a Flow-scoped credential for the active
+  organization and checks the tenant capability before showing the module. The flag carries no token, no
+  remote URL and no module lookup at server boot.
 
 The strings are product text: they are rendered verbatim and are not part of the Console translation catalogue.
 
@@ -264,6 +269,7 @@ logo_url = "https://cdn.example.com/brand/logo.svg"
 login_url = "https://example.com/login"
 return_param = "return_to"
 token_param = "token"
+pop_flow = true
 
 [ui.help]
 text = "Talk to the Example support team"

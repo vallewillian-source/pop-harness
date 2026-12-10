@@ -1,6 +1,13 @@
 import { navigation as ptBR_navigation } from "../pt-BR/navigation";
 
 export const navigation: Record<keyof typeof ptBR_navigation, string> = {
+    popFlow: "POP Flow",
+    popFlowLoading: "Opening POP Flow…",
+    popFlowUnavailable: "POP Flow is not available for this organization.",
+    popFlowDenied: "You do not have access to POP Flow in this organization.",
+    popFlowDisabled: "POP Flow is not enabled in this installation.",
+    popFlowRetry: "Try again",
+    popFlowMountError: "POP Flow could not be opened. Try again later.",
     groupTenants: "TENANTS AND RESOURCES",
     groupRuntime: "RUNTIME AND ENGINE",
     groupSystem: "SYSTEM",

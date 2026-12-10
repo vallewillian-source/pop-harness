@@ -14,6 +14,7 @@ const CUSTOM: UiConfig = {
     links: [],
     auth_mode: "token",
     pop_auth: false,
+    pop_flow: false,
 };
 
 const LOADED: UiConfig = {

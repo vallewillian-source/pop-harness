@@ -12,17 +12,21 @@ import { registerServiceWorker } from "./api/push";
 import { I18nProvider, useLocale } from "./i18n";
 import { SessionProvider, useSession } from "./session/Session";
 import { ThemeProvider } from "./ui/theme";
-import { UiConfigProvider } from "./ui/UiConfigProvider";
+import { UiConfigProvider, useUiConfig, useUiConfigReady } from "./ui/UiConfigProvider";
 import { createExtensionRegistry, ExtensionProvider } from "./extensions/registry";
 import { registerDirectoryExtension } from "./extensions/directory";
+import { registerPopFlowExtension } from "./extensions/popFlow";
 
 function ConsoleExtensions({ children }: { children: ReactNode }) {
     const locale = useLocale();
     const { session } = useSession();
-    const registry = useMemo(
-        () => registerDirectoryExtension(createExtensionRegistry(), locale).build(),
-        [locale],
-    );
+    const config = useUiConfig();
+    const ready = useUiConfigReady();
+    const registry = useMemo(() => {
+        const builder = registerDirectoryExtension(createExtensionRegistry(), locale);
+        if (ready && config.pop_flow) registerPopFlowExtension(builder);
+        return builder.build();
+    }, [config.pop_flow, locale, ready]);
     return (
         <ExtensionProvider
             registry={registry}

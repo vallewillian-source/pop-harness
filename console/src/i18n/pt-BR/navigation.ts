@@ -1,4 +1,11 @@
 export const navigation = {
+    popFlow: "POP Flow",
+    popFlowLoading: "Abrindo o POP Flow…",
+    popFlowUnavailable: "O POP Flow não está disponível para esta organização.",
+    popFlowDenied: "Você não tem acesso ao POP Flow nesta organização.",
+    popFlowDisabled: "O POP Flow não está habilitado nesta instalação.",
+    popFlowRetry: "Tentar de novo",
+    popFlowMountError: "Não foi possível abrir o POP Flow. Tente de novo mais tarde.",
     groupTenants: "TENANTS E RECURSOS",
     groupRuntime: "RUNTIME E MOTOR",
     groupSystem: "SISTEMA",

@@ -3220,6 +3220,8 @@ export interface components {
             logo_url: string;
             /** @description `[auth].pop_auth` of the server: the external identity offers the account screens. */
             pop_auth: boolean;
+            /** @description `[ui].pop_flow`: the Console mounts the opt-in POP Flow extension. */
+            pop_flow: boolean;
             /** @description Product name shown by the Console. */
             product_name: string;
             /** @description Query parameter that carries the Console return address. */
