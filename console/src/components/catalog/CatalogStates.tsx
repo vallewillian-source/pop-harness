@@ -1,15 +1,17 @@
-import type { ReactNode } from "react";
 import {
     IconFolder,
     IconSearch,
     SofaBanner,
     SofaButton,
     SofaCard,
-    SofaEmptyState,
     SofaErrorState,
     SofaSkeleton,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import {
+    ListEmptyState,
+    type ListEmptyAction,
+} from "../inbox/ListEmptyState";
 import { IconSparkles } from "../shell/icons";
 
 export function CatalogSkeleton() {
@@ -76,20 +78,22 @@ export type CatalogEmptyProps = {
         | "filtered-categories"
         | "categories";
     search: string;
-    actions: ReactNode;
+    action?: ListEmptyAction;
+    secondaryAction?: ListEmptyAction;
 };
 
-export function CatalogEmpty({ kind, search, actions }: CatalogEmptyProps) {
+export function CatalogEmpty({ kind, search, action, secondaryAction }: CatalogEmptyProps) {
     const { translate: t } = useI18n();
 
-    const icon =
-        kind === "categories" || kind === "no-category" ? (
-            <IconFolder size={22} aria-hidden="true" />
-        ) : kind === "filtered-products" || kind === "filtered-categories" ? (
-            <IconSearch size={22} aria-hidden="true" />
-        ) : (
-            <IconSparkles size={22} aria-hidden="true" />
-        );
+    const filtered = kind === "filtered-products" || kind === "filtered-categories";
+    const folder = kind === "categories" || kind === "no-category";
+    const icon = folder ? (
+        <IconFolder size={filtered ? 20 : 28} strokeWidth={1.5} aria-hidden="true" />
+    ) : filtered ? (
+        <IconSearch size={20} strokeWidth={1.5} aria-hidden="true" />
+    ) : (
+        <IconSparkles size={28} strokeWidth={1.5} aria-hidden="true" />
+    );
 
     const title =
         kind === "no-category"
@@ -114,10 +118,14 @@ export function CatalogEmpty({ kind, search, actions }: CatalogEmptyProps) {
                   : t("catalog.emptyProductsBody");
 
     return (
-        <SofaCard className="poph-cat-state">
-            <SofaEmptyState icon={icon} title={title} description={description} />
-            <div className="poph-cat-state__actions">{actions}</div>
-        </SofaCard>
+        <ListEmptyState
+            tone={filtered ? "result" : "page"}
+            icon={icon}
+            title={title}
+            description={description}
+            action={action}
+            secondaryAction={secondaryAction}
+        />
     );
 }
 

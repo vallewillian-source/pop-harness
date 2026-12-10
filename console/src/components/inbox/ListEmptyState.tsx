@@ -37,6 +37,7 @@ export type ListEmptyStateProps = {
     description: string;
     action?: ListEmptyAction;
     secondaryAction?: ListEmptyAction;
+    actions?: ReactNode;
     note?: string;
     hintsTitle?: string;
     hintsLabel?: string;
@@ -166,6 +167,7 @@ export function ListEmptyState({
     description,
     action,
     secondaryAction,
+    actions,
     note,
     hintsTitle,
     hintsLabel,
@@ -178,7 +180,8 @@ export function ListEmptyState({
     const titleId = useId();
     const prominent = tone !== "result";
     const mini = tone !== "page";
-    const hasActions = action !== undefined || secondaryAction !== undefined;
+    const hasActions =
+        action !== undefined || secondaryAction !== undefined || actions !== undefined;
     const hasHints = hints !== undefined && hints.length > 0 && hintsLabel !== undefined;
     const hasOptions =
         optionsTitle !== undefined && options !== undefined && options.length > 0;
@@ -225,6 +228,7 @@ export function ListEmptyState({
                                 {secondaryAction.label}
                             </ActionButton>
                         )}
+                        {actions}
                     </div>
                 )}
                 {hasOptions && <ListEmptyOptions title={optionsTitle} options={options} />}

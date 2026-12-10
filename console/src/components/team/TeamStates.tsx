@@ -3,11 +3,11 @@ import {
     IconUsers,
     SofaButton,
     SofaCard,
-    SofaEmptyState,
     SofaErrorState,
     SofaSkeleton,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { ListEmptyState } from "../inbox/ListEmptyState";
 
 export function TeamSkeleton() {
     const { translate: t } = useI18n();
@@ -61,31 +61,25 @@ export function TeamError({
 export function TeamEmpty({ action }: { action: ReactNode }) {
     const { translate: t } = useI18n();
     return (
-        <SofaCard className="poph-team-state">
-            <SofaEmptyState
-                icon={<IconUsers size={22} aria-hidden="true" />}
-                title={t("team.emptyTitle")}
-                description={t("team.emptyBody")}
-            />
-            <div className="poph-team-state__actions">{action}</div>
-        </SofaCard>
+        <ListEmptyState
+            tone="page"
+            icon={<IconUsers size={28} strokeWidth={1.5} aria-hidden="true" />}
+            title={t("team.emptyTitle")}
+            description={t("team.emptyBody")}
+            actions={action}
+        />
     );
 }
 
 export function TeamFilteredEmpty({ onClear }: { onClear: () => void }) {
     const { translate: t } = useI18n();
     return (
-        <SofaCard className="poph-team-state">
-            <SofaEmptyState
-                icon={<IconUsers size={22} aria-hidden="true" />}
-                title={t("team.filteredTitle")}
-                description={t("team.filteredBody")}
-            />
-            <div className="poph-team-state__actions">
-                <SofaButton variant="primary" onClick={onClear}>
-                    {t("team.clearFilters")}
-                </SofaButton>
-            </div>
-        </SofaCard>
+        <ListEmptyState
+            tone="result"
+            icon={<IconUsers size={20} strokeWidth={1.5} aria-hidden="true" />}
+            title={t("team.filteredTitle")}
+            description={t("team.filteredBody")}
+            action={{ label: t("team.clearFilters"), onClick: onClear }}
+        />
     );
 }
