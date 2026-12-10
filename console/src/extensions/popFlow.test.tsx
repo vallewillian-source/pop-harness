@@ -16,6 +16,7 @@ import {
     type ExtensionRegistry,
 } from "./registry";
 import {
+    loadPopFlowCapabilities,
     loadPopFlowModule,
     parsePopFlowManifest,
     popFlowPath,
@@ -31,10 +32,21 @@ import {
 } from "./popFlow";
 
 const ORG = "org_1";
+const TENANT = "org_auth_1";
 const OTHER_ORG = "org_2";
+const OTHER_TENANT = "org_auth_2";
 const HUMAN_TOKEN = "human_token";
-const FLOW_TOKEN = "flow_token";
+const FLOW_TOKEN = flowToken(TENANT);
 const ENTRY = "/_pop-flow/assets/entry-abc.js";
+
+function flowToken(tenant: string): string {
+    const payload = window
+        .btoa(JSON.stringify({ org_id: tenant, sub: "usr_owner", sid: "ses_1" }))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+    return `eyJhbGciOiJFZERTQSIsImtpZCI6ImsxIn0.${payload}.c2ln`;
+}
 
 type TestSession = {
     token: string;
@@ -91,7 +103,7 @@ function manifest(abi = 1): Record<string, unknown> {
 }
 
 function capability(
-    orgId = ORG,
+    orgId = TENANT,
     status: "enabled" | "disabled" | "denied" | "unavailable" = "enabled",
     abi: number | null = 1,
 ): Record<string, unknown> {
@@ -111,7 +123,7 @@ function defaultServer(): FakeServer {
         .respond("GET", "/admin/v1/ui-config", json(CONFIG))
         .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
         .respond("POST", "/v1/auth/flow-access", json({ access_token: FLOW_TOKEN, expires_in: 60 }))
-        .respond("GET", `/v1/pop-flow/orgs/${ORG}/capabilities`, json(capability()));
+        .respond("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`, json(capability()));
 }
 
 function renderProvider(
@@ -160,8 +172,7 @@ function renderRail(_server: FakeServer, config: UiConfig = CONFIG) {
     );
 }
 
-function renderRoute(
-    _server: FakeServer,
+function routeTree(
     moduleLoader: (entry: string) => Promise<LoadedPopFlowModule>,
     path: string,
     dock: AssistantDock | null = null,
@@ -181,8 +192,17 @@ function renderRoute(
         </UiConfigProvider>
     );
     return dock === null
-        ? render(tree)
-        : render(<AssistantDockContext.Provider value={dock}>{tree}</AssistantDockContext.Provider>);
+        ? tree
+        : <AssistantDockContext.Provider value={dock}>{tree}</AssistantDockContext.Provider>;
+}
+
+function renderRoute(
+    _server: FakeServer,
+    moduleLoader: (entry: string) => Promise<LoadedPopFlowModule>,
+    path: string,
+    dock: AssistantDock | null = null,
+) {
+    return render(routeTree(moduleLoader, path, dock));
 }
 
 function fakeModule() {
@@ -269,7 +289,7 @@ describe("POP Flow discovery", () => {
         expect(exchange[0]?.headers["authorization"]).toBe(`Bearer ${HUMAN_TOKEN}`);
         expect(exchange[0]?.body).toBeUndefined();
 
-        const capabilityCall = server.callsFor("GET", `/v1/pop-flow/orgs/${ORG}/capabilities`);
+        const capabilityCall = server.callsFor("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`);
         expect(capabilityCall).toHaveLength(1);
         expect(capabilityCall[0]?.headers["authorization"]).toBe(`Bearer ${FLOW_TOKEN}`);
         expect(document.body.textContent).not.toContain(FLOW_TOKEN);
@@ -283,14 +303,14 @@ describe("POP Flow discovery", () => {
             .respond("POST", "/v1/auth/flow-access", json({ access_token: FLOW_TOKEN, expires_in: 60 }))
             .respond(
                 "GET",
-                `/v1/pop-flow/orgs/${ORG}/capabilities`,
-                json(capability(ORG, "disabled", null)),
+                `/v1/pop-flow/orgs/${TENANT}/capabilities`,
+                json(capability(TENANT, "disabled", null)),
             )
             .install();
         renderRail(server);
 
         await waitFor(() => {
-            expect(server.callsFor("GET", `/v1/pop-flow/orgs/${ORG}/capabilities`)).toHaveLength(1);
+            expect(server.callsFor("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`)).toHaveLength(1);
         });
         expect(screen.queryByRole("link", { name: "POP Flow" })).toBeNull();
     });
@@ -300,7 +320,7 @@ describe("POP Flow discovery", () => {
             .respond("GET", "/admin/v1/ui-config", json(CONFIG))
             .respond("GET", "/_pop-flow/manifest.json", json(manifest(2)))
             .respond("POST", "/v1/auth/flow-access", json({ access_token: FLOW_TOKEN, expires_in: 60 }))
-            .respond("GET", `/v1/pop-flow/orgs/${ORG}/capabilities`, json(capability()))
+            .respond("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`, json(capability()))
             .install();
         renderProvider(server);
 
@@ -338,8 +358,8 @@ describe("POP Flow discovery", () => {
             .respond("POST", "/v1/auth/flow-access", json({ access_token: FLOW_TOKEN, expires_in: 60 }))
             .respond(
                 "GET",
-                `/v1/pop-flow/orgs/${ORG}/capabilities`,
-                json(capability(ORG, "enabled", 2)),
+                `/v1/pop-flow/orgs/${TENANT}/capabilities`,
+                json(capability(TENANT, "enabled", 2)),
             )
             .install();
         renderProvider(server);
@@ -367,6 +387,97 @@ describe("POP Flow discovery", () => {
             expect(screen.getByTestId("status")).toHaveTextContent("unavailable:access_denied");
         });
         expect(server.callsFor("GET", "/v1/pop-flow/")).toHaveLength(0);
+    });
+
+    it("surfaces a tenant divergence declared by the exchange", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", json(CONFIG))
+            .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
+            .respond("POST", "/v1/auth/flow-access", json({
+                access_token: FLOW_TOKEN,
+                expires_in: 60,
+                org_id: OTHER_TENANT,
+            }))
+            .install();
+        renderProvider(server);
+
+        await waitFor(() => {
+            expect(screen.getByTestId("status")).toHaveTextContent(
+                "unavailable:TENANT_MISMATCH",
+            );
+        });
+        expect(server.callsFor("GET", "/v1/pop-flow/")).toHaveLength(0);
+    });
+
+    it("surfaces the typed tenant denial from the capability call", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", json(CONFIG))
+            .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
+            .respond("POST", "/v1/auth/flow-access", json({
+                access_token: FLOW_TOKEN,
+                expires_in: 60,
+            }))
+            .respond(
+                "GET",
+                `/v1/pop-flow/orgs/${TENANT}/capabilities`,
+                json(
+                    { org_id: TENANT, status: "denied", error: { code: "TENANT_MISMATCH" } },
+                    403,
+                ),
+            )
+            .install();
+        renderProvider(server);
+
+        await waitFor(() => {
+            expect(screen.getByTestId("status")).toHaveTextContent(
+                "unavailable:TENANT_MISMATCH",
+            );
+        });
+        expect(server.callsFor("GET", `/v1/pop-flow/orgs/${ORG}/capabilities`)).toHaveLength(0);
+    });
+
+    it("surfaces the typed tenant denial when the capability names another tenant", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", json(CONFIG))
+            .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
+            .respond("POST", "/v1/auth/flow-access", json({
+                access_token: FLOW_TOKEN,
+                expires_in: 60,
+            }))
+            .respond(
+                "GET",
+                `/v1/pop-flow/orgs/${TENANT}/capabilities`,
+                json(capability(OTHER_TENANT)),
+            )
+            .install();
+        renderProvider(server);
+
+        await waitFor(() => {
+            expect(screen.getByTestId("status")).toHaveTextContent(
+                "unavailable:TENANT_MISMATCH",
+            );
+        });
+    });
+
+    it("reports TENANT_MISMATCH when the capability call names the Harness organization", async () => {
+        new FakeServer()
+            .respond(
+                "GET",
+                `/v1/pop-flow/orgs/${ORG}/capabilities`,
+                json(
+                    { org_id: TENANT, status: "denied", error: { code: "TENANT_MISMATCH" } },
+                    403,
+                ),
+            )
+            .install();
+
+        const denied = await loadPopFlowCapabilities(ORG, FLOW_TOKEN);
+        expect(denied).toEqual({
+            status: "denied",
+            abi: null,
+            features: [],
+            code: "TENANT_MISMATCH",
+        });
     });
 });
 
@@ -401,7 +512,7 @@ describe("POP Flow lazy load and host ABI", () => {
         expect(module.element()).toBeInstanceOf(HTMLElement);
 
         const host = module.host();
-        expect(host?.orgId).toBe(ORG);
+        expect(host?.orgId).toBe(TENANT);
         expect(host?.locale).toBe("en-US");
         expect(host?.theme).toBe("dark");
         expect(host?.route).toEqual({
@@ -426,24 +537,53 @@ describe("POP Flow lazy load and host ABI", () => {
         expect(module.unmount).toHaveBeenCalledTimes(1);
     });
 
-    it("re-probes the capability and clears the previous organization token", async () => {
+    it("unmounts the module and refuses requests after logout", async () => {
+        const server = defaultServer().install();
+        const module = fakeModule();
+        const view = renderRoute(server, module.loader, `/orgs/${ORG}/flows/draft_1`);
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        const host = module.host();
+        const before = server["calls"].length;
+
+        state.session = null;
+        view.rerender(routeTree(module.loader, `/orgs/${ORG}/flows/draft_1`));
+
+        await waitFor(() => {
+            expect(module.unmount).toHaveBeenCalled();
+        });
+        expect(
+            screen.getByText("POP Flow is not enabled in this installation."),
+        ).toBeInTheDocument();
+        await expect(
+            host?.request({ method: "GET", path: `/orgs/${TENANT}/flows` }),
+        ).rejects.toMatchObject({ code: "disabled" });
+        expect(server["calls"]).toHaveLength(before);
+    });
+
+    it("re-probes the capability and clears the previous tenant credential", async () => {
         let exchanges = 0;
         const server = new FakeServer()
             .respond("GET", "/admin/v1/ui-config", json(CONFIG))
             .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
             .respond("POST", "/v1/auth/flow-access", () => {
                 exchanges += 1;
-                return json({ access_token: `flow_${exchanges}`, expires_in: 60 });
+                return json({
+                    access_token: flowToken(exchanges === 1 ? TENANT : OTHER_TENANT),
+                    expires_in: 60,
+                });
             })
             .respond(
                 "GET",
-                `/v1/pop-flow/orgs/${ORG}/capabilities`,
-                json(capability(ORG)),
+                `/v1/pop-flow/orgs/${TENANT}/capabilities`,
+                json(capability(TENANT)),
             )
             .respond(
                 "GET",
-                `/v1/pop-flow/orgs/${OTHER_ORG}/capabilities`,
-                json(capability(OTHER_ORG)),
+                `/v1/pop-flow/orgs/${OTHER_TENANT}/capabilities`,
+                json(capability(OTHER_TENANT)),
             )
             .install();
         const view = render(
@@ -473,10 +613,11 @@ describe("POP Flow lazy load and host ABI", () => {
             </UiConfigProvider>,
         );
         await waitFor(() => {
-            expect(server.callsFor("GET", `/v1/pop-flow/orgs/${OTHER_ORG}/capabilities`)).toHaveLength(1);
+            expect(server.callsFor("GET", `/v1/pop-flow/orgs/${OTHER_TENANT}/capabilities`)).toHaveLength(1);
         });
-        const other = server.callsFor("GET", `/v1/pop-flow/orgs/${OTHER_ORG}/capabilities`);
-        expect(other[0]?.headers["authorization"]).toBe("Bearer flow_2");
+        const other = server.callsFor("GET", `/v1/pop-flow/orgs/${OTHER_TENANT}/capabilities`);
+        expect(other[0]?.headers["authorization"]).toBe(`Bearer ${flowToken(OTHER_TENANT)}`);
+        expect(server.callsFor("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`)).toHaveLength(1);
     });
 });
 
@@ -509,16 +650,16 @@ describe("POP Flow request callback", () => {
 
     it("injects the scoped credential into the fixed request callback", async () => {
         const server = defaultServer()
-            .respond("GET", `/v1/pop-flow/orgs/${ORG}/flows`, json({ version: 1, flows: [] }))
+            .respond("GET", `/v1/pop-flow/orgs/${TENANT}/flows`, json({ version: 1, flows: [] }))
             .install();
         await ready(server);
 
         const response = await captured?.request({
             method: "GET",
-            path: `/orgs/${ORG}/flows`,
+            path: `/orgs/${TENANT}/flows`,
         });
         expect(response).toEqual({ status: 200, body: { version: 1, flows: [] } });
-        const sent = server.callsFor("GET", `/v1/pop-flow/orgs/${ORG}/flows`);
+        const sent = server.callsFor("GET", `/v1/pop-flow/orgs/${TENANT}/flows`);
         expect(sent[sent.length - 1]?.headers["authorization"]).toBe(`Bearer ${FLOW_TOKEN}`);
     });
 
@@ -531,7 +672,7 @@ describe("POP Flow request callback", () => {
             captured?.request({ method: "GET", path: "https://evil.example/flows" }),
         ).rejects.toMatchObject({ code: "path_denied" });
         await expect(
-            captured?.request({ method: "GET", path: `/orgs/${OTHER_ORG}/flows` }),
+            captured?.request({ method: "GET", path: `/orgs/${OTHER_TENANT}/flows` }),
         ).rejects.toMatchObject({ code: "tenant_denied" });
         await expect(
             captured?.request({
@@ -550,10 +691,10 @@ describe("POP Flow request callback", () => {
             .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
             .respond("POST", "/v1/auth/flow-access", () => {
                 exchanges += 1;
-                return json({ access_token: `flow_${exchanges}`, expires_in: 60 });
+                return json({ access_token: flowToken(TENANT), expires_in: 60 });
             })
-            .respond("GET", `/v1/pop-flow/orgs/${ORG}/capabilities`, json(capability()))
-            .respond("GET", `/v1/pop-flow/orgs/${ORG}/retry`, () => {
+            .respond("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`, json(capability()))
+            .respond("GET", `/v1/pop-flow/orgs/${TENANT}/retry`, () => {
                 attempts += 1;
                 return attempts === 1
                     ? { status: 401, body: { code: "unauthorized" }, headers: { "content-type": "application/json" } }
@@ -564,13 +705,68 @@ describe("POP Flow request callback", () => {
 
         const response = await captured?.request({
             method: "GET",
-            path: `/orgs/${ORG}/retry`,
+            path: `/orgs/${TENANT}/retry`,
         });
         expect(response?.status).toBe(200);
         expect(exchanges).toBe(2);
-        const sent = server.callsFor("GET", `/v1/pop-flow/orgs/${ORG}/retry`);
-        expect(sent[0]?.headers["authorization"]).toBe("Bearer flow_1");
-        expect(sent[1]?.headers["authorization"]).toBe("Bearer flow_2");
+        const sent = server.callsFor("GET", `/v1/pop-flow/orgs/${TENANT}/retry`);
+        expect(sent[0]?.headers["authorization"]).toBe(`Bearer ${FLOW_TOKEN}`);
+        expect(sent[1]?.headers["authorization"]).toBe(`Bearer ${FLOW_TOKEN}`);
+    });
+
+    it("refuses a renewed credential scoped to a different tenant", async () => {
+        let exchanges = 0;
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", json(CONFIG))
+            .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
+            .respond("POST", "/v1/auth/flow-access", () => {
+                exchanges += 1;
+                return json({
+                    access_token: flowToken(exchanges === 1 ? TENANT : OTHER_TENANT),
+                    expires_in: 60,
+                });
+            })
+            .respond("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`, json(capability()))
+            .respond("GET", `/v1/pop-flow/orgs/${TENANT}/retry`, {
+                status: 401,
+                body: { code: "unauthorized" },
+                headers: { "content-type": "application/json" },
+            })
+            .install();
+        await ready(server);
+
+        await expect(
+            captured?.request({ method: "GET", path: `/orgs/${TENANT}/retry` }),
+        ).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+        expect(exchanges).toBe(2);
+        expect(server.callsFor("GET", `/v1/pop-flow/orgs/${TENANT}/retry`)).toHaveLength(1);
+    });
+
+    it("renews the tenant credential when it is close to expiry", async () => {
+        let exchanges = 0;
+        let issuedAt = 0;
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", json(CONFIG))
+            .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
+            .respond("POST", "/v1/auth/flow-access", () => {
+                exchanges += 1;
+                issuedAt = Date.now();
+                return json({ access_token: flowToken(TENANT), expires_in: 60 });
+            })
+            .respond("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`, json(capability()))
+            .respond("GET", `/v1/pop-flow/orgs/${TENANT}/flows`, json({ version: 1, flows: [] }))
+            .install();
+        await ready(server);
+
+        const clock = vi.spyOn(Date, "now").mockReturnValue(issuedAt + 55_000);
+        const response = await captured?.request({
+            method: "GET",
+            path: `/orgs/${TENANT}/flows`,
+        });
+        clock.mockRestore();
+
+        expect(response?.status).toBe(200);
+        expect(exchanges).toBe(2);
     });
 });
 
@@ -702,6 +898,33 @@ describe("POP Flow routes", () => {
 });
 
 describe("POP Flow status fallback", () => {
+    it("shows the typed tenant denial instead of a silent not-enabled state", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", json(CONFIG))
+            .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
+            .respond("POST", "/v1/auth/flow-access", json({
+                access_token: FLOW_TOKEN,
+                expires_in: 60,
+            }))
+            .respond(
+                "GET",
+                `/v1/pop-flow/orgs/${TENANT}/capabilities`,
+                json(
+                    { org_id: TENANT, status: "denied", error: { code: "TENANT_MISMATCH" } },
+                    403,
+                ),
+            )
+            .install();
+        const module = fakeModule();
+        renderRoute(server, module.loader, `/orgs/${ORG}/flows`);
+
+        expect(
+            await screen.findByText("You do not have access to POP Flow in this organization."),
+        ).toBeInTheDocument();
+        expect(document.querySelector('[data-pop-flow-reason="TENANT_MISMATCH"]')).not.toBeNull();
+        expect(module.loader).not.toHaveBeenCalled();
+    });
+
     it("keeps a deep link inside the shell when the service is unavailable", async () => {
         const server = new FakeServer()
             .respond("GET", "/admin/v1/ui-config", json(CONFIG))
