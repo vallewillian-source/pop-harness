@@ -116,11 +116,12 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
   the route. With it on, an account-mode session for the active organization fetches
   `/_pop-flow/manifest.json` with a bounded timeout, validates the ABI and the immutable same-origin entry,
   exchanges the human session at `/v1/auth/flow-access` and asks
-  `/v1/pop-flow/orgs/{org_id}/capabilities` with the scoped credential. The rail item and the
-  `/orgs/:orgId/flows` route appear only for an enabled organization with a compatible manifest; the module bundle
-  itself is imported only when the route is rendered. The Flow credential stays in memory, is renewed when it
-  expires, is discarded on organization switch and logout, and reaches the module only through the host request
-  callback, which refuses other origins, other tenants and methods outside `GET`, `POST`, `PUT` and `PATCH`.
+  `/v1/pop-flow/orgs/{tenant}/capabilities` with the scoped credential and the POP Auth tenant from the exchange.
+  The rail item and the `/orgs/:orgId/flows` route appear only for an enabled organization with a compatible
+  manifest; the module bundle itself is imported only when the route is rendered. The Flow credential stays in
+  memory, is renewed when it expires, is discarded on organization switch and logout, and reaches the module only
+  through the host request callback, which refuses other origins, other tenants and methods outside `GET`, `POST`,
+  `PUT` and `PATCH`.
   Manifest, MIME, ABI, capability and mount failures render a contained state inside the Console shell; the assistant
   panel is closed while an editor panel claims the contextual slot and restored when it releases it.
 - **Product text.** `product_name`, `help.text` and the link labels are product text: they are rendered verbatim and
@@ -1677,23 +1678,28 @@ opt-in flag is `[ui].pop_flow` and reaches the Console through `GET /admin/v1/ui
 **Activation.** The flag off is the default and means no manifest request, no account exchange, no capability
 request and no rail item. The flag on still requires an account-mode human session and an organization in the
 session. The Console then fetches the uncached manifest, validates `abi: 1`, the build id and a same-origin entry
-below `/_pop-flow/assets/` ending in `.js`, exchanges the human session at `/v1/auth/flow-access` and asks the
-active tenant capability. The rail item and `/orgs/:orgId/flows` exist only when the manifest and the tenant
-capability are compatible. The module bundle is imported only when the route renders.
+below `/_pop-flow/assets/` ending in `.js`, exchanges the human session at `/v1/auth/flow-access` and reads the
+POP Auth tenant from the exchange answer or from the credential `org_id` claim. It asks the capability at
+`/v1/pop-flow/orgs/{tenant}/capabilities`; a response that names a different tenant is the typed `TENANT_MISMATCH`
+denial, never a silent disabled state. The rail item and `/orgs/:orgId/flows` exist only when the manifest and the
+tenant capability are compatible. The module bundle is imported only when the route renders.
 
 **Host ABI.** `mount(element, host)` returns `{ update(nextHost), unmount() }`. The host gives the module the
-active organization, locale, theme, route, capability, navigation, the shared assistant slot and one request
-callback. Navigation stays on `/orgs/:orgId/flows` and `/orgs/:orgId/flows/:draftId?panel=…&block=…`. The
-callback prefixes `/v1/pop-flow`, injects the Flow credential, refuses absolute URLs, other tenants and methods
-outside `GET`, `POST`, `PUT` and `PATCH`, and renews the credential once after `401`. The credential never enters
-the DOM or a configuration value.
+active POP Auth tenant as `orgId`, plus locale, theme, route, capability, navigation, the shared assistant slot and
+one request callback. Navigation stays on the Harness organization route `/orgs/:orgId/flows` and
+`/orgs/:orgId/flows/:draftId?panel=…&block=…`, while every module request uses the tenant. The callback prefixes
+`/v1/pop-flow`, injects the Flow credential, refuses absolute URLs, other tenants and methods outside `GET`, `POST`,
+`PUT` and `PATCH`, and renews the credential once after `401` only while the renewed credential keeps the same
+tenant. The credential never enters the DOM or a configuration value.
 
 **Containment.** Manifest failures, wrong MIME, incompatible ABI, denied capability, exchange denial and mount
 errors render a localized state inside the Console shell; a deep link does not redirect to the home screen. The
-module unmounts on organization switch and logout, the previous organization credential is discarded, and the
-contextual slot closes the assistant panel while the module holds it and restores it on release.
-`console/src/extensions/popFlow.test.tsx` covers the flag off, the exchange and capability gate, lazy loading,
-deep links, wrong MIME, incompatible ABI, request scoping and the assistant slot.
+unavailable state exposes the typed reason (`TENANT_MISMATCH`, `TENANT_DENIED`, `UPSTREAM_DENIED` and the existing
+codes) in `data-pop-flow-reason`. The module unmounts on organization switch and logout, the previous organization
+credential is discarded, and the contextual slot closes the assistant panel while the module holds it and restores
+it on release. `console/src/extensions/popFlow.test.tsx` covers the flag off, the exchange and tenant capability
+gate, the typed tenant denial, the tenant divergence, lazy loading, deep links, wrong MIME, incompatible ABI,
+organization switch, logout, request scoping, stale-tenant renewal and the assistant slot.
 
 `console/src/extensions/registry.test.tsx` covers the public-only registry left for a token-only session.
 

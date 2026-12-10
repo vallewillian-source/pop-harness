@@ -32,6 +32,14 @@ const FLOW_TIMEOUT_MS = 3000;
 const BUILD_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
 const ASSET_FILE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.js$/;
 const FLOW_METHODS = ["GET", "POST", "PUT", "PATCH"] as const;
+const DENIED_REASONS: readonly string[] = [
+    "denied",
+    "access_denied",
+    "TENANT_MISMATCH",
+    "TENANT_DENIED",
+    "UPSTREAM_DENIED",
+    "UNAUTHORIZED",
+];
 
 export type PopFlowMethod = (typeof FLOW_METHODS)[number];
 export type PopFlowPanel = "block" | "publish" | "test" | "history" | "problems";
@@ -58,6 +66,7 @@ export type PopFlowCapabilities = {
     readonly status: PopFlowCapabilityStatus;
     readonly abi: number | null;
     readonly features: readonly string[];
+    readonly code?: string | null;
 };
 
 export type PopFlowManifest = {
@@ -239,7 +248,32 @@ export async function loadPopFlowManifest(signal?: AbortSignal): Promise<PopFlow
 export type PopFlowAccess = {
     readonly accessToken: string;
     readonly expiresAt: number;
+    readonly tenant: string;
 };
+
+function credentialClaims(token: string): Record<string, unknown> | null {
+    const segments = token.split(".");
+    if (segments.length !== 3) return null;
+    const payload = segments[1] ?? "";
+    if (payload === "") return null;
+    const padded = payload.replace(/-/g, "+").replace(/_/g, "/");
+    try {
+        const decoded = atob(padded + "=".repeat((4 - (padded.length % 4)) % 4));
+        const parsed: unknown = JSON.parse(decoded);
+        return isRecord(parsed) ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+function nonEmptyString(value: unknown): string | null {
+    return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+
+function credentialTenant(token: string): string | null {
+    const claims = credentialClaims(token);
+    return claims === null ? null : nonEmptyString(claims["org_id"]);
+}
 
 export function parsePopFlowAccess(value: unknown): PopFlowAccess {
     if (!isRecord(value)) throw new PopFlowError("invalid_access");
@@ -251,7 +285,14 @@ export function parsePopFlowAccess(value: unknown): PopFlowAccess {
     if (typeof expiresIn !== "number" || !Number.isFinite(expiresIn) || expiresIn <= 0) {
         throw new PopFlowError("invalid_access");
     }
-    return { accessToken: token, expiresAt: Date.now() + expiresIn * 1000 };
+    const declared = nonEmptyString(value["org_id"]);
+    const signed = credentialTenant(token);
+    if (declared !== null && signed !== null && declared !== signed) {
+        throw new PopFlowError("TENANT_MISMATCH");
+    }
+    const tenant = declared ?? signed;
+    if (tenant === null) throw new PopFlowError("invalid_access");
+    return { accessToken: token, expiresAt: Date.now() + expiresIn * 1000, tenant };
 }
 
 export async function exchangePopFlowAccess(signal?: AbortSignal): Promise<PopFlowAccess> {
@@ -305,6 +346,22 @@ export function parsePopFlowCapabilities(value: unknown): PopFlowCapabilities {
     };
 }
 
+function capabilityErrorCode(value: unknown): string | null {
+    if (!isRecord(value)) return null;
+    const error = value["error"];
+    if (!isRecord(error)) return null;
+    return nonEmptyString(error["code"]);
+}
+
+async function readCapabilityErrorCode(response: Response): Promise<string | null> {
+    if (!isJson(response)) return null;
+    try {
+        return capabilityErrorCode(await readJson(response));
+    } catch {
+        return null;
+    }
+}
+
 export async function loadPopFlowCapabilities(
     orgId: string,
     accessToken: string,
@@ -324,10 +381,21 @@ export async function loadPopFlowCapabilities(
         },
     );
     if (response.status === 401 || response.status === 403) {
-        return { status: "denied", abi: null, features: [] };
+        const code = await readCapabilityErrorCode(response);
+        return code === null
+            ? { status: "denied", abi: null, features: [] }
+            : { status: "denied", abi: null, features: [], code };
     }
     if (!response.ok) return { status: "unavailable", abi: null, features: [] };
-    return parsePopFlowCapabilities(await readJson(response));
+    const body = await readJson(response);
+    const declared = isRecord(body) ? nonEmptyString(body["org_id"]) : null;
+    if (declared !== null && declared !== orgId) {
+        return { status: "denied", abi: null, features: [], code: "TENANT_MISMATCH" };
+    }
+    const capabilities = parsePopFlowCapabilities(body);
+    if (capabilities.status === "enabled") return capabilities;
+    const code = capabilityErrorCode(body);
+    return code === null ? capabilities : { ...capabilities, code };
 }
 
 async function defaultImportModule(entry: string): Promise<unknown> {
@@ -443,6 +511,7 @@ async function sendFlowRequest(
 type Discovery = {
     readonly status: PopFlowStatus;
     readonly orgId: string | null;
+    readonly tenant: string | null;
     readonly manifest: PopFlowManifest | null;
     readonly capabilities: PopFlowCapabilities | null;
     readonly entry: string | null;
@@ -452,6 +521,7 @@ type Discovery = {
 const DISABLED_DISCOVERY: Discovery = {
     status: "disabled",
     orgId: null,
+    tenant: null,
     manifest: null,
     capabilities: null,
     entry: null,
@@ -461,6 +531,7 @@ const DISABLED_DISCOVERY: Discovery = {
 export type PopFlowContextValue = {
     readonly status: PopFlowStatus;
     readonly available: boolean;
+    readonly tenant: string | null;
     readonly manifest: PopFlowManifest | null;
     readonly capabilities: PopFlowCapabilities | null;
     readonly entry: string | null;
@@ -473,6 +544,7 @@ export type PopFlowContextValue = {
 const EmptyContext: PopFlowContextValue = {
     status: "disabled",
     available: false,
+    tenant: null,
     manifest: null,
     capabilities: null,
     entry: null,
@@ -488,6 +560,7 @@ const PopFlowContext = createContext<PopFlowContextValue>(EmptyContext);
 
 type FlowCredential = {
     readonly orgId: string;
+    readonly tenant: string;
     readonly token: string;
     readonly expiresAt: number;
 };
@@ -513,6 +586,7 @@ export function PopFlowProvider({
     const [attempt, setAttempt] = useState(0);
     const credential = useRef<FlowCredential | null>(null);
     const inFlight = useRef<InFlight | null>(null);
+    const tenantRef = useRef<string | null>(null);
     const orgRef = useRef(orgId);
     orgRef.current = orgId;
 
@@ -526,13 +600,17 @@ export function PopFlowProvider({
         loginMode(config) === "account" &&
         member &&
         orgId !== "";
+    const enabledRef = useRef(enabled);
+    enabledRef.current = enabled;
 
     const exchange = useCallback(
         async (signal?: AbortSignal): Promise<FlowCredential> => {
+            const expected = tenantRef.current;
             const current = credential.current;
             if (
                 current !== null &&
                 current.orgId === orgId &&
+                (expected === null || current.tenant === expected) &&
                 Date.now() < current.expiresAt - 10_000
             ) {
                 return current;
@@ -542,6 +620,7 @@ export function PopFlowProvider({
             const promise = exchangePopFlowAccess(signal).then((access) => {
                 const next: FlowCredential = {
                     orgId,
+                    tenant: access.tenant,
                     token: access.accessToken,
                     expiresAt: access.expiresAt,
                 };
@@ -564,6 +643,7 @@ export function PopFlowProvider({
     useEffect(() => {
         credential.current = null;
         inFlight.current = null;
+        tenantRef.current = null;
         if (!enabled) {
             setDiscovery(DISABLED_DISCOVERY);
             return;
@@ -573,6 +653,7 @@ export function PopFlowProvider({
         setDiscovery({
             status: "probing",
             orgId,
+            tenant: null,
             manifest: null,
             capabilities: null,
             entry: null,
@@ -585,7 +666,7 @@ export function PopFlowProvider({
                 const access = await exchange(controller.signal);
                 if (!active) return;
                 const capabilities = await loadPopFlowCapabilities(
-                    orgId,
+                    access.tenant,
                     access.token,
                     controller.signal,
                 );
@@ -594,10 +675,11 @@ export function PopFlowProvider({
                     setDiscovery({
                         status: "unavailable",
                         orgId,
+                        tenant: access.tenant,
                         manifest: null,
                         capabilities,
                         entry: null,
-                        reason: capabilities.status,
+                        reason: capabilities.code ?? capabilities.status,
                     });
                     return;
                 }
@@ -605,6 +687,7 @@ export function PopFlowProvider({
                     setDiscovery({
                         status: "unavailable",
                         orgId,
+                        tenant: access.tenant,
                         manifest: null,
                         capabilities: null,
                         entry: null,
@@ -612,9 +695,11 @@ export function PopFlowProvider({
                     });
                     return;
                 }
+                tenantRef.current = access.tenant;
                 setDiscovery({
                     status: "ready",
                     orgId,
+                    tenant: access.tenant,
                     manifest,
                     capabilities,
                     entry: manifest.entry,
@@ -625,6 +710,7 @@ export function PopFlowProvider({
                 setDiscovery({
                     status: "unavailable",
                     orgId,
+                    tenant: null,
                     manifest: null,
                     capabilities: null,
                     entry: null,
@@ -637,19 +723,28 @@ export function PopFlowProvider({
             controller.abort();
             credential.current = null;
             inFlight.current = null;
+            tenantRef.current = null;
         };
     }, [attempt, enabled, exchange, orgId]);
 
     const request = useCallback<PopFlowRequestFn>(
         async (next) => {
-            if (orgRef.current !== orgId) throw new PopFlowError("stale_org");
+            if (!enabledRef.current) throw new PopFlowError("disabled");
+            const expected = tenantRef.current;
+            if (expected === null || orgRef.current !== orgId) {
+                throw new PopFlowError("stale_org");
+            }
             const current = await exchange(next.signal);
-            const first = await sendFlowRequest(orgId, current.token, next);
+            if (orgRef.current !== orgId) throw new PopFlowError("stale_org");
+            if (current.tenant !== expected) throw new PopFlowError("TENANT_MISMATCH");
+            const first = await sendFlowRequest(expected, current.token, next);
             if (orgRef.current !== orgId) throw new PopFlowError("stale_org");
             if (first.status !== 401) return first;
             credential.current = null;
             const renewed = await exchange(next.signal);
-            const retried = await sendFlowRequest(orgId, renewed.token, next);
+            if (orgRef.current !== orgId) throw new PopFlowError("stale_org");
+            if (renewed.tenant !== expected) throw new PopFlowError("TENANT_MISMATCH");
+            const retried = await sendFlowRequest(expected, renewed.token, next);
             if (orgRef.current !== orgId) throw new PopFlowError("stale_org");
             return retried;
         },
@@ -668,6 +763,7 @@ export function PopFlowProvider({
         () => ({
             status,
             available,
+            tenant: sameOrg ? discovery.tenant : null,
             manifest: sameOrg ? discovery.manifest : null,
             capabilities: sameOrg ? discovery.capabilities : null,
             entry: sameOrg ? discovery.entry : null,
@@ -682,6 +778,7 @@ export function PopFlowProvider({
             discovery.entry,
             discovery.manifest,
             discovery.reason,
+            discovery.tenant,
             moduleLoader,
             refresh,
             request,
@@ -760,14 +857,16 @@ function FlowFallback({
     title,
     message,
     retry,
+    reason,
 }: {
     title: string;
     message: string;
     retry?: () => void;
+    reason?: string | null;
 }) {
     const { translate } = useI18n();
     return (
-        <section className="poph-popflow">
+        <section className="poph-popflow" data-pop-flow-reason={reason ?? undefined}>
             <PageHeader title={title} />
             <div className="poph-popflow__state">
                 <p className="poph-popflow__message">{message}</p>
@@ -831,9 +930,10 @@ export function PopFlowScreen() {
         }),
         [],
     );
+    const hostOrg = popFlow.tenant ?? orgId;
     const host = useMemo<PopFlowHost>(
         () => ({
-            orgId,
+            orgId: hostOrg,
             locale,
             theme,
             route,
@@ -848,7 +948,17 @@ export function PopFlowScreen() {
             request: popFlow.request,
             botSlot,
         }),
-        [botSlot, locale, navigate, orgId, popFlow.capabilities, popFlow.request, route, theme],
+        [
+            botSlot,
+            hostOrg,
+            locale,
+            navigate,
+            orgId,
+            popFlow.capabilities,
+            popFlow.request,
+            route,
+            theme,
+        ],
     );
     const hostRef = useRef(host);
     hostRef.current = host;
@@ -903,7 +1013,7 @@ export function PopFlowScreen() {
         );
     }
     if (popFlow.status === "unavailable") {
-        const denied = popFlow.reason === "denied" || popFlow.reason === "access_denied";
+        const denied = popFlow.reason !== null && DENIED_REASONS.includes(popFlow.reason);
         return (
             <FlowFallback
                 title={translate("navigation.popFlow")}
@@ -911,6 +1021,7 @@ export function PopFlowScreen() {
                     denied ? "navigation.popFlowDenied" : "navigation.popFlowUnavailable",
                 )}
                 retry={popFlow.refresh}
+                reason={popFlow.reason}
             />
         );
     }
@@ -934,7 +1045,7 @@ export function PopFlowScreen() {
             <div
                 ref={mountElement}
                 className="poph-popflow__mount"
-                data-pop-flow-host={orgId}
+                data-pop-flow-host={hostOrg}
             />
         </section>
     );
