@@ -79,6 +79,7 @@ impl From<StoreError> for FlowError {
             StoreError::PublicationKeyReused { operation_id } => {
                 Self::PublicationKeyReused { operation_id }
             }
+            StoreError::FlowLimitPerOrg { current, cap } => Self::FlowLimit { current, cap },
             other => Self::Database(other),
         }
     }
@@ -389,13 +390,31 @@ impl<'a> FlowOperations<'a> {
         request: AuthoredRequest,
         actor: &Actor,
     ) -> Result<AuthoredPublication, FlowError> {
+        let request_digest = publication_identity(&request);
+        let stored = self.store.flow_publications().get(
+            org,
+            &actor.kind,
+            actor.id.as_deref(),
+            &request.operation_id,
+        )?;
+        if let Some(stored) = stored {
+            if stored.request_digest != request_digest {
+                return Err(FlowError::PublicationKeyReused {
+                    operation_id: request.operation_id,
+                });
+            }
+            return Ok(AuthoredPublication {
+                publication: stored,
+                replayed: true,
+            });
+        }
         if request.source.trim().is_empty() {
             return Err(FlowError::EmptyScript);
         }
         let source_sha256 = sha256_of_source(&request.source);
         if !request.digest.eq_ignore_ascii_case(&source_sha256) {
             return Err(FlowError::DigestMismatch {
-                expected: request.digest.clone(),
+                expected: request.digest,
                 found: source_sha256,
             });
         }
@@ -418,13 +437,6 @@ impl<'a> FlowOperations<'a> {
                 return Err(FlowError::SlugMismatch {
                     declared,
                     script: ir.flow.id.clone(),
-                });
-            }
-            let today = self.store.flows().count_rows(org)?;
-            if today >= self.max_flows_per_org {
-                return Err(FlowError::FlowLimit {
-                    current: today,
-                    cap: self.max_flows_per_org,
                 });
             }
             PublicationTarget::Create {
@@ -460,17 +472,9 @@ impl<'a> FlowOperations<'a> {
             tracing::error!(error = %error, "the publication warnings do not serialize");
             FlowError::Internal
         })?;
-        let request_digest = sha256_of_source(
-            &json!({
-                "create": request.create,
-                "flow_id": request.flow_id.map(|id| id.to_string()),
-                "slug": request.slug,
-                "source": request.source,
-            })
-            .to_string(),
-        );
         let outcome = self.store.flow_publications().publish(
             org,
+            self.max_flows_per_org,
             NewFlowPublication {
                 operation_id: request.operation_id,
                 request_digest,
@@ -575,6 +579,20 @@ impl<'a> FlowOperations<'a> {
             block,
         })
     }
+}
+
+fn publication_identity(request: &AuthoredRequest) -> String {
+    sha256_of_source(
+        &json!({
+            "create": request.create,
+            "flow_id": request.flow_id.map(|id| id.to_string()),
+            "slug": request.slug,
+            "source": request.source,
+            "expected": request.expected,
+            "digest": request.digest,
+        })
+        .to_string(),
+    )
 }
 
 pub fn audit(

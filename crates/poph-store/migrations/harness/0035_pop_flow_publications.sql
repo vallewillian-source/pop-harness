@@ -12,8 +12,7 @@ CREATE TABLE pop_flow_publications (
     request_digest  TEXT    NOT NULL,
     outcome         TEXT    NOT NULL CHECK (outcome IN ('created', 'updated')),
     receipt_json    TEXT    NOT NULL,
-    created_at      INTEGER NOT NULL,
-    FOREIGN KEY (org_id, flow_id) REFERENCES flows (org_id, id) ON DELETE CASCADE
+    created_at      INTEGER NOT NULL
 ) STRICT;
 
 CREATE UNIQUE INDEX ux_pop_flow_publications_key

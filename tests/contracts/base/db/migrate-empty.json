@@ -128,11 +128,19 @@
       {
         "nome": "0033_actor_profiles",
         "versao": 33
+      },
+      {
+        "nome": "0034_actor_offboarding",
+        "versao": 34
+      },
+      {
+        "nome": "0035_pop_flow_publications",
+        "versao": 35
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 33,
+    "version_after": 35,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

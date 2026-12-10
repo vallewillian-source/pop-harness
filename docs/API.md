@@ -1674,7 +1674,7 @@ stable operation key, through the authored family below. All three routes are un
 
 | Route | What it does |
 | --- | --- |
-| `POST …/flow-publications` | Publishes the reviewed source. Body: `operation_id` (stable UUID chosen by the author), `digest` (SHA-256 of `source`, 64 hexadecimal characters) and `source`, plus either `flow_id` (an update, with `If-Match` carrying the flow version) or `create: true` with the unique `slug` of the script. Returns `201` with the stored receipt; an exact replay with the same key and input returns `200` and the same receipt byte for byte |
+| `POST …/flow-publications` | Publishes the reviewed source. Body: `operation_id` (stable UUID chosen by the author, stored in its canonical hyphenated lowercase form), `digest` (SHA-256 of `source`, 64 hexadecimal characters) and `source`, plus either `flow_id` (an update, with `If-Match` carrying the flow version) or `create: true` with the unique `slug` of the script. `If-Match` is required only on updates. Returns `201` with the stored receipt; an exact replay with the same key and the same operation input returns `200` and the same receipt byte for byte |
 | `GET …/flow-publications/{operation_id}` | The stored receipt of that operation, scoped to the organization and to the actor that made it: another actor or another organization gets `404` |
 | `PATCH …/flow-publications/status/{flow_id}` | Requires `If-Match`. Body `{"status": "active"}` or `{"status": "inactive"}`: changes the activation status and nothing else |
 
@@ -1687,14 +1687,25 @@ Rules:
 - The receipt, the revision, the catalogue metadata (name and description from the reviewed script), the flow
   version and a single `flow_publish` audit row are committed in one transaction. Creation is explicit: without
   `flow_id` and without `create: true` the request answers `400`.
-- Replaying the same operation key with the same payload yields one revision and one audit event. Reusing the key
-  with a different payload answers `409 publication_key_reused`; a `digest` that does not match `source` answers
-  `409 digest_mismatch`. Both write nothing.
+- The receipt and the `flow_publish` row carry the Harness classification of the actor: `human` with `user:<sub>`
+  for an external identity and `admin_token` for an administrative token.
+- Replaying the same operation key with the same operation input yields one revision and one audit event. The
+  operation input is the create intent, the flow, the slug, the source, the digest and the `If-Match` version of an
+  update; a new version under the same key is a different operation. Reusing the key with a different input answers
+  `409 publication_key_reused`; a `digest` that does not match `source` answers `409 digest_mismatch`. Both write
+  nothing. The receipt is consulted before any condition that changes, so a replay after the flow reached
+  `max_flows_per_org` still returns the stored receipt.
+- The organization flow quota is arbitrated inside the publication transaction and only for new creations: two
+  concurrent creations cannot both take the last slot, and a publication that already has a receipt never counts
+  again.
+- The receipt belongs to the tenant and the actor and survives the deletion of the flow: a retry after
+  `DELETE …/flows/{flow_id}` returns the stored receipt and does not recreate the deleted flow.
 - An update whose script changes the flow `slug` answers `409 flow_slug_changed`; nothing is written.
 - Two genuine publications from the same version fence on the flow version: one wins and the other takes `412`,
   with no leftover revision.
 - An execution keeps the revision it started with: publishing a new revision does not move active Cases.
-- The status mutation writes the `flow_update` audit row and nothing else.
+- The status mutation commits the status, the flow version and the `flow_update` audit row in one transaction, and
+  answers the version and the status it wrote. A failed audit rolls the change back.
 
 Proofs: `crates/poph-server/tests/pop_flow_publication.rs` (creation, replay, key reuse, digest mismatch,
 concurrent fence, changed slug, active Case pinned to its revision, status-only mutation and actor/tenant scope).

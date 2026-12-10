@@ -7702,9 +7702,9 @@ export interface operations {
     flow_publications_publish: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /** @description Current version of the flow; required when `flow_id` is sent */
-                "If-Match": string;
+                "If-Match"?: string | null;
             };
             path: {
                 org_id: string;

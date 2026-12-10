@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -5,19 +6,99 @@ use std::time::{Duration, Instant, SystemTime};
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use jsonwebtoken::{Algorithm, EncodingKey, Header as JwtHeader, encode};
 use poph_flows::sha256_of_source;
 use poph_server::ServerState;
-use poph_store::{ExecutionStart, ExecutionState, NewRecord, Page, Store};
-use poph_types::config::GlobalTokenConfig;
+use poph_store::{ExecutionStart, ExecutionState, NewAuditEntry, NewRecord, Page, Status, Store};
+use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig, GlobalTokenConfig};
 use poph_types::{AgentId, EventActor, ExecutionStatus, FlowId, HarnessConfig, OrgId, RevisionId};
 use rand_core::OsRng;
 use reqwest::{Client, Method, StatusCode};
+use ring::signature::KeyPair as _;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 const TOKEN_GLOBAL: &str = "pophg_pf12-global";
+const ISSUER: &str = "https://auth.example.test";
+const AUDIENCE: &str = "pop-harness";
+const FLOW_AUDIENCE: &str = "pop-flow";
+const FLOW_SCOPE: &str = "popflow:editor";
+const SUBJECT: &str = "usr_0123456789abcdef";
+const SESSION: &str = "sid_01";
 
 const SLUG: &str = "schedule_visit";
+const OTHER_SLUG: &str = "other_visit";
+
+struct Signer {
+    key: EncodingKey,
+    kid: String,
+    public: String,
+}
+
+impl Signer {
+    fn new(kid: &str) -> Self {
+        let random = ring::rand::SystemRandom::new();
+        let document = ring::signature::Ed25519KeyPair::generate_pkcs8(&random).expect("keypair");
+        let pair =
+            ring::signature::Ed25519KeyPair::from_pkcs8(document.as_ref()).expect("ed25519 pair");
+        Self {
+            key: EncodingKey::from_ed_der(document.as_ref()),
+            kid: kid.to_owned(),
+            public: URL_SAFE_NO_PAD.encode(pair.public_key().as_ref()),
+        }
+    }
+
+    fn jwks_document(&self) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "kid": self.kid,
+                "x": self.public,
+            }]
+        }))
+        .expect("jwks document")
+    }
+
+    fn flow_token(&self, tenant: &str, subject: &str) -> String {
+        let issued_at = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs() as i64;
+        let claims = json!({
+            "iss": ISSUER,
+            "aud": [AUDIENCE, FLOW_AUDIENCE],
+            "sub": subject,
+            "roles": ["admin"],
+            "scope": [FLOW_SCOPE],
+            "amr": ["pwd"],
+            "jti": "jti_01",
+            "iat": issued_at,
+            "nbf": issued_at - 30,
+            "exp": issued_at + 300,
+            "org_id": tenant,
+            "sid": SESSION,
+        });
+        let mut header = JwtHeader::new(Algorithm::EdDSA);
+        header.kid = Some(self.kid.clone());
+        encode(&header, &claims, &self.key).expect("flow token")
+    }
+}
+
+fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
+    ExternalAuthConfig {
+        issuer: ISSUER.to_owned(),
+        audience: AUDIENCE.to_owned(),
+        jwks_file: Some(jwks_file),
+        platform_scopes: BTreeSet::from([FLOW_SCOPE.to_owned()]),
+        clock_skew_seconds: 0,
+        levels: BTreeMap::from([("admin".to_owned(), AuthLevel::Admin)]),
+        ..ExternalAuthConfig::default()
+    }
+}
 
 fn script(id: &str, name: &str, description: &str, instruction: &str) -> String {
     format!(
@@ -61,11 +142,16 @@ struct Scenario {
     client: Client,
     directory: PathBuf,
     store: Arc<Store>,
+    signer: Option<Signer>,
     shutdown: Option<oneshot::Sender<()>>,
 }
 
 impl Scenario {
     async fn fresh(label: &str) -> Self {
+        Self::fresh_with(label, |_| {}).await
+    }
+
+    async fn fresh_with(label: &str, adjustment: impl FnOnce(&mut HarnessConfig)) -> Self {
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
@@ -80,6 +166,64 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = directory.join("dados");
         config.server.port = 7486;
+        config.admin.global_tokens = vec![GlobalTokenConfig {
+            label: "test".to_owned(),
+            hash: hash_argon2(TOKEN_GLOBAL),
+        }];
+        adjustment(&mut config);
+        config.validate().expect("valid configuration");
+
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let state = ServerState::new(Arc::clone(&store), config).expect("server state");
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (shutdown, signal) = oneshot::channel();
+        tokio::spawn(async move {
+            let _ = poph_server::serve_at(listener, state, async {
+                let _ = signal.await;
+            })
+            .await;
+        });
+
+        let scenario = Self {
+            base: format!("http://{address}"),
+            client: Client::builder()
+                .timeout(Duration::from_secs(30))
+                .build()
+                .expect("HTTP client"),
+            directory,
+            store,
+            signer: None,
+            shutdown: Some(shutdown),
+        };
+        scenario.wait_until_ready().await;
+        scenario
+    }
+
+    async fn fresh_flow_credential(label: &str) -> Self {
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let directory = std::env::temp_dir().join(format!(
+            "poph-server-pf12-{label}-{}-{stamp}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(directory.join("dados")).expect("data folder");
+
+        let signer = Signer::new("key-1");
+        let jwks = directory.join("jwks.json");
+        fs::write(&jwks, signer.jwks_document()).expect("writes the jwks");
+
+        let mut config = HarnessConfig::default();
+        config.data.directory = directory.join("dados");
+        config.server.port = 7486;
+        config.auth.mode = AuthMode::TokenAndExternal;
+        config.auth.external = external_config(jwks);
         config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "test".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
@@ -109,6 +253,7 @@ impl Scenario {
                 .expect("HTTP client"),
             directory,
             store,
+            signer: Some(signer),
             shutdown: Some(shutdown),
         };
         scenario.wait_until_ready().await;
@@ -167,17 +312,32 @@ impl Scenario {
     }
 
     async fn create_org(&self, name: &str, slug: &str) -> String {
+        self.create_org_with_tenant(name, slug, None).await
+    }
+
+    async fn create_org_with_tenant(&self, name: &str, slug: &str, tenant: Option<&str>) -> String {
+        let mut body = json!({ "name": name, "slug": slug });
+        if let Some(tenant) = tenant {
+            body["external_tenant_id"] = json!(tenant);
+        }
         let (status, body) = self
             .ask(
                 Method::POST,
                 "/admin/v1/orgs",
                 TOKEN_GLOBAL,
-                Some(json!({ "name": name, "slug": slug })),
+                Some(body),
                 None,
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "create org: {body}");
         body["id"].as_str().expect("org id").to_owned()
+    }
+
+    fn flow_token(&self, subject: &str) -> String {
+        self.signer
+            .as_ref()
+            .expect("scenario with external credential")
+            .flow_token("tenant-a", subject)
     }
 
     async fn create_token(&self, org: &str, label: &str) -> String {
@@ -237,6 +397,30 @@ impl Scenario {
             token,
             Some(body),
             if_match,
+        )
+        .await
+    }
+
+    async fn submit_create(
+        &self,
+        org: &str,
+        token: &str,
+        operation: &str,
+        source: &str,
+        slug: &str,
+    ) -> (StatusCode, Value) {
+        self.ask(
+            Method::POST,
+            &format!("/admin/v1/orgs/{org}/flow-publications"),
+            token,
+            Some(json!({
+                "operation_id": operation,
+                "digest": sha256_of_source(source),
+                "source": source,
+                "create": true,
+                "slug": slug,
+            })),
+            None,
         )
         .await
     }
@@ -843,6 +1027,421 @@ async fn receipt_is_scoped_to_the_actor_and_the_org() {
         StatusCode::BAD_REQUEST,
         "an update needs the flow id and creation must be explicit"
     );
+}
+
+#[tokio::test]
+async fn replay_at_the_last_slot_returns_the_stored_receipt() {
+    let scenario = Scenario::fresh_with("limit", |config| config.flows.max_flows_per_org = 1).await;
+    let org = scenario.create_org("Org limit", "org-limit").await;
+    let token = scenario.create_token(&org, "author").await;
+    let source = script(
+        SLUG,
+        "Schedule visit",
+        "Books a technical visit.",
+        "Ask for the address.",
+    );
+    let operation = unique_operation();
+    let (status, receipt) = scenario
+        .submit(&org, &token, &operation, &source, true, None)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "create: {receipt}");
+
+    let (status, replayed) = scenario
+        .submit(&org, &token, &operation, &source, true, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "replay at the cap: {replayed}");
+    assert_eq!(replayed, receipt);
+
+    let other = script(
+        OTHER_SLUG,
+        "Second visit",
+        "Books a second technical visit.",
+        "Ask for the address.",
+    );
+    let (status, body) = scenario
+        .submit_create(&org, &token, &unique_operation(), &other, OTHER_SLUG)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "cap: {body}");
+    assert_eq!(code(&body), "max_flows_per_org");
+
+    let org_id: OrgId = org.parse().expect("valid org");
+    assert_eq!(scenario.store().flows().count_rows(org_id).unwrap(), 1);
+    assert_eq!(scenario.publish_audits(&org).len(), 1);
+    assert_eq!(
+        scenario
+            .revisions(&org, receipt["flow"]["id"].as_str().unwrap())
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn concurrent_creations_share_the_last_slot() {
+    let scenario = Scenario::fresh_with("slot", |config| config.flows.max_flows_per_org = 1).await;
+    let org = scenario.create_org("Org slot", "org-slot").await;
+    let token = scenario.create_token(&org, "author").await;
+    let left = script(
+        SLUG,
+        "Schedule visit",
+        "Books a technical visit.",
+        "Ask for the address.",
+    );
+    let right = script(
+        OTHER_SLUG,
+        "Second visit",
+        "Books a second technical visit.",
+        "Ask for the address.",
+    );
+    let left_operation = unique_operation();
+    let right_operation = unique_operation();
+    let (left_result, right_result) = tokio::join!(
+        scenario.submit_create(&org, &token, &left_operation, &left, SLUG),
+        scenario.submit_create(&org, &token, &right_operation, &right, OTHER_SLUG),
+    );
+    let statuses = [left_result.0, right_result.0];
+    assert!(
+        statuses.contains(&StatusCode::CREATED) && statuses.contains(&StatusCode::CONFLICT),
+        "one creation wins the last slot and the other is refused: {left_result:?} {right_result:?}"
+    );
+    let refused = if left_result.0 == StatusCode::CONFLICT {
+        &left_result.1
+    } else {
+        &right_result.1
+    };
+    assert_eq!(code(refused), "max_flows_per_org");
+
+    let org_id: OrgId = org.parse().expect("valid org");
+    assert_eq!(scenario.store().flows().count_rows(org_id).unwrap(), 1);
+    assert_eq!(scenario.publish_audits(&org).len(), 1);
+}
+
+#[tokio::test]
+async fn retry_after_flow_deletion_returns_the_receipt_without_recreating() {
+    let scenario = Scenario::fresh("deleted").await;
+    let org = scenario.create_org("Org deleted", "org-deleted").await;
+    let token = scenario.create_token(&org, "author").await;
+    let source = script(
+        SLUG,
+        "Schedule visit",
+        "Books a technical visit.",
+        "Ask for the address.",
+    );
+    let operation = unique_operation();
+    let (status, receipt) = scenario
+        .submit(&org, &token, &operation, &source, true, None)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "create: {receipt}");
+    let flow_id = receipt["flow"]["id"].as_str().expect("flow id").to_owned();
+
+    let (status, body) = scenario
+        .ask(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{org}/flows/{flow_id}"),
+            &token,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "delete: {body}");
+    assert_eq!(
+        scenario.flow(&org, &token, &flow_id).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let (status, replayed) = scenario
+        .submit(&org, &token, &operation, &source, true, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "retry: {replayed}");
+    assert_eq!(replayed, receipt);
+    assert_eq!(
+        scenario.flow(&org, &token, &flow_id).await.0,
+        StatusCode::NOT_FOUND,
+        "the retry must not recreate the deleted flow"
+    );
+    assert_eq!(
+        scenario.receipt(&org, &token, &operation).await.0,
+        StatusCode::OK
+    );
+    let org_id: OrgId = org.parse().expect("valid org");
+    assert_eq!(scenario.store().flows().count_rows(org_id).unwrap(), 0);
+    assert_eq!(scenario.publish_audits(&org).len(), 1);
+}
+
+#[tokio::test]
+async fn update_replay_requires_the_original_version() {
+    let scenario = Scenario::fresh("identity").await;
+    let org = scenario.create_org("Org identity", "org-identity").await;
+    let token = scenario.create_token(&org, "author").await;
+    let first = script(
+        SLUG,
+        "Schedule visit",
+        "Books a technical visit.",
+        "Ask for the address.",
+    );
+    let (status, created) = scenario
+        .submit(&org, &token, &unique_operation(), &first, true, None)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "create: {created}");
+    let flow_id = created["flow"]["id"].as_str().expect("flow id").to_owned();
+
+    let second = script(
+        SLUG,
+        "Schedule visit",
+        "Books a technical visit.",
+        "Ask for the address and the period.",
+    );
+    let operation = unique_operation();
+    let (status, updated) = scenario
+        .submit(
+            &org,
+            &token,
+            &operation,
+            &second,
+            false,
+            Some((&flow_id, 1)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "update: {updated}");
+    assert_eq!(updated["revision"]["number"], 2);
+
+    let (status, replayed) = scenario
+        .submit(
+            &org,
+            &token,
+            &operation,
+            &second,
+            false,
+            Some((&flow_id, 1)),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "replay with the original version: {replayed}"
+    );
+    assert_eq!(replayed, updated);
+
+    let (status, body) = scenario
+        .submit(
+            &org,
+            &token,
+            &operation,
+            &second,
+            false,
+            Some((&flow_id, 2)),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "replay with another version: {body}"
+    );
+    assert_eq!(code(&body), "publication_key_reused");
+    assert_eq!(scenario.revisions(&org, &flow_id).len(), 2);
+    assert_eq!(scenario.publish_audits(&org).len(), 2);
+}
+
+#[tokio::test]
+async fn equivalent_uuid_spellings_share_one_operation_key() {
+    let scenario = Scenario::fresh("uuid").await;
+    let org = scenario.create_org("Org uuid", "org-uuid").await;
+    let token = scenario.create_token(&org, "author").await;
+    let source = script(
+        SLUG,
+        "Schedule visit",
+        "Books a technical visit.",
+        "Ask for the address.",
+    );
+    let operation = uuid::Uuid::now_v7();
+    let canonical = operation.to_string();
+    let (status, receipt) = scenario
+        .submit(
+            &org,
+            &token,
+            &operation.braced().to_string(),
+            &source,
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "create: {receipt}");
+    assert_eq!(receipt["operation_id"], canonical);
+
+    let (status, fetched) = scenario
+        .receipt(&org, &token, &operation.simple().to_string())
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "receipt with a simple spelling: {fetched}"
+    );
+    assert_eq!(fetched, receipt);
+
+    let (status, replayed) = scenario
+        .submit(
+            &org,
+            &token,
+            &operation.urn().to_string(),
+            &source,
+            true,
+            None,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "replay with a URN spelling: {replayed}"
+    );
+    assert_eq!(replayed, receipt);
+    assert_eq!(
+        scenario
+            .revisions(&org, receipt["flow"]["id"].as_str().unwrap())
+            .len(),
+        1
+    );
+    assert_eq!(scenario.publish_audits(&org).len(), 1);
+}
+
+#[tokio::test]
+async fn flow_credential_publication_is_attributed_to_the_human_actor() {
+    let scenario = Scenario::fresh_flow_credential("human").await;
+    let org = scenario
+        .create_org_with_tenant("Org human", "org-human", Some("tenant-a"))
+        .await;
+    let token = scenario.flow_token(SUBJECT);
+    let source = script(
+        SLUG,
+        "Schedule visit",
+        "Books a technical visit.",
+        "Ask for the address.",
+    );
+    let operation = unique_operation();
+    let (status, receipt) = scenario
+        .submit(&org, &token, &operation, &source, true, None)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "create: {receipt}");
+    let actor_id = format!("user:{SUBJECT}");
+    assert_eq!(receipt["actor"]["kind"], "human");
+    assert_eq!(receipt["actor"]["id"], actor_id);
+    assert_eq!(receipt["revision"]["published_by"], "human");
+
+    let (status, fetched) = scenario.receipt(&org, &token, &operation).await;
+    assert_eq!(status, StatusCode::OK, "receipt: {fetched}");
+    assert_eq!(fetched, receipt);
+
+    let published = scenario.publish_audits(&org);
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0].actor_kind, "human");
+    assert_eq!(published[0].actor_id.as_deref(), Some(actor_id.as_str()));
+    assert_eq!(
+        scenario
+            .receipt(&org, &scenario.flow_token("usr_other"), &operation)
+            .await
+            .0,
+        StatusCode::NOT_FOUND,
+        "another human does not read this operation"
+    );
+}
+
+#[tokio::test]
+async fn status_update_returns_the_committed_version_and_audits_once() {
+    let scenario = Scenario::fresh("status-atomic").await;
+    let org = scenario
+        .create_org("Org status atomic", "org-status-atomic")
+        .await;
+    let token = scenario.create_token(&org, "author").await;
+    let source = script(
+        SLUG,
+        "Schedule visit",
+        "Books a technical visit.",
+        "Ask for the address.",
+    );
+    let (status, receipt) = scenario
+        .submit(&org, &token, &unique_operation(), &source, true, None)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "create: {receipt}");
+    let flow_id = receipt["flow"]["id"].as_str().expect("flow id").to_owned();
+    let org_id: OrgId = org.parse().expect("valid org");
+    let flow: FlowId = flow_id.parse().expect("valid flow");
+
+    let (status, body) = scenario
+        .status(&org, &token, &flow_id, "inactive", Some(1))
+        .await;
+    assert_eq!(status, StatusCode::OK, "status: {body}");
+    assert_eq!(body["version"], 2);
+    assert_eq!(body["status"], "inactive");
+    let stored = scenario
+        .store()
+        .flows()
+        .get(org_id, flow)
+        .expect("reads the flow");
+    assert_eq!(stored.version, 2);
+    assert_eq!(stored.status, Status::Inactive);
+    assert_eq!(flow_update_audits(&scenario, &org, &flow_id), 1);
+
+    let left = scenario.status(&org, &token, &flow_id, "active", Some(2));
+    let right = scenario.status(&org, &token, &flow_id, "inactive", Some(2));
+    let (left_result, right_result) = tokio::join!(left, right);
+    let statuses = [left_result.0, right_result.0];
+    assert!(
+        statuses.contains(&StatusCode::OK) && statuses.contains(&StatusCode::PRECONDITION_FAILED),
+        "one status update wins and the other is fenced: {left_result:?} {right_result:?}"
+    );
+    let winner = if left_result.0 == StatusCode::OK {
+        &left_result.1
+    } else {
+        &right_result.1
+    };
+    let stored = scenario
+        .store()
+        .flows()
+        .get(org_id, flow)
+        .expect("reads the flow");
+    assert_eq!(winner["version"].as_u64(), Some(stored.version));
+    assert_eq!(winner["status"].as_str(), Some(stored.status.as_text()));
+    assert_eq!(flow_update_audits(&scenario, &org, &flow_id), 2);
+
+    let before = scenario
+        .store()
+        .flows()
+        .get(org_id, flow)
+        .expect("reads the flow");
+    let refused = scenario.store().flows().update_status_audited(
+        org_id,
+        flow,
+        before.version,
+        Status::Inactive,
+        NewAuditEntry {
+            actor_kind: "unknown_actor".to_owned(),
+            actor_id: Some("test".to_owned()),
+            action: "flow_update".to_owned(),
+            entity: "flow".to_owned(),
+            entity_id: Some(flow_id.clone()),
+            detail_json: "{}".to_owned(),
+        },
+    );
+    assert!(
+        refused.is_err(),
+        "an audit that cannot be written rolls back the status"
+    );
+    let after = scenario
+        .store()
+        .flows()
+        .get(org_id, flow)
+        .expect("reads the flow");
+    assert_eq!(after.version, before.version);
+    assert_eq!(after.status, before.status);
+    assert_eq!(flow_update_audits(&scenario, &org, &flow_id), 2);
+}
+
+fn flow_update_audits(scenario: &Scenario, org: &str, flow_id: &str) -> usize {
+    scenario
+        .audits(org)
+        .iter()
+        .filter(|entry| {
+            entry.action == "flow_update" && entry.entity_id.as_deref() == Some(flow_id)
+        })
+        .count()
 }
 
 #[cfg(test)]

@@ -30,6 +30,7 @@ impl FlowPublications<'_> {
     pub fn publish(
         &self,
         org: OrgId,
+        max_flows_per_org: u64,
         new: NewFlowPublication,
     ) -> TransitionOutcome<PublicationOutcome> {
         if new.source.trim().is_empty() {
@@ -48,8 +49,9 @@ impl FlowPublications<'_> {
         let now = self.0.now();
         let text_org = org.to_string();
         let key = actor_key(&new.actor_kind, new.actor_id.as_deref());
-        self.0
-            .write(move |conn| write_publication(conn, &text_org, &key, new, now))
+        self.0.write(move |conn| {
+            write_publication(conn, &text_org, &key, max_flows_per_org, new, now)
+        })
     }
 
     pub fn get(
@@ -71,6 +73,7 @@ fn write_publication(
     conn: &Connection,
     org: &str,
     key: &str,
+    max_flows_per_org: u64,
     new: NewFlowPublication,
     now: i64,
 ) -> TransitionOutcome<PublicationOutcome> {
@@ -102,6 +105,20 @@ fn write_publication(
     let (flow_id, outcome) = match target {
         PublicationTarget::Create { slug } => {
             validate_slug(&slug)?;
+            let today: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM flows WHERE org_id = ?1",
+                    params![org],
+                    |row| row.get(0),
+                )
+                .map_err(StoreError::from)?;
+            let current = today.max(0) as u64;
+            if current >= max_flows_per_org {
+                return Err(StoreError::FlowLimitPerOrg {
+                    current,
+                    cap: max_flows_per_org,
+                });
+            }
             let id = FlowId::generate();
             conn.execute(
                 "INSERT INTO flows

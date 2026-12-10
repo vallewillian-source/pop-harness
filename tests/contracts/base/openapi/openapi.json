@@ -10783,9 +10783,12 @@
             "description": "Current version of the flow; required when `flow_id` is sent",
             "in": "header",
             "name": "If-Match",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         ],

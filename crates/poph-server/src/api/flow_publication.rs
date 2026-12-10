@@ -3,7 +3,7 @@ use axum::{
     extract::{Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
 };
-use poph_store::{FlowChange, Status};
+use poph_store::{NewAuditEntry, Status};
 use poph_types::{FlowId, OrgId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -59,14 +59,20 @@ pub struct StatusData {
 }
 
 fn operation_key(text: &str) -> Result<String, ApiError> {
-    let clean = text.trim();
-    uuid::Uuid::parse_str(clean).map_err(|error| {
+    let parsed = uuid::Uuid::parse_str(text.trim()).map_err(|error| {
         ApiError::validation(
             "operation_id",
             format!("use a stable UUID for the operation key: {error}"),
         )
     })?;
-    Ok(clean.to_owned())
+    Ok(parsed.to_string())
+}
+
+fn actor(identity: &Identity) -> Actor {
+    Actor {
+        kind: super::audit::actor_kind(identity).to_owned(),
+        id: Some(identity.actor_id()),
+    }
 }
 
 fn reviewed_digest(text: &str) -> Result<String, ApiError> {
@@ -102,7 +108,7 @@ fn receipt_body(published: &poph_store::FlowPublication) -> Result<Value, ApiErr
     security(("bearer" = [])),
     params(
         ("org_id" = String, Path),
-        ("If-Match" = String, Header, description = "Current version of the flow; required when `flow_id` is sent"),
+        ("If-Match" = Option<String>, Header, description = "Current version of the flow; required when `flow_id` is sent"),
     ),
     request_body = Submission,
     responses(
@@ -168,8 +174,7 @@ pub async fn publish(
         expected,
     };
     let operations = FlowOperations::new(&state.store, &state.flow_cache, &state.config);
-    let published =
-        operations.publish_authored(org, request, &Actor::token(identity.actor_id()))?;
+    let published = operations.publish_authored(org, request, &actor(&identity))?;
     let receipt = receipt_body(&published.publication)?;
     let status = if published.replayed {
         StatusCode::OK
@@ -205,7 +210,7 @@ pub async fn receipt(
     let org = parse_path_id::<OrgId>(&path.org_id)?;
     identity.require_org(org)?;
     let operation = operation_key(&path.operation_id)?;
-    let actor = Actor::token(identity.actor_id());
+    let actor = actor(&identity);
     let stored =
         state
             .store
@@ -262,22 +267,19 @@ pub async fn status(
             ));
         }
     };
-    let flow = state.store.flows().update(
+    let flow = state.store.flows().update_status_audited(
         org,
         flow_id,
         version,
-        FlowChange {
-            status: Some(status),
-            ..FlowChange::default()
+        status,
+        NewAuditEntry {
+            actor_kind: actor(&identity).kind,
+            actor_id: Some(identity.actor_id()),
+            action: "flow_update".to_owned(),
+            entity: "flow".to_owned(),
+            entity_id: Some(flow_id.to_string()),
+            detail_json: json!({ "status": status.as_text() }).to_string(),
         },
-    )?;
-    super::audit::register(
-        &state,
-        &identity,
-        Some(org),
-        "flow_update",
-        "flow",
-        flow_id.to_string(),
     )?;
     Ok(Json(json!({
         "flow_id": flow_id.to_string(),
