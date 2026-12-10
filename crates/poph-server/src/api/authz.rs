@@ -7,11 +7,11 @@ use poph_types::OrgId;
 use poph_types::config::AuthLevel;
 
 use crate::auth::Identity;
+use crate::auth_external::FLOW_SCOPE;
 use crate::error::ApiError;
 use crate::state::ServerState;
 
 pub const CALENDAR_CONTEXT_SCOPE: &str = "poph:calendar-context";
-pub const FLOW_SCOPE: &str = "popflow:editor";
 
 pub(crate) async fn middleware(
     State(state): State<ServerState>,
@@ -98,7 +98,7 @@ fn flow_admin(state: &ServerState, identity: &Identity) -> bool {
 fn flow_route<'a>(method: &str, path: &'a str) -> Option<FlowTarget<'a>> {
     let segments = flow_segments(path)?;
     match segments.as_slice() {
-        ["admin", "v1", "orgs"] if is_read_method(method) => Some(FlowTarget { org: None }),
+        ["admin", "v1", "orgs"] if is_get_method(method) => Some(FlowTarget { org: None }),
         ["admin", "v1", "orgs", org, tail @ ..] if flow_tail_allowed(method, tail) => {
             Some(FlowTarget { org: Some(org) })
         }
@@ -123,31 +123,31 @@ fn flow_segments(path: &str) -> Option<Vec<&str>> {
 }
 
 fn flow_tail_allowed(method: &str, tail: &[&str]) -> bool {
-    let read = is_read_method(method);
+    let get = is_get_method(method);
     match tail {
-        ["flows"] => read,
+        ["flows"] => get,
         ["flows", "format"] => method == "POST",
-        ["flows", flow] if !flow.is_empty() => read,
-        ["flows", flow, "revisions"] if !flow.is_empty() => read,
-        ["flows", flow, "revisions", number] if !flow.is_empty() && !number.is_empty() => read,
-        ["flows", flow, "diff"] if !flow.is_empty() => read,
-        ["flows", flow, "runs"] if !flow.is_empty() => read,
-        ["flows", flow, "runs", run] if !flow.is_empty() && !run.is_empty() => read,
-        ["agents"] => read,
-        ["departments"] => read,
-        ["agents", agent, "flows"] if !agent.is_empty() => read || method == "PUT",
+        ["flows", flow] if !flow.is_empty() => get,
+        ["flows", flow, "revisions"] if !flow.is_empty() => get,
+        ["flows", flow, "revisions", number] if !flow.is_empty() && !number.is_empty() => get,
+        ["flows", flow, "diff"] if !flow.is_empty() => get,
+        ["flows", flow, "runs"] if !flow.is_empty() => get,
+        ["flows", flow, "runs", run] if !flow.is_empty() && !run.is_empty() => get,
+        ["agents"] => get,
+        ["departments"] => get,
+        ["agents", agent, "flows"] if !agent.is_empty() => get || method == "PUT",
         ["flows", "authoring", "project"] => method == "POST",
         ["flows", "authoring", "lower"] => method == "POST",
         ["flows", "authoring", "simulate"] => method == "POST",
         ["flow-publications"] => method == "POST",
-        ["flow-publications", operation] if !operation.is_empty() => read,
+        ["flow-publications", operation] if !operation.is_empty() => get,
         ["flow-publications", "status", flow] if !flow.is_empty() => method == "PATCH",
         _ => false,
     }
 }
 
-fn is_read_method(method: &str) -> bool {
-    matches!(method, "GET" | "HEAD")
+fn is_get_method(method: &str) -> bool {
+    method == "GET"
 }
 
 pub(crate) fn level_of(state: &ServerState, identity: &Identity) -> Option<AuthLevel> {
@@ -482,7 +482,6 @@ mod tests {
     fn flow_matrix_admits_only_the_contracted_routes() {
         for (method, tail) in [
             ("GET", "/flows"),
-            ("HEAD", "/flows"),
             ("GET", "/flows/019c2f4e-0000-7000-8000-000000000001"),
             (
                 "GET",
@@ -535,6 +534,8 @@ mod tests {
         for (method, path) in [
             ("POST", "/admin/v1/orgs".to_owned()),
             ("POST", "/admin/v1/cluster/reload".to_owned()),
+            ("HEAD", "/admin/v1/orgs".to_owned()),
+            ("HEAD", flow_path("/flows")),
             ("DELETE", flow_path("")),
             ("GET", flow_path("/cases")),
             ("GET", flow_path("/cases/case-1")),

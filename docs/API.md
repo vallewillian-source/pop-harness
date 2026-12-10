@@ -1988,12 +1988,16 @@ Both answer `401` without a valid token and `403` without the scope or without a
 
 ## Flow scope for the POP Flow editor (PF-06)
 
-`popflow:editor` is the delegated scope the POP Flow editor carries on its external token, for the
-`pop-harness` audience. The token is accepted like any other external identity, but while it carries the scope it
+`popflow:editor` is the delegated scope the POP Flow editor carries on the external credential minted by the
+pop-auth human session. The verifier accepts it as a Flow credential only when the signed claims match that
+profile exactly: the two audiences `pop-flow` and `pop-harness` and no other, `popflow:editor` as the only scope,
+a human subject (`usr_…`), a non-empty `sid`, an `org_id` that resolves to an organization, and an `exp` still in
+the future **without the clock-skew tolerance**. A credential missing any of those answers `401` before any route is
+reached; other external tokens keep the usual audience and skew policy. While the scope is present the credential
 reaches only the exact method/path matrix below, inside the organization its `org_id` claim resolves to. It also
 needs the admin level from `[auth.external.levels]`: a role mapped below `admin` answers `403`, and the
-`platform` scope flag never widens the matrix. The platform identity in the token is not used to authorize the
-flow routes.
+configured `platform` scopes never widen the matrix. The platform identity in the token is not used to authorize
+the flow routes.
 
 The matrix is relative to `/admin/v1/orgs/{org_id}`. `GET /admin/v1/orgs` is the only unqualified route and
 returns the organization mapped to the tenant of the claim.
@@ -2018,8 +2022,12 @@ returns the organization mapped to the tenant of the claim.
 | `GET` | `/flow-publications/{operation_id}` | Publication receipt |
 | `PATCH` | `/flow-publications/status/{flow_id}` | Activation status |
 
-A `HEAD` is accepted where `GET` is. Every other method, every other path, another organization in the path and
-every platform or Case mutation route answers `403`. The path is matched in its exact normalized shape: a
-trailing or doubled separator, a `.` or `..` segment, a percent-encoded segment or a backslash is refused rather
-than rewritten into the matrix. Existing administrative tokens and external tokens without `popflow:editor` keep
-their current levels. The audit row of an allowed write keeps the human actor `user:<sub>` of the claim.
+Only the methods listed are admitted: `HEAD` is refused even where `GET` is listed. On a mounted authenticated
+Harness route, every other method or path, another organization in the path and every platform or Case mutation
+route answers `403`. A path that matches no route answers `404` like any unknown path, and the public routes
+outside the admin API (`/healthz`, `/openapi.json`, `/admin/v1/openapi.json`, `/admin/v1/ui-config` and the
+embedded Console) are not part of this credential's authorization and answer as they do for any caller. The path
+is matched in its exact normalized shape: a trailing or doubled separator, a `.` or `..` segment, a
+percent-encoded segment or a backslash is refused rather than rewritten into the matrix. Existing administrative
+tokens and external tokens without `popflow:editor` keep their current levels. The audit row of an allowed write
+keeps the human actor `user:<sub>` of the claim.

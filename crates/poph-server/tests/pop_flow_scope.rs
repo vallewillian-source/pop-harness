@@ -22,6 +22,7 @@ use tokio::sync::oneshot;
 const ISSUER: &str = "https://auth.example.test";
 const AUDIENCE: &str = "pop-harness";
 const FLOW_SCOPE: &str = "popflow:editor";
+const FLOW_AUDIENCE: &str = "pop-flow";
 const PLATFORM_SCOPE: &str = "poph:platform";
 const SUBJECT: &str = "usr_0123456789abcdef";
 const SESSION: &str = "sid_01";
@@ -104,25 +105,49 @@ impl Signer {
     }
 
     fn token(&self, tenant: Option<&str>, roles: &[&str], scope: &[&str]) -> String {
+        self.token_with(
+            tenant,
+            roles,
+            scope,
+            &[AUDIENCE],
+            SUBJECT,
+            Some(SESSION),
+            300,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn token_with(
+        &self,
+        tenant: Option<&str>,
+        roles: &[&str],
+        scope: &[&str],
+        audience: &[&str],
+        subject: &str,
+        session: Option<&str>,
+        lifetime_seconds: i64,
+    ) -> String {
         let issued_at = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .expect("clock")
             .as_secs() as i64;
         let mut claims = json!({
             "iss": ISSUER,
-            "aud": [AUDIENCE, "pop-flow"],
-            "sub": SUBJECT,
+            "aud": audience,
+            "sub": subject,
             "roles": roles,
             "scope": scope,
-            "sid": SESSION,
             "amr": ["pwd"],
             "jti": "jti_01",
             "iat": issued_at,
             "nbf": issued_at - 30,
-            "exp": issued_at + 300,
+            "exp": issued_at + lifetime_seconds,
         });
         if let Some(tenant) = tenant {
             claims["org_id"] = json!(tenant);
+        }
+        if let Some(session) = session {
+            claims["sid"] = json!(session);
         }
         let mut header = Header::new(Algorithm::EdDSA);
         header.kid = Some(self.kid.clone());
@@ -135,7 +160,7 @@ fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
         issuer: ISSUER.to_owned(),
         audience: AUDIENCE.to_owned(),
         jwks_file: Some(jwks_file),
-        platform_scopes: BTreeSet::from([PLATFORM_SCOPE.to_owned()]),
+        platform_scopes: BTreeSet::from([PLATFORM_SCOPE.to_owned(), FLOW_SCOPE.to_owned()]),
         clock_skew_seconds: 60,
         levels: BTreeMap::from([
             ("viewer".to_owned(), AuthLevel::Read),
@@ -298,7 +323,15 @@ impl Scenario {
     }
 
     fn flow_token(&self, roles: &[&str]) -> String {
-        self.token(Some("tenant-a"), roles, &[FLOW_SCOPE])
+        self.signer.token_with(
+            Some("tenant-a"),
+            roles,
+            &[FLOW_SCOPE],
+            &[AUDIENCE, FLOW_AUDIENCE],
+            SUBJECT,
+            Some(SESSION),
+            300,
+        )
     }
 
     fn org_token(&self, org: &Org, secret: &str) -> String {
@@ -562,6 +595,8 @@ async fn flow_credential_is_denied_outside_the_contract_matrix() {
         ),
         (Method::GET, format!("/admin/v1/orgs/{b}/flows"), None),
         (Method::GET, format!("/admin/v1/orgs/{b}/agents"), None),
+        (Method::HEAD, format!("/admin/v1/orgs/{a}/flows"), None),
+        (Method::HEAD, "/admin/v1/orgs".to_owned(), None),
     ];
 
     for (method, path, body) in denied {
@@ -573,7 +608,9 @@ async fn flow_credential_is_denied_outside_the_contract_matrix() {
             StatusCode::FORBIDDEN,
             "{method} {path} must be denied: {response}"
         );
-        assert_eq!(response["code"], json!("forbidden"), "{method} {path}");
+        if !response.is_null() {
+            assert_eq!(response["code"], json!("forbidden"), "{method} {path}");
+        }
     }
 }
 
@@ -592,16 +629,16 @@ async fn flow_credential_needs_the_admin_intersection_without_platform_bypass() 
         assert_eq!(status, StatusCode::FORBIDDEN, "{role}: {body}");
     }
 
-    let platform_flow = scenario.token(Some("tenant-a"), &["admin"], &[FLOW_SCOPE, PLATFORM_SCOPE]);
+    let flow = scenario.flow_token(&["admin"]);
     let (status, body) = scenario
-        .request(Method::GET, &flow_route, &platform_flow, None, None)
+        .request(Method::GET, &flow_route, &flow, None, None)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (status, body) = scenario
         .request(
             Method::POST,
             "/admin/v1/orgs",
-            &platform_flow,
+            &flow,
             Some(json!({ "name": "Platform Org", "slug": "platform-org" })),
             None,
         )
@@ -641,6 +678,166 @@ async fn flow_credential_needs_the_admin_intersection_without_platform_bypass() 
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "flow out of matrix: {body}");
+}
+
+#[tokio::test]
+async fn flow_credential_must_match_the_human_session_profile() {
+    let scenario = Scenario::new("profile").await;
+    let a = scenario.org_a.id.to_string();
+    let route = format!("/admin/v1/orgs/{a}/flows");
+    let signer = &scenario.signer;
+
+    let valid = scenario.flow_token(&["admin"]);
+    let (status, body) = scenario
+        .request(Method::GET, &route, &valid, None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "valid flow credential: {body}");
+
+    let rejected = [
+        (
+            "incomplete audience",
+            signer.token_with(
+                Some("tenant-a"),
+                &["admin"],
+                &[FLOW_SCOPE],
+                &[AUDIENCE],
+                SUBJECT,
+                Some(SESSION),
+                300,
+            ),
+        ),
+        (
+            "only the flow audience",
+            signer.token_with(
+                Some("tenant-a"),
+                &["admin"],
+                &[FLOW_SCOPE],
+                &[FLOW_AUDIENCE],
+                SUBJECT,
+                Some(SESSION),
+                300,
+            ),
+        ),
+        (
+            "extra audience",
+            signer.token_with(
+                Some("tenant-a"),
+                &["admin"],
+                &[FLOW_SCOPE],
+                &[AUDIENCE, FLOW_AUDIENCE, "pop-api"],
+                SUBJECT,
+                Some(SESSION),
+                300,
+            ),
+        ),
+        (
+            "missing session",
+            signer.token_with(
+                Some("tenant-a"),
+                &["admin"],
+                &[FLOW_SCOPE],
+                &[AUDIENCE, FLOW_AUDIENCE],
+                SUBJECT,
+                None,
+                300,
+            ),
+        ),
+        (
+            "blank session",
+            signer.token_with(
+                Some("tenant-a"),
+                &["admin"],
+                &[FLOW_SCOPE],
+                &[AUDIENCE, FLOW_AUDIENCE],
+                SUBJECT,
+                Some("   "),
+                300,
+            ),
+        ),
+        (
+            "service principal",
+            signer.token_with(
+                Some("tenant-a"),
+                &["admin"],
+                &[FLOW_SCOPE],
+                &[AUDIENCE, FLOW_AUDIENCE],
+                "client:abc123",
+                Some(SESSION),
+                300,
+            ),
+        ),
+        (
+            "mixed scope",
+            signer.token_with(
+                Some("tenant-a"),
+                &["admin"],
+                &[FLOW_SCOPE, PLATFORM_SCOPE],
+                &[AUDIENCE, FLOW_AUDIENCE],
+                SUBJECT,
+                Some(SESSION),
+                300,
+            ),
+        ),
+        (
+            "missing tenant",
+            signer.token_with(
+                None,
+                &["admin"],
+                &[FLOW_SCOPE],
+                &[AUDIENCE, FLOW_AUDIENCE],
+                SUBJECT,
+                Some(SESSION),
+                300,
+            ),
+        ),
+        (
+            "expired inside the clock skew",
+            signer.token_with(
+                Some("tenant-a"),
+                &["admin"],
+                &[FLOW_SCOPE],
+                &[AUDIENCE, FLOW_AUDIENCE],
+                SUBJECT,
+                Some(SESSION),
+                -10,
+            ),
+        ),
+    ];
+
+    for (label, token) in rejected {
+        let (status, body) = scenario
+            .request(Method::GET, &route, &token, None, None)
+            .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{label}: {body}");
+    }
+
+    let unmapped = signer.token_with(
+        Some("tenant-unknown"),
+        &["admin"],
+        &[FLOW_SCOPE],
+        &[AUDIENCE, FLOW_AUDIENCE],
+        SUBJECT,
+        Some(SESSION),
+        300,
+    );
+    let (status, body) = scenario
+        .request(Method::GET, &route, &unmapped, None, None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "unmapped tenant: {body}");
+
+    let other_subject = signer.token_with(
+        Some("tenant-a"),
+        &["admin"],
+        &[FLOW_SCOPE],
+        &[AUDIENCE, FLOW_AUDIENCE],
+        "usr_ffffffffffffffff",
+        Some(SESSION),
+        300,
+    );
+    let (status, body) = scenario
+        .request(Method::GET, &route, &other_subject, None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "another person: {body}");
 }
 
 #[tokio::test]
@@ -771,4 +968,15 @@ async fn flow_credential_rejects_other_path_shapes() {
         StatusCode::NOT_FOUND,
         "a trailing slash must not reach the projection route: {body}"
     );
+
+    for path in ["/healthz", "/admin/v1/openapi.json", "/admin/v1/ui-config"] {
+        let (status, body) = scenario
+            .request(Method::GET, path, &token, None, None)
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{path} is a public route outside the flow credential authorization: {body}"
+        );
+    }
 }
