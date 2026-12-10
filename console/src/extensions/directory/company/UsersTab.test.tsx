@@ -214,6 +214,37 @@ afterEach(() => {
 });
 
 describe("UsersTab people and invitations", () => {
+    it("bridges the Console organization to the identity tenant of the session", async () => {
+        serve(baseWorld());
+        sessionState.value = {
+            session: {
+                token: "pop_token",
+                scope: "org",
+                orgs: [{ id: ORG, external_tenant_id: "org_external" }],
+                kind: "human",
+                role: "owner",
+                level: "admin",
+                user: {
+                    id: "usr_owner",
+                    email: "alice@example.com",
+                    display_name: "Alice",
+                    organizations: [
+                        { org_id: "org_external", name: "Alpha", roles: ["owner"] },
+                    ],
+                },
+            },
+        } as unknown as typeof sessionState.value;
+
+        mount();
+        await waitForPeople();
+
+        expect(
+            screen.queryByText("You do not have access to the people of this company"),
+        ).toBeNull();
+        expect(screen.getByText("alice@example.com")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Invite person" })).toBeInTheDocument();
+    });
+
     it("lists every member with canonical roles and all departments from every page", async () => {
         const world = baseWorld({
             snapshot: {
