@@ -152,10 +152,10 @@ describe("theme provider", () => {
         expect(computed.getPropertyValue("--pop-surface-panel").trim()).toBe("#ced5dc");
         expect(computed.getPropertyValue("--pop-surface-card").trim()).toBe("#c2cad2");
         expect(computed.getPropertyValue("--pop-surface-card-tile").trim()).toBe("#ced5dc");
-        expect(computed.getPropertyValue("--pop-surface-card-control").trim()).toBe("#dde2e7");
+        expect(computed.getPropertyValue("--pop-surface-card-control").trim()).toBe("#ced5dc");
         expect(computed.getPropertyValue("--pop-surface-panel-field").trim()).toBe("#c2cad2");
         expect(computed.getPropertyValue("--pop-surface-panel-active").trim()).toBe("#c2cad2");
-        expect(computed.getPropertyValue("--pop-surface-panel-chip").trim()).toBe("#dde2e7");
+        expect(computed.getPropertyValue("--pop-surface-panel-chip").trim()).toBe("#ced5dc");
         expect(computed.getPropertyValue("--pop-text-muted-card").trim()).toBe("#434a52");
         expect(computed.getPropertyValue("--pop-success-text-card").trim()).toBe("#0d5430");
 
