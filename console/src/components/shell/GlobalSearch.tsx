@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 import { IconSearch } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
@@ -65,6 +66,14 @@ function isTyping(target: EventTarget | null): boolean {
     );
 }
 
+function focusableWithin(root: HTMLElement): HTMLElement[] {
+    const selector =
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
+        (element) => element.getAttribute("aria-hidden") !== "true",
+    );
+}
+
 function screensFor(
     orgId: string,
     agentId: string | null,
@@ -104,10 +113,13 @@ export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchPr
     const { advanced } = useConsoleMode();
     const { session, canAdmin } = useSession();
     const ui = useUiConfig();
-    const field = useRef<HTMLInputElement>(null);
+    const trigger = useRef<HTMLInputElement>(null);
+    const paletteField = useRef<HTMLInputElement>(null);
+    const panel = useRef<HTMLDivElement>(null);
+    const suppressTriggerOpen = useRef(false);
     const idBase = useId();
     const [term, setTerm] = useState("");
-    const [opened, setOpened] = useState(false);
+    const [open, setOpen] = useState(false);
     const [index, setIndex] = useState(0);
     const [notice, setNotice] = useState("");
     const screens = screensFor(
@@ -124,26 +136,55 @@ export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchPr
         screens,
         advanced ? pophCommands() : [],
     );
-    const showList = opened && term.trim() !== "";
+    const showList = open && term.trim() !== "";
     const indexActive = options.length === 0 ? -1 : Math.min(index, options.length - 1);
-    const idField = `${idBase}-field`;
+    const idTrigger = `${idBase}-trigger`;
+    const idPalette = `${idBase}-palette`;
+    const idPaletteField = `${idBase}-palette-field`;
     const idList = `${idBase}-list`;
     const idOption = (position: number) => `${idBase}-option-${position}`;
+
+    function openPalette() {
+        setOpen(true);
+    }
+
+    function closePalette(clearTerm: boolean) {
+        setOpen(false);
+        if (clearTerm) setTerm("");
+        const target = trigger.current;
+        if (target === null) return;
+        suppressTriggerOpen.current = true;
+        target.focus();
+    }
 
     useEffect(() => {
         const onPress = (event: globalThis.KeyboardEvent) => {
             if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
             if (event.key.toLowerCase() !== "k") return;
-            const input = field.current;
-            if (!input) return;
-            if (event.target !== input && isTyping(event.target)) return;
+            if (event.target !== trigger.current && isTyping(event.target)) return;
             event.preventDefault();
-            input.focus();
-            input.select();
+            setOpen(true);
         };
         window.addEventListener("keydown", onPress);
         return () => window.removeEventListener("keydown", onPress);
     }, []);
+
+    useEffect(() => {
+        if (!open) return;
+        const input = paletteField.current;
+        if (input === null) return;
+        input.focus();
+        input.select();
+    }, [open]);
+
+    useEffect(() => {
+        if (!open) return;
+        const previous = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        return () => {
+            document.body.style.overflow = previous;
+        };
+    }, [open]);
 
     useEffect(() => {
         if (notice === "") return;
@@ -151,15 +192,18 @@ export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchPr
         return () => window.clearTimeout(id);
     }, [notice]);
 
+    useEffect(() => {
+        if (!showList || indexActive < 0) return;
+        const active = document.getElementById(idOption(indexActive));
+        active?.scrollIntoView({ block: "nearest" });
+    }, [showList, indexActive]);
+
     function goTo(path: string) {
         const moved = guard.tryNavigate(path);
-        setOpened(false);
-        if (moved) setTerm("");
+        closePalette(moved);
     }
 
     function copyCommand(text: string) {
-        setOpened(false);
-        setTerm("");
         if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
             setNotice(translate("shell.copyFailure", { command: text }));
             return;
@@ -178,11 +222,48 @@ export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchPr
         copyCommand(option.destination.text);
     }
 
-    function onPress(event: KeyboardEvent<HTMLInputElement>) {
+    function onTriggerFocus() {
+        if (suppressTriggerOpen.current) {
+            suppressTriggerOpen.current = false;
+            return;
+        }
+        openPalette();
+    }
+
+    function onPalettePress(event: KeyboardEvent<HTMLInputElement>) {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            closePalette(true);
+            return;
+        }
+        if (event.key === "Tab") {
+            const root = panel.current;
+            if (root === null) return;
+            const focusable = focusableWithin(root);
+            if (focusable.length === 0) {
+                event.preventDefault();
+                return;
+            }
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (first === undefined || last === undefined) {
+                event.preventDefault();
+                return;
+            }
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+            return;
+        }
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             if (options.length === 0) return;
             event.preventDefault();
-            setOpened(true);
+            setOpen(true);
             const step = event.key === "ArrowDown" ? 1 : -1;
             const total = options.length;
             setIndex(((indexActive + step) % total + total) % total);
@@ -193,15 +274,14 @@ export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchPr
             if (!showList || !chosen) return;
             event.preventDefault();
             run(chosen);
-            return;
-        }
-        if (event.key === "Escape") {
-            if (term === "") return;
-            event.preventDefault();
-            setTerm("");
-            setOpened(false);
         }
     }
+
+    const placeholder = translate(
+        variant === "panel"
+            ? "navigation.panelSearchPlaceholder"
+            : "shell.searchPlaceholder",
+    );
 
     return (
         <div
@@ -209,107 +289,213 @@ export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchPr
                 variant === "panel" ? "poph-gsearch poph-gsearch--panel" : "poph-gsearch"
             }
         >
-            <label htmlFor={idField} className="poph-gsearch__hidden">
+            <label htmlFor={idTrigger} className="poph-gsearch__hidden">
                 {translate("shell.searchLabel")}
             </label>
             <span className="poph-gsearch__icon" aria-hidden="true">
                 <IconSearch size={13} />
             </span>
             <input
-                id={idField}
-                ref={field}
+                id={idTrigger}
+                ref={trigger}
                 type="text"
                 role="combobox"
                 className="poph-gsearch__field"
-                placeholder={translate(
-                    variant === "panel"
-                        ? "navigation.panelSearchPlaceholder"
-                        : "shell.searchPlaceholder",
-                )}
+                placeholder={placeholder}
                 autoComplete="off"
                 spellCheck={false}
-                value={term}
-                aria-expanded={showList}
-                aria-controls={showList ? idList : undefined}
-                aria-autocomplete="list"
+                readOnly
+                aria-haspopup="dialog"
+                aria-expanded={open}
+                aria-controls={open ? idPalette : undefined}
                 aria-keyshortcuts="Control+K Meta+K"
-                aria-activedescendant={
-                    showList && indexActive >= 0 ? idOption(indexActive) : undefined
-                }
-                onChange={(event) => {
-                    setTerm(event.target.value);
-                    setIndex(0);
-                    setOpened(true);
+                onFocus={onTriggerFocus}
+                onClick={openPalette}
+                onKeyDown={(event) => {
+                    if (
+                        event.key === "Enter" ||
+                        event.key === " " ||
+                        event.key === "ArrowDown"
+                    ) {
+                        event.preventDefault();
+                        openPalette();
+                    }
                 }}
-                onFocus={() => setOpened(true)}
-                onBlur={() => setOpened(false)}
-                onKeyDown={onPress}
             />
             <kbd className="poph-gsearch__shortcut" aria-hidden="true">
                 {textShortcut()}
             </kbd>
-            {showList && (
-                <div
-                    id={idList}
-                    className="poph-gsearch__list"
-                    role={options.length > 0 ? "listbox" : undefined}
-                    aria-label={options.length > 0 ? translate("shell.searchResultsLabel") : undefined}
-                >
-                    {options.length === 0 ? (
-                        <p className="poph-gsearch__empty" role="status">
-                            {translate("shell.searchEmpty", { query: term.trim() })}
-                        </p>
-                    ) : (
-                        GROUPS_SEARCH.map((group) => {
-                            const ofGroup = options
-                                .map((option, position) => ({ option, position }))
-                                .filter(({ option }) => option.group === group);
-                            if (ofGroup.length === 0) return null;
-                            const idTitle = `${idBase}-group-${GROUPS_SEARCH.indexOf(group)}`;
-                            return (
-                                <div key={group} role="group" aria-labelledby={idTitle}>
-                                    <div id={idTitle} className="poph-gsearch__group">
-                                        {translate(SEARCH_GROUP_KEYS[group])}
-                                    </div>
-                                    {ofGroup.map(({ option, position }) => {
-                                        const active = position === indexActive;
-                                        return (
-                                            <div
-                                                key={option.key}
-                                                id={idOption(position)}
-                                                role="option"
-                                                aria-selected={active}
-                                                className={
-                                                    active
-                                                        ? "poph-gsearch__option poph-gsearch__option--active"
-                                                        : "poph-gsearch__option"
-                                                }
-                                                onMouseDown={(event) => event.preventDefault()}
-                                                onClick={() => run(option)}
-                                            >
-                                                <span className="poph-gsearch__option-label">
-                                                    {option.label}
-                                                </span>
-                                                {option.detail !== undefined && (
-                                                    <span className="poph-gsearch__option-detail">
-                                                        {option.detail}
-                                                    </span>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
+            {open &&
+                createPortal(
+                    <div
+                        className="poph-cmdpal__backdrop"
+                        data-testid="search-palette-backdrop"
+                        onClick={(event) => {
+                            if (event.target !== event.currentTarget) return;
+                            closePalette(true);
+                        }}
+                    >
+                        <div
+                            id={idPalette}
+                            ref={panel}
+                            className="poph-cmdpal"
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label={translate("shell.searchLabel")}
+                        >
+                            <div className="poph-cmdpal__head">
+                                <span className="poph-cmdpal__icon" aria-hidden="true">
+                                    <IconSearch size={16} />
+                                </span>
+                                <label htmlFor={idPaletteField} className="poph-gsearch__hidden">
+                                    {translate("shell.searchLabel")}
+                                </label>
+                                <input
+                                    id={idPaletteField}
+                                    ref={paletteField}
+                                    type="text"
+                                    role="combobox"
+                                    className="poph-cmdpal__field"
+                                    placeholder={placeholder}
+                                    autoComplete="off"
+                                    spellCheck={false}
+                                    value={term}
+                                    aria-expanded={showList}
+                                    aria-controls={showList ? idList : undefined}
+                                    aria-autocomplete="list"
+                                    aria-activedescendant={
+                                        showList && indexActive >= 0
+                                            ? idOption(indexActive)
+                                            : undefined
+                                    }
+                                    onChange={(event) => {
+                                        setTerm(event.target.value);
+                                        setIndex(0);
+                                    }}
+                                    onKeyDown={onPalettePress}
+                                />
+                                <kbd className="poph-cmdpal__shortcut" aria-hidden="true">
+                                    {textShortcut()}
+                                </kbd>
+                            </div>
+                            {showList && (
+                                <div
+                                    id={idList}
+                                    className="poph-cmdpal__list"
+                                    role={options.length > 0 ? "listbox" : undefined}
+                                    aria-label={
+                                        options.length > 0
+                                            ? translate("shell.searchResultsLabel")
+                                            : undefined
+                                    }
+                                >
+                                    {options.length === 0 ? (
+                                        <p className="poph-cmdpal__empty" role="status">
+                                            {translate("shell.searchEmpty", {
+                                                query: term.trim(),
+                                            })}
+                                        </p>
+                                    ) : (
+                                        GROUPS_SEARCH.map((group) => {
+                                            const ofGroup = options
+                                                .map((option, position) => ({
+                                                    option,
+                                                    position,
+                                                }))
+                                                .filter(
+                                                    ({ option }) => option.group === group,
+                                                );
+                                            if (ofGroup.length === 0) return null;
+                                            const idTitle = `${idBase}-group-${GROUPS_SEARCH.indexOf(group)}`;
+                                            return (
+                                                <div
+                                                    key={group}
+                                                    role="group"
+                                                    aria-labelledby={idTitle}
+                                                >
+                                                    <div
+                                                        id={idTitle}
+                                                        className="poph-cmdpal__group"
+                                                    >
+                                                        {translate(
+                                                            SEARCH_GROUP_KEYS[group],
+                                                        )}
+                                                    </div>
+                                                    {ofGroup.map(
+                                                        ({ option, position }) => {
+                                                            const active =
+                                                                position === indexActive;
+                                                            return (
+                                                                <div
+                                                                    key={option.key}
+                                                                    id={idOption(position)}
+                                                                    role="option"
+                                                                    aria-selected={active}
+                                                                    className={
+                                                                        active
+                                                                            ? "poph-cmdpal__option poph-cmdpal__option--active"
+                                                                            : "poph-cmdpal__option"
+                                                                    }
+                                                                    onMouseDown={(event) =>
+                                                                        event.preventDefault()
+                                                                    }
+                                                                    onMouseEnter={() =>
+                                                                        setIndex(position)
+                                                                    }
+                                                                    onClick={() =>
+                                                                        run(option)
+                                                                    }
+                                                                >
+                                                                    <span className="poph-cmdpal__option-label">
+                                                                        {option.label}
+                                                                    </span>
+                                                                    {option.detail !==
+                                                                        undefined && (
+                                                                        <span className="poph-cmdpal__option-detail">
+                                                                            {
+                                                                                option.detail
+                                                                            }
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        },
+                                                    )}
+                                                </div>
+                                            );
+                                        })
+                                    )}
                                 </div>
-                            );
-                        })
-                    )}
-                </div>
-            )}
-            <div
-                role="status"
-                className={notice === "" ? "poph-gsearch__hidden" : "poph-gsearch__notice"}
-            >
-                {notice}
-            </div>
+                            )}
+                            <div
+                                role="status"
+                                className={
+                                    notice === ""
+                                        ? "poph-gsearch__hidden"
+                                        : "poph-cmdpal__notice"
+                                }
+                            >
+                                {notice}
+                            </div>
+                            <div className="poph-cmdpal__foot">
+                                <span className="poph-cmdpal__hint">
+                                    <kbd>↑</kbd>
+                                    <kbd>↓</kbd>
+                                    {translate("shell.shortcutNavigate")}
+                                </span>
+                                <span className="poph-cmdpal__hint">
+                                    <kbd>↵</kbd>
+                                    {translate("shell.shortcutActivate")}
+                                </span>
+                                <span className="poph-cmdpal__hint">
+                                    <kbd>esc</kbd>
+                                    {translate("shell.shortcutClose")}
+                                </span>
+                            </div>
+                        </div>
+                    </div>,
+                    document.body,
+                )}
         </div>
     );
 }

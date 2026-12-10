@@ -1,6 +1,6 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { setLocale } from "../i18n";
@@ -245,10 +245,11 @@ describe("organisation shell without topbar (CS-03)", () => {
         prepareOrgServer();
         buildConsole("/orgs/org_1/structure");
 
-        const field = screen.getByRole("combobox", {
+        fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+        const palette = screen.getByRole("dialog", {
             name: "Search organizations, screens, and commands",
         });
-        fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+        const field = within(palette).getByRole("combobox");
         expect(field).toHaveFocus();
 
         fireEvent.change(field, { target: { value: "products" } });

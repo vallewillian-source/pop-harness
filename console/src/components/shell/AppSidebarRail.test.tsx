@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { GuardChangesProvider } from "../GuardChanges";
@@ -372,16 +372,17 @@ describe("AppSidebarRail panel", () => {
         expect(screen.getByText("Manager · Available")).toBeInTheDocument();
     });
 
-    it("exposes the panel search and focuses it with Ctrl K", () => {
+    it("exposes the panel search and opens the palette with Ctrl K", () => {
         build();
 
         const field = screen.getByRole("combobox");
         expect(field).toHaveAttribute("placeholder", "Quick search");
         fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-        expect(field).toHaveFocus();
+        const palette = screen.getByRole("dialog");
+        expect(within(palette).getByRole("combobox")).toHaveFocus();
     });
 
-    it("expands from the collapsed search button and focuses the field", async () => {
+    it("expands from the collapsed search button and focuses the palette field", async () => {
         build();
         const user = userEvent.setup();
         await user.click(screen.getByRole("button", { name: "Collapse panel" }));
@@ -390,7 +391,8 @@ describe("AppSidebarRail panel", () => {
             screen.getByRole("button", { name: "Search organizations, screens, and commands" }),
         );
         expect(nav()).not.toHaveClass("poph-navrail--collapsed");
-        expect(await screen.findByRole("combobox")).toHaveFocus();
+        const palette = await screen.findByRole("dialog");
+        expect(within(palette).getByRole("combobox")).toHaveFocus();
     });
 
     it("calls the assistant toggle without changing the page", async () => {
