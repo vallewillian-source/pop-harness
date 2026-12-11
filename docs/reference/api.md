@@ -1,4 +1,4 @@
-# POP Harness admin API (HR-20)
+# POP Harness admin API
 
 The Harness HTTP server is the same binary as the CLI (`poph serve`). At this stage it exposes the administration
 of the resources listed below, health, the metrics and the test chat with `text/event-stream` (HR-22). Console,
@@ -353,7 +353,7 @@ The catalogue also registers `poph_agents_loaded`, `poph_conversations_active` a
 Jev and Evolution. The gauges that depend on the turn engine appear at zero until the engine is on in the server;
 whoever fills the latency is the turn, not the HTTP.
 
-### Matrix module metrics (`poph_matrix_*`, MX-26)
+### Matrix module metrics (`poph_matrix_*`)
 
 These only appear after the Matrix module is prepared in the process: with `[matrix]` off, no
 `poph_matrix_*` enters `/metrics`. Whoever prepares it (the wiring in `poph serve`, MX-20) calls
@@ -402,25 +402,13 @@ The Console does not write the client by hand: it comes from the OpenAPI.
 ```bash
 bash console/gen-api.sh                 # grava console/src/api/schema.d.ts
 bash console/gen-api.sh --url http://127.0.0.1:7480
-bash console/gen-api.sh --out /tmp/schema.d.ts
 ```
 
 The script runs `poph openapi` (or reads `/admin/v1/openapi.json` from a running server) and calls
 `openapi-typescript` through `npx` (the first run needs network; afterwards it stays in the npm cache).
 It fails if the file comes out empty or without `export interface paths`.
 
-## What does not exist yet
-
-- Customer authentication. The Console identity is the administrative token or the external identity of D-33; the
-  customer never authenticates against the administrative API.
-- Rate limit per token: also a following task. What exists today is the per-org limit of the LLM provider
-  (outside the API).
-- **Forwarding between instances** (signed webhook/admin/SSE, `x-poph-hop`, `?cluster=true`, owner down → 503): done;
-  see the section "Routing between instances" further below and `docs/concepts/cluster.md`.
-- `/metrics` is assembled from the process registry; the latencies belong to the HTTP server itself, not to the agent
-  turn (those come from the turn registry).
-
-## Inventory of HR-21 — routes, parity, version, audit and isolation
+## Inventory of routes — parity, version, audit and isolation
 
 One line per operation published in the OpenAPI. The table is checked by a test
 (`api_docs_cover_all_published_routes`, in `crates/poph-server/tests/api.rs`): publishing a new route
@@ -613,7 +601,7 @@ Columns:
 | Web Push | DELETE | `/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}` | exception: the CLI has no push command | n/a | n/a | yes |
 | Console runtime configuration | GET | `/admin/v1/ui-config` | exception: the CLI has no equivalent | n/a | n/a | n/a |
 
-## Closing a conversation (MX-06)
+## Closing a conversation
 
 `POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/close` closes the conversation. It requires
 `If-Match` with the current version of the conversation. There is no button for it in the Console yet.
@@ -638,7 +626,7 @@ new conversation (see `docs/concepts/input-and-output.md`, section 4).
 Proofs: `close_conversation_returns_expected_statuses_and_audits_once` (the six statuses, audit, version) and
 `message_after_closure_opens_new_conversation` in `crates/poph-server/tests/api.rs`.
 
-## Transferring a conversation to another department (PA-119)
+## Transferring a conversation to another department
 
 `POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/transfer` marks the conversation as `transferred`
 and, when `department_id` comes in the body, swaps its target department. It is the route `pop-api` uses to
@@ -670,7 +658,7 @@ Proofs: `conversations_transfer.rs` (`transfer_marks_conversation_and_audits_rea
 `transfer_refuses_closed_conversation_from_other_org_and_invalid_body`) and, in the repository,
 `transfer_administrativa_*` in `crates/poph-store/tests/transfer.rs`.
 
-## Reopening a conversation (FX-07, PRD L13)
+## Reopening a conversation
 
 `POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen` keeps reopening a `transferred`
 conversation (`200`). What changed: **a `closed` conversation does not reopen**.
@@ -690,13 +678,13 @@ Proofs: `reopen_closed_conversation_returns_conflict` in `crates/poph-server/tes
 `reopening_closed_conversation_is_refused_and_transferred_keeps_reopening` in
 `crates/poph-store/tests/cases_invariant.rs`.
 
-## Case of the service (FX-07)
+## Case of the service
 
 Every new conversation gets a **Case** in the same write that creates it, and closing the conversation closes the
 Case with it (tables `cases` and `case_events`, `docs/reference/data.md`). There is no Case route yet: the read and
 attendant action routes are FX-29 and FX-30.
 
-## Conversation data for Element (RP-01)
+## Conversation data for Element
 
 The four endpoints that return a conversation, `GET …/conversations` (list),
 `GET …/conversations/{conversation_id}`, `POST …/close` and `POST …/reopen`, bring three more fields.
@@ -720,7 +708,7 @@ Reading: the list fetches the agent names and the rooms of the whole page in sin
 conversation. A page of 2 conversations and one of 30 spend the same number of database reads (measured: 5 in both
 cases, in `crates/poph-server/tests/conversations_element.rs`). `limit` and `cursor` stay as before.
 
-## Conversation listing: filters and order by activity (RP-02)
+## Conversation listing: filters and order by activity
 
 `GET …/conversations` accepts four more parameters. Without them, the response is the usual one.
 
@@ -763,7 +751,7 @@ values), `crates/poph-server/tests/conversations_transfer.rs` (cut by last activ
 `crates/poph-store/tests/conversation_filters.rs` (query plan and identifier). The index that sustains the filter by
 customer is in `docs/reference/data.md`, section 4 (migration `0015`).
 
-## Inbox: human messaging, assignment and events (INB-01 to INB-06)
+## Inbox: human messaging, assignment and events
 
 The Inbox lets a person answer a conversation without Matrix. The actor is `user:<sub>` from the external identity
 (D-33); the administrative token keeps its own actor id. The visibility and the authority rules are in
@@ -921,7 +909,7 @@ The keys come from `POPH_VAPID_PRIVATE_KEY`, `POPH_VAPID_PUBLIC_KEY` and `POPH_V
 carries the department and the channel, never the customer name or the text. The console runtime configuration
 `GET /admin/v1/ui-config` is public and outside the organization scope.
 
-## Test chat of the Console (HR-22)
+## Test chat of the Console
 
 The Console opens a test conversation of the agent, sends the customer message with attachments and receives the
 turn through the connection, without waiting for the whole answer. It is the contract of the chat tab (HR-46) and of
@@ -937,7 +925,7 @@ the why panel (HR-47).
 | send message | `POST …/test-chat/{conversation_id}/messages` | `multipart/form-data` body with `text` (optional) and `file` (zero or more) → `text/event-stream` response |
 | reopen | `POST …/test-chat/{conversation_id}/reopen` | requires `If-Match`; returns the conversation to `open` (the same effect as `conversations/{id}/reopen`) |
 
-### Files the agent sent (`files_out`, HR-46d)
+### Files the agent sent (`files_out`)
 
 Each turn of the history brings `files_out[]` with the files the **agent** enqueued to send in that turn
 (`send_file`, HR-24). It is what lets the Console download or preview the file through the library content
@@ -963,7 +951,7 @@ Rules:
   download answers `404 not_found` — expected behaviour, not a contract error.
 - No new route: `files_out` comes out inside the history that already exists.
 
-### Tool calls per turn (`tool_calls`, HR-47b)
+### Tool calls per turn (`tool_calls`)
 
 Each turn of the history brings `tool_calls[]`, the detail of each tool call the model made. `tools` remains the
 list of names, in the same format as before; `tool_calls` is what lets the why panel separate an executed call from
@@ -1061,7 +1049,7 @@ Other proofs required by HR-21, each one in a single test:
 - **Audit of every published write:** `all_openapi_writes_require_audit_coverage` compares the writes of the OpenAPI
   with an explicit list; a new write route without coverage makes the test fail.
 
-## What HR-21 delivers and what it does not deliver
+## Scope of the inventory
 
 **Delivers:** administration over HTTP (and through the generated TypeScript client) of orgs, tokens, categories,
 departments, agents, instructions, knowledge base (groups, items, link to the agent and reindexing), products,
@@ -1070,21 +1058,7 @@ integrations (lifecycle), file library (upload, listing, lookup and deletion) an
 identified actor; every edit has version control; every collection is paginated by cursor; every error comes out in
 the `{code, message, details}` format — including 404 and 405.
 
-**Does not deliver:**
-
-- **Integration configuration.** `POST`/`PATCH` refuse any key in `config_json` with `422 manifest_unavailable`,
-  except the field `evolution_instance_name` of the `whatsapp` integration (G-13): without the trusted manifest
-  coming from the server, a field marked as a secret could be written as public. Integration secret, encryption and
-  integration name enter when the manifest registry exists — the Console will need it.
-- **Editing metadata of the file library.** The contract is to upload, list, show and delete (neither the CLI nor
-  the schema has a file version). Editing name/description requires a new column and an approved migration — a task
-  of its own.
-- **Versioning of the history.** Messages and turns are read-only. The writes on a conversation are `reopen` and
-  `close` (MX-06), both with `If-Match`.
-- **Cluster, Console and retention.** They stay in the following tasks (HR-50 onwards); `poph serve` starts a single
-  process.
-
-## Plugin manifest and integration configuration (HR-44c)
+## Plugin manifest and integration configuration
 
 A plugin integration can only be configured if the server knows the **manifest** of that `kind` — it is the manifest
 that says which fields exist, which are required and which are secret. The manifest is born in the plugin handshake
@@ -1164,7 +1138,7 @@ that the screen does not need to guess the `kind`:
 - `config_json` comes back on the read as `configuration`; every write requires `If-Match` (428/412) and raises the
   version.
 
-## Exporting and importing the organisation (HR-48e-1)
+## Exporting and importing the organisation
 
 Two routes for the Console to close the operation part. The **file format is the same** as the CLI
 (`poph backup export`/`import`, HR-53): whoever generates on one side opens it on the other.
@@ -1230,7 +1204,7 @@ Two routes for the Console to close the operation part. The **file format is the
 
 - The import is audited (`backup_import`); the export is a read and generates no record.
 
-## WhatsApp of the integration: pairing, state and disconnection (HR-44b)
+## WhatsApp of the integration: pairing, state and disconnection
 
 Three admin routes for the integration of `kind = "whatsapp"`. They talk to the corresponding EvolutionAPI instance
 — the same one that receives the webhook.
@@ -1285,7 +1259,7 @@ the provider text is cleaned by the client (no key, no number/JID). The response
 **No CLI:** the CLI has no integration subcommand, so the parity of these routes is proven by HTTP only
 (`crates/poph-server/tests/whatsapp_admin.rs`, with a fake Evolution).
 
-## File content: library and attachment (HR-46b)
+## File content: library and attachment
 
 Two routes deliver the **bytes** of the file. The other file routes deliver only metadata; without these, the Console
 had no way to download or preview the file the agent may send to the customer nor the attachment of the test chat
@@ -1319,7 +1293,7 @@ not the API.
 why the two routes are in the inventory as an exception, and the proof is the server test
 (`crates/poph-server/tests/file_content.rs`).
 
-## Routing between instances: map and reload (HR-50a)
+## Routing between instances: map and reload
 
 The map of which org lives on which instance is `cluster.toml` (PRD §12), **separate from `poph.toml`** and equal in
 every instance. Format, validation and commands are in `docs/concepts/cluster.md`. Here only the contract of the reload route
@@ -1358,7 +1332,7 @@ org token → `403 forbidden`; without a token → `401 unauthorized`. It has no
 - The reload is **not** audited: it writes no org or customer data; the record is the start-up log and the response
   with before/after.
 
-## Routing between instances: forwarding (HR-50b-1)
+## Routing between instances: forwarding
 
 With the map of `cluster.toml` in force (HR-50a), a request for an org that lives on **another** instance is forwarded
 to the owner, signed. From HR-50b on the map stopped being only a projection: an org outside `[orgs]` goes to
@@ -1428,14 +1402,14 @@ nonce
 - An instance that receives a request with any peer header without a shared secret configured answers `401
   assinatura_invalida`.
 
-## Public route outside the admin: Evolution webhook (HR-26b)
+## Public route outside the admin: Evolution webhook
 
 `POST /webhook/evolution/{org_id}/{instance}` **is not part of** the administrative API: it uses no administration
 token, does not appear in the OpenAPI (`/admin/v1/openapi.json`) and stays outside the inventory above and the
 isolation and audit tests generated from it. Whoever authenticates is the webhook secret of each instance, in the
 `X-Evolution-Webhook-Secret` header. Full behaviour in `docs/guides/whatsapp-evolution.md`, section "Message intake".
 
-## Matrix Application Service: the routes Synapse calls (MX-16)
+## Matrix Application Service: the routes Synapse calls
 
 These routes are **not** part of the administrative API: they use no org token, do not appear in the OpenAPI
 (`/admin/v1/openapi.json`), are not in the inventory above and the Console never sees them. Whoever calls them is
@@ -1483,7 +1457,7 @@ Synapse registration does not change**.
 - **What is wired in this delivery:** receiving, authenticating, validating, deduplicating and delivering the events
   to whoever wires the module (MX-17/MX-18 do the classification and the write; MX-20 wires it into `poph serve`).
 
-### Wiring in `poph serve` (MX-20)
+### Wiring in `poph serve`
 
 With `[matrix] enabled = true` and the two tokens in the environment, the server brings the module up on its own
 start-up (`matrix_beginning::start`, called by `serve_in`): message loop (MX-14), state loop (MX-15), Application
@@ -1501,7 +1475,7 @@ The state of the connection with Synapse is not published in `/metrics` in this 
 `matrix_connected()` returns `Some(true)` (connected), `Some(false)` (degraded, the server keeps serving and the loops
 retry) or `None` (module off in this instance). It is what the administrative API of MX-22 reads as "connected".
 
-## Matrix module API: org state and spaces per department (MX-22)
+## Matrix module API: org state and spaces per department
 
 These routes are part of the administrative API (`/admin/v1`) and of the OpenAPI. An org token operates only its own
 org (token of org A on a route of org B → `403`); without a token it is `401`; a nonexistent org is `404`. **None of
@@ -1598,7 +1572,7 @@ do the rooms. What happens, exactly:
 Without a stored space the `DELETE` answers `200` with `removed: false` (it is idempotent). Department nonexistent or
 from another org → `404`. The write records an audit (`action: delete`, `entity: matrix_space`).
 
-## Flows released to the agent (FX-28)
+## Flows released to the agent
 
 Which flows of the org each agent may use. The flow belongs to the organisation; the agent only has the permission.
 Releasing or removing is the whole list at once.
@@ -1631,7 +1605,7 @@ Proofs: `crates/poph-server/tests/agent_flows.rs` (end to end, with a temporary 
 lists of `crates/poph-server/tests/api.rs` (OpenAPI, audit, org isolation and API documentation) also know the two
 routes.
 
-## Flows: script, publication and revisions (FX-27)
+## Flows: script, publication and revisions
 
 Routes under `/admin/v1/orgs/{org_id}`, with the org token (`401` without a token, `403` on the path of another org).
 The flow belongs to the organisation; the agent only has the permission to use it (section "Flows released to the
@@ -1675,7 +1649,7 @@ revision 2 with 1 identical, diff with the count of active services, deletion wi
 `crates/poph-server/tests/pop_flow_runs.rs` (stable descending pages, status and revision filters, exact revision,
 redaction, tenant and run/flow mismatch).
 
-### Authored publication (PF-12)
+### Authored publication
 
 The POP Flow editor does not call `POST …/flows/{flow_id}/publish`: it submits the reviewed draft, with its
 stable operation key, through the authored family below. All three routes are under
@@ -1719,7 +1693,7 @@ Rules:
 Proofs: `crates/poph-server/tests/pop_flow_publication.rs` (creation, replay, key reuse, digest mismatch,
 concurrent fence, changed slug, active Case pinned to its revision, status-only mutation and actor/tenant scope).
 
-## Cases: reading and human actions (FX-29 and FX-30)
+## Cases: reading and human actions
 
 The Case is the record of a service. It and the flow executions that run in it stay readable even after being closed.
 
@@ -1823,53 +1797,6 @@ and `404`) and the isolation case of `crates/poph-server/tests/org_isolation.rs`
 
 CLI parity: it does not exist yet; it enters in FX-31.
 
-## Known limits of the API
-
-- **Cluster reload without audit (low):** it is configuration of the instance in memory; the log stays and the
-  response with `fingerprint_before`/`fingerprint_after`, not a row in `audit_log`.
-- **Cluster secret only on start-up (low):** changing `POPH_CLUSTER_SECRET` with the process running does not change
-  the secret in use; restart it.
-- **Audit outside the transaction (medium):** almost every write records the change and then the audit row, in two
-  transactions; a database failure exactly between the two leaves the change without a record. Outside the
-  transaction: create/change/delete org, token, category, department, agent, instructions, group, item, link, product,
-  integration and file upload. Inside the same transaction: file deletion (`delete_audited`) and conversation
-  reopening (`reopen_audited`). The record is always "who did what", never the value of a token or secret.
-- **Agent creation with a transfer department and joint change of fields and categories (medium):** they use more than
-  one write; a failure in the middle leaves the operation partial, the same as the CLI.
-- **Index synchronisation in product and link (low):** the response brings `index_warning` when the synchronisation
-  fails; the datum stays saved and the index may lag until a `reindex`.
-- **Index cache per process (medium, HR-50):** with more than one instance serving the same org, the reindexing of one
-  does not invalidate the cache of the other.
-- **Generic response types (low):** part of the responses (knowledge base, products, integrations) appears as generic
-  JSON in the OpenAPI; the real contract is in the tests.
-- **Manifest depends on a declared plugin (medium):** without `[plugins].integrations`, no `kind` has a manifest and the
-  integration configuration remains refused; the plugin program is a local path of the server and changing it requires
-  restarting the process.
-- **Manifest resolved by bringing the plugin up (medium, at first use):** the first read of the manifest (and the first
-  integration configuration of that `kind`) costs the start-up of the plugin, with the handshake deadline; a failure
-  stays in the cache for 30 s.
-- **Schema validation is a subset (medium):** the API validates `type`, `required`, `enum`, `minLength`/`maxLength`,
-  `minimum`/`maximum` and nested `properties`; keywords outside that (`pattern`, `oneOf`, `allOf`…) are ignored and **a
-  field outside the schema is refused** (except with `additionalProperties: true`), unlike the JSON Schema default.
-- **Changing `POPH_CIPHER_KEY` makes the secrets useless (high, when operating):** there is no re-encryption; the
-  secrets have to be written again.
-- **Integration identified by `kind` (medium):** the schema has no name column nor manifest column, so two integrations
-  of the same type in the same org have no readable identification.
-- **Closing a Case without a conversation writes no row in `audit_log` (medium):** the closing stays recorded in the
-  `case_closed` event of the Case itself, with who closed it. Only the closing with a conversation goes through the
-  conversation audit. The inventory table marks `yes` because the write is audited on the path with a conversation.
-- **Audit of the attendant actions outside the transaction (medium):** `flow_run_start`, `flow_run_action` and
-  `flow_run_abandon` are written right after the transition, in another write. If that write fails, the action has
-  already been recorded and the response comes out as an error; the Case event remains correct.
-- **Case reading is not a single snapshot (low):** the detail reads Case, executions and steps in separate queries; a
-  concurrent transition may appear in the middle. The next read comes out right.
-- **Case detail cuts at 500 executions without a warning (low).**
-- **Repeated key returns the current state (low):** the repetition returns the execution as it is now, not as it was in
-  the first call. It generates no event nor new effect.
-- **`diff` with `de` greater than `to` (low):** it returns the inverted difference, without an error.
-- **`DELETE` of a flow without `If-Match` (low):** the protection against accidental deletion is the `force=true`
-  required with an active service, plus the audit.
-- **`preview` without filled data (low):** it shows the step with empty fields; it does not simulate answers.
 ## Token usage by organization
 
 `GET /admin/v1/orgs/{org_id}/usage/tokens?from=<ms>&to=<ms>` requires an organization or global bearer token and an existing organization. Both integer epoch-millisecond bounds are required; the interval is `[from, to]` over `turns.started_at`. Invalid bounds return 422, unauthorized requests 401, another organization's token 403, and a missing organization 404.
@@ -2017,7 +1944,7 @@ attempt, instead of failing. A `message_to_customer` effect is deferred the same
 conversations never write `outbox` rows and delivery belongs to the adapter; the turn reply is the message
 the adapter reads from the history.
 
-## Server internals: boot order, Console delivery and tokens (EN-13c)
+## Server internals: boot order, Console delivery and tokens
 
 These rules used to live as comments in `crates/poph-server/src`. They still hold.
 
@@ -2028,7 +1955,7 @@ These rules used to live as comments in `crates/poph-server/src`. They still hol
 - **Domain errors** (`error.rs`): a domain error with no dedicated mapping takes its status and its stable `code` from the domain error itself (the domain declares both). Before FX-07 every new case fell into `400 invalid_request`, which hid, for example, the `409 conversation_closed` of reopen. The message to the client is the domain error text; the internal failure detail goes to the log, not to the body.
 - **Error body** (`error.rs`): the body is `{code, message, details}` (PRD §8.1). The `WWW-Authenticate: Bearer` header appears only on `401`. The `code` is what the Console and scripts match on, never the `message`.
 
-## Organization isolation coverage (HR-54)
+## Organization isolation coverage
 
 The integration suite in `crates/poph-server/tests/org_isolation.rs` uses a running HTTP server
 and temporary databases. It checks for a test case for every published organization operation and
@@ -2045,7 +1972,9 @@ The same isolation rules apply to agent tools and knowledge search. Tool tests r
 with a fake model and confirm that the owner's requests work while results and writes stay within
 the organization. Search tests also check the agent boundary within the organization.
 
-## Calendar context for the private calendar service (CAL-01)
+<a id="calendar-context-for-the-private-calendar-service-cal-01"></a>
+
+## Calendar context for the private calendar service
 
 Two read routes serve the private calendar service. They take no body, write nothing and leave the existing
 `sync_calendar` effect untouched: same payload, same delivery, same queue. Both authenticate with the external
@@ -2062,7 +1991,9 @@ forwarding map routes paths that carry an organization, and these do not.
 Both answer `401` without a valid token and `403` without the scope or without a mapped organization. They answer
 `GET` and `HEAD` (a `HEAD` runs the same read with no body); any other method is `405`.
 
-## Flow scope for the POP Flow editor (PF-06)
+<a id="flow-scope-for-the-pop-flow-editor-pf-06"></a>
+
+## Flow scope for the POP Flow editor
 
 `popflow:editor` is the delegated scope the POP Flow editor carries on the external credential minted from a
 human session. The verifier accepts it as a Flow credential only when the signed claims match that
@@ -2107,3 +2038,72 @@ is matched in its exact normalized shape: a trailing or doubled separator, a `.`
 percent-encoded segment or a backslash is refused rather than rewritten into the matrix. Existing administrative
 tokens and external tokens without `popflow:editor` keep their current levels. The audit row of an allowed write
 keeps the human actor `user:<sub>` of the claim.
+
+## Limitations
+
+- **Cluster reload without audit (low):** it is configuration of the instance in memory; the log stays and the
+  response with `fingerprint_before`/`fingerprint_after`, not a row in `audit_log`.
+- **Cluster secret only on start-up (low):** changing `POPH_CLUSTER_SECRET` with the process running does not change
+  the secret in use; restart it.
+- **Audit outside the transaction (medium):** almost every write records the change and then the audit row, in two
+  transactions; a database failure exactly between the two leaves the change without a record. Outside the
+  transaction: create/change/delete org, token, category, department, agent, instructions, group, item, link, product,
+  integration and file upload. Inside the same transaction: file deletion (`delete_audited`) and conversation
+  reopening (`reopen_audited`). The record is always "who did what", never the value of a token or secret.
+- **Agent creation with a transfer department and joint change of fields and categories (medium):** they use more than
+  one write; a failure in the middle leaves the operation partial, the same as the CLI.
+- **Index synchronisation in product and link (low):** the response brings `index_warning` when the synchronisation
+  fails; the datum stays saved and the index may lag until a `reindex`.
+- **Index cache per process (medium, HR-50):** with more than one instance serving the same org, the reindexing of one
+  does not invalidate the cache of the other.
+- **Generic response types (low):** part of the responses (knowledge base, products, integrations) appears as generic
+  JSON in the OpenAPI; the real contract is in the tests.
+- **Manifest depends on a declared plugin (medium):** without `[plugins].integrations`, no `kind` has a manifest and the
+  integration configuration remains refused; the plugin program is a local path of the server and changing it requires
+  restarting the process.
+- **Manifest resolved by bringing the plugin up (medium, at first use):** the first read of the manifest (and the first
+  integration configuration of that `kind`) costs the start-up of the plugin, with the handshake deadline; a failure
+  stays in the cache for 30 s.
+- **Schema validation is a subset (medium):** the API validates `type`, `required`, `enum`, `minLength`/`maxLength`,
+  `minimum`/`maximum` and nested `properties`; keywords outside that (`pattern`, `oneOf`, `allOf`…) are ignored and **a
+  field outside the schema is refused** (except with `additionalProperties: true`), unlike the JSON Schema default.
+- **Changing `POPH_CIPHER_KEY` makes the secrets useless (high, when operating):** there is no re-encryption; the
+  secrets have to be written again.
+- **Integration identified by `kind` (medium):** the schema has no name column nor manifest column, so two integrations
+  of the same type in the same org have no readable identification.
+- **Closing a Case without a conversation writes no row in `audit_log` (medium):** the closing stays recorded in the
+  `case_closed` event of the Case itself, with who closed it. Only the closing with a conversation goes through the
+  conversation audit. The inventory table marks `yes` because the write is audited on the path with a conversation.
+- **Audit of the attendant actions outside the transaction (medium):** `flow_run_start`, `flow_run_action` and
+  `flow_run_abandon` are written right after the transition, in another write. If that write fails, the action has
+  already been recorded and the response comes out as an error; the Case event remains correct.
+- **Case reading is not a single snapshot (low):** the detail reads Case, executions and steps in separate queries; a
+  concurrent transition may appear in the middle. The next read comes out right.
+- **Case detail cuts at 500 executions without a warning (low).**
+- **Repeated key returns the current state (low):** the repetition returns the execution as it is now, not as it was in
+  the first call. It generates no event nor new effect.
+- **`diff` with `de` greater than `to` (low):** it returns the inverted difference, without an error.
+- **`DELETE` of a flow without `If-Match` (low):** the protection against accidental deletion is the `force=true`
+  required with an active service, plus the audit.
+- **`preview` without filled data (low):** it shows the step with empty fields; it does not simulate answers.
+
+- **Integration configuration.** `POST`/`PATCH` refuse any key in `config_json` with `422 manifest_unavailable`,
+  except the field `evolution_instance_name` of the `whatsapp` integration (G-13): without the trusted manifest
+  coming from the server, a field marked as a secret could be written as public. Integration secret, encryption and
+  integration name enter when the manifest registry exists — the Console will need it.
+- **Editing metadata of the file library.** The contract is to upload, list, show and delete (neither the CLI nor
+  the schema has a file version). Editing name/description requires a new column and an approved migration — a task
+  of its own.
+- **Versioning of the history.** Messages and turns are read-only. The writes on a conversation are `reopen` and
+  `close` (MX-06), both with `If-Match`.
+- **Cluster, Console and retention.** They stay in the following tasks (HR-50 onwards); `poph serve` starts a single
+  process.
+
+- Customer authentication. The Console identity is the administrative token or the external identity of D-33; the
+  customer never authenticates against the administrative API.
+- Rate limit per token: also a following task. What exists today is the per-org limit of the LLM provider
+  (outside the API).
+- **Forwarding between instances** (signed webhook/admin/SSE, `x-poph-hop`, `?cluster=true`, owner down → 503): done;
+  see the section "Routing between instances" above and `docs/concepts/cluster.md`.
+- `/metrics` is assembled from the process registry; the latencies belong to the HTTP server itself, not to the agent
+  turn (those come from the turn registry).
