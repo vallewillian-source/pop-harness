@@ -1,4 +1,4 @@
-# Products: catalog, hybrid search and `buscar_produto` (HR-18)
+# Products: catalog, hybrid search and `buscar_produto`
 
 > How the agent stops answering prices "from memory": the catalog is indexed in `rag.db` (text only), the
 > price comes from the record at the moment of the reply, and the model only receives a value through the tool.
@@ -146,7 +146,7 @@ items and carts are affected. Those items retain their stored price, and their `
 `poph category delete` **always** requires `--force`: unlike `poph product`, the CLI has no way to count the
 category's products, and the delete cascades to its products and to the agent links in the database.
 
-## 7. What HR-19 (cart) and HR-42 (Console) consume
+## 7. What the cart and the Console consume
 
 - **HR-19:** `Products::active_by_ids` and `Products::get` to check the product and the price when adding to the
   cart (`cart_items.unit_price_cents` stores the price charged). The `buscar_produto` tool returns the `id` for the
@@ -158,7 +158,8 @@ category's products, and the delete cascades to its products and to the agent li
 
 ## 8. What is not covered
 
-- **Cart** (HR-19) and price per quantity; today the price is per unit, as in POP Atende.
+- **Price per quantity in the catalog** does not exist; the search result price is per unit. The cart
+  tool adds products by quantity and reports the line quantity and that unit price.
 - **Promotion/discount per customer:** does not exist; the price is the one in the record.
 - **Cost per turn** stays at 0 (no model price table, inherited from HR-10).
 - **The product search has no in-memory cache:** it reads the vectors from `rag.db` on every query (the catalog is

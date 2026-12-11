@@ -1,4 +1,4 @@
-# Hot memory and concurrency (HR-11)
+# Hot memory and concurrency
 
 > Design of the `poph-agent` crate (D-08): what stays in memory in the process, how the turn enters the
 > queue, how much memory is allowed, and how the other tasks use this. Numbers measured on this machine
@@ -82,7 +82,7 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
 - `consumir_cota(org)` is a per-minute token bucket; when it runs out, it returns `CotaExhausted` with the suggested wait
   time.
 
-## 6. Metrics (`/metrics` from HR-20)
+## 6. Metrics (`/metrics`)
 
 `poph_actors_live`, `poph_actors_evicted_total`, `poph_actors_above_cap_total`,
 `poph_events_delivered_total`, `poph_events_refused_total`, `poph_config_hot_hits_total`,
@@ -90,15 +90,15 @@ The hot configuration cache uses Moka to enforce entry expiration and the weight
 `poph_config_agents_total`, `poph_slot_wait_seconds`. They do not repeat the name of the base catalog
 (`poph_types::BaseMetrics`), so both can be registered in the same registry.
 
-## 7. How HR-12 and HR-13 use it
+## 7. How the queues and the turn use it
 
-HR-12 (inbox/outbox):
+The inbox/outbox flow:
 1. saves the input and calls `actors.send(Task { org, conversation, message })`;
 2. if `QueueFull` comes back, the message stays `pending` in the `inbox` and is resent later (the webhook ACK was
    already given; the guarantee is the unique key of the `inbox`);
 3. on startup, whatever is `pending` goes back to the actor's queue.
 
-HR-13 (turn):
+The turn:
 1. `config.load_verify(org, agent)` → `AgentHot`;
 2. `limiter.acquire_turn(org, agent, wait)` and `limitar_to_provider` before calling the LLM;
 3. `context::do_database(store, org, conversation, agent)` for the window;
@@ -128,9 +128,6 @@ to the LLM (6.5 s to the first text, HR-01). Reading the cache avoids two querie
 - **The actor cap can be exceeded** if all are busy (by design: prefer exceeding it over breaking "one turn per
   conversation").
 - **An event refused because the queue is full is not retried here**: HR-12 keeps it in the `inbox`.
-- **There is no cancellation of a turn in progress**: the turn runs until it ends. Cancelling the LLM call belongs to
-  HR-13.
 - **The window is a token estimate**; it does not use the Gemini tokenizer.
 - **Not measured**: long runs (hours, leaks/fragmentation), ARM64 (HR-56), behavior with 500 simultaneously active
   conversations (HR-55).
-- **`poph` does not use this crate yet**: the link to the turn and the CLI belongs to HR-13.

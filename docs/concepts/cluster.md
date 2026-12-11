@@ -1,4 +1,4 @@
-# POP Harness cluster — static routing between instances (HR-50a)
+# POP Harness cluster — static routing between instances
 
 Each organization lives in **one** instance, with its data in that instance's SQLite database (PRD §12). The map
 of which org lives in which instance is a configuration file, `cluster.toml`, separate from `poph.toml`, and it
@@ -102,7 +102,7 @@ running process. The full contract is in `docs/reference/api.md`, section "Routi
   not break routing.
 - File removed → back to single-instance mode (this is what the reload reflects).
 
-## Forwarding between instances (HR-50b-1, HR-50b-2)
+## Forwarding between instances
 
 The map is now applied for real: a request for an org that lives in another instance is forwarded to its owner,
 signed. **Admin calls** (`/admin/v1/orgs/{org_id}/…`) and **Evolution webhooks** are forwarded; health, metrics,

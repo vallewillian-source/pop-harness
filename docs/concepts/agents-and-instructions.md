@@ -1,4 +1,4 @@
-# Agents, instructions and composer (HR-09)
+# Agents, instructions and composer
 
 The administrative endpoints are implemented in [`api/agents.rs`](../../crates/poph-server/src/api/agents.rs) and [`api/instructions.rs`](../../crates/poph-server/src/api/instructions.rs). Agent flow assignments are handled in [`api/agent_flows.rs`](../../crates/poph-server/src/api/agent_flows.rs).
 
@@ -165,13 +165,13 @@ cargo run -p poph --example semear_org -- demo "Demo Org"
 
 The example uses the default `data/` directory unless `POPH_DATA_DIRECTORY` is set.
 
-## 6. What is left for HR-13
+## 6. What the turn consumes
 
 - Read the agent through `get_for_turn` (D-05), load the instructions and use the markdown as the stable
   prefix — with the volatile block (RAG, Jev, time context, human handoff) after it.
 - Rule for a conversation in progress with an agent that became inactive in the middle (D-05).
 - Record the discarded message from an inactive agent in `audit_log`/`turns`.
-- Connect `tools_enableds()` to the tool loop, rejecting a name invented by the model.
+- Connect the agent's enabled tools (`tool_enabled`) to the tool loop, rejecting a name invented by the model.
 
 ## 7. Turn engine
 

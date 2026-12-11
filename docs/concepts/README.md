@@ -11,9 +11,7 @@ subject, start at the [overview](overview.md); for contracts, see [Reference](..
 - [Agents and instructions](agents-and-instructions.md) — agent fields, structured instructions and the composer.
 - [Knowledge base](knowledge-base.md) — hybrid search over the org's documents.
 - [Products](products.md) — the product catalog, search and the quote cart.
-- [Files](files.md) — receiving customer files and sending files back.
-- [File library](file-library.md) — interim page: the agent file library and `send_file`; merged
-  into [Files](files.md) by a later change.
+- [Files](files.md) — receiving customer files, the agent file library and sending files back.
 - [Jev](jev.md) — the fast-decision client, gates and question batching.
 - [Flows and Cases](flows-and-cases.md) — the runtime behaviour of flows and cases.
 - [Inbox](inbox.md) — human messaging inside the Harness.
