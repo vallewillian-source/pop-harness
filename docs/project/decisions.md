@@ -97,7 +97,7 @@ theme is `#F5F6F7`. The host binary serves `IBM Plex Sans`/`IBM Plex Mono` stati
 font, color and background on the `body` selector; the library is not changed to a relative path (HR-05 → HR-38).
 Intent-based routing stays out of the interface (D-06).
 
-### D-12 — TLS came in HR-15 (model download), not only in HR-26/28
+### D-12 — TLS came in with the model download, not only in the provider and Jev clients
 D-10 planned TLS only before HR-26/28. `poph model install` needs to download over https, so `poph-rag` already uses
 `rustls`. `ort` was configured with `tls-rustls` instead of the default `tls-native` feature, which pulled in
 OpenSSL (banned in `deny.toml`); OpenSSL does not go into the binary, checked with `ldd`. A **narrow** exception
@@ -118,7 +118,7 @@ Measured in release, isolated process, 3 rounds: 458 MB RSS after loading (+447 
 reference ceiling in V1 and keep the measurement in the HR-15 report. Review if HR-55 (load) or HR-59 shows memory
 pressure on the 12 GB ARM64 test machine.
 
-### D-15 — RAG relevance cutoff starts at 0 (parity), reviewed in HR-59
+### D-15 — RAG relevance cutoff starts at 0 (parity)
 HR-17 delivers `rag_min_score` configurable per agent, with default **0** — the same behavior POP Atende has today.
 With 0, the top-k comes back even without relevance: in HR-17's demo, 3 chunks came back where only 1 was relevant. I
 keep 0 for two reasons: (a) declared parity with POP Atende is a PRD criterion, and changing the default changes what
@@ -126,7 +126,7 @@ the end customer receives without measurement on the real base; (b) the HR-17 co
 cutoff calibrated on it could block a good chunk on the Exemplo base. Calibrating the default is an HR-59 item, with
 the real base; until then the cutoff is adjusted per agent.
 
-### D-16 — TLS in the provider and Jev clients (HR-10b) and what the ARM check stopped covering
+### D-16 — TLS in the provider and Jev clients and what the ARM check stopped covering
 Done in HR-10b (20/11/2026). The two HTTP clients (`poph-core` for the provider, `poph-jev` for Jev) now speak
 `https` with the `rustls` feature of `reqwest` — the same one used for the model download in `poph-rag`, with the
 **system trust roots** (rustls-platform-verifier) and without OpenSSL, which stays banned in `deny.toml`. `http://`

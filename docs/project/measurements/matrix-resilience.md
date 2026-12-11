@@ -1,4 +1,4 @@
-# Resilience of the Matrix module and "customer first" (MX-29)
+# Resilience of the Matrix module and "customer first"
 
 This document says what was measured and what was proven about three things: the Matrix module does not delay the
 customer's service, the queue recovers without duplicating or losing a message when Synapse goes down and comes back,
@@ -119,6 +119,12 @@ summary shows the median and p95 of each scenario.
 
 ## Defect found
 
+**Status: fixed — checked 2026-12-11 against `fec1f35f`.** `place` in `crates/poph-matrix/src/spaces.rs:302`
+returns without recording the room's space when an invite failed, so the next pass redoes the invites; the
+regression test `failed_invite_in_batch_is_redone_next_pass`
+(`crates/poph-server/tests/matrix_resilience.rs:1492`) runs unignored in the default suite. The bullets below that
+say the defect was left unfixed describe the state at measurement time.
+
 **A failed invite in a space's batch was not retried.** Found by the test `failed_invite_in_batch_is_redone_next_pass`
 (which means: a failed invite in the batch is redone on the next pass), which was marked
 `#[ignore]` until the fix. The fix is in `crates/poph-matrix/src/spaces.rs` (commit `869664d4`) and the test runs active.
@@ -136,10 +142,10 @@ summary shows the median and p95 of each scenario.
   `matrix_state.rs`, `place` runs for each conversation changed, so the customer's next message also does not fix
   this. I read this last part in the code; I did not test it end to end.
 - **What the MX-12 report said:** "the invite is repeated on the next pass". The test shows this does not happen.
-- **Owner:** `spaces.rs` belongs to MX-12. I did not fix it, as per this task's rule.
-- **Fix options (the owner decides):** (a) do not save the space in the database while there is a failed invite, so the
-  next pass redoes everything (writes to Synapse are idempotent); or (b) on the "already positioned" exit, redo only the
-  pending invites. Option (a) is the simplest.
+- **Owner at measurement time:** `spaces.rs` belonged to another task and the defect was not fixed then.
+- **Fix applied:** option (a) — do not save the space in the database while there is a failed invite, so the next
+  pass redoes everything (writes to Synapse are idempotent). The other option considered at the time was (b) on the
+  "already positioned" exit, redo only the pending invites.
 
 ## Limits
 

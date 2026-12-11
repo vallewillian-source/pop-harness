@@ -9,4 +9,4 @@ be compared against them.
   delaying the customer's service and the queue recovering.
 
 Related measurements elsewhere in the repository: the [benchmark report](../../../bench/report/REPORT.md)
-and §8 of [Memory and concurrency](../../concepts/memory-and-concurrency.md).
+and §8 of [Memory and concurrency](../../concepts/memory-and-concurrency.md#8-measured-numbers-x86_64-12-cores-debug-build).
