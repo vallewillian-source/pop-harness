@@ -2,7 +2,7 @@
 > and its predecessor engine. It is not maintained as a current reference; the living documents are
 > [`flows-and-cases.md`](../../concepts/flows-and-cases.md) and [`flow-language.md`](../../reference/flow-language.md).
 
-# Parity with POP Atende (FX-15)
+# Parity with the predecessor engine
 
 The Harness engine replaces the POP Atende one (`apps/backend/core/cases/state_engine.py`). This document
 settles the account: **every row of the PRD §8 table** ("What changes in relation to POP Atende") with the

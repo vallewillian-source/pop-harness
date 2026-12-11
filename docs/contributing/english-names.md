@@ -5,7 +5,7 @@ English-only mission. The TSV says, for every Portuguese name in the repository,
 replaces it and which part of the mission applies the change. The document says what the columns mean,
 how a name was decided, which wave consumes which class, and what the checker refuses.
 
-Three files belong to this task and nothing else was touched:
+The dictionary is kept in three files:
 
 | File | Role |
 |---|---|
@@ -13,9 +13,10 @@ Three files belong to this task and nothing else was touched:
 | `scripts/english-names.py` | The loader: `--validate`, `--lookup`, `--classes`. |
 | `docs/contributing/english-names.md` | This policy. |
 
-The map **does not rename anything**. It records decisions; the waves apply them. `scripts/glossary-map.txt`
-(the Portuguese term dictionary) and `scripts/allow-names.txt` (the published-name allowlist) are inputs
-and stay untouched, as does `console/src/i18n/pt-BR/`.
+The map **does not rename anything**. It records decisions; the waves apply them. A row is added or
+changed in the same change that applies the rename it records, and `python3 scripts/english-names.py
+--validate` must pass with the change. `scripts/glossary-map.txt` (the Portuguese term dictionary) and
+`scripts/allow-names.txt` (the published-name allowlist) are inputs, as is `console/src/i18n/pt-BR/`.
 
 ## Status
 

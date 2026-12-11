@@ -4,20 +4,6 @@ This document covers the integration tests in `crates/poph-server/tests/`. The e
 
 Where a comment made a claim that the test does not fully check, the section says so under "Gaps". Nothing was added to or removed from the tests themselves.
 
-## Renamed files
-
-| Previous name | Current name |
-| --- | --- |
-| `forwarded_chat_test.rs` | `forwarded_chat_test.rs` |
-| `product_deletion.rs` | `product_deletion.rs` |
-| `orgs_active_agents.rs` | `orgs_active_agents.rs` |
-| `matrix_resilience.rs` | `crash_resilience.rs` |
-| `file_content.rs` | `file_content.rs` |
-| `plugin_manifests.rs` | `plugin_manifests.rs` |
-| `test_chat.rs` | `test_chat.rs` |
-
-`console.rs`, `site_chat.rs`, `cluster_reload.rs` and `backup_http.rs` keep their names.
-
 ## `site_chat.rs`
 
 The original file had no header comment and no inline comments. Its tests are:
@@ -144,7 +130,7 @@ Tests: `turn_interrompido_becomes_failure_towards_rise_e_a_conversation_accepts_
 
 Gaps:
 
-- The header says the real `kill -9` run is a script at `/tmp/hr57-run/queda.py`. That script is not in the repository, and the directory does not exist on the current machine. The `kill -9` case is covered here only by simulating the leftover state in the database.
+- The header says the real `kill -9` run was a script outside the repository (checked 2026-12-11: not in the repository, and the recorded directory does not exist on the current machine). The `kill -9` case is covered here only by simulating the leftover state in the database.
 
 Notes from the removed comments:
 

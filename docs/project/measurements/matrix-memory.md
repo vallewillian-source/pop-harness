@@ -1,4 +1,4 @@
-# Memory and throughput of the Matrix module (MX-30)
+# Memory and throughput of the Matrix module
 
 This document answers criterion **A13**: how much memory the Matrix module costs `poph serve` and how many messages
 it mirrors per second. All the numbers here were measured in the development environment, with the release binary and
@@ -6,7 +6,7 @@ the real server; none is estimated. What could not be measured is marked as such
 
 The measurement also found **a real defect in the room-creation path against a real Synapse** — the room is born
 without a name, without a topic and without the configured power level. It is in the section "Defect found", with the
-evidence; it was not fixed because the file belongs to another task.
+evidence; it was not fixed at measurement time and has since been fixed (the section carries a dated status).
 
 ## Summary
 
@@ -142,7 +142,7 @@ The full script (100/1,000/10,000 rooms, off and on, throughput and real) took *
 
 Most of each round is the fixed 10 s RSS sampling window, not the work.
 
-## Development Synapse (MX-01, port 18008)
+## Development Synapse (port 18008)
 
 Five rounds of 20 rooms and 20 messages:
 
@@ -160,7 +160,13 @@ and only entered on a later pass of the loop; the 4.2 s time is the cost of crea
 local rounds at the same scale, but the environment is shared with other agents, so it does not serve as a reference
 measurement. The cause of the failure is below.
 
-## Defect found (not fixed)
+## Defect found and fixed
+
+**Status: fixed — checked 2026-12-11 against `fec1f35f`.** The current code creates the room with the creator at
+level 100 (`CREATION_POWER` in `crates/poph-matrix/src/rooms.rs:22`, inserted by `creation_body` at
+`crates/poph-matrix/src/rooms.rs:467`) and applies the configured agent power afterwards
+(`adjust_final_power` at `crates/poph-matrix/src/rooms.rs:415`). The text below describes the behaviour at
+measurement time, not the current code.
 
 **The room created against a real Synapse is born without a name, without a topic and without the configured power
 level.**
@@ -199,10 +205,10 @@ the room shows up in Element with the technical identifier, not the customer's n
 doomed call and one extra loop pass before the room becomes usable. The local tests do not catch this because the fake
 Synapse does not validate power levels.
 
-Not fixed: the file belongs to MX-11 and this task's rule is to stop and return with the evidence. The likely fix is not
-to lower the **creator** below 100 and to apply the agent ghost's power level only after creation (or to use
-`events`/`users_default` instead of overriding the creator). A test against the real Synapse is also worth doing, since
-the fake does not reproduce it.
+At measurement time this was not fixed: the file belonged to another task and the rule was to stop and return with
+the evidence. The fix the measurement suggested — do not lower the **creator** below 100 and apply the agent ghost's
+power level only after creation — is the one the current code implements (see the status at the top of this section).
+A test against the real Synapse is still worth doing, since the fake does not reproduce it.
 
 ### How to reproduce the defect (against the development Synapse, without the Harness)
 
