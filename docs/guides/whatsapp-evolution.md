@@ -268,6 +268,43 @@ the message is completed with no reply and nothing goes out on WhatsApp. Details
 - **Create instance and pair through the Harness API**: the operations exist in the client, but there is no
   administrative route that calls them.
 
+## Field notes and dependency rationale
+
+**Webhook redelivery.** The webhook records the message in the inbox and only then answers 200; the item is
+marked processed when its turn completes, and the unique key (`integration_id`, `external_message_id`) makes a
+second delivery harmless without preventing a delivery that failed from being processed later. Redelivery is
+therefore welcome: the effect is exactly one turn per message. Whether a real Evolution instance resends after a
+5xx is not measured against a real account. To close that measurement, point the webhook at an endpoint that
+answers 500 on purpose and count the deliveries of the same `key.id` in the Evolution log. If it does not
+redeliver, nothing changes here, because startup dispatch resumes a pending inbox item.
+
+**Long messages.** A text above 4000 characters reaches the customer truncated (see "Output" above). Splitting
+it into a sequence of messages would change what the customer sees, so it is a behavior decision for the
+maintainer, not a silent change in the client.
+
+**Field notes from operating the client:**
+
+- `sendMedia` accepts base64, which is what gets used when there is no temporary public URL. For a large file
+  this is expensive: 16 MB becomes about 21 MB of JSON. The path with a public URL was not implemented,
+  because the Harness does not yet serve files over HTTP.
+- `getBase64FromMediaMessage` requires the `data` object from the webhook, not just the id: with the id alone,
+  Evolution looks in its own database and answers "Message not found" for media it did not keep.
+- `webhook/set` is per instance, with `byEvents: false` and the events `MESSAGES_UPSERT`, `CONNECTION_UPDATE`
+  and `QRCODE_UPDATED`. The global webhook stays off: the configuration is always per instance, never global.
+- The webhook secret travels in the `webhook/set` call itself (`headers`), which is what
+  `EvolutionClient::set_webhook` builds when the channel starts.
+
+**Dependencies and why:**
+
+- `reqwest` with the `rustls` feature: the same TLS stack as the LLM client and the Jev client. Evolution
+  speaks `http` on the local network and `https` when exposed, and both keep working. Because this feature
+  compiles C (`aws-lc-sys`), this crate is out of the host check for aarch64; the ARM verification is the build
+  on the ARM64 test machine ([Runbook 9](operations/build-arm64.md)), not a host-side check.
+- `base64` 0.22: already in the tree through `rustls`, so depending on it adds nothing new to the lock. It
+  encodes the media sent to `sendMedia` and decodes what comes back from `getBase64FromMediaMessage`.
+- `regex` 1.x: already in the tree as a transitive dependency. The channel's Markdown conversion uses ported
+  rules, and writing those rules by hand would be more fragile than porting the regular expressions.
+
 ## How to run the tests
 
 ```
