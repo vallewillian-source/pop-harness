@@ -316,7 +316,7 @@ replacement of department members and an assignment to that actor; the first ext
 after `cutoff_at` clears the marker and keeps the cutoff for older tokens. A cutoff that does not advance the
 stored one is refused, so a late event never removes an association created after a newer cutoff.
 
-### Conversation listing by customer and by activity (RP-02)
+### Conversation listing by customer and by activity
 
 **Migration `0015` (RP-02): `ix_conversations_org_peer_id (org_id, external_peer, id)`.** Additive, it only
 creates the index; no table or datum changes.
@@ -345,7 +345,7 @@ Matrix modules still compute the same rule at each point of use; the test
 exact text. An `external_peer` stored with leading or trailing spaces (the channel path does not write it that
 way, only digits) would not match the identifier already trimmed.
 
-### Cases and the service timeline (FX-05)
+### Cases and the service timeline
 
 The Case is the record of the service, not of the flow: it is born together with the conversation and only closes
 when the service closes. Migration `0012_cases_and_events`, additive (it does not change `conversations`,
@@ -428,7 +428,7 @@ foreign key: whoever checks that the execution exists **in this org** is the rep
 (FX-08, FX-13) and the effect queue (FX-21). Until then, nobody writes to `flow_executions` through the
 repository: the only effect of the closing on an execution is the abandonment described above.
 
-### Flows, revisions, executions and effects (FX-06)
+### Flows, revisions, executions and effects
 
 The flow belongs to the **organisation**, not to the agent: the agent receives an explicit permission to use each
 flow. Migration `0013_flows_revisions_executions_and_effects`, additive — it changes no existing table; the only
@@ -519,7 +519,7 @@ message does not write (`cases` only receives reads from the new index).
 engine that writes execution, step and effect is FX-13 onwards. Until then, nobody writes to these tables — only the
 schema exists.
 
-### Repository of flows and per-agent permission (FX-08)
+### Repository of flows and per-agent permission
 
 `Store::flows()` (`crates/poph-store/src/repos/flows.rs`) is the only door to the `flows` and `agent_flows`
 tables. It does not compile a script and does not publish a revision: whoever writes `flow_revisions` is FX-09.
@@ -688,7 +688,7 @@ The crate no longer has a pending repository: every module above is in `crates/p
 4. `poph doctor` checks folder, databases and versions; it warns when a migration is missing and fails when the file
    is not SQLite.
 
-## 9. Known limits of this delivery
+## 9. Limitations
 
 - `rag.db` without tables (HR-16) — `poph doctor` shows version 0, and that is expected.
 - No encryption of `secrets_enc` (HR-26): the column exists, the encrypted content enters there.
@@ -699,7 +699,7 @@ The crate no longer has a pending repository: every module above is in `crates/p
 - ARM: SQLite `bundled` is C; the aarch64 `cargo check` only runs on the crates without C on this station (D-02).
   The ARM binary is compiled on the ARM64 test machine (HR-56).
 
-## 10. Products and the product index (HR-18)
+## 10. Products and the product index
 
 Repository: `store.products()` (`crates/poph-store/src/repos/products.rs`). The tables
 `products`/`product_categories`/`agent_product_categories` already existed from HR-04b — **no new migration**.
@@ -723,7 +723,7 @@ divergence also deletes the product tables.
 Price, unit, conditions, includes and excludes do **not** enter the index nor the source hash: changing a price
 re-embeds nothing and appears in the next answer (see `docs/concepts/products.md` §1).
 
-## 11. Matrix module (MX-08)
+## 11. Matrix module
 
 Migration `0005_tables_matrix`, with the five tables of section 8 of the module PRD. Repository in `poph-store`
 (`store.matrix()`, `crates/poph-store/src/repos/matrix.rs`) and **not** in `poph-matrix`: the database and the rows
@@ -756,7 +756,7 @@ Rules that the schema and the repository guarantee:
   millisecond. Both only move forward: repeating a batch changes nothing.
 - **Backup**: the `matrix_*` tables do not travel in the org backup (see `backup-format.md`).
 
-### 11.1 The room provisioning port (MX-11)
+### 11.1 The room provisioning port
 
 The room provisioning (`crates/poph-matrix/src/rooms.rs`) writes no SQL and does not talk to the database: it
 receives the persistence through the `RoomsPort` port, whose implementation in production is the `store.matrix()`
@@ -799,7 +799,7 @@ Repository operations (all with `org_id`, except the discovery `linked_orgs`):
 | `delay_of_messages` | counts the messages of the org after the cursor (same filter as the loop: `user`/`assistant`) and returns the creation of the oldest one — it is the "lag" of the API of MX-22 |
 | `register_failure` / `count_failures` / `list_failures` / `remove_failure` | repeating the failure of the same message updates the row instead of duplicating it |
 
-### 11.2 Incremental read (MX-05)
+### 11.2 Incremental read
 
 Two reads for the mirroring, both on the **reader** of the pool (never on the writer), so that the turn does not
 dispute with them:
@@ -829,7 +829,7 @@ else, would fall below the cursor. That is why `matrix_state` also keeps the **i
 position (`messages_cursor_id`, migration `0007`). Rule adopted by the loop (see §11.3): a row at the cursor
 position with the same id was already mirrored and is skipped; with another id it is a new message and is mirrored.
 
-### 11.3 Message mirror (MX-14)
+### 11.3 Message mirror
 
 The loop (`crates/poph-server/src/matrix_mirror.rs`, `MatrixMirror`) reads `messages` through the read of §11.2 and
 delivers to Synapse through the injected destination (`TargetMatrix`). Rules that the code and the tests
@@ -860,7 +860,7 @@ guarantee:
 
 Not wired into `poph serve` yet: MX-20 is what wires it.
 
-### 11.4 Spaces per department (MX-12)
+### 11.4 Spaces per department
 
 In Element the attendant sees the work organised by department: each department is a Matrix **space** and the room
 of each conversation sits inside the space of the department that serves it. The service
@@ -922,7 +922,7 @@ Rules that the service guarantees:
 - **No customer data:** the events carry department id, department name and room ids; no phone, conversation text or
   token.
 
-### 11.5 Conversation state (MX-15)
+### 11.5 Conversation state
 
 The state service (`crates/poph-server/src/matrix_state.rs`, `ConversationStates`) walks `conversations` through
 the incremental read of §11.2 and compares the situation of each conversation with what the room already mirrored
@@ -943,7 +943,7 @@ the incremental read of §11.2 and compares the situation of each conversation w
 - **No customer data:** the notice is fixed text per situation; the log carries org, conversation, situation and the
   error code.
 
-### 11.6 Failure notice for the human answer (MX-19)
+### 11.6 Failure notice for the human answer
 
 When the attendant's answer does not go out through WhatsApp for good, the module writes a notice in the room
 (service `crates/poph-server/src/matrix_failure_notice.rs`, `FailureNotice`). The data it uses:
@@ -980,7 +980,7 @@ without repeating, transient followed by success without a notice, Synapse down 
 attempts exhausted with its own reason, conversation without a room, output that is not human, org turned off, canary
 of text, phone and token, and the background loop that stops on the request).
 
-### 11.7 Customer name in the room already created (MX-33)
+### 11.7 Customer name in the room already created
 
 The customer name comes from WhatsApp (`conversations.client_name`, MX-32) and may arrive **after** the room exists —
 the room is born with the identifier. Two pieces keep what has already been done:

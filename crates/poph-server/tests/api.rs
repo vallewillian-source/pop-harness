@@ -4921,9 +4921,9 @@ async fn api_docs_cover_all_published_routes() {
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("read of {}: {error}", path.display()));
     for section in [
-        "## Inventory of HR-21",
+        "## Inventory of routes",
         "## State of the proof",
-        "## What HR-21 delivers and what it does not deliver",
+        "## Scope of the inventory",
     ] {
         assert!(
             text.contains(section),
