@@ -804,7 +804,7 @@ def environment_variables():
     pattern = re.compile(r"\b(?:POPH_[A-Z0-9_]+|[A-Z][A-Z0-9_]*_API_KEY)\b")
     visible = repository_paths()
     names = set()
-    for file in sorted((ROOT / "docs").glob("*.md")) + [ROOT / "README.md"]:
+    for file in sorted((ROOT / "docs").glob("**/*.md")) + [ROOT / "README.md"]:
         if not file.exists():
             continue
         if visible is not None and file.relative_to(ROOT).as_posix() not in visible:

@@ -14,7 +14,9 @@ a build. The patterns are matched case-insensitively and a failing line is repor
 only, never by echoing the pattern into a public log.
 
 Scope is the lines a change adds, not the whole tree: the tree already carries mentions from before
-this gate existed, and rewriting them is a separate change. The baseline is the merge base of the
+this gate existed, and rewriting them is a separate change. A line moved by a rename is not an added
+line, so a pure `git mv` does not fail; a line edited or added inside a moved file still is an added
+line and still fails. The baseline is the merge base of the
 base commit and `HEAD` — the pull request base in CI, and `origin/main` (or the commit before HEAD)
 on a workstation, resolved by `scripts/ci-base.sh`. One new mention, in any tracked file, fails,
 including a change not committed yet on a workstation.
@@ -104,7 +106,7 @@ def added_lines(base):
             "--unified=0",
             "--no-color",
             "--no-ext-diff",
-            "--no-renames",
+            "--find-renames",
             f"{base}",
             "--",
         ],
