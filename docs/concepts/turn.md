@@ -1,4 +1,4 @@
-# Turn: minimal engine and `poph chat` (HR-13)
+# Turn: minimal engine and `poph chat`
 
 > Phase 1 milestone: the conversation works end to end through the CLI. This document explains the design,
 > the decisions, what the next task consumes, and what is **not** covered.
@@ -132,7 +132,7 @@ change needs the maintainer's authorization.
   before), and `calls` holds the per-call detail (HR-47b, see below). `cost_micros` stays at 0: the config
   still has no price table per model (known limit from HR-10).
 
-### Record of tool calls (HR-47b)
+### Record of tool calls
 
 Each call the model makes goes into `calls`, in the order it happened:
 
@@ -158,7 +158,7 @@ Each call the model makes goes into `calls`, in the order it happened:
 - A turn that failed at the provider after already calling a tool records the calls made; a turn without
   calls records `"calls": []`.
 
-### Tool exchange of the previous turns in the history (XFER-01)
+### Tool exchange of the previous turns in the history
 
 `turns.tools_json` is the only place where a tool result survives the turn: the history rebuilt for the next
 turn kept the customer and agent text, dropped `Role::Tool` and replayed the assistant message with no calls.
@@ -211,8 +211,8 @@ in `Request` and one line in `build_body`), and nothing changes for anyone who d
 
 ## 9. Known limits
 
-- **No RAG, no Jev, no products, no files**: in this task the model answers only with the instructions and the
-  history. The production toolset is empty on purpose.
+- **Minimal path first**: sections 1-8 describe a turn that answers only with the instructions and the
+  history. RAG, Jev, products and files join the turn in the sections that follow.
 - **Empty reply**: if the model returns no text (for example, only tool calls up to the limit), the turn closes
   `done` with empty text and **nothing** goes to the `outbox`. The Console will show the turn without a reply;
   there is no retry.
@@ -225,20 +225,19 @@ in `Request` and one line in `build_body`), and nothing changes for anyone who d
 - **`--conversation` from another agent** is refused; to switch agents, open a new conversation.
 - **Memory starts zeroed.** Each `poph chat` run without `--conversation` opens a new conversation; to continue an
   earlier one, pass its id.
-- **Real transport** (Evolution/plugin) is phase 4. `TransportConsole` confirms text items; `file`/`presence`
-  are confirmed without printing, so they are not sent forever.
+- **Transport is the server's job**: the turn only queues into the `outbox`. Evolution delivers text and
+  files to WhatsApp, and the Console test chat shows the files the agent sent.
 - **`chat` does not go through the `inbox`**: it records the message and triggers the turn directly
   (`Task::new`), because a human is waiting for the reply in the same session. The `inbox` idempotency belongs
   to the external channel.
-- **Text sanitization**: what the customer writes enters as user content; there is no "untrusted content" marking
-  in this phase (it comes with RAG/files, HR-17/23).
+- **Untrusted file text** is wrapped in the `<<UNTRUSTED_FILE>>` marks before it reaches the model; the
+  customer's own typed text enters as user content.
 - **aarch64**: only `cargo check` on the crates without C code (D-02/D-10); the ARM binary is HR-56.
 
 ## 10. Demonstration (19/11/2026, local gateway `127.0.0.1:8045`, `gemini-3.8-flash-tiered`)
 
 Agent created by the CLI (`poph agent create`, `poph instructions create --file`), a 5-message conversation through
-`poph chat`. Full transcript in `/tmp/hr13-demo-final/transcricao.txt` (outside the repository); the times come
-from `turns`:
+`poph chat`. The times come from `turns`:
 
 | # | queue | assembly | 1st text | total | tokens (in/out) |
 |---|---|---|---|---|---|
@@ -251,7 +250,7 @@ from `turns`:
 10 messages recorded, 5 outgoing items `sent`, no pending entries. The `queue_ms` of ~2000 ms was the grouping window
 of that measurement; the engine no longer waits, so `queue_ms` is only the time the message spent in the queue.
 
-## 11. Turn in `poph serve` (HR-26h)
+## 11. Turn in `poph serve`
 
 The server answers WhatsApp messages. The path is the same as `poph chat`, with the input coming from the queue
 instead of the terminal:
@@ -295,7 +294,7 @@ starts with the key. Changing the key or the interval requires restarting the se
 - A message that was in a turn when the process crashed stays in the queue. When it is retried, the turn checks
   the history: if there is already a reply after it, it does not reply again.
 
-### Model failure: retry later, with a limit (HR-26i)
+### Model failure: retry later, with a limit
 
 When the model fails in the middle of a turn (provider down or erroring after the client's own retries, connection
 dropped, or the turn's maximum time exceeded), the message is **not** left without a reply silently. The ladder is:
@@ -416,7 +415,7 @@ limit; maximum time enters the same ladder; a reply already saved does not call 
 together with the customer's new message; a file already sent is not repeated; through the server, metrics and logs without
 sensitive data.
 
-## 12. Console test chat: SSE, attachments, and cancellation (HR-22)
+## 12. Console test chat: SSE, attachments, and cancellation
 
 The Console's test chat tab (HR-46) talks to the same engine as production: the route
 `POST /admin/v1/orgs/{org}/agents/{agent}/test-chat/{conversation}/messages` records the customer's message and runs a turn
@@ -445,7 +444,7 @@ directly on the `Engine`, with the same provider, Jev, base, products, and tools
 - **Without the model key** there is no engine in the state: the route responds `503 turn_unavailable` (turn unavailable) before
   recording the message.
 
-## 13. Customer image in the prompt (HR-23b)
+## 13. Customer image in the prompt
 
 The turn reads the attachments of each customer message in the history. Until HR-22, only the extracted text
 (`attachments.extracted_text`) went into the prompt: an image was recorded, appeared in the history, and **did not** reach the
@@ -481,7 +480,7 @@ The turn tests capture logs to check that raw image data does not leak. The G7 f
 customer attachments directly in the `attachments` table so they can exercise the turn independently
 of channel ingestion.
 
-## 14. Crash and recovery (HR-57)
+## 14. Crash and recovery
 
 What happens when the process dies (`kill -9`, power loss, OOM) in the middle of a service. The rule is: **the customer's message is
 not lost, the turn does not get stuck as "in progress", the conversation goes back to service, and the reply does not go out twice.**
@@ -518,13 +517,13 @@ not lost, the turn does not get stuck as "in progress", the conversation goes ba
     `reply_stuck_in_sending_after_crash_goes_out_on_start`;
   - `cargo test -p poph-store --test storage` — `orphan_turns_closes_only_those_started_before_boot` and
     `response_and_output_item_enter_same_write`;
-  - run with the real binary, `kill -9` at six points, in `/tmp/hr57-run/queda.py`.
+  - run with the real binary, `kill -9` at six points.
 
 The shared server state keeps test-chat reservations by conversation. The stream releases its reservation on
 completion, error, or disconnect. The 30-minute reservation TTL recovers a slot if that release is missed
 inside a live process. Reservations are in memory and disappear when the process ends.
 
-## 15. Flows in the turn (FX-23, FX-24, FX-25)
+## 15. Flows in the turn
 
 When the engine is on (`[flows] active = true`), a turn runs the flow step before the text model is called:
 

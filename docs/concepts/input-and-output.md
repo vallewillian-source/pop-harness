@@ -1,4 +1,4 @@
-# Input and output — idempotency, durable queue and resumption (HR-12)
+# Input and output — idempotency, durable queue and resumption
 
 > Depends on HR-07 (storage) and HR-11 (actors).
 > Code: `crates/poph-agent/src/entry_output.rs`; persistence in
@@ -64,7 +64,7 @@ dispatches it again. The cost is "at least once" on input as well.
 with `last_error`, and the in-memory backoff decides when to try again; if the process restarts, the item is retried
 right away (the in-memory backoff is lost — this is the desired behavior on startup).
 
-## 3. What HR-13 consumes
+## 3. What the turn consumes
 
 ```rust
 // 1. Write the customer's message and the inbox item in one transaction, and only then ACK.
@@ -132,7 +132,7 @@ resends; the alternative would be losing the reply).
 An invalid payload in the `inbox` does not enter a retry loop: it is recorded with the parser's error and counts in
 `poph_flow_entries_invalid_total`.
 
-## 6. Metrics (no HTTP; HR-20 publishes them at `/metrics`)
+## 6. Metrics
 
 | Name | Type | What it measures |
 |---|---|---|
@@ -182,11 +182,9 @@ There is no simulation.
 
 ## 8. What is not covered
 
-- **Field encryption and integration secrets** (HR-26): the `inbox` payload is text.
-- **Forwarding between instances** (PRD §12): here it is always the local instance.
-- **Real transport**: only the trait. Evolution and plugins come in phase 4.
-- **Cancelling a turn in progress** (HR-13).
-- **Retention/cleanup of the `inbox`** (HR-51): nothing deletes old processed items.
+- **Integration secrets** are encrypted at rest when a cipher key is configured; without the key, an
+  integration secret is refused rather than written in clear. The `inbox` payload itself is not
+  field-encrypted.
 - **Concurrency between processes**: the design is one writer per process and one process per database. Sending for
   an org within a cycle is sequential (a slow channel delays the following items of that pass); orgs are also walked
   in order. Parallelizing sending per org is HR-20.
@@ -197,7 +195,7 @@ There is no simulation.
 - **ARM64**: `poph-agent` depends on `poph-store` (SQLite in C), so it stays out of the workstation's aarch64
   `cargo check` (D-02/D-10); verification and measurement are HR-56, on the ARM64 test machine.
 
-## 4. Closed conversation and the next message (MX-06)
+## 9. Closed conversation and the next message
 
 Closing a conversation (`POST …/conversations/{id}/close`) changes its status to `closed`. It stops receiving messages
 and stops counting as an active service. When the customer writes again, the intake only looks for `open` or
@@ -208,7 +206,7 @@ not reopened.
 Proof: `message_after_closure_opens_new_conversation` in `crates/poph-server/tests/api.rs`. The behavior already
 existed (the search in `boxes.rs` filters `status IN ('open', 'transferred')`); MX-06 only documents it and proves it.
 
-## 5. The human attendant's reply (MX-18)
+## 10. The human attendant's reply
 
 When an attendant replies through Element, the event arrives through the Matrix Application Service routes
 (`api/matrix_as.rs`) and is processed in `matrix_response.rs`. The reply enters the `outbox` through the same atomic
@@ -232,7 +230,7 @@ Proof: `crates/poph-server/tests/matrix_response.rs` — 9 end-to-end tests with
 (prefix and single send, `transferred`, resend without a second send, isolation between orgs, closed conversation,
 unknown room, database failure with resend, media, name cache).
 
-## 6. Customer name on intake (MX-32)
+## 11. Customer name on intake
 
 `receive_from_channel` records the customer's name (`pushName`, in `metadata["push_name"]` of the event) together with the
 message, in the same transaction. The name is written in its own savepoint: if it fails, the message still gets in,
@@ -243,7 +241,7 @@ Proofs: `crates/poph-store/tests/customer_name.rs` (delivery records the name, a
 redelivery does not rewrite it) and `crates/poph-server/tests/webhook_evolution.rs` (create with the name, last name
 wins, cleanup, group and echo do not record, isolated failure, log canary).
 
-## 7. The conversation state in the room (MX-15)
+## 12. The conversation state in the room
 
 The message loop carries the text to the room; the state loop (`matrix_state.rs`) carries what happens to the
 conversation. On each pass it reads the changed conversations (cursor on `updated_at` + id, `data.md` §11.5) and
@@ -275,7 +273,7 @@ after the room).
 
 Wired into `poph serve` by MX-20 (`matrix_beginning.rs`).
 
-## 8. Wiring on the server (MX-20)
+## 13. Wiring on the server
 
 See [Matrix runtime rules](matrix.md) for the worker behavior and operational limits.
 
@@ -308,7 +306,7 @@ room created with the customer's name and a mirrored message; turning an org off
 shutdown without losing a pending message; and the attendant's message, delivered through the Application Service
 route, entering the outbound queue with the conversation transferred).
 
-## 8. Notice when the human reply fails for good (MX-19)
+## 14. Notice when the human reply fails for good
 
 When the attendant's reply enters the outbound queue and WhatsApp does not accept it for good (the item becomes
 `failed`), the attendant needs to know, in the room, that the customer did not receive it. The service

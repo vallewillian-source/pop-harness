@@ -11,7 +11,7 @@ The module is optional. The attendant's Inbox lives in the Harness store and doe
 ([`inbox.md`](inbox.md)); `poph-matrix` is a mirror that can be absent from the installation. Section
 6 says what "off" means and what still answers.
 
-## 1. Message mirroring (MX-14, `matrix_mirror`)
+## 1. Message mirroring (`matrix_mirror`)
 
 The loop is **not** in the customer path: it reads `messages` later, in pages, and delivers to the
 Synapse through the target port. The `poph-matrix` crate does not start it by itself; `poph serve`
@@ -72,7 +72,7 @@ the Synapse forever.
 
 No log line carries customer text: only ids, counters and the short error code.
 
-## 2. Conversation state mirroring (MX-15, `matrix_state`)
+## 2. Conversation state mirroring (`matrix_state`)
 
 When a conversation is transferred to a person, reopened or closed, the room gets a short
 `m.notice` and the metadata event the Element reads is rewritten, **in that order**, and only then
@@ -117,7 +117,7 @@ the real implementation over the `Store`; `StateTarget` is the Synapse side and 
 the real implementation. `poph-matrix` stays unaware of the database and `poph-agent` stays unaware
 of this module. Nothing here stores or logs customer text, phone or token.
 
-## 3. Attendant reply to the customer (MX-18, `matrix_response`)
+## 3. Attendant reply to the customer (`matrix_response`)
 
 Implements the MX-16 event delivery. For each event the Synapse delivers in a transaction it calls
 the MX-17 classifier and then:
@@ -166,7 +166,7 @@ that is empty or only whitespace is ignored, so the `*[Name]*` prefix never beco
 the bold markup. A body that already carries Markdown is not converted twice. Text above the channel
 limit is cut by the channel into a single message.
 
-## 4. Failure notice in the room (MX-19, `matrix_failure_notice`)
+## 4. Failure notice in the room (`matrix_failure_notice`)
 
 When the attendant writes in the Element and the reply cannot go out through WhatsApp for good (the
 outbox item turns `failed`), the attendant must know, in the room, that the customer did not receive
@@ -194,7 +194,7 @@ Rules:
 Reason codes are short and distinct; the last outbox error is what classifies them. A pass looks at
 `DEFAULT_BATCH` failures at most, added across all orgs, every `DEFAULT_PERIOD`.
 
-## 5. Media expiry (MX-46, `matrix_expiry`)
+## 5. Media expiry (`matrix_expiry`)
 
 After `matrix.attachment_retention_days` (default 4, from 1 to 365), media the mirror published in the
 room is deleted from the Synapse repository and the event is redacted with the block the Element
@@ -226,7 +226,7 @@ Rules:
   every `DEFAULT_PERIOD` (one hour) and the due date is computed in milliseconds per day from the
   retention day.
 
-## 6. Wiring into `poph serve` (MX-20, `matrix_beginning`)
+## 6. Wiring into `poph serve` (`matrix_beginning`)
 
 The composition root of the module inside the server. It decides nothing the pieces already decide:
 it assembles client, ids, spaces and the three real ports over the database, injects the process
@@ -262,7 +262,7 @@ a connection never disables anything, it only shows in the state and the log. Th
 `PROBE_PERIOD` while the Synapse answers and the wait between probes grows up to `PROBE_DELAY_CAP` while
 it does not.
 
-## 7. Metrics (MX-26, `matrix_metrics`)
+## 7. Metrics (`matrix_metrics`)
 
 The `poph_matrix_*` catalog is declared **only when the module is prepared**: the first registration
 puts it in the process registry and later calls return the same handles, so registering twice does
@@ -345,7 +345,7 @@ in the file named in brackets.
 - **Metric lag (`matrix_metricas`):** the cursor lag rises while Synapse is down and returns to zero once the backlog is
   delivered.
 
-## 9. Organization isolation and secret handling (MX-28)
+## 9. Organization isolation and secret handling
 
 The organization isolation tests in `crates/poph-server/tests/matrix_isolation.rs` use a running
 HTTP server, temporary storage and a local fake Synapse. The Application Service resolves a
@@ -359,7 +359,7 @@ applies to the conversation and mirrored room of the integration's organization.
 The tests verify that the Matrix Application Service tokens stay out of HTTP responses, logs,
 errors, files and the delivery queue. Requests to Synapse carry authorization in a header.
 
-## 10. CLI operation (`poph matrix`) (MX-22, MX-23, MX-12)
+## 10. CLI operation (`poph matrix`)
 
 `poph matrix state`, `enable`, `disable` and `space` follow the other administrative CLI groups:
 they require `--offline` and `--org` and write straight to the database. The CLI never talks to

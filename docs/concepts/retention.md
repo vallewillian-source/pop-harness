@@ -1,4 +1,4 @@
-# POP Harness: history retention (HR-51)
+# POP Harness: history retention
 
 Deletes history that is older than each org's retention period. Default: 30 days (PRD §7.4). `0` = never delete.
 

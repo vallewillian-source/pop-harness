@@ -1,4 +1,4 @@
-# Knowledge base, hybrid search and `consultar_base` (HR-17)
+# Knowledge base, hybrid search and `consultar_base`
 
 > What the agent knows beyond the prompt: the customer's knowledge items, indexed in `rag.db` (HR-16) and
 > searched before each reply. Code: `crates/poph-rag/src/index.rs` (search),
@@ -185,7 +185,7 @@ poph --offline --org <org> kb status [--group <id>]
 - An inactive group applies to all its items, without changing item by item.
 - Test: `item_e_group_inactives_saem_do_index`.
 
-## 6. What the Console (HR-47) will show
+## 6. What the Console shows
 
 - The list of groups with the number of items and the linked agents (`kb group show`).
 - The item with the index state per agent (the same count the CLI does: hash of the current content source
@@ -198,8 +198,8 @@ poph --offline --org <org> kb status [--group <id>]
 
 - **Products** (`buscar_produto`) are HR-18; the knowledge base does not index prices.
 - **Library files** and attachments are HR-23/HR-24 (the untrusted-content mark is the same).
-- **Jev (G3)**: deciding "no base needed" and discarding the chunks is HR-28; today the cutoff does that job
-  roughly.
+- **Jev (G3)**: a reliable G3 `nada` discards the retrieved passages and the catalog for that turn.
+  When G3 does not decide, the cutoff still does that job roughly.
 - **Default cutoff 0** (no cutoff), same as POP Atende. Whoever wants the new behavior sets `rag_min_score`
   per agent — the right value depends on the customer's corpus.
 - **Re-indexing many agents** is sequential in the CLI; the heavy load is HR-55.
@@ -207,7 +207,7 @@ poph --offline --org <org> kb status [--group <id>]
   (HR-59).
 - The index can still be rebuilt (`rag.db`), and the source of truth is `harness.db`.
 
-## 8. Products (HR-18)
+## 8. Products
 
 `buscar_produto` is the sister tool: same hybrid combination (RRF + FTS with prefix), same per-agent cutoff,
 its own tables in `rag.db` (`rag_products*`) and **price read from the record** at reply time. The block

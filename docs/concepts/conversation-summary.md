@@ -1,4 +1,4 @@
-# Rolling conversation summary (HR-14)
+# Rolling conversation summary
 
 > Code: `crates/poph-agent/src/summary.rs` (window assembly and background generation) and
 > `crates/poph-agent/src/turn/mod.rs` (hookup in the turn). Tests: `crates/poph-agent/tests/summary.rs`

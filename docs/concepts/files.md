@@ -1,9 +1,12 @@
 # POP Harness files (`crates/poph-files`)
 
-Receiving files from the customer (HR-23): validates them, reads documents and writes the org's blob. No HTTP,
-no real LLM, and no `attachments` table (that is HR-24). No `unsafe` in this crate.
+Receiving files from the customer: validates them, reads documents and writes the org's blob. No HTTP,
+no real LLM, and no `attachments` table in this crate (the agent library and its link to the turn are
+below). No `unsafe` in this crate.
 
-## What the crate does
+## Inbound files
+
+### What the crate does
 
 1. **Size:** rejects anything above 16 MB (configurable, up to 256 MB) before anything else. Nothing is written.
    Exactly 16 MB passes this check; the type decides after it.
@@ -22,7 +25,7 @@ no real LLM, and no `attachments` table (that is HR-24). No `unsafe` in this cra
    The name the customer sent never becomes a disk path. Each org has its own folder: another org never reuses
    a blob, even with the same content, and it does not appear as "already existed" for it.
 
-## How the text reaches the LLM
+### How the text reaches the LLM
 
 All extracted text goes into an **untrusted block**:
 
@@ -40,7 +43,7 @@ Images go out as image parts.
 **Attention:** the turn engine's composer (HR-13) must use the same markers and treat the block as data. This crate
 does not know the composer (which is still in `poph-core`).
 
-## Isolated reading (why a process and not a thread)
+### Isolated reading (why a process and not a thread)
 
 - The main process calls `poph-extractor <format> <character limit> <memory cap>`, sends the bytes through
   standard input and reads one JSON line from standard output.
@@ -53,7 +56,7 @@ does not know the composer (which is still in `poph-core`).
 - Zip bomb (Word/Excel/PowerPoint): if any uncompressed XML block exceeds 32 MB or the total exceeds 64 MB, the read is
   refused before decompressing (tested with the 200 MB fixture, in ~3 ms).
 
-## Dependencies with a reason
+### Dependencies with a reason
 
 - **PDF, Excel and Office readers:** chosen in the HR-02 spike (`REPORT_HR02.md` §1 and §5). Do not replace them
   without consulting the maintainer.
@@ -61,7 +64,7 @@ does not know the composer (which is still in `poph-core`).
   written in C, which breaks the ARM build.
 - **`rlimit`:** sets the memory ceiling of the reading process (RLIMIT_AS), so the crate itself needs no `unsafe` code.
 
-## Configuration
+### Configuration
 
 `FileConfig::default(blob_folder)`:
 
@@ -75,13 +78,13 @@ does not know the composer (which is still in `poph-core`).
 
 Linking to `data.blobs` (the data section of `HarnessConfig`, in `poph-types`) is done by the `poph` crate (HR-06 and HR-24).
 
-## `poph-extractor` program
+### `poph-extractor` program
 
 It comes from the same crate (`src/bin/poph-extractor.rs`). It must be **next to** the `poph` executable.
 `cargo build --workspace --release` builds both. If it is missing, PDF and Office receipt is refused with a clear
 message ("file reading program unavailable"); images do not depend on it.
 
-## Errors (what the customer sees, in summary)
+### Errors (what the customer sees, in summary)
 
 | Situation | Error | Message |
 |---|---|---|
@@ -95,7 +98,7 @@ message ("file reading program unavailable"); images do not depend on it.
 
 The messages above are the ones the code emits, word for word.
 
-## Tests
+### Tests
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -111,7 +114,7 @@ Fixtures in `crates/poph-files/tests/fixtures/`: PDFs (text, table, scanned, bro
 (includes a decompression bomb), `.pptx`, `.xlsx`, `.xls`, `.doc` and `.ppt`. The `.doc`/`.ppt`/`.xls`/injection files
 were generated with LibreOffice; the PDF bomb and the Word bomb come from the HR-02 spike.
 
-## Details worth knowing
+### Details worth knowing
 
 - **Office without a `word/` folder:** `infer` (the type detector) classifies minimal docx and pptx files as generic ZIP.
   The crate recognizes Office by the package's internal name (`word/document.xml`, `xl/workbook.xml`, `ppt/slides/`),
@@ -126,7 +129,109 @@ were generated with LibreOffice; the PDF bomb and the Word bomb come from the HR
 - **Error text:** error messages never carry a disk path or the file content.
 - **Envelope:** the text cannot close the untrusted block by itself; a `<<` inside it is written as `‹‹`.
 
-## Files sent to the customer (outbound, MX-48)
+## Agent file library and `send_file`
+
+The agent only sends the customer a file that is in **its library**. The model never chooses a disk path
+or content: it chooses an **id** from a list it sees in its own request. The `poph-files` crate writes the file;
+the turn engine decides what goes out; the `outbox` delivers it to the channel.
+
+### Model
+
+Table `file_library` (it already existed in the HR-07 schema, so there is no new migration):
+
+| column | content |
+|---|---|
+| `id` | UUID v7 of the file |
+| `org_id` | owning org |
+| `agent_id` | owning agent (the file exists only for it) |
+| `name` | name shown to the customer (up to 200 characters) |
+| `description` | text the model reads to decide whether to send it (up to 500) |
+| `mime` | **real** type, detected from the content |
+| `size_bytes` | size in bytes |
+| `sha256` | hash of the content (the blob is deduplicated by it) |
+| `blob_path` | blob path **relative** to the blobs folder (`<org>/<sha256>`) |
+| `created_at` | creation time (ms) |
+
+The content is not kept in SQLite. The blob is stored at `<data.blobs>/<org>/<sha256>`, written by `poph-files`, and
+is shared by any record with the same hash within the org.
+
+There is no version or `If-Match`: the table is not editable. To change a file's content, delete it and upload it again
+(the blob is not duplicated if the content is the same).
+
+### Upload through the CLI
+
+```
+poph file upload <path> --agent <id|slug> [--name "Name shown"] [--description "…"] [--json] \
+  --org <slug|id> --offline
+poph file list   --agent <id|slug> [--limit 50] [--json] --org … --offline
+poph file show   <id> --agent <id|slug> [--json] --org … --offline
+poph file delete <id> --agent <id|slug> [--json] --org … --offline
+```
+
+CLI rules:
+
+- `--offline`, `--org` and `--agent` are required (as with `org`, `token`, `kb`).
+- Upload goes through `poph-files`: 16 MB limit, real type from the content, misleading extension refused, blob by hash.
+  A refused file leaves nothing written.
+- The file is read with a cap (`limit + 1` bytes): a file of several GB never goes into memory whole just to be refused.
+- Business error: exit code 1 and a message in English on the standard error output.
+  `--json` outputs with `version_report: 1`.
+- `delete` removes the record; the blob stays on disk until retention (HR-51) removes what has no owner.
+
+PDF and Office need the `poph-extractor` next to the executable (see "Inbound files" above). Without it, uploading a document
+fails with a clear message; images keep working.
+
+### `send_file` tool
+
+- Name: `send_file`. Arguments: **only** `id` (`additionalProperties: false`). Any other key (path, name, content)
+  is refused with a readable error.
+- The id is checked against the library **of the same agent and the same org**. An id from another agent, another org,
+  or a non-existent id returns `error: there is no file with that id in your library…` to the model (the message is the one
+  the code emits). The turn continues and the model can carry on without the file.
+- Per-agent enablement (D-04): without `send_file` in the agent's tool list, the tool is not sent to the model.
+- The tool **description** is completed, on every turn, with the agent's library list:
+
+  ```
+  - <id> — <name> (<mime>, <size>): <description>
+  ```
+
+  This is how the model decides what to send, without needing another call. The list shows up to 60 files
+  (`LIMIT_LISTING`); above that, a notice shows how many were left out. An empty library is shown as empty.
+- The tool's result comes back as **data** (name and mime with no `<` or `>`), not as an instruction.
+
+### What goes into the `outbox`
+
+Item `kind = 'file'` with `payload_json`:
+
+```json
+{
+  "blob_ref": "<org>/<sha256>",
+  "file_id": "<uuid v7>",
+  "name": "catalogo.pdf",
+  "mime": "application/pdf",
+  "size_bytes": 4096,
+  "sha256": "<64 hex>"
+}
+```
+
+- The text reply of the turn uses `seq = 0`; the file uses a `seq` derived from the id (range 1 to 1,000,000,000),
+  stable per file.
+- **Idempotency:** repeating the same call in the same turn hits the same `(turn_id, seq)` and does not duplicate; the
+  tool replies "already queued in this turn". Two different files in the same turn take separate items.
+- The state follows `pending → sending → sent | failed` through HR-12 (`D11`: at least one delivery).
+
+### Library tests
+
+- `crates/poph-store/tests/library.rs` — repository: create/list/count/delete, isolation by org and by agent within the
+  same org, agent from another org refused, field validation.
+- `crates/poph-agent/tests/file_library.rs` — tool and turn: id of another agent/org refused (including with a
+  forged org in the context), non-existent id with a readable error and the turn carrying on, `SendFile` in the `outbox`
+  with `blob_ref` and no duplicate on repetition, an agent without the tool does not receive it, an agent with it sees
+  the file descriptions, empty library.
+- `crates/poph/tests/cli_file.rs` — end-to-end CLI: upload/list/show/delete, blob dedupe by hash, file above 16 MB
+  refused, misleading extension refused, errors with exit code 1, `--offline` required, library per agent.
+
+## Files sent to the customer
 
 The file the attendant sends through the Element goes out to WhatsApp, so it uses a separate list. It is also closed:
 only the types listed below are accepted, one by one. Anything else is refused.
@@ -147,6 +252,8 @@ Grouping for the name check:
 
 ## What is not in the crate
 
-- Writing to the `attachments` table and the link to the turn engine: HR-24 and HR-13.
+- Writing to the `attachments` table, the library records and the link to the turn engine: those live
+  outside this crate (see "Agent file library and `send_file`" above).
 - Content validation of images (only the signature is checked; a corrupt image reaches the LLM).
-- Cleanup of orphaned blobs and temporary files left by a crash in the middle (retention, HR-55).
+- Cleanup of orphaned blobs and temporary files left by a crash in the middle: that is the retention
+  sweep's job (`poph retention run`), not this crate's.

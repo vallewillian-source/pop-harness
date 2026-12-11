@@ -138,7 +138,7 @@ check it against the table. Two rules the table makes clear:
 | Context and rolling summary | `poph-agent/src/context.rs`, `summary.rs` | `docs/concepts/conversation-summary.md` |
 | Knowledge base and hybrid search | `poph-agent/src/knowledge_base.rs`, `poph-rag` | `docs/concepts/knowledge-base.md` |
 | Products and `buscar_produto` | `poph-agent/src/products.rs`, `cart.rs` | `docs/concepts/products.md` |
-| Files and the agent library | `poph-files`, `poph-agent/src/library.rs` | `docs/concepts/files.md`, `docs/concepts/files.md` |
+| Files and the agent library | `poph-files`, `poph-agent/src/library.rs` | `docs/concepts/files.md` |
 | Jev: gates and fast decisions | `poph-jev/` (`gates.rs`, `engine.rs`, `cache.rs`) | `docs/concepts/jev.md` |
 | Authentication: global and org token | `poph-server/src/auth.rs` | `docs/reference/api.md` (Authentication section) |
 | Encryption of stored secrets | `poph-server/src/cipher.rs` | `docs/reference/configuration.md` |
@@ -150,10 +150,10 @@ check it against the table. Two rules the table makes clear:
 | WhatsApp (EvolutionAPI) | `poph-evolution/`, `poph-server/src/evolution.rs` | `docs/guides/whatsapp-evolution.md` |
 | Channel contract and turn events | `poph-types/src/integration.rs`, `poph-agent/src/turn/mod.rs` | `docs/reference/channel-contract.md` |
 | Matrix Application Service receiver (routes Synapse calls) | `poph-server/src/api/matrix_as.rs` | `docs/reference/api.md` (Application Service section) |
-| Agent reply in Element → customer on WhatsApp | `poph-server/src/matrix_response.rs` (on top of `poph-matrix/src/events.rs` and the atomic operation in `poph-store`) | `docs/concepts/input-and-output.md` §5 |
-| Room notice when the agent's reply fails for good on WhatsApp | `poph-server/src/matrix_failure_notice.rs` (`FailureNotice`, wired by `matrix_beginning`; table `matrix_failure_notices`, migration `0009`) | `docs/concepts/input-and-output.md` §8, `docs/reference/data.md` §11.6 |
+| Agent reply in Element → customer on WhatsApp | `poph-server/src/matrix_response.rs` (on top of `poph-matrix/src/events.rs` and the atomic operation in `poph-store`) | `docs/concepts/input-and-output.md` §10 |
+| Room notice when the agent's reply fails for good on WhatsApp | `poph-server/src/matrix_failure_notice.rs` (`FailureNotice`, wired by `matrix_beginning`; table `matrix_failure_notices`, migration `0009`) | `docs/concepts/input-and-output.md` §14, `docs/reference/data.md` §11.6 |
 | Per-department spaces (what the agent sees organised in Element) | `poph-matrix/src/spaces.rs` (`SpacesPort` port, implemented by `poph-server` over `store.matrix()`) | `docs/reference/data.md` §11.4 |
-| Matrix module wiring in the server (starts, degrades, per-org on/off, ordered stop) | `poph-server/src/matrix_beginning.rs` (composition root; `SpaceStorePort` over `store.matrix()`) | `docs/concepts/input-and-output.md` §8, `docs/reference/api.md` |
+| Matrix module wiring in the server (starts, degrades, per-org on/off, ordered stop) | `poph-server/src/matrix_beginning.rs` (composition root; `SpaceStorePort` over `store.matrix()`) | `docs/concepts/input-and-output.md` §13, `docs/reference/api.md` |
 | Overview, base decisions, status | (no code) | `docs/concepts/overview.md`, `docs/project/decisions.md`, `ROADMAP.md` |
 | Flows and Cases (language, compiler, engine, effects, API and CLI) | `crates/poph-flows/`; `poph-store` (`cases`, `flows`, `flow_*`); `poph-agent` (`turn/flow*.rs`); `poph-server` (`api/cases.rs`, `api/flows.rs`) | `docs/concepts/flows-and-cases.md` (overview, operation, limits); `docs/reference/flow-language.md` (language, IR and diagnostics) |
 | Databases, schema and migrations | `poph-store/` (`migrations.rs`, `migrations/harness/`, `writer.rs`) | `docs/reference/data.md` |
