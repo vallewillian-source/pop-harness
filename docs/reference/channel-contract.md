@@ -67,7 +67,7 @@ second turn; the OK to the channel only goes out after the commit. The `inbox` i
 `{conversation, message}` (`EventEntry`); the content is in `messages` and `attachments`. The item is only
 completed when the turn ends, so a failure in the middle makes the dispatch repeat (at least once).
 
-### Unsupported WhatsApp content (MX-45)
+### Unsupported WhatsApp content
 
 Audio, video, sticker, contact, location and poll are **not downloaded**. The webhook
 (`poph-evolution`) writes the message with a fixed history text, so the agent knows the customer sent

@@ -375,7 +375,7 @@ poph matrix registration --verify /etc/poph/registro.yaml
   `namespaces.*` and both tokens. Token diagnostics identify the affected field without printing its value.
 - Synapse reads registrations at startup. Restart the environment's Synapse after generating one.
 
-### Operating the Matrix module per org (`poph matrix state|enable|disable|space`, MX-23)
+### Operating the Matrix module per org (`poph matrix state|enable|disable|space`)
 
 ```bash
 poph --offline --org loja matrix state [--json]
@@ -424,7 +424,7 @@ accepts writes, or can be created); `harness.db` and `rag.db` (SQLite format and
 - With the flow engine off, the report shows a **warning**, not an error: cases keep being created, only the engine stays stopped. The caps always appear, because they apply even with the engine off (validation runs first).
 - Exit code: `0` no error (warnings do not count); `1` with an error; `2` when it runs without a command.
 
-## `poph migrate` (HR-07)
+## `poph migrate`
 
 ```
 poph migrate            # text: version before → after and what was applied
@@ -436,7 +436,7 @@ applies nothing and exits with `0`. Run it with the server stopped — the serve
 the storage rule is one writer at a time. The server also migrates on its own when it opens the database. The schema,
 the tables and the storage decisions are in `docs/reference/data.md`.
 
-## `poph model install` (HR-15)
+## `poph model install`
 
 ```
 poph model install           # text

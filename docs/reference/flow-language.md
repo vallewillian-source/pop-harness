@@ -1003,7 +1003,7 @@ The validator exists for the structure that did **not** go through the compiler 
 
 An **effect** failure (message, notification, forwarding) is not an execution failure: it stays `failed`, with attempts and an event in the Case, and the transition keeps applying (PRD L11).
 
-### 10.4 Revalidation of an IR and department resolution (FX-11)
+### 10.4 Revalidation of an IR and department resolution
 
 Two pure operations work over the IR, without a database, without network, without clock and without file:
 
@@ -1089,7 +1089,7 @@ These are choices that this document closes one way, but that belong to the owne
 | P14 | Maximum source | 32 KB (D1) | PRD §9 still carries `65536` in `max_source_bytes`; the PRD needs to change to 32,768 |
 | P15 | Variables in the closed list | only `{step.field}`, `{case.id}`, `{client.peer}` | if the operation asks for one, e.g. `{case.opened_at}`, it enters as a new field (additive change) |
 
-### 13.1 Closed in the implementation (FX-10)
+### 13.1 Closed in the implementation
 
 Points that the implementation had to decide and that the maintainer accepted; they stay here so that the script author and the future UI do not trip over them:
 

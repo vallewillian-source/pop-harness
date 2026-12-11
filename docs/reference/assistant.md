@@ -2,7 +2,7 @@
 
 This document is the contract of the `assistant` module of the Harness: the screen portrait, the client
 actions, the `ui.request`/`ui-results` exchange, the SSE events, the approval tray, the access levels and
-the token budget. It is the source of truth for PB2-02, PB2-03, PB2-04 and PB2-07; it changes no code.
+the token budget. It is the contract the routes and the Console implementation follow; it changes no code.
 
 The module is called `assistant` in this repository. Product name, avatar and copy are configuration
 outside this contract. Every route below lives under `/admin/v1/orgs/{org}/assistant` and is scoped to one

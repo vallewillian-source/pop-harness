@@ -1,4 +1,4 @@
-# POP Harness: single-file org backup (HR-53)
+# POP Harness: single-file org backup
 
 Exports a whole org to **one file** and rebuilds that org from it on another instance.
 It is the basis of the Console's "export/import org" (HR-48): the screen will call the same logic.
