@@ -100,14 +100,15 @@ cargo nextest run --workspace --locked    # the Rust suite, the way CI runs it
 
 `scripts/ci-fast.sh` runs the steps of the `fast` job of `.github/workflows/ci.yml`: the changed-path
 scope, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo nextest run` (no separate build), the doc
-tests, the public-name guard on the lines the change adds, and the Console type check, tests and API client
-check only when `console/**` or the API routes changed. It ends with `CI-FAST: OK` or the failed steps. CI
+tests, the docs link checker and its test, the public-name guard on the lines the change adds, and the
+Console type check, tests and API client check only when `console/**` or the API routes changed. It ends with `CI-FAST: OK` or the failed steps. CI
 splits the test run into six shards plus one job for the slowest test, and runs the Console in its own job;
 the local mirror runs everything in one pass.
 
 `scripts/ci.sh` runs the full suite: cache pruning, the Console bundle, the API client check, Console tests,
 the comment remover test, the comment gate, the domain glossary check, the identifier gate, the English gate
-and its test, the public-name guard test, `cargo fmt --check`, `cargo clippy -D warnings`, build, Rust
+and its test, the public-name guard test, the docs link checker and its test, `cargo fmt --check`,
+`cargo clippy -D warnings`, build, Rust
 tests, the model RAM test, `cargo check` for ARM64, `cargo deny` and `cargo audit`. The Console steps
 declare themselves skipped when `console/node_modules` does not exist. It ends with `LOCAL CI: OK` or the
 number of checks that failed. The weekly `CI Full` workflow runs the same gates, dependencies and ARM64
@@ -169,6 +170,25 @@ python3 scripts/glossary-terms.py --validate
 
 It fails when a term is missing, when a row has no definition, and when the document brings back the old
 Portuguese translation table.
+
+### Docs links
+
+[`scripts/check-docs.py`](scripts/check-docs.py) checks every tracked Markdown file: each relative link
+and image target exists, and each anchor on a Markdown target matches a GitHub heading slug or an explicit
+`<a id>` alias. The conventions it supports are in
+[`docs/contributing/documentation-style.md`](docs/contributing/documentation-style.md).
+
+```bash
+python3 scripts/check-docs.py                              # what CI runs on every pull request
+python3 scripts/check-docs.py --structure                  # also the docs/ tree (cover, orphans, names)
+python3 scripts/check-docs.py --map                        # the reachable docs tree, one glance
+python3 scripts/check-docs.py --inbound docs/API.md        # links into one file, with anchors
+python3 scripts/tests/test-check-docs.py                   # the checker's own test
+```
+
+`--external` probes `https://` links and only reports; it is manual and never runs in CI. The step runs
+in the `lint` job of `.github/workflows/ci.yml`, in `scripts/ci-fast.sh` and in `scripts/ci.sh`, without
+`--structure` while the tree is flat.
 
 ### Renaming tool
 
