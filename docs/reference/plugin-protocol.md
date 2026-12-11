@@ -1,4 +1,4 @@
-# Integration plugin protocol (HR-25)
+# Integration plugin protocol
 
 > Contract: PRD §8.3. Code: `crates/poph-types/src/integration.rs` (types) and
 > `crates/poph-plugins/` (supervisor). Fixture plugin: `crates/poph-plugins/tests/fixtures/plugin_fixture.rs`.
@@ -254,7 +254,9 @@ The receiver implements `poph_types::Receiver`: it receives `EventIntegration::E
 `poph-agent/src/queue_integration.rs` (HR-27): `SendByChannel` (outbox item → `OutboundCommand`) and `InboxChannel`
 (`InboundEvent` → `inbox`). The full example is `docs/guides/channel-plugin-example.md`.
 
-## 8.1 The manifest on the server (HR-44c)
+<a id="81-the-manifest-on-the-server-hr-44c"></a>
+
+## 8.1 The manifest on the server
 
 The server does not store the manifest: it asks the plugin. `[plugins].integrations` declares `kind` + `program`
 (+ `arguments`); on the first read of the manifest (route `GET /admin/v1/orgs/{org_id}/manifests/{kind}` or the first
