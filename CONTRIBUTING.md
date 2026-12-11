@@ -84,7 +84,7 @@ with `POPH_ELEMENT_CONTRACT` pointing to the Element contract module of the fron
 ## Project rules
 
 These rules come from decisions already made and are explained in [`AGENTS.md`](AGENTS.md) and
-[`docs/DECISIONS.md`](docs/DECISIONS.md).
+[`docs/project/decisions.md`](docs/project/decisions.md).
 
 - **Secrets never leak.** Keys come only from the environment and never go into a file, log, error
   message, API response or test with a real value. Use the `Sensitive` type for any sensitive value that
@@ -102,7 +102,7 @@ These rules come from decisions already made and are explained in [`AGENTS.md`](
 - **No `unsafe`.** The workspace uses `unsafe_code = "forbid"`.
 - **New dependencies.** Each new crate needs a justification in the pull request and must pass
   `cargo deny` (permissive licences, no OpenSSL, crates.io registry only). Fewer dependencies is better.
-- **The Jev chooses, the code validates.** A Jev failure must never become an effect. See `docs/JEV.md`.
+- **The Jev chooses, the code validates.** A Jev failure must never become an effect. See `docs/concepts/jev.md`.
 - **Documentation with the code.** If your pull request changes a behaviour, update the matching document
   in `docs/` in the same commit. Follow the
   [documentation style guide](docs/contributing/documentation-style.md) and run
@@ -155,7 +155,7 @@ leave that rename out of the pull request.
 
 - Rust: `cargo fmt` and `clippy -D warnings`. Typed errors with `thiserror`; no `unwrap` or `expect` on a
   production path except for invariants documented in `docs/`.
-- Domain names in English (`conversation`, `turn`, `org`). `docs/GLOSSARY.md` defines the domain terms and
+- Domain names in English (`conversation`, `turn`, `org`). `docs/reference/glossary.md` defines the domain terms and
   `scripts/glossary-map.txt` is the Portuguese term dictionary the name gate reads.
 - No comments. Code and configuration carry none: a decision that needs explaining goes into `docs/` and is linked
   from the pull request. The only exceptions are the shebang and a directive that breaks the tool if it goes

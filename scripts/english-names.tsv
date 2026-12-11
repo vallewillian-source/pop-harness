@@ -1,6 +1,6 @@
 # Portuguese source, English target, class and where it occurs: source<TAB>target<TAB>class<TAB>where.
 # One row per source. A row whose target equals the source is a name this mission keeps as it is.
-# Read by scripts/english-names.py; the rules that produced it are in docs/ENGLISH_NAMES.md.
+# Read by scripts/english-names.py; the rules that produced it are in docs/contributing/english-names.md.
 .github/ISSUE_TEMPLATE/documentacao.yml	.github/ISSUE_TEMPLATE/documentation.yml	file_path	file path
 .github/ISSUE_TEMPLATE/erro.yml	.github/ISSUE_TEMPLATE/error.yml	file_path	file path
 .github/ISSUE_TEMPLATE/proposta.yml	.github/ISSUE_TEMPLATE/proposal.yml	file_path	file path

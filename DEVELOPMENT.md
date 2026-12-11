@@ -162,7 +162,7 @@ It runs on Python and `git` (no toolchain) and takes about 5 s on the whole tree
 
 ### Domain glossary
 
-`docs/GLOSSARY.md` defines the domain terms in English, one row per term with its definition. The gate is:
+`docs/reference/glossary.md` defines the domain terms in English, one row per term with its definition. The gate is:
 
 ```bash
 python3 scripts/glossary-terms.py --validate
@@ -182,7 +182,7 @@ and image target exists, and each anchor on a Markdown target matches a GitHub h
 python3 scripts/check-docs.py                              # what CI runs on every pull request
 python3 scripts/check-docs.py --structure                  # also the docs/ tree (cover, orphans, names)
 python3 scripts/check-docs.py --map                        # the reachable docs tree, one glance
-python3 scripts/check-docs.py --inbound docs/API.md        # links into one file, with anchors
+python3 scripts/check-docs.py --inbound docs/reference/api.md        # links into one file, with anchors
 python3 scripts/tests/test-check-docs.py                   # the checker's own test
 ```
 
@@ -220,9 +220,9 @@ weekly `CI Full` workflow with the other gate tests, and in `scripts/ci.sh`.
 |---|---|
 | `scripts/measure-memory.sh`, `scripts/measure-memory-runbook.sh` | RSS and throughput of the Matrix module with a fake Synapse |
 | `scripts/measure-resilience.sh` | Harness and Synapse going down in the middle of mirroring |
-| `scripts/matrix-dev.sh` | starts a development Synapse with two registrations ([`docs/MATRIX_LOCAL_ENVIRONMENT.md`](docs/MATRIX_LOCAL_ENVIRONMENT.md)) |
+| `scripts/matrix-dev.sh` | starts a development Synapse with two registrations ([`docs/guides/matrix-local-environment.md`](docs/guides/matrix-local-environment.md)) |
 | `scripts/plugin-echo.sh` | exercises the example plugin |
-| `scripts/jev-report.py`, `scripts/fake-jev.py` | report and fake server for the Jev ([`docs/JEV.md`](docs/JEV.md)) |
+| `scripts/jev-report.py`, `scripts/fake-jev.py` | report and fake server for the Jev ([`docs/concepts/jev.md`](docs/concepts/jev.md)) |
 
 ## Distribution package
 

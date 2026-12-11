@@ -9,7 +9,7 @@ These items have a settled design and appear in the README as part of the produc
 binary yet:
 
 - [ ] **Flows:** `poph flow` (validate, publish, diff, format), effects, revisions, the `fluxo_iniciar` tool
-      and the G9 gate. The language is in [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md).
+      and the G9 gate. The language is in [`docs/reference/flow-language.md`](docs/reference/flow-language.md).
 - [ ] **Cases:** a Case is already created for each conversation and closed with it; still missing are
       `poph case`, listing, and the flow history as a sub-item.
 - [ ] **Matrix, phase 2:** images and files in both directions, messages from the device, and expiry.
@@ -22,13 +22,13 @@ binary yet:
 What is missing for the project to be recommendable for production by anyone:
 
 - [ ] **Full load test.** 10,000 idle agents and 500 active conversations, on x86_64 and ARM64, with a
-      published "target × measured" table. Today the targets are fixed ([`docs/DECISIONS.md`](docs/DECISIONS.md), D-07)
+      published "target × measured" table. Today the targets are fixed ([`docs/project/decisions.md`](docs/project/decisions.md), D-07)
       and there are only partial measurements.
 - [ ] **Reproducible benchmark** of latency and memory against alternatives, with public method and scripts.
 - [ ] **WhatsApp with a real number.** Today the channel has been proven only against a fake EvolutionAPI.
 - [x] **Generic model provider.** Replace the `antigravity2api` identifier with a documented
       OpenAI-compatible provider tested against more than one endpoint, and document how to write another
-      provider. See [`docs/PROVIDERS.md`](docs/PROVIDERS.md). The protocol is proven against the fake
+      provider. See [`docs/guides/model-providers.md`](docs/guides/model-providers.md). The protocol is proven against the fake
       server; testing against a second real endpoint is still pending.
 - [ ] **Swappable Jev decision.** Today the Jev is an optional third-party service. Allow another decision
       service behind the same interface, with the same principle (the service chooses, the code validates).

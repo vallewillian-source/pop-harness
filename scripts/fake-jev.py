@@ -8,7 +8,7 @@ so that `poph jev eval` and the smoke tests run without network access and witho
 The number it produces measures the **labeled set and the plumbing** (thresholds, cache, fallback,
 false-positive and false-negative counts), not the quality of the real model. The official measurement
 of a gate is done with the real Jev — `[jev].url_base = "https://api.typesafe.ai"`, no gateway (the client
-speaks https since HR-10b) — see `docs/JEV.md` §7.
+speaks https since HR-10b) — see `docs/concepts/jev.md` §7.
 
 **It does not read the instruction or the criteria**: only the `state` and the name of each question. A
 change to a gate's wording (such as the one in HR-29a) changes nothing here, and that is why its effect can

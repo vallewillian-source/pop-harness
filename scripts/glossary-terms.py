@@ -2,7 +2,7 @@
 """Measures the identifier terms of the tree, extracts the published names and validates the glossary.
 
 The measurement and the published inventory are the inputs of the name gate
-(`scripts/check-names.sh`) and of the rename tools. `docs/GLOSSARY.md` is an English domain
+(`scripts/check-names.sh`) and of the rename tools. `docs/reference/glossary.md` is an English domain
 glossary written by hand: it has no translation table, and this script only checks that the
 document defines the terms the domain uses.
 
@@ -13,7 +13,7 @@ Commands:
 - `--published`: extracts the published names (contract) by kind: binary, environment variable,
   metric, table, column, index, trigger, route, `operationId`, JSON field, CLI command and flag,
   `poph.toml` key, plugin protocol term and backup format key.
-- `--validate`: checks that `docs/GLOSSARY.md` states every domain term, with a definition, and that
+- `--validate`: checks that `docs/reference/glossary.md` states every domain term, with a definition, and that
   it carries no Portuguese translation table. It exits non zero on the first problem.
 
 The string and comment reader is the one of `scripts/strip-comments.py` (imported, not copied): it
@@ -53,7 +53,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MAPPING = ROOT / "scripts" / "glossary-map.txt"
-GLOSSARY = ROOT / "docs" / "GLOSSARY.md"
+GLOSSARY = ROOT / "docs" / "reference" / "glossary.md"
 READER = ROOT / "scripts" / "strip-comments.py"
 
 GLOSSARY_SECTION = "## Terms"
@@ -853,12 +853,12 @@ def json_keys(text):
 
 
 def plugin_protocol():
-    text = (ROOT / "docs" / "PLUGIN_PROTOCOL.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "reference" / "plugin-protocol.md").read_text(encoding="utf-8")
     return sorted(json_keys(text))
 
 
 def backup_format():
-    text = (ROOT / "docs" / "BACKUP.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "reference" / "backup-format.md").read_text(encoding="utf-8")
     fields = set()
     for line in text.splitlines():
         if not line.startswith("| `"):
@@ -1008,7 +1008,7 @@ def print_published(inventory, mapping, frozen):
 def main(argv):
     parser = argparse.ArgumentParser(
         prog="glossary-terms.py",
-        description="Measures the identifier terms, extracts the published names and validates docs/GLOSSARY.md.",
+        description="Measures the identifier terms, extracts the published names and validates docs/reference/glossary.md.",
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
@@ -1018,7 +1018,7 @@ def main(argv):
         "--published", dest="published", action="store_true", help="lists the published names by kind"
     )
     group.add_argument(
-        "--validate", dest="validate", action="store_true", help="checks the domain terms of docs/GLOSSARY.md"
+        "--validate", dest="validate", action="store_true", help="checks the domain terms of docs/reference/glossary.md"
     )
     parser.add_argument("--top", type=int, default=40, help="how many rows to show with --measure (default: 40)")
     parser.add_argument(

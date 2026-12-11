@@ -19,11 +19,11 @@ tests/contracts/base/flows/schedule_visit.star	data	lines:1-2	byte-for-byte copy
 tests/contracts/base/flows/confirm_delivery.star	data	lines:1-3	byte-for-byte copy of the published flow example kept in the contract baseline; it is data, not source
 tests/contracts/base/flows/triage_support.star	data	lines:1-3	byte-for-byte copy of the published flow example kept in the contract baseline; it is data, not source
 tests/contracts/base/flows/triage_support.star	data	lines:59-60	byte-for-byte copy of the published flow example kept in the contract baseline; it is data, not source
-crates/poph-server/src/api/attachments.rs	data	lines:1-11	module doc comment: the inbox foundation owns the contract while docs/API.md belongs to the documentation task
-crates/poph-server/src/api/internal_chat.rs	data	lines:1-10	module doc comment: the internal chat contract lives here until INB-13 consolidates docs/API.md
-crates/poph-server/src/api/members.rs	data	lines:1-11	module doc comment: documents the members routes and the department visibility while docs/API.md belongs to the documentation task
-crates/poph-store/src/repos/org_events.rs	data	lines:1-5	module doc comment: the inbox foundation owns the contract while docs/DATA.md belongs to the documentation task
-crates/poph-store/src/repos/internal_chat.rs	data	lines:1-9	module doc comment: the internal chat storage contract lives here until INB-13 consolidates docs/DATA.md
+crates/poph-server/src/api/attachments.rs	data	lines:1-11	module doc comment: the inbox foundation owns the contract while docs/reference/api.md belongs to the documentation task
+crates/poph-server/src/api/internal_chat.rs	data	lines:1-10	module doc comment: the internal chat contract lives here until INB-13 consolidates docs/reference/api.md
+crates/poph-server/src/api/members.rs	data	lines:1-11	module doc comment: documents the members routes and the department visibility while docs/reference/api.md belongs to the documentation task
+crates/poph-store/src/repos/org_events.rs	data	lines:1-5	module doc comment: the inbox foundation owns the contract while docs/reference/data.md belongs to the documentation task
+crates/poph-store/src/repos/internal_chat.rs	data	lines:1-9	module doc comment: the internal chat storage contract lives here until INB-13 consolidates docs/reference/data.md
 console/src/components/home/HomeOperation.tsx	data	contains:Mirrors SITE_KINDS from console/src/components/channels/channelData.ts	the HOME-03 review asked for a pointer to channelData.ts without importing the channel hooks into the Home module graph
 crates/poph-server/src/console.rs	data	line:11	the CSP note explains why font-src carries data: (the IBM Plex fonts are embedded in the bundle CSS)
 console/src/main.css	data	contains:SofaMenu animates `transform`	documents why the Console overrides the published menu animation until the fix lands in @sofacoding/sofa-ui

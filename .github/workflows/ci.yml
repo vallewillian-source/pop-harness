@@ -43,7 +43,7 @@ jobs:
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Docs links
-        run: python3 scripts/check-docs.py
+        run: python3 scripts/check-docs.py --structure
       - name: Public names
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

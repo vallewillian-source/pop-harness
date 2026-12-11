@@ -22,7 +22,7 @@ event type never counts. The identifier side reuses the dictionary and the allow
 `scripts/check_names.py`, including its inflected forms, so the two gates never disagree about what
 is Portuguese; a name in `scripts/allow-names.txt` is published and frozen and therefore never counts.
 
-`scripts/glossary-map.txt`, `scripts/english-names.tsv` and `docs/ENGLISH_NAMES.md` are the
+`scripts/glossary-map.txt`, `scripts/english-names.tsv` and `docs/contributing/english-names.md` are the
 vocabulary of the gates and their policy: Portuguese is their subject, so they are out of scope,
 like the script and its own test. The vocabulary and external-contract files (the rename
 dictionaries and the gate tooling that reads them, the external Jev fixture, the Element UI automation
@@ -150,7 +150,7 @@ EXCEPTION_PATHS = {
     "scripts/tests/test-term-reader.py",
     "scripts/fake-jev.py",
     "scripts/acceptance-matrix-element.mjs",
-    "docs/ENGLISH_NAMES.md",
+    "docs/contributing/english-names.md",
     "crates/poph-rag/tests/fixtures/vectors_reference_int8.json",
 }
 

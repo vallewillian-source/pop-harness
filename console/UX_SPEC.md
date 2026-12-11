@@ -2,7 +2,7 @@
 
 > **Document:** `console/UX_SPEC.md`  
 > **Task:** HR-37  
-> **Requirements base:** Overview `docs/OVERVIEW.md` (the former PRD §10 and §13 is in `docs/JEV.md` and `docs/CONSOLE.md`), Decisions `DECISIONS.md` (D-03 to D-10) and Console `docs/CONSOLE.md`  
+> **Requirements base:** Overview `docs/concepts/overview.md` (the former PRD §10 and §13 is in `docs/concepts/jev.md` and `docs/reference/console.md`), Decisions `decisions.md` (D-03 to D-10) and Console `docs/reference/console.md`  
 > **Date:** 19/11/2026
 
 ---

@@ -4917,7 +4917,7 @@ async fn api_docs_cover_all_published_routes() {
         .await;
     assert_eq!(status, StatusCode::OK);
 
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/API.md");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/reference/api.md");
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("read of {}: {error}", path.display()));
     for section in [
@@ -4927,7 +4927,7 @@ async fn api_docs_cover_all_published_routes() {
     ] {
         assert!(
             text.contains(section),
-            "docs/API.md without the `{section}` section"
+            "docs/reference/api.md without the `{section}` section"
         );
     }
 
@@ -4997,7 +4997,7 @@ async fn api_docs_cover_all_published_routes() {
     }
     assert_eq!(
         documentadas, published,
-        "docs/API.md and the OpenAPI diverge (documenting a new route is part of the delivery)"
+        "docs/reference/api.md and the OpenAPI diverge (documenting a new route is part of the delivery)"
     );
 
     for line in &lines {
