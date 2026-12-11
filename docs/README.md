@@ -8,7 +8,8 @@ the conversation to a person when needed.
 
 ## Start here
 
-- **Evaluate it** — [Quick start](../README.md#quick-start) in the root README.
+- **Evaluate it** — [Getting started](getting-started/README.md): the quick start, a Console tour and the
+  first-flow tutorial.
 - **Run it in production** — [Operations](guides/operations/README.md) and [Configuration](reference/configuration.md).
 - **Integrate with it** — [API](reference/api.md), [Channel contract](reference/channel-contract.md) and
   [WhatsApp through EvolutionAPI](guides/whatsapp-evolution.md).
@@ -16,6 +17,14 @@ the conversation to a person when needed.
 - **Contribute** — [`CONTRIBUTING.md`](../CONTRIBUTING.md) and [Contributing](contributing/README.md).
 
 ## Documentation map
+
+### Getting started
+
+The evaluator path: run it, look around the Console, and work one flow end to end.
+
+- [Getting started](getting-started/README.md) — the four-step path: quick start, Console tour, first flow,
+  where next.
+- [Your first flow](getting-started/first-flow.md) — validate, publish, release and trigger an example flow.
 
 ### Concepts
 
@@ -29,7 +38,7 @@ Explanation pages: how the system is designed and why it behaves the way it does
 - [Agents and instructions](concepts/agents-and-instructions.md) — agent fields, structured instructions and the composer.
 - [Knowledge base](concepts/knowledge-base.md) — hybrid search over the org's documents.
 - [Products](concepts/products.md) — the product catalog, search and the quote cart.
-- [Files](concepts/files.md) — receiving customer files and sending files back.
+- [Files](concepts/files.md) — receiving customer files, the agent file library and sending files back.
 - [Jev](concepts/jev.md) — the fast-decision client, gates and question batching.
 - [Flows and Cases](concepts/flows-and-cases.md) — the runtime behaviour of flows and cases.
 - [Inbox](concepts/inbox.md) — human messaging inside the Harness.
@@ -42,6 +51,18 @@ Explanation pages: how the system is designed and why it behaves the way it does
 How-to pages for operators and integrators.
 
 - [Operations](guides/operations/README.md) — operational runbooks for an installed app.
+  - [Start and stop](guides/operations/start-and-stop.md) — first start and restarting the server.
+  - [Upgrade the version](guides/operations/upgrade.md) — replacing the binary with a new version.
+  - [Backup and restore an org](guides/operations/backup-and-restore.md) — exporting and rebuilding an org.
+  - [Add a plugin](guides/operations/add-a-plugin.md) — connecting an integration in an external process.
+  - [Calibrate a Jev gate](guides/operations/calibrate-a-jev-gate.md) — deciding a gate's default and
+    measuring its effect.
+  - [Cluster and forwarding](guides/operations/cluster-and-forwarding.md) — operating more than one instance.
+  - [Install a flow](guides/operations/install-a-flow.md) — publishing a flow and diagnosing one that does
+    not start.
+  - [Build the ARM64 binary](guides/operations/build-arm64.md) — building on the native ARM64 machine.
+  - [Matrix acceptance script](guides/operations/matrix-acceptance.md) — the rules the acceptance script
+    relies on.
 - [Model providers](guides/model-providers.md) — pointing the Harness at a model service.
 - [WhatsApp through EvolutionAPI](guides/whatsapp-evolution.md) — the EvolutionAPI client, webhook and output.
 - [Channel plugin example](guides/channel-plugin-example.md) — a worked example of a channel plugin.
@@ -68,8 +89,13 @@ Contracts looked up as needed.
 Maintainer material.
 
 - [Documentation style](contributing/documentation-style.md) — where a page goes and how it is shaped.
+- [Console development](contributing/console-development.md) — the Console's API layer, build, tests and
+  internationalisation rules.
 - [English names](contributing/english-names.md) — the canonical dictionary behind the rename gates.
 - [Tests](contributing/tests/README.md) — what the CLI and server test files prove.
+  - [CLI tests](contributing/tests/cli-tests.md) — what each file under `crates/poph/tests/` proves.
+  - [Server tests](contributing/tests/server-tests.md) — what each file under `crates/poph-server/tests/`
+    proves.
 
 ### Project
 
@@ -77,7 +103,13 @@ Decisions, measurements and retired history.
 
 - [Decisions](project/decisions.md) — the decision log.
 - [Measurements](project/measurements/README.md) — what was measured in the Matrix module.
+  - [Matrix memory](project/measurements/matrix-memory.md) — the module's memory cost and mirroring
+    throughput.
+  - [Matrix resilience](project/measurements/matrix-resilience.md) — what was proven about the module not
+    delaying the customer's service.
 - [History](project/history/README.md) — frozen records kept for traceability.
+  - [Python handoff](project/history/python-handoff.md) — the retired bridge to the predecessor backend.
+  - [Flow parity](project/history/flow-parity.md) — the parity record with the predecessor flow engine.
 
 ## Related material outside `docs/`
 

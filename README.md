@@ -569,6 +569,7 @@ documentation map; the sections are:
 
 | Section | What it holds |
 |---|---|
+| [`docs/getting-started/`](docs/getting-started/README.md) | The evaluator path: quick start, a Console tour and the first-flow tutorial |
 | [`docs/concepts/`](docs/concepts/README.md) | How the system is designed: the turn, flows, the Jev, Matrix and the rest |
 | [`docs/guides/`](docs/guides/README.md) | How to run and extend it: operations, model providers, WhatsApp and plugins |
 | [`docs/reference/`](docs/reference/README.md) | Contracts looked up as needed: configuration, API, data, flow language, glossary |
