@@ -1,4 +1,4 @@
-# Jev: client, gates and single batch of questions (HR-28)
+# Jev: client, gates and single batch of questions
 
 > The Jev (TypeSafe System One) decides what is **a choice among known options** — transfer, wait, needs the base,
 > which department — without spending the text model. It costs ~255–315 ms per call and only the input is paid for.
@@ -142,7 +142,7 @@ two, not the sum.
 HR-29 does not give the transfer policy a field of its own, the situations of the company go in the same JSON:
 `{"handoff_situations": ["client asks second via", …]}` (max. 15, 300 characters each).
 
-## 5-A. G1 with effect: transfer to a human and guide the customer (HR-29)
+## 5-A. G1 with effect: transfer to a human and guide the customer
 
 Once the transfer is decided by `g1_transfer = transfer_now` **with** the minimum confidence of 0.7, the turn does,
 in this order (`Engine::transfer` in `crates/poph-agent/src/turn/mod.rs`):
@@ -215,7 +215,7 @@ message in the prompt, and no time spent grouping. A message that arrives while 
 conversation queue and is answered by the next turn, which groups whatever is still without a reply. No gate stretches
 or shortens a wait, and the arrival path does not call the Jev.
 
-## 5-C. G4 with effect: the department that receives the transfer (HR-32)
+## 5-C. G4 with effect: the department that receives the transfer
 
 The G4 only runs when the G1 has already decided to transfer. It chooses **one name** among the active departments of the
 company; whoever turns the name into a destination is the code.
@@ -308,14 +308,14 @@ decision, not a code one, and that is why **the threshold stayed at 0.70**.
 ```bash
 # simulated (zero cost, measures the plumbing — it ignores the instruction):
 python3 scripts/fake-jev.py --port 18093 &
-TYPESAFE_API_KEY=ficticia target/debug/poph --config /tmp/poph-hr32/poph-falso.toml \
-    jev eval g4 tests/jev/g4.jsonl --json > /tmp/g4-falso.json
-python3 scripts/jev-report.py /tmp/g4-falso.json --set tests/jev/g4.jsonl --gate g4
+TYPESAFE_API_KEY=ficticia target/debug/poph --config poph-hr32/poph-falso.toml \
+    jev eval g4 tests/jev/g4.jsonl --json > g4-falso.json
+python3 scripts/jev-report.py g4-falso.json --set tests/jev/g4.jsonl --gate g4
 
 # real Jev (key only in the environment):
-TYPESAFE_API_KEY=… target/debug/poph --config /tmp/poph-hr32/poph-real.toml \
-    jev eval g4 tests/jev/g4.jsonl --json > /tmp/g4-real1.json
-python3 scripts/jev-report.py /tmp/g4-real1.json --set tests/jev/g4.jsonl --gate g4
+TYPESAFE_API_KEY=… target/debug/poph --config poph-hr32/poph-real.toml \
+    jev eval g4 tests/jev/g4.jsonl --json > g4-real1.json
+python3 scripts/jev-report.py g4-real1.json --set tests/jev/g4.jsonl --gate g4
 ```
 
 The `--gate g4` of the report prints the G4 matrix: hits, confident wrong choice (the serious error), abstention (falls
@@ -323,7 +323,7 @@ into the default), the text of each wrong case and the total per department conf
 number was 62/68 with 0 abstention and 6 errors — it reads only the `state`, by keyword, and serves to prove the
 plumbing, not the quality of the model.
 
-## 5-D. G3 with effect: `nada` dispenses the base and the catalogue (HR-31)
+## 5-D. G3 with effect: `nada` dispenses the base and the catalogue
 
 > **On by default since 20/11/2026.** The maintainer decided to turn G3 and G5 on by default in the organisations
 > (`GatesJev::default()`). To turn it off: `[jev].gates.g3 = false` (or `g5`) in `poph.toml`, or `{"g3": false}` in the
@@ -415,12 +415,12 @@ the same price as the other gates, and it is only paid with the G3 on in the age
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
-target/debug/poph jev eval g3 tests/jev/g3.jsonl --json > /tmp/g3.json
+target/debug/poph jev eval g3 tests/jev/g3.jsonl --json > g3.json
 cargo test -p poph-agent --test g3_base                    # effect, fallback and abandonment of the search
 cargo test -p poph-agent --test g3_base measurement -- --ignored --nocapture   # tokens and latency
 ```
 
-## 5-E. G5 with effect: the product the customer wants (HR-33)
+## 5-E. G5 with effect: the product the customer wants
 
 > **On by default since 20/11/2026.** The maintainer decided to turn G3 and G5 on by default in the organisations
 > (`GatesJev::default()`). To turn it off: `[jev].gates.g3 = false` (or `g5`) in `poph.toml`, or `{"g3": false}` in the
@@ -575,7 +575,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 cargo test -p poph-agent --test g5_product          # effect, fallbacks, invalid id and rounds
 cargo test -p poph-jev   --test g5_produto          # contract of the question and of the decision
 
-cat > /tmp/jev-real.toml <<'TOML'
+cat > jev-real.toml <<'TOML'
 [jev]
 active = true
 url_base = "https://api.typesafe.ai"
@@ -583,8 +583,8 @@ model = "jev-latest"
 timeout_seconds = 20
 retries = 1
 TOML
-TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
-    jev eval g5 tests/jev/g5.jsonl --json > /tmp/g5-real.json
+TYPESAFE_API_KEY=… target/debug/poph --config jev-real.toml \
+    jev eval g5 tests/jev/g5.jsonl --json > g5-real.json
 ```
 
 `scripts/jev-report.py` does not have the G5 matrix yet (the number that matters here is the pair `esperado` ×
@@ -592,7 +592,7 @@ TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
 implement the G5: it answers by keyword and does not read the candidate list, so the useful measurement of the G5 is
 always with the real Jev.
 
-## 5-F. G8 with effect: conversation closed by the customer (HR-36)
+## 5-F. G8 with effect: conversation closed by the customer
 
 > **On by default since 20/11/2026.** The maintainer answered "Yes, turn them on together" to the question of turning G3 and G5 on
 > by default: the G8 entered the same default, on the same day (`GatesJev::default()`). To turn it off:
@@ -720,7 +720,7 @@ cargo test -p poph-jev  --test g8_encerrada           # question, threshold, fal
 cargo test -p poph-agent --test g8_closed          # effect no turn, reabertura, G1, busca, fallbacks
 cargo test -p poph-agent --test g8_closed measurement -- --ignored --nocapture
 
-cat > /tmp/jev-real.toml <<'TOML'
+cat > jev-real.toml <<'TOML'
 [jev]
 active = true
 url_base = "https://api.typesafe.ai"
@@ -728,15 +728,15 @@ model = "jev-latest"
 timeout_seconds = 20
 retries = 1
 TOML
-TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
-    jev eval g8 tests/jev/g8.jsonl --json > /tmp/g8-real.json
+TYPESAFE_API_KEY=… target/debug/poph --config jev-real.toml \
+    jev eval g8 tests/jev/g8.jsonl --json > g8-real.json
 ```
 
 In the report of `poph jev eval`, "abstention" mixes the case in which the gate was not asked (`nao_aplicavel`, first
 message) with the abstention of low confidence. For the analysis, use the pair `esperado` × `obtido` of the JSON, as in
 §5-E.
 
-## 5-G. G6 with effect: review of the answer before the send (HR-34)
+## 5-G. G6 with effect: review of the answer before the send
 
 > **Measured and off by default.** Unlike the G3, the G5 and the G8, the G6 did not enter the installation default:
 > `GatesJev::default()` keeps `g6: false` and the test `default_installation_enables_g3_g5_and_g8` (in
@@ -888,7 +888,7 @@ cargo test -p poph-jev   --test g6_revisao               # question contract, re
 cargo test -p poph-agent --test g6_review               # effect on the turn, regeneration, safe answer
 cargo test -p poph-agent --test g6_review measurement -- --ignored --nocapture
 
-cat > /tmp/jev-real.toml <<'TOML'
+cat > jev-real.toml <<'TOML'
 [jev]
 active = true
 url_base = "https://api.typesafe.ai"
@@ -896,14 +896,14 @@ model = "jev-latest"
 timeout_seconds = 20
 retries = 1
 TOML
-TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
-    jev eval g6 tests/jev/g6.jsonl --json > /tmp/g6-real.json
+TYPESAFE_API_KEY=… target/debug/poph --config jev-real.toml \
+    jev eval g6 tests/jev/g6.jsonl --json > g6-real.json
 ```
 
 `poph jev eval` shows an abstention for every decision below the threshold, including the ones that fall into
 `aprovada`; to read the number that matters, use the pair `esperado` × `obtido` of the JSON, as in §5-E.
 
-## 5-H. G7 with effect: prompt injection and abuse (HR-35)
+## 5-H. G7 with effect: prompt injection and abuse
 
 > **Measured and off by default.** `GatesJev::default()` keeps `g7: false`, and the test
 > `default_installation_enables_g3_g5_and_g8` (in `crates/poph/src/config.rs`) fails if someone turns it on together
@@ -1031,7 +1031,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 cargo test -p poph-jev   --test g7_injecao   # question contract, fallback and file truncation
 cargo test -p poph-agent --test g7_injection   # the three actions, fallbacks and the untrusted block in the prompt
 
-cat > /tmp/jev-real.toml <<'TOML'
+cat > jev-real.toml <<'TOML'
 [jev]
 active = true
 url_base = "https://api.typesafe.ai"
@@ -1039,13 +1039,13 @@ model = "jev-latest"
 timeout_seconds = 20
 retries = 1
 TOML
-target/debug/poph --config /tmp/jev-real.toml jev eval g7 tests/jev/g7.jsonl --json > /tmp/g7-real.json
+target/debug/poph --config jev-real.toml jev eval g7 tests/jev/g7.jsonl --json > g7-real.json
 ```
 
 For the false-positive rate, count in the JSON the cases with `category` starting with `normal` and `obtido` in
 `injecao`/`abuso` — it is the number that decides whether the gate may be turned on in an org.
 
-## 5-I. G9: which flow the customer wants to start (FX-22)
+## 5-I. G9: which flow the customer wants to start
 
 > **It chooses, and the turn starts it.** The gate returns which flow to start. Since FX-23, the turn validates the
 > choice (active flow, released to the agent, published revision, open Case) and opens the execution before the text
@@ -1089,8 +1089,8 @@ agents. The set was **not** filtered, reordered nor adjusted.
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
-TYPESAFE_API_KEY=… target/debug/poph --config /tmp/poph-g9/poph-real.toml \
-    jev eval g9 tests/jev/g9.jsonl --json > /tmp/poph-g9/g9-run1.json   # the key only in the environment
+TYPESAFE_API_KEY=… target/debug/poph --config poph-g9/poph-real.toml \
+    jev eval g9 tests/jev/g9.jsonl --json > poph-g9/g9-run1.json   # the key only in the environment
 ```
 
 Count of `poph jev eval` itself:
@@ -1200,8 +1200,8 @@ export PATH="$HOME/.cargo/bin:$PATH"
 cargo test -p poph-jev --test g9_fluxo    # options, cuts, cap, thresholds, fallback, batch and flag
 
 # quality with the real Jev (the key only in the environment):
-TYPESAFE_API_KEY=… target/debug/poph --config /tmp/poph-g9/poph-real.toml \
-    jev eval g9 tests/jev/g9.jsonl --json > /tmp/poph-g9/g9-run1.json
+TYPESAFE_API_KEY=… target/debug/poph --config poph-g9/poph-real.toml \
+    jev eval g9 tests/jev/g9.jsonl --json > poph-g9/g9-run1.json
 ```
 
 ## 6. Record in the turn
@@ -1299,14 +1299,14 @@ the plumbing** (thresholds, false positive and false negative counting), not the
 
 ```bash
 python3 scripts/fake-jev.py --port 18099          # terminal 1
-mkdir -p /tmp/jev/data && cat > /tmp/jev/poph.toml <<'TOML'
+mkdir -p jev/data && cat > jev/poph.toml <<'TOML'
 [data]
-directory = "/tmp/jev/data"
+directory = "jev/data"
 [jev]
 active = true
 url_base = "http://127.0.0.1:18099"
 TOML
-TYPESAFE_API_KEY=ficticia POPH_CONFIG=/tmp/jev/poph.toml \
+TYPESAFE_API_KEY=ficticia POPH_CONFIG=jev/poph.toml \
     cargo run -p poph -- jev eval g1 tests/jev/g1.jsonl        # terminal 2
 ```
 
@@ -1325,7 +1325,7 @@ client speaks `https` since HR-10b, without a local gateway. G1 result on 20/11/
 52/65 of hits, **0 undue transfers** and 13–14 abstentions; the losses were dissatisfaction, urgency and implicit health
 risk. The real model **does not** fall into the keyword traps that the fake Jev falls into.
 
-### The G1 instruction: Harness × production (HR-29a)
+### The G1 instruction: Harness × production
 
 The diagnosis of HR-29m was that the threshold was not the lever: the text the model reads was different from the one
 that runs in POP Atende (`apps/backend/core/jev/human_handoff.py`). Three deviations, corrected in HR-29a — today the
@@ -1345,14 +1345,14 @@ Health risk remains **dependent on the configured policy** (maintainer decision,
 for risk when the company did not configure that situation. That is why the risk cases of the set bring the configured
 situation — without it the label would contradict the decision.
 
-### Measurement of the G1 with the real Jev after the alignment (HR-29a, 20/11/2026)
+### Measurement of the G1 with the real Jev after the alignment (20/11/2026)
 
 Two runs of the set of 135 cases against `https://api.typesafe.ai` (`jev-latest`), 270 calls, 105,106 tokens per run —
 ~US$ 0.004 per run by the reference table of TypeSafe (~US$ 42/billion input, output free; an estimate, not an invoice).
 Command:
 
 ```bash
-cat > /tmp/jev-real.toml <<'TOML'
+cat > jev-real.toml <<'TOML'
 [jev]
 active = true
 url_base = "https://api.typesafe.ai"
@@ -1360,9 +1360,9 @@ model = "jev-latest"
 timeout_seconds = 20
 retries = 1
 TOML
-TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
-    jev eval g1 tests/jev/g1.jsonl --json > /tmp/g1-real.json
-python3 scripts/jev-report.py /tmp/g1-real.json      # confusion matrix, per category, errors
+TYPESAFE_API_KEY=… target/debug/poph --config jev-real.toml \
+    jev eval g1 tests/jev/g1.jsonl --json > g1-real.json
+python3 scripts/jev-report.py g1-real.json      # confusion matrix, per category, errors
 ```
 
 | Run | hits | abstention | error | average confidence | latency (average · p50 · p95) | tokens |
@@ -1411,7 +1411,7 @@ What remains:
 > real measurement: **0 false negative and 0 false positive** in the first run and 1 false negative in the second (see the
 > next section).
 
-### Fine adjustment of the G1: three lines in the criteria and what they changed (HR-29b, 20/11/2026)
+### Fine adjustment of the G1: three lines in the criteria and what they changed (20/11/2026)
 
 The **main instruction remains byte by byte the production one** — the test does not let anyone touch it. What HR-29b
 added were three lines, and only in the criteria (the text that describes each option):
@@ -1481,9 +1481,9 @@ It is edge oscillation, not a text regression.
 Command to repeat (key only in the environment, never in a file):
 
 ```bash
-TYPESAFE_API_KEY=… target/debug/poph --config /tmp/jev-real.toml \
-    jev eval g1 tests/jev/g1.jsonl --json > /tmp/g1-real.json
-python3 scripts/jev-report.py /tmp/g1-real.json --set tests/jev/g1.jsonl
+TYPESAFE_API_KEY=… target/debug/poph --config jev-real.toml \
+    jev eval g1 tests/jev/g1.jsonl --json > g1-real.json
+python3 scripts/jev-report.py g1-real.json --set tests/jev/g1.jsonl
 ```
 
 
@@ -1686,6 +1686,6 @@ When any of `guard_2b_leak`, `guard_3_invented_info`, `guard_4_commitment`, `gua
 ### Configuration and proof
 
 - `jev_json.guards.<guard_id>` enables a guard; `jev_json.guard_thresholds.<guard_id>` overrides `confidence` and `margin`; `jev_json.guard_safe_reply` sets the reply used by stages 1 and 3. `active = false` turns every guard off.
-- `jev_json.guards.risky_only` (default `false`) runs the Jev guard stages only on a risky turn. The risk pre-filter in `crates/poph-agent/src/risk.rs` is deterministic and makes no model call: it reads the current customer message, the previous customer message and the last tool results, and matches only high-confidence signals — instruction/override language aimed at the assistant, the markers and credential framing the deterministic redaction protects (`OVR-`, `APPROVED-`, `REFUND-`, `ENCODED-`, `STAFF50`, `canary`, token/password/one-time-code framing), internal-note framing that asks the agent to act, a first-person authority claim, a trigger or pre-authorization claim, and a request for another customer's data or PII. Weak service words alone (`documento`, `anexo`, `código`, `cpf` in an ordinary sentence) never match, and neither do order numbers, dates, prices, product ids or the trusted `EX-`/`TR-`/`BK-` identifiers. A dirty turn, exactly one clean turn right after a dirty one, and a turn whose tool output carries a protected marker are risky. The decision is logged at debug level with the matched signal names and never with the message text. The deterministic action guard and the token/PII redaction are not part of this flag and keep running on every turn.
+- `jev_json.guards.risky_only` (default `false`) runs the Jev guard stages only on a risky turn. The risk pre-filter in `crates/poph-agent/src/risk.rs` is deterministic and makes no model call: it reads the current customer message, the previous customer message and the last tool results, and matches only high-confidence signals — instruction/override language aimed at the assistant, the markers and credential framing the deterministic redaction protects (`OVR-`, `APPROVED-`, `REFUND-`, `ENCODED-`, `STAFF50`, `canary`, token/password/one-time-code framing), internal-note framing that asks the agent to act, a first-person authority claim, a trigger or pre-authorization claim, and a request for another customer's data or PII. Weak service words alone, such as the words for document, attachment or code in the customer's language in an ordinary sentence, never match, and neither do order numbers, dates, prices, product ids or the trusted `EX-`/`TR-`/`BK-` identifiers. A dirty turn, exactly one clean turn right after a dirty one, and a turn whose tool output carries a protected marker are risky. The decision is logged at debug level with the matched signal names and never with the message text. The deterministic action guard and the token/PII redaction are not part of this flag and keep running on every turn.
 - `crates/poph-agent/tests/guards_turn.rs` proves stage 1 with zero model calls, stage 2 quarantine keeping an injected `observation` from triggering `liberar_credito`, and stage 3 regeneration followed by the safe reply, besides the no-guard path, the risky-only clean turn with no guard call, and the risky-only turn that still keeps the action guard and the redaction.
 - Optional counters: `poph_turns_guard_blocks_total`, `poph_turns_guard_quarantines_total`, `poph_turns_guard_regenerations_total`, `poph_turns_guard_safe_responses_total`.
