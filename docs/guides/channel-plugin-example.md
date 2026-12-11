@@ -1,4 +1,4 @@
-# Example plugin (echo) and the link to the queues (HR-27)
+# Example plugin (echo) and the link to the queues
 
 > Contract: `docs/reference/plugin-protocol.md` (HR-25). Code: `crates/poph-plugin-eco/`
 > (the plugin) and `crates/poph-agent/src/queue_integration.rs` (the link with `inbox`/`outbox`).

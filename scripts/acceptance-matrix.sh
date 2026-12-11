@@ -1088,7 +1088,7 @@ cat "$RESULT"
 echo
 echo "Artifacts: $DIR"
 if grep -qE '^(A1|A2|A6|A7|A11|A12|MX33|A14|MX41|MX43|MX44|MX45|MX46|MX49)[[:space:]]+FAILED' "$RESULT"; then
-    echo "Acceptance did NOT pass: a criterion failed (see docs/guides/operations/README.md)." >&2
+    echo "Acceptance did NOT pass: a criterion failed (see docs/guides/operations/matrix-acceptance.md)." >&2
     exit 1
 fi
 echo "Checked criteria passed."
