@@ -104,7 +104,10 @@ These rules come from decisions already made and are explained in [`AGENTS.md`](
   `cargo deny` (permissive licences, no OpenSSL, crates.io registry only). Fewer dependencies is better.
 - **The Jev chooses, the code validates.** A Jev failure must never become an effect. See `docs/JEV.md`.
 - **Documentation with the code.** If your pull request changes a behaviour, update the matching document
-  in `docs/` in the same commit.
+  in `docs/` in the same commit. Follow the
+  [documentation style guide](docs/contributing/documentation-style.md) and run
+  `python3 scripts/check-docs.py` before opening the pull request: it fails on a broken relative link or
+  heading anchor in any tracked Markdown file.
 - **Console.** No card inside a card, loading, empty and error states on every screen, and action buttons
   disabled while the request runs. See `console/UX_SPEC.md`.
 

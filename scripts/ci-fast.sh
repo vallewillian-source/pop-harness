@@ -45,6 +45,8 @@ run "formatting" cargo fmt --all -- --check
 run "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 run "tests" cargo nextest run --workspace --locked
 run "doc tests" cargo test --workspace --locked --doc
+run "docs links" python3 scripts/check-docs.py
+run "docs checker test" python3 scripts/tests/test-check-docs.py
 run "public names" bash scripts/check-private-names.sh "${base}"
 
 if [ "${console_steps}" -eq 1 ]; then
