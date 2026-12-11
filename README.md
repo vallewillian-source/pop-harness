@@ -22,7 +22,7 @@ One Rust binary, backed by SQLite. No Redis, no Postgres, no agent framework.
 > **Language.** Everything here is in English: the code and its identifiers, the documentation, the error
 > messages and log text, the agent prompts, the names the outside sees and the examples. The only Portuguese is
 > the Console translation catalogue (`console/src/i18n/pt-BR/`). The policy is stated in [`AGENTS.md`](AGENTS.md),
-> and [`docs/GLOSSARY.md`](docs/GLOSSARY.md) defines the domain terms. Issues and pull requests are welcome in
+> and [`docs/reference/glossary.md`](docs/reference/glossary.md) defines the domain terms. Issues and pull requests are welcome in
 > English.
 
 ---
@@ -111,7 +111,7 @@ back to the behavior without it.**
 | G9 | start a flow (see [Flows and Cases](#flows-and-cases)) | on when the agent has a flow granted |
 
 The Jev itself is off by default (`jev.active = false`) and each gate can be switched globally or per agent.
-Details, measurements and calibration: [`docs/JEV.md`](docs/JEV.md).
+Details, measurements and calibration: [`docs/concepts/jev.md`](docs/concepts/jev.md).
 
 ### Channels
 
@@ -123,7 +123,7 @@ Details, measurements and calibration: [`docs/JEV.md`](docs/JEV.md).
 
 Every message is delivered **at least once**: it is stored before the channel gets its OK, and output goes
 through a durable queue. If the process dies mid-send the message is resent, so a duplicate is the only
-possible failure. Full contract: [`docs/CHANNEL_CONTRACT.md`](docs/CHANNEL_CONTRACT.md).
+possible failure. Full contract: [`docs/reference/channel-contract.md`](docs/reference/channel-contract.md).
 
 ### Operations
 
@@ -171,7 +171,7 @@ flowchart LR
 
 Design priorities, in order: deliver the message as fast as possible; use little memory; scale vertically
 (thousands of agents) and horizontally (several instances); keep dependencies and processes few. Details:
-[`docs/OVERVIEW.md`](docs/OVERVIEW.md) and [`docs/TURN.md`](docs/TURN.md).
+[`docs/concepts/overview.md`](docs/concepts/overview.md) and [`docs/concepts/turn.md`](docs/concepts/turn.md).
 
 ## Quick start
 
@@ -238,7 +238,7 @@ export ANTIGRAVITY_API_KEY='<the key for your model endpoint>'
 | `POPH_CLUSTER_SECRET` | signing between instances | only with instances declared in `cluster.toml` |
 | `POPH_MATRIX_AS_TOKEN`, `POPH_MATRIX_HS_TOKEN` | Matrix Application Service | only with `[matrix]` enabled |
 
-All fields and variables: [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
+All fields and variables: [`docs/reference/configuration.md`](docs/reference/configuration.md).
 
 #### Identity modes
 
@@ -251,7 +251,7 @@ accepts both while an installation migrates.
 In external mode the organization comes from the token claim and must match the organization in the path through
 `orgs.external_tenant_id`; permission is denied by default and `[auth.external.levels]` maps each external role to
 one of four levels: `read`, `write`, `admin` or `platform`. The keys, the accepted claims, the errors `401` and
-`403` and the audit actor are in [`docs/API.md`](docs/API.md#authentication).
+`403` and the audit actor are in [`docs/reference/api.md`](docs/reference/api.md#authentication).
 
 ### 3. Check the environment and prepare the databases
 
@@ -296,11 +296,11 @@ Open `http://127.0.0.1:7480/`, sign in with the token and use the agent's **Chat
 terminal or the Console, the conversation works without WhatsApp.
 
 <p align="center">
-  <img src="docs/images/console-model-and-jev.png" alt="POP Harness Console: an agent's Model and Jev tab" width="880">
+  <img src="docs/images/console/console-model-and-jev.png" alt="POP Harness Console: an agent's Model and Jev tab" width="880">
 </p>
 
 To connect a WhatsApp number, add an `[evolution]` section (and `EVOLUTION_API_KEY`) and pair by QR code in
-the agent's **Integrations** tab: [`docs/EVOLUTION.md`](docs/EVOLUTION.md).
+the agent's **Integrations** tab: [`docs/guides/whatsapp-evolution.md`](docs/guides/whatsapp-evolution.md).
 
 ## The Console
 
@@ -309,8 +309,8 @@ org admin token, or with an external identity token when `[auth]` enables that m
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/console-orgs.png" alt="Organization list"></td>
-    <td width="50%"><img src="docs/images/console-products.png" alt="An organization's product catalog"></td>
+    <td width="50%"><img src="docs/images/console/console-orgs.png" alt="Organization list"></td>
+    <td width="50%"><img src="docs/images/console/console-products.png" alt="An organization's product catalog"></td>
   </tr>
   <tr>
     <td align="center"><sub>Organizations: each one is an isolated tenant.</sub></td>
@@ -319,7 +319,7 @@ org admin token, or with an external identity token when `[auth]` enables that m
 </table>
 
 The screenshots use demo data. To develop the Console with hot reload: `cd console && pnpm dev` (opens at
-`http://localhost:5199` and proxies the API to port 7480). Screens and behavior: [`docs/CONSOLE.md`](docs/CONSOLE.md).
+`http://localhost:5199` and proxies the API to port 7480). Screens and behavior: [`docs/reference/console.md`](docs/reference/console.md).
 
 ## CLI commands
 
@@ -365,7 +365,7 @@ conversation, and it closes only when the conversation closes: by whoever is ser
 customer message opens **another conversation and another Case**. A closed Case never changes.
 
 > **Naming:** the record is a **Case** in prose, the tables are `cases` and `case_events` and the command is
-> `poph case`. See the [glossary](docs/GLOSSARY.md).
+> `poph case`. See the [glossary](docs/reference/glossary.md).
 
 ### Flow: a plain-text script
 
@@ -441,7 +441,7 @@ poph --org clinica-exemplo case list --status open
 ```
 
 Full language reference, the "configure → what happens" table and the list of diagnostics:
-[`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md).
+[`docs/reference/flow-language.md`](docs/reference/flow-language.md).
 
 ## Human handoff with Matrix and Element
 
@@ -486,9 +486,9 @@ poph --offline --org clinica-exemplo matrix space --department <id>
 ```
 
 Synapse and Element are **yours**: Harness neither installs nor changes them. A development Synapse with two
-registrations is described in [`docs/MATRIX_LOCAL_ENVIRONMENT.md`](docs/MATRIX_LOCAL_ENVIRONMENT.md). Memory,
-throughput and resilience measurements: [`docs/MATRIX_MEMORY.md`](docs/MATRIX_MEMORY.md) and
-[`docs/MATRIX_RESILIENCE.md`](docs/MATRIX_RESILIENCE.md).
+registrations is described in [`docs/guides/matrix-local-environment.md`](docs/guides/matrix-local-environment.md). Memory,
+throughput and resilience measurements: [`docs/project/measurements/matrix-memory.md`](docs/project/measurements/matrix-memory.md) and
+[`docs/project/measurements/matrix-resilience.md`](docs/project/measurements/matrix-resilience.md).
 
 ## Measured numbers
 
@@ -508,8 +508,8 @@ scale figures below are targets, not results.
 | Embedding model loaded | ~458 MB RSS |
 
 The latency a customer perceives is dominated by the language model (in the spike: first text at ~6.5 s and
-complete reply at ~6.9 s), not by Harness. Method, caveats and how to repeat: [`docs/DECISIONS.md`](docs/DECISIONS.md)
-(D-07), [`docs/MATRIX_MEMORY.md`](docs/MATRIX_MEMORY.md) and [`docs/MEMORY_AND_CONCURRENCY.md`](docs/MEMORY_AND_CONCURRENCY.md).
+complete reply at ~6.9 s), not by Harness. Method, caveats and how to repeat: [`docs/project/decisions.md`](docs/project/decisions.md)
+(D-07), [`docs/project/measurements/matrix-memory.md`](docs/project/measurements/matrix-memory.md) and [`docs/concepts/memory-and-concurrency.md`](docs/concepts/memory-and-concurrency.md).
 
 ## Known limitations
 
@@ -564,22 +564,16 @@ Full map, working rules and where each business rule lives: [`AGENTS.md`](AGENTS
 
 ## Documentation
 
-| To | Read |
+Prose documentation lives in [`docs/`](docs/README.md). Start at the cover page, which has the full
+documentation map; the sections are:
+
+| Section | What it holds |
 |---|---|
-| Understand the project | [`docs/OVERVIEW.md`](docs/OVERVIEW.md), [`docs/DECISIONS.md`](docs/DECISIONS.md) |
-| Configure and operate | [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md), [`docs/RUNBOOKS.md`](docs/RUNBOOKS.md), [`docs/CLUSTER.md`](docs/CLUSTER.md), [`docs/BACKUP.md`](docs/BACKUP.md), [`docs/RETENTION.md`](docs/RETENTION.md) |
-| Use the API | [`docs/API.md`](docs/API.md) and `/admin/v1/openapi.json` |
-| How a message becomes a reply | [`docs/TURN.md`](docs/TURN.md), [`docs/INPUT_AND_OUTPUT.md`](docs/INPUT_AND_OUTPUT.md), [`docs/MEMORY_AND_CONCURRENCY.md`](docs/MEMORY_AND_CONCURRENCY.md) |
-| Agents, knowledge and products | [`docs/AGENTS_AND_INSTRUCTIONS.md`](docs/AGENTS_AND_INSTRUCTIONS.md), [`docs/KNOWLEDGE_BASE.md`](docs/KNOWLEDGE_BASE.md), [`docs/PRODUCTS.md`](docs/PRODUCTS.md), [`docs/FILES.md`](docs/FILES.md) |
-| Jev | [`docs/JEV.md`](docs/JEV.md) |
-| Channels and plugins | [`docs/CHANNEL_CONTRACT.md`](docs/CHANNEL_CONTRACT.md), [`docs/PLUGIN_PROTOCOL.md`](docs/PLUGIN_PROTOCOL.md), [`docs/PLUGIN_EXAMPLE.md`](docs/PLUGIN_EXAMPLE.md), [`docs/EVOLUTION.md`](docs/EVOLUTION.md) |
-| Flows and Cases | [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md) |
-| Domain terms (Case, Flow, Turn, Org, ...) | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) |
-| Matrix and Element | [`docs/MATRIX_LOCAL_ENVIRONMENT.md`](docs/MATRIX_LOCAL_ENVIRONMENT.md), [`docs/DATA.md`](docs/DATA.md) §11 |
-| Data and schema | [`docs/DATA.md`](docs/DATA.md) |
-| Console | [`docs/CONSOLE.md`](docs/CONSOLE.md), [`console/UX_SPEC.md`](console/UX_SPEC.md) |
-| Work on the code | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`DEVELOPMENT.md`](DEVELOPMENT.md), [`AGENTS.md`](AGENTS.md) |
-| What comes next | [`ROADMAP.md`](ROADMAP.md) |
+| [`docs/concepts/`](docs/concepts/README.md) | How the system is designed: the turn, flows, the Jev, Matrix and the rest |
+| [`docs/guides/`](docs/guides/README.md) | How to run and extend it: operations, model providers, WhatsApp and plugins |
+| [`docs/reference/`](docs/reference/README.md) | Contracts looked up as needed: configuration, API, data, flow language, glossary |
+| [`docs/contributing/`](docs/contributing/README.md) | Maintainer material: documentation style, naming and the test maps |
+| [`docs/project/`](docs/project/README.md) | Decisions, measurements and retired history |
 
 ## Contributing
 

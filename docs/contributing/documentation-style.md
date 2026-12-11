@@ -76,7 +76,7 @@ section `README.md` index in the same pull request, so no page is unreachable fr
 
 ## Language
 
-- English only, with the domain terms of [`docs/GLOSSARY.md`](../GLOSSARY.md). Product text in another
+- English only, with the domain terms of [`docs/reference/glossary.md`](../reference/glossary.md). Product text in another
   language lives only in the Console translation catalogue.
 - Terms are used with the spelling the glossary defines; a new term is added to the glossary with its
   definition.

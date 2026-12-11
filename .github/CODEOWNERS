@@ -1,5 +1,5 @@
 # Who is requested as a reviewer automatically. Switch to a team once one exists.
 *                      @vallewillian-source
 /crates/poph-store/migrations/   @vallewillian-source
-/docs/DECISIONS.md      @vallewillian-source
+/docs/project/decisions.md      @vallewillian-source
 /SECURITY.md           @vallewillian-source

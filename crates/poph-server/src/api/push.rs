@@ -2,7 +2,7 @@
 #![doc = ""]
 #![doc = "`GET /admin/v1/orgs/{org_id}/push/key` publishes the VAPID public key the browser needs to subscribe; it answers `enabled: false` when the server has no VAPID key pair, and the Console then leaves push off. `POST /admin/v1/orgs/{org_id}/push/subscriptions` stores the browser subscription (`endpoint` plus the `p256dh` and `auth` keys) for the authenticated actor, and repeating the same endpoint updates the actor and the keys instead of creating a second row. `DELETE /admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}` removes it, and only its owner can remove it."]
 #![doc = ""]
-#![doc = "The keys come from the environment (`POPH_VAPID_PRIVATE_KEY`, `POPH_VAPID_PUBLIC_KEY` and `POPH_VAPID_SUBJECT`); nothing is hardcoded. Delivery is described in `docs/INPUT_AND_OUTPUT.md`."]
+#![doc = "The keys come from the environment (`POPH_VAPID_PRIVATE_KEY`, `POPH_VAPID_PUBLIC_KEY` and `POPH_VAPID_SUBJECT`); nothing is hardcoded. Delivery is described in `docs/concepts/input-and-output.md`."]
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, State, rejection::JsonRejection};

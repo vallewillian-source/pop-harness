@@ -5,7 +5,7 @@ question should go to get answered faster.
 
 | I need... | Go to |
 |---|---|
-| To understand how something works or how to configure it | Read [`docs/`](docs/) and the [`README.md`](README.md). Step-by-step runbooks are in [`docs/RUNBOOKS.md`](docs/RUNBOOKS.md). |
+| To understand how something works or how to configure it | Read [`docs/`](docs/) and the [`README.md`](README.md). Step-by-step runbooks are in [`docs/guides/operations/README.md`](docs/guides/operations/README.md). |
 | To ask a usage question, exchange ideas or show what you built | [GitHub Discussions](https://github.com/vallewillian-source/pop-harness/discussions) |
 | To report a bug | [New issue](https://github.com/vallewillian-source/pop-harness/issues/new/choose), bug template |
 | To propose an improvement | [New issue](https://github.com/vallewillian-source/pop-harness/issues/new/choose), proposal template |

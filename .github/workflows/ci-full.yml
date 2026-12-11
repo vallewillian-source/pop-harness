@@ -34,7 +34,7 @@ jobs:
         run: python3 scripts/tests/test-strip-comments.py
       - name: "Comments (gate: allowlist and pending per module)"
         run: bash scripts/check-comments.sh
-      - name: Glossary (domain terms defined in docs/GLOSSARY.md)
+      - name: Glossary (domain terms defined in docs/reference/glossary.md)
         run: python3 scripts/glossary-terms.py --validate
       - name: "Names (gate: allowlist of published names and pending per module)"
         run: bash scripts/check-names.sh

@@ -1,0 +1,504 @@
+# POP Harness: configuration, logs and `poph doctor`
+
+Delivered in HR-06. Defaults marked as **proposal** were chosen at this stage and can be calibrated; the others come
+from the PRD (§7.4, §8.4, §10, §15) or from POP Atende.
+
+## Precedence
+
+From weakest to strongest: **default < TOML file < environment variable**.
+
+File, in search order:
+1. `--config <file>` (applies to any command);
+2. the `POPH_CONFIG` variable;
+3. `poph.toml` in the current folder, if it exists.
+
+Without a file, the defaults and the environment apply. A file that was requested and does not exist is an error.
+The cluster resolver returns its candidate path even before the file exists, so reload knows where to look.
+
+The loader flattens the file into individual key paths and overlays them on the defaults before applying the
+environment. An empty table supplies no values. If the merged table fails to deserialize, the loader tries each
+source value in isolation against the defaults and reports the first failure with its origin and key. Domain
+validation runs after deserialization.
+
+## Configuration errors
+
+Each error says where it came from (the file or the variable) and which key is involved:
+
+- `config.toml: invalid key \`servidor.portaa\`: unknown field ...` (unknown key)
+- `config.toml: TOML syntax error: ...` (the message includes line and column)
+- `POPH_SERVER_PORT: invalid value (expected an integer)`
+- `invalid configuration: field server.port invalid: ...` (range or format rule)
+
+> Note: the messages above are emitted by the code in English.
+
+## TOML file fields
+
+| Key | Default | Rule | Origin |
+|---|---|---|---|
+| `server.address` | `127.0.0.1` | IP address | proposal |
+| `server.port` | `7480` | 1024 to 65535 | proposal |
+| `data.directory` | `data` | non-empty path | HR-04 (`.gitignore`) |
+| `data.harness_db` / `rag_db` / `blobs` | inside `directory` | optional | PRD §7.1 |
+| `data.models` | `models` inside `directory` | folder of the embedding model (`poph model install`) | HR-15 (D-09) |
+| `log.level` | `info` | trace, debug, info, warn or error | PRD §15 |
+| `log.format` | `readable` | `readable` or `json` | PRD §15 |
+| `retention.days` | `30` | `0` = do not delete | PRD §7.4 |
+| `limits.simultaneous_turns` | `200` | 1 to 10000 | D-07 |
+| `limits.simultaneous_turns_per_org` | `50` | 1 up to the total | **proposal** |
+| `limits.rate_per_org_per_minute` | `600` | 1 to 100000 | **proposal** |
+| `llm.provider` | `antigravity2api` | `openai_compativel` or `antigravity2api` (same client) | PRD §8.4 |
+| `llm.url_base` | `http://127.0.0.1:8045/v1` | any endpoint that speaks the OpenAI protocol, http or https | POP Atende (`ANTIGRAVITY_BASE_URL`) |
+| `llm.key_env` | `ANTIGRAVITY_API_KEY` | name of the environment variable holding the key | PV-01 |
+| `llm.model_turn_refusal` | `true` | refuse a request ending on a model turn (the gateway answers HTTP 400) | PV-01 |
+| `llm.model` | `gemini-3.8-flash-tiered` | non-empty | PRD D6 |
+| `llm.timeout_seconds` | `150` | 1 to 600 | POP Atende (`ANTIGRAVITY_TIMEOUT_SECONDS`) |
+| `llm.retries` | `2` | 0 to 5, only on transient errors | POP Atende (`LLM_RATE_LIMIT_RETRIES`) |
+| `llm.simultaneous` | `32` | 1 to 1000 | **proposal** |
+| `llm.temperature` | `0.0` | 0 to 2 | POP Atende (`LLMService` default) |
+| `llm.max_output_tokens` | `4096` | 1 to 131072 | POP Atende (`AGENT_MAX_OUTPUT_TOKENS`) |
+| `[providers.<name>]` | empty | named provider an agent's `provider` field can choose; the name is `[a-z0-9_-]` and cannot be `openai_compativel` or `antigravity2api` | PV-02 |
+| `providers.<name>.url_base` | from `[llm]` | any endpoint that speaks the OpenAI protocol, http or https | PV-02 |
+| `providers.<name>.key_env` | from `[llm]` | name of the environment variable holding the key; without it the provider is not registered and the log warns at startup | PV-02 |
+| `providers.<name>.provider` / `model_turn_refusal` / `model` / `timeout_seconds` / `retries` / `simultaneous` / `temperature` / `max_output_tokens` | from `[llm]` | same rules as the `[llm]` key of the same name; `simultaneous` is that provider's own concurrency cap | PV-02 |
+| `jev.active` | `false` | turns Jev on; only after measurement (PRD §10) | PRD §10 |
+| `jev.url_base` | `https://api.typesafe.ai` | http or https | POP Atende (`TYPESAFE_BASE_URL`) |
+| `jev.model` | `jev-latest` | non-empty | POP Atende (`JEV_MODEL`) |
+| `jev.timeout_seconds` | `8` | 1 to 60 | PRD §8.5 |
+| `jev.retries` | `1` | 0 to 3, only on 429 or 5xx | PRD §8.5 |
+| `jev.gates.g1`, `g3` … `g9` | g3, g5, g8 and g9 `true`; the others `false` | turns each gate on; installation default: g3, g5 and g8 since 20/11/2026, g9 per the flows PRD §9. There is no G2; a stored `g2` key is ignored | PRD §10, `docs/concepts/jev.md`, flows PRD §9 |
+| `[evolution] url_base` | absent | section exists = WhatsApp integration configured | POP Atende |
+| `[[plugins.integrations]] kind` / `program` | none | `kind` unique and non-empty; `program` is the plugin's local path | HR-44c |
+| `[[plugins.integrations]] arguments` | `[]` | process arguments; **never** a secret (it shows up in `ps`) | HR-44c |
+| `[matrix] enabled` | `false` | turns the Matrix module on; section absent or `false` = module off (none of it loads) | MX-07 |
+| `matrix.homeserver_url` | — | base address of the Synapse client API (`http://` or `https://`); checked only with the module on | MX-07 |
+| `matrix.server_name` | — | domain of the Matrix ids, as in the Synapse `server_name` (e.g. `matrix-dev.local`, `localhost:18008`) | MX-07 |
+| `matrix.prefix` | `ph` | prefix for virtual users, aliases and `sender_localpart`: `[a-z0-9]{1,12}` | MX-07 |
+| `matrix.concurrency` | `8` | rooms mirrored in parallel; 1 to 64 | MX-07 |
+| `matrix.interval_ms` | `500` | wait between cursor reads; 50 to 60000 ms | MX-07 |
+| `matrix.agent_power` | `50` | power level of the agent's ghost in the room; 0 to 100 | MX-07 |
+| `matrix.attachment_retention_days` | `4` | days media is kept in Synapse (phase 2); 1 to 365 | MX-07 |
+| `flows.active` | `true` | turns the flow engine on: the G9, the prompt, the tools and the effects stop when `false`; Cases keep being created and closed | FX-26, flows PRD §9 |
+| `flows.max_flows_per_org` | `100` | published flows per org; 1 to 10000 | flows PRD §9 |
+| `flows.max_source_bytes` | `32768` | size of a flow script, in bytes; 1024 to 1048576 | flows PRD §9 |
+| `flows.max_nodes` | `60` | steps, decisions and ends per flow; 1 to 60 (the compiler does not accept more) | flows PRD §9 |
+| `flows.max_data_bytes` | `65536` | size of an execution's `data_json`, in bytes; 1024 to 10485760 | flows PRD §9 |
+| `flows.max_rule_ticks` | `10000` | steps of one rule evaluation before it is cut off; 100 to 1000000 | flows PRD §9 |
+| `flows.max_rule_heap` | `1048576` | memory of one rule evaluation, in bytes (1 MiB); 65536 to 67108864 | flows PRD §9 |
+| `flows.max_decision_jumps` | `10` | decisions one pass goes through before it fails; 1 to 100 | flows PRD §9 |
+| `flows.revision_cache_mb` | `16` | RAM cap of compiled flow revisions, in MB; `0` keeps none (each use recompiles); 0 to 4096 | flows PRD §9, FX-19 |
+| `ui.product_name` | `POP Harness` | non-empty, up to 120 characters | HUI-01 |
+| `ui.logo_url` | empty | empty or absolute `http(s)` URL; rendered under the Console CSP | HUI-01 |
+| `ui.login_url` | empty | empty (built-in login) or absolute `http(s)` URL of the external login | HUI-01 |
+| `ui.return_param` | `return_to` | query parameter that carries the Console return URL | HUI-01 |
+| `ui.token_param` | `token` | URL fragment parameter that carries the returned token | HUI-01 |
+| `ui.help.text` | empty | text of the Help support card, up to 120 characters | HUI-01 |
+| `ui.help.url` | empty | empty or absolute `http(s)` URL; when set, the support card becomes an external link | HUI-01 |
+| `ui.theme.<token>` | empty | SofaUI token name to hex colour; allowlist and colour forms below | HUI-01 |
+| `ui.links[].label` | — | non-empty, up to 80 characters; product text, not translated | HUI-01 |
+| `ui.links[].url` | — | absolute `http(s)` URL | HUI-01 |
+
+An agent chooses a named provider with its `provider` field (`--provider` in the CLI, `provider` in the API);
+empty, `openai_compativel` or `antigravity2api` use the `[llm]` default. The provider contract, both ways of
+configuring an endpoint, the gateway-specific rules and how to test without a real key are in
+[`model-providers.md`](../guides/model-providers.md).
+
+The plugin program is a **local path on the server** (it never comes from a request). With it, the server discovers
+the manifest of each `kind` — starting the plugin once and keeping the result in memory — and validates the
+integration configuration. Without the declaration, an integration `config_json` is refused with
+`422 manifest_unavailable` (the message code stays as it is) and the manifest route answers `404`.
+
+### Site conversation settings
+
+`[site_chat]` configures the administrative routes for trusted website adapters. The
+`max_text_bytes` limit defaults to 16384 and accepts 1–262144 UTF-8 bytes. The `allowed_tools`
+list defaults to empty. It accepts `consultar_base`, `buscar_produto`, `cart_add_item`,
+`cart_remove_item`, `cart_summary`, `cart_clear` and `register_lead`. Agents with any enabled tool missing from
+this list are refused. The setting is server-side and requires no additional credential.
+See [Site conversations](api.md#site-conversations) for the HTTP contract.
+
+### Adapter conversation settings
+
+`[adapter_chat]` configures the administrative routes for trusted e-mail and bot adapters. The
+`max_text_bytes` limit defaults to 16384 and accepts 1–262144 UTF-8 bytes. It applies to each message
+written by the adapter. The setting is server-side and requires no additional credential.
+See [Adapter conversations](api.md#adapter-conversations) for the HTTP contract.
+
+### Internal HTTP tools
+
+Declare a tool under `[http_tools."<organization UUID>".<tool name>]` in the server's `poph.toml`.
+The agent must enable the same name in its structured instructions. Names must match
+`^[a-z][a-z0-9_]{2,40}$`. Built-in tool names and variants of `register_lead` are reserved.
+The exact name `register_lead` remains available as an HTTP tool, including on the site when explicitly
+allowed by `[site_chat].allowed_tools`. Other HTTP tools are available only outside site conversations.
+
+~~~toml
+[http_tools."0199a11d-2000-7000-8000-000000000001".register_lead]
+url = "https://site-service.internal/internal/leads"
+method = "POST"
+authorization_env = "POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION"
+description = "Records the visitor's interest with the consent confirmed."
+parameters = { type = "object", properties = { consent = { type = "boolean" } }, required = ["consent"] }
+response_fields = { ok = "/ok", status = "/status" }
+~~~
+
+Set the named environment variable to the complete `Authorization` header value, such as
+`Bearer <org service token>`. Use an organization-scoped credential, provisioned by the receiving
+service. The destination and schema are trusted server configuration. Supported methods are
+`POST`, `PUT`, `PATCH`, `GET` and `DELETE`. Each sends a JSON body. The
+`timeout_ms` setting defaults to 5000 and accepts 1–60000. Redirects, proxies and automatic
+HTTP retries are disabled.
+
+The request carries `Idempotency-Key: <turn_id>:<call_id>`. The body has `context` with
+`org_id`, `agent_id`, `conversation_id`, `turn_id` and `message_id`, plus the original
+provider `call_id` and a separate `arguments` object from the model. In an adapter
+conversation, `turn_id` is the adapter turn id returned by
+`POST /admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns`, so it is stable across a
+retry or a restart. In site, WhatsApp and console turns it is the engine turn id. The receiving service
+resolves the organization from the credential and verifies the supplied context. Treat
+`arguments` as untrusted input. The message ID identifies the message that triggered the turn.
+
+The tool returns the selected response fields as JSON. Each configured field maps to a JSON Pointer
+in the service response. Missing fields are omitted. The turn history records the call and a bounded
+summary of the selected fields, with values redacted for keys such as `token` and `password`.
+Select fields suitable for storage in the turn history. For `register_lead`, the result remains omitted.
+HTTP arguments are omitted for all HTTP tools. A non-success status, timeout, malformed
+response or response with no selected fields returns a stable tool error and lets the model
+finish the turn. JSON responses may be up to 64 KiB.
+
+Within the same turn, an identical call ID and arguments replay the recorded outcome.
+Changing the arguments under that ID returns a conflict. The receiving service must enforce
+durable uniqueness for the same turn and call ID, including when a request reaches it and the
+Harness times out waiting for the response.
+
+Set `terminal = true` on a tool that must run at most once per conversation, such as a
+transfer to a department. After a successful call the tool is not offered in the following
+rounds of the turn, and a later turn of the same conversation leaves it out of the offer. If
+the model calls it anyway, the Harness sends no HTTP request: the tool result is the earlier
+recorded result prefixed by `already done earlier in this conversation; reuse this result and
+do not publish a new reference:`, and the call is recorded as refused with the reason
+`already_done`. A call that did not execute does not make the tool terminal.
+
+A successful terminal call also ends the turn: the model gets one last round with no tools
+offered, so it writes the reply to the customer with the result, and then the conversation
+moves to `transferred` with the department from the agent's `handoff_department`. The audit
+entry names the tool as the origin. The turn is the last one the agent answers in that
+conversation; later messages are recorded and skipped, as after the internal transfer, until
+someone reopens the conversation.
+
+### Flow effect HTTP delivery
+
+Flow effects that go to an external service are declared per organization under
+`[http_effects."<organization UUID>".<effect kind>]`. The only kind delivered today is
+`sync_calendar`, which sends the calendar effect of a Case to the calendar service configured for the
+organization: the private **pop-calendar** service is the current target and a deployment may still
+configure the legacy service. The kind `schedule_transition` is accepted in this section, but it has
+no producer and no delivery yet (PA-138b). Any other kind is a configuration error.
+
+In the dev stack, pop-calendar listens at `http://127.0.0.1:8094/v1/effects` and expects
+`Authorization: Bearer <per-organization ingress secret>`.
+
+~~~toml
+[http_effects."0199a11d-2000-7000-8000-000000000001".sync_calendar]
+url = "http://127.0.0.1:8094/v1/effects"
+authorization_env = "POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION"
+timeout_ms = 5000
+~~~
+
+Legacy target. The example below is the legacy endpoint, kept for a deployment that still configures it;
+pop-calendar is the current target.
+
+~~~toml
+[http_effects."0199a11d-2000-7000-8000-000000000001".sync_calendar]
+url = "https://pop-api-cases.internal/internal/v1/cases/calendar-effects"
+authorization_env = "POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION"
+timeout_ms = 5000
+~~~
+
+`url` must start with `http://` or `https://`. Redirects, proxies and automatic HTTP retries are
+disabled: the effect worker owns the retries. `timeout_ms` defaults to 5000 and accepts 1–60000.
+`authorization_env` must start with `POPH_HTTP_EFFECT_` and names an environment variable that
+holds the complete `Authorization` header value, such as `Bearer <service token>`. The value is read
+at startup and never written to the configuration file, logs or the effect row.
+
+A missing organization, a missing kind or a missing credential is not a failure: the effect stays
+`pending` and is checked again later, without consuming an attempt. A variable that is set but
+not a valid header value stops the server at startup. An unknown kind, a bad URL or a bad
+`timeout_ms` stops the configuration at startup, with the field named in the error.
+
+Every request is a `POST` with `Idempotency-Key` set to the effect ID, `Content-Type:
+application/json` and a body of at most 16 KiB. See [flows-and-cases.md](../concepts/flows-and-cases.md#4-effects) for the body
+and the status mapping. When the target is pop-calendar, it reads the Harness context through
+`GET /v1/internal/calendars/context/{case_id}?effect_id=…` and `GET /v1/internal/calendars/agents`,
+both behind the service scope `poph:calendar-context` (see
+[api.md](api.md#calendar-context-for-the-private-calendar-service-cal-01)).
+
+### Console customization (`[ui]`)
+
+`[ui]` dresses the Console for the installation. Without the section, the Console behaves exactly as it does
+today. The values are resolved when the process starts, so a change to `poph.toml` requires restarting
+`poph serve`. `GET /admin/v1/ui-config` publishes the resolved values without a token, and the Console reads
+them when it loads. The effect of each key on the screen is in [`console.md`](console.md#runtime-configuration).
+
+- `product_name` is the name of the product in the Console; it cannot be empty and holds up to 120 characters.
+- `logo_url` is empty or an absolute `http(s)` URL. The Console renders it under its CSP (`img-src 'self' data:
+  https:`), so an `https` origin is the one that loads.
+- `login_url` empty keeps the built-in login screen. Set, it is the absolute `http(s)` URL of the external login and
+  starts the handoff described in [`console.md`](console.md#runtime-configuration).
+- `return_param` (default `return_to`) is the query parameter that carries the Console return URL, and `token_param`
+  (default `token`) is the URL fragment parameter that carries the returned token.
+- `help.text` is the text of the Help support card, up to 120 characters. `help.url` is empty or an absolute `http(s)`
+  URL; when it is set, the support card becomes an external link.
+- `theme` maps a SofaUI token to a hex colour. Only these tokens are accepted: `bg`, `surface`, `surface-raised`,
+  `surface-hover`, `line`, `line-strong`, `text-primary`, `text-secondary`, `text-muted`, `accent`, `accent-text`,
+  `accent-deep`, `accent-hover`, `success`, `danger`. The colour is written as `#RGB`, `#RRGGBB` or `#RRGGBBAA`.
+  A token that is not set keeps the SofaUI default.
+- `links` adds external links to the Console. `label` cannot be empty and holds up to 80 characters; `url` is an
+  absolute `http(s)` URL.
+- `pop_flow` (default `false`) turns on the opt-in POP Flow Console extension. With the flag off the Console
+  performs no POP Flow discovery request and renders neither the rail item nor the route. With it on, an
+  account-mode session discovers the module manifest, exchanges a Flow-scoped credential for the active
+  organization and checks the tenant capability before showing the module. The flag carries no token, no
+  remote URL and no module lookup at server boot.
+
+The strings are product text: they are rendered verbatim and are not part of the Console translation catalogue.
+
+~~~toml
+[ui]
+product_name = "Example Support"
+logo_url = "https://cdn.example.com/brand/logo.svg"
+login_url = "https://example.com/login"
+return_param = "return_to"
+token_param = "token"
+pop_flow = true
+
+[ui.help]
+text = "Talk to the Example support team"
+url = "https://example.com/support"
+
+[ui.theme]
+accent = "#0a84ff"
+"accent-hover" = "#3399ff"
+
+[[ui.links]]
+label = "Plan and billing"
+url = "https://example.com/billing"
+~~~
+
+## Environment variables
+
+Non-secret fields (they override the file):
+
+| Variable | Field |
+|---|---|
+| `POPH_SERVER_ADDRESS` | `server.address` |
+| `POPH_SERVER_PORT` | `server.port` |
+| `POPH_DATA_DIRECTORY` | `data.directory` |
+| `POPH_LOG_LEVEL` | `log.level` |
+| `POPH_LOG_FORMAT` | `log.format` |
+| `POPH_RETENTION_DAYS` | `retention.days` |
+| `POPH_LLM_URL_BASE` | `llm.url_base` |
+| `POPH_LLM_MODEL` | `llm.model` |
+| `POPH_JEV_ACTIVE` | `jev.active` (`true` or `false`) |
+| `POPH_JEV_URL_BASE` | `jev.url_base` |
+
+An empty variable overrides nothing.
+
+| `POPH_FLOWS_ACTIVE` | `flows.active` (`true` or `false`) |
+| `POPH_FLOWS_MAX_FLOWS_PER_ORG` | `flows.max_flows_per_org` |
+| `POPH_FLOWS_MAX_SOURCE_BYTES` | `flows.max_source_bytes` |
+| `POPH_FLOWS_MAX_NODES` | `flows.max_nodes` |
+| `POPH_FLOWS_MAX_DATA_BYTES` | `flows.max_data_bytes` |
+| `POPH_FLOWS_MAX_TICKS_RULE` | `flows.max_rule_ticks` |
+| `POPH_FLOWS_MAX_HEAP_RULE` | `flows.max_rule_heap` |
+| `POPH_FLOWS_MAX_DECISION_JUMPS` | `flows.max_decision_jumps` |
+| `POPH_FLOWS_CACHE_REVISIONS_MB` | `flows.revision_cache_mb` |
+
+`POPH_CLUSTER` is not a field of `poph.toml`: it points to the path of the `cluster.toml` for routing between
+instances (default: `cluster.toml` in the same directory as `poph.toml`). Format and rules in `docs/concepts/cluster.md`.
+
+`RUST_LOG`, if set, takes priority over `log.level` in the log filter.
+
+## Secrets (environment only)
+
+They never go into a file, report, log or API response. `poph doctor` only shows whether they are set.
+
+| Variable | Use | Required |
+|---|---|---|
+| `POPH_CIPHER_KEY` | encryption key for stored secrets (AES-256-GCM, from HR-07) | always |
+| `ANTIGRAVITY_API_KEY` | LLM provider | always |
+| `TYPESAFE_API_KEY` | Jev | only with `jev.active = true` |
+| `EVOLUTION_API_KEY` | Evolution (WhatsApp) | only with the `[evolution]` section |
+| `POPH_CLUSTER_SECRET` | shared secret between instances (forwarding HMAC, HR-50b) | only with a `cluster.toml` that declares instances |
+| `POPH_MEDIA_SIGNING_KEY` | HMAC-SHA256 key of the conversation attachment signed URLs (600 s TTL) | only to serve conversation attachments by signed URL |
+| `POPH_MATRIX_AS_TOKEN` | Application Service token of the Matrix module, which Harness presents to Synapse | only with `[matrix] enabled = true` |
+| `POPH_MATRIX_HS_TOKEN` | Application Service token that Synapse presents to Harness | only with `[matrix] enabled = true` |
+| `POPH_MATRIX_ADMIN_TOKEN` | Synapse administrative API (deletes expired media) | **phase 2**; not read yet |
+
+The names `ANTIGRAVITY_API_KEY`, `TYPESAFE_API_KEY` and `EVOLUTION_API_KEY` are the same as in POP Atende, so the
+same environment can be reused. An empty value or one with only spaces counts as missing.
+
+The Matrix module has its own rule: **off, nothing from it is loaded**. Without `[matrix]` in the file, or with
+`enabled = false`, the section's configuration is not checked (it may be empty), the two tokens are not read,
+and no task or route of the module exists. With `enabled = true`, the section is validated — the error names the
+key and never repeats the value — and both tokens become required: if one is missing, startup refuses with the
+variable name, without printing the value. The tokens live in the `Sensitive` type and do not appear in `Debug`,
+`Display`, logs, errors or responses (`crates/poph-matrix/src/config.rs`).
+
+The Matrix API client (`crates/poph-matrix/src/client.rs`, MX-09) uses a **fixed 10 s limit per call**
+(`TIME_LIMIT_DEFAULT`): the `[matrix]` section has no timeout key, and `concurrency` and `interval_ms` belong to
+the loop, not to the client. A `429` with `retry_after_ms` is expected and retried **once** (up to 60 s of wait);
+beyond that the client returns the error with the requested wait, and the loop is the one that waits. No other
+retry happens inside the client: the loop decides based on transient errors (network, timeout, 429, 5xx) and
+definitive ones (4xx, response outside the contract).
+
+### Application Service registration (`poph matrix registration`)
+
+```bash
+poph matrix registration --output /etc/poph/registro.yaml --url https://harness.exemplo.com
+poph matrix registration --verify /etc/poph/registro.yaml
+```
+
+- Registration works without an org context. It reads the `[matrix]` section and the two tokens from the
+  environment and writes the file with **0600** permissions on Unix, including when `--force` replaces an
+  existing file. Keep the generated registration out of version control. The CLI never prints either token.
+- `--url` is the address where **Synapse reaches Harness** (the section's `homeserver_url` is Synapse's address).
+  Without `--url`, `POPH_MATRIX_URL_AS` is used.
+- `--id` (default `poph-matrix`) becomes the Application Service `id`; in phase 3, each instance has its own.
+- Registration validates the Matrix settings as enabled, including when the module is off. The registration
+  defines the Application Service for the instance independently of the module's current state.
+- The generated YAML sets `rate_limited: false` to keep Synapse from throttling bursts by the bot. The instance's
+  exclusive user and alias namespaces coexist with the non-exclusive `#dep_.*` alias shared with the Python
+  registration.
+- `--verify` reads the generated YAML and the repository's registration template. It accepts top-level
+  scalars and the `users`, `aliases` and `rooms` namespace groups. It ignores the room list and reports
+  unsupported syntax by line where it can. It compares `url`, `sender_localpart`, `rate_limited`,
+  `namespaces.*` and both tokens. Token diagnostics identify the affected field without printing its value.
+- Synapse reads registrations at startup. Restart the environment's Synapse after generating one.
+
+### Operating the Matrix module per org (`poph matrix state|enable|disable|space`, MX-23)
+
+```bash
+poph --offline --org loja matrix state [--json]
+poph --offline --org loja matrix enable [--json]
+poph --offline --org loja matrix disable [--json]
+poph --offline --org loja matrix space [--json]
+poph --offline --org loja matrix space --department <id> [--space <!id|#alias>] [--json]
+poph --offline --org loja matrix space disable --department <id> [--json]
+```
+
+- Like the other administrative CLI commands (`org`, `department`, `token`), they require `--offline` and `--org`
+  (slug or id) and work directly on the database. The CLI does **not** use a token and does **not** talk to the
+  server. `poph serve` picks up the change in the next cycle, without restarting.
+- `state` shows whether the module is on, the backfill cutoff, how many messages are still to be mirrored, the
+  isolated failures and the last reason. It does not show whether Synapse is responding: that probe runs on the
+  server (in the API, the `connected` field).
+- `enable` and `disable` read the org's version (the same one as the API's `ETag`) before writing. If it changes
+  between the read and the write, nothing is written and the exit code is `3`. Turning off keeps the backfill
+  cutoff and does not delete any room or space.
+- `space --department` creates the department's space; with `--space` it links a space that already exists in
+  Element (id `!…` or alias `#…`). It talks to the Synapse in `[matrix]`, so it requires `POPH_MATRIX_AS_TOKEN` and
+  `POPH_MATRIX_HS_TOKEN` in the environment. Repeating it does not create a second space.
+- `space disable --department <id>` removes the department's space only from Harness. Nothing leaves Element.
+  On the next conversation change for that department, the room is placed back into the same space.
+- `space` without `--department` lists the org's spaces.
+- Output: `0` ok; `1` error (org or department does not exist, configuration, Synapse or database); `3` the version
+  changed between the read and the write. `--json` has a stable format, with `report_version` = 1.
+- Unlike the API, the command writes audit records with the actor `cli`.
+
+## `poph doctor`
+
+```
+poph doctor            # readable output
+poph doctor --json     # stable output for machines (report_version = 1)
+poph --config config.toml doctor
+```
+
+Checks: the binary and the compiler used; the configuration file; valid configuration; the flows module (`flows.active` and the caps in use, as information); the data folder (exists and
+accepts writes, or can be created); `harness.db` and `rag.db` (SQLite format and schema version, read from the
+`schema_migrations` table, in read-only mode); required variables.
+
+- The build script records the version reported by Cargo's `RUSTC`, without adding a build dependency.
+  `poph doctor` reads that embedded value to report the compiler used for the binary.
+- It writes only a test file in the data folder and deletes it right after.
+- A missing database is a **warning** (create it with `poph migrate`). A database that exists but is not SQLite is an **error**.
+- With the flow engine off, the report shows a **warning**, not an error: cases keep being created, only the engine stays stopped. The caps always appear, because they apply even with the engine off (validation runs first).
+- Exit code: `0` no error (warnings do not count); `1` with an error; `2` when it runs without a command.
+
+## `poph migrate` (HR-07)
+
+```
+poph migrate            # text: version before → after and what was applied
+poph migrate --json     # report_version = 1: harness, rag, ja_estava_em_dia
+```
+
+Creates and/or updates `harness.db` and `rag.db` from the configuration. It is **idempotent**: running it again
+applies nothing and exits with `0`. Run it with the server stopped — the server opens its own write connection, and
+the storage rule is one writer at a time. The server also migrates on its own when it opens the database. The schema,
+the tables and the storage decisions are in `docs/reference/data.md`.
+
+## `poph model install` (HR-15)
+
+```
+poph model install           # text
+poph model install --json    # report_version = 1: files, bytes, sha256 and situation
+```
+
+Downloads to `data.models` the embedding model (int8, 118 MB) and the tokenizer (9 MB). Each file is downloaded to a
+temporary name, its sha256 is checked, and only then does it get the final name: a wrong hash never stays in the
+folder. A file that already checks out is not downloaded again.
+
+- It is the **only** command that downloads a model. A turn never downloads silently: if the model is missing, the
+  error tells you to run `poph model install`.
+- Model loading: checks the sha256 values at startup; if a file is missing or different, Harness does not start and
+  the error says what to do.
+- Exit code: `0` installed; `1` with an error (in `--json`, the error is in the `error` field).
+
+## Logs
+
+- Output goes to standard error (stderr), so the `doctor` JSON stays valid on stdout.
+- `poph serve` installs the subscriber at startup: without it the WhatsApp route and the shutdown loop leave no
+  trace. The level comes from `RUST_LOG` when it is set, otherwise from `log.level`.
+- Turn context: `turn_context(org, agent, conversation, turn)` in the `poph` crate. Nothing in the binary uses it yet:
+  the turn that opens it arrives in HR-13. The tests of the module already use it.
+- The embedding model runtime writes hundreds of `INFO` lines on every load (HR-26h). By default it stays at `warn`;
+  to see it, set the `ort` target in `RUST_LOG`.
+- Rule: no customer content and no secrets. Sensitive values use `Sensitive`, which prints as `[hidden]`.
+
+## CLI conventions
+
+- The administrative commands that work directly on the database (`org`, `token`, `category`, `department`, `kb`
+  and `file`) require `--offline`: the server-backed mode does not exist yet.
+- A business error exits with `1` and a message in English on stderr; the value of a token only appears when it
+  is created. Wrong command-line usage exits with `2` and is decided by the parser.
+- Token generation uses `rand_core` with `getrandom` enabled to obtain randomness from the operating
+  system through `OsRng`.
+- `--json` is a stable format with `version_report: 1` and never carries a secret.
+- `department delete` never deletes conversations or agents: the fields that pointed to the department (the agent's
+  default department and transfer department) become empty.
+
+## Sections documented elsewhere
+
+The file has sections whose rules live with their subject, not here:
+
+| Section | Rules in |
+|---|---|
+| `[turn]` (`dispatch_interval_ms`, `model_failure_attempts`, `model_failure_delay_ms`) | [`turn.md`](../concepts/turn.md) |
+| `[handoff]` (automatic message and the risk guidance) | [`jev.md`](../concepts/jev.md) |
+| `[admin].global_tokens` (label plus Argon2id hash; the clear value only exists in `poph token global` output) | [`api.md`](api.md) |
+| `[cluster]` (`cluster.toml`: instances, org map, fingerprint) | [`cluster.md`](../concepts/cluster.md) |
+
+## Metrics registry
+
+`poph-types` keeps the in-memory registry only (`Registry`, `Counter`, `Gauge`, `Histogram`, `BaseMetrics`);
+`/metrics` renders it in the Prometheus text format. Two rules apply to every name: it must start with
+`poph_` and use lowercase letters, digits and `_` only, and each name is registered **once** — registering
+the same name again is an error. The catalog and what each metric means are in [`api.md`](api.md).
+
+## Tests
+
+```
+cd apps/pop-harness && bash scripts/ci.sh
+```
+
+The `poph` tests prove precedence, errors with their origin and key, valid JSON, and that the secret sentinels do not
+appear in stdout, stderr or in a `trace` log in JSON.

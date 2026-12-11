@@ -35,7 +35,7 @@ impl Revisions<'_> {
         let Some(schema_version) = publication.schema_version else {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "schema_version",
-                reason: "provide the IR schema version (`docs/FLOW_LANGUAGE.md` §8): a revision \
+                reason: "provide the IR schema version (`docs/reference/flow-language.md` §8): a revision \
                          without it does not enter"
                     .to_owned(),
             }));

@@ -16,7 +16,7 @@ change; it is always marked **Breaking** in the notes.
   compatibility shim. A database created before the rename is not migrated — build a new one and let the server
   or `poph migrate` build it; the one exception is the column rename in `0026_english_columns`, which upgrades
   an existing database in place. A flow script (`.star`) written before the rename is not migrated: rewrite it
-  against [`docs/FLOW_LANGUAGE.md`](docs/FLOW_LANGUAGE.md). The only Portuguese kept is the Console translation
+  against [`docs/reference/flow-language.md`](docs/reference/flow-language.md). The only Portuguese kept is the Console translation
   catalogue, `console/src/i18n/pt-BR/`, plus the vocabulary and external-contract files listed in the
   [Language policy](AGENTS.md#language-policy).
 - **The stored values and keys are English too.** Migration `0024_english_stored_values` rebuilds
@@ -70,3 +70,7 @@ change; it is always marked **Breaking** in the notes.
   Prometheus metrics and `poph doctor`.
 - Community files: licence, contributing guide, code of conduct, security policy, issue and pull request
   templates.
+
+### Documentation
+
+- `docs/` reorganized into sections with a cover page (`docs/README.md`).

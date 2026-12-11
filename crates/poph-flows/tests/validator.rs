@@ -692,7 +692,10 @@ fn name_mentioned_twice_appears_once() {
 
 #[test]
 fn all_codes_are_documented() {
-    let path = format!("{}/../../docs/FLOW_LANGUAGE.md", env!("CARGO_MANIFEST_DIR"));
+    let path = format!(
+        "{}/../../docs/reference/flow-language.md",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let document = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
     let missing: Vec<&str> = Code::ALL
         .iter()
@@ -701,7 +704,7 @@ fn all_codes_are_documented() {
         .collect();
     assert!(
         missing.is_empty(),
-        "code outside §10 of FLOW_LANGUAGE.md: {missing:?}"
+        "code outside §10 of flow-language.md: {missing:?}"
     );
 }
 

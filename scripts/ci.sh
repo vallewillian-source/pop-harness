@@ -28,13 +28,13 @@ run "console (component tests)" bash console/scripts/test.sh
 
 run "comments (removal test)" python3 scripts/tests/test-strip-comments.py
 run "comments (gate: allowlist and pending per module)" bash scripts/check-comments.sh
-run "glossary (domain terms defined in docs/GLOSSARY.md)" python3 scripts/glossary-terms.py --validate
+run "glossary (domain terms defined in docs/reference/glossary.md)" python3 scripts/glossary-terms.py --validate
 run "names (gate: allowlist of published names and pending per module)" bash scripts/check-names.sh
 run "names (renamer test)" python3 scripts/tests/test-rename.py
 run "english (codemod test)" python3 scripts/tests/test-english-codemod.py
 run "english (gate: Portuguese outside the Console catalogue)" bash scripts/check-english.sh
 run "public names (guard test)" python3 scripts/tests/test-private-names.py
-run "docs links" python3 scripts/check-docs.py
+run "docs links" python3 scripts/check-docs.py --structure
 run "docs checker test" python3 scripts/tests/test-check-docs.py
 
 run "formatting" cargo fmt --all -- --check

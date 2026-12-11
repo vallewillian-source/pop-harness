@@ -9,7 +9,7 @@ The map is `scripts/english-names.tsv`, one row per Portuguese source, four tab-
 with its `/`, a flag with its dashes, a repository path). `target` is the English name the mission
 applies; when it equals the source, the mission keeps that name as it is, because it is already
 English or because it is a language builtin. `class` is one of the classes listed in
-`docs/ENGLISH_NAMES.md` and decides which wave applies the row. `where` says where the name occurs
+`docs/contributing/english-names.md` and decides which wave applies the row. `where` says where the name occurs
 and, when two sources land on the same English name, says so with the other sources named.
 
 The dictionary is one-way: no aliases, no second name, no compatibility column. A module wave renames
