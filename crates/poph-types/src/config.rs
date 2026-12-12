@@ -212,6 +212,7 @@ pub struct UiConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<UiLinkConfig>,
     pub pop_flow: bool,
+    pub default_locale: String,
 }
 
 impl Default for UiConfig {
@@ -226,6 +227,7 @@ impl Default for UiConfig {
             theme: BTreeMap::new(),
             links: Vec::new(),
             pop_flow: false,
+            default_locale: String::new(),
         }
     }
 }
@@ -1367,6 +1369,12 @@ fn validate_ui(ui: &UiConfig) -> DomainResult<()> {
     }
     validate_ui_parameter("ui.return_param", &ui.return_param)?;
     validate_ui_parameter("ui.token_param", &ui.token_param)?;
+    if !matches!(ui.default_locale.as_str(), "" | "pt-BR" | "en-US") {
+        return Err(invalid(
+            "ui.default_locale",
+            "inform an empty value, `pt-BR` or `en-US`",
+        ));
+    }
     Ok(())
 }
 
@@ -2605,6 +2613,34 @@ mod tests {
             serde_json::from_str(r#"{"ui": {"pop_flow": false}}"#).expect("ui");
         assert!(!cfg.ui.pop_flow);
         assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_default_locale_accepts_empty_and_the_two_console_locales() {
+        for locale in ["", "pt-BR", "en-US"] {
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.default_locale = locale.to_owned();
+            assert_eq!(cfg.validate(), Ok(()), "{locale}");
+        }
+        let cfg: HarnessConfig =
+            serde_json::from_str(r#"{"ui": {"default_locale": "pt-BR"}}"#).expect("ui");
+        assert_eq!(cfg.ui.default_locale, "pt-BR");
+        assert_eq!(cfg.validate(), Ok(()));
+        let cfg: HarnessConfig = serde_json::from_str(r#"{"ui": {}}"#).expect("ui");
+        assert_eq!(cfg.ui.default_locale, "");
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_default_locale_rejects_another_locale() {
+        for locale in ["fr-FR", "pt-br", "en", "pt_BR", "pt-PT", " pt-BR"] {
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.default_locale = locale.to_owned();
+            let (field, reason) = ui_error(&cfg);
+            assert_eq!(field, "ui.default_locale", "{locale}");
+            assert!(reason.contains("pt-BR"), "{reason}");
+            assert!(reason.contains("en-US"), "{reason}");
+        }
     }
 
     #[test]

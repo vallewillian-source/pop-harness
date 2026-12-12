@@ -1,9 +1,13 @@
+use std::collections::HashMap;
+
 use poph_types::{AgentId, AuditId, ConversationId, MessageId, OrgId, TurnId};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
-use crate::model::{AuditEntry, NewAuditEntry, Page, Turn, TurnFinalization, TurnState};
+use crate::model::{
+    AuditEntry, ConversationTurnProof, NewAuditEntry, Page, Turn, TurnFinalization, TurnState,
+};
 use crate::repos::{belongs, column_id, id_optional};
 
 const COLUMNS_TURN: &str = "id, org_id, conversation_id, agent_id, state, jev_json,
@@ -200,6 +204,69 @@ impl Turns<'_> {
             )
             .optional()
             .map_err(StoreError::from)
+        })
+    }
+
+    pub fn proofs(
+        &self,
+        org: OrgId,
+        conversations: &[ConversationId],
+    ) -> TransitionOutcome<HashMap<ConversationId, ConversationTurnProof>> {
+        let mut proofs = HashMap::new();
+        if conversations.is_empty() {
+            return Ok(proofs);
+        }
+        let text_org = org.to_string();
+        let placeholders = conversations
+            .iter()
+            .enumerate()
+            .map(|(index, _)| format!("?{}", index + 2))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT t.conversation_id,
+                    COALESCE(SUM(CASE WHEN t.state = 'done' AND t.error IS NULL THEN 1 ELSE 0 END), 0),
+                    (SELECT t2.state FROM turns t2
+                      WHERE t2.org_id = t.org_id AND t2.conversation_id = t.conversation_id
+                      ORDER BY t2.id DESC LIMIT 1)
+               FROM turns t
+              WHERE t.org_id = ?1 AND t.conversation_id IN ({placeholders})
+              GROUP BY t.conversation_id"
+        );
+        self.0.read(move |conn| {
+            let mut parameters: Vec<rusqlite::types::Value> =
+                vec![rusqlite::types::Value::Text(text_org)];
+            parameters.extend(
+                conversations
+                    .iter()
+                    .map(|id| rusqlite::types::Value::Text(id.to_string())),
+            );
+            let mut statement = conn.prepare(&sql)?;
+            let rows =
+                statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
+                    let proof = ConversationTurnProof {
+                        conversation_id: column_id(row, 0)?,
+                        answered_turns: u64::try_from(row.get::<_, i64>(1)?.max(0)).unwrap_or(0),
+                        last_turn_state: row
+                            .get::<_, Option<String>>(2)?
+                            .map(|state| {
+                                TurnState::from_text(&state).map_err(|error| {
+                                    rusqlite::Error::FromSqlConversionFailure(
+                                        2,
+                                        rusqlite::types::Type::Text,
+                                        Box::new(error),
+                                    )
+                                })
+                            })
+                            .transpose()?,
+                    };
+                    Ok(proof)
+                })?;
+            for row in rows {
+                let proof = row?;
+                proofs.insert(proof.conversation_id, proof);
+            }
+            Ok(proofs)
         })
     }
 

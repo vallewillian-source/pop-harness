@@ -11,6 +11,8 @@
         "summary": null,
         "version": 1,
         "message_count": 1,
+        "answered_turns": 0,
+        "last_turn_state": null,
         "created_at": 1700000000000,
         "updated_at": 1700000000000,
         "last_message_at": null

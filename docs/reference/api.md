@@ -299,7 +299,8 @@ The Console reads it at load to dress itself. The keys, defaults and validation 
   ],
   "auth_mode": "token",
   "pop_auth": false,
-  "pop_flow": false
+  "pop_flow": false,
+  "default_locale": "pt-BR"
 }
 ```
 
@@ -317,9 +318,10 @@ The Console reads it at load to dress itself. The keys, defaults and validation 
 | `auth_mode` | string | `[auth].mode` of the server: `token`, `external` or `token+external` |
 | `pop_auth` | boolean | `[auth].pop_auth` of the server: `true` when the external identity offers the account screens |
 | `pop_flow` | boolean | `[ui].pop_flow`: `true` when the Console mounts the opt-in POP Flow extension |
+| `default_locale` | string | `[ui].default_locale`: `pt-BR` or `en-US`; empty when unset |
 
 - Without `[ui]`, the response carries the defaults: `POP Harness`, empty `logo_url`, empty `login_url`,
-  `return_to`, `token`, empty `help`, empty `theme`, empty `links` and `pop_flow` off.
+  `return_to`, `token`, empty `help`, empty `theme`, empty `links`, `pop_flow` off and empty `default_locale`.
 - The values are product text: the route returns them verbatim and never translates them.
 - The values are resolved when the process starts; a change to `poph.toml` requires restarting `poph serve`.
 - The route carries no secret: it publishes only the `[ui]` presentation values, and no token, key, environment
@@ -922,7 +924,7 @@ the why panel (HR-47).
 | Operation | Route | Effect |
 | --- | --- | --- |
 | create conversation | `POST /admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat` | opens a new conversation with memory reset (`channel = "test"`, without integration) and returns `201` with `id`, `status`, `version` |
-| list | `GET …/test-chat?limit=&cursor=` | test conversations of the agent, most recent first, with `message_count` |
+| list | `GET …/test-chat?limit=&cursor=` | test conversations of the agent, most recent first, with `message_count`, `answered_turns` (turns with state `done` and no error) and `last_turn_state` (`done`, `failed`, `running`, `skipped` or null) |
 | history | `GET …/test-chat/{conversation_id}` | `{conversation, messages, turns}`; each message brings `attachments` (name, mime, size, `sha256`, `extraction_status`, `has_text`), and each turn brings `jev`, `retrieved`, `tools`, `tool_calls`, `timings`, tokens, `error` and `files_out[]` |
 | send message | `POST …/test-chat/{conversation_id}/messages` | `multipart/form-data` body with `text` (optional) and `file` (zero or more) → `text/event-stream` response |
 | reopen | `POST …/test-chat/{conversation_id}/reopen` | requires `If-Match`; returns the conversation to `open` (the same effect as `conversations/{id}/reopen`) |

@@ -1309,6 +1309,13 @@ pub struct AuditEntry {
     pub created_at: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationTurnProof {
+    pub conversation_id: ConversationId,
+    pub answered_turns: u64,
+    pub last_turn_state: Option<TurnState>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct TurnFinalization {
     pub state: Option<TurnState>,
