@@ -196,7 +196,8 @@ fails with a clear message; images keep working.
   ```
 
   This is how the model decides what to send, without needing another call. The list shows up to 60 files
-  (`LIMIT_LISTING`); above that, a notice shows how many were left out. An empty library is shown as empty.
+  (`LIMIT_LISTING`); above that, a notice shows how many were left out. When the agent library is empty,
+  the tool is not offered to the model at all.
 - The tool's result comes back as **data** (name and mime with no `<` or `>`), not as an instruction.
 
 ### What goes into the `outbox`

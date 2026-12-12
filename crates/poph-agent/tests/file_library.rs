@@ -446,7 +446,7 @@ async fn agent_with_tool_sees_description_files() {
 }
 
 #[tokio::test]
-async fn library_empty_appears_as_such_not_breaks_turn() {
+async fn library_empty_tool_is_not_offered_and_turn_still_runs() {
     let scenario = Scenario::new("vazia", &[NAME_TOOL]);
     for file in [scenario.catalog, scenario.proposta] {
         scenario
@@ -458,15 +458,47 @@ async fn library_empty_appears_as_such_not_breaks_turn() {
     let (engine, fake) = scenario.engine(vec![response("ok")]);
     scenario.run_turn(&engine).await;
     let received = fake.received();
-    let tool = received[0]
-        .tools
-        .iter()
-        .find(|tool| tool.name == NAME_TOOL)
-        .expect("a ferramenta continua no pedido");
     assert!(
-        tool.description.contains("file library is empty"),
+        received[0].tools.iter().all(|tool| tool.name != NAME_TOOL),
+        "an empty library must not offer the send-file tool: {:?}",
+        received[0].tools
+    );
+}
+
+#[test]
+fn attach_library_offers_the_tool_only_with_files() {
+    use poph_core::llm::Tool;
+
+    let scenario = Scenario::new("attach", &[NAME_TOOL]);
+    let mut offered = vec![Tool {
+        name: NAME_TOOL.to_owned(),
+        description: "send a file".to_owned(),
+        parameters: json!({}),
+    }];
+    library::attach_library(&mut offered, &scenario.store, scenario.org, scenario.agent);
+    assert_eq!(offered.len(), 1, "same agent with files keeps the tool");
+    assert!(
+        offered[0].description.contains("service catalog"),
         "{}",
-        tool.description
+        offered[0].description
+    );
+
+    for file in [scenario.catalog, scenario.proposta] {
+        scenario
+            .store
+            .library()
+            .delete(scenario.org, scenario.agent, file)
+            .expect("deletes the file");
+    }
+    let mut offered = vec![Tool {
+        name: NAME_TOOL.to_owned(),
+        description: "send a file".to_owned(),
+        parameters: json!({}),
+    }];
+    library::attach_library(&mut offered, &scenario.store, scenario.org, scenario.agent);
+    assert!(
+        offered.is_empty(),
+        "an empty library removes the tool from the offered list"
     );
 }
 
