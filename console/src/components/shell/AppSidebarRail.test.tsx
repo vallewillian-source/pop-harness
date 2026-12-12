@@ -51,9 +51,11 @@ vi.mock("./homeData", () => ({
     useHomeData: () => ({ data: null, loading: false, error: null, updatedAt: null }),
     homeReadiness: () => ({
         activeAgents: 1,
+        aiConfigured: true,
         aiConnected: true,
         channelConnected: true,
         testDone: true,
+        latestTestFailed: false,
         done: {},
         pending: [],
     }),

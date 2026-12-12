@@ -77,6 +77,8 @@ function stepLabel(step: HomeStepId, translate: Translate): string {
             return translate("home.stepCompany");
         case "assistant":
             return translate("home.stepAssistant");
+        case "knowledge":
+            return translate("home.stepKnowledge");
         case "channel":
             return translate("home.stepChannel");
         case "test":
@@ -84,7 +86,7 @@ function stepLabel(step: HomeStepId, translate: Translate): string {
     }
 }
 
-function readySteps(
+function buildSteps(
     data: HomeData,
     readiness: HomeReadiness,
     orgId: string,
@@ -98,14 +100,15 @@ function readySteps(
         first === undefined
             ? `${base}/agents`
             : `${base}/agents/${encodeURIComponent(first.id)}/test-chat`;
-    const testMeta =
-        readiness.done.test && test !== null
-            ? translate("home.assistantLastTested", {
-                  when: shortAgo(test.last_message_at ?? test.updated_at),
-              })
-            : first === undefined
-              ? translate("home.stepTestMetaGeneric")
-              : translate("home.stepTestMeta", { name: first.name.split(" ")[0] ?? first.name });
+    const testMeta = readiness.latestTestFailed
+        ? translate("home.factAiError")
+        : readiness.done.test && test !== null
+          ? translate("home.assistantLastTested", {
+                when: shortAgo(test.last_message_at ?? test.updated_at),
+            })
+          : first === undefined
+            ? translate("home.stepTestMetaGeneric")
+            : translate("home.stepTestMeta", { name: first.name.split(" ")[0] ?? first.name });
 
     return [
         {
@@ -122,8 +125,21 @@ function readySteps(
                 readiness.done.assistant ? "home.stepAssistantDone" : "home.stepAssistant",
             ),
             meta: first?.name,
+            action: readiness.done.assistant ? undefined : translate("home.emptyAssistantsAction"),
             to: `${base}/agents`,
             done: readiness.done.assistant,
+        },
+        {
+            id: "knowledge",
+            title: translate(
+                readiness.done.knowledge ? "home.stepKnowledgeDone" : "home.stepKnowledge",
+            ),
+            meta: data.groups[0]?.name,
+            action: readiness.done.knowledge
+                ? undefined
+                : translate("home.stepKnowledgeAction"),
+            to: `${base}/knowledge`,
+            done: readiness.done.knowledge,
         },
         {
             id: "channel",
@@ -137,46 +153,11 @@ function readySteps(
             id: "test",
             title: translate("home.stepTestTitle"),
             meta: testMeta,
-            action: translate("home.stepTestAction"),
+            action: readiness.latestTestFailed
+                ? translate("home.stepTestFix")
+                : translate("home.stepTestAction"),
             to: testTo,
             done: readiness.done.test,
-        },
-    ];
-}
-
-function setupSteps(translate: Translate, orgId: string): HomeStep[] {
-    const base = `/orgs/${encodeURIComponent(orgId)}`;
-    return [
-        {
-            id: "company",
-            title: translate("home.stepCompany"),
-            action: translate("home.stepActionCreate"),
-            to: `${base}/empresa`,
-            done: false,
-        },
-        {
-            id: "assistant",
-            title: translate("home.stepAssistant"),
-            to: `${base}/agents`,
-            done: false,
-        },
-        {
-            id: "knowledge",
-            title: translate("home.stepKnowledge"),
-            to: `${base}/knowledge`,
-            done: false,
-        },
-        {
-            id: "channel",
-            title: translate("home.stepChannel"),
-            to: `${base}/channels`,
-            done: false,
-        },
-        {
-            id: "test",
-            title: translate("home.stepTest"),
-            to: `${base}/agents`,
-            done: false,
         },
     ];
 }
@@ -224,7 +205,11 @@ export function Home() {
     const { dismissed, dismiss } = useHeroDismissed(orgId);
 
     const empty = data === null || data.agents.length === 0;
-    const success = !empty && readiness.pending.length === 0;
+    const success =
+        !empty &&
+        readiness.pending.length === 0 &&
+        readiness.testDone &&
+        !readiness.latestTestFailed;
     const heroVisible = !(success && dismissed);
     const tone: HeroTone = success ? "success" : empty ? "empty" : "attention";
 
@@ -238,7 +223,11 @@ export function Home() {
                     channels: channelNames.join(translate("home.factConnector")),
                 });
     const facts = [
-        readiness.aiConnected ? translate("home.factAiOn") : translate("home.factAiOff"),
+        readiness.latestTestFailed
+            ? translate("home.factAiError")
+            : readiness.aiConnected
+              ? translate("home.factAiOn")
+              : translate("home.factAiOff"),
         channelsFact,
         readiness.activeAgents === 0
             ? translate("home.factAgentsNone")
@@ -248,7 +237,9 @@ export function Home() {
     ].join(" · ");
 
     const pendingStep = readiness.pending[0];
-    const attentionCount = readiness.pending.length;
+    const attentionCount =
+        readiness.pending.length +
+        (readiness.latestTestFailed && readiness.done.test ? 1 : 0);
 
     const heroTitle = success
         ? translate("home.heroLiveTitle")
@@ -261,9 +252,11 @@ export function Home() {
         ? facts
         : empty
           ? translate("home.heroEmptyBody")
-          : translate("home.heroAttentionBody", {
-                step: pendingStep === undefined ? "" : stepLabel(pendingStep, translate),
-            });
+          : readiness.latestTestFailed
+            ? translate("home.heroAttentionFixBody")
+            : translate("home.heroAttentionBody", {
+                  step: pendingStep === undefined ? "" : stepLabel(pendingStep, translate),
+              });
     const heroTag = success
         ? translate("home.heroTagOk")
         : empty
@@ -278,24 +271,34 @@ export function Home() {
         ? translate("home.heroActionLive")
         : empty
           ? translate("home.heroEmptyAction")
-          : pendingStep === "channel"
-            ? translate("home.stepChannelPending")
-            : translate("home.stepTestAction");
+          : readiness.latestTestFailed
+            ? translate("home.stepTestFix")
+            : pendingStep === "channel"
+              ? translate("home.stepChannelPending")
+              : pendingStep === "knowledge"
+                ? translate("home.stepKnowledgeAction")
+                : pendingStep === "company"
+                  ? translate("home.stepActionCreate")
+                  : translate("home.stepTestAction");
     const heroTo = success
         ? `${base}/inbox`
         : empty
           ? readiness.done.company
               ? `${base}/agents`
               : `${base}/empresa`
-          : pendingStep === "channel"
-            ? `${base}/channels`
-            : testChatTo;
+          : readiness.latestTestFailed
+            ? testChatTo
+            : pendingStep === "channel"
+              ? `${base}/channels`
+              : pendingStep === "knowledge"
+                ? `${base}/knowledge`
+                : pendingStep === "company"
+                  ? `${base}/empresa`
+                  : testChatTo;
 
     const steps = useMemo(() => {
         if (data === null) return [];
-        return data.agents.length === 0
-            ? setupSteps(translate, orgId)
-            : readySteps(data, readiness, orgId, translate);
+        return buildSteps(data, readiness, orgId, translate);
     }, [data, readiness, translate, locale, orgId]);
 
     const showError = error !== null && data === null;
