@@ -247,6 +247,7 @@ pub fn assemble(
     let registry =
         poph_agent::turn::register_flow_tools_with(registry, Arc::clone(&store), flow_adjustments);
     let registry = poph_agent::turn::register_closing_tool(registry, Arc::clone(&store));
+    let registry = poph_agent::turn::register_transfer_tool(registry, Arc::clone(&store));
     match (&base, &catalog) {
         (Some(base), Some(catalog)) => {
             let search: Arc<dyn KnowledgeSearcher> = Arc::clone(base) as Arc<dyn KnowledgeSearcher>;

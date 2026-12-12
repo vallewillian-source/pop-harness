@@ -84,12 +84,35 @@ transfer department, validated by the code). The effect of G3
 
 - Only the tools **enabled on the agent** *and* implemented in the process are offered to the model.
   In this task the production registry (`WithoutTools`) is empty: `consultar_base` is HR-17,
-  `buscar_produto`/cart are HR-18/19, `send_file` is HR-24, and `transferir` depends on the Jev.
+  `buscar_produto`/cart are HR-18/19, `send_file` is HR-24, and `transferir` is a native tool that works
+  with or without the Jev (EOF-03).
   Each one registers in `RecordTools` without touching the loop.
 - The tool registry **does not depend on the knowledge base** (HR-46f): `send_file` and the four cart
   tools use only the database and are always registered; `consultar_base` and `buscar_produto` only appear
   when the embedding index has opened. Without `poph model install`, the request to the model still includes
   `send_file`, so the agent can still send files.
+- `transferir` (EOF-03) is the native handoff tool. It is registered next to the closing tool, so it exists
+  with or without the knowledge base, and it is offered to the model only when all conditions hold:
+  the tool is enabled in the structured instructions, `agents.human_handoff_enabled = 1` (`handoff_active`),
+  a destination resolves — `human_handoff_department_id`, else `default_department_id` — and the conversation
+  channel is not `site` (a site conversation cannot be transferred). If any condition
+  fails, the tool is removed from the offered list, so the model cannot promise a transfer that will not happen.
+  At offer time the configured `handoff_situations` from the agent's `jev_json` are appended to the tool
+  description, so the reasons reach the model even with the Jev off. The description tells the model to call
+  the tool when the customer asks for a person, or when the case is outside what the agent may answer
+  (including when a principle's fallback is transfer), and never to promise a transfer in text instead.
+- Executing `transferir` takes an optional `reason` argument (cut at 300 characters) and, in one audited
+  store operation, sets the conversation status to `transferred`, records `target_department_id` as the
+  resolved destination, and writes an audit row naming the tool. The turn then emits `TurnEvent::Handoff`
+  once and drops `transferir` from the rest of that turn. The result text tells the model to confirm to the
+  customer that a person from the team continues the service, without promising a time or deadline.
+  A second call on an already transferred conversation is idempotent: it reports "already transferred" and
+  writes no second audit row. A call on a closed conversation returns a clear error and changes nothing,
+  as does a call made while handoff is disabled or no destination resolves.
+- The Jev keeps precedence when it is enabled: G1 transfers the conversation before the model runs, G7
+  transfers after the reply, and the terminal-tool path still closes the turn through
+  `close_for_terminal_tool`. `transferir` is the path that works when the Jev is off; `guard_answer_state`
+  already counts its executions when guarding the answer.
 - A disabled (or invented) tool call becomes an **error result** for the model, not an execution.
 - `max_tool_rounds` limits the rounds: on the last pass the request goes **without tools**, which is how the
   turn ends in text. `max_tool_calls_per_message` limits the calls in one reply; the calls past the limit
