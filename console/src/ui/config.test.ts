@@ -21,6 +21,7 @@ const FULL: UiConfig = {
     auth_mode: "external",
     pop_auth: true,
     pop_flow: true,
+    default_locale: "pt-BR",
 };
 
 afterEach(() => {
@@ -66,6 +67,16 @@ describe("parseUiConfig", () => {
         expect(parseUiConfig({ pop_auth: false }).pop_auth).toBe(false);
         expect(parseUiConfig({ pop_auth: "true" }).pop_auth).toBe(false);
         expect(parseUiConfig({}).pop_auth).toBe(false);
+    });
+
+    it("keeps only a valid default locale and treats any other value as unset", () => {
+        expect(parseUiConfig({ default_locale: "pt-BR" }).default_locale).toBe("pt-BR");
+        expect(parseUiConfig({ default_locale: "en-US" }).default_locale).toBe("en-US");
+        expect(parseUiConfig({ default_locale: "fr-FR" }).default_locale).toBe("");
+        expect(parseUiConfig({ default_locale: "pt" }).default_locale).toBe("");
+        expect(parseUiConfig({ default_locale: "" }).default_locale).toBe("");
+        expect(parseUiConfig({ default_locale: 7 }).default_locale).toBe("");
+        expect(parseUiConfig({}).default_locale).toBe("");
     });
 
     it("keeps the POP Flow flag off unless the server sends it as true", () => {

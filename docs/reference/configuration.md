@@ -262,7 +262,12 @@ them when it loads. The effect of each key on the screen is in [`console.md`](co
   remote URL and no module lookup at server boot.
 - `default_locale` (default empty) is the Console default locale published by `ui-config`: empty leaves the
   choice to the Console, `pt-BR` or `en-US` set the installation default. Any other value fails configuration
-  validation at startup.
+  validation at startup. The Console resolves its language in this order: the explicit choice stored under
+  `poph-console.locale` (written only by the language toggle), then this server default, then the first browser
+  language starting with `pt` (which becomes `pt-BR`) or `en` (which becomes `en-US`), then `en-US`. At boot the
+  Console shows the stored or browser choice first and applies the server default when `ui-config` arrives, unless
+  an explicit choice exists. Automatic values are never written to storage, so no `poph-console.locale` entry
+  appears before the person uses the toggle. An invalid server value is ignored.
 
 The strings are product text: they are rendered verbatim and are not part of the Console translation catalogue.
 
