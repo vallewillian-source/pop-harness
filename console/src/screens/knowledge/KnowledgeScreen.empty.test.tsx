@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ConsoleModeProvider } from "../../components/shell/mode";
 import type { KnowledgeRow } from "../../components/knowledge/libraryData";
+import { FakeServer } from "../../testing/server";
 import { KnowledgeScreen } from "./KnowledgeScreen";
 
 const ORG = "org_knowledge_empty";
@@ -73,6 +74,7 @@ function mount() {
 
 afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     library.rows = [];
 });
 
@@ -136,5 +138,28 @@ describe("knowledge empty state", () => {
             screen.queryByRole("region", { name: /No group or snippet found/ }),
         ).toBeNull();
         expect(screen.getByLabelText("Search groups or snippets")).toHaveValue("");
+    });
+
+    it("warns persistently when search is not ready on the server", async () => {
+        new FakeServer()
+            .respond("GET", `/admin/v1/orgs/${ORG}/capabilities`, {
+                status: 200,
+                body: {
+                    llm: { configured: true, default_model: "model-a" },
+                    search: { ready: false },
+                    handoff: { native_tool: true },
+                },
+            })
+            .install();
+        mount();
+
+        expect(
+            await screen.findByText("Search is not set up on this server"),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "Saved items will not be found until an administrator installs the search model.",
+            ),
+        ).toBeInTheDocument();
     });
 });

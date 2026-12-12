@@ -23,6 +23,7 @@ import { useConsoleMode } from "../../components/shell/mode";
 import { useSession } from "../../session/Session";
 import { IconBookOpen, IconCircleHelp, IconSparkles } from "../../components/shell/icons";
 import { KnowledgeHeader } from "../../components/knowledge/KnowledgeHeader";
+import { SearchNotReadyBanner } from "../../components/SearchNotReadyBanner";
 import { KnowledgeToolbar } from "../../components/knowledge/KnowledgeToolbar";
 import { GroupListPanel, GroupListSkeleton } from "../../components/knowledge/GroupListPanel";
 import { GroupDetail, GroupDetailSkeleton } from "../../components/knowledge/GroupDetail";
@@ -467,6 +468,7 @@ export function KnowledgeScreen() {
                     onQuestion={() => openNewSnippet(null)}
                     onEmptyGroup={() => openNewGroup()}
                 />
+                <SearchNotReadyBanner orgId={orgId} className="poph-klib-notice" />
                 <div className="poph-klib-loading" aria-busy="true">
                     <span className="sofa-visually-hidden">{t("common.loading")}</span>
                     <div className="poph-klib-loading__bar">
@@ -498,6 +500,8 @@ export function KnowledgeScreen() {
                 onQuestion={() => openNewSnippet(null)}
                 onEmptyGroup={() => openNewGroup()}
             />
+
+            <SearchNotReadyBanner orgId={orgId} className="poph-klib-notice" />
 
             {error !== null && (
                 <SofaCard padding="lg" className="poph-klib-error">

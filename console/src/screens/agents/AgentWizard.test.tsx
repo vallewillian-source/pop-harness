@@ -62,23 +62,27 @@ function created() {
     };
 }
 
-function capabilities(configured: boolean) {
+function capabilities(configured: boolean, searchReady: boolean = true) {
     return {
         llm: { configured, default_model: "gemini-3.8-flash-tiered" },
-        search: { ready: true },
+        search: { ready: searchReady },
         handoff: { native_tool: true },
     };
 }
 
 function server(
-    options: { configured?: boolean; orgDescription?: string } = {},
+    options: {
+        configured?: boolean;
+        orgDescription?: string;
+        searchReady?: boolean;
+    } = {},
 ) {
     const configured = options.configured ?? true;
     const orgDescription = options.orgDescription ?? "";
     return new FakeServer()
         .respond("GET", `/admin/v1/orgs/${ORG}/capabilities`, {
             status: 200,
-            body: capabilities(configured),
+            body: capabilities(configured, options.searchReady ?? true),
         })
         .respond("POST", `/agents/ag_new/knowledge/grp_1`, {
             status: 204,
@@ -314,6 +318,9 @@ describe("AgentWizard", () => {
             await screen.findByText("AI connected · Ready to test"),
         ).toBeInTheDocument();
         expect(screen.queryByText("Connect the AI to test")).not.toBeInTheDocument();
+        expect(
+            screen.queryByText("Search is not set up on this server"),
+        ).not.toBeInTheDocument();
     });
 
     it("warns at review when the server AI is not configured, even with a modelled sibling", async () => {
@@ -330,5 +337,22 @@ describe("AgentWizard", () => {
         expect(
             screen.queryByText("AI connected · Ready to test"),
         ).not.toBeInTheDocument();
+    });
+
+    it("warns at review when search is not ready on the server", async () => {
+        server({ searchReady: false });
+        const user = userEvent.setup();
+        build();
+
+        await goToReview(user);
+
+        expect(
+            await screen.findByText("Search is not set up on this server"),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "Saved items will not be found until an administrator installs the search model.",
+            ),
+        ).toBeInTheDocument();
     });
 });

@@ -1,5 +1,6 @@
 import { SofaBanner, SofaCheckbox } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../../i18n";
+import { SearchNotReadyBanner } from "../../SearchNotReadyBanner";
 import type { WizardDraft } from "./wizardTypes";
 
 export type ReviewGroup = {
@@ -15,6 +16,7 @@ export type StepReviewProps = {
     toneLabel: string | null;
     groups: ReviewGroup[];
     aiConnected: boolean | null;
+    searchReady?: boolean | null;
     onToggleOpenTest: (value: boolean) => void;
 };
 
@@ -37,6 +39,7 @@ export function StepReview({
     toneLabel,
     groups,
     aiConnected,
+    searchReady,
     onToggleOpenTest,
 }: StepReviewProps) {
     const { translate: t } = useI18n();
@@ -69,6 +72,8 @@ export function StepReview({
         <div className="poph-wz-step poph-wz-step--review">
             <h2 className="poph-wz-card__title">{t("agentWizard.step4Title")}</h2>
             <p className="poph-wz-card__subtitle">{t("agentWizard.step4Subtitle")}</p>
+
+            <SearchNotReadyBanner ready={searchReady ?? null} />
 
             <dl className="poph-wz-review">
                 <ReviewRow label={t("agentWizard.reviewAgent")} value={identity} />

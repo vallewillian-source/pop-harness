@@ -8,4 +8,7 @@ export const common = {
     save: "Salvar",
     cancel: "Cancelar",
     closeNavigation: "Fechar navegação",
+    searchNotReadyTitle: "A busca não está configurada neste servidor",
+    searchNotReadyBody:
+        "Os itens salvos não serão encontrados até que um administrador instale o modelo de busca.",
 } as const satisfies Record<string, string>;

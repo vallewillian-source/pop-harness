@@ -8,6 +8,7 @@ import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
 import { useConsoleMode } from "../../components/shell/mode";
 import { CatalogHeader, type CatalogTab } from "../../components/catalog/CatalogHeader";
+import { SearchNotReadyBanner } from "../../components/SearchNotReadyBanner";
 import { PageHeaderButtonLabel } from "../../ui/PageHeader";
 import { CatalogToolbar } from "../../components/catalog/CatalogToolbar";
 import { ProductsTable } from "../../components/catalog/ProductsTable";
@@ -337,6 +338,8 @@ export function CatalogScreen({ tab }: { tab: CatalogTab }) {
                     </SofaButton>
                 }
             />
+
+            <SearchNotReadyBanner orgId={orgId} className="poph-cat-banner" />
 
             {notice !== null && (
                 <SofaBanner
