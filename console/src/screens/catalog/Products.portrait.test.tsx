@@ -49,8 +49,16 @@ const CATEGORY = {
     updated_at: 1,
 };
 
-function productsServer() {
+function productsServer(searchReady: boolean = true) {
     return new FakeServer()
+        .respond("GET", `/admin/v1/orgs/${ORG}/capabilities`, {
+            status: 200,
+            body: {
+                llm: { configured: true, default_model: "model-a" },
+                search: { ready: searchReady },
+                handoff: { native_tool: true },
+            },
+        })
         .respond("GET", `/admin/v1/orgs/${ORG}/products`, {
             status: 200,
             body: { items: [PRODUCT], next_cursor: null },
@@ -151,5 +159,31 @@ describe("Products portrait", () => {
             expect(open.snapshot, `${id} is missing from the portrait`).toContain(id);
         }
         expect(open.snapshot).not.toMatch(/customer|conversation/i);
+    });
+
+    it("warns persistently when search is not ready on the server", async () => {
+        productsServer(false);
+        mount(new AffordanceRegistry());
+
+        expect(
+            await screen.findByText("Search is not set up on this server"),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "Saved items will not be found until an administrator installs the search model.",
+            ),
+        ).toBeInTheDocument();
+    });
+
+    it("shows no search warning when search is ready", async () => {
+        productsServer(true);
+        mount(new AffordanceRegistry());
+
+        await waitFor(() => {
+            expect(screen.getByText("Example product")).toBeInTheDocument();
+        });
+        expect(
+            screen.queryByText("Search is not set up on this server"),
+        ).toBeNull();
     });
 });

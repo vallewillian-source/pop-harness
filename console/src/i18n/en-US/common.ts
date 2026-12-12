@@ -10,4 +10,7 @@ export const common: Record<keyof typeof ptBRCommon, string> = {
     save: "Save",
     cancel: "Cancel",
     closeNavigation: "Close navigation",
+    searchNotReadyTitle: "Search is not set up on this server",
+    searchNotReadyBody:
+        "Saved items will not be found until an administrator installs the search model.",
 };

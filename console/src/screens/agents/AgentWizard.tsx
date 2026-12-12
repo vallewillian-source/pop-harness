@@ -412,6 +412,7 @@ export function AgentWizard() {
         count: counts[group.id] ?? null,
     }));
     const aiConnected = capabilities === null ? null : capabilities.llm.configured;
+    const searchReady = capabilities === null ? null : capabilities.search.ready;
 
     return (
         <div className="poph-wz">
@@ -483,6 +484,7 @@ export function AgentWizard() {
                                 toneLabel={toneLabel}
                                 groups={reviewGroups}
                                 aiConnected={aiConnected}
+                                searchReady={searchReady}
                                 onToggleOpenTest={(value) => patch({ openTest: value })}
                             />
                         ) : null}
