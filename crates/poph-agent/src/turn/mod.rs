@@ -1642,7 +1642,7 @@ impl TurnEngine {
             offered.retain(|tool| tool.name != crate::products::NAME_TOOL);
         }
         prepared.retain_flow_tools(&mut offered);
-        transfer::amend_offered(&mut offered, hot_agent);
+        transfer::amend_offered(&mut offered, hot_agent, channel);
         crate::library::attach_library(&mut offered, &self.store, target.org, hot_agent.agent.id);
         tools::offered_for_channel(&mut offered, channel);
         if !terminal_done.is_empty() {
@@ -1751,6 +1751,15 @@ impl TurnEngine {
                 reply.tools.push(call.name.clone());
                 let call_started_at = Instant::now();
                 let mut client_cancelled = false;
+                let transfer_was_transferred = call.name == transfer::NAME_TOOL
+                    && self
+                        .store
+                        .conversations()
+                        .get(target.org, target.conversation)
+                        .map(|conversation| {
+                            conversation.status == poph_store::ConversationStatus::Transferred
+                        })
+                        .unwrap_or(false);
                 let action_decision = security::guard_action(
                     current_message,
                     history,
@@ -1868,11 +1877,13 @@ impl TurnEngine {
                 }
                 if executed && call.name == transfer::NAME_TOOL && !transfer_handed_off {
                     transfer_handed_off = true;
-                    observer.event(TurnEvent::Handoff {
-                        department: transfer::destination_of(&hot_agent.agent),
-                        risk_kind: None,
-                        guidance: false,
-                    });
+                    if !transfer_was_transferred {
+                        observer.event(TurnEvent::Handoff {
+                            department: transfer::destination_of(&hot_agent.agent),
+                            risk_kind: None,
+                            guidance: false,
+                        });
+                    }
                     offered.retain(|tool| tool.name != call.name);
                 }
                 if executed && http_tool.is_some_and(|tool| tool.terminal()) {

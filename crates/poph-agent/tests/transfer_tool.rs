@@ -44,6 +44,7 @@ struct Options {
     with_handoff_department: bool,
     with_default_department: bool,
     jev_json: String,
+    channel: String,
 }
 
 impl Default for Options {
@@ -54,6 +55,7 @@ impl Default for Options {
             with_handoff_department: true,
             with_default_department: false,
             jev_json: "{}".to_owned(),
+            channel: "cli".to_owned(),
         }
     }
 }
@@ -158,7 +160,7 @@ impl Scenario {
                 NewConversation {
                     agent_id: agent,
                     integration_id: None,
-                    channel: "cli".to_owned(),
+                    channel: options.channel.clone(),
                     external_peer: None,
                     target_department: None,
                 },
@@ -527,6 +529,14 @@ async fn second_call_in_the_same_turn_is_idempotent() {
         "the second call reports already transferred: {}",
         calls[1]["result"]
     );
+    assert!(
+        calls[1]["result"]
+            .as_str()
+            .expect("result")
+            .contains("Do not promise a time or deadline"),
+        "the second call carries the no-timing rule: {}",
+        calls[1]["result"]
+    );
     assert_eq!(
         handoff_events(&observer.events).len(),
         1,
@@ -556,6 +566,10 @@ async fn closed_conversation_returns_a_clear_error_without_state_change() {
     assert!(
         error.contains("closed"),
         "the error says the conversation is closed: {error}"
+    );
+    assert!(
+        !error.starts_with("error:"),
+        "the tool returns the bare message and the caller adds one prefix: {error}"
     );
     assert_eq!(scenario.conversation().status, ConversationStatus::Closed);
     assert_eq!(
@@ -605,4 +619,118 @@ async fn reason_is_truncated_to_300_chars_and_default_department_is_the_fallback
         "the reason is cut at 300 chars"
     );
     assert!(reason.chars().all(|character| character == 'a'));
+}
+
+#[tokio::test]
+async fn offered_on_the_whatsapp_channel() {
+    let scenario = Scenario::new(
+        "whatsapp-channel",
+        Options {
+            channel: "whatsapp".to_owned(),
+            ..Options::default()
+        },
+    );
+    let (engine, fake) = scenario.engine(vec![text_script("Hello! How can I help?")]);
+    let mut observer = Recorder::default();
+    scenario.run_turn(&engine, "hello", &mut observer).await;
+    let requests = fake.received();
+    assert!(
+        requests[0]
+            .tools
+            .iter()
+            .any(|tool| tool.name == "transferir"),
+        "transferir is offered on a non-site channel: {:?}",
+        requests[0].tools
+    );
+}
+
+#[tokio::test]
+async fn null_reason_is_treated_as_absent() {
+    let scenario = Scenario::new("null-reason", Options::default());
+    let result = scenario
+        .run_tool_direct(serde_json::json!({"reason": null}))
+        .await
+        .expect("a null reason transfers like an absent reason");
+    assert!(
+        result.contains("transferred to the human team"),
+        "result text: {result}"
+    );
+    let audits = scenario.transfer_audits();
+    assert_eq!(audits.len(), 1);
+    let detail: serde_json::Value =
+        serde_json::from_str(&audits[0].detail_json).expect("detail is JSON");
+    assert_eq!(detail["reason"], "");
+}
+
+#[tokio::test]
+async fn non_string_reason_is_rejected() {
+    let scenario = Scenario::new("bad-reason", Options::default());
+    let error = scenario
+        .run_tool_direct(serde_json::json!({"reason": 42}))
+        .await
+        .expect_err("a non-string reason is rejected");
+    assert!(
+        error.contains("must be a string"),
+        "the error names the argument: {error}"
+    );
+    assert!(
+        !error.starts_with("error:"),
+        "the tool returns the bare message and the caller adds one prefix: {error}"
+    );
+    assert_eq!(scenario.conversation().status, ConversationStatus::Open);
+    assert!(scenario.transfer_audits().is_empty());
+}
+
+#[tokio::test]
+async fn already_transferred_result_carries_the_no_timing_rule() {
+    let scenario = Scenario::new("already", Options::default());
+    scenario
+        .run_tool_direct(serde_json::json!({"reason": "first"}))
+        .await
+        .expect("the first transfer runs");
+    let result = scenario
+        .run_tool_direct(serde_json::json!({"reason": "second"}))
+        .await
+        .expect("the second call is idempotent");
+    assert!(
+        result.contains("already transferred"),
+        "result text: {result}"
+    );
+    assert!(
+        result.contains("Do not promise a time or deadline"),
+        "the already transferred text carries the no-timing rule: {result}"
+    );
+    assert_eq!(scenario.transfer_audits().len(), 1);
+}
+
+#[tokio::test]
+async fn tool_error_reaches_the_model_with_a_single_error_prefix() {
+    let scenario = Scenario::new(
+        "single-prefix",
+        Options {
+            handoff_active: false,
+            ..Options::default()
+        },
+    );
+    let scripts = call_script(
+        vec![call("c1", serde_json::json!({"reason": "help"}))],
+        "I cannot transfer you right now.",
+    );
+    let (engine, _) = scenario.engine(scripts);
+    let mut observer = Recorder::default();
+    scenario
+        .run_turn(&engine, "I want a person", &mut observer)
+        .await;
+    let record = scenario.tools_json();
+    let calls = record["calls"].as_array().expect("list of calls");
+    assert_eq!(calls.len(), 1);
+    let result = calls[0]["result"].as_str().expect("result");
+    assert!(
+        result.starts_with("error: human handoff is not enabled"),
+        "exactly one error prefix reaches the model: {result}"
+    );
+    assert!(
+        !result.starts_with("error: error:"),
+        "no double error prefix: {result}"
+    );
 }

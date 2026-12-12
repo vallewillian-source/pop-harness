@@ -92,9 +92,10 @@ transfer department, validated by the code). The effect of G3
   when the embedding index has opened. Without `poph model install`, the request to the model still includes
   `send_file`, so the agent can still send files.
 - `transferir` (EOF-03) is the native handoff tool. It is registered next to the closing tool, so it exists
-  with or without the knowledge base, and it is offered to the model only when all three conditions hold:
+  with or without the knowledge base, and it is offered to the model only when all conditions hold:
   the tool is enabled in the structured instructions, `agents.human_handoff_enabled = 1` (`handoff_active`),
-  and a destination resolves — `human_handoff_department_id`, else `default_department_id`. If any condition
+  a destination resolves — `human_handoff_department_id`, else `default_department_id` — and the conversation
+  channel is not `site` (a site conversation cannot be transferred). If any condition
   fails, the tool is removed from the offered list, so the model cannot promise a transfer that will not happen.
   At offer time the configured `handoff_situations` from the agent's `jev_json` are appended to the tool
   description, so the reasons reach the model even with the Jev off. The description tells the model to call
