@@ -28,15 +28,16 @@ pub fn register(base: DefaultRegistry, store: Arc<Store>) -> DefaultRegistry {
     base.with(SendFile::create(store))
 }
 
-pub fn attach_library(offered: &mut [Tool], store: &Store, org: OrgId, agent: AgentId) {
+pub fn attach_library(offered: &mut Vec<Tool>, store: &Store, org: OrgId, agent: AgentId) {
     let Some(position) = offered.iter().position(|tool| tool.name == NAME_TOOL) else {
         return;
     };
-    let total = store.library().count_rows(org, agent).unwrap_or(0);
+    let total = match store.library().count_rows(org, agent) {
+        Ok(total) => total,
+        Err(_) => return,
+    };
     if total == 0 {
-        offered[position].description.push_str(
-            "\n\nYour file library is empty: there is no file to send in this conversation.",
-        );
+        offered.retain(|tool| tool.name != NAME_TOOL);
         return;
     }
     let files = match store
