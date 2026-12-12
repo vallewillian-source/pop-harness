@@ -90,13 +90,17 @@ pub struct CreateAgent {
     #[arg(long, help = "Human department of gate G4")]
     pub handoff_department: Option<DepartmentId>,
 
-    #[arg(long, default_value = "antigravity2api", help = "LLM provider")]
+    #[arg(
+        long,
+        default_value = "",
+        help = "LLM provider (empty = the instance [llm] default)"
+    )]
     pub provider: String,
 
     #[arg(
         long,
-        default_value = "gemini-3.8-flash-tiered",
-        help = "LLM model (per agent)"
+        default_value = "",
+        help = "LLM model (per agent; empty = the instance [llm] default)"
     )]
     pub model: String,
 
@@ -845,6 +849,14 @@ pub(crate) fn is_valid_slug(slug: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+fn inherited_label(value: &str) -> &str {
+    if value.trim().is_empty() {
+        "(instance default)"
+    } else {
+        value
+    }
+}
+
 fn summary_line(agent: &Agent) -> String {
     let status = if agent.can_open_turn() {
         "answers"
@@ -857,7 +869,7 @@ fn summary_line(agent: &Agent) -> String {
         truncate(&agent.name, 24),
         agent.slug,
         status,
-        agent.model
+        inherited_label(&agent.model)
     )
 }
 
@@ -905,8 +917,8 @@ fn agent_text(agent: &Agent, categories: &[ProductCategoryId]) -> String {
             "disabled"
         },
         handoff,
-        agent.model,
-        agent.provider,
+        inherited_label(&agent.model),
+        inherited_label(&agent.provider),
         agent
             .temperature
             .map(|value| value.to_string())

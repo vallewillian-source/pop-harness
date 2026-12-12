@@ -260,9 +260,6 @@ export function validateModel(
 ): Partial<Record<ModelField, string>> {
     const errors: Partial<Record<ModelField, string>> = {};
 
-    if (text.provider.trim() === "") errors.provider = translate("modelJev.validationProviderRequired");
-    if (text.model.trim() === "") errors.model = translate("modelJev.validationModelRequired");
-
     const deletedForGood = (field: ModelField) =>
         text[field].trim() === "" && base[field].trim() !== "";
 

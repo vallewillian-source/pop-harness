@@ -3809,6 +3809,7 @@ async fn org_isolation_covers_all_published_operations() {
         ("post", "/admin/v1/orgs/{org_id}/backup/import"),
         ("get", "/admin/v1/orgs/{org_id}/manifests"),
         ("get", "/admin/v1/orgs/{org_id}/manifests/{kind}"),
+        ("get", "/admin/v1/orgs/{org_id}/capabilities"),
         ("get", "/admin/v1/orgs/{org_id}/tokens"),
         ("post", "/admin/v1/orgs/{org_id}/tokens"),
         ("get", "/admin/v1/orgs/{org_id}/tokens/{token_id}"),

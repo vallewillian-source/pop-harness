@@ -827,6 +827,7 @@ fn cases() -> Vec<IsolationCase> {
         ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/manifests", Empty),
         isolation_case("get", "/admin/v1/orgs/{org_id}/manifests/{kind}", Empty),
+        isolation_case("get", "/admin/v1/orgs/{org_id}/capabilities", Empty),
         isolation_case("get", "/admin/v1/orgs/{org_id}/tokens", Empty),
         isolation_case(
             "post",

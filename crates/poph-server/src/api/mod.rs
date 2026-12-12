@@ -10,6 +10,7 @@ mod audit;
 mod authz;
 mod backup;
 mod calendar_context;
+mod capabilities;
 mod cases;
 mod categories;
 mod cluster;
@@ -441,6 +442,10 @@ pub fn router(state: ServerState) -> Router {
         .route("/openapi.json", get(health::openapi))
         .route("/admin/v1/openapi.json", get(health::openapi))
         .route("/admin/v1/ui-config", get(ui_config::show))
+        .route(
+            "/admin/v1/orgs/{org_id}/capabilities",
+            get(capabilities::show),
+        )
         .fallback(console_page_or_404)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state.clone())
@@ -656,6 +661,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         health::healthz,
         health::metrics,
         ui_config::show,
+        capabilities::show,
     ),
     components(schemas(
         integrations::Data,

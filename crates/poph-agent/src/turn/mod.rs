@@ -1,4 +1,5 @@
 pub mod assistant_tools;
+mod capabilities;
 pub mod client_tools;
 mod console;
 mod department;
@@ -931,7 +932,7 @@ impl TurnEngine {
                 return self.fail(
                     org,
                     turn.id,
-                    &hot_agent.agent.model,
+                    &self.selected_model(&hot_agent),
                     group_ids,
                     started_at,
                     queue_ms,
@@ -1381,7 +1382,7 @@ impl TurnEngine {
                     return self.fail(
                         org,
                         turn.id,
-                        &hot_agent.agent.model,
+                        &self.selected_model(&hot_agent),
                         group_ids,
                         started_at,
                         queue_ms,
@@ -1401,7 +1402,7 @@ impl TurnEngine {
                     return self.fail(
                         org,
                         turn.id,
-                        &hot_agent.agent.model,
+                        &self.selected_model(&hot_agent),
                         group_ids,
                         started_at,
                         queue_ms,

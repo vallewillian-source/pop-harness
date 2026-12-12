@@ -221,19 +221,25 @@ impl Limiter {
     }
 
     fn semaphore_provider(&self, provider: &str) -> Arc<Semaphore> {
+        let choice = provider.trim();
         let maximum = self
             .options
             .cap_by_provider
-            .get(provider)
+            .get(choice)
             .copied()
             .unwrap_or(self.options.calls_by_provider)
             .max(1) as usize;
+        let key = if poph_types::HarnessConfig::provider_is_default(choice) {
+            String::new()
+        } else {
+            choice.to_owned()
+        };
         let mut map = self
             .by_provider
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         Arc::clone(
-            map.entry(provider.to_owned())
+            map.entry(key)
                 .or_insert_with(|| Arc::new(Semaphore::new(maximum))),
         )
     }

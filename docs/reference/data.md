@@ -609,7 +609,7 @@ The fields are the ones HR-03 marked `V1`, plus the ones PRD §7.2 asks for and 
 | `name`, `slug`, `description`, `status`, `agent_type`, `category` | — | identity and profile; `slug` unique per org; `agent_type` `custom`/`standard` and `category` are parity (no effect on the engine) |
 | `default_department_id` | null | department of the new conversations |
 | `human_handoff_enabled` / `human_handoff_department_id` | `0` / null | gates G1 and G4 |
-| `provider`, `model`, `temperature`, `max_output_tokens` | `antigravity2api`, `gemini-3.8-flash-tiered`, null, null | **applies per agent** in the Harness (PRD D6); null = default of the configuration |
+| `provider`, `model`, `temperature`, `max_output_tokens` | empty, empty, null, null | **applies per agent** in the Harness (PRD D6); an empty `provider`/`model` inherits the instance `[llm]` default, and an explicit per-agent value wins; null temperature/output cap = default of the configuration |
 | `max_context_messages` | 30 | kept **for parity/the importer**; the engine budgets by tokens |
 | `max_context_tokens` | 64,000 | context budget |
 | `max_tool_rounds` | 4 | tool rounds per turn |

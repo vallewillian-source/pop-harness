@@ -204,7 +204,11 @@ describe("model and RAG: validation and PATCH body", () => {
     });
 
     it("emits the validation messages", () => {
-        const errors = validateModel({ ...base, provider: "" }, base);
-        expect(errors.provider).toBe("enter the provider");
+        const errors = validateModel(
+            { ...base, provider: "", model: "" },
+            { ...base, provider: "", model: "" },
+        );
+        expect(errors.provider).toBeUndefined();
+        expect(errors.model).toBeUndefined();
     });
 });
