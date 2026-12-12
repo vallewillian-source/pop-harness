@@ -262,6 +262,7 @@ The Console and the scripts match by `code`, never by `message`.
 | POST | `/admin/v1/orgs/{org_id}/backup/import` | scope of the org | raw `application/json` body (cap of 64 MB) with the file from `…/backup`; rebuilds the org of the path and returns the report. Without `?overwrite=true`, it refuses (`409 import_overwrites`) when it would update an existing row |
 | GET | `/admin/v1/orgs/{org_id}/manifests` | scope of the org | plugins declared in `[plugins].integrations`: one item per `kind` with `name`, `version` and `situation` (`ok`/`unavailable`) |
 | GET | `/admin/v1/orgs/{org_id}/manifests/{kind}` | scope of the org | manifest of the plugin declared in `[plugins].integrations`: capabilities, limits and JSON Schema of configuration and secrets |
+| GET | `/admin/v1/orgs/{org_id}/capabilities` | scope of the org | capabilities of the instance without any secret or address: `llm.configured` and `llm.default_model` (the instance `[llm]`), `search.ready` (the turn engine has the knowledge base) and `handoff.native_tool` (the turn engine is built) |
 | POST | `/admin/v1/cluster/reload` | **global** | rereads the `cluster.toml` in the live process and swaps the map; an invalid file keeps the previous map (`400 invalid_cluster`) |
 | GET | `/healthz` | — | `{status, version, uptime_seconds, databases}` and, in cluster mode, `instance_id` and `cluster_map_fingerprint`; 503 if the database does not answer |
 | GET | `/metrics` | — | Prometheus text |
@@ -480,6 +481,7 @@ Columns:
 | Backup | POST | `/admin/v1/orgs/{org_id}/backup/import` | yes | n/a | yes | yes |
 | Manifests | GET | `/admin/v1/orgs/{org_id}/manifests` | exception: the CLI has no manifest command | n/a | n/a | yes |
 | Manifests | GET | `/admin/v1/orgs/{org_id}/manifests/{kind}` | exception: the CLI has no manifest command | n/a | n/a | yes |
+| Capabilities | GET | `/admin/v1/orgs/{org_id}/capabilities` | exception: the CLI has no capabilities command | n/a | n/a | yes |
 | Cluster | POST | `/admin/v1/cluster/reload` | exception: the CLI reads and validates the map (`poph cluster show/check`), but the reload of the live process is HTTP only | n/a | n/a | n/a |
 | Integrations | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations` | exception: the CLI has no integration command | n/a | n/a | yes |
 | Integrations | POST | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations` | exception: the CLI has no integration command | n/a | yes | yes |

@@ -97,10 +97,7 @@ fn counts_agents_by_provider_without_creating_anything() {
     let count = agents_by_provider_at(&path).expect("counts the agents");
     assert_eq!(
         count,
-        vec![
-            ("antigravity2api".to_owned(), 1),
-            ("openai-forte".to_owned(), 2),
-        ]
+        vec![(String::new(), 1), ("openai-forte".to_owned(), 2),]
     );
     assert_eq!(
         scenario
@@ -109,8 +106,25 @@ fn counts_agents_by_provider_without_creating_anything() {
             .get(org, first_value)
             .expect("the agent is still there")
             .provider,
-        "antigravity2api"
+        ""
     );
+}
+
+#[test]
+fn a_new_agent_stores_empty_provider_and_model_by_default() {
+    let scenario = Scenario::new("default-empty");
+    let org = scenario.org();
+    let id = scenario.agent(org, "Dora");
+    let agent = scenario
+        .store()
+        .agents()
+        .get(org, id)
+        .expect("reads the created agent");
+    assert_eq!(agent.provider, "");
+    assert_eq!(agent.model, "");
+    let fresh = NewAgent::default();
+    assert_eq!(fresh.provider, "");
+    assert_eq!(fresh.model, "");
 }
 
 #[test]

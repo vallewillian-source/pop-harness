@@ -24,9 +24,9 @@ Options:
       --handoff-department <HANDOFF_DEPARTMENT>
           Human department of gate G4
       --provider <PROVIDER>
-          LLM provider [default: antigravity2api]
+          LLM provider (empty = the instance [llm] default) [default: ""]
       --model <MODEL>
-          LLM model (per agent) [default: gemini-3.8-flash-tiered]
+          LLM model (per agent; empty = the instance [llm] default) [default: ""]
       --temperature <TEMPERATURE>
           LLM temperature (without a value, uses the provider default)
       --max-output-tokens <MAX_OUTPUT_TOKENS>

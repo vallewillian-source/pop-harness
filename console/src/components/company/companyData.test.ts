@@ -78,4 +78,15 @@ describe("company status and models", () => {
         expect(uses[1]?.model).toBe("gpt-4.1");
         expect(uses[1]?.agents).toHaveLength(2);
     });
+
+    it("groups agents that inherit the instance model under an empty pair", () => {
+        const uses = modelUses([
+            agent({ id: "a", name: "Bia", provider: "", model: "" }),
+            agent({ id: "b", name: "Leo", provider: "  ", model: " " }),
+        ]);
+        expect(uses).toHaveLength(1);
+        expect(uses[0]?.provider).toBe("");
+        expect(uses[0]?.model).toBe("");
+        expect(uses[0]?.agents).toHaveLength(2);
+    });
 });

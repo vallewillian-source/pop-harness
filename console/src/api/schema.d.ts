@@ -750,6 +750,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /admin/v1/orgs/{org_id}/capabilities` — the capabilities of the instance for this organization, without any secret or address. `llm.configured` is true when the instance resolved its LLM provider key and built the turn engine at startup. `handoff.native_tool` mirrors the engine being built: the engine registers the `transferir` tool unconditionally next to the closing tool whenever it exists. */
+        get: operations["org_capabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/cases": {
         parameters: {
             query?: never;
@@ -2244,6 +2261,15 @@ export interface components {
             outcome: string;
             snapshot_diff?: string | null;
         };
+        /** @description Instance capabilities an org can rely on, without any secret or address of the instance. */
+        CapabilitiesJson: {
+            /** @description State of the native handoff tool of the turn engine. */
+            handoff: components["schemas"]["HandoffCapabilityJson"];
+            /** @description State of the instance `[llm]` configuration. */
+            llm: components["schemas"]["LlmCapabilityJson"];
+            /** @description State of the knowledge search of the turn engine. */
+            search: components["schemas"]["SearchCapabilityJson"];
+        };
         /** @description Category in the API response. */
         CategoryJson: {
             /**
@@ -3027,6 +3053,11 @@ export interface components {
              */
             start: number;
         };
+        /** @description State of the native handoff tool of the turn engine. */
+        HandoffCapabilityJson: {
+            /** @description True when the turn engine is built. The engine registers the `transferir` tool unconditionally next to the closing tool whenever it exists, so this flag does not depend on any per-agent setting. */
+            native_tool: boolean;
+        };
         /** @description `/healthz` response. */
         HealthJson: {
             /**
@@ -3355,6 +3386,13 @@ export interface components {
             /** @description Cursor for the next page; `null` when this is the last one. */
             next_cursor?: string | null;
         };
+        /** @description State of the instance `[llm]` configuration. */
+        LlmCapabilityJson: {
+            /** @description True when the instance resolved its LLM provider key and built the turn engine at startup. */
+            configured: boolean;
+            /** @description The model of the instance `[llm]` section. */
+            default_model: string;
+        };
         /** @description One visual edit applied to the typed graph or to the kept source. */
         LowerEditJson: {
             /** @description New id for `rename`. */
@@ -3593,6 +3631,11 @@ export interface components {
         ScriptData: {
             /** @description Flow script text. */
             source: string;
+        };
+        /** @description State of the knowledge search of the turn engine. */
+        SearchCapabilityJson: {
+            /** @description True when the turn engine has the knowledge base. */
+            ready: boolean;
         };
         /** @description One typed action of a simulated conversation: the step action, who performs it and the fields recorded. */
         SimulationActionData: {
@@ -6384,6 +6427,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_capabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Instance capabilities for this organization */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilitiesJson"];
                 };
             };
         };
