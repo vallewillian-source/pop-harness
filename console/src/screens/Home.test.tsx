@@ -72,6 +72,23 @@ function agent(overrides: Partial<Agent> = {}): Agent {
     };
 }
 
+const group = {
+    id: "grp_1",
+    org_id: ORG,
+    name: "Policies and hours",
+    description: "",
+    status: "active",
+    version: 1,
+    created_at: NOW,
+    updated_at: NOW,
+};
+
+const capabilities = {
+    llm: { configured: true, default_model: "model-1" },
+    search: { ready: true },
+    handoff: { native_tool: true },
+};
+
 function dataWith(count: number): HomeData {
     const agents = count === 0 ? [] : [agent()];
     return {
@@ -86,7 +103,7 @@ function dataWith(count: number): HomeData {
             updated_at: NOW,
         },
         agents,
-        groups: [],
+        groups: count === 0 ? [] : [group],
         products: [],
         integrations:
             count === 0
@@ -118,6 +135,8 @@ function dataWith(count: number): HomeData {
                               summary: null,
                               version: 1,
                               message_count: 1,
+                              answered_turns: 1,
+                              last_turn_state: "done",
                               created_at: NOW,
                               updated_at: NOW,
                               last_message_at: NOW,
@@ -127,12 +146,15 @@ function dataWith(count: number): HomeData {
         instructions: {},
         conversations: [],
         departments: [],
+        capabilities,
+        latestRealTurnState: null,
     };
 }
 
 function deployingData(): HomeData {
     return {
         ...dataWith(1),
+        groups: [],
         integrations: { ag_1: [] },
         tests: { ag_1: [] },
     };
@@ -176,6 +198,8 @@ function testFor(agentId: string) {
         summary: null,
         version: 1,
         message_count: 1,
+        answered_turns: 1,
+        last_turn_state: "done",
         created_at: NOW,
         updated_at: NOW,
         last_message_at: NOW,
@@ -218,6 +242,7 @@ function renderHome() {
                         element={<div>Test chat page</div>}
                     />
                     <Route path="/orgs/:orgId/agents" element={<div>Agents page</div>} />
+                    <Route path="/orgs/:orgId/knowledge" element={<div>Knowledge page</div>} />
                 </Routes>
             </MemoryRouter>
         </SessionProvider>,
@@ -345,7 +370,7 @@ describe("Home setup stages", () => {
         expect(screen.getByText("Start with your company and your first assistant.")).toBeVisible();
         expect(screen.getByText("Not set up")).toBeVisible();
         expect(screen.queryByRole("button", { name: "Close for good" })).toBeNull();
-        expect(screen.getByText("0 of 5 completed")).toBeVisible();
+        expect(screen.getByText("1 of 5 completed")).toBeVisible();
         expect(screen.getByText("No assistants yet")).toBeVisible();
         expect(screen.getByRole("button", { name: /Create first assistant/ })).toBeVisible();
         expect(screen.queryByText("Create the first one to start answering")).toBeNull();
@@ -367,37 +392,36 @@ describe("Home setup stages", () => {
         expect(await screen.findByText("Agents page")).toBeVisible();
     });
 
-    it("deploy stage shows 4 steps and points the hero CTA at the pending channel", async () => {
+    it("deploy stage shows 5 steps and points the hero CTA at the pending knowledge", async () => {
         const user = userEvent.setup();
         store.data = deployingData();
 
         renderHome();
 
-        expect(await screen.findByText("2 steps left")).toBeVisible();
-        expect(screen.getByText("Next up: Channel.")).toBeVisible();
+        expect(await screen.findByText("3 steps left")).toBeVisible();
+        expect(screen.getByText("Next up: Knowledge.")).toBeVisible();
         expect(screen.getByText("Needs setup")).toBeVisible();
         expect(screen.queryByRole("button", { name: "Close for good" })).toBeNull();
-        expect(screen.getByText("2 of 4 completed")).toBeVisible();
+        expect(screen.getByText("2 of 5 completed")).toBeVisible();
         expect(screen.getByText("No channel")).toBeVisible();
-        expect(screen.getByRole("link", { name: /Connect a channel/ })).toBeVisible();
         expect(screen.queryByText("Recent")).toBeNull();
         expect(screen.getByRole("link", { name: "Bia" })).toBeVisible();
         expect(screen.getByText("Add assistant")).toBeVisible();
         expect(screen.getByRole("button", { name: /Create assistant/ })).toBeVisible();
 
-        await user.click(screen.getByRole("button", { name: "Connect WhatsApp" }));
-        expect(await screen.findByText("Channels page")).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Add knowledge" }));
+        expect(await screen.findByText("Knowledge page")).toBeVisible();
     });
 
     it("deploy stage points the hero CTA at the test when only the test is pending", async () => {
         const user = userEvent.setup();
-        store.data = { ...deployingData(), integrations: connectedChannel() };
+        store.data = { ...deployingData(), groups: [group], integrations: connectedChannel() };
 
         renderHome();
 
         expect(await screen.findByText("Missing 1 step")).toBeVisible();
         expect(screen.getByText("Next up: Test.")).toBeVisible();
-        expect(screen.getByText("3 of 4 completed")).toBeVisible();
+        expect(screen.getByText("4 of 5 completed")).toBeVisible();
         expect(screen.getByText("Connect WhatsApp")).toBeVisible();
         expect(screen.queryByText("Recent")).toBeNull();
 
@@ -552,5 +576,113 @@ describe("Home setup stages", () => {
 
         await user.click(screen.getAllByRole("button", { name: /^Test on / })[0]!);
         expect(await screen.findByText("Test chat page")).toBeVisible();
+    });
+});
+
+describe("Home proof of life", () => {
+    beforeEach(() => {
+        window.localStorage.clear();
+        window.sessionStorage.clear();
+        prepareTokenSession();
+        loader.load.mockReset();
+        loader.load.mockResolvedValue(operation());
+    });
+
+    it("keeps the hero in attention while the test has messages but no answered turn", async () => {
+        const data = dataWith(1);
+        data.tests = {
+            ag_1: [
+                {
+                    ...data.tests["ag_1"]![0]!,
+                    answered_turns: 0,
+                    last_turn_state: null,
+                },
+            ],
+        };
+        store.data = data;
+
+        renderHome();
+
+        expect(await screen.findByText("Missing 1 step")).toBeVisible();
+        expect(screen.getByText("Next up: Test.")).toBeVisible();
+        expect(screen.getByText("4 of 5 completed")).toBeVisible();
+        expect(screen.queryByText("Your support is live")).toBeNull();
+        expect(screen.queryByText("Running now")).toBeNull();
+        expect(screen.getByText("Next steps")).toBeVisible();
+    });
+
+    it("shows attention with the fix step when the latest test turn failed", async () => {
+        const user = userEvent.setup();
+        const data = dataWith(1);
+        data.tests = {
+            ag_1: [
+                {
+                    ...data.tests["ag_1"]![0]!,
+                    id: "tc_old",
+                    answered_turns: 1,
+                    last_turn_state: "done",
+                    last_message_at: NOW - 1000,
+                    updated_at: NOW - 1000,
+                },
+                {
+                    ...data.tests["ag_1"]![0]!,
+                    id: "tc_new",
+                    answered_turns: 0,
+                    last_turn_state: "failed",
+                    last_message_at: NOW,
+                    updated_at: NOW,
+                },
+            ],
+        };
+        store.data = data;
+
+        renderHome();
+
+        expect(await screen.findByText("Missing 1 step")).toBeVisible();
+        expect(
+            screen.getByText("The last test failed. Fix the AI and test again."),
+        ).toBeVisible();
+        expect(screen.getByText("AI with error in the last test")).toBeVisible();
+        expect(screen.queryByText("Your support is live")).toBeNull();
+        expect(screen.queryByText("Running now")).toBeNull();
+
+        await user.click(screen.getByRole("button", { name: "Fix the AI and test again" }));
+        expect(await screen.findByText("Test chat page")).toBeVisible();
+    });
+
+    it("reads AI not connected when the capability is off even with an answered test", async () => {
+        const data = dataWith(1);
+        data.capabilities = {
+            ...capabilities,
+            llm: { configured: false, default_model: "" },
+        };
+        store.data = data;
+
+        renderHome();
+
+        expect(await screen.findByText("Your support is live")).toBeVisible();
+        expect(screen.getByText(/AI not connected/)).toBeVisible();
+        expect(screen.queryByText(/AI connected ·/)).toBeNull();
+    });
+
+    it("shows the server operation counters without counting simulator conversations", async () => {
+        const base = operation();
+        loader.load.mockResolvedValue({
+            ...base,
+            queue: { ...base.queue, count: 0, department_name: null },
+            ai: { count: 0, by_agent: [] },
+            team: { count: 0, mine: 0 },
+        });
+        store.data = dataWith(1);
+
+        const view = renderHome();
+
+        expect(await screen.findByText("Running now")).toBeVisible();
+        expect(screen.getByText("With AI assistants")).toBeVisible();
+        await waitFor(() => {
+            const chip = view.container.querySelector(".poph-hm-operation__chip");
+            expect(chip?.textContent).toBe("0");
+        });
+        expect(screen.queryByText("Bia (7)")).toBeNull();
     });
 });

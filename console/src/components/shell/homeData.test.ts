@@ -75,6 +75,8 @@ const conversation = {
     summary: null,
     version: 1,
     message_count: 2,
+    answered_turns: 2,
+    last_turn_state: "done",
     created_at: NOW - 1000,
     updated_at: NOW - 900,
     last_message_at: NOW - 900,
@@ -92,6 +94,12 @@ function integration(overrides: Partial<Integration>): Integration {
     } as Integration;
 }
 
+const capabilities = {
+    llm: { configured: true, default_model: "gemini" },
+    search: { ready: true },
+    handoff: { native_tool: true },
+};
+
 function data(overrides: Partial<HomeData> = {}): HomeData {
     return {
         org,
@@ -103,6 +111,8 @@ function data(overrides: Partial<HomeData> = {}): HomeData {
         instructions: { [agent.id]: null },
         conversations: [],
         departments: [],
+        capabilities,
+        latestRealTurnState: null,
         ...overrides,
     };
 }
@@ -131,6 +141,7 @@ describe("homeReadiness", () => {
         expect(readiness.done).toEqual({
             company: true,
             assistant: true,
+            knowledge: true,
             channel: true,
             test: true,
         });
@@ -147,7 +158,7 @@ describe("homeReadiness", () => {
                 tests: {},
             }),
         );
-        expect(readiness.pending).toEqual(["assistant", "channel", "test"]);
+        expect(readiness.pending).toEqual(["assistant", "knowledge", "channel", "test"]);
     });
 
     it("does not count a disconnected channel or an empty test", () => {
@@ -157,13 +168,118 @@ describe("homeReadiness", () => {
                     [agent.id]: [integration({ connection_state: "disconnected" })],
                 },
                 tests: {
-                    [agent.id]: [{ ...conversation, message_count: 0, last_message_at: null }],
+                    [agent.id]: [
+                        {
+                            ...conversation,
+                            message_count: 0,
+                            answered_turns: 0,
+                            last_turn_state: null,
+                            last_message_at: null,
+                        },
+                    ],
                 },
             }),
         );
         expect(readiness.channelConnected).toBe(false);
         expect(readiness.testDone).toBe(false);
         expect(readiness.pending).toEqual(["channel", "test"]);
+    });
+
+    it("does not count a test with messages but no answered turn", () => {
+        const readiness = homeReadiness(
+            data({
+                tests: {
+                    [agent.id]: [
+                        { ...conversation, answered_turns: 0, last_turn_state: "failed" },
+                    ],
+                },
+            }),
+        );
+        expect(readiness.testDone).toBe(false);
+        expect(readiness.done.test).toBe(false);
+        expect(readiness.latestTestFailed).toBe(true);
+        expect(readiness.pending).toEqual(["test"]);
+    });
+
+    it("marks the latest test failed only when the newest turn state failed", () => {
+        const olderFailed = {
+            ...conversation,
+            id: "test-old",
+            answered_turns: 1,
+            last_turn_state: "failed",
+            last_message_at: NOW - 2000,
+            updated_at: NOW - 2000,
+        };
+        const newerDone = {
+            ...conversation,
+            id: "test-new",
+            answered_turns: 1,
+            last_turn_state: "done",
+            last_message_at: NOW - 1000,
+            updated_at: NOW - 1000,
+        };
+        const recovered = homeReadiness(
+            data({ tests: { [agent.id]: [olderFailed, newerDone] } }),
+        );
+        expect(recovered.latestTestFailed).toBe(false);
+        expect(recovered.testDone).toBe(true);
+
+        const relapsed = homeReadiness(
+            data({
+                tests: {
+                    [agent.id]: [
+                        { ...newerDone, last_turn_state: "done", last_message_at: NOW - 2000 },
+                        { ...olderFailed, last_turn_state: "failed", last_message_at: NOW - 1000, updated_at: NOW - 1000 },
+                    ],
+                },
+            }),
+        );
+        expect(relapsed.latestTestFailed).toBe(true);
+        expect(relapsed.testDone).toBe(true);
+    });
+
+    it("requires the configured capability and an answered turn for the AI fact", () => {
+        const unconfigured = homeReadiness(
+            data({
+                capabilities: { ...capabilities, llm: { configured: false, default_model: "" } },
+            }),
+        );
+        expect(unconfigured.aiConfigured).toBe(false);
+        expect(unconfigured.aiConnected).toBe(false);
+
+        const withoutProof = homeReadiness(
+            data({
+                tests: { [agent.id]: [{ ...conversation, answered_turns: 0, last_turn_state: null }] },
+            }),
+        );
+        expect(withoutProof.aiConfigured).toBe(true);
+        expect(withoutProof.aiConnected).toBe(false);
+
+        const proven = homeReadiness(data());
+        expect(proven.aiConnected).toBe(true);
+    });
+
+    it("treats a done latest real turn as proof without an answered test", () => {
+        const readiness = homeReadiness(
+            data({
+                tests: { [agent.id]: [{ ...conversation, answered_turns: 0, last_turn_state: null }] },
+                latestRealTurnState: "done",
+            }),
+        );
+        expect(readiness.testDone).toBe(false);
+        expect(readiness.aiConnected).toBe(true);
+    });
+
+    it("does not connect the AI from agent provider and model alone", () => {
+        const readiness = homeReadiness(data({ capabilities: null }));
+        expect(readiness.aiConfigured).toBe(false);
+        expect(readiness.aiConnected).toBe(false);
+    });
+
+    it("marks knowledge done only when a group exists", () => {
+        expect(homeReadiness(data({ groups: [] })).done.knowledge).toBe(false);
+        expect(homeReadiness(data({ groups: [] })).pending).toContain("knowledge");
+        expect(homeReadiness(data()).done.knowledge).toBe(true);
     });
 });
 

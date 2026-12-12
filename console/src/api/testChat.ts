@@ -17,6 +17,8 @@ export type TestConversation = {
     summary: string | null;
     version: number;
     message_count: number;
+    answered_turns?: number;
+    last_turn_state?: string | null;
     created_at: number;
     updated_at: number;
     last_message_at: number | null;
