@@ -99,6 +99,8 @@ export const company = {
     aiStatusInactive: "Inativo",
     aiStatusArchived: "Arquivado",
     aiNoModel: "Padrão da empresa",
+    aiInstanceDefault: "Padrão da instância ({model})",
+    aiInstanceDefaultPlain: "Padrão da instância",
     aiAdvancedTitle: "Ajuste por assistente",
     aiAdvancedBody:
         "O modelo de cada assistente pode ser trocado em Ajustes avançados, sem mexer na chave da instalação.",

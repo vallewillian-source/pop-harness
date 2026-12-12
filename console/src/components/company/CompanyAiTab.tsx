@@ -10,6 +10,7 @@ import {
     SofaTag,
 } from "@sofacoding/sofa-ui";
 import { listAgents, type Agent } from "../../api/agents";
+import { useCapabilities } from "../../api/capabilities";
 import { useI18n } from "../../i18n";
 import type { Org } from "../../api/client";
 import { statusLabelKey, statusTone, modelUses } from "./companyData";
@@ -52,10 +53,17 @@ export function CompanyAiTab({ org, advanced }: CompanyAiTabProps) {
         load();
     }, [org.id]);
 
+    const { capabilities } = useCapabilities(org.id);
+    const instanceDefaultModel = (capabilities?.llm.default_model ?? "").trim();
+    const instanceDefaultLabel =
+        instanceDefaultModel === ""
+            ? t("company.aiInstanceDefaultPlain")
+            : t("company.aiInstanceDefault", { model: instanceDefaultModel });
     const uses = useMemo(() => (agents === null ? [] : modelUses(agents)), [agents]);
-    const configured = uses.some(
+    const siblingConfigured = uses.some(
         (use) => use.provider.trim() !== "" || use.model.trim() !== "",
     );
+    const configured = capabilities === null ? siblingConfigured : capabilities.llm.configured;
     const firstAgent = agents?.find((agent) => agent.status === "active") ?? agents?.[0] ?? null;
 
     return (
@@ -112,7 +120,7 @@ export function CompanyAiTab({ org, advanced }: CompanyAiTabProps) {
                                         </span>
                                         <span className="poph-co-ai__texts">
                                             <span className="poph-co-ai__model">
-                                                {modelLabel(use.model, t("company.aiNoModel"))}
+                                                {modelLabel(use.model, instanceDefaultLabel)}
                                             </span>
                                             <span className="poph-co-ai__provider">
                                                 {use.provider.trim() === ""
@@ -185,7 +193,7 @@ export function CompanyAiTab({ org, advanced }: CompanyAiTabProps) {
                                                 <SofaTag tier="quiet">
                                                     {modelLabel(
                                                         agent.model ?? "",
-                                                        t("company.aiNoModel"),
+                                                        instanceDefaultLabel,
                                                     )}
                                                 </SofaTag>
                                             </span>

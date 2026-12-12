@@ -7,6 +7,7 @@ import {
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import { getAgent } from "../../api/agents";
+import { useCapabilities } from "../../api/capabilities";
 import {
     agentJev,
     agentModel,
@@ -110,14 +111,18 @@ export function AgentAdvancedTab() {
         return [...map.values()];
     }, [agents]);
 
+    const { capabilities } = useCapabilities(orgId);
+    const instanceDefaultModel = (capabilities?.llm.default_model ?? "").trim();
+
     const defaultModel = useMemo(() => {
+        if (instanceDefaultModel !== "") return instanceDefaultModel;
         const own = (agent?.model ?? "").trim();
         return (
             modelOptions.find((option) => option.model !== own)?.model ??
             modelOptions[0]?.model ??
             null
         );
-    }, [agent?.model, modelOptions]);
+    }, [agent?.model, modelOptions, instanceDefaultModel]);
 
     const defaultProvider = useMemo(() => {
         const own = (agent?.model ?? "").trim();

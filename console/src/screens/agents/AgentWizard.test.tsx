@@ -62,8 +62,24 @@ function created() {
     };
 }
 
-function server() {
+function capabilities(configured: boolean) {
+    return {
+        llm: { configured, default_model: "gemini-3.8-flash-tiered" },
+        search: { ready: true },
+        handoff: { native_tool: true },
+    };
+}
+
+function server(
+    options: { configured?: boolean; orgDescription?: string } = {},
+) {
+    const configured = options.configured ?? true;
+    const orgDescription = options.orgDescription ?? "";
     return new FakeServer()
+        .respond("GET", `/admin/v1/orgs/${ORG}/capabilities`, {
+            status: 200,
+            body: capabilities(configured),
+        })
         .respond("POST", `/agents/ag_new/knowledge/grp_1`, {
             status: 204,
         })
@@ -102,7 +118,12 @@ function server() {
         })
         .respond("GET", `/admin/v1/orgs/${ORG}`, {
             status: 200,
-            body: { id: ORG, name: "Aurora Clinic" },
+            body: {
+                id: ORG,
+                name: "Aurora Clinic",
+                config:
+                    orgDescription === "" ? {} : { description: orgDescription },
+            },
         })
         .install();
 }
@@ -188,7 +209,7 @@ describe("AgentWizard", () => {
     });
 
     it("creates the assistant, saves instructions, links the group and opens the test screen", async () => {
-        const fake = server();
+        const fake = server({ orgDescription: "Aurora Clinic in Lisbon." });
         const user = userEvent.setup();
         build();
 
@@ -206,9 +227,9 @@ describe("AgentWizard", () => {
         expect(create?.body).toMatchObject({
             name: "Bia Atendente",
             department: "dep_1",
-            provider: "antigravity2api",
-            model: "gemini-3.8-flash-tiered",
         });
+        expect(create?.body).not.toHaveProperty("provider");
+        expect(create?.body).not.toHaveProperty("model");
 
         const instructions = fake.calls.find(
             (call) =>
@@ -217,7 +238,11 @@ describe("AgentWizard", () => {
         );
         expect(instructions?.body).toMatchObject({
             structured: {
-                identity: { name: "Bia Atendente", company: "Aurora Clinic" },
+                identity: {
+                    name: "Bia Atendente",
+                    company: "Aurora Clinic",
+                    company_description: "Aurora Clinic in Lisbon.",
+                },
                 tone: { language: "pt-BR" },
             },
         });
@@ -246,6 +271,10 @@ describe("AgentWizard", () => {
                 status: 200,
                 body: { items: [agent()], next_cursor: null },
             })
+            .respond("GET", `/admin/v1/orgs/${ORG}/capabilities`, {
+                status: 200,
+                body: capabilities(true),
+            })
             .respond("GET", `/admin/v1/orgs/${ORG}`, {
                 status: 200,
                 body: { id: ORG, name: "Aurora Clinic" },
@@ -272,5 +301,34 @@ describe("AgentWizard", () => {
                 screen.getByRole("button", { name: "Create and test" }),
             ).toBeEnabled(),
         );
+    });
+
+    it("shows no AI warning when the server is configured", async () => {
+        server({ configured: true });
+        const user = userEvent.setup();
+        build();
+
+        await goToReview(user);
+
+        expect(
+            await screen.findByText("AI connected · Ready to test"),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("Connect the AI to test")).not.toBeInTheDocument();
+    });
+
+    it("warns at review when the server AI is not configured, even with a modelled sibling", async () => {
+        server({ configured: false });
+        const user = userEvent.setup();
+        build();
+
+        await goToReview(user);
+
+        expect(
+            await screen.findByText("Connect the AI to test"),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/not connected on this server/)).toBeInTheDocument();
+        expect(
+            screen.queryByText("AI connected · Ready to test"),
+        ).not.toBeInTheDocument();
     });
 });

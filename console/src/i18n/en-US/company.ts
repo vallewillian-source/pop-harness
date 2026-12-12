@@ -99,6 +99,8 @@ export const company = {
     aiStatusInactive: "Inactive",
     aiStatusArchived: "Archived",
     aiNoModel: "Company default",
+    aiInstanceDefault: "Instance default ({model})",
+    aiInstanceDefaultPlain: "Instance default",
     aiAdvancedTitle: "Per-assistant settings",
     aiAdvancedBody:
         "Each assistant's model can be changed in Advanced settings, without touching the installation key.",

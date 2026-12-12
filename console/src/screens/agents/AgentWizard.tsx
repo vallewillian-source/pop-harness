@@ -8,7 +8,9 @@ import {
     SofaButton,
     SofaCard,
 } from "@sofacoding/sofa-ui";
-import { createAgent, listAgents, type Agent } from "../../api/agents";
+import { createAgent } from "../../api/agents";
+import { useCapabilities } from "../../api/capabilities";
+import { companyDescription } from "../../components/company/companyData";
 import { getOrg } from "../../api/orgs";
 import {
     defaultStructured,
@@ -61,13 +63,17 @@ function toneStyle(tone: WizardTone | null): string {
     return "professional";
 }
 
-function structuredFrom(draft: WizardDraft, company: string): Structured {
+function structuredFrom(
+    draft: WizardDraft,
+    company: string,
+    companyDescriptionText: string,
+): Structured {
     const base = defaultStructured();
     base.identity = {
         name: draft.name.trim(),
         role: draft.role.trim(),
         company,
-        company_description: "",
+        company_description: companyDescriptionText,
     };
     base.scope = {
         ...base.scope,
@@ -101,8 +107,8 @@ export function AgentWizard() {
     const [departmentDialog, setDepartmentDialog] = useState(false);
 
     const [orgName, setOrgName] = useState("");
-    const [agents, setAgents] = useState<Agent[]>([]);
-    const [agentsLoaded, setAgentsLoaded] = useState(false);
+    const [orgDescription, setOrgDescription] = useState("");
+    const { capabilities } = useCapabilities(orgId);
 
     const [departments, setDepartments] = useState<Department[]>([]);
     const [departmentsLoading, setDepartmentsLoading] = useState(true);
@@ -121,19 +127,12 @@ export function AgentWizard() {
         let alive = true;
         getOrg(orgId).then(
             (org) => {
-                if (alive) setOrgName(org.name);
+                if (alive) {
+                    setOrgName(org.name);
+                    setOrgDescription(companyDescription(org.config));
+                }
             },
             () => undefined,
-        );
-        listAgents(orgId).then(
-            (list) => {
-                if (!alive) return;
-                setAgents(list);
-                setAgentsLoaded(true);
-            },
-            () => {
-                if (alive) setAgentsLoaded(true);
-            },
         );
         return () => {
             alive = false;
@@ -325,20 +324,20 @@ export function AgentWizard() {
             return;
         }
         setSaving(true);
-        const source = agents.find(
-            (agent) => (agent.provider ?? "") !== "" && (agent.model ?? "") !== "",
-        );
         try {
             const agent = await createAgent(orgId, {
                 name: draft.name.trim(),
                 description: draft.role.trim(),
                 department: draft.department,
-                provider: source?.provider,
-                model: source?.model,
             });
             let partial = false;
             try {
-                await saveInstructions(orgId, agent.id, structuredFrom(draft, orgName), null);
+                await saveInstructions(
+                    orgId,
+                    agent.id,
+                    structuredFrom(draft, orgName, orgDescription),
+                    null,
+                );
             } catch {
                 partial = true;
             }
@@ -412,9 +411,7 @@ export function AgentWizard() {
         name: group.name,
         count: counts[group.id] ?? null,
     }));
-    const aiConnected = agentsLoaded
-        ? agents.some((agent) => (agent.provider ?? "") !== "" && (agent.model ?? "") !== "")
-        : null;
+    const aiConnected = capabilities === null ? null : capabilities.llm.configured;
 
     return (
         <div className="poph-wz">

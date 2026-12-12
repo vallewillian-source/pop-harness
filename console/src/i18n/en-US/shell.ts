@@ -20,6 +20,7 @@ export const shell: Record<keyof typeof ptBRShell, string> = {
     chipDegraded503: "503 · degraded",
     chipChecking: "checking…",
     agentModel: "Model: {model}",
+    agentModelDefault: "Instance default",
     tokenScopeOrg: "Org token",
     tokenScopeGlobal: "Global token",
     chipTitle: "{address} · {scope} · polled every 15 s",

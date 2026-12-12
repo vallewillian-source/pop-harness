@@ -328,7 +328,10 @@ function stateAgent(
     degraded: boolean,
 ): { model: string; health: string; alert: boolean } {
     return {
-        model: translate("shell.agentModel", { model: model ?? "—" }),
+        model:
+            model === null || model.trim() === ""
+                ? translate("shell.agentModelDefault")
+                : translate("shell.agentModel", { model: model.trim() }),
         health: healthChip(data, withoutConnection, degraded),
         alert: withoutConnection || degraded || (data !== null && data.status !== "ok"),
     };
