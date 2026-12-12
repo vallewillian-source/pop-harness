@@ -24,6 +24,7 @@ export type UiConfig = {
     auth_mode: AuthMode;
     pop_auth: boolean;
     pop_flow: boolean;
+    default_locale: string;
 };
 
 const UI_CONFIG_ENDPOINT = "/admin/v1/ui-config";
@@ -41,6 +42,7 @@ export const DEFAULT_UI_CONFIG: UiConfig = {
     auth_mode: "token",
     pop_auth: false,
     pop_flow: false,
+    default_locale: "",
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -76,6 +78,10 @@ function readFlag(value: unknown): boolean {
     return value === true;
 }
 
+function readDefaultLocale(value: unknown): string {
+    return value === "pt-BR" || value === "en-US" ? value : "";
+}
+
 function readLinks(value: unknown): UiLinkConfig[] {
     if (!Array.isArray(value)) return [];
     const links: UiLinkConfig[] = [];
@@ -100,6 +106,7 @@ export function parseUiConfig(value: unknown): UiConfig {
             auth_mode: DEFAULT_UI_CONFIG.auth_mode,
             pop_auth: DEFAULT_UI_CONFIG.pop_auth,
             pop_flow: DEFAULT_UI_CONFIG.pop_flow,
+            default_locale: DEFAULT_UI_CONFIG.default_locale,
         };
     }
     return {
@@ -114,6 +121,7 @@ export function parseUiConfig(value: unknown): UiConfig {
         auth_mode: readAuthMode(value["auth_mode"]),
         pop_auth: readFlag(value["pop_auth"]),
         pop_flow: readFlag(value["pop_flow"]),
+        default_locale: readDefaultLocale(value["default_locale"]),
     };
 }
 

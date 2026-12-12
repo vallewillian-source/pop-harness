@@ -113,6 +113,10 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
  panel is closed while an editor panel claims the contextual slot and restored when it releases it.
 - **Product text.** `product_name`, `help.text` and the link labels are product text: they are rendered verbatim and
  stay out of the Console translation catalogue, so switching language does not translate them.
+- **Default language.** The Console resolves its language once at boot from the stored explicit choice, then from
+  the browser languages, then `en-US`. When `ui-config` arrives, a valid `[ui].default_locale` replaces that
+  automatic choice unless the person already chose a language with the toggle. See
+  [`configuration.md`](configuration.md#console-customization-ui) for the full order.
 
 ## Authentication and scope
 

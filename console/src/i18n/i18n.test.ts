@@ -18,20 +18,124 @@ function placeholders(template: string): string[] {
     return [...template.matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? "").sort();
 }
 
+function stubLanguages(tags: string[]): void {
+    Object.defineProperty(window.navigator, "languages", {
+        value: tags,
+        configurable: true,
+    });
+    Object.defineProperty(window.navigator, "language", {
+        value: tags[0] ?? "",
+        configurable: true,
+    });
+}
+
 beforeEach(() => {
     window.localStorage.clear();
     vi.resetModules();
+    stubLanguages(["en-US"]);
     document.documentElement.lang = "";
     document.title = "";
 });
 
 describe("locale store", () => {
-    it("falls back to en-US when nothing is stored", async () => {
+    it("falls back to en-US when nothing is stored and the browser matches neither pt nor en", async () => {
+        stubLanguages(["fr-FR", "de-DE"]);
         const { getLocale } = await import("./index");
 
         expect(getLocale()).toBe("en-US");
         expect(document.documentElement.lang).toBe("en-US");
         expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it("resolves pt-BR from the browser languages without persisting", async () => {
+        stubLanguages(["pt-BR", "en-US"]);
+        const { getLocale, hasExplicitLocale } = await import("./index");
+
+        expect(getLocale()).toBe("pt-BR");
+        expect(document.documentElement.lang).toBe("pt-BR");
+        expect(hasExplicitLocale()).toBe(false);
+        expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it("resolves en-US from the first matching browser tag and skips other languages", async () => {
+        stubLanguages(["fr-FR", "en-GB", "pt-BR"]);
+        const { getLocale } = await import("./index");
+
+        expect(getLocale()).toBe("en-US");
+        expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it("resolves pt-BR from a later pt tag when earlier tags match neither", async () => {
+        stubLanguages(["fr-FR", "pt-PT"]);
+        const { getLocale } = await import("./index");
+
+        expect(getLocale()).toBe("pt-BR");
+        expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it("prefers the stored choice over the browser languages", async () => {
+        stubLanguages(["pt-BR"]);
+        window.localStorage.setItem(STORAGE_KEY, "en-US");
+        const { getLocale, hasExplicitLocale } = await import("./index");
+
+        expect(getLocale()).toBe("en-US");
+        expect(hasExplicitLocale()).toBe(true);
+    });
+
+    it("applies a valid server default without persisting when there is no explicit choice", async () => {
+        stubLanguages(["en-US"]);
+        const { applyServerLocale, getLocale } = await import("./index");
+
+        expect(applyServerLocale("pt-BR")).toBe(true);
+
+        expect(getLocale()).toBe("pt-BR");
+        expect(document.documentElement.lang).toBe("pt-BR");
+        expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it("does not let a server default override a stored choice", async () => {
+        window.localStorage.setItem(STORAGE_KEY, "en-US");
+        const { applyServerLocale, getLocale } = await import("./index");
+
+        expect(applyServerLocale("pt-BR")).toBe(false);
+        expect(getLocale()).toBe("en-US");
+    });
+
+    it("does not let a server default override a toggle choice", async () => {
+        const { applyServerLocale, getLocale, setLocale } = await import("./index");
+
+        setLocale("en-US");
+
+        expect(applyServerLocale("pt-BR")).toBe(false);
+        expect(getLocale()).toBe("en-US");
+        expect(window.localStorage.getItem(STORAGE_KEY)).toBe("en-US");
+    });
+
+    it("ignores an invalid or empty server default", async () => {
+        const { applyServerLocale, getLocale } = await import("./index");
+
+        expect(applyServerLocale("fr-FR")).toBe(false);
+        expect(applyServerLocale("")).toBe(false);
+        expect(applyServerLocale(undefined)).toBe(false);
+        expect(applyServerLocale(null)).toBe(false);
+        expect(getLocale()).toBe("en-US");
+        expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it("persists only the toggle choice so it wins after a reload", async () => {
+        stubLanguages(["pt-BR"]);
+        const first = await import("./index");
+
+        expect(first.getLocale()).toBe("pt-BR");
+        expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+
+        first.setLocale("en-US");
+        expect(window.localStorage.getItem(STORAGE_KEY)).toBe("en-US");
+
+        vi.resetModules();
+        const reloaded = await import("./index");
+        expect(reloaded.getLocale()).toBe("en-US");
+        expect(reloaded.hasExplicitLocale()).toBe(true);
     });
 
     it("switches to en-US, persists the choice and updates the document", async () => {

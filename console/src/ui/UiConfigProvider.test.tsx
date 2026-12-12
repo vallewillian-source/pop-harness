@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_UI_CONFIG, type UiConfig } from "./config";
 import { UiConfigProvider, useUiConfig } from "./UiConfigProvider";
+import { getLocale, setLocale } from "../i18n";
 
 const CUSTOM: UiConfig = {
     product_name: "Acme Ops",
@@ -15,6 +16,7 @@ const CUSTOM: UiConfig = {
     auth_mode: "token",
     pop_auth: false,
     pop_flow: false,
+    default_locale: "",
 };
 
 const LOADED: UiConfig = {
@@ -139,5 +141,51 @@ describe("UiConfigProvider", () => {
             "rgb(1, 2, 3)",
         );
         expect(document.documentElement.style.getPropertyValue("--poph-accent")).toBe("");
+    });
+
+    it("applies the loaded default locale without persisting it", async () => {
+        serve({ ...LOADED, default_locale: "pt-BR" });
+
+        render(
+            <UiConfigProvider>
+                <Probe />
+            </UiConfigProvider>,
+        );
+
+        await waitFor(() => expect(getLocale()).toBe("pt-BR"));
+        expect(window.localStorage.getItem("poph-console.locale")).toBeNull();
+    });
+
+    it("keeps an explicit toggle choice when the loaded default locale arrives", async () => {
+        setLocale("en-US");
+        serve({ ...LOADED, default_locale: "pt-BR" });
+
+        render(
+            <UiConfigProvider>
+                <Probe />
+            </UiConfigProvider>,
+        );
+
+        await waitFor(() =>
+            expect(screen.getByTestId("product")).toHaveTextContent("Loaded Ops"),
+        );
+        expect(getLocale()).toBe("en-US");
+        expect(window.localStorage.getItem("poph-console.locale")).toBe("en-US");
+    });
+
+    it("ignores an invalid loaded default locale", async () => {
+        serve({ ...LOADED, default_locale: "fr-FR" });
+
+        render(
+            <UiConfigProvider>
+                <Probe />
+            </UiConfigProvider>,
+        );
+
+        await waitFor(() =>
+            expect(screen.getByTestId("product")).toHaveTextContent("Loaded Ops"),
+        );
+        expect(getLocale()).toBe("en-US");
+        expect(window.localStorage.getItem("poph-console.locale")).toBeNull();
     });
 });

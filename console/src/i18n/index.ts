@@ -23,12 +23,40 @@ function isLocale(value: unknown): value is Locale {
     return value === "pt-BR" || value === "en-US";
 }
 
-function readStoredLocale(): Locale {
+function readStoredLocale(): Locale | null {
     try {
         const stored = globalThis.localStorage?.getItem(STORAGE_KEY);
-        return isLocale(stored) ? stored : DEFAULT_LOCALE;
+        return isLocale(stored) ? stored : null;
     } catch {
-        return DEFAULT_LOCALE;
+        return null;
+    }
+}
+
+function navigatorLocale(): Locale | null {
+    try {
+        const nav = globalThis.navigator;
+        const languages =
+            nav?.languages && nav.languages.length > 0
+                ? [...nav.languages]
+                : nav?.language
+                  ? [nav.language]
+                  : [];
+        for (const tag of languages) {
+            const lowered = tag?.toLowerCase();
+            if (lowered?.startsWith("pt")) return "pt-BR";
+            if (lowered?.startsWith("en")) return "en-US";
+        }
+    } catch {
+        return null;
+    }
+    return null;
+}
+
+function clearStoredLocale(): void {
+    try {
+        globalThis.localStorage?.removeItem(STORAGE_KEY);
+    } catch {
+        return;
     }
 }
 
@@ -48,10 +76,16 @@ function interpolate(template: string, params?: TranslationParams): string {
     });
 }
 
-let current: Locale = readStoredLocale();
+const storedAtBoot = readStoredLocale();
+let explicit = storedAtBoot !== null;
+let current: Locale = storedAtBoot ?? navigatorLocale() ?? DEFAULT_LOCALE;
 
 export function getLocale(): Locale {
     return current;
+}
+
+export function hasExplicitLocale(): boolean {
+    return explicit;
 }
 
 export function translate(key: TranslationKey, params?: TranslationParams): string {
@@ -65,9 +99,7 @@ function applyDocument(locale: Locale): void {
     document.documentElement.lang = locale;
 }
 
-export function setLocale(locale: Locale): void {
-    if (!isLocale(locale)) return;
-    persistLocale(locale);
+function changeLocale(locale: Locale): void {
     if (locale === current) {
         applyDocument(locale);
         return;
@@ -75,6 +107,27 @@ export function setLocale(locale: Locale): void {
     current = locale;
     applyDocument(locale);
     listeners.forEach((listener) => listener());
+}
+
+export function setLocale(locale: Locale): void {
+    if (!isLocale(locale)) return;
+    persistLocale(locale);
+    explicit = true;
+    changeLocale(locale);
+}
+
+export function applyServerLocale(value: unknown): boolean {
+    if (explicit || !isLocale(value)) return false;
+    if (value === current) return true;
+    changeLocale(value);
+    return true;
+}
+
+export function forceLocale(locale: Locale): void {
+    if (!isLocale(locale)) return;
+    explicit = false;
+    clearStoredLocale();
+    changeLocale(locale);
 }
 
 function subscribe(listener: () => void): () => void {

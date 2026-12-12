@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { DEFAULT_UI_CONFIG, loadUiConfig, type UiConfig } from "./config";
+import { applyServerLocale } from "../i18n";
 
 const UiConfigContext = createContext<UiConfig>(DEFAULT_UI_CONFIG);
 const UiConfigReadyContext = createContext(true);
@@ -38,6 +39,10 @@ export function UiConfigProvider({
     useEffect(() => {
         applyUiConfig(config);
     }, [config]);
+
+    useEffect(() => {
+        applyServerLocale(config.default_locale);
+    }, [config.default_locale]);
 
     return (
         <UiConfigReadyContext.Provider value={ready}>
