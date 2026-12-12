@@ -9,6 +9,7 @@ mod prompt;
 mod site_chat;
 mod tool_history;
 mod tools;
+mod transfer;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -77,6 +78,7 @@ pub use tools::{
     REASON_OUTSIDE_DO_TURN, REASON_UNKNOWN, RecordCalls, ToolContext, ToolFuture, ToolRegistry,
     UseTools, cut, offered, record_turn, summary_of_arguments,
 };
+pub use transfer::{NAME_TOOL as NAME_TRANSFER_TOOL, register as register_transfer_tool};
 
 use crate::risk;
 use crate::security::{self, ActionDecision, HistoryMessage, RedactionContext};
@@ -1640,6 +1642,7 @@ impl TurnEngine {
             offered.retain(|tool| tool.name != crate::products::NAME_TOOL);
         }
         prepared.retain_flow_tools(&mut offered);
+        transfer::amend_offered(&mut offered, hot_agent);
         crate::library::attach_library(&mut offered, &self.store, target.org, hot_agent.agent.id);
         tools::offered_for_channel(&mut offered, channel);
         if !terminal_done.is_empty() {
@@ -1654,6 +1657,7 @@ impl TurnEngine {
         let mut reply = ModelReply::default();
         let mut credit_blocked = false;
         let mut closing = false;
+        let mut transfer_handed_off = false;
         for round in 0..=max_rounds {
             let list = if closing || round == max_rounds {
                 Vec::new()
@@ -1861,6 +1865,15 @@ impl TurnEngine {
                         tool = %call.name,
                         "Stage 2 guard put the tool output in quarantine"
                     );
+                }
+                if executed && call.name == transfer::NAME_TOOL && !transfer_handed_off {
+                    transfer_handed_off = true;
+                    observer.event(TurnEvent::Handoff {
+                        department: transfer::destination_of(&hot_agent.agent),
+                        risk_kind: None,
+                        guidance: false,
+                    });
+                    offered.retain(|tool| tool.name != call.name);
                 }
                 if executed && http_tool.is_some_and(|tool| tool.terminal()) {
                     terminal_done.insert(call.name.clone(), content.clone());
