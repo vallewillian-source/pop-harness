@@ -18,6 +18,7 @@ export const shell = {
     chipDegraded503: "503 · degradada",
     chipChecking: "verificando…",
     agentModel: "Modelo: {model}",
+    agentModelDefault: "Padrão da instância",
     tokenScopeOrg: "Token de org",
     tokenScopeGlobal: "Token global",
     chipTitle: "{address} · {scope} · consulta a cada 15 s",

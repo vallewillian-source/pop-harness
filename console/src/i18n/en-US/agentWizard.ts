@@ -125,7 +125,7 @@ export const agentWizard = {
     aiReadyBody: "The company default model is already configured.",
     aiMissingTitle: "Connect the AI to test",
     aiMissingBody:
-        "No assistant in this company has a model configured yet. You can create it now and connect later.",
+        "The AI provider is not connected on this server. Ask an administrator to configure the provider key in the server [llm] section, then test the assistant.",
     create: "Create",
     createAndTest: "Create and test",
     createOnly: "Create assistant",

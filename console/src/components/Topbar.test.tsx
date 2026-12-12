@@ -511,13 +511,13 @@ describe("assistant view header (CF-10)", () => {
         expect(screen.getByText("200 OK")).toBeInTheDocument();
     });
 
-    it("with no model published the chip shows 'Model: —'", async () => {
+    it("with no model published the chip shows the instance default", async () => {
         prepareSession("pophg_teste", "global");
         new FakeServer().respond("GET", "/healthz", { status: 200, body: HEALTH_OK }).install();
 
         build("/orgs/org_1/agents/agt_without_model/instructions");
 
-        expect(await screen.findByText("Model: —")).toBeInTheDocument();
+        expect(await screen.findByText("Instance default")).toBeInTheDocument();
     });
 
     it("the chip warns when the instance answers 503", async () => {
@@ -573,7 +573,7 @@ describe("assistant view header without the token badge and with a short trail (
 
         build("/orgs/org_1/agents/agt_selo/instructions");
 
-        expect(await screen.findByText(/Model:/)).toBeInTheDocument();
+        expect(await screen.findByText("Instance default")).toBeInTheDocument();
         expect(screen.queryByText("Global token")).not.toBeInTheDocument();
         expect(screen.queryByText("Org token")).not.toBeInTheDocument();
         expect(screen.getByTitle(/^Local :\d+ · Global token/)).toBeInTheDocument();
@@ -585,7 +585,7 @@ describe("assistant view header without the token badge and with a short trail (
 
         build("/orgs/org_1/agents/agt_selo_org/instructions");
 
-        expect(await screen.findByText(/Model:/)).toBeInTheDocument();
+        expect(await screen.findByText("Instance default")).toBeInTheDocument();
         expect(screen.queryByText("Org token")).not.toBeInTheDocument();
     });
 
@@ -638,7 +638,7 @@ describe("three-step assistant trail at 1280 (CF-11 round 1)", () => {
 
         const { container } = build("/orgs/org_1/agents/agt_largura/instructions");
 
-        expect(await screen.findByText(/Model:/)).toBeInTheDocument();
+        expect(await screen.findByText("Instance default")).toBeInTheDocument();
         expect(container.querySelector("header.poph-topbar")).toHaveClass("poph-topbar--agent");
         expect(container.querySelector("nav.poph-topbar__trail")).toHaveClass(
             "poph-topbar__trail--agent",
