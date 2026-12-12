@@ -4532,6 +4532,10 @@
             "description": "`[auth].mode` of the server: `token`, `external` or `token+external`.",
             "type": "string"
           },
+          "default_locale": {
+            "description": "`[ui].default_locale`: the Console default locale (`pt-BR` or `en-US`), empty when unset.",
+            "type": "string"
+          },
           "help": {
             "$ref": "#/components/schemas/UiHelpJson",
             "description": "Support text and address."
@@ -4593,7 +4597,8 @@
           "links",
           "auth_mode",
           "pop_auth",
-          "pop_flow"
+          "pop_flow",
+          "default_locale"
         ],
         "type": "object"
       },

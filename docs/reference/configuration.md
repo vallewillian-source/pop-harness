@@ -96,6 +96,7 @@ Each error says where it came from (the file or the variable) and which key is i
 | `ui.theme.<token>` | empty | SofaUI token name to hex colour; allowlist and colour forms below | HUI-01 |
 | `ui.links[].label` | — | non-empty, up to 80 characters; product text, not translated | HUI-01 |
 | `ui.links[].url` | — | absolute `http(s)` URL | HUI-01 |
+| `ui.default_locale` | empty | empty (unset), `pt-BR` or `en-US`; any other value fails validation | HUI-01 |
 
 An agent chooses a named provider with its `provider` field (`--provider` in the CLI, `provider` in the API);
 empty, `openai_compativel` or `antigravity2api` use the `[llm]` default. The provider contract, both ways of
@@ -259,6 +260,9 @@ them when it loads. The effect of each key on the screen is in [`console.md`](co
   account-mode session discovers the module manifest, exchanges a Flow-scoped credential for the active
   organization and checks the tenant capability before showing the module. The flag carries no token, no
   remote URL and no module lookup at server boot.
+- `default_locale` (default empty) is the Console default locale published by `ui-config`: empty leaves the
+  choice to the Console, `pt-BR` or `en-US` set the installation default. Any other value fails configuration
+  validation at startup.
 
 The strings are product text: they are rendered verbatim and are not part of the Console translation catalogue.
 

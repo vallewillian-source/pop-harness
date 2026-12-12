@@ -94,7 +94,12 @@ impl Drop for SseGuard {
     }
 }
 
-fn conversation_json(c: &Conversation, messages: u64) -> Value {
+fn conversation_json(
+    c: &Conversation,
+    messages: u64,
+    answered_turns: u64,
+    last_turn_state: Option<&str>,
+) -> Value {
     json!({
         "id": c.id.to_string(),
         "org_id": c.org_id.to_string(),
@@ -104,10 +109,32 @@ fn conversation_json(c: &Conversation, messages: u64) -> Value {
         "summary": c.summary,
         "version": c.version,
         "message_count": messages,
+        "answered_turns": answered_turns,
+        "last_turn_state": last_turn_state,
         "created_at": c.created_at,
         "updated_at": c.updated_at,
         "last_message_at": c.last_message_at,
     })
+}
+
+fn proof_of(
+    state: &ServerState,
+    org: OrgId,
+    conversation: ConversationId,
+) -> (u64, Option<&'static str>) {
+    match state
+        .store
+        .turns()
+        .proofs(org, &[conversation])
+        .unwrap_or_default()
+        .get(&conversation)
+    {
+        Some(proof) => (
+            proof.answered_turns,
+            proof.last_turn_state.map(|state| state.as_text()),
+        ),
+        None => (0, None),
+    }
 }
 
 fn attachment_json(a: &AttachmentRecord) -> Value {
@@ -220,7 +247,7 @@ pub async fn create(
     )?;
     Ok((
         StatusCode::CREATED,
-        Json(conversation_json(&conversation, 0)),
+        Json(conversation_json(&conversation, 0, 0, None)),
     ))
 }
 
@@ -249,6 +276,11 @@ pub async fn list(
         after,
         limit,
     )?;
+    let ids: Vec<ConversationId> = conversations
+        .iter()
+        .map(|conversation| conversation.id)
+        .collect();
+    let proofs = state.store.turns().proofs(org, &ids).unwrap_or_default();
     let items: Vec<Value> = conversations
         .iter()
         .map(|conversation| {
@@ -257,7 +289,15 @@ pub async fn list(
                 .messages()
                 .count_rows(org, conversation.id)
                 .unwrap_or(0);
-            conversation_json(conversation, count)
+            let proof = proofs.get(&conversation.id);
+            conversation_json(
+                conversation,
+                count,
+                proof.map_or(0, |proof| proof.answered_turns),
+                proof
+                    .and_then(|proof| proof.last_turn_state)
+                    .map(|state| state.as_text()),
+            )
         })
         .collect();
     let next_cursor = next_cursor(&items, limit, |v| {
@@ -325,8 +365,14 @@ pub async fn history(
             turn_json(turn, file)
         })
         .collect();
+    let (answered_turns, last_turn_state) = proof_of(&state, org, conversation_id);
     Ok(Json(json!({
-        "conversation": conversation_json(&conversation, messages.len() as u64),
+        "conversation": conversation_json(
+            &conversation,
+            messages.len() as u64,
+            answered_turns,
+            last_turn_state,
+        ),
         "messages": messages,
         "turns": turns,
     })))
@@ -404,7 +450,13 @@ pub async fn reopen(
         .messages()
         .count_rows(org, conversation.id)
         .unwrap_or(0);
-    Ok(Json(conversation_json(&conversation, count)))
+    let (answered_turns, last_turn_state) = proof_of(&state, org, conversation.id);
+    Ok(Json(conversation_json(
+        &conversation,
+        count,
+        answered_turns,
+        last_turn_state,
+    )))
 }
 
 #[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages", tag="test-chat", operation_id="test_chat_message", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path)), request_body(content = inline(TestMessageData), content_type = "multipart/form-data"), responses((status=200, description="Turn in `text/event-stream`: `mensagem`, `inicio`, `texto`, `base`, `ferramenta`, `transferencia`, `fim` or `erro`", body=String, content_type="text/event-stream"), (status=409, description="There is already a turn in flight in this conversation", body=crate::error::ErrorResponse), (status=503, description="Turn unavailable (no model key)", body=crate::error::ErrorResponse)))]

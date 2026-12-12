@@ -16,7 +16,9 @@ use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Request,
 use poph_files::FileConfig;
 use poph_server::ServerState;
 use poph_server::api::test_chat::CHANNEL_OF_TEST;
-use poph_store::{ConversationStatus, Direction, NewAgent, NewOrg, Page, Store, TurnState};
+use poph_store::{
+    ConversationStatus, Direction, NewAgent, NewOrg, Page, Store, TurnFinalization, TurnState,
+};
 use poph_types::config::GlobalTokenConfig;
 use poph_types::{
     ConversationId, FileId, HarnessConfig, OrgId, StructuredInstructions, ToolConfig,
@@ -782,6 +784,59 @@ async fn test_conversation_list_newest_first_with_cursor() {
     let body: Value = response.json().await.expect("erro");
     assert_eq!(body["code"], "validation_error");
     assert_eq!(body["details"]["field"], "text");
+}
+
+#[tokio::test]
+async fn test_conversation_list_reports_the_turn_proof_of_each_conversation() {
+    let c = Scenario::new("proof-fields", default_script(), true).await;
+    let answered = c.create_conversation().await;
+    let failed = c.create_conversation().await;
+    let idle = c.create_conversation().await;
+
+    let finish = |id: &str, end: TurnFinalization| {
+        let conversation: ConversationId = id.parse().expect("conversation id");
+        let turn = c
+            .store
+            .turns()
+            .start(c.org, conversation, Some(c.agent))
+            .expect("starts the turn");
+        c.store
+            .turns()
+            .finalise(c.org, turn.id, end)
+            .expect("finalises the turn");
+    };
+    finish(&answered, TurnFinalization::completed("{}"));
+    finish(&failed, TurnFinalization::failed("model unavailable"));
+
+    let page: Value = c
+        .client
+        .get(format!("{}{}", c.base, c.root()))
+        .bearer_auth(TOKEN_GLOBAL)
+        .send()
+        .await
+        .expect("lists the test conversations")
+        .json()
+        .await
+        .expect("list JSON");
+    let items = page["items"].as_array().expect("items");
+    let by_id = |id: &str| {
+        items
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap_or_else(|| panic!("item {id} in the list"))
+    };
+
+    let answered = by_id(&answered);
+    assert_eq!(answered["answered_turns"], 1);
+    assert_eq!(answered["last_turn_state"], "done");
+
+    let failed = by_id(&failed);
+    assert_eq!(failed["answered_turns"], 0);
+    assert_eq!(failed["last_turn_state"], "failed");
+
+    let idle = by_id(&idle);
+    assert_eq!(idle["answered_turns"], 0);
+    assert_eq!(idle["last_turn_state"], Value::Null);
 }
 
 #[tokio::test]

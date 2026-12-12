@@ -33,6 +33,8 @@ pub struct UiConfigJson {
     pub pop_auth: bool,
     #[doc = " `[ui].pop_flow`: the Console mounts the opt-in POP Flow extension."]
     pub pop_flow: bool,
+    #[doc = " `[ui].default_locale`: the Console default locale (`pt-BR` or `en-US`), empty when unset."]
+    pub default_locale: String,
 }
 
 #[doc = " Support text and address of the Console."]
@@ -67,6 +69,7 @@ impl From<&UiConfig> for UiConfigJson {
             auth_mode: auth_mode_name(AuthMode::default()).to_owned(),
             pop_auth: false,
             pop_flow: config.pop_flow,
+            default_locale: config.default_locale.clone(),
         }
     }
 }
@@ -149,7 +152,8 @@ mod tests {
                 "links": [],
                 "auth_mode": "token",
                 "pop_auth": false,
-                "pop_flow": false
+                "pop_flow": false,
+                "default_locale": ""
             })
         );
     }
@@ -207,6 +211,7 @@ mod tests {
                 url: "https://docs.example.com".to_owned(),
             }],
             pop_flow: true,
+            default_locale: "pt-BR".to_owned(),
         };
         let body = UiConfigJson::from(&config);
         assert_eq!(body.product_name, "POP Atende");
@@ -225,6 +230,12 @@ mod tests {
             }]
         );
         assert!(body.pop_flow);
+        assert_eq!(body.default_locale, "pt-BR");
+    }
+
+    #[test]
+    fn an_unset_default_locale_is_published_empty() {
+        assert_eq!(UiConfigJson::from(&UiConfig::default()).default_locale, "");
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
     Agent, Conversation, ConversationVisibility, Department, FilterConversations, NewAgent,
-    NewConversation, NewDepartment, NewOrg, Org, Store,
+    NewConversation, NewDepartment, NewOrg, Org, Store, TurnFinalization, TurnState,
 };
 use poph_types::DepartmentId;
 
@@ -392,4 +392,134 @@ fn conversations_operation_follows_the_department_scope_of_the_actor() {
         whole.queue.count, 2,
         "a manager sees the whole organization"
     );
+}
+
+#[test]
+fn conversations_operation_excludes_the_test_channel_but_the_inbox_keeps_it() {
+    let c = Scenario::new("test-channel");
+    let org = c.org("a");
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let support = c.department(&org, "Support");
+
+    let _test_open = c.conversation(&org, &agent, "sim-1", "test", Some(support.id));
+    let test_waiting = c.conversation(&org, &agent, "sim-2", "test", Some(support.id));
+    let test_taken = c.conversation(&org, &agent, "sim-3", "test", Some(support.id));
+    c.transfer(&org, &test_waiting);
+    c.transfer(&org, &test_taken);
+    c.assign(&org, &test_taken, "user:attendant");
+
+    let snapshot = c.snapshot(&org, "user:attendant", None);
+    assert_eq!(
+        snapshot.queue.count, 0,
+        "a waiting test conversation is out"
+    );
+    assert_eq!(snapshot.queue.oldest_waiting_at, None);
+    assert_eq!(snapshot.ai.count, 0, "an open test conversation is out");
+    assert!(snapshot.ai.by_agent.is_empty());
+    assert_eq!(snapshot.team.count, 0, "a taken test conversation is out");
+    assert_eq!(snapshot.team.mine, 0);
+
+    let inbox = c
+        .store
+        .conversations()
+        .counts(org.id, &FilterConversations::default(), "user:attendant")
+        .expect("reads the inbox counters");
+    assert_eq!(
+        inbox.all, 3,
+        "the inbox list still counts the test conversations"
+    );
+
+    let real = c.conversation(&org, &agent, "5511", "whatsapp", Some(support.id));
+    let snapshot = c.snapshot(&org, "user:attendant", None);
+    assert_eq!(
+        snapshot.ai.count, 1,
+        "a real open conversation still counts as AI attending"
+    );
+    c.transfer(&org, &real);
+    let snapshot = c.snapshot(&org, "user:attendant", None);
+    assert_eq!(
+        snapshot.queue.count, 1,
+        "and a real waiting one enters the queue"
+    );
+    assert_eq!(snapshot.ai.count, 0);
+}
+
+#[test]
+fn turn_proofs_count_answered_turns_and_the_last_turn_state() {
+    let c = Scenario::new("proofs");
+    let org = c.org("a");
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let answered = c.conversation(&org, &agent, "sim-a", "test", None);
+    let failed = c.conversation(&org, &agent, "sim-b", "test", None);
+    let mixed = c.conversation(&org, &agent, "sim-c", "test", None);
+    let running = c.conversation(&org, &agent, "sim-d", "test", None);
+    let skipped = c.conversation(&org, &agent, "sim-e", "test", None);
+    let empty = c.conversation(&org, &agent, "sim-f", "test", None);
+
+    let finish = |conversation: &Conversation, end: TurnFinalization| {
+        let turn = c
+            .store
+            .turns()
+            .start(org.id, conversation.id, Some(agent.id))
+            .expect("starts the turn");
+        c.store
+            .turns()
+            .finalise(org.id, turn.id, end)
+            .expect("finalises the turn");
+    };
+    finish(&answered, TurnFinalization::completed("{}"));
+    finish(&failed, TurnFinalization::failed("model unavailable"));
+    finish(&mixed, TurnFinalization::completed("{}"));
+    finish(&mixed, TurnFinalization::failed("model unavailable"));
+    let _running_turn = c
+        .store
+        .turns()
+        .start(org.id, running.id, Some(agent.id))
+        .expect("starts a running turn");
+    finish(
+        &skipped,
+        TurnFinalization {
+            state: Some(TurnState::Skipped),
+            ..TurnFinalization::default()
+        },
+    );
+
+    let conversations = [&answered, &failed, &mixed, &running, &skipped, &empty]
+        .into_iter()
+        .map(|conversation| conversation.id)
+        .collect::<Vec<_>>();
+    let proofs = c
+        .store
+        .turns()
+        .proofs(org.id, &conversations)
+        .expect("reads the proofs");
+
+    let answered = proofs.get(&answered.id).expect("answered proof");
+    assert_eq!(answered.answered_turns, 1);
+    assert_eq!(answered.last_turn_state, Some(TurnState::Completed));
+
+    let failed = proofs.get(&failed.id).expect("failed proof");
+    assert_eq!(failed.answered_turns, 0);
+    assert_eq!(failed.last_turn_state, Some(TurnState::Failed));
+
+    let mixed = proofs.get(&mixed.id).expect("mixed proof");
+    assert_eq!(mixed.answered_turns, 1, "the answered turn stays counted");
+    assert_eq!(mixed.last_turn_state, Some(TurnState::Failed));
+
+    let running = proofs.get(&running.id).expect("running proof");
+    assert_eq!(running.answered_turns, 0);
+    assert_eq!(running.last_turn_state, Some(TurnState::Running));
+
+    let skipped = proofs.get(&skipped.id).expect("skipped proof");
+    assert_eq!(skipped.answered_turns, 0);
+    assert_eq!(skipped.last_turn_state, Some(TurnState::Skipped));
+
+    assert!(!proofs.contains_key(&empty.id), "no turns, no proof row");
+
+    let none = c
+        .store
+        .turns()
+        .proofs(org.id, &[])
+        .expect("an empty ask answers empty");
+    assert!(none.is_empty());
 }

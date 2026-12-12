@@ -22,6 +22,7 @@ const COLUMNS: &str = "id, org_id, agent_id, integration_id, channel, external_p
 pub const LIMIT_NAME_CLIENT: usize = 100;
 
 const OPERATION_AGENTS_LIMIT: i64 = 20;
+const CHANNEL_TEST: &str = "test";
 const CHANNEL_WHATSAPP: &str = "whatsapp";
 const CHANNEL_STATE_CONNECTED: &str = "connected";
 
@@ -168,6 +169,7 @@ fn build_conditions(
     org: String,
     filter: &FilterConversations,
     hide_assistant: bool,
+    hide_test: bool,
 ) -> (Vec<String>, Vec<ValueSql>) {
     let mut conditions = vec!["org_id = ?1".to_owned()];
     let mut values = vec![ValueSql::Text(org)];
@@ -175,6 +177,10 @@ fn build_conditions(
     conditions.push(format!("channel <> ?{}", values.len()));
     if hide_assistant {
         conditions.push("channel <> 'assistant'".to_owned());
+    }
+    if hide_test {
+        values.push(ValueSql::Text(CHANNEL_TEST.to_owned()));
+        conditions.push(format!("channel <> ?{}", values.len()));
     }
     if let Some(status) = filter.status {
         values.push(ValueSql::Text(status.as_text().to_owned()));
@@ -280,7 +286,7 @@ fn build_listing(
     after: Option<String>,
     limit: i64,
 ) -> (String, Vec<ValueSql>) {
-    let (mut conditions, mut values) = build_conditions(org, filter, false);
+    let (mut conditions, mut values) = build_conditions(org, filter, false, false);
     let ordenacao = match order {
         OrderConversations::Id => {
             if let Some(after) = after {
@@ -309,7 +315,7 @@ fn counters_sql(org: String, filter: &FilterConversations, actor: &str) -> (Stri
     let mut counted = filter.clone();
     counted.queue = false;
     counted.unread_by = None;
-    let (conditions, mut values) = build_conditions(org, &counted, false);
+    let (conditions, mut values) = build_conditions(org, &counted, false, false);
     values.push(ValueSql::Text(actor.to_owned()));
     let actor_position = values.len();
     let unread = unread_expression(actor_position, "conversations");
@@ -1290,7 +1296,7 @@ impl Conversations<'_> {
             visibility: visibility.cloned(),
             ..FilterConversations::default()
         };
-        let (conditions, base_values) = build_conditions(org.to_string(), &filter, false);
+        let (conditions, base_values) = build_conditions(org.to_string(), &filter, false, true);
         let where_clause = conditions.join(" AND ");
         let mut counter_values = base_values.clone();
         counter_values.push(ValueSql::Text(actor.to_owned()));
@@ -1475,7 +1481,7 @@ impl Conversations<'_> {
         limit: u32,
     ) -> TransitionOutcome<(Vec<Conversation>, u64)> {
         let limit = i64::from(limit.clamp(1, 20));
-        let (conditions, values) = build_conditions(org.to_string(), filter, true);
+        let (conditions, values) = build_conditions(org.to_string(), filter, true, false);
         let where_clause = conditions.join(" AND ");
         let count_sql = format!("SELECT COUNT(*) FROM conversations WHERE {where_clause}");
         let list_sql = format!(

@@ -3785,6 +3785,8 @@ export interface components {
         UiConfigJson: {
             /** @description `[auth].mode` of the server: `token`, `external` or `token+external`. */
             auth_mode: string;
+            /** @description `[ui].default_locale`: the Console default locale (`pt-BR` or `en-US`), empty when unset. */
+            default_locale: string;
             /** @description Support text and address. */
             help: components["schemas"]["UiHelpJson"];
             /** @description Links rendered by the Console. */
