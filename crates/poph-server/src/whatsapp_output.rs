@@ -8,10 +8,68 @@ use poph_agent::entry_output::SendFailure;
 use poph_agent::queue_integration::{command_item, idempotency_key};
 use poph_evolution::{AttachmentSource, DiskBlobs, WhatsAppEvolution};
 use poph_store::{OutboxItem, Store, StoreError};
-use poph_types::{IntegrationId, OrgId, OutboxId};
+use poph_types::{OrgId, OutboxId};
 
-use crate::evolution::EvolutionChannel;
+use crate::evolution::{EvolutionChannel, WhatsAppResolver};
 use crate::state::ServerState;
+
+pub trait ChannelSource {
+    fn into_resolver(self, store: &Arc<Store>) -> WhatsAppResolver;
+}
+
+impl ChannelSource for WhatsAppResolver {
+    fn into_resolver(self, _store: &Arc<Store>) -> WhatsAppResolver {
+        self
+    }
+}
+
+impl ChannelSource for &WhatsAppResolver {
+    fn into_resolver(self, _store: &Arc<Store>) -> WhatsAppResolver {
+        self.clone()
+    }
+}
+
+impl ChannelSource for Arc<WhatsAppResolver> {
+    fn into_resolver(self, _store: &Arc<Store>) -> WhatsAppResolver {
+        (*self).clone()
+    }
+}
+
+impl ChannelSource for &[EvolutionChannel] {
+    fn into_resolver(self, store: &Arc<Store>) -> WhatsAppResolver {
+        WhatsAppResolver::new(Arc::clone(store), self.to_vec(), None, None, None)
+    }
+}
+
+impl<const N: usize> ChannelSource for &[EvolutionChannel; N] {
+    fn into_resolver(self, store: &Arc<Store>) -> WhatsAppResolver {
+        WhatsAppResolver::new(Arc::clone(store), self.to_vec(), None, None, None)
+    }
+}
+
+impl ChannelSource for &Vec<EvolutionChannel> {
+    fn into_resolver(self, store: &Arc<Store>) -> WhatsAppResolver {
+        WhatsAppResolver::new(Arc::clone(store), (*self).clone(), None, None, None)
+    }
+}
+
+impl ChannelSource for Vec<EvolutionChannel> {
+    fn into_resolver(self, store: &Arc<Store>) -> WhatsAppResolver {
+        WhatsAppResolver::new(Arc::clone(store), self, None, None, None)
+    }
+}
+
+impl ChannelSource for Arc<Vec<EvolutionChannel>> {
+    fn into_resolver(self, store: &Arc<Store>) -> WhatsAppResolver {
+        WhatsAppResolver::new(Arc::clone(store), (*self).clone(), None, None, None)
+    }
+}
+
+impl ChannelSource for &Arc<Vec<EvolutionChannel>> {
+    fn into_resolver(self, store: &Arc<Store>) -> WhatsAppResolver {
+        WhatsAppResolver::new(Arc::clone(store), (**self).clone(), None, None, None)
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct WhatsAppOutputOptions {
@@ -41,15 +99,10 @@ pub struct WhatsAppOutputReport {
     pub exhausted: u32,
 }
 
-struct OutputChannel {
-    org: OrgId,
-    integration: IntegrationId,
-    channel: Option<Arc<WhatsAppEvolution>>,
-}
-
 pub struct WhatsAppOutput {
     store: Arc<Store>,
-    channels: Vec<OutputChannel>,
+    resolver: WhatsAppResolver,
+    attachment_source: Arc<dyn AttachmentSource>,
     options: WhatsAppOutputOptions,
     schedule: Mutex<HashMap<OutboxId, Instant>>,
 }
@@ -57,47 +110,38 @@ pub struct WhatsAppOutput {
 impl WhatsAppOutput {
     pub fn new(
         store: Arc<Store>,
-        channels: &[EvolutionChannel],
+        channels: impl ChannelSource,
         blob_folder: PathBuf,
         options: WhatsAppOutputOptions,
     ) -> Self {
+        let resolver = channels.into_resolver(&store);
         let attachment_source: Arc<dyn AttachmentSource> = Arc::new(DiskBlobs::new(blob_folder));
-        let channels = channels
-            .iter()
-            .map(|instance| OutputChannel {
-                org: instance.org,
-                integration: instance.integration,
-                channel: instance.client.as_ref().map(|client| {
-                    Arc::new(WhatsAppEvolution::for_output(
-                        client.clone(),
-                        instance.integration,
-                        Arc::clone(&attachment_source),
-                    ))
-                }),
-            })
-            .collect();
         Self {
             store,
-            channels,
+            resolver,
+            attachment_source,
             options,
             schedule: Mutex::new(HashMap::new()),
         }
     }
 
+    pub fn with_resolver(
+        store: Arc<Store>,
+        resolver: WhatsAppResolver,
+        blob_folder: PathBuf,
+        options: WhatsAppOutputOptions,
+    ) -> Self {
+        Self::new(store, resolver, blob_folder, options)
+    }
+
     fn orgs(&self) -> Vec<OrgId> {
         let mut orgs: Vec<OrgId> = Vec::new();
-        for channel in &self.channels {
+        for channel in self.resolver.all() {
             if !orgs.contains(&channel.org) {
                 orgs.push(channel.org);
             }
         }
         orgs
-    }
-
-    fn channel_for(&self, org: OrgId, integration: IntegrationId) -> Option<&OutputChannel> {
-        self.channels
-            .iter()
-            .find(|channel| channel.org == org && channel.integration == integration)
     }
 
     fn waiting(&self, id: OutboxId) -> bool {
@@ -156,13 +200,18 @@ impl WhatsAppOutput {
         let Some(integration) = conversation.integration_id else {
             return Ok(());
         };
-        let Some(instance) = self.channel_for(org, integration) else {
+        let Some(channel) = self.resolver.by_integration(org, integration) else {
             return Ok(());
         };
-        let Some(channel) = instance.channel.clone() else {
+        let Some(client) = channel.client.clone() else {
             report.deferred += 1;
             return Ok(());
         };
+        let channel = Arc::new(WhatsAppEvolution::for_output(
+            client,
+            integration,
+            Arc::clone(&self.attachment_source),
+        ));
 
         let id = item.id;
         let conversation_id = item.conversation_id;
@@ -292,12 +341,12 @@ fn kind_label(kind: &str) -> &'static str {
 }
 
 pub fn start(state: &ServerState) -> Option<tokio::task::JoinHandle<()>> {
-    if state.evolution_channels.is_empty() {
+    if state.evolution_runtime().is_none() && state.evolution_channels.is_empty() {
         return None;
     }
     let output = Arc::new(WhatsAppOutput::new(
         Arc::clone(&state.store),
-        &state.evolution_channels,
+        state.whatsapp_resolver(),
         state.config.blobs(),
         WhatsAppOutputOptions::default(),
     ));

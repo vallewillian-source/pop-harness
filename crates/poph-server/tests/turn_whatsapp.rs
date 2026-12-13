@@ -19,7 +19,8 @@ use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, 
 use poph_evolution::webhook::SECRET_HEADER;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
 use poph_server::ServerState;
-use poph_server::evolution::EvolutionChannel;
+use poph_server::cipher::CipherKey;
+use poph_server::evolution::{EvolutionChannel, EvolutionRuntime};
 use poph_store::{
     ConversationStatus, Direction, NewAgent, NewConversation, NewOrg, NewOutboxItem, Origin,
     OutboxState, Page, Store, TurnState,
@@ -37,6 +38,7 @@ const JID: &str = "5511999990001@s.whatsapp.net";
 const QUESTION: &str = "what is the delivery deadline of order four four seven one";
 const REPLY: &str = "the deadline is five business days after the confirmation";
 const INSTANCE: &str = "loja";
+const CIPHER_VALUE: &str = "wa05-turn-cipher-test";
 
 #[derive(Clone)]
 struct Capture(Arc<Mutex<Vec<u8>>>);
@@ -327,6 +329,47 @@ impl Scenario {
         }
     }
 
+    fn derived_instance(&self) -> String {
+        format!("poph-{}", self.integration.to_string().replace('-', ""))
+    }
+
+    fn derived_secret(&self, cipher: &CipherKey) -> String {
+        cipher
+            .webhook_secret(self.org, self.integration)
+            .expose()
+            .clone()
+    }
+
+    async fn start_db_channel(&self, scripts: Vec<Script>) -> Server {
+        let cipher = CipherKey::derive(CIPHER_VALUE).expect("cipher key");
+        let runtime = EvolutionRuntime::new(self.url_evo.clone(), Secret::new(EVO_KEY.to_owned()))
+            .expect("Evolution runtime");
+        let base_state = ServerState::new(Arc::clone(&self.store), HarnessConfig::default())
+            .expect("server state")
+            .with_evolution_runtime(runtime)
+            .with_encryption_key(Some(cipher));
+        let (flow, fake) = self.flow(&base_state.registry, scripts, FlowOptions::default());
+        let state = base_state.with_turn(flow, Duration::from_millis(20));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let _ = poph_server::serve_at(listener, state, async {
+                let _ = signal.await;
+            })
+            .await;
+        });
+        Server {
+            base: format!("http://{address}"),
+            client: Client::new(),
+            org: self.org,
+            llm: Some(fake),
+            disable: Some(disable),
+        }
+    }
+
     fn conversation(&self) -> Option<ConversationId> {
         self.store
             .conversations()
@@ -397,6 +440,21 @@ impl Server {
             .client
             .post(url)
             .header(SECRET_HEADER, SECRET)
+            .json(&body)
+            .send()
+            .await
+            .expect("delivers the webhook");
+        let status = response.status();
+        let value = response.json::<Value>().await.unwrap_or(Value::Null);
+        (status, value)
+    }
+
+    async fn webhook_to(&self, instance: &str, secret: &str, body: Value) -> (StatusCode, Value) {
+        let url = format!("{}/webhook/evolution/{}/{instance}", self.base, self.org);
+        let response = self
+            .client
+            .post(url)
+            .header(SECRET_HEADER, secret)
             .json(&body)
             .send()
             .await
@@ -1125,6 +1183,41 @@ async fn provider_refusal_401_does_not_retry_warns_operation_and_sends_nothing()
             "log may not contain `{forbidden}`"
         );
     }
+
+    server.disable().await;
+}
+
+#[tokio::test]
+async fn database_channel_without_declared_instance_replies_through_evolution() {
+    let scenario = Scenario::new("db-channel").await;
+    let cipher = CipherKey::derive(CIPHER_VALUE).expect("cipher key");
+    let secret = scenario.derived_secret(&cipher);
+    let instance = scenario.derived_instance();
+    let server = scenario.start_db_channel(vec![response(REPLY)]).await;
+
+    let (status, _) = server
+        .webhook_to(&instance, &secret, text_event("MSG-DB-1", QUESTION))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    wait("the reply goes out through Evolution", || {
+        scenario.outputs(OutboxState::Sent) == 1
+    })
+    .await;
+
+    assert_eq!(scenario.pending_inputs(), 0, "the inbox row was consumed");
+    assert_eq!(server.llm_received(), 1, "one turn, one call to the model");
+    let sends = scenario.evo.sends();
+    assert_eq!(sends.len(), 1, "the answer reaches the fake Evolution once");
+    assert_eq!(sends[0].apikey.as_deref(), Some(EVO_KEY));
+    assert!(
+        sends[0].body.to_string().contains(REPLY),
+        "the sending carries the agent reply"
+    );
+    let turns = scenario.turns();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].state, TurnState::Completed);
+    assert_eq!(scenario.stored_replies(), vec![REPLY.to_owned()]);
 
     server.disable().await;
 }
