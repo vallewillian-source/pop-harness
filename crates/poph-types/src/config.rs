@@ -1602,15 +1602,55 @@ fn validate_webhook_base_url(value: &str) -> DomainResult<()> {
         .strip_prefix("https://")
         .or_else(|| trimmed.strip_prefix("http://"))
         .unwrap_or("");
-    let host = rest
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or("")
-        .trim_end_matches('/');
-    if host.is_empty() {
+    if rest.contains(['?', '#']) {
         return Err(invalid(
             field,
+            "the address must not carry a query or a fragment",
+        ));
+    }
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.contains('@') {
+        return Err(invalid(
+            field,
+            "the address must not carry user information",
+        ));
+    }
+    let invalid_host = || {
+        invalid(
+            field,
             "the address must be an absolute http:// or https:// URL with a host",
+        )
+    };
+    let (host, port): (&str, Option<&str>) = if let Some(stripped) = authority.strip_prefix('[') {
+        let Some(close) = stripped.find(']') else {
+            return Err(invalid_host());
+        };
+        let host = &authority[..close + 2];
+        let tail = &authority[close + 2..];
+        if tail.is_empty() {
+            (host, None)
+        } else if let Some(port) = tail.strip_prefix(':') {
+            (host, Some(port))
+        } else {
+            return Err(invalid_host());
+        }
+    } else if authority.matches(':').count() > 1 {
+        return Err(invalid_host());
+    } else {
+        match authority.rsplit_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        }
+    };
+    if host.is_empty() || host == "[]" {
+        return Err(invalid_host());
+    }
+    if let Some(port) = port
+        && port.parse::<u16>().is_err()
+    {
+        return Err(invalid(
+            field,
+            "the port in the address must be numeric and in range",
         ));
     }
     Ok(())

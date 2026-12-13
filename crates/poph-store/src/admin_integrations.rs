@@ -224,7 +224,17 @@ impl Store {
                 "SELECT org_id, id, agent_id, status, config_json FROM integrations WHERE kind = 'whatsapp' ORDER BY org_id, id",
             )?;
             let rows = q.query_map([], whatsapp_row)?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            let mut integrations = Vec::new();
+            for row in rows {
+                match row {
+                    Ok(integration) => integrations.push(integration),
+                    Err(_) => tracing::warn!(
+                        target: "poph_store",
+                        "skipped a malformed WhatsApp integration row"
+                    ),
+                }
+            }
+            Ok(integrations)
         })
     }
 

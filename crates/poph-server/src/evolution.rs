@@ -190,6 +190,12 @@ impl WhatsAppResolver {
             .iter()
             .find(|channel| channel.org == org_id && channel.instance == name)
         {
+            let archived = self.whatsapp_rows().iter().any(|row| {
+                row.org_id == org_id && row.id == channel.integration && is_archived(&row.status)
+            });
+            if archived {
+                return None;
+            }
             return Some(channel.clone());
         }
         for row in self.whatsapp_rows() {
@@ -227,24 +233,29 @@ impl WhatsAppResolver {
     }
 
     pub fn all(&self) -> Vec<EvolutionChannel> {
-        let mut channels = self.declared.clone();
-        for row in self.whatsapp_rows() {
-            if is_archived(&row.status) {
+        let rows = self.whatsapp_rows();
+        let mut channels = Vec::new();
+        let mut emitted: Vec<(OrgId, IntegrationId)> = Vec::new();
+        for declared in &self.declared {
+            if emitted.contains(&(declared.org, declared.integration)) {
                 continue;
             }
-            let declared = self.declared_for_integration(row.org_id, row.id);
-            let effective = effective_instance_name(
-                &row.config_json,
-                declared.map(|channel| channel.instance.as_str()),
-                row.id,
-            );
-            if channels
+            match rows
                 .iter()
-                .any(|channel| channel.org == row.org_id && channel.instance == effective)
+                .find(|row| row.org_id == declared.org && row.id == declared.integration)
             {
+                Some(row) if is_archived(&row.status) => {}
+                Some(row) => channels.push(self.build_channel(row, Some(declared))),
+                None => channels.push(declared.clone()),
+            }
+            emitted.push((declared.org, declared.integration));
+        }
+        for row in &rows {
+            if is_archived(&row.status) || emitted.contains(&(row.org_id, row.id)) {
                 continue;
             }
-            channels.push(self.build_channel(&row, declared));
+            channels.push(self.build_channel(row, None));
+            emitted.push((row.org_id, row.id));
         }
         channels
     }
